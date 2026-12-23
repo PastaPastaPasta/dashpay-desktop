@@ -36,16 +36,41 @@ describe("overall sync progress", () => {
         { phase: "filters", currentHeight: filters, targetHeight: 1000, done: false },
         { phase: "masternodes", currentHeight: 1000, targetHeight: 1000, done: true },
       ],
+      scan: { fromHeight: 0, height: filters, targetHeight: 1000, blocksRead: 0, wentBack: false, runningSecs: 0 },
     });
     feedSync(owner, reading(1000, 504));
-    expect(shown()).toBeCloseTo(87.6);
+    expect(shown()).toBeCloseTo(97.64);
     const dip = reading(900, 508);
     feedSync(owner, dip);
-    expect(syncPercent(rawSync(owner)!)).toBeCloseTo(85.2);
+    expect(syncPercent(rawSync(owner)!)).toBeCloseTo(94.48);
     expect(shownSync(owner)?.phases).toEqual(dip.phases);
-    expect(shown()).toBeCloseTo(87.6);
+    expect(shown()).toBeCloseTo(97.64);
     feedSync(owner, reading(1000, 520));
-    expect(shown()).toBeCloseTo(88);
+    expect(shown()).toBeCloseTo(97.71);
+  });
+
+  it("counts anew when the first peer names the real target, and when the look begins again", () => {
+    const TIP = 2_593_000;
+    const at = (from: number, height: number, target: number): SyncStatus => ({
+      ...status(false),
+      phases: [
+        { phase: "headers", currentHeight: target, targetHeight: target, done: true },
+        { phase: "filters", currentHeight: height, targetHeight: target, done: false },
+        { phase: "masternodes", currentHeight: target - 10, targetHeight: target, done: false },
+      ],
+      scan: { fromHeight: from, height, targetHeight: target, blocksRead: 0, wentBack: false, runningSecs: 0 },
+    });
+    feedSync(owner, { ...at(TIP - 93_000, TIP - 93_000, TIP - 93_000), scan: null });
+    expect(shown()).toBeGreaterThan(99);
+    feedSync(owner, at(TIP - 93_000, TIP - 93_000, TIP));
+    expect(shown()).toBeLessThan(20);
+    feedSync(owner, at(TIP - 93_000, TIP - 20_000, TIP));
+    const far = shown();
+    // One more block on the chain is the same sync.
+    feedSync(owner, at(TIP - 93_000, TIP - 20_000, TIP + 1));
+    expect(shown()).toBe(far);
+    feedSync(owner, at(TIP - 200_000, TIP - 200_000, TIP + 1));
+    expect(shown()).toBeLessThan(20);
   });
 
   it("starts from the live reading when the selected wallet changes", () => {

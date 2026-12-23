@@ -1299,6 +1299,7 @@ impl PlatformRuntime {
             let mut drains = guard(&self.contact_drains);
             drains.requested.remove(id);
             drains.failed.remove(id);
+            drains.unanswered.remove(id);
         }
         self.recovery.forget(id);
         self.identity_checks.forget(id);

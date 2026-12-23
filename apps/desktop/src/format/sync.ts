@@ -1,4 +1,4 @@
-import type { SyncStatus } from "../api/generated/types";
+import type { ScanStatus, SyncStatus } from "../api/generated/types";
 import { formatLocale, t } from "../i18n";
 
 export type ShownSync = SyncStatus & { heldPercent?: number };
@@ -35,15 +35,29 @@ const floorPercent = (percent: number) => Math.floor(percent + 1e-9);
 
 /** A scan of this many blocks counts as much as all the other phases together: a longer one, more. */
 const SCAN_EVEN_BLOCKS = 20_000;
+/** The most a scan counts: the headers before it are never less than a tenth of the work. */
+const SCAN_MOST = 0.9;
 
-/** The share of the work done while the wallet's blocks are looked through. The scan counts from where
- * it began, not from block 0: a wallet 400,000 blocks behind on a chain of 2.6 million starts near
- * 0%, where the phases' heights alone would read 96% for hours. `null` without a scan. */
+/** The look through the wallet's blocks: the engine's, or while the headers still come, the one that is
+ * to follow them. */
+function scanAhead(s: SyncStatus): Pick<ScanStatus, "fromHeight" | "height" | "targetHeight"> | null {
+  if (s.scan) return s.scan;
+  if (s.activePhase !== "headers" && s.activePhase !== "filterHeaders") return null;
+  const filters = s.phases.find((p) => p.phase === "filters");
+  if (!filters || filters.done || !filters.targetHeight) return null;
+  const from = filters.currentHeight ?? 0;
+  return { fromHeight: from, height: from, targetHeight: filters.targetHeight };
+}
+
+/** The share of the work done, with the wallet's blocks to look through. They count from where the look
+ * began, not from block 0: a wallet 400,000 blocks behind on a chain of 2.6 million starts at 10%, where
+ * the phases' heights alone would read 96% for hours. `null` without such a look. */
 function scanPercent(s: SyncStatus): number | null {
-  if (!s.scan) return null;
-  const span = Math.max(0, s.scan.targetHeight - s.scan.fromHeight);
-  const looked = span === 0 ? 1 : Math.min(1, Math.max(0, s.scan.height - s.scan.fromHeight) / span);
-  const weight = span / (span + SCAN_EVEN_BLOCKS);
+  const scan = scanAhead(s);
+  if (!scan) return null;
+  const span = Math.max(0, scan.targetHeight - scan.fromHeight);
+  const looked = span === 0 ? 1 : Math.min(1, Math.max(0, scan.height - scan.fromHeight) / span);
+  const weight = Math.min(SCAN_MOST, span / (span + SCAN_EVEN_BLOCKS));
   const others = phasePercent({ ...s, phases: s.phases.filter((p) => p.phase !== "filters") }) ?? 100;
   return looked * 100 * weight + others * (1 - weight);
 }
@@ -85,8 +99,10 @@ export interface Settled {
 
 export const NOT_SETTLED: Settled = { synced: false, heldSince: null };
 
-/** Whether every phase that reports a target is within `blocks` of it. */
+/** Whether every phase that reports a target is within `blocks` of it. Never while a longer look through
+ * the wallet's blocks runs: the block it reads is ahead of what is stored. */
 function within(s: SyncStatus, blocks: number): boolean {
+  if (s.scan && s.scan.targetHeight - s.scan.fromHeight > blocks) return false;
   const known = s.phases.filter((p) => p.targetHeight !== null && p.targetHeight > 0);
   return known.length > 0 && known.every((p) => p.done || p.targetHeight! - (p.currentHeight ?? 0) <= blocks);
 }

@@ -81,7 +81,8 @@ for (const c of CASES)
   test(`${c.os}: a long look through past blocks is explained in the sheet, its figures in Information, text ×1.3`, async ({ page }, info) => {
     test.skip(info.project.name !== c.project, `${c.project} only`);
     await openPhone(page, "sync-scan-went-back", "light", `${c.extra}&textScale=1.3`, c.os);
-    await expect(page.getByTestId("hero-sync")).toContainText("28");
+    await page.getByTestId("hero-sync").waitFor();
+    await expect(page.getByTestId("hero-sync")).toContainText("32");
     await page.getByTestId("hero-sync").tap();
     const sheet = page.getByTestId("sync-sheet");
     await sheet.waitFor();

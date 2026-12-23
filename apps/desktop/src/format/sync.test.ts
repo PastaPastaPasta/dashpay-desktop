@@ -46,9 +46,20 @@ describe("syncPercent", () => {
       scan: { fromHeight, height, targetHeight: TIP, blocksRead: 0, wentBack: false, runningSecs: 0 },
     });
     it("counts from where the look began", () => {
-      expect(syncPercent(at(TIP - 426_000, TIP - 426_000))).toBeLessThan(5);
-      expect(syncPercent(at(TIP - 426_000, TIP - 213_000))).toBeCloseTo(52.2, 0);
+      expect(syncPercent(at(TIP - 426_000, TIP - 426_000))).toBeCloseTo(10);
+      expect(syncPercent(at(TIP - 426_000, TIP - 213_000))).toBeCloseTo(55);
       expect(syncPercent(at(TIP - 426_000, TIP - 4))).toBeGreaterThan(99.8);
+    });
+    it("rises through the headers and on into the look", () => {
+      const headers = (share: number): SyncStatus => ({ ...at(200_000, 200_000, TIP * share), scan: null, activePhase: "headers" });
+      const seq = [headers(0), headers(0.5), headers(0.99), at(200_000, 200_000), at(200_000, 900_000)].map((s) => syncPercent(s)!);
+      for (let i = 1; i < seq.length; i++) expect(seq[i]).toBeGreaterThan(seq[i - 1]);
+      expect(seq[3]).toBeCloseTo(10);
+    });
+    it("is no new block while the block read is at the tip and the look began far back", () => {
+      const settled: Settled = { synced: true, heldSince: null };
+      expect(settleSync(settled, at(TIP - 500, TIP - 1), 0).status.caughtUp).toBe(false);
+      expect(settleSync(settled, at(TIP - 1, TIP - 1), 0).status.caughtUp).toBe(true);
     });
     it("leaves the figure to the headers when there is nothing to look through", () => {
       expect(syncPercent(at(TIP, TIP, TIP / 2))).toBeCloseTo((50 + 50 + 100) / 3);

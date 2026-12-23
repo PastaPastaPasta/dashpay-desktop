@@ -637,7 +637,7 @@ pub struct ScanStatus {
     pub target_height: u32,
     /// Blocks read for the wallets since the sync started.
     pub blocks_read: u32,
-    /// It began below blocks already looked at: a rescan, or a new contact.
+    /// It is below blocks already looked at: a rescan, or a new contact.
     pub went_back: bool,
     pub running_secs: u64,
 }

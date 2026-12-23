@@ -1828,6 +1828,55 @@ fn built_contact_accounts_settle_the_bring_up() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A bring-up whose seed check ran out of time settles too, once a drain,
+/// which makes that check, built something; and an identity scan still on
+/// record as incomplete is what is left to say then, not Ready.
+#[test]
+fn a_drain_settles_an_unanswered_seed_check_but_no_open_identity_scan() {
+    let _serial = serial();
+    for scan_open in [false, true] {
+        let dir = dw_testutil::private_tempdir();
+        let (engine, s, id) = started_with_identity(dir.path());
+        s.platform
+            .contact_pass_completes
+            .store(true, Ordering::SeqCst);
+        if scan_open {
+            let manager = s.manager().unwrap();
+            engine.block_on(async move {
+                let wm = manager.wallet_manager_arc();
+                let mut wm = wm.write().await;
+                let info = wm.get_wallet_info_mut(&id.0).unwrap();
+                info.identity_manager.record_identity_scan(
+                    id.0,
+                    platform_wallet::changeset::IdentityScanStateEntry {
+                        complete: false,
+                        probed_from: 0,
+                        probed_through: 1,
+                        failed_indices: vec![0],
+                        ..Default::default()
+                    },
+                );
+            });
+        }
+        s.platform
+            .set_status(id, StartupStatus::SeedBindingUnverified);
+        queue_contact_account(&engine, &s, id);
+        let expected = if scan_open {
+            StartupStatus::IdentityScanIncomplete
+        } else {
+            StartupStatus::Ready
+        };
+        wait_until("the settled bring-up", Duration::from_secs(40), || {
+            startup(&s, &id) == expected
+        });
+        assert_eq!(
+            s.dashpay_startup(&id).unwrap().identity_scan_incomplete,
+            scan_open
+        );
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
 /// A drain that built something and left something goes on at once; one that
 /// built nothing waits.
 #[test]

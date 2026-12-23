@@ -124,9 +124,9 @@ test("Sync progress asks for the full unlock on Platform once its address pass i
 test("a long look through past blocks says what it does, how far it is and to keep the app open", async ({ page }) => {
   await page.goto(fixtureUrl("sync-long-scan", "light"));
   await page.getByTestId("toolbar").waitFor();
-  await expect(page.getByTestId("status-bar")).toContainText("28%");
+  await expect(page.getByTestId("status-bar")).toContainText("32%");
   await page.getByTestId("status-sync").click();
-  await expect(page.getByTestId("sync-sheet-state")).toContainText("28%");
+  await expect(page.getByTestId("sync-sheet-state")).toContainText("32%");
   await expect(page.getByTestId("sync-sheet-scan")).toContainText("Keep DashPay Desktop open");
   await expect(page.getByTestId("sync-sheet-went-back")).toHaveCount(0);
   await expect(page.getByTestId("sync-phase-filters")).toContainText("1,052,000 of 1,352,000");

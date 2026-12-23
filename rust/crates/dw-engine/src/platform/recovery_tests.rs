@@ -2329,6 +2329,20 @@ fn an_unlock_settle_needs_a_verified_seed_binding() {
     });
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state(BOB), Some(PublishState::Published));
+    // The session's own tries for contacts still queued change nothing.
+    if let Some(entry) = s.platform.write_startup().get_mut(&id) {
+        entry.contact_accounts_pending = 1;
+    }
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_work(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().startup,
+        StartupStatus::SeedBindingUnverified
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 

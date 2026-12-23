@@ -154,7 +154,7 @@ export const shell = {
       unlock: "Unlock to sync",
       unlockFully: "Unlock fully to sync",
       watchOnly: "Not available in a watch-only wallet",
-      platformIncomplete: "Didn't finish. It tries again on its own.",
+      platformIncomplete: "Didn't finish. It tries again the next time you start DashPay Desktop.",
       /** The contacts' payment accounts, built one by one after Platform answered. */
       contacts: { one: "Setting up contacts ({count} left)", other: "Setting up contacts ({count} left)" },
       contactsPaused: { one: "{count} contact isn't set up yet. It tries again in a few minutes.", other: "{count} contacts aren't set up yet. It tries again in a few minutes." },

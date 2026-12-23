@@ -99,7 +99,7 @@ describe("the status bar", () => {
     for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const) {
       const p = platform({ startup });
       expect(bar(p, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
-      expect(row(platformItem(p))).toBe("Didn't finish. It tries again on its own.");
+      expect(row(platformItem(p))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
     }
   });
 
@@ -121,7 +121,7 @@ describe("the status bar", () => {
   it("goes on with the contacts when the seed's check only ran out of time", () => {
     const unverified = (pendingContactCrypto: number, contactsPaused: boolean) => platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto, contactsPaused }))!;
     expect(row(unverified(74, false))).toBe("Setting up contacts (74 left)");
-    expect(row(unverified(74, true))).toBe("Didn't finish. It tries again on its own.");
+    expect(row(unverified(74, true))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
   });
 
   it("never says Synced after an established account's last pass failed, until one succeeds", () => {

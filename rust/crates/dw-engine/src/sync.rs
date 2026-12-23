@@ -41,8 +41,8 @@ pub struct ScanProgress {
     pub target_height: u32,
     /// Blocks read for the wallets since SPV started.
     pub blocks_read: u32,
-    /// It began below blocks this session had looked at already: a rescan,
-    /// or a new contact's addresses.
+    /// It is below blocks this session had looked at already: a rescan, or a
+    /// new contact's addresses.
     pub went_back: bool,
     pub running_secs: u64,
 }
@@ -54,7 +54,7 @@ pub struct SyncSnapshot {
     /// One row per phase, in [`SyncPhase`] order. The filters' height is
     /// [`ScanProgress::height`] while the scan runs.
     pub phases: Vec<SyncPhaseProgress>,
-    /// `None` when idle or caught up, and until dash-spv knows its target.
+    /// `None` until the look begins, and once it is through.
     pub scan: Option<ScanProgress>,
     /// The phase dash-spv is working on; `None` when idle or caught up.
     pub active_phase: Option<SyncPhase>,
@@ -242,7 +242,6 @@ struct Scan {
     /// all above this height: they say nothing of where it is, until it has
     /// passed them.
     ignore_above: Option<u32>,
-    went_back: bool,
     since: Instant,
 }
 
@@ -252,7 +251,6 @@ impl Scan {
             from: committed,
             height: committed,
             ignore_above: None,
-            went_back: false,
             since: Instant::now(),
         }
     }
@@ -388,23 +386,26 @@ impl SyncTracker {
 
     /// Moves [`Self::scan`] on to `new`, which replaces the readings.
     fn follow_scan(&mut self, new: &Readings, caught_up: bool) {
-        let Some(filters) = new.filters.filter(|f| f.target > 0 && !caught_up) else {
+        let Some(filters) = new
+            .filters
+            .filter(|f| f.target > 0 && !f.done() && !caught_up)
+        else {
             self.scan = None;
             return;
         };
         let before = self.readings.filters.map(|f| f.current);
-        let went_back = before.filter(|b| filters.current < *b);
-        // Until the scan runs, its start is still being worked out.
-        let ran = (self.readings.filters).is_some_and(|f| matches!(f.state, SyncState::Syncing));
-        let scan = self.scan.get_or_insert_with(|| Scan::at(filters.current));
-        if let Some(before) = went_back {
-            let left = scan.ignore_above.map_or(before, |above| above.max(before));
-            *scan = Scan::at(filters.current);
-            scan.ignore_above = Some(left);
-            scan.went_back = true;
-        } else if !ran && filters.current > scan.height {
-            *scan = Scan::at(filters.current);
+        if let Some(before) = before.filter(|b| filters.current < *b) {
+            let left = (self.scan.and_then(|s| s.ignore_above)).map_or(before, |a| a.max(before));
+            self.scan = Some(Scan {
+                ignore_above: Some(left),
+                ..Scan::at(filters.current)
+            });
+        } else if self.scan.is_none() && matches!(filters.state, SyncState::Syncing) {
+            // Not before: until then its start is still being worked out. A
+            // lost connection later leaves it as it is.
+            self.scan = Some(Scan::at(filters.current));
         }
+        let Some(scan) = &mut self.scan else { return };
         if scan
             .ignore_above
             .is_some_and(|above| filters.current >= above)
@@ -412,7 +413,8 @@ impl SyncTracker {
             scan.ignore_above = None;
         }
         scan.height = scan.height.max(filters.current);
-        if new.last_block != self.readings.last_block {
+        // dash-spv's first `last_block` is where the last run left off.
+        if new.blocks_processed > self.readings.blocks_processed {
             scan.read(new.last_block, filters.current, filters.target);
         }
     }
@@ -507,6 +509,11 @@ impl SyncTracker {
         (self.tip_time_height == Some(height))
             .then_some(self.tip_time)
             .flatten()
+    }
+
+    #[cfg(test)]
+    pub(crate) fn blocks_read(&self) -> u32 {
+        self.blocks_read
     }
 
     /// Moves the header tip, as a progress report would, and reads as
@@ -646,7 +653,7 @@ impl SyncTracker {
                 height: scan.height,
                 target_height: filters.target,
                 blocks_read: self.blocks_read,
-                went_back: scan.went_back,
+                went_back: scan.ignore_above.is_some(),
                 running_secs: scan.since.elapsed().as_secs(),
             });
         let mut filters = row(SyncPhase::Filters, r.filters);
@@ -999,7 +1006,48 @@ mod tests {
         p.update_filters(scanning(2_440_000, 2_593_143));
         t.on_progress(&p);
         t.on_block_read(2_441_000);
-        assert_eq!(t.snapshot().scan.unwrap().height, 2_441_000);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.height, scan.went_back), (2_441_000, false));
+    }
+
+    /// dash-spv starts its count of blocks at 0 and its last block at the
+    /// wallets' own height, up to 80,000 past the stored one after a quit in
+    /// the middle, or another wallet's tip.
+    #[test]
+    fn where_the_last_run_left_off_is_no_progress() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 2_593_143, 2_593_143));
+        p.update_filters(scanning(2_167_092, 2_593_143));
+        let mut blocks = dash_spv::BlocksProgress::default();
+        blocks.set_state(SyncState::Syncing);
+        blocks.update_last_processed(2_239_000);
+        p.update_blocks(blocks.clone());
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_167_092);
+        blocks.add_processed(1);
+        blocks.update_last_processed(2_168_000);
+        p.update_blocks(blocks);
+        t.on_progress(&p);
+        assert_eq!(t.snapshot().scan.unwrap().height, 2_168_000);
+    }
+
+    #[test]
+    fn a_lost_connection_keeps_the_scans_start() {
+        let mut t = running();
+        let mut p = SyncProgress::default();
+        p.update_headers(headers(SyncState::Synced, 1_000_000, 1_000_000));
+        p.update_filters(scanning(200_000, 1_000_000));
+        t.on_progress(&p);
+        let mut f = scanning(700_000, 1_000_000);
+        f.set_state(SyncState::WaitingForConnections);
+        p.update_filters(f.clone());
+        t.on_progress(&p);
+        f.update_committed_height(705_000);
+        p.update_filters(f);
+        t.on_progress(&p);
+        let scan = t.snapshot().scan.unwrap();
+        assert_eq!((scan.from_height, scan.height), (200_000, 705_000));
     }
 
     #[test]
@@ -1034,10 +1082,19 @@ mod tests {
         f.update_target_height(5000);
         p.update_filters(f);
         t.on_progress(&p);
+        assert_eq!(t.snapshot().scan, None, "headers first");
         p.update_filters(scanning(4000, 5000));
         t.on_progress(&p);
         let scan = t.snapshot().scan.unwrap();
         assert_eq!((scan.from_height, scan.height), (4000, 4000));
+        // Only the masternode list is left.
+        let mut f = scanning(5000, 5000);
+        f.set_state(SyncState::Synced);
+        p.update_filters(f);
+        p.update_masternodes(masternodes(SyncState::Syncing, 100, 5000));
+        t.on_progress(&p);
+        assert!(!t.caught_up());
+        assert_eq!(t.snapshot().scan, None);
     }
 
     #[test]
