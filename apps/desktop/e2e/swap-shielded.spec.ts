@@ -306,7 +306,7 @@ test("a payment refused after its Dash moved says where the Dash is, and the nex
   await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
   await page.getByTestId("open-uri-open").click();
   await page.getByTestId("pay-request-review").click();
-  await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", "internal"));
+  await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", "none"));
   await confirm(page);
   await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
   await reaches(page, 15_002_000);
