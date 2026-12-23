@@ -19,6 +19,7 @@ import {
   failureText,
   firstBroadcastNotSent,
   NOT_SENT_KEY,
+  movedNote,
   notSentOutcome,
   contactPrepareNotSent,
   paysWithUnmixed,
@@ -933,5 +934,16 @@ describe("a payment to several recipients (QT-052)", () => {
       { address: "yOwnChange", amount: 10, isMine: true },
     ];
     expect(unsignedKeepsPromise(noSubtract, psbt(paid, 300))).toBe(false);
+  });
+});
+
+describe("a payment refused after its Dash moved", () => {
+  it("says where the Dash is, unless another payment took it or may have", () => {
+    const moved = "Nothing was paid. Review again.";
+    expect(movedNote(err("uri.payment_request_expired"), moved)).toBe(` ${moved}`);
+    expect(movedNote(null, moved)).toBe(` ${moved}`);
+    for (const code of ["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const) expect(movedNote(err(code), moved)).toBe("");
+    // No Dash moved for it.
+    expect(movedNote(err("uri.payment_request_expired"), "")).toBe("");
   });
 });

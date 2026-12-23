@@ -184,7 +184,13 @@ export async function runAlone(
       if (sum(coins) >= amount) {
         try {
           await draft.spendOnly(coins.map((c) => c.outpoint));
-          return { estimate: await draft.estimate(spec), cost: left ? 0 : plan.cost, release: () => void (aside.busy = false), spent: () => drop(walletId, aside) };
+          const estimate = await draft.estimate(spec);
+          let held = true;
+          // Once: another payment may hold it by the next call.
+          const release = () => {
+            if (held) aside.busy = held = false;
+          };
+          return { estimate, cost: left ? 0 : plan.cost, release, spent: () => drop(walletId, aside) };
         } catch (e) {
           // Short of the fee: a later transition's coin is still to land.
           if (paymentShortfall(e, amount) === null) throw new PayFundingRefused(`${said(e)} ${moved}`);

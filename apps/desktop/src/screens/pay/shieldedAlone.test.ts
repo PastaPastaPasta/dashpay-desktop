@@ -236,6 +236,15 @@ describe("two payments from Shielded at once", () => {
     await a.paying;
   });
 
+  it("one that gave its Dash up does not give up the next one's", async () => {
+    const landed = coin(0, AMOUNT + FEE_ROOM);
+    const first = await run(world([[landed]]));
+    first.release();
+    await run(world([[landed]]), { ...plan, credits: null, cost: 0, grant: null });
+    first.release();
+    expect(asideCovers(WALLET_A, AMOUNT)).toBe(false);
+  });
+
   it("only one takes the Dash an earlier move left", async () => {
     await expect(run(world([[]]), plan, Date.now() + 1_000)).rejects.toBeDefined();
     const left = { ...plan, credits: null, cost: 0, grant: null };
