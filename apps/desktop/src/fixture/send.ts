@@ -30,7 +30,7 @@ const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
 /** dw-engine `send::WAITS_FOR_INCOMING`. */
 const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
 /** dw-engine `send::SMALL_CHANGE`: the most change a `smallChangeToFee` draft gives to the fee. */
-const SMALL_CHANGE = 200_000;
+export const SMALL_CHANGE = 200_000;
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;

@@ -323,8 +323,8 @@ fn an_address_payments_terms_are_its_drafts() {
     ));
 }
 
-/// The limit a review asks for, its total and never more than the payment can
-/// take, is exactly what the payment takes at the recommended rate: with
+/// The limit a review asks for, its total, is within what the approval may
+/// allow and exactly what the payment takes at the recommended rate: with
 /// change, with small change given to the fee, and with the fee out of the
 /// whole balance. One duff less refuses it.
 #[test]

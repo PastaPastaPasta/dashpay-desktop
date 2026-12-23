@@ -378,7 +378,7 @@ fn waits(e: &EngineError) -> bool {
     )
 }
 
-/// The `Spend` cap of step 2: the route's amount and room for its network
+/// The `Payment` cap of step 2: the route's amount and room for its network
 /// fee (the renderer's Finish asks for the same).
 pub fn route_finish_cap(record: &RouteRecord) -> u64 {
     record.amount_duffs + (record.step2_fee_duffs * 10).max(FINISH_FEE_ROOM)

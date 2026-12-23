@@ -1019,9 +1019,10 @@ impl Resolved {
     /// recipient outputs and the change as an explicit output paying
     /// `change`. The builder always budgets a change output; without change
     /// any P2PKH address keeps its estimate equal to the plan's. Its selector
-    /// stops once the inputs pay for themselves: smallest first, it reaches
-    /// that only with the last one, so it keeps a coin worth less than its
-    /// own input fee (Max, coin control). The inputs are sorted afterwards.
+    /// stops once the inputs pay for themselves. Smallest first, it keeps a
+    /// coin worth less than its own input fee (Max, coin control); it can
+    /// stop before the last one when each barely pays for itself, which
+    /// [`Self::dry_run`] refuses. The inputs are sorted afterwards.
     fn builder(&self, change: &Address) -> TransactionBuilder {
         let mut builder = TransactionBuilder::new()
             .set_fee_rate(self.fee_rate)

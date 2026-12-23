@@ -418,7 +418,8 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
 - **Coin control and the builder (final review Low).** key-wallet's selector gets exactly the planned inputs,
   smallest first, so it keeps a coin worth less than its own input fee. `estimate` and `prepare` build the plan
   unsigned first (no reservation) and check it before any grant is redeemed; coins reserved by another pending
-  payment are refused at planning time.
+  payment are refused at planning time. Many chosen coins that each barely pay for their own input can cover the
+  payment without the last one: the selector stops there, and the payment is `send.outpoint_unavailable{outpoint}`.
 - **Broadcast (final review M1, M3).** The first `broadcast` of a pending `PreparedTx`:
   - accepted → `Ok`; the inputs are spent;
   - never sent (SPV stopped, no connected peer, rejected before dispatch) → `send.no_peers` /
