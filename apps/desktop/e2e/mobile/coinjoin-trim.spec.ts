@@ -152,6 +152,39 @@ async function recordFrames(page: Page) {
   await page.waitForFunction(() => (window as unknown as { __cj: unknown[] }).__cj.length >= 3);
 }
 
+type Rise = { running: boolean; length: number; way: number[]; ended: boolean };
+
+/** The title's glide from now on: whether it runs when it begins, how long it takes, the title's top at its start, a
+ * quarter, half, three quarters and its end, and whether it ends by itself. Asked of the glide, not of painted frames:
+ * the first time a fresh WebKit draws a running mix it paints nothing for longer than the glide takes. */
+async function recordRise(page: Page) {
+  await page.evaluate(() => {
+    const w = window as unknown as { __rise: Rise[] };
+    w.__rise = [];
+    const title = document.querySelector('[data-testid="coinjoin-status-title"]')!;
+    const moves = (e: Event) => (e.target as Element).contains(title) && (e as TransitionEvent).propertyName === "transform";
+    document.addEventListener("transitionrun", (e) => {
+      if (!moves(e)) return;
+      const glide = (e.target as Element).getAnimations().find((a) => (a as CSSTransition).transitionProperty === "transform");
+      // Over before it was told of, on a page that stood still.
+      if (!glide) return void w.__rise.push({ running: false, length: 0, way: [], ended: false });
+      const [at, length] = [glide.currentTime, glide.effect!.getComputedTiming().duration as number];
+      const rise: Rise = { running: glide.playState === "running", length, way: [], ended: false };
+      // One ms before its end: at the end it would be over.
+      for (const t of [0, length / 4, length / 2, (3 * length) / 4, length - 1]) {
+        glide.currentTime = t;
+        rise.way.push(title.getBoundingClientRect().top);
+      }
+      // Still running from where it was: nothing here starts or ends it.
+      glide.currentTime = at;
+      w.__rise.push(rise);
+    });
+    document.addEventListener("transitionend", (e) => {
+      if (moves(e)) w.__rise.at(-1)!.ended = true;
+    });
+  });
+}
+
 async function stopFrames(page: Page) {
   const n = await page.evaluate(() => (window as unknown as { __cj: unknown[] }).__cj.length);
   await page.waitForFunction((k) => (window as unknown as { __cj: unknown[] }).__cj.length >= k + 20, n);
@@ -163,18 +196,21 @@ async function stopFrames(page: Page) {
 }
 
 // Starting a mix moves nothing outside the card in any frame. Inside it, the title rises to its
-// place over the progress: in steps with motion, at once with reduced motion.
+// place over the progress: in a glide with motion, at once with reduced motion.
 for (const reduced of [false, true])
-  test(`a mix starting: the card and all under it hold still in every frame; the title ${reduced ? "moves at once (reduced motion)" : "rises in steps"}`, async ({ page }) => {
+  test(`a mix starting: the card and all under it hold still in every frame; the title ${reduced ? "moves at once (reduced motion)" : "glides up"}`, async ({ page }) => {
     if (reduced) await page.emulateMedia({ reducedMotion: "reduce" });
     await coinJoin(page);
     await page.getByTestId("coinjoin-explainer-open").tap();
     await page.getByTestId("coinjoin-explainer").locator(".sheet-close").tap();
     await expect(page.getByTestId("coinjoin-explainer")).toHaveCount(0);
     await settle(page);
+    await recordRise(page);
     await recordFrames(page);
     await page.getByTestId("mix-amount-start").tap();
     await expect(page.getByTestId("coinjoin-status")).toHaveAttribute("data-state", /^(starting|mixing)$/);
+    const rises = () => page.evaluate(() => (window as unknown as { __rise: Rise[] }).__rise);
+    if (!reduced) await expect.poll(async () => (await rises()).map((r) => r.ended), "the title glides once, and to its end").toEqual([true]);
     const frames = await stopFrames(page);
     // The links under the form gain Session details at their end (as on main): their place holds.
     const below = frames.map((f) => {
@@ -184,12 +220,21 @@ for (const reduced of [false, true])
     expect([...new Set(below)], "the card and the cards under it").toEqual([below[0]]);
     const bar = new Set(frames.map((f) => f.below.split("|")[3]));
     expect(bar.size, "Mix and Stop's bar").toBe(1);
-    const tops = [...new Set(frames.map((f) => f.title))];
+    const tops = frames.map((f) => f.title);
     const [first, last] = [frames[0].title, frames.at(-1)!.title];
     expect(last, "the title ends higher than it was off").toBeLessThan(first);
-    const between = tops.filter((t) => t !== first && t !== last);
-    if (reduced) expect(between, "no frame between off and running").toEqual([]);
-    else expect(between.length, "frames between off and running").toBeGreaterThan(0);
+    if (reduced) {
+      expect(tops.filter((t) => t !== first && t !== last), "no frame between off and running").toEqual([]);
+      expect(await rises(), "no glide").toEqual([]);
+      return;
+    }
+    const [{ running, length, way }] = await rises();
+    expect(running, "the glide runs as it begins").toBe(true);
+    expect(length, "its length in ms: long enough to be seen").toBeGreaterThanOrEqual(150);
+    expect(Math.abs(way[0] - first), `it starts where the title stood (${way[0]}, ${first})`).toBeLessThanOrEqual(0.5);
+    expect(Math.abs(way.at(-1)! - last), `it ends where the title stays (${way.at(-1)}, ${last})`).toBeLessThanOrEqual(0.5);
+    for (const [i, top] of way.entries()) if (i > 0) expect(way[i - 1] - top, `the title rises all the way: ${way.join(" ")}`).toBeGreaterThan(0);
+    expect(tops, "no painted frame goes back or past its place").toEqual([...tops].sort((a, b) => b - a));
   });
 
 /** From now on, each frame the CoinJoin card is drawn: its state and its title's top. */

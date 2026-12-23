@@ -2199,9 +2199,9 @@ fn fee_of(credits: u64, kind: ShieldedFeeKind) -> u64 {
 #[test]
 fn the_activation_is_platforms_and_testnet_and_mainnet_are_past_it() {
     assert_eq!(SHIELDED_ACTIVATION_VERSION, 12);
-    // The SDK's floor for both (`dash_sdk::sdk::min_protocol_version`).
-    for network in [Network::Mainnet, Network::Testnet] {
-        assert!(dash_sdk::sdk::min_protocol_version(network) >= SHIELDED_ACTIVATION_VERSION);
+    for network in [DashNetwork::Mainnet, DashNetwork::Testnet] {
+        let starts_at = crate::platform::protocol::public_network_version(&network).unwrap();
+        assert!(starts_at.protocol_version >= SHIELDED_ACTIVATION_VERSION);
     }
 }
 
