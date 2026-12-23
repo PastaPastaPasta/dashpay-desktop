@@ -572,6 +572,9 @@ commands! {
         let passphrase = secret_bytes(backup_passphrase);
         let id = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
+        // Until the file is written: a PIN set meanwhile would seal it to a
+        // secret only this phone keeps.
+        let changes = state.device.changes().await;
         if crate::api::vault::device_protected(&state, &session).await {
             return Err(AppError::app(
                 AppCode::DeviceProtectedBackup,
@@ -585,6 +588,7 @@ commands! {
             .backup_wallet(id, dest.clone(), passphrase)
             .await?
             .into();
+        drop(changes);
         state.chosen_files.record_listed_backup(dest);
         #[cfg(mobile)]
         {

@@ -92,8 +92,8 @@ export interface FromInputs {
   compact?: boolean;
 }
 
-export interface FromRow {
-  source: PaySource;
+export interface FromRow<S extends string = PaySource> {
+  source: S;
   label: string;
   /** The balance with its unit; `null` while unread or in discreet mode. */
   balance: string | null;

@@ -155,6 +155,9 @@ export const shell = {
       unlockFully: "Unlock fully to sync",
       watchOnly: "Not available in a watch-only wallet",
       platformIncomplete: "Didn't finish. It tries again the next time you start DashPay Desktop.",
+      /** The contacts' payment accounts, built one by one after Platform answered. */
+      contacts: { one: "Setting up contacts ({count} left)", other: "Setting up contacts ({count} left)" },
+      contactsPaused: { one: "{count} contact isn't set up yet. It tries again in a few minutes.", other: "{count} contacts aren't set up yet. It tries again in a few minutes." },
       /** A failed Shielded or Platform-address pass: the next one retries it. */
       shieldedIncomplete: "The last pass failed. It tries again shortly.",
       unread: "Couldn't check this sync. It tries again shortly.",
@@ -171,6 +174,14 @@ export const shell = {
     waiting: "Waiting",
     /** `current` and `target` are block heights; `percent` is formatted. */
     progress: "{current} of {target} ({percent})",
+    /** Block filters while the wallet's blocks are looked through: the block it is at. */
+    scanAt: "{current} of {target}",
+    /** Blocks read for this wallet since the sync started. */
+    blocksRead: "Blocks read",
+    /** Under the state after a minute of looking through past blocks. */
+    scanLong: "Looking for this wallet's payments in past blocks. With many transactions this can take hours. Keep DashPay Desktop open: closing it can repeat some of this work.",
+    /** The scan began again further back. */
+    scanWentBack: "Older blocks are being checked again, for example for payments from your contacts.",
     latestBlock: "Latest block",
     latestBlockValue: "{height} · {time}",
     chainlock: "Latest ChainLocked block",
