@@ -432,16 +432,10 @@ export function Welcome({ model, onCancel }: { model: OnboardingModel; onCancel:
     }
     startFlow(model, intent, { restoreOnly, canFile });
   };
-  const replayIntent = useRef<OnboardingFlow | null>(null);
   useEffect(() => {
     if (onCancel !== null || wait || picker.firstRun || model.busy) return;
-    const intent = replayIntent.current ?? takeWelcomeIntent(picker.window);
-    replayIntent.current = null;
-    if (!intent) return;
-    startFlow(model, intent, { restoreOnly, canFile });
-    return () => {
-      if (model.step === "welcome") replayIntent.current = intent;
-    };
+    const intent = takeWelcomeIntent(picker.window);
+    if (intent) startFlow(model, intent, { restoreOnly, canFile });
   }, [onCancel, wait, picker.firstRun, picker.window, restoreOnly, canFile, model]);
   const pickerForControl = {
     ...picker,
