@@ -4762,7 +4762,8 @@ spvPeers: Array<string>,
 caCertPath: string | null,
 /**
  * The protocol version the SDK starts at; auto-detection ratchets it
- * up. `null`: the network's floor.
+ * up. `null`: what mainnet and testnet run, the library's floor on a
+ * devnet or regtest.
  */
 initialProtocolVersion: number | null,
 /**
