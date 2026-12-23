@@ -408,7 +408,8 @@ Calls that no longer return `NotImplemented`, with the decisions the open points
   - `recover_with_mnemonic` accepts a phrase that derives the wallet with standard BIP39 or with Core's
     derivation, and only for a wallet whose seed the vault holds (`vault.recovery_mismatch` otherwise). It copies
     the old file to `vault/vault.dwv.replaced-<unix time>` before it writes the new vault, so the old secrets stay
-    recoverable with the old passphrase. It returns `wallet_not_found` for an unregistered id.
+    recoverable with the old passphrase; the engine deletes that copy and the old vault's automatic backups once the new
+    vault holds all of it (dwbackup-v1.md §2). A reset to a PIN or the device lock keeps them until the wallet takes a passphrase. It returns `wallet_not_found` for an unregistered id.
   - `destroy` deletes `vault.dwv`, its temp file and the slot O key. It keeps the replaced copies, which hold other
     wallets' seeds under an older passphrase; `status().replaced_vault_copies` counts them (`LockStatus.replacedVaultCopies`). On an encrypted vault it needs the passphrase. It is idempotent.
 - **Windows quick unlock**: not in M2. `desktop_quick_unlock_provider` stays `Unavailable`. `enroll_quick_unlock`

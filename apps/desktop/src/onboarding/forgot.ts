@@ -4,7 +4,8 @@
 
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
-import { DEVICE_CREDENTIAL, isPinCredential, pinCredential } from "../app/deviceUnlock";
+import type { DeviceUnlockStatus } from "../api/generated/types";
+import { DEVICE_CREDENTIAL, isDeviceCredential, isPinCredential, pinCredential } from "../app/deviceUnlock";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
@@ -37,6 +38,12 @@ export const ForgotText = {
   walletsWithoutSecrets: (names: string[]) => t("onboarding.forgot.walletsWithoutSecrets", { names: listedNames(names) }),
 };
 
+/** Whether a passphrase the user typed opens the vault a reset replaces, so its copy can still be opened:
+ * a PIN's or the phone's lock's secret goes with the reset. `unlock`: the phone's answer before the reset,
+ * `null` until it came. */
+export const opensWithTyped = (unlock: Pick<DeviceUnlockStatus, "pin" | "protected"> | null, mobile: boolean): boolean =>
+  !mobile || (unlock !== null && !unlock.pin && !unlock.protected);
+
 /** The names joined, each isolated on its own when it needs it, so a bidi control in one cannot
  * reorder the names after it. */
 const listedNames = (names: string[]) => listed(names.map((n) => show(n, { locale: undefined, isolate: t.language.dir === "rtl" })));
@@ -56,6 +63,8 @@ export class ForgotPassphraseModel extends Model {
   error: string | null = null;
   /** Names of the wallets left watch-only by the recovery. */
   walletsWithoutSecrets: string[] = [];
+  /** The replaced vault is kept, and nothing said so yet: a reset to a PIN or the phone's lock keeps it always. */
+  oldVaultStays = false;
   #bip39 = "";
   #names = new Map<string, string>();
 
@@ -156,6 +165,7 @@ export class ForgotPassphraseModel extends Model {
       if (biometric && isPinCredential(passphrase)) await this.api.setPinBiometric?.(passphrase, true).catch(() => undefined);
       this.#dropSecrets();
       this.walletsWithoutSecrets = result.walletsWithoutSecrets.map((id) => nameOf(id, this.#names));
+      this.oldVaultStays = this.others.length === 0 && (isPinCredential(passphrase) || isDeviceCredential(passphrase));
       this.#go("done");
     } catch (e) {
       this.#dropSecrets();

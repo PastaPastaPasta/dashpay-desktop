@@ -116,6 +116,7 @@ use crate::vote::VoteSigner;
 use crate::{SignerError, VaultError};
 
 mod compat;
+mod copies;
 mod device;
 mod links;
 pub(crate) mod masternode;
@@ -785,9 +786,21 @@ pub struct CheckedPassphraseChange {
     new: Zeroizing<Vec<u8>>,
     /// Slot P as checked: the vault id and its wrapped data key.
     slot: (Vec<u8>, crypto::Sealed),
+    copies_follow: bool,
     /// Nobody can give the old passphrase any more
     /// ([`Vault::check_lost_passphrase_change`]).
     lost: bool,
+}
+
+impl CheckedPassphraseChange {
+    /// The new passphrase is one the user types: the copies the app made
+    /// under earlier ones follow it ([`Vault::old_copies_follow`]).
+    pub fn copies_follow(self) -> Self {
+        Self {
+            copies_follow: true,
+            ..self
+        }
+    }
 }
 
 impl std::fmt::Debug for CheckedPassphraseChange {
@@ -1220,6 +1233,7 @@ impl Vault {
                         kdf,
                         salt: salt.to_vec(),
                         wrapped_dek,
+                        copies_follow: Some(false),
                     }),
                     None,
                 )
@@ -1326,6 +1340,7 @@ impl Vault {
                 kdf,
                 salt: salt.to_vec(),
                 wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
+                copies_follow: Some(false),
             });
             // Keep `slot_o` recorded until the OS-store copy is actually deleted,
             // so a failed delete or crash never orphans the key without a record.
@@ -1609,6 +1624,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow: false,
             lost: false,
         })
     }
@@ -1631,6 +1647,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow: false,
             lost: true,
         })
     }
@@ -1647,6 +1664,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow,
             lost,
         } = change;
         let writer = self.writer();
@@ -1673,6 +1691,7 @@ impl Vault {
             kdf,
             salt: salt.to_vec(),
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
+            copies_follow: Some(copies_follow),
         });
         let retired = device::enrollment(&next);
         next.slot_b = None;
@@ -3799,6 +3818,35 @@ impl Vault {
         bip39_passphrase: &[u8],
         new_passphrase_bytes: &[u8],
     ) -> Result<Vec<WalletId>, VaultError> {
+        self.recover(
+            wallet,
+            phrase,
+            bip39_passphrase,
+            new_passphrase_bytes,
+            false,
+        )
+    }
+
+    /// [`Self::recover_with_mnemonic`] to a passphrase the user types: what
+    /// the replaced vault left follows it ([`Self::old_copies_follow`]).
+    pub fn recover_to_typed_passphrase(
+        &self,
+        wallet: &WalletId,
+        phrase: &[u8],
+        bip39_passphrase: &[u8],
+        new_passphrase_bytes: &[u8],
+    ) -> Result<Vec<WalletId>, VaultError> {
+        self.recover(wallet, phrase, bip39_passphrase, new_passphrase_bytes, true)
+    }
+
+    fn recover(
+        &self,
+        wallet: &WalletId,
+        phrase: &[u8],
+        bip39_passphrase: &[u8],
+        new_passphrase_bytes: &[u8],
+        copies_follow: bool,
+    ) -> Result<Vec<WalletId>, VaultError> {
         let pw = new_passphrase(new_passphrase_bytes)?;
         let secret = [false, true]
             .into_iter()
@@ -3844,6 +3892,7 @@ impl Vault {
             )?,
             kdf,
             salt: salt.to_vec(),
+            copies_follow: Some(copies_follow),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
         let seed = encode_seed(&secret);
