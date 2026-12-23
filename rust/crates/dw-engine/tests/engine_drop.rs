@@ -61,5 +61,6 @@ fn a_dropped_engine_waits_for_its_threads_in_the_background() {
 
     finish.send(()).unwrap();
     until("the drop's thread ends", || threads("dw-engine-drop") == 0);
-    assert_eq!(threads("dw-engine"), 0, "every thread ended before it");
+    // A joined thread may stay listed for a moment.
+    until("every thread ends", || threads("dw-engine") == 0);
 }
