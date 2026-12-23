@@ -483,3 +483,12 @@ export const buttonsOverText = (row: Locator, text: string, buttons: string) =>
     },
     [text, buttons] as const,
   );
+
+/** The web view says the network is gone, or back. Not Playwright's `setOffline`: that also cuts the page off
+ * from its own files, which the app carries with it. */
+export async function network(page: Page, online: boolean) {
+  await page.evaluate((on) => {
+    Object.defineProperty(navigator, "onLine", { configurable: true, get: () => on });
+    window.dispatchEvent(new Event(on ? "online" : "offline"));
+  }, online);
+}

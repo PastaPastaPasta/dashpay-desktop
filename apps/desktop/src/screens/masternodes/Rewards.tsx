@@ -62,10 +62,10 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
   const active = (since: number) => mounted.current && !walletGateClosed() && since === lockGeneration();
   const records = useQuery({
     queryKey: mnKeys.withdrawals(hash), queryFn: () => backend.mnWithdrawals(hash),
-    refetchInterval: PLATFORM_REFRESH_MS, refetchOnMount: "always", retry: false, networkMode: "always",
+    refetchInterval: PLATFORM_REFRESH_MS, refetchOnMount: "always", retry: false, refetchOnReconnect: false,
   });
   const quote = useQuery({
-    queryKey: mnKeys.quote(walletId, hash), networkMode: "always",
+    queryKey: mnKeys.quote(walletId, hash), refetchOnReconnect: false,
     queryFn: async () => {
       if (!onlineManager.isOnline()) throw new Said(t(`${P}.unverified`));
       let timer: ReturnType<typeof setTimeout> | undefined;
