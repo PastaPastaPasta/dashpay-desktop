@@ -1,4 +1,5 @@
-import { readFileSync } from "node:fs";
+import { readdirSync, readFileSync } from "node:fs";
+import { join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { expect, it } from "vitest";
 import { DETAILS, errorMessage, saysWhy } from "./errorText";
@@ -17,4 +18,10 @@ it("knows the refusals that only the engine's words tell apart, as the engine wr
   expect(errorMessage(refused("This swap was already sent. Its deposit address must not be paid again."))).toBe("This swap was already sent. Don't pay its deposit address again.");
   expect(errorMessage(refused("Bitrefill asks for far more DASH than this card is worth. Get a new price."))).toBe("This price is far more than the card is worth. Get a new price.");
   expect(saysWhy(refused("the prepared transaction belongs to another draft"))).toBe(false);
+});
+
+it("shows a sentence the app raises itself, which no plain Error carries", () => {
+  const src = fileURLToPath(new URL("..", import.meta.url));
+  const files = (readdirSync(src, { recursive: true }) as string[]).filter((f) => /\.tsx?$/.test(f) && !/\.test\.tsx?$/.test(f));
+  expect(files.filter((f) => /new Error\(\s*t\(/.test(readFileSync(join(src, f), "utf8"))), "throw `Said`: an Error's own message is never shown").toEqual([]);
 });

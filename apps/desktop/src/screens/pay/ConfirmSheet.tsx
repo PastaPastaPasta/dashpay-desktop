@@ -8,7 +8,6 @@
 // and "Accept and pay" accepts the contact's request and pays it under one credential and one
 // lease, ended once the first broadcast returned.
 
-import { errorMessage } from "../../api/errorText";
 import { AddressLine } from "../../components/AddressLine";
 import { saysKeyLost, useDeviceProtected, useDeviceProtectedUnknown, useDeviceUnlock, usePinRecheck, usePinWaitUntil, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { BIOMETRIC_CREDENTIAL, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -809,10 +808,7 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => {
-          const text = failureText(e, chain, amountUnit, toContact, syncing);
-          return toContact && isAppError(e) && text === errorMessage(e) ? null : text;
-        };
+        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(o.text, o.error);
       }

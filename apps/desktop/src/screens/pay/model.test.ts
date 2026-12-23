@@ -253,13 +253,14 @@ describe("the engine's refusals", () => {
     expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
     // A contact payment's prepare that failed with no words of its own: no money was sent; a code with its
     // own sentence keeps it (an earlier payment to the contact may have gone), and a broadcast never reads so.
-    const contactSaid = (e: AppError) => () => (failureText(e, "test", "DASH", true) === errorMessage(e) ? null : failureText(e, "test", "DASH", true));
+    const contactSaid = (e: AppError) => () => failureText(e, "test", "DASH", true);
     expect(notSentOutcome(err("internal"), contactSaid(err("internal")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("invalid_argument"), contactSaid(err("invalid_argument")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("contact.payment_locked"), contactSaid(err("contact.payment_locked")), contactPrepareNotSent()).text).toBe(
       "Another payment to this contact may have been sent. Try again once it's settled.",
     );
     expect(broadcastFailure(err("send.broadcast_unknown"), "test", held, true, "DASH", true)).toMatchObject({ kind: "unknown", text: "The payment may have been sent: the network did not answer in time." });
+    expect(notSentOutcome(err("send.tx_too_large"), contactSaid(err("send.tx_too_large")), contactPrepareNotSent()).text).toBe("The transaction is too large. Send a smaller amount, or choose fewer coins.");
     // An internal error never headlines its engine message, even where the caller has words for others.
     const internal = { ...err("internal"), message: "internal error: Invalid identity data: No DashpayExternalAccount found for contact abc" };
     expect(notSentOutcome(internal, () => failureText(internal, "test", "DASH", true))).toEqual({ kind: "failed", text: general, error: `internal: ${internal.message}` });
@@ -413,6 +414,7 @@ describe("a contact payment waiting for the contacts to be re-checked after a la
     expect(estimateRefusal(err("platform.context_unavailable"), false, null)).toEqual({ general: "Something went wrong (platform.context_unavailable).", notice: null });
     expect(failureText(err("platform.context_unavailable"), "test")).toBe("Something went wrong (platform.context_unavailable).");
     expect(contactsUpdatingNotice(err("platform.unavailable"), true)).toBeNull();
+    expect(estimateRefusal(err("uri.payment_request_expired"), false, null).general).toBe("This payment request has expired. The payment was not sent.");
     expect(estimateRefusal(err("send.dust_amount"), true, "Too small.")).toEqual({ general: "Too small.", notice: null });
   });
 });

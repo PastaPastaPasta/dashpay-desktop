@@ -433,7 +433,7 @@ export function contactsUpdatingNotice(e: unknown, contact: boolean, accepted: s
 export function estimateRefusal(e: unknown, contact: boolean, refusal: string | null, syncing = true): { general: string | null; notice: PayNotice | null } {
   const notice = contactsUpdatingNotice(e, contact, null, syncing);
   if (notice) return { general: null, notice };
-  return { general: refusal ?? (contact ? contactDataText(e, syncing) : null) ?? errorMessage(e), notice: null };
+  return { general: refusal ?? (contact ? contactDataText(e, syncing) : requestErrorText(e)) ?? errorMessage(e), notice: null };
 }
 
 // ---------------------------------------------------------------- the payment policy (E0-13 D11)

@@ -3,6 +3,7 @@
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Said } from "../api/errorText";
 import { t } from "../i18n";
 import type { MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow } from "../api/generated/types";
 import { CLUB, HOME, newMasternodesWorld, OFFICE, OLD } from "../fixture/masternodes";
@@ -341,6 +342,7 @@ describe("Activity and errors", () => {
     expect(mnErrorText(e("masternodes.shared_registration_unknown"))).toBe("This wallet's history doesn't hold this masternode's registration.");
     expect(mnErrorText(e("internal", "fixture: the masternode list read failed"))).toBe("Something went wrong (internal).");
     expect(mnErrorText(new Error("boom"))).toBe("Something went wrong.");
+    expect(mnErrorText(new Said("Not checked yet."))).toBe("Not checked yet.");
   });
 });
 
