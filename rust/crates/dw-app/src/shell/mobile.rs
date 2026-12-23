@@ -99,8 +99,8 @@ pub fn run() {
     // no receiving app can still be reading it, and so does its copy of a
     // file the user picked.
     forget_shared(&handle);
-    if let Err(e) = forget_picked() {
-        eprintln!("dw-device: a picked file was not removed: {e}");
+    if let Some(picked) = picked_dir() {
+        crate::api::files::forget_picks(&picked);
     }
     app.run(|handle, event| match event {
         RunEvent::Ready => {
@@ -612,23 +612,19 @@ pub(crate) fn picked_dir() -> Option<std::path::PathBuf> {
     CACHE_DIR.get().cloned().flatten().map(|c| c.join("picked"))
 }
 
-/// Deletes the copies an earlier run left.
-fn forget_picked() -> io::Result<()> {
-    match picked_dir().map(std::fs::remove_dir_all) {
-        Some(Err(e)) if e.kind() != io::ErrorKind::NotFound => Err(e),
-        _ => Ok(()),
-    }
-}
-
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
-/// served directory): an export may hold private keys or the history.
+/// served directory): an export may hold private keys or the history. Where
+/// that fails, the next return to the app tries again.
 fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(cache) = cache_dir(app) {
         let dir = cache.join("share");
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => eprintln!("dw-device: shared files removed"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("dw-device: shared files not removed: {e}"),
+            Err(e) => {
+                eprintln!("dw-device: shared files not removed: {e}");
+                SHARED_PENDING.store(true, Ordering::SeqCst);
+            }
         }
     }
 }

@@ -322,6 +322,14 @@ fn forget_pick(picked: &Path, path: &Path) -> io::Result<()> {
     }
 }
 
+/// Deletes the copies an earlier run left in `picked`.
+#[cfg_attr(not(mobile), allow(dead_code))]
+pub(crate) fn forget_picks(picked: &Path) {
+    for pick in std::fs::read_dir(picked).into_iter().flatten().flatten() {
+        let _ = remove_copy(pick.path());
+    }
+}
+
 /// Copies that could not be deleted. They may hold keys.
 static LEFT: StdMutex<Vec<PathBuf>> = StdMutex::new(Vec::new());
 
@@ -784,6 +792,15 @@ mod tests {
         soon(|| !copies[1].parent().unwrap().exists());
         // One that is gone already is no error.
         forget_pick(&picked, &copies[1]).unwrap();
+
+        // The next start deletes what is left.
+        let left = [(); 2].map(|()| keep_picked(&picked, "wallet.dat", &b"key"[..], 4).unwrap());
+        mode(&left[0], 0o500);
+        forget_picks(&picked);
+        assert!(left[0].exists() && !left[1].exists());
+        mode(&left[0], 0o700);
+        soon(|| !left[0].parent().unwrap().exists());
+        forget_picks(&root.path().join("none"));
     }
 
     #[test]

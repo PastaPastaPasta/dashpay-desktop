@@ -511,16 +511,18 @@ test("Import a wallet file says to keep the file until the phone says that the a
   await expect(page.getByTestId("settings-import-keep-file")).toHaveCount(0);
 });
 
-test("Import a wallet file says to keep the file where the wallets can't be read", async ({ page }) => {
-  await openPhone(page, "funded");
-  await fromMore(page, "settings-backups");
-  await importDump(page, true);
-  await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));
-  await page.getByTestId("settings-import-run").tap();
-  await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE);
-  await page.getByTestId("settings-import-close").tap();
-  await expect(page.getByTestId("settings-import-file-sheet")).toHaveCount(0);
-});
+for (const never of [false, true])
+  test(`Import a wallet file says to keep the file where the wallets ${never ? "never come" : "can't be read"}`, async ({ page }) => {
+    await openPhone(page, "funded");
+    await fromMore(page, "settings-backups");
+    await importDump(page, true);
+    if (never) await holdRead(page, "list_wallets");
+    else await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));
+    await page.getByTestId("settings-import-run").tap();
+    await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE, { timeout: 15_000 });
+    await page.getByTestId("settings-import-close").tap();
+    await expect(page.getByTestId("settings-import-file-sheet")).toHaveCount(0);
+  });
 
 test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
