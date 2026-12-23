@@ -860,10 +860,10 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
           <span
             className={isProblem(d.status) ? "tx-detail-state is-problem" : "tx-detail-state"}
             data-state={d.status.dropped ? "dropped" : d.status.kind}
-            data-tone={compact ? (pendingFund ? "progress" : phoneStatus(d.status).tone) : undefined}
+            data-tone={compact ? (pendingFund || unconfirmed ? "progress" : phoneStatus(d.status).tone) : undefined}
             data-testid="tx-detail-status"
           >
-            {pendingFund ? t("activity.sourceDetail.status.pending") : compact ? phoneStatus(d.status).text : statusText(d.status)}
+            {unconfirmed ? t("transfer.pending.unconfirmed.status") : pendingFund ? t("activity.sourceDetail.status.pending") : compact ? phoneStatus(d.status).text : statusText(d.status)}
           </span>
         </div>
         {d.status.dropped && (
@@ -875,7 +875,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         )}
         {unconfirmed && (
           <p className="tx-detail-note" data-testid="tx-detail-unconfirmed">
-            <strong>{t("transfer.pending.unconfirmed.status")}</strong> {unconfirmedAdvice(t, unconfirmed.recipientUser ? tipName(unconfirmed.recipientUser) : undefined)}
+            {unconfirmedAdvice(t, unconfirmed.recipientUser ? tipName(unconfirmed.recipientUser) : undefined)}
           </p>
         )}
         <CoinLines walletId={walletId} txid={d.txid} />
