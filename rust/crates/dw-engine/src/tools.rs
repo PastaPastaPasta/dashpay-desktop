@@ -15,6 +15,7 @@ use dashcore::BlockHash;
 use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
 use platform_wallet::changeset::{PlatformWalletChangeSet, PlatformWalletPersistence};
 
+use crate::chain_files::SetAside;
 use crate::events::unix_now;
 use crate::session::SPV_DIR;
 use crate::{DashNetwork, EngineError, NetworkSession, WalletId};
@@ -1122,7 +1123,8 @@ impl NetworkSession {
         Ok(())
     }
 
-    /// QT-148 "Rebuild Index" equivalent: deletes the SPV chain data and
+    /// QT-148 "Rebuild Index" equivalent: deletes the SPV chain data, as a
+    /// whole or not at all ([`crate::chain_files`]), and
     /// keeps wallets, vault and app data, but for the drops' spend notes. SPV must be stopped, no wallet
     /// mixing or with a session open (`MixingActive`), and no signed
     /// round's inputs held (`InputsHeld`): the reset would hide that
@@ -1139,6 +1141,11 @@ impl NetworkSession {
             if this.platform_spv_state(&manager) != crate::SpvState::Stopped {
                 return Err(EngineError::SpvRunning);
             }
+            // A client whose stop ran out of time reads as stopped while it
+            // still saves: waited for, as it would make a new folder with
+            // only what it had not saved yet.
+            manager.spv().stop().await?;
+            this.hub.end_rebroadcast_holds();
             // Refused before any replay record is stored.
             this.expire_all_held();
             let _coinjoin = this.coinjoin.claim_reset()?;
@@ -1151,26 +1158,28 @@ impl NetworkSession {
                     (wallet, birth.saturating_sub(1))
                 })
                 .collect();
-            for (wallet, checkpoint) in &wallets {
-                this.record_rewind(&manager, *wallet, *checkpoint).await?;
-            }
-            this.record_closed_rewinds().await?;
-            // The drops' spend notes are proven against the header chain
-            // this deletes: none outlives it (#749, Q81b S3).
-            let every: Vec<WalletId> = (wallets.iter().map(|(w, _)| *w))
-                .chain(this.live()?.store.unloaded().into_iter().map(WalletId))
-                .collect();
-            this.appdb_op(move |db| {
-                (every.iter()).try_for_each(|w| crate::tx_actions::forget_spend_notes(db, *w))
-            })
-            .await?;
-            let dir = this.data_dir().join(SPV_DIR);
-            tokio::task::spawn_blocking(move || match std::fs::remove_dir_all(&dir) {
-                Ok(()) => Ok(()),
-                Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
-                Err(e) => Err(EngineError::from(e)),
+            // Aside first: a refused rename (a file held open) has stored and
+            // deleted nothing. Deleted only once every record is stored.
+            let dir = this.data_dir().to_path_buf();
+            let aside = tokio::task::spawn_blocking({
+                let dir = dir.clone();
+                move || SetAside::take(&dir)
             })
             .await??;
+            crate::chain_files::cut(&dir, "chain_reset.aside")?;
+            if let Err(e) = this.record_reset(&manager, &wallets).await {
+                if let Some(aside) = aside {
+                    tokio::task::spawn_blocking(move || aside.put_back()).await?;
+                }
+                return Err(e);
+            }
+            crate::chain_files::cut(&dir, "chain_reset.stored")?;
+            // An error leaves the chain data as it was; the records stored
+            // for its reset then have the wallets scanned again below.
+            let deleted = match aside {
+                Some(aside) => tokio::task::spawn_blocking(move || aside.delete()).await?,
+                None => Ok(()),
+            };
             // Its blocks are fetched again, and kept again if still needed.
             (manager.wallet_manager_arc().write().await).clear_awaiting_chain_lock();
             *this.hub.rescan() = None;
@@ -1182,7 +1191,28 @@ impl NetworkSession {
                 this.hub.pump.mark_balances(wallet);
             }
             this.hub.pump.mark_sync();
-            Ok(())
+            Ok(deleted?)
+        })
+        .await
+    }
+
+    /// What a reset stores before the chain data goes: each wallet's replay,
+    /// and no spend note, as those are proven against the header chain it
+    /// deletes (#749, Q81b S3).
+    async fn record_reset(
+        &self,
+        manager: &crate::session::Manager,
+        wallets: &[(WalletId, u32)],
+    ) -> Result<(), EngineError> {
+        for (wallet, checkpoint) in wallets {
+            self.record_rewind(manager, *wallet, *checkpoint).await?;
+        }
+        self.record_closed_rewinds().await?;
+        let every: Vec<WalletId> = (wallets.iter().map(|(w, _)| *w))
+            .chain(self.live()?.store.unloaded().into_iter().map(WalletId))
+            .collect();
+        self.appdb_op(move |db| {
+            (every.iter()).try_for_each(|w| crate::tx_actions::forget_spend_notes(db, *w))
         })
         .await
     }

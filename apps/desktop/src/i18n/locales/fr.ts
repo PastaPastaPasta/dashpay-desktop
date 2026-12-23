@@ -334,6 +334,7 @@ export const fr: Record<string, Message> = {
   "transfer.pending.unconfirmed.advice": "Le Dash a été utilisé : ne payez pas à nouveau sans avoir demandé à {name} s’il est arrivé.",
   "transfer.pending.unconfirmed.adviceAddress": "Le Dash a été utilisé : ne payez pas à nouveau sans avoir demandé au destinataire s’il est arrivé.",
   "dashpay.tips.paymentUnconfirmed": "Votre paiement précédent à ce nom d’utilisateur n’est pas confirmé, celui-ci ne peut donc pas être envoyé. Demandez-lui s’il est arrivé.",
+  "settings.about.support.introLog": "Contient un journal de ce que l’application a fait. Les montants, adresses, noms et clés en sont exclus. Il montre toutefois quand l’application a été utilisée.",
   "pay.request.fundedMoved": "Rien n'a été payé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau le paiement pour l'envoyer.",
   "dex.sell.fundedMoved": "Rien n'a été échangé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau l'échange pour l'envoyer.",
   "pay.funds.any": "N'importe quel solde",

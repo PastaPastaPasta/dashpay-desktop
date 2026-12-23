@@ -334,6 +334,7 @@ export const de: Record<string, Message> = {
   "transfer.pending.unconfirmed.advice": "Das Dash wurde verwendet. Frag {name}, ob es angekommen ist, bevor du noch einmal zahlst.",
   "transfer.pending.unconfirmed.adviceAddress": "Das Dash wurde verwendet. Frag beim Empfänger nach, ob es angekommen ist, bevor du noch einmal zahlst.",
   "dashpay.tips.paymentUnconfirmed": "Deine frühere Zahlung an diesen Benutzernamen ist nicht bestätigt, daher kann diese nicht gesendet werden. Frag nach, ob sie angekommen ist.",
+  "settings.about.support.introLog": "Enthält ein Protokoll dessen, was die App getan hat. Beträge, Adressen, Namen und Schlüssel sind nicht enthalten. Es zeigt aber, wann die App benutzt wurde.",
   "pay.request.fundedMoved": "Es wurde nichts gezahlt. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe die Zahlung erneut, um sie zu senden.",
   "dex.sell.fundedMoved": "Es wurde nichts getauscht. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe den Tausch erneut, um ihn zu senden.",
   "pay.funds.any": "Beliebiges Guthaben",

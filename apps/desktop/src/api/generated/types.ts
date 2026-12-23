@@ -1509,7 +1509,16 @@ screenBright?: boolean,
 /**
  * `device_locate` asks the OS where the device is.
  */
-locate?: boolean, };
+locate?: boolean,
+/**
+ * `device_share` takes `supportLog`: the app's log goes with the text.
+ */
+supportLog?: boolean,
+/**
+ * Settings lists the experimental features: a computer, and a phone's
+ * debug build.
+ */
+experiments?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -4812,7 +4821,12 @@ export type SettledByName = "abandon_tx" | "other_spend";
  * What `device_share` hands the share sheet: text, a link, a file, or
  * several of them.
  */
-export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile, };
+export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile,
+/**
+ * The text goes as the head of a file that holds the app's log
+ * (`capabilities.supportLog`), which dw-app reads.
+ */
+supportLog?: boolean, };
 
 /**
  * One share of a registration, from the wallet's history.

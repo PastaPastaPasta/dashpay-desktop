@@ -333,6 +333,7 @@ export const zh: Record<string, Message> = {
   "transfer.pending.unconfirmed.advice": "这笔 Dash 已被使用，请先向 {name} 确认是否到账，不要直接再次付款。",
   "transfer.pending.unconfirmed.adviceAddress": "这笔 Dash 已被使用，请先向收款人确认是否到账，不要直接再次付款。",
   "dashpay.tips.paymentUnconfirmed": "您之前向此用户名的付款尚未确认，因此无法发送这笔付款。请询问对方是否已到账。",
+  "settings.about.support.introLog": "包含应用操作的日志。不含金额、地址、名称和密钥。但会显示应用是在何时使用的。",
   "pay.request.fundedMoved": "未支付任何款项。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对付款后发送。",
   "dex.sell.fundedMoved": "未进行任何兑换。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对兑换后发送。",
   "pay.funds.any": "任意余额",
