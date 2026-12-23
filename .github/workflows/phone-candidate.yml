@@ -1,5 +1,6 @@
 # A release candidate publishes without a phone app whose job failed. This opens an issue for it, "Nightly failure: phone
-# builds of a release candidate" (ci/github/phone-candidate-issue.sh), closed by the next candidate that builds both.
+# builds of a release candidate" (ci/github/phone-candidate-issue.sh), closed by the next candidate published
+# with both.
 name: Phone candidate result
 
 on:

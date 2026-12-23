@@ -45,6 +45,7 @@ describe("the support report", () => {
     network: "testnet",
     os: "linux",
     mobile: false,
+    logAttached: false,
     layout: "regular",
     language: "en",
     userAgent: "/dash-spv:0.40.0/",
@@ -62,7 +63,7 @@ describe("the support report", () => {
         "Language: en",
         "Node user agent: /dash-spv:0.40.0/",
         "Sync: syncing (headers 50%), 8 peers, tip 1000, no progress for 90 s",
-        "Logs: dashpay.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
+        "Logs: app.log in the logs folder (Settings ▸ About ▸ Open logs folder).",
       ].join("\n"),
     );
   });
@@ -76,14 +77,15 @@ describe("the support report", () => {
   it("says how far a look through past blocks is, and how long it has run", () => {
     const scan = { fromHeight: 2_167_092, height: 2_249_405, targetHeight: 2_593_147, blocksRead: 20_805, wentBack: false, runningSecs: 2_122 };
     const sync = { running: true, activePhase: "filters", tipHeight: 2_593_147, connectedPeers: 8, caughtUp: false, secondsSinceProgress: 2, phases: [], scan } as SupportFacts["sync"];
-    expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 2167092 to 2249405 for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
+    expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 216… to 224… for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
   });
 
-  it("says where the logs are, and that a phone keeps none", () => {
-    expect(supportReport(facts)).toContain("Logs: dashpay.log in the logs folder");
-    const phone = supportReport({ ...facts, mobile: true, layout: "compact" });
-    expect(phone).toContain("Logs: a phone or tablet keeps no log files.");
-    expect(phone).not.toContain("dashpay.log");
+  it("says where the logs are, and whether a phone's goes along", () => {
+    expect(supportReport(facts)).toContain("Logs: app.log in the logs folder");
+    const phone = { ...facts, mobile: true, layout: "compact" as const };
+    expect(supportReport({ ...phone, logAttached: true })).toContain("Logs: attached.");
+    expect(supportReport(phone)).toContain("Logs: not attached.");
+    expect(supportReport(phone)).not.toContain("app.log");
   });
 
   it("says when sync is not known", () => {
