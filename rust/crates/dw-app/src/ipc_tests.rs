@@ -827,6 +827,16 @@ fn a_command_of_every_facade_over_ipc() {
         demo.ok("dashpay_status", json!({ "walletId": wallet })),
         json!({ "kind": "noIdentity", "reason": "waitingForSync" })
     );
+    // A lookup that gets no answer ends what an earlier one proved.
+    let state = demo.state();
+    let names = &state.proved_names;
+    names.note_lookup("bob", Some("their identity"));
+    demo.call(
+        "resolve_user",
+        json!({ "walletId": wallet, "username": "bob" }),
+    )
+    .unwrap_err();
+    assert_eq!(names.of_identity("their identity"), None);
     // The engine's own refusal crosses with its code and typed data.
     let e = demo.err(
         "dashpay_sync_now",
@@ -1982,11 +1992,25 @@ fn the_last_prepared_handle_goes_to_one_prepare() {
     let draft = demo.ok("new_tx_draft", json!({ "walletId": wallet.to_string() }));
     let draft_id = draft.as_u64().unwrap();
     let state = demo.app.state::<crate::state::AppState>();
+    let to = demo.ok(
+        "current_receive_address",
+        json!({ "walletId": wallet.to_string() }),
+    );
+    demo.ok(
+        "draft_set_recipients",
+        json!({ "draft": draft_id, "recipients": [{
+            "address": to["address"],
+            "amount": 100_000,
+            "subtractFeeFromAmount": false,
+            "label": null,
+            "message": null,
+        }] }),
+    );
     let grant = || {
         demo.ok(
             "authorize",
             json!({
-                "purpose": { "kind": "spend", "maxDuffs": 1000 },
+                "purpose": { "kind": "payment", "maxDuffs": 110_000, "to": { "kind": "draft", "draft": draft_id } },
                 "walletId": wallet.to_string(),
                 "credential": { "kind": "unencrypted" },
             }),
@@ -2028,12 +2052,12 @@ fn the_last_prepared_handle_goes_to_one_prepare() {
         .map(|r| r.as_ref().unwrap_err()["code"] == "app.too_many_handles")
         .collect();
     assert_eq!(full.iter().filter(|f| **f).count(), 1, "{results:?}");
-    // The loser's grant was not redeemed: it is still good for a spend.
+    // The loser's grant was not redeemed: it is still good for the payment.
     let session = tauri::async_runtime::block_on(state.session()).unwrap();
     let loser = &grants[full.iter().position(|f| *f).unwrap()];
     session
         .vault()
-        .check_grant(loser, dw_vault::GrantKind::Spend, Some(&wallet.0))
+        .check_grant(loser, dw_vault::GrantKind::Payment, Some(&wallet.0))
         .expect("the loser's grant is unspent");
     // The winner's prepare failed (no coins): its reservation went back.
     let last = state.sends.reserve_prepared(draft_id).expect("the 64th");

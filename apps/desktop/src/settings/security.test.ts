@@ -212,10 +212,14 @@ async function wipeReady(api: Backend = b) {
 
 describe("wipe", () => {
   it("D47: the copies of earlier vaults a recovery left are counted, and the wipe sheet's line says one or many", async () => {
+    install("two-wallets");
     const before = await b.lockStatus();
     expect(before.replacedVaultCopies).toBeUndefined();
     const id = before.walletsWithSecrets[0];
     await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "a new passphrase for the vault");
+    expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
+    // The next reset is of the only wallet left with keys: nothing of that vault has to stay.
+    await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "another passphrase for the vault");
     expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
     expect(SecurityText.wipeKeepsCopies(1)).toBe(
       "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",

@@ -193,9 +193,25 @@ pub struct DevicePrompt {
     pub subtitle: Option<String>,
     /// The cancel button (Android; iOS names it itself).
     pub cancel: String,
+    /// The language of the words above (a BCP 47 tag): a payment's prompt is
+    /// worded here in it ([`Self::for_payment`]).
+    #[ts(optional, as = "Option<String>")]
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl DevicePrompt {
+    /// The prompt of a payment's approval: its lines are the payment's,
+    /// whatever the window asked them to be.
+    pub(crate) fn for_payment(self, words: &crate::payment_words::PaymentWords) -> Self {
+        let (title, subtitle) = words.lines(self.language.as_deref());
+        Self {
+            title,
+            subtitle,
+            ..self
+        }
+    }
+
     fn checked(self) -> Result<Self, AppError> {
         let fits = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
         if !fits(&self.title, 120)
@@ -2567,6 +2583,7 @@ pub(crate) mod fake {
         pub invalidated: Mutex<Vec<String>>,
         pub script: Mutex<VecDeque<Outcome>>,
         pub prompts: Mutex<Vec<String>>,
+        pub last_prompt: Mutex<Option<DevicePrompt>>,
         pub reason: Mutex<Option<DeviceUnavailableReason>>,
         pub no_biometrics: Mutex<bool>,
         pub state_error: Mutex<Option<DeviceStoreError>>,
@@ -2819,6 +2836,7 @@ pub(crate) mod fake {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
+            *self.last_prompt.lock().unwrap() = Some(prompt.clone());
             let gate = self.prompt_gate.lock().unwrap().take();
             if let Some(gate) = gate {
                 let _ = gate.recv_timeout(HELD);
@@ -3214,6 +3232,7 @@ mod tests {
             title: "Unlock".into(),
             subtitle: None,
             cancel: "Cancel".into(),
+            language: None,
         };
         assert!(ok.clone().checked().is_ok());
         assert!(
@@ -3253,6 +3272,7 @@ mod tests {
             title: "t".into(),
             subtitle: None,
             cancel: "c".into(),
+            language: None,
         };
         assert!(matches!(
             s.get(&label(1), &prompt),

@@ -25,9 +25,11 @@
 //                                       for a sequence; the last one stays); `hold` waits for
 //                                       `answerPrompt`. `promptMs=<ms>` is how long a prompt shows.
 
-import type { AppError, DevicePrompt, DeviceUnlockStatus, PinProbeStatus } from "../api/generated/types";
+import type { AppError, DevicePrompt, DeviceUnlockStatus, GrantPurposeSpec, PaymentTarget, PinProbeStatus } from "../api/generated/types";
+import { sendWords } from "../components/sendWords";
 import { pinOf } from "../app/deviceUnlock";
 import { isPinCredential, pinCredential } from "../app/pin";
+import { shortId } from "../contacts/model";
 import type { World } from "./scenarios";
 import { DEFAULT_UI_SETTINGS } from "./settings";
 import { defaultAutoLockSecs } from "../settings/autoLock";
@@ -302,6 +304,39 @@ const ANSWER_ERRORS: Record<Exclude<PromptAnswer, "ok" | "hold">, AppError> = {
   timeout: fail("app.device_unlock_timeout", "fixture: the prompt timed out"),
 };
 
+/** dw-app's `payment_words`: a payment's prompt says the amount and whom it pays, read from the payment
+ * itself, not the words the window sent. */
+function paymentPrompt(world: World, payload: Record<string, unknown>, prompt: DevicePrompt): DevicePrompt {
+  const purposes = [payload.purpose, ...((payload.purposes as unknown[] | undefined) ?? [])] as (GrantPurposeSpec | undefined)[];
+  const payment = purposes.find((p) => p?.kind === "payment");
+  if (payment?.kind !== "payment") return prompt;
+  const { duffs, payees } = paidBy(world, payment.to);
+  // Not in this world: the handler answers.
+  if (duffs === 0) return prompt;
+  const unit = world.launch.network.kind === "mainnet" ? "DASH" : "tDASH";
+  const [whole, frac] = (duffs / 1e8).toFixed(8).split(".");
+  const amount = `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")} ${unit}`;
+  const short = (s: string) => (s.startsWith("@") || s.includes("…") || s.length <= 17 ? s : `${s.slice(0, 8)}…${s.slice(-8)}`);
+  const who = payees.length === 0 ? "" : short(payees[0]) + (payees.length > 1 ? ` +${payees.length - 1}` : "");
+  const { head, tail } = sendWords(amount, who);
+  return { ...prompt, title: head, subtitle: who ? tail : undefined };
+}
+
+/** Whom a payment pays and how much: a contact by its username once a lookup found it with them, else by its short id. */
+function paidBy(world: World, to: PaymentTarget): { duffs: number; payees: string[] } {
+  if (to.kind === "address") return { duffs: to.amountDuffs, payees: [to.address] };
+  if (to.kind === "psbt") {
+    const psbt = world.tools.psbts[to.psbt];
+    const out = psbt?.outputs.filter((o) => !o.isMine) ?? [];
+    return { duffs: out.reduce((n, o) => n + o.amount, psbt?.fee ?? 0), payees: out.map((o) => o.address ?? "") };
+  }
+  const d = world.send.drafts[to.draft];
+  const contact = d?.contact && world.dashpay.contacts.find((c) => c.summary.contact === d.contact!.contact);
+  const name = contact?.summary.username;
+  const payees = contact ? [name && world.dashpay.provedNames?.[name] === contact.summary.contact ? `@${name}` : shortId(contact.summary.contact)] : (d?.recipients.map((r) => r.address) ?? []);
+  return { duffs: d?.recipients.reduce((n, r) => n + r.amount, 0) ?? 0, payees };
+}
+
 /** The commands that show the system prompt, with its text; `null` for none (the handler then
  * answers, refusing a device credential the vault does not take). Biometric-only prompts are a
  * passphrase wallet's biometric unlock. */
@@ -331,8 +366,8 @@ export function promptFor(world: World, cmd: string, payload: Record<string, unk
       return prompt && phone.lock === "biometric" ? { prompt, biometricOnly: true } : null;
   }
   // A PIN wallet's biometric item (`CredentialSpec::Biometric`).
-  if (credential?.kind === "biometric" && credential.prompt && phone.pin && world.lock.quickUnlockEnrolled && phone.lock === "biometric") return { prompt: credential.prompt, biometricOnly: true };
-  return credential?.kind === "device" && credential.prompt && isProtected ? { prompt: credential.prompt, biometricOnly: false } : null;
+  if (credential?.kind === "biometric" && credential.prompt && phone.pin && world.lock.quickUnlockEnrolled && phone.lock === "biometric") return { prompt: paymentPrompt(world, payload, credential.prompt), biometricOnly: true };
+  return credential?.kind === "device" && credential.prompt && isProtected ? { prompt: paymentPrompt(world, payload, credential.prompt), biometricOnly: false } : null;
 }
 
 /** Held prompts (`prompt=hold`), oldest first. */
