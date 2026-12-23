@@ -320,6 +320,14 @@ impl PlatformWalletPersistence for WalletStore {
             }
             return Err(PersistenceError::backend(e));
         }
+        if let Some(replay) = replay()
+            && let Some(core) = &changeset.core
+            && let Err(e) = replay.before_store(WalletId(wallet_id), core)
+        {
+            tracing::error!(wallet = %WalletId(wallet_id), error = %e, "a batch is not stored: the replay's start could not be lowered to it");
+            replay.note_store_failed(WalletId(wallet_id));
+            return Err(PersistenceError::backend(e));
+        }
         let mined = crate::fork_marks::mined_again(&changeset);
         // A claim sweep's note lands before the sweep itself (#797): a stop
         // after the sweep is saved still has the note, and a note written

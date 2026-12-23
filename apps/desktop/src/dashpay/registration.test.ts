@@ -397,7 +397,7 @@ describe("refusals of a start", () => {
     );
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: null }), amount)).toMatch(/can't yet tell/);
     expect(startErrorText(appError("name.taken"), amount)).toBe("Username taken. Choose another one.");
-    expect(startErrorText(new Error("boom"), amount)).toBe("boom");
+    expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });
 
   it("from the Platform balance, its own refusals say what the balance lacks or what holds it", () => {
