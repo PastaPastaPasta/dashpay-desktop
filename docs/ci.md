@@ -80,18 +80,19 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
   except the jobs that must be hosted. A fork's pull request can still wait this way. If a run is stuck,
   `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel` ends it; a plain cancel does not.
 
-**The build pool.** `ci.yml`'s Rust jobs (Rust lint, and the Rust tests' shards, extra checks and fee bounds) run on
+**The build pool.** `ci.yml`'s Rust lint and the Rust tests' library, binary and integration shards run on
 `dash-x64-build`, the organization's pool of single-use VMs, while it has room, and on `ubuntu-24.04` otherwise:
 
 - `changes` asks the public status board once per run (`ci/github/rust-pool.sh`). Three runners idle beyond the jobs
-  already waiting is room; a board that is down or over ten minutes old is not. All of the run's Rust jobs go the
+  already waiting is room; a board that is down or over ten minutes old is not. These jobs all go the
   same way.
 - A fork's or a bot's pull request, and a dispatch, always take hosted runners. So does library shard 1 on `main`: it saves
   the `ci-Linux` cache every other job restores.
 - The VMs have Docker and Node but no compiler. `.github/actions/pool-runner` adds one, clang, CMake, rustup (pinned by
   SHA-256) and 8 GB of swap. It also mounts the workspace at the hosted runners' path, so that the Rust cache matches,
   and links `.cargo` where that cache unpacks it. Ubuntu packages are downloaded in every job there, not cached.
-- The pool stops a job after 90 minutes.
+- The pool stops a job after 90 minutes, and its slowest host takes about four times as long as its fastest. So the
+  extra checks (doc tests, bindings, debug features), the longest job, stay hosted, and so do the fee bounds.
 - `gh variable set DW_RUST_POOL --repo dashpay/dashpay-desktop --body off` keeps every new run on hosted runners. A run
   that already chose the pool stays there: if the pool goes down, cancel it and re-run all of its jobs.
 

@@ -3,8 +3,8 @@
 # `free=false`, and they run on GitHub-hosted runners (docs/ci.md, "Runners"). GitHub has no fallback between runner
 # labels, so the choice is made once, before the jobs start.
 #
-# Room is three runners idle beyond the jobs already waiting: a run has up to seven Rust jobs of 15 to 45 minutes, so
-# it holds each runner for two or three. State that cannot be read, or is over ten minutes old, is no room.
+# Room is three runners idle beyond the jobs already waiting: a run has up to five Rust jobs there, of 15 to 75
+# minutes depending on the host. State that cannot be read, or is over ten minutes old, is no room.
 #
 #   rust-pool.sh         reads RUST_POOL_STATUS (the status board's CI endpoint); needs curl and jq
 set -euo pipefail
