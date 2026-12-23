@@ -2158,7 +2158,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported" | "invalidPath" | "forbiddenPath";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -6817,7 +6817,11 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean,
+/**
+ * Where the Trezor keeps the account, such as `m/44'/5'/0'`.
+ */
+trezorPath: string | null, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**

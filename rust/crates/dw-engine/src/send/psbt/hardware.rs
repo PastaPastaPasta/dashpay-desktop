@@ -2,6 +2,7 @@ use std::str::FromStr;
 use std::sync::Arc;
 
 use dashcore::Address;
+use dw_hw::{Account, AccountPath};
 use dw_psbt::PartiallySignedTransaction as Psbt;
 use dw_vault::{GrantKind, VaultError};
 use key_wallet::bip32::{ChildNumber, DerivationPath, ExtendedPubKey};
@@ -127,11 +128,28 @@ pub(super) fn check_fee(psbt: &Psbt, analysis: &dw_psbt::Analysis) -> Result<(),
     super::check_fee_rate(fee.saturating_mul(1000) / min_signed_size.max(1) as u64)
 }
 
+/// `paths` of the wallet's own addresses as the device of `account` knows them.
+pub(super) fn device_paths(account: &Account, paths: dw_psbt::KeyPaths) -> dw_psbt::KeyPaths {
+    paths
+        .into_iter()
+        .map(|(input, path)| (input, account.path().on_device(path, account.network())))
+        .collect()
+}
+
 impl NetworkSession {
+    /// Reads an account of the connected Trezor and has its first address
+    /// confirmed on it, for [`Self::import_trezor_account`]. `path` is the
+    /// account's, such as `m/44'/5'/1'`; `None` is the first Dash account.
+    /// Returns the account's key and the address.
     pub async fn trezor_account(
         self: &Arc<Self>,
         operation_id: String,
+        path: Option<String>,
     ) -> Result<(String, String), EngineError> {
+        let path = match path {
+            Some(text) => text.parse()?,
+            None => AccountPath::first(self.network.core_network())?,
+        };
         let operation = self.trezor_prompts.start(operation_id)?;
         let this = Arc::clone(self);
         self.on_runtime(async move {
@@ -139,13 +157,14 @@ impl NetworkSession {
             this.pending_trezor.lock().unwrap().take();
             let network = this.network.core_network();
             let epoch = this.vault.epoch();
-            let (key, address) = this
+            let (account, address) = this
                 .hardware_request(epoch, operation, move |interaction| {
-                    dw_hw::pair(network, interaction)
+                    dw_hw::pair(network, &path, interaction)
                 })
                 .await?;
-            *this.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
-            Ok((key.to_string(), address.to_string()))
+            let xpub = account.key().to_string();
+            *this.pending_trezor.lock().unwrap() = Some((account, std::time::Instant::now()));
+            Ok((xpub, address.to_string()))
         })
         .await
     }
@@ -174,9 +193,33 @@ impl NetworkSession {
         Ok(result?)
     }
 
-    pub(super) async fn hardware_key(&self, id: WalletId) -> Result<ExtendedPubKey, EngineError> {
+    pub(super) async fn hardware_account(&self, id: WalletId) -> Result<Account, EngineError> {
         self.refuse_while_restored()?;
-        self.device_account_key(id).await
+        self.device_account(id).await
+    }
+
+    /// The account `id` watches, where its device keeps it.
+    pub(crate) async fn device_account(&self, id: WalletId) -> Result<Account, EngineError> {
+        let key = self.device_account_key(id).await?;
+        let path = match self.trezor_path(id).await? {
+            Some(path) => path,
+            None => AccountPath::first(key.network)?,
+        };
+        Ok(Account::new(path, key)?)
+    }
+
+    /// Where a paired Trezor keeps the account of `id`; `None` for the first
+    /// Dash account.
+    pub(crate) async fn trezor_path(
+        &self,
+        id: WalletId,
+    ) -> Result<Option<AccountPath>, EngineError> {
+        let stored = self
+            .appdb_op(move |db| {
+                db.setting(&id.to_string(), crate::multiwallet::TREZOR_PATH_SETTING)
+            })
+            .await?;
+        Ok(stored.map(|text| text.parse()).transpose()?)
     }
 
     pub(crate) async fn device_account_key(
@@ -205,6 +248,7 @@ impl NetworkSession {
     async fn hardware_address(
         &self,
         id: WalletId,
+        account: &Account,
         text: String,
     ) -> Result<(Address, DerivationPath), EngineError> {
         let address = Address::from_str(&text)
@@ -216,7 +260,7 @@ impl NetworkSession {
         let path = own_funds_address_info(&state.core_wallet, &address)
             .ok_or(EngineError::AddressNotMine(text))?
             .path;
-        Ok((address, path))
+        Ok((address, account.path().on_device(path, account.network())))
     }
 
     pub async fn trezor_verify_address(
@@ -230,10 +274,10 @@ impl NetworkSession {
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let epoch = this.vault.epoch();
-            let key = this.device_account_key(id).await?;
-            let (address, path) = this.hardware_address(id, address).await?;
+            let account = this.device_account(id).await?;
+            let (address, path) = this.hardware_address(id, &account, address).await?;
             this.hardware_request(epoch, operation, move |interaction| {
-                dw_hw::verify_address(&key, &path, &address, interaction)
+                dw_hw::verify_address(&account, &path, &address, interaction)
             })
             .await?;
             this.require_wallet(&id)?;
@@ -254,18 +298,18 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
-            let key = this.hardware_key(id).await?;
+            let account = this.hardware_account(id).await?;
             let epoch = this.vault.epoch();
             this.vault
                 .check_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             dw_hw::validate_message(&message)?;
-            let (address, path) = this.hardware_address(id, address).await?;
+            let (address, path) = this.hardware_address(id, &account, address).await?;
             operation.check_active()?;
             this.vault
                 .redeem_grant(&grant_id, GrantKind::SignMessage, Some(&id.0))?;
             let signature = this
                 .hardware_request(epoch, operation, move |interaction| {
-                    dw_hw::sign_message(&key, &path, &address, &message, interaction)
+                    dw_hw::sign_message(&account, &path, &address, &message, interaction)
                 })
                 .await?;
             this.require_wallet(&id)?;
@@ -344,7 +388,7 @@ impl NetworkSession {
         grant_id: String,
         operation_id: String,
         sign: impl FnOnce(
-            &ExtendedPubKey,
+            &Account,
             Psbt,
             &dw_psbt::KeyPaths,
             Option<(usize, DerivationPath)>,
@@ -357,12 +401,13 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
-            let key = this.hardware_key(id).await?;
+            let account = this.hardware_account(id).await?;
+            let network = account.network();
             let epoch = this.vault.epoch();
             this.vault
                 .check_grant(&grant_id, GrantKind::Spend, Some(&id.0))?;
             dw_hw::validate_shape(&psbt)?;
-            check_fee(&psbt, &dw_psbt::analyze(&psbt, key.network))?;
+            check_fee(&psbt, &dw_psbt::analyze(&psbt, network))?;
             let wallet = this.wallet(&id).await?;
             let (owned, change) = {
                 let state = crate::wallet_read::info_of(&wallet).await?;
@@ -374,15 +419,17 @@ impl NetworkSession {
                         .enumerate()
                         .find_map(|(index, output)| {
                             let address =
-                                Address::from_script(&output.script_pubkey, key.network).ok()?;
+                                Address::from_script(&output.script_pubkey, network).ok()?;
                             let path = own_funds_address_info(info, &address)?.path;
                             matches!(path.as_ref().get(3), Some(ChildNumber::Normal { index: 1 }))
-                                .then_some((index, path))
+                                .then(|| (index, account.path().on_device(path, network)))
                         });
-                (ownership(info, &psbt, key.network), change)
+                (ownership(info, &psbt, network), change)
             };
-            dw_hw::validate_payment(&key, &psbt, &owned.paths, change.clone())?;
-            let outflow = owned.outflow(&psbt).ok_or(PsbtFailure::FeeUnknown)?;
+            let outflow = owned.outflow(&psbt).ok_or(PsbtFailure::FeeUnknown);
+            let paths = device_paths(&account, owned.paths);
+            dw_hw::validate_payment(&account, &psbt, &paths, change.clone())?;
+            let outflow = outflow?;
             this.hardware_coins(id, &psbt).await?;
             operation.check_active()?;
             let max_duffs = this
@@ -395,7 +442,7 @@ impl NetworkSession {
             }
             let signed = this
                 .hardware_request(epoch, Arc::clone(&operation), move |interaction| {
-                    sign(&key, psbt, &owned.paths, change, interaction)
+                    sign(&account, psbt, &paths, change, interaction)
                 })
                 .await?;
             let tx = dw_psbt::extract(&signed).map_err(PsbtFailure::from)?;

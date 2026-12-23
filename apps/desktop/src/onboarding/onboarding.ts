@@ -19,6 +19,7 @@ import { failureText, Model } from "./model";
 import { passphraseProblem } from "./passphrase";
 import { drawChallenge, systemRandom, type VerifyChip } from "./phraseCheck";
 import { PhraseEntry } from "./phraseEntry";
+import { accountPath, MAX_ACCOUNT, parseAccount, parsePath, type TrezorNetwork } from "./trezorPath";
 import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
 export type OnboardingStep =
@@ -142,6 +143,11 @@ export class OnboardingModel extends Model {
   readonly file: ImportFileModel | null;
   readonly device?: DeviceApi;
   account: TrezorAccount | null = null;
+  /** The Trezor account to add: a Dash account by number, or a custom path. */
+  trezorBy: "account" | "path" = "account";
+  trezorAccountText = "1";
+  trezorPathText = "";
+  trezorProblem: string | null = null;
 
   #phrase: string | null = null;
   /** dw-app's check for the new phrase: the positions asked, and the ticket that records the answer
@@ -233,13 +239,38 @@ export class OnboardingModel extends Model {
     this.#go("hardware");
   }
 
+  setTrezorAccount(change: Partial<Pick<OnboardingModel, "trezorBy" | "trezorAccountText" | "trezorPathText">>) {
+    if (this.busy) return;
+    Object.assign(this, change);
+    this.trezorProblem = null;
+    this.failure = null;
+    this.changed();
+  }
+
+  get firstTrezorPath(): string {
+    return accountPath(this.network as TrezorNetwork, 1);
+  }
+
+  /** Where the account chosen is on the device; `null` when what is typed names none. */
+  get trezorPath(): string | null {
+    if (this.trezorBy === "path") return parsePath(this.trezorPathText);
+    const account = parseAccount(this.trezorAccountText);
+    return account === null ? null : accountPath(this.network as TrezorNetwork, account);
+  }
+
   async connectHardware() {
     const device = this.device;
-    if (!device || this.step !== "hardware") return;
+    if (!device || this.step !== "hardware" || this.busy) return;
+    const path = this.trezorPath;
+    if (path === null) {
+      this.trezorProblem = t(this.trezorBy === "path" ? "onboarding.hardware.errors.invalidPath" : "onboarding.hardware.accounts.numberProblem", { max: MAX_ACCOUNT });
+      this.changed();
+      return;
+    }
     await this.#exclusive(async () => {
       this.failure = null;
       try {
-        const account = await device.trezorAccount();
+        const account = await device.trezorAccount(path);
         if (this.#stale) return;
         this.account = account;
       } catch (error) {
@@ -865,6 +896,10 @@ export class OnboardingModel extends Model {
     this.passphraseRoute = false;
     this.#backupLater = false;
     this.account = null;
+    this.trezorBy = "account";
+    this.trezorAccountText = "1";
+    this.trezorPathText = "";
+    this.trezorProblem = null;
     this.#fileInputs = null;
     this.restoredCount = 0;
     this.restoredSkipped = null;

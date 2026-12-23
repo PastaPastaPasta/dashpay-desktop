@@ -752,11 +752,14 @@ pub enum HardwareReason {
     Mismatch,
     PairingExpired,
     Unsupported,
+    InvalidPath,
+    ForbiddenPath,
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
     Missing, Multiple, Busy, Usb, Transport, Firmware, Model, Version, Backup, Safety, Universal,
     NotReady, WrongPin, PinTimeout, PassphraseMismatch, InvalidInput, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
+    InvalidPath, ForbiddenPath,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).

@@ -7,7 +7,7 @@
 // backup's crypto (the passphrase that wrapped it is kept in the clear), and the leases of a
 // closed or removed wallet, which the engine revokes.
 
-import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
+import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, HardwareReason, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
@@ -121,6 +121,9 @@ export interface SettingsWorld {
   trezorPairedAt?: number;
   /** A Model One that asks the computer for its PIN or passphrase (trezor.ts). */
   trezor?: FixtureTrezor;
+  /** The path of the account the Trezor just confirmed, and of each one added. */
+  trezorPairedPath?: string;
+  trezorPaths?: Record<string, string>;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -272,7 +275,8 @@ function fakeKey(prefix: string, seed: string): string {
   );
 }
 
-export const fixtureTrezorXpub = () => fakeKey("tpub", "device");
+const FIRST_TREZOR_PATH = "m/44'/1'/0'";
+export const fixtureTrezorXpub = (path = FIRST_TREZOR_PATH) => fakeKey("tpub", path === FIRST_TREZOR_PATH ? "device" : `device ${path}`);
 
 export interface SettingsDeps {
   wallet(w: World, walletId: string): FixtureWallet;
@@ -375,6 +379,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
           loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
           watchOnly: s.watchOnly,
           trezor: s.trezor,
+          trezorPath: s.trezor ? (world.settings.trezorPaths?.[s.walletId] ?? FIRST_TREZOR_PATH) : null,
         };
       }),
     load_wallet: ({ walletId }, ctx) => {
@@ -442,16 +447,27 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       ctx.emit({ kind: "walletRemoved", network: network(world), walletId });
       return null;
     },
-    trezor_account: (_, { world }) => {
+    trezor_account: ({ path }, { world }) => {
+      const at = path ?? FIRST_TREZOR_PATH;
+      const refuse = (reason: HardwareReason) => fail("hardware", reason, { kind: "hardware", reason });
+      if (!/^m(\/\d{1,10}'?){1,6}$/.test(at)) throw refuse("invalidPath");
+      const standard = /^m\/44'\/1'\/(\d+)'$/.exec(at);
+      const prompts = world.settings.trezor?.prompts === true;
+      if (!standard || Number(standard[1]) > 100) {
+        if (!prompts) throw refuse("forbiddenPath");
+      } else if (prompts) throw refuse("safety");
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fixtureTrezorXpub(), firstAddress: fixtureTrezorAddress() };
+      world.settings.trezorPairedPath = at;
+      return { xpub: fixtureTrezorXpub(at), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
       delete ctx.world.settings.trezorPairedAt;
       if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
-      if (xpub !== fixtureTrezorXpub()) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      const path = ctx.world.settings.trezorPairedPath ?? FIRST_TREZOR_PATH;
+      if (xpub !== fixtureTrezorXpub(path)) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
       const id = walletIdOf(`xpub ${xpub}`);
+      (ctx.world.settings.trezorPaths ??= {})[id] = path;
       const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
       if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {
         existing.summary.trezor = true;
@@ -468,7 +484,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     account_xpub: ({ walletId, account }, { world }) => {
       wallet(world, walletId);
-      return { account, derivationPath: `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
+      return { account, derivationPath: world.settings.trezorPaths?.[walletId] ?? `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
     },
 
     // Backups (QT-110, QT-116)

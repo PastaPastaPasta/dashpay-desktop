@@ -2180,6 +2180,108 @@ fn watch_only_xpub() -> key_wallet::bip32::ExtendedPubKey {
     ExtendedPubKey::from_priv(&master.derive_priv(&path).unwrap())
 }
 
+/// `key` as the first account of a testnet Trezor.
+fn first_account(key: key_wallet::bip32::ExtendedPubKey) -> dw_hw::Account {
+    let path = dw_hw::AccountPath::first(dashcore::Network::Testnet).unwrap();
+    dw_hw::Account::new(path, key).unwrap()
+}
+
+/// Accounts past the first and custom paths: each its own wallet, which
+/// receives as any other and keeps its path over a restart.
+#[test]
+fn trezor_accounts_at_other_paths_are_wallets_of_their_own() {
+    use key_wallet::bip32::{ExtendedPrivKey, ExtendedPubKey};
+    let (_dir, engine) = engine_without_network();
+    let open = || {
+        engine
+            .block_on(engine.open_network(crate::DashNetwork::Testnet, super::offline()))
+            .unwrap()
+    };
+    let session = open();
+    engine
+        .block_on(session.vault_op(|vault| vault.create(None)))
+        .unwrap();
+    let master = ExtendedPrivKey::new_master(dashcore::Network::Testnet, &[21; 64]).unwrap();
+    let paired: Vec<_> = ["m/44'/1'/0'", "m/44'/1'/3'", "m/0'", "m/1'/2/3'/4/5'/6"]
+        .into_iter()
+        .map(|text| {
+            let path: dw_hw::AccountPath = text.parse().unwrap();
+            let steps: key_wallet::bip32::DerivationPath = text.parse().unwrap();
+            let key = ExtendedPubKey::from_priv(&master.derive_priv(&steps).unwrap());
+            let account = dw_hw::Account::new(path, key).unwrap();
+            let pair = || {
+                *session.pending_trezor.lock().unwrap() =
+                    Some((account.clone(), std::time::Instant::now()));
+                engine
+                    .block_on(session.import_trezor_account(key.to_string()))
+                    .unwrap()
+            };
+            let id = pair();
+            assert_eq!(pair(), id, "pairing again keeps the wallet");
+            let steps = [0, 0].map(key_wallet::bip32::ChildNumber::from);
+            let first = key.derive_pub(&steps).unwrap().public_key;
+            let first =
+                dashcore::Address::p2pkh(&dashcore::PublicKey::new(first), key.network).to_string();
+            let received = engine
+                .block_on(session.current_receive_address(id))
+                .unwrap();
+            assert_eq!(received.address, first, "{text}");
+            (text, id, account)
+        })
+        .collect();
+    drop(session);
+    assert!(
+        engine
+            .block_on(engine.close_network(crate::DashNetwork::Testnet))
+            .unwrap()
+    );
+    let session = open();
+    let states = session.wallet_load_states().unwrap();
+    assert_eq!(states.len(), paired.len());
+    for (text, id, account) in paired {
+        let state = states.iter().find(|s| s.wallet_id == id).unwrap();
+        assert!(state.trezor && state.watch_only);
+        assert_eq!(state.trezor_path.as_deref(), Some(text));
+        assert_eq!(
+            engine.block_on(session.device_account(id)).unwrap(),
+            account
+        );
+        let xpub = engine.block_on(session.account_xpub(id, 0)).unwrap();
+        assert_eq!(xpub.derivation_path, text);
+        assert_eq!(xpub.xpub, account.key().to_string());
+    }
+}
+
+/// A path the key is not at is no reason to sign at the first account.
+#[test]
+fn a_damaged_trezor_path_is_refused() {
+    let (_dir, engine, session, key) = trezor_recovery();
+    *session.pending_trezor.lock().unwrap() = Some((first_account(key), std::time::Instant::now()));
+    let id = engine
+        .block_on(session.import_trezor_account(key.to_string()))
+        .unwrap();
+    for (stored, refused) in [
+        ("m/44'/1'/1'", crate::HardwareError::Mismatch),
+        ("m/0'", crate::HardwareError::Mismatch),
+        ("nonsense", crate::HardwareError::InvalidPath),
+    ] {
+        let scope = id.to_string();
+        engine
+            .block_on(session.appdb_op(move |db| {
+                db.set_setting(
+                    &scope,
+                    crate::multiwallet::TREZOR_PATH_SETTING,
+                    Some(stored),
+                )
+            }))
+            .unwrap();
+        assert!(matches!(
+            engine.block_on(session.device_account(id)),
+            Err(EngineError::Hardware(e)) if e == refused
+        ));
+    }
+}
+
 #[test]
 fn trezor_pairing_upgrades_a_matching_xpub_in_place_and_survives_restart() {
     let (_dir, engine) = engine_without_network();
@@ -2198,7 +2300,7 @@ fn trezor_pairing_upgrades_a_matching_xpub_in_place_and_survives_restart() {
         .block_on(session.import_watch_only(key.to_string(), Default::default()))
         .unwrap();
     assert!(!session.wallet_info(&id).unwrap().trezor);
-    *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    *session.pending_trezor.lock().unwrap() = Some((first_account(key), std::time::Instant::now()));
     assert_eq!(
         engine
             .block_on(session.import_trezor_account(key.to_string()))
@@ -2263,7 +2365,10 @@ fn trezor_recovery() -> (
 #[test]
 fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
     let (_dir, engine, session, key) = trezor_recovery();
-    let pair = || *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    let pair = || {
+        *session.pending_trezor.lock().unwrap() =
+            Some((first_account(key), std::time::Instant::now()))
+    };
     let import = |text| engine.block_on(session.import_trezor_account(text));
     let expired = |result| {
         assert!(matches!(
@@ -2273,7 +2378,7 @@ fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
     };
     expired(import(key.to_string()));
     *session.pending_trezor.lock().unwrap() = Some((
-        key,
+        first_account(key),
         std::time::Instant::now() - std::time::Duration::from_secs(600),
     ));
     expired(import(key.to_string()));
@@ -2319,7 +2424,7 @@ fn trezor_recovery_requires_the_paired_key_and_builds_holds_before_clearing() {
 fn trezor_mixed_recovery_still_waits_for_shielded_sync() {
     let (_dir, engine, session, key) = trezor_recovery();
     let seed = import(&engine, &session);
-    *session.pending_trezor.lock().unwrap() = Some((key, std::time::Instant::now()));
+    *session.pending_trezor.lock().unwrap() = Some((first_account(key), std::time::Instant::now()));
     let id = engine
         .block_on(session.import_trezor_account(key.to_string()))
         .unwrap();

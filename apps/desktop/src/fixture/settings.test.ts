@@ -49,8 +49,8 @@ describe("fixture settings engine", () => {
     await expect(cmd.balance(W2)).rejects.toMatchObject({ code: "wallet_not_found" });
     await cmd.setLoadOnStartup(W2, false);
     expect(await cmd.walletLoadStates()).toEqual([
-      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false },
-      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false, trezor: false },
+      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, trezorPath: null },
+      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false, trezor: false, trezorPath: null },
     ]);
     await cmd.loadWallet(W2);
     await cmd.loadWallet(W2);
@@ -100,7 +100,7 @@ describe("fixture settings engine", () => {
   });
 
   it("pairs a loaded account in place without replacing its name or adding keys", async () => {
-    const account = cmd.trezorAccount("test");
+    const account = cmd.trezorAccount("test", null);
     const prompt = await cmd.trezorPrompt("test");
     expect(prompt?.kind).toBe("pairAddress");
     await cmd.trezorReply("test", prompt!.promptId, "", null);

@@ -696,9 +696,15 @@ impl NetworkSession {
             let signability = if dw_psbt::is_special(&psbt) {
                 PsbtSignability::WatchOnly
             } else if !this.vault.has_wallet_secret(&id.0) {
-                if let Ok(key) = this.hardware_key(id).await
+                if let Ok(account) = this.hardware_account(id).await
                     && hardware::check_fee(&psbt, &base).is_ok()
-                    && dw_hw::validate_payment(&key, &psbt, &owned.paths, None).is_ok()
+                    && dw_hw::validate_payment(
+                        &account,
+                        &psbt,
+                        &hardware::device_paths(&account, owned.paths.clone()),
+                        None,
+                    )
+                    .is_ok()
                     && this.hardware_coins(id, &psbt).await.is_ok()
                 {
                     PsbtSignability::Trezor

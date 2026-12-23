@@ -140,6 +140,67 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(calls.filter((cmd) => UNSUPPORTED.includes(cmd))).toEqual([]);
     expect(errors).toEqual([]);
   });
+  test(`other Trezor accounts and custom paths are added as their own wallets (${theme})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    const wallets = page.getByTestId("settings-tabs-wallets");
+    const add = async () => {
+      await page.getByTestId("settings-add-wallet").click();
+      await page.getByTestId("onboarding-trezor").click();
+      await page.getByTestId("hardware-advanced").locator("summary").click();
+    };
+    const openSettings = async () => {
+      await page.getByTestId("onboarding-open").click();
+      await page.getByTestId("sidebar-settings").click();
+      await wallets.click();
+    };
+    const account = page.getByTestId("hardware-account");
+    const problem = page.getByTestId("hardware-account-problem");
+    const paired = () => page.evaluate(() => window.__dwFixture!.calls.filter((cmd) => cmd === "trezor_account").length);
+    await page.goto(fixtureUrl("trezor", theme));
+    await page.getByTestId("sidebar-settings").click();
+    await wallets.click();
+    await expect(page.locator(".settings-wallet")).toHaveText([/Account 1/]);
+
+    await add();
+    await expect(account).toHaveValue("1");
+    await expect(page.getByTestId("hardware-account-path")).toHaveText("m/44'/1'/0'");
+    await account.fill("0");
+    await page.getByTestId("hardware-connect").click();
+    await expect(problem).toHaveText("Enter an account number from 1 to 101.");
+    expect(await paired()).toBe(0);
+    await account.fill("3");
+    await expect(problem).toBeEmpty();
+    await expect(page.getByTestId("hardware-account-path")).toHaveText("m/44'/1'/2'");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await account.press("Enter");
+    await expect(page.getByTestId("onboarding-done")).toBeVisible();
+    await openSettings();
+    await expect(page.locator(".settings-wallet")).toHaveText([/Account 1/, /Account 3/]);
+
+    await add();
+    await expect(page.getByTestId("hardware-by-account")).toHaveAttribute("aria-pressed", "true");
+    await page.getByTestId("hardware-by-path").click();
+    await expect(page.getByTestId("hardware-by-path")).toHaveAttribute("aria-pressed", "true");
+    await account.fill("m/x");
+    await page.getByTestId("hardware-connect").click();
+    await expect(problem).toContainText("such as m/44'/5'/0'");
+    await account.fill("0h/7");
+    await page.getByTestId("hardware-connect").click();
+    await expect(page.getByTestId("hardware-failure")).toContainText("strict safety checks don't allow this path");
+    await expect(account).toHaveValue("0h/7");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.evaluate(() => { window.__dwFixture!.world.settings.trezor = { prompts: true }; });
+    await page.getByTestId("hardware-connect").click();
+    await expect(page.getByTestId("onboarding-done")).toBeVisible();
+    await openSettings();
+    const custom = page.locator(".settings-wallet").nth(2);
+    await expect(custom).toContainText("m/0'/7");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await custom.getByRole("button", { name: /public key/i }).click();
+    await expect(page.getByTestId("settings-xpub-path")).toContainText("m/0'/7");
+    expect(errors).toEqual([]);
+  });
+
   test(`Trezor pairing expires during vault setup (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", theme));
     await page.getByTestId("onboarding-trezor").click();

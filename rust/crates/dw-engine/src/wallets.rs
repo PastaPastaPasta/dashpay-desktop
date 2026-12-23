@@ -165,6 +165,19 @@ impl NetworkSession {
         })
     }
 
+    /// Where the paired Trezor of `id` keeps its account; `None` when that
+    /// cannot be read.
+    pub(crate) fn paired_trezor_path(&self, id: WalletId) -> Option<String> {
+        let live = self.live().ok()?;
+        let stored = (live.appdb)
+            .setting(&id.to_string(), crate::multiwallet::TREZOR_PATH_SETTING)
+            .ok()?;
+        stored.or_else(|| {
+            let first = dw_hw::AccountPath::first(self.network.core_network());
+            first.ok().map(|path| path.to_string())
+        })
+    }
+
     fn info_of(&self, id: WalletId) -> WalletInfo {
         let name = self.hub.name_of(&id);
         let state = self.hub.wallet_state(&id);

@@ -6369,6 +6369,10 @@ select.verbatim,
   font-size: var(--dw-type-body-size);
 }
 
+.trezor-account-by .segment {
+  flex: 1;
+}
+
 .sheet-small:has(.trezor-pin) {
   width: 360px;
 }

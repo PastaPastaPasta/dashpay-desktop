@@ -85,6 +85,7 @@ export interface WalletRow {
   loadOnStartup: boolean;
   watchOnly: boolean;
   trezor: boolean;
+  trezorPath: string | null;
   hasMnemonic: boolean | null;
   legacyIssued: boolean | null;
 }
@@ -137,7 +138,7 @@ export class WalletsModel extends Model {
             const summary = open.get(s.walletId);
             return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null };
           })
-        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, trezor, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, trezor, hasMnemonic, legacyIssued }));
+        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, trezor, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, trezor, trezorPath: null, hasMnemonic, legacyIssued }));
       if (this.#readFailed) this.error = null;
       this.#readFailed = false;
     } catch (e) {
