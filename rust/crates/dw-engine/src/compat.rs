@@ -859,7 +859,10 @@ impl NetworkSession {
             tracing::warn!(%wallet_id, error = %e, "exporting without the range Dash Core handed out");
             None
         });
-        let issued = issued.unwrap_or((0, 0));
+        let exported = Exported {
+            addresses,
+            issued: issued.unwrap_or((0, 0)),
+        };
         let book = self.address_book(wallet_id, None, None).await?;
         let scan_height = self.wallet_scan_height(&wallet_id);
         let tip_time = self.sync_snapshot().ok().and_then(|s| s.tip_time);
@@ -896,8 +899,7 @@ impl NetworkSession {
                         let dump = dump_of(
                             &secret,
                             &master,
-                            &addresses,
-                            issued,
+                            &exported,
                             &labels,
                             DumpHeader {
                                 created_by: format!(
@@ -921,11 +923,12 @@ impl NetworkSession {
                         (zeroizing_bytes(dump::write(&dump, network)), n)
                     }
                     CoreExportFormat::ImportDescriptorsJson => (
-                        zeroizing_bytes(descriptors_of(&master, &addresses, issued, network)),
+                        zeroizing_bytes(descriptors_of(&master, &exported, network)),
                         1,
                     ),
                     CoreExportFormat::WalletDat => {
-                        let export_addresses = addresses
+                        let export_addresses = exported
+                            .addresses
                             .iter()
                             .map(|a| dw_compat::walletdat::ExportAddress {
                                 address: a.address.clone(),
@@ -934,7 +937,7 @@ impl NetworkSession {
                                     AddressChain::Change => 1,
                                 },
                                 index: a.index,
-                                used: a.used || a.index < issued_on(issued, a.chain),
+                                used: exported.handed_out(a),
                             })
                             .collect::<Vec<_>>();
                         let export_labels = book
@@ -1606,6 +1609,27 @@ fn publish_after_fault(_dir: &Path) -> std::io::Result<()> {
     Ok(())
 }
 
+/// The addresses an export for Dash Core writes.
+struct Exported {
+    addresses: Vec<crate::receive::AddressInfo>,
+    /// The stored range of [`ISSUED_SETTING`].
+    issued: (u32, u32),
+}
+
+impl Exported {
+    fn issued_on(&self, chain: AddressChain) -> u32 {
+        match chain {
+            AddressChain::Receiving => self.issued.0,
+            AddressChain::Change => self.issued.1,
+        }
+    }
+
+    /// Paid, or given to someone by this app or by Dash Core.
+    fn handed_out(&self, a: &crate::receive::AddressInfo) -> bool {
+        a.used || a.index < self.issued_on(a.chain)
+    }
+}
+
 /// Dash Core's dumpwallet of the wallet's BIP44 account 0 keys: the HD
 /// header (phrase, passphrase, seed, master keys, chain counters) and one
 /// line per derived key, labelled as Core labels them (address-book entry →
@@ -1616,16 +1640,15 @@ fn publish_after_fault(_dir: &Path) -> std::io::Result<()> {
 fn dump_of(
     secret: &WalletSecret,
     master: &ExtendedPrivKey,
-    addresses: &[crate::receive::AddressInfo],
-    issued: (u32, u32),
+    exported: &Exported,
     labels: &std::collections::HashMap<String, String>,
     header: DumpHeader,
     network: dashcore::Network,
     warnings: &mut Vec<ExportWarning>,
 ) -> Result<DumpFile, EngineError> {
-    let mut keys = Vec::with_capacity(addresses.len());
+    let mut keys = Vec::with_capacity(exported.addresses.len());
     let (mut external, mut internal) = (0u32, 0u32);
-    for a in addresses {
+    for a in &exported.addresses {
         let path = DerivationPath::from_str(&a.derivation_path)
             .map_err(|e| EngineError::Internal(format!("path {}: {e}", a.derivation_path)))?;
         let mut child = master
@@ -1642,7 +1665,7 @@ fn dump_of(
         let role = match (a.chain, labels.get(&a.address)) {
             (_, Some(l)) => KeyRole::Label(l.clone()),
             (AddressChain::Receiving, None) if a.used => KeyRole::Label(String::new()),
-            (_, None) if a.used || a.index < issued_on(issued, a.chain) => KeyRole::Change,
+            (_, None) if exported.handed_out(a) => KeyRole::Change,
             (_, None) => KeyRole::Reserve,
         };
         match a.chain {
@@ -1686,14 +1709,6 @@ fn dump_of(
     })
 }
 
-/// The counter of `chain` in a stored range.
-fn issued_on((external, internal): (u32, u32), chain: AddressChain) -> u32 {
-    match chain {
-        AddressChain::Receiving => external,
-        AddressChain::Change => internal,
-    }
-}
-
 /// Moves the bytes of a `Zeroizing<String>` into a `Zeroizing<Vec<u8>>`
 /// without making an unzeroed intermediate copy.
 fn zeroizing_bytes(mut text: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
@@ -1706,8 +1721,7 @@ fn zeroizing_bytes(mut text: Zeroizing<String>) -> Zeroizing<Vec<u8>> {
 /// birth time is not known, so dashd rescans from genesis).
 fn descriptors_of(
     master: &ExtendedPrivKey,
-    addresses: &[crate::receive::AddressInfo],
-    issued: (u32, u32),
+    exported: &Exported,
     network: dashcore::Network,
 ) -> Zeroizing<String> {
     let coin = if network == dashcore::Network::Mainnet {
@@ -1716,11 +1730,12 @@ fn descriptors_of(
         1
     };
     let count = |chain: AddressChain, used_only: bool| {
-        addresses
+        exported
+            .addresses
             .iter()
             .filter(|a| a.chain == chain && (!used_only || a.used))
             .map(|a| a.index + 1)
-            .fold(issued_on(issued, chain), u32::max)
+            .fold(exported.issued_on(chain), u32::max)
     };
     let key = Zeroizing::new(master.to_string());
     let request =
