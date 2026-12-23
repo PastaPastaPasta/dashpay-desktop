@@ -203,7 +203,7 @@ export function useRemoveToken(walletId: string) {
     onSuccess: (_, token) => {
       // The balances may not be read again with no network: the row goes by itself.
       client.setQueriesData<TokenBalance[]>({ queryKey: [...tokenKeys.all(walletId), "balances"] }, (rows) => rows?.filter((r) => r.tokenId !== token || r.source !== "added"));
-      return client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
+      void client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
     },
   });
 }

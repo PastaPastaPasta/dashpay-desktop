@@ -380,15 +380,14 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
   const name = rowName(row);
   const onRemove = () => {
     markRemoved(REMOVED_TOKENS, row.tokenId);
-    // Its promise settles even once the sheet is gone (a call's own callbacks then never run).
-    remove
-      .mutateAsync(row.tokenId, {
-        onSuccess: () => {
-          showToast(t("tokens.detail.removed", { name }));
-          onClose();
-        },
-      })
-      .catch(() => unmarkRemoved(REMOVED_TOKENS, row.tokenId));
+    // Its promise settles though the sheet goes with its row (a call's own callbacks then never run).
+    remove.mutateAsync(row.tokenId).then(
+      () => {
+        showToast(t("tokens.detail.removed", { name }));
+        onClose();
+      },
+      () => unmarkRemoved(REMOVED_TOKENS, row.tokenId),
+    );
   };
   if (sending && activeToken)
     return (

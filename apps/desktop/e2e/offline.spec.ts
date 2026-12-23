@@ -54,10 +54,22 @@ test("gift cards bought are never said to be none with no network, and are there
   // dw-app answers "can sign in" while CTX can't renew the session, a success (gift_cards/ctx_commands.rs).
   const ctx = (kind: "signedIn" | "canSignIn") =>
     page.evaluate((k) => {
-      const world = window.__dwFixture!.world;
-      world.ctxGiftCards = { ...(world.ctxGiftCards ?? { pendingEmail: null, orders: [], nextOrderId: 1 }), account: { kind: k, email: "ctx@example.invalid" } } as typeof world.ctxGiftCards;
+      const { world } = window.__dwFixture!;
+      const { walletId } = world.wallets[0].summary;
+      const createdAt = Math.floor(Date.now() / 1000);
+      const card = {
+        id: "ctx-order-1", merchantName: "Corner Roast Coffee", cents: 2_500, status: "fulfilled", invoice: null, request: null, txid: "7e".repeat(32),
+        paymentUnknown: false, createdAt, expiresAt: createdAt + 120, walletId, paid: true, redeemHost: null,
+      } as NonNullable<typeof world.ctxGiftCards>["orders"][number];
+      const saved = (world.ctxGiftCards ??= { account: { kind: "signedOut" }, pendingEmail: null, orders: [card], nextOrderId: 2 });
+      saved.orders = [card];
+      saved.account = { kind: k, email: "ctx@example.invalid" };
     }, kind);
   await ctx("canSignIn");
+  // Stores has its directory from before.
+  await page.getByTestId("sidebar-explore").click();
+  await expect(page.getByTestId("explore-my-cards")).toBeVisible();
+  await page.getByTestId("sidebar-home").click();
   await network(page, false);
   await page.getByTestId("sidebar-explore").click();
   await page.getByTestId("explore-my-cards").click();
@@ -65,6 +77,5 @@ test("gift cards bought are never said to be none with no network, and are there
   await expect(page.getByTestId("gift-orders-empty")).toHaveCount(0);
   await ctx("signedIn");
   await network(page, true);
-  await expect(page.getByTestId("gift-orders-loading")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__dwFixture!.calls.includes("ctx_gift_card_orders"))).toBe(true);
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
 });

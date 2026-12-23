@@ -17,6 +17,6 @@ export const QUERY_DEFAULTS: DefaultOptions = {
   mutations: { networkMode: "always" },
 };
 
-/** For the few reads that answer a missing network with a success ("sign in again", "unknown", "couldn't
- * open"): that answer would stay after the network is back, so they wait for it instead. */
+/** For the few reads that answer a missing network with a success ("sign in again", only what is stored
+ * here, "unknown", "couldn't open"): that answer would stay after the network is back, so they wait for it instead. */
 export const WAITS_FOR_NETWORK = { networkMode: "online" } as const;

@@ -111,6 +111,7 @@ test("tokens: add a token by its ID with the refusals in plain words, then remov
   await page.getByTestId("token-details-sheet-header").locator(".sheet-close").click();
   await page.getByTestId("token-remove").click();
   await expect(page.getByTestId("token-sheet")).toHaveCount(0);
+  await expect(page.locator(".toast-host")).toContainText("removed");
   await expect(page.getByTestId("tokens-empty")).toBeVisible();
   expect(errors).toEqual([]);
 });
