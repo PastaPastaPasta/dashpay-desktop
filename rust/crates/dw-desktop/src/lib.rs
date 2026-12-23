@@ -15,6 +15,7 @@
 //!   `mimeapps.list` defaults; Windows: `HKCU\Software\Classes`.
 //! - [`notify`]: transaction notifications (QT-031). Linux: `notify-send`;
 //!   Windows: a toast through PowerShell (not run yet).
+//! - [`process`]: ends this process when its normal end is stuck.
 //! - [`qr`]: every QR code in a PNG/JPEG/BMP image (IOS-043).
 //! - [`logs`]: zips the log files for a support request (IOS-112).
 //! - [`capture`]: Windows screen-capture exclusion (IOS-006).
@@ -38,6 +39,7 @@ mod frame;
 pub mod instance;
 pub mod logs;
 pub mod notify;
+pub mod process;
 pub mod qr;
 pub mod screen;
 pub mod uri_schemes;

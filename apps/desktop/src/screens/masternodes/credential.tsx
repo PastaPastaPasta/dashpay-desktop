@@ -27,6 +27,7 @@ import { DashButton } from "../../components/basics";
 import { lineForGrant, NO_PLACE, NO_STEP_LINE, PinStepLine, reviewAtAction, SheetStep, sheetPlace, stepInPlace, type SheetPlace, type StepLine } from "../../components/sheet";
 import { NO_SUMMARY, PinStepSummary, reviewHolds, summaryText, useNoteUnnamed, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
+import { CaptureGuard } from "../../app/ui";
 
 /** What the PIN step answers `authorize` with. `verdict(false)`: the PIN was refused (the dots shake). */
 export type StepAnswer = { kind: "pin"; marker: string; verdict: (ok: boolean) => void } | { kind: "biometric" } | null;
@@ -603,6 +604,7 @@ export function CredentialField({ c, busy, testId, className }: { c: Credential;
       {c.prompt === "passphrase" && c.device && (c.pinGone ? <PinGone testId={`${testId}-pin`} /> : <DeviceConfirmNote testId={`${testId}-device`} />)}
       {c.prompt === "passphrase" && !c.device && (
         <div className="form-field">
+          <CaptureGuard />
           <label htmlFor={id}>{t("masternodes.governance.credential.passphrase")}</label>
           <input
             ref={field}

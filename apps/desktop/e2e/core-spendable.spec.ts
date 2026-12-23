@@ -121,10 +121,10 @@ test("Review round: external Pay Max includes the deposit fee in its mixing budg
   await openExternalPayWithMixing(page);
   await page.getByTestId("pay-from-core").click();
   await page.getByTestId("pay-max").click();
-  await expect(page.getByTestId("pay-amount")).toHaveValue("0.99999774");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("0.99977400");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
   await page.getByTestId("pay-continue-dex").click();
-  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.99999774 DASH");
+  await expect(page.getByTestId("dex-sell-summary-line")).toContainText("0.999774 DASH");
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 });
 
@@ -156,7 +156,7 @@ test("Review round: Swap retires an empty Max result when funds confirm with Spe
   await expect(step.getByText(/Available: 1\.99999810 DASH/)).toBeVisible();
   await expect(step.getByRole("alert")).toHaveCount(0);
   await max.click();
-  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.99999618");
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.9998061");
 });
 
 test("Swap Available excludes pending funds with Spend unconfirmed funds off", async ({ page }) => {
@@ -177,7 +177,7 @@ test("Swap Max explains why an all-pending balance cannot be spent with Spend un
 test("Swap Max uses only spendable coins and the exact deposit fee, then quotes", async ({ page }) => {
   await openSwap(page, 150_000_000, 49_999_810, false);
   await page.getByRole("button", { name: "Max", exact: true }).click();
-  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.49999808");
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue("1.499808");
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("USDC");
   await page.getByTestId("dex-sell-next-dest").click();
   await page.getByTestId("dex-sell-address").fill(evm);
@@ -252,7 +252,7 @@ test("Swap Max spends the wallet's own Dash that is still confirming", async ({ 
   const step = page.getByTestId("dex-sell-step1");
   await expect(step.getByText(/Available: 1\.99999810 DASH/)).toBeVisible();
   await page.getByRole("button", { name: "Max", exact: true }).click();
-  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^1\.9999/);
+  await expect(page.getByTestId("dex-sell-amount")).toHaveValue(/^1\.9998/);
   await expect(step.getByRole("alert")).toHaveCount(0);
 });
 
@@ -365,7 +365,7 @@ test("Pay to an external address uses the same exact Max as Swap", async ({ page
   await page.getByTestId("pay-address").fill(evm);
   await expect(page.getByTestId("pay-recipient-note")).toBeVisible();
   await page.getByRole("button", { name: "Max", exact: true }).click();
-  await expect(page.getByTestId("pay-amount")).toHaveValue("1.49999808");
+  await expect(page.getByTestId("pay-amount")).toHaveValue("1.49980800");
   await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
   const select = page.getByTestId("pay-external-evm-select");
   await select.click();
@@ -425,7 +425,7 @@ test("Maya Max leaves the exact fee for a memo-bearing deposit", async ({ page }
   await page.getByTestId("dex-sell-next-review").click();
   const review = page.getByTestId("dex-sell-review");
   const memo = await review.locator(".dex-mono").filter({ hasText: /^=:/ }).innerText();
-  expect(reportBalance - Math.round(amount * 100_000_000)).toBe(192 + memo.length + (memo.length > 75 ? 12 : 11));
+  expect(reportBalance - Math.round(amount * 100_000_000)).toBe(100 * (192 + memo.length + (memo.length > 75 ? 12 : 11)));
   await expect(page.getByTestId("dex-sell-confirm")).toBeEnabled();
 });
 

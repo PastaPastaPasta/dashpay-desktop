@@ -142,6 +142,7 @@ impl TxDraft {
         let given = (session.lease_for(&wallet_id, &grant_id))
             .transpose()
             .map_err(|e| lease_failure(e, 0))?;
+        let named = session.named_payment(&wallet_id, &grant_id);
         match &given {
             Some(lease) => {
                 let flow = matches!(
@@ -154,9 +155,14 @@ impl TxDraft {
                 (lease.check_tx_signer(BudgetPurpose::Spend)).map_err(|e| lease_failure(e, 0))?;
             }
             None => {
+                let kind = if named.is_some() {
+                    GrantKind::Payment
+                } else {
+                    GrantKind::Spend
+                };
                 if let Err(
                     e @ (VaultError::NoVault | VaultError::Locked | VaultError::MixingOnly),
-                ) = (session.vault).check_grant(&grant_id, GrantKind::Spend, Some(&wallet_id.0))
+                ) = (session.vault).check_grant(&grant_id, kind, Some(&wallet_id.0))
                 {
                     return Err(vault_failure(e));
                 }
@@ -179,6 +185,7 @@ impl TxDraft {
                 "the draft's recipient changed during prepare".into(),
             ));
         }
+        self.check_named(named, &r)?;
         let (recipient_mine, change_mine, external_sent) = self.outflow_of(&r, &wallet).await?;
         let lease = match given {
             Some(lease) => lease,

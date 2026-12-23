@@ -4,7 +4,7 @@ import { useId, useState, type FormEvent } from "react";
 import type { LaunchInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { openLinkText } from "../app/shellBridge";
-import { ui } from "../app/ui";
+import { CAPTURE_MASK, ui, useClearTextGuard } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { Sheet } from "../components/sheet";
 import { useT } from "../i18n";
@@ -18,6 +18,8 @@ export function OpenUriSheet({ network }: { network: string }) {
   const id = useId();
   const [text, setText] = useState("");
   const [problem, setProblem] = useState<string | null>(null);
+  // An invitation link carries its key.
+  useClearTextGuard(text !== "");
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     const why = await openLinkText(backend, network, text);
@@ -30,7 +32,7 @@ export function OpenUriSheet({ network }: { network: string }) {
           <label htmlFor={id}>{tr("app.openUri.field")}</label>
           <input
             id={id}
-            className="mono"
+            className={`mono ${CAPTURE_MASK}`}
             data-testid="open-uri-input"
             data-autofocus
             value={text}

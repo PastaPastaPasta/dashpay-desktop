@@ -25,6 +25,7 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use crate::dto::platform::LockOutcome;
+use crate::payment_words::PaymentWords;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
     DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinLimit, PinMark,
@@ -138,6 +139,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: superseded by `lock` (`lock_vault`, async, awaits the lease drain); dw-ffi's synchronous `Vault::lock` maps to it for the frozen Swift shells, and the console and the relock timer use it",
     ),
     (
+        "NetworkSession::lock_for_quit",
+        "internal: the app's quit (`AppState::lock_for_quit`) and the engine's shutdown lock for the rest of the process",
+    ),
+    (
         "NetworkSession::lock_vault_unadmitted",
         "internal: the phone shell's fail-closed Auto-Lock (`shell::vault_lock`) when the engine's auto-lock fails or is held up",
     ),
@@ -220,6 +225,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
         "Vault::lock",
         "internal: `lock` goes through NetworkSession::lock_vault, which revokes the leases around the vault's own lock",
+    ),
+    (
+        "Vault::end_unlocks",
+        "internal: the quit goes through NetworkSession::lock_for_quit, which locks right after it",
     ),
     (
         "Vault::lock_for_mixing",
@@ -393,13 +402,52 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "Vault::own_key_only",
         "internal: the engine's backup bookkeeping",
     ),
+    (
+        "Vault::old_copies_follow",
+        "internal: the engine has the app's older copies follow only a passphrase the user types",
+    ),
+    (
+        "Vault::reseal_backup_bundle",
+        "internal: after a passphrase change the engine makes the automatic backups over for the new passphrase",
+    ),
+    (
+        "Vault::bundle_is_current",
+        "internal: the engine proves a wallet's current backup before an older copy goes",
+    ),
+    (
+        "Vault::replaced_vault_ids",
+        "internal: the engine knows by them the automatic backups of a vault a reset replaced",
+    ),
+    (
+        "Vault::retire_replaced_copies",
+        "internal: the engine deletes a replaced vault file once this vault holds all of it; `Vault::status` counts what is left (`replacedVaultCopies`)",
+    ),
 ];
 
 /// Dash Core caps `walletpassphrase`'s timeout at this many seconds.
 const MAX_RELOCK_SECS: u64 = 100_000_000;
 
+/// The payment a `payment` purpose is for. The engine reads whom it pays and
+/// how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
+/// and words the phone's own prompt with it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
+pub enum PaymentTarget {
+    /// The open draft `draft`, as it stands when the grant is asked for.
+    Draft { draft: u64 },
+    /// Signing exactly this PSBT (base64).
+    Psbt { psbt: String },
+    /// One address, before a draft of it exists: a two-step payment's second
+    /// step, or a console send.
+    Address {
+        address: String,
+        amount_duffs: u64,
+        subtract_fee: bool,
+    },
+}
+
 /// What a grant authorizes (E0-04 design §3.1).
-#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum GrantPurposeSpec {
     ShieldPayment {
@@ -408,8 +456,13 @@ pub enum GrantPurposeSpec {
         #[serde(with = "crate::dto::hex_array")]
         plan: [u8; 32],
     },
-    /// `TxDraft::prepare`; the transaction may debit at most `max_duffs`.
+    /// Core coins the engine sends where it chooses itself (CoinJoin moves, a
+    /// stuck lock's self-spend, a proposal's fee), at most `max_duffs`. It
+    /// pays no one the user names: that is `payment`.
     Spend { max_duffs: u64 },
+    /// `draftPrepare`, `signPsbt` and the like: the payment `to` names, debiting
+    /// at most `max_duffs`, and no other.
+    Payment { max_duffs: u64, to: PaymentTarget },
     /// Revealing the recovery phrase.
     RevealSecret,
     /// `signMessage`.
@@ -496,11 +549,19 @@ pub enum GrantPurposeSpec {
     },
 }
 
+/// What a payment purpose counts as before its terms are read: enough for
+/// its value ([`GrantPurpose::quick_unlock_value`]), never issued.
+const UNREAD_PAYMENT: [u8; 32] = [0; 32];
+
 impl From<GrantPurposeSpec> for GrantPurpose {
     fn from(p: GrantPurposeSpec) -> Self {
         use GrantPurposeSpec as S;
         match p {
             S::Spend { max_duffs } => GrantPurpose::Spend { max_duffs },
+            S::Payment { max_duffs, .. } => GrantPurpose::Payment {
+                max_duffs,
+                payment: UNREAD_PAYMENT,
+            },
             S::ShieldPayment { max_duffs, plan } => GrantPurpose::ShieldPayment { max_duffs, plan },
             S::RevealSecret => GrantPurpose::RevealSecret,
             S::SignMessage => GrantPurpose::SignMessage,
@@ -564,7 +625,9 @@ impl From<GrantPurpose> for GrantPurposeSpec {
     fn from(p: GrantPurpose) -> Self {
         use GrantPurpose as P;
         match p {
-            P::Spend { max_duffs } => Self::Spend { max_duffs },
+            // The vault keeps a payment's id, not whom it pays: a caller that
+            // has the target says it (`AuthGrant::of`).
+            P::Spend { max_duffs } | P::Payment { max_duffs, .. } => Self::Spend { max_duffs },
             P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
@@ -720,7 +783,12 @@ impl CredentialInput {
         state: &AppState,
         session: &Arc<NetworkSession>,
         purposes: &[GrantPurpose],
+        payment: Option<&PaymentWords>,
     ) -> Result<OwnedCredential, AppError> {
+        let worded = |prompt: DevicePrompt| match payment {
+            Some(words) => prompt.for_payment(words),
+            None => prompt,
+        };
         match self {
             Self::Owned(c) => {
                 if matches!(c, OwnedCredential::Passphrase(_)) {
@@ -729,7 +797,7 @@ impl CredentialInput {
                 Ok(c)
             }
             Self::Device(prompt) => {
-                let (passphrase, slot) = device_passphrase(state, session, prompt).await?;
+                let (passphrase, slot) = device_passphrase(state, session, worded(prompt)).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
             Self::Pin {
@@ -744,7 +812,7 @@ impl CredentialInput {
                         ));
                     }
                     let changes = state.device.changes().await;
-                    state.device.settled(session)?;
+                    settled(state, session).await?;
                     state
                         .device
                         .require_recovery_finished(session, SlotKind::Pin)
@@ -760,7 +828,7 @@ impl CredentialInput {
                 if purposes.iter().any(pin_only) {
                     return Err(pin_required());
                 }
-                let (passphrase, slot) = pin_biometric_passphrase(state, session, prompt).await?;
+                let (passphrase, slot) = pin_biometric_passphrase(state, session, worded(prompt)).await?;
                 Ok(OwnedCredential::Device { passphrase, slot })
             }
         }
@@ -850,7 +918,7 @@ pub(crate) async fn create_pin_vault(
     pin: Zeroizing<String>,
 ) -> Result<LockStatus, AppError> {
     check_new_pin(&pin)?;
-    state.device.settled(session)?;
+    settled(state, session).await?;
     if session.vault().vault_id().is_some() {
         return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
     }
@@ -1044,8 +1112,42 @@ async fn require_new_pin_due(state: &AppState, session: &NetworkSession, _limit:
     match way_back_in(state, session).await? {
         WayBackIn::NewPin => Ok(()),
         WayBackIn::Open => Err(pin_required()),
-        WayBackIn::Phrase => Err(AppError::app(AppCode::RestoreNeeded, "a new PIN takes the recovery phrase here")),
+        WayBackIn::Phrase => Err(restore_needed()),
     }
+}
+
+/// No earlier vault write is in doubt ([`crate::device_unlock::DeviceUnlock::settled`]). A restart
+/// settles one, and drops the key of an open vault: it is asked for only where something still opens
+/// the vault after it. A locked vault has no key to drop.
+async fn settled(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    let Err(restart) = state.device.settled(session) else {
+        return Ok(());
+    };
+    if session.vault().lock_state() == dw_vault::LockState::Locked {
+        return Err(restart);
+    }
+    Err(match way_back_in(state, session).await? {
+        WayBackIn::Open => restart,
+        WayBackIn::NewPin => new_pin_unsaved(),
+        WayBackIn::Phrase => restore_needed(),
+    })
+}
+
+fn new_pin_unsaved() -> AppError {
+    AppError::app(AppCode::NewPinUnsaved, "the new PIN was not saved: set it again while the wallet is open")
+}
+
+/// The store did not keep the new PIN's entry, or not as written.
+fn pin_entry_unsaved(e: AppError) -> AppError {
+    if e.code_str() != AppCode::DeviceUnlockFailed.as_str() && !may_have_written(&e) {
+        return e;
+    }
+    tracing::warn!(error = %e, "the new PIN's entry was not kept");
+    new_pin_unsaved()
+}
+
+fn restore_needed() -> AppError {
+    AppError::app(AppCode::RestoreNeeded, "a new PIN takes the recovery phrase here")
 }
 
 async fn key_is_lost(state: &AppState, slot: &Slot) -> bool {
@@ -1076,7 +1178,7 @@ async fn pin_secret(
     // Its vault write failed: only a new session, which reads the vault from disk, tells whether it
     // takes this secret. Refused here it would be counted, and that write could undo the one before.
     if state.device.is_unproven(session, &slot) {
-        state.device.settled(session)?;
+        settled(state, session).await?;
     }
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
@@ -1505,6 +1607,66 @@ async fn stale_biometric_slot(state: &AppState, session: &Arc<NetworkSession>, s
     }
 }
 
+/// The purposes `specs` ask the vault for, each payment bound to its terms
+/// as the engine reads them now, and the words of the payment among them. A
+/// cap above the most the payment can take is lowered to that: the page's
+/// also counts what comes back to the wallet. A payment of another wallet's
+/// draft is `invalid_argument`.
+async fn bound_purposes(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+    wallet: Option<dw_engine::WalletId>,
+    specs: &mut [GrantPurposeSpec],
+) -> Result<(Vec<GrantPurpose>, Option<PaymentWords>), AppError> {
+    let mut words = None;
+    let mut purposes = Vec::with_capacity(specs.len());
+    for spec in specs {
+        let GrantPurposeSpec::Payment { max_duffs, to } = spec else {
+            purposes.push(spec.clone().into());
+            continue;
+        };
+        let wallet = wallet.ok_or_else(|| AppError::invalid_argument("a payment needs its wallet"))?;
+        let terms = match to {
+            PaymentTarget::Draft { draft } => state.sends.draft(*draft)?.terms().await?,
+            PaymentTarget::Psbt { psbt } => {
+                session.psbt_terms(wallet, crate::api::send::parse_psbt(psbt)?).await?
+            }
+            PaymentTarget::Address { address, amount_duffs, subtract_fee } => {
+                session.address_terms(wallet, address.trim(), *amount_duffs, *subtract_fee)?
+            }
+        };
+        if terms.wallet != wallet || words.is_some() {
+            return Err(AppError::invalid_argument("one payment of this wallet at a time"));
+        }
+        *max_duffs = terms.most.map_or(*max_duffs, |most| most.min(*max_duffs));
+        words = Some(payment_words(state, session, &terms, *max_duffs));
+        purposes.push(GrantPurpose::Payment { max_duffs: *max_duffs, payment: terms.id });
+    }
+    Ok((purposes, words))
+}
+
+fn payment_words(
+    state: &AppState,
+    session: &Arc<NetworkSession>,
+    terms: &dw_engine::PaymentTerms,
+    max_duffs: u64,
+) -> PaymentWords {
+    let dashpay = session.dashpay(terms.wallet);
+    let contact = |identity: &str, contact: &str| {
+        let found = dashpay.contact(identity.to_owned(), contact.to_owned()).ok()??;
+        found.summary.username.filter(|_| !found.summary.unverified)
+    };
+    PaymentWords {
+        // Someone else's change address takes a share only the coins decide:
+        // all that may leave is what is said.
+        duffs: if terms.most.is_some() { terms.amount } else { max_duffs },
+        network: session.network().dir_name().to_string(),
+        payees: (terms.payees.iter())
+            .map(|p| crate::payment_words::payee(p, &state.proved_names, contact))
+            .collect(),
+    }
+}
+
 /// "Ask for my passphrase for every payment" at the IPC boundary.
 ///
 /// While it is on, an unlocked encrypted vault issues `spend`,
@@ -1603,6 +1765,32 @@ async fn issue_grants(
     }
 }
 
+/// One credential for `specs`, one grant each, in order. The payment among
+/// them is read and worded before the credential is asked for, so the prompt
+/// says what the grant then allows.
+async fn authorize_specs(
+    state: &AppState,
+    mut specs: Vec<GrantPurposeSpec>,
+    wallet: Option<dw_engine::WalletId>,
+    credential: CredentialInput,
+) -> Result<Vec<AuthGrant>, AppError> {
+    let session = state.session().await?;
+    let (purposes, words) = bound_purposes(state, &session, wallet, &mut specs).await?;
+    let credential = credential
+        .resolve(state, &session, &purposes, words.as_ref())
+        .await?;
+    let issue = purposes.clone();
+    let grants = issue_grants(state, session, &purposes, credential, move |v, credential| {
+        v.authorize_set(&issue, wallet.as_ref().map(|w| &w.0), credential)
+    })
+    .await?;
+    Ok(grants
+        .into_iter()
+        .zip(specs)
+        .map(|(grant, asked)| AuthGrant::of(grant, asked))
+        .collect())
+}
+
 /// Whether the setting applies: a purpose that moves funds (`spend`,
 /// `platformOp`, `masternodeOp`, `masternodeWithdraw`) among `purposes`, or
 /// casts votes (`governance`: MG-00's "N votes, one passphrase", MG-05 D11).
@@ -1611,6 +1799,7 @@ fn pays(purposes: &[GrantPurpose]) -> bool {
         matches!(
             p,
             GrantPurpose::Spend { .. }
+                | GrantPurpose::Payment { .. }
                 | GrantPurpose::PlatformOp { .. }
                 | GrantPurpose::ShieldPayment { .. }
                 | GrantPurpose::MasternodeOp { .. }
@@ -1662,6 +1851,16 @@ pub struct AuthGrant {
     pub expires_at: u64,
     /// The grant is consumed by its first successful use.
     pub single_use: bool,
+}
+
+impl AuthGrant {
+    /// The grant as it was asked for: a payment's purpose keeps its target.
+    fn of(grant: dw_vault::AuthGrant, asked: GrantPurposeSpec) -> Self {
+        Self {
+            purpose: asked,
+            ..grant.into()
+        }
+    }
 }
 
 impl From<dw_vault::AuthGrant> for AuthGrant {
@@ -2041,7 +2240,9 @@ commands! {
         Ok(status.into())
     }
 
-    /// Checks `credential` and issues a single-use grant for `purpose`.
+    /// Checks `credential` and issues a single-use grant for `purpose`. A
+    /// `payment` is bound to whom its target pays and how much, read here,
+    /// and a phone's own prompt says that, not the words `credential` brings.
     ///
     /// `walletId` binds the grant to its wallet: required for every purpose
     /// except `changeCredential`, which must pass `null`. A passphrase
@@ -2049,7 +2250,13 @@ commands! {
     /// authentication for every payment" is on, `spend` and `platformOp` on
     /// an encrypted vault need a passphrase or quick-unlock credential
     /// (`vault.credential_required`).
-    #[facade("NetworkSession::vault_op", "Vault::authorize")]
+    #[facade(
+        "NetworkSession::vault_op",
+        "Vault::authorize",
+        "TxDraft::terms",
+        "NetworkSession::psbt_terms",
+        "NetworkSession::address_terms"
+    )]
     fn authorize(
         state,
         purpose: GrantPurposeSpec,
@@ -2059,18 +2266,10 @@ commands! {
         // The secret first: an early return must not drop it unwrapped.
         let credential = CredentialInput::from(credential);
         let wallet = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
-        let purpose = GrantPurpose::from(purpose);
-        let session = state.session().await?;
-        let credential = credential.resolve(&state, &session, &[purpose]).await?;
-        let mut grants = issue_grants(&state, session, &[purpose], credential, move |v, credential| {
-            v.authorize(purpose, wallet.as_ref().map(|w| &w.0), credential)
-                .map(|g| vec![g])
-        })
-        .await?;
-        let grant = grants
+        let mut grants = authorize_specs(&state, vec![purpose], wallet, credential).await?;
+        grants
             .pop()
-            .ok_or_else(|| AppError::new(EngineCode::Internal, "no grant issued"))?;
-        Ok(grant.into())
+            .ok_or_else(|| AppError::new(EngineCode::Internal, "no grant issued"))
     }
 
     /// `authorize` for the quoted Platform send `operation`
@@ -2102,7 +2301,7 @@ commands! {
         let session = state.session().await?;
         let dashpay = session.dashpay(wallet);
         let cap = dashpay.platform_send_grant(operation.clone()).await?;
-        let credential = credential.resolve(&state, &session, &[]).await?;
+        let credential = credential.resolve(&state, &session, &[], None).await?;
         let purpose = GrantPurpose::PlatformOp {
             max_duffs: cap.max_duffs,
             max_credits: cap.max_credits,
@@ -2135,7 +2334,7 @@ commands! {
 
     /// One credential check for several grants (E0-04 §3.3), one Argon2id
     /// run and one throttle count: "Accept and pay" asks for a `platformOp`
-    /// and a `spend` together. Grants come back in the order of `purposes`;
+    /// and a `payment` together. Grants come back in the order of `purposes`;
     /// every purpose must be allowed or none is issued; `authorize`'s
     /// payment rule applies to the set.
     #[facade("NetworkSession::vault_op", "Vault::authorize_set")]
@@ -2148,15 +2347,7 @@ commands! {
         // The secret first: an early return must not drop it unwrapped.
         let credential = CredentialInput::from(credential);
         let wallet = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
-        let purposes: Vec<GrantPurpose> = purposes.into_iter().map(Into::into).collect();
-        let issue = purposes.clone();
-        let session = state.session().await?;
-        let credential = credential.resolve(&state, &session, &purposes).await?;
-        let grants = issue_grants(&state, session, &purposes, credential, move |v, credential| {
-            v.authorize_set(&issue, wallet.as_ref().map(|w| &w.0), credential)
-        })
-        .await?;
-        Ok(grants.into_iter().map(AuthGrant::from).collect())
+        authorize_specs(&state, purposes, wallet, credential).await
     }
 
     /// Invalidates a grant before it expires. Unknown ids are ignored.
@@ -2341,7 +2532,7 @@ commands! {
     /// holding only that wallet's secrets. Other wallets become watch-only
     /// and are listed in the result. Revokes every lease; the new vault is
     /// unlocked.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_vault", "Vault::recover_to_typed_passphrase")]
     fn recover_with_mnemonic(
         state,
         wallet_id: String,
@@ -2377,7 +2568,7 @@ commands! {
         let credential = CredentialInput::from(credential);
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        let credential = credential.resolve(&state, &session, &[GrantPurpose::Wipe]).await?;
+        let credential = credential.resolve(&state, &session, &[GrantPurpose::Wipe], None).await?;
         let device = credential.device_slot().cloned();
         let status = session
             .revoking_vault_op(RevokeCause::Lock, move |v| {
@@ -2421,7 +2612,7 @@ commands! {
     fn create_vault_with_device(state, prompt: DevicePrompt) -> LockStatus {
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         if session.vault().vault_id().is_some() {
             return Err(EngineError::from(dw_vault::VaultError::AlreadyExists).into());
         }
@@ -2516,7 +2707,7 @@ commands! {
         let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         state.device.require_recovery_finished(&session, SlotKind::Device).await?;
         let (old, slot) = device_passphrase(&state, &session, prompt).await?;
         let dir = session.data_dir().to_owned();
@@ -2548,7 +2739,7 @@ commands! {
     /// `recoverWithMnemonic` whose new vault's passphrase is a new device
     /// secret (one system prompt). The replaced vault's secret is deleted
     /// once the new vault exists.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_with_device_secret", "Vault::recover_with_mnemonic")]
     fn recover_with_device(
         state,
         wallet_id: String,
@@ -2562,7 +2753,7 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let dir = session.data_dir().to_owned();
         // An index that can't be read is put back as it was if the recovery doesn't happen, so
         // the wallet still reads as device-protected and takes no typed guesses.
@@ -2589,7 +2780,7 @@ commands! {
             }
         };
         let recovered = session
-            .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
+            .recover_with_device_secret(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await
             .map_err(AppError::from);
         drop(secret);
@@ -2815,7 +3006,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let slot = pin_slot(&state, &session).await?.ok_or_else(pin_not_protected)?;
         if !state.device.pin_state(&slot, pin_cap(&session)).await?.invalidated {
             return Err(pin_required());
@@ -2853,7 +3044,7 @@ commands! {
         let _changes = state.device.changes().await;
         // An earlier try of this whose vault write failed is what this one makes good.
         if !pin_slot(&state, &session).await.is_ok_and(|pin| pin.is_some_and(|pin| state.device.is_unproven(&session, &pin))) {
-            state.device.settled(&session)?;
+            settled(&state, &session).await?;
         }
         let limit = state.device.pin_limit().await;
         require_new_pin_due(&state, &session, &limit).await?;
@@ -2879,14 +3070,14 @@ commands! {
             Ok(label) => label,
             Err(e) => {
                 restore(&state).await;
-                return Err(e);
+                return Err(pin_entry_unsaved(e));
             }
         };
         // Read back before the vault goes by it: nothing else will open this vault.
         if let Err(e) = state.device.reads_back(&turn, &label, &pin, &secret).await {
             state.device.abandon(&dir, SlotKind::Pin, label).await;
             restore(&state).await;
-            return Err(e);
+            return Err(pin_entry_unsaved(e));
         }
         drop(pin);
         if let Err(e) = session.change_lost_passphrase(secret.passphrase()).await {
@@ -2895,10 +3086,10 @@ commands! {
                 tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending and a new PIN due");
                 state.device.hold_unproven(label, old);
                 state.device.hold_unsettled(&session);
-            } else {
-                state.device.abandon(&dir, SlotKind::Pin, label).await;
-                restore(&state).await;
+                return Err(new_pin_unsaved());
             }
+            state.device.abandon(&dir, SlotKind::Pin, label).await;
+            restore(&state).await;
             return Err(e);
         }
         drop(secret);
@@ -2926,7 +3117,7 @@ commands! {
         let new = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         state.device.require_recovery_finished(&session, SlotKind::Pin).await?;
         let (old, slot) = pin_passphrase(&state, &session, pin).await?;
         let dir = session.data_dir().to_owned();
@@ -2978,7 +3169,7 @@ commands! {
     /// a passphrase wallet; biometric unlock (slot B) goes with the
     /// passphrase.
     #[facade(
-        "NetworkSession::change_passphrase",
+        "NetworkSession::change_to_device_secret",
         "Vault::check_passphrase_change",
         "Vault::apply_passphrase_change"
     )]
@@ -2988,7 +3179,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         refuse_typed(&state, &session).await?;
         let vault_id = session
             .vault()
@@ -3000,7 +3191,7 @@ commands! {
         let secret = DeviceSecret::generate()?;
         let label = state.device.create_pin(&dir, None, None, &secret, &pin, PinMark::Superseding).await?;
         drop(pin);
-        let status = match session.change_passphrase(old, secret.passphrase()).await {
+        let status = match session.change_to_device_secret(old, secret.passphrase()).await {
             Ok(status) => status,
             Err(e) => {
                 let e = AppError::from(e);
@@ -3037,7 +3228,7 @@ commands! {
         check_new_pin(&pin)?;
         let session = state.session().await?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         if is_pin_wallet(&state, &session).await? {
             return Err(pin_required());
         }
@@ -3058,7 +3249,7 @@ commands! {
     /// Forgot PIN / lost PIN, onto a new PIN wallet: `recoverWithMnemonic`
     /// whose new vault's passphrase is a new secret sealed under `pin`. The
     /// replaced vault's slots go once the new vault exists.
-    #[facade("NetworkSession::recover_vault", "Vault::recover_with_mnemonic")]
+    #[facade("NetworkSession::recover_with_device_secret", "Vault::recover_with_mnemonic")]
     fn recover_with_pin(state, wallet_id: String, mnemonic: String, bip39_passphrase: String, pin: String) -> VaultRecovery {
         let mnemonic = Zeroizing::new(mnemonic.into_bytes());
         let bip39_passphrase = Zeroizing::new(bip39_passphrase.into_bytes());
@@ -3068,7 +3259,7 @@ commands! {
         let session = state.session().await?;
         session.wallet_info(&id)?;
         let _changes = state.device.changes().await;
-        state.device.settled(&session)?;
+        settled(&state, &session).await?;
         let dir = session.data_dir().to_owned();
         let (previous, unread) = match pin_slot(&state, &session).await {
             Ok(previous) => (previous, None),
@@ -3094,7 +3285,7 @@ commands! {
         };
         drop(pin);
         let recovered = session
-            .recover_vault(id.0, mnemonic, bip39_passphrase, secret.passphrase())
+            .recover_with_device_secret(id.0, mnemonic, bip39_passphrase, secret.passphrase())
             .await
             .map_err(AppError::from);
         drop(secret);
@@ -3261,7 +3452,7 @@ mod tests {
             max_duffs: 5,
             max_credits: 123_456_789_012_345_678,
         };
-        let json = serde_json::to_value(platform).unwrap();
+        let json = serde_json::to_value(&platform).unwrap();
         assert_eq!(
             json,
             serde_json::json!({
@@ -3290,7 +3481,7 @@ mod tests {
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {
-            assert_eq!(GrantPurposeSpec::from(GrantPurpose::from(p)), p);
+            assert_eq!(GrantPurposeSpec::from(GrantPurpose::from(p.clone())), p);
         }
     }
 

@@ -101,6 +101,7 @@ export function useShieldedInvoice(walletId: string, orderId: string, invoice: G
               said,
             }
           : null,
+      open: noDraft,
       prepare: noDraft,
       createUnsigned: noDraft,
       broadcast: noDraft,
