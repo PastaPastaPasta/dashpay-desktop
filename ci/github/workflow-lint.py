@@ -28,8 +28,11 @@
      environment, names a secret or may write contents, packages, id-token or attestations: the build provenance users
      verify says so, and no key may reach our machines;
    - a literal `fromJSON('{…}')[matrix.x]` map of hosted labels;
-   - `vars.X || 'ubuntu-24.04'`, the way to our self-hosted pool. A workflow that runs on pull_request or
-     workflow_call must also send a fork's pull request to the hosted runner.
+   - `vars.X || 'ubuntu-24.04'`, the way to our self-hosted light pool. A workflow that runs on pull_request or
+     workflow_call must also send a fork's pull request to the hosted runner;
+   - BUILD_RUNNER, ci.yml's renderer and Android jobs on the self-hosted build pool, while the `changes` job of the same
+     workflow sets that output with exactly BUILD_RUNNER_OUTPUT, which keeps forks and bots on the hosted runner, and
+     runs on no event but BUILD_RUNNER_EVENTS.
    A job that runs in a cancelled run too (always(), cancelled(), !success(), !failure()) may not name a hosted label,
    unless it is one that must: while it waits for a hosted runner, the run that replaced it cannot start.
    A reusable workflow is a local one, so that its runners are checked too, and only a release workflow hands one a
@@ -80,6 +83,15 @@ FORK_SAFE_RUNNER = re.compile(
     r"^\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != "
     r"github\.repository && " + HOSTED_DEFAULT + r" \|\| " + DEFAULTED
 )
+BUILD_RUNNER = "${{ fromJSON(needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}"
+BUILD_RUNNER_OUTPUT = (
+    "${{ steps.pool.outputs.short == 'true' && (github.event_name != 'pull_request' || "
+    "github.event.pull_request.head.repo.full_name == github.repository && "
+    "github.event.pull_request.user.type != 'Bot') && "
+    "'{\"group\":\"dash-x64-build\",\"labels\":\"dash-x64-build\"}' || '\"ubuntu-24.04\"' }}"
+)
+# The output checks a pull request's origin; of the other events, these run only the repository's own code.
+BUILD_RUNNER_EVENTS = {"push", "pull_request", "schedule", "workflow_dispatch"}
 RUNS_WHEN_CANCELLED = re.compile(r"\balways\s*\(|(?<!!)\bcancelled\s*\(|!\s*(?:success|failure)\s*\(", re.I)
 SIGNING_WORKFLOWS = ("release-sign.yml", "release-sign-stable.yml", "release-publish-signed.yml")
 BREW_PACKAGE_INSTALL = re.compile(
@@ -350,6 +362,16 @@ def release_writes(perms) -> bool:
     return str(perms).strip() == "write-all"
 
 
+def build_runner(runner: str, doc) -> bool:
+    changes = (doc.get("jobs") or {}).get("changes")
+    outputs = changes.get("outputs") if isinstance(changes, dict) else None
+    output = outputs.get("short-runner") if isinstance(outputs, dict) else None
+    on = doc.get("on") or ()
+    if not set([on] if isinstance(on, str) else on) <= BUILD_RUNNER_EVENTS:
+        return False
+    return runner == BUILD_RUNNER and " ".join(str(output).split()) == BUILD_RUNNER_OUTPUT
+
+
 def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
     """Rule 6."""
     errors = []
@@ -374,11 +396,11 @@ def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
             if not HOSTED.match(runner):
                 errors.append(f"{where}: {runner}: a release job, or one with an environment, a secret or a release write "
                               "permission, names its GitHub-hosted runner literally")
-        elif not (HOSTED.match(runner) or hosted_matrix(runner)
+        elif not (HOSTED.match(runner) or hosted_matrix(runner) or build_runner(runner, doc)
                   or (FORK_SAFE_RUNNER if forks else POOL_RUNNER).match(runner)):
             errors.append(f"{where}: {runner}: name a GitHub-hosted runner, or use `vars.X || 'ubuntu-24.04'`"
                           + (", and the hosted runner for a fork's pull request" if forks else ""))
-        elif (HOSTED.match(runner) or hosted_matrix(runner)) and RUNS_WHEN_CANCELLED.search(str(job.get("if") or "")):
+        elif (HOSTED.match(runner) or hosted_matrix(runner) or build_runner(runner, doc)) and RUNS_WHEN_CANCELLED.search(str(job.get("if") or "")):
             errors.append(f"{where}: {runner}: this job runs in a cancelled run too, so it takes the light pool through "
                           "a variable with a hosted default")
     return errors

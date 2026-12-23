@@ -114,6 +114,7 @@ function findByType(node: ReactNode, type: string): ReactElement<Record<string, 
 const SYNCING: SyncStatus = {
   running: true,
   caughtUp: false,
+  scan: null,
   activePhase: "filters",
   phases: [
     { phase: "headers", currentHeight: 1000, targetHeight: 1000, done: true },
