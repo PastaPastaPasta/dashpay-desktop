@@ -702,8 +702,8 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
     at the first unlock.
 - **A bring-up Platform left unanswered** (`PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) runs again
   by itself: at masternode sync, then after 30 s and at growing pauses of at most 10 minutes, until it is answered. It
-  rests while the app is hidden and runs when it is back. Sync progress says "It tries again shortly".
-  `SeedBindingUnverified` waits for the next start.
+  rests while the app is hidden and runs when it is back. Sync progress says "Waiting for the
+  Dash network" until that has synced, then "It tries again shortly". `SeedBindingUnverified` waits for the next start.
 - **Cadence.** A phone counts as hidden while the user has left the app; a system prompt, a picker or the share sheet
   over it does not count. Back in front, each loop runs as soon as a pass is due at the visible pace, not at every
   return.

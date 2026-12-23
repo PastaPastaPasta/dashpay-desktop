@@ -12,12 +12,13 @@ import { t } from "../i18n";
 
 export type SyncItemName = "core" | "platform" | "shielded";
 
-/** `done`; `syncing` (with a percent when known; also a status not read yet); `incomplete`: it
- * stopped short and tries again later; `unread`: its status could not be read; `unlock`: it waits
+/** `done`; `syncing` (with a percent when known; also a status not read yet); `network`: it stopped
+ * short while the Dash network, which it needs, still syncs; `incomplete`: it stopped short and
+ * tries again later; `unread`: its status could not be read; `unlock`: it waits
  * for an unlock; `unlockFully`: for a full unlock, the wallet being unlocked for mixing only;
  * `watchOnly`: this wallet cannot run it; `offline` and `waiting`: the network's own (not running,
  * not read yet). */
-export type SyncItemState = "done" | "syncing" | "incomplete" | "unread" | "unlock" | "unlockFully" | "watchOnly" | "offline" | "waiting";
+export type SyncItemState = "done" | "syncing" | "network" | "incomplete" | "unread" | "unlock" | "unlockFully" | "watchOnly" | "offline" | "waiting";
 
 export interface SyncItem {
   name: SyncItemName;
@@ -36,6 +37,14 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
   if (!sync) return item("core", "waiting");
   if (!sync.running) return item("core", "offline");
   return isSyncing(sync) ? item("core", "syncing") : item("core", "done");
+}
+
+/** `i` beside the network's own item. Platform's and Shielded's answers verify only against the Dash
+ * network's masternode list, so one that stopped short before the network is done waits for it. A
+ * reason of its own, and the contacts left to set up, say more. */
+export function besideNetwork(core: SyncItem, i: SyncItem | null): SyncItem | null {
+  if (i?.state !== "incomplete" || core.state === "done" || i.reason !== undefined || i.contacts !== undefined) return i;
+  return item(i.name, "network");
 }
 
 /** The bring-up outcomes Platform left unanswered: the engine runs it again by itself, at most ten
@@ -124,6 +133,8 @@ export function itemText(i: SyncItem, percent: (p: number) => string): string {
     case "syncing":
       if (i.contacts) return t("shell.sync.items.contacts", { count: i.contacts });
       return i.percent !== null ? t("shell.sync.items.scan", { percent: percent(i.percent) }) : t("shell.sync.items.syncing");
+    case "network":
+      return t("shell.sync.items.network");
     case "incomplete":
       if (i.contacts) return t("shell.sync.items.contactsPaused", { count: i.contacts });
       return i.reason ?? t(i.name === "platform" && !i.pass ? "shell.sync.items.platformIncomplete" : "shell.sync.items.shieldedIncomplete");
