@@ -19,7 +19,6 @@
 //! with the backup's birth height and name, then inserts its app.sqlite
 //! rows. Wallet state is rebuilt by the scan from the birth height.
 
-use std::collections::BTreeSet;
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
