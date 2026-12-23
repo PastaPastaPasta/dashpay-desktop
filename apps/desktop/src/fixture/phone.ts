@@ -26,7 +26,7 @@
 //                                       `answerPrompt`. `promptMs=<ms>` is how long a prompt shows.
 
 import type { AppError, DevicePrompt, DeviceUnlockStatus, GrantPurposeSpec, PaymentTarget, PinProbeStatus } from "../api/generated/types";
-import { t } from "../i18n";
+import { sendWords } from "../components/sendWords";
 import { pinOf } from "../app/deviceUnlock";
 import { isPinCredential, pinCredential } from "../app/pin";
 import { shortId } from "../contacts/model";
@@ -308,10 +308,9 @@ function paymentPrompt(world: World, payload: Record<string, unknown>, prompt: D
   const [whole, frac] = (duffs / 1e8).toFixed(8).split(".");
   const amount = `${whole}.${frac.replace(/0+$/, "").padEnd(2, "0")} ${unit}`;
   const short = (s: string) => (s.startsWith("@") || s.includes("…") || s.length <= 17 ? s : `${s.slice(0, 8)}…${s.slice(-8)}`);
-  const title = t("components.pinStep.action.send", { amount });
-  if (payees.length === 0) return { ...prompt, title, subtitle: undefined };
-  const who = short(payees[0]) + (payees.length > 1 ? ` +${payees.length - 1}` : "");
-  return { ...prompt, title, subtitle: t("components.pinStep.tail.send", { who }) };
+  const who = payees.length === 0 ? "" : short(payees[0]) + (payees.length > 1 ? ` +${payees.length - 1}` : "");
+  const { head, tail } = sendWords(amount, who);
+  return { ...prompt, title: head, subtitle: who ? tail : undefined };
 }
 
 /** Whom a payment pays and how much: a contact by its username once a lookup found it with them, else by its short id. */
