@@ -2761,7 +2761,7 @@ fn a_phrase_backup_that_is_not_saved_keeps_the_biometric_item() {
     with_record_failing(&demo, || {
         back_up(&demo, &wallet, &mnemonic);
         demo.ok("lock", json!({}));
-        let seal = (store.entries.lock().unwrap().keys().cloned())
+        let seal = (pin_entries(&store).into_iter())
             .find(|l| l.starts_with("dw-pin-"))
             .unwrap();
         store.entries.lock().unwrap().remove(&seal);
