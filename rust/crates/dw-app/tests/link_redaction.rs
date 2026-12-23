@@ -183,8 +183,9 @@ fn a_phones_log_file_holds_no_id_and_keeps_a_panic() {
         dw_uri::redact::redact_panics();
         dw_app::log_panics();
         dw_app::open_log_file(Path::new(&dir));
-        tracing::info!(%txid, address = ADDRESS, "careless ids");
-        tracing::info!("careless link: dash:{ADDRESS}?amount={AMOUNT}");
+        tracing::info!(target: "dw_app", %txid, address = ADDRESS, "careless ids");
+        tracing::info!(target: "dw_app", "careless link: dash:{ADDRESS}?amount={AMOUNT}");
+        tracing::info!("a source nobody named");
         std::panic::catch_unwind(|| panic!("careless panic at {ADDRESS}")).unwrap_err();
         return;
     }
@@ -197,7 +198,8 @@ fn a_phones_log_file_holds_no_id_and_keeps_a_panic() {
     assert!(out.status.success(), "{out:?}");
     let file = dw_app::logfile::dir(dir.path()).join("dashpay.log");
     let log = std::fs::read_to_string(file).unwrap();
-    for whole in [ADDRESS, &txid, AMOUNT, &ADDRESS[..4], &txid[..8]] {
+    let unnamed = "a source nobody named";
+    for whole in [ADDRESS, &txid, AMOUNT, &ADDRESS[..4], &txid[..8], unnamed] {
         assert!(!log.contains(whole), "{log}");
     }
     for line in [
