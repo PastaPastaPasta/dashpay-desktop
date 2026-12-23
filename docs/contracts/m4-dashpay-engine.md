@@ -3658,6 +3658,12 @@ available}` and so on); a binding forwards them as parameters, as m1's review ru
   `rescan_interrupted` across the restart, until a rescan from the record's start. A stored replay this build cannot
   read holds spends the same way, until a rescan from the birth height. After a fork the replay is done at the new
   chain's height, also across a restart. 0.1.x shows nothing for the transient in the UI.
+- The DashPay backfill (the library scans again from a contact's request, as the contact's receiving addresses were not
+  watched before) runs once per contact, not at each launch: app.sqlite keeps the contacts it covered (the wallet's
+  local scope, `contacts.covered`, not in a `.dwbackup`), stored in one write with the replay of its rewind. A contact
+  not listed there, with an earlier request than the one covered, or whose account the wallet does not hold, is scanned
+  for; so is every contact when the record is missing or cannot be read, and at each launch while a cancelled replay
+  leaves blocks out (until a rescan from its hold).
 - `recovery.unsupported_output` (Contract-Version 54) is no enum's code: it is only a lock finish's
   `notApplied{error}` (§2.14) for a lock at an output other than 0, which this version cannot finish. Nothing is signed.
 - `IdentityError` is reached through `PlatformError::Identity`, so every domain can return `identity.*`.
