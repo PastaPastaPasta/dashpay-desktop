@@ -6,6 +6,7 @@ import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/gene
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
+import { isPinWallet } from "./pin";
 import { monotonicMs } from "./monotonic";
 
 export const deviceUnlockKey = (lock: LockStatus | undefined) =>
@@ -159,8 +160,9 @@ export function usePinRecheck(): { rechecking: boolean; recheck: () => Promise<D
   return { rechecking: pending > 0, recheck };
 }
 
-/** The credential prompt says itself what opens the wallet now: a new PIN, or its recovery phrase. */
-export const saysKeyLost = (status: DeviceUnlockStatus | null | undefined): boolean => status?.newPinDue === true || status?.keyLost === true;
+/** The credential prompt says itself what opens the wallet now: a new PIN, or on a PIN wallet its recovery
+ * phrase. A wallet that opens with the phone's lock and whose phrase is backed up has no such prompt. */
+export const saysKeyLost = (status: DeviceUnlockStatus | null | undefined): boolean => status?.newPinDue === true || (isPinWallet(status) && status?.keyLost === true);
 
 /** The engine has not yet answered for the vault's current state. */
 export function useDeviceUnlockPending(): boolean {
