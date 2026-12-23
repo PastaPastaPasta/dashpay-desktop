@@ -8,6 +8,9 @@ After every write it appends the state of Latest to $FAKE/history.
 
 A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
 
+`gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
+person's work, right before write N.
+
 FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
 killed.
 """
@@ -42,6 +45,10 @@ def latest():
 
 def write(change):
     db["writes"] = db.get("writes", 0) + 1
+    if str(db["writes"]) == os.environ.get("MEANWHILE") and (root / "meanwhile").exists():
+        (root / "meanwhile").rename(root / "meanwhile-done")
+        subprocess.run(["bash", str(root / "meanwhile-done")], check=True)
+        sys.exit(subprocess.run([sys.executable, *sys.argv], check=False).returncode)
     hit = str(db["writes"]) == os.environ.get("FAIL_AT")
     mode = os.environ.get("FAIL")
     if hit and mode == "before":
@@ -135,6 +142,11 @@ def main():
         fail("Bad Gateway (HTTP 502)")
     if args[:2] == ["workflow", "run"]:
         dispatch(args)
+        return
+    if args[:2] == ["attestation", "verify"]:
+        have = hashlib.sha256(pathlib.Path(args[2]).read_bytes()).hexdigest()
+        if have not in (root / "attested").read_text().split():
+            fail("no attestations found (HTTP 404)")
         return
     if args[:2] == ["release", "upload"]:
         r, path = by("tag_name", args[2]), pathlib.Path(args[3])

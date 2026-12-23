@@ -32,6 +32,8 @@ git config user.signingkey "$base/key"
 git remote add origin "$base/origin"
 mkdir -p ci docs/release rust/crates/dw-app
 cp -R "$root/ci/release" "$root/ci/github" ci/
+echo 'rust/crates/dw-app/format.rs FORMAT' > ci/release/stored-formats.txt
+echo 'const FORMAT: u32 = 1;' > rust/crates/dw-app/format.rs
 echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
 git add ci docs rust && git commit -q -m one && git tag v1.0.0
 echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
@@ -74,7 +76,9 @@ published() { # what the publishing run leaves: the 12 files, whose SHA256SUMS i
     echo "$(printf '%s' "$n" | sha256sum | cut -d' ' -f1)  dashpay-desktop-1.0.1-$n" >> "$s"
   done
   cp "$s" "$FAKE/asset-900"
-  assets=$( { cat "$s"; echo "$(sha256sum < "$s" | cut -d' ' -f1)  SHA256SUMS"; for n in SHA256SUMS.asc stable-update.json stable-update.json.asc; do echo "$(printf '%064d' 1)  $n"; done; } |
+  echo signed > "$FAKE/asset-901"
+  sha256sum "$FAKE/asset-900" "$FAKE/asset-901" | cut -d' ' -f1 > "$FAKE/attested"
+  assets=$( { cat "$s"; echo "$(sha256sum < "$s" | cut -d' ' -f1)  SHA256SUMS"; for n in SHA256SUMS.asc stable-update.json stable-update.json.asc; do echo "$(sha256sum < "$FAKE/asset-901" | cut -d' ' -f1)  $n"; done; } |
     jq -R 'split("  ") | {id: (if .[1] == "SHA256SUMS" then 900 else 901 end), name: .[1], state: "uploaded", digest: ("sha256:" + .[0])}' | jq -sc .)
   echo "What is new." | python3 -I "$root/ci/release/release-page.py" under-test v1.0.1 > "$FAKE/page"
   jq --argjson a "$assets" --rawfile p "$FAKE/page" '.releases = [{id: 2, tag_name: "v1.0.1", draft: false, prerelease: true, immutable: true, body: $p, assets: $a, author: {login: "github-actions[bot]"}, published_at: (now | floor | todate)}] + .releases' \
@@ -163,7 +167,7 @@ others() {
   to_released; ci/release/promote.sh --take-back v1.0.1 --reason "It loses the draft of a payment." --repo o/r > /dev/null 2>&1; ship
   check "a version that was taken back is not shipped again" 'says 1 "was taken back" && [[ $(latest) == v1.0.0 ]]'
   to_apps; set_state '.releases[0].prerelease = false | .latest = 2'; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success; ship
-  check "a version made Latest by hand is not taken for released" 'says 1 "never passed its gate"'
+  check "a version made Latest by hand is not taken for released" 'says 1 "it never passed its gate"'
   to_apps; FAIL_READ=releases/latest ship
   check "when GitHub does not answer it says so and does nothing" '[[ $rc -eq 1 ]] && grep -q "cannot read the Latest release" "$work/out"'
   to_windows; echo '# x' >> ci/release/gate-lib.sh; ship; git checkout -q ci/release

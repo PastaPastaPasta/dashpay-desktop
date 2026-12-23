@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # A stable version's way from the signed files to Latest and back (docs/release/STABLE-SIGNING.md, "Ship a version"):
 # release-publish.sh with DW_UNDER_TEST=1, promotion-gate.sh, promote.sh, stored-formats.sh and release-page.py, in a
-# throwaway repository and against fake-github.py. No network. Three groups of cases run side by side, each in its own
+# throwaway repository and against fake-github.py. No network. The groups of cases run side by side, each in its own
 # copy of both. After every write of a run, Latest is looked at: a version
 # under test must never be it.
 # shellcheck disable=SC2016,SC2034,SC2329 # check() takes expressions as strings
@@ -30,13 +30,15 @@ git config user.email t@example.invalid
 git remote add origin "$work/origin"
 mkdir -p ci docs/release rust/crates/dw-vault/src rust/crates/dw-app
 cp -R "$root/ci/release" "$root/ci/github" ci/
+printf '%s\n' '# the list of this small repository' 'rust/crates/dw-vault/src/file.rs FORMAT' 'rust/crates/dw-vault/src/file.rs type:Stored' > ci/release/stored-formats.txt
 cp "$root/rust/crates/dw-app/tauri.conf.json" rust/crates/dw-app/
-echo 'pub(crate) const FORMAT: u32 = 1;' > rust/crates/dw-vault/src/file.rs
+vault() { printf '%s\n' "pub(crate) const FORMAT: u32 = $1;" '#[derive(Serialize)]' '#[serde(rename_all = "camelCase")]' 'pub enum Stored {' '    /// Words.' '    New,' "    Paid,${2:+ $2,}" '}' > rust/crates/dw-vault/src/file.rs; }
+vault 1
 printf '%s\n' '# Notes' '<!-- candidate -->' 'candidate words' '<!-- /candidate -->' 'What is new.' > docs/release/1.0.1-notes.md
 save() { git add -A && git commit -q -m "$1"; }
-save one && git tag v1.0.0
+save one && git tag v1.0.0 && git tag v0.9.0
 echo a > a && save two && git tag v1.0.1
-sed -i.bak 's/= 1;/= 2;/' rust/crates/dw-vault/src/file.rs && rm rust/crates/dw-vault/src/file.rs.bak
+vault 2
 save three && git tag v1.1.0
 git push -q origin main --tags
 
@@ -94,6 +96,8 @@ publish() { # publish VERSION [prepare|publish]: as release-publish-signed.yml r
       GITHUB_REPOSITORY=o/r GITHUB_RUN_ID=5 GITHUB_RUN_NUMBER=5 DW_SIGNED_DISPATCH=1 DW_SIGNING_REQUIRED=1 DW_UNDER_TEST=1 VERSION="$1" \
       DIST="$work/$1/dist" FEED="$work/$1/feed" SIGNED_MANIFEST="$work/$1/signed-manifest.json" OUT="$FAKE/out" \
       ci/github/release-publish.sh "$m" >> "$FAKE/log" 2>&1 || rc=$?
+    # The workflow attests what `prepare` staged before it publishes.
+    [[ "$m" != prepare || $rc -ne 0 ]] || for f in "$FAKE"/out/attest/*; do sum "$f"; done >> "$FAKE/attested"
     [[ $rc -eq 0 ]] || break
   done
   cp "$FAKE/log" "$work/out" 2> /dev/null || true
@@ -113,6 +117,11 @@ good() {
   rm -rf "$FAKE" && cp -R "$base/published-${1:-1.0.1}" "$FAKE"
   [[ -z "${2:-}" ]] || set_state "(.releases[0].published_at) = (now - $2 * 3600 | floor | todate)"
 }
+
+bad="It loses the draft of a payment."
+
+# An old version that came out after v1.0.0: without a word from us, GitHub falls back to it.
+late_old() { set_state '.releases += [{id: 99, tag_name: "v0.9.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}]'; }
 
 publishing() {
   fresh "$work/gh"; publish 1.0.1
@@ -137,6 +146,9 @@ publishing() {
     DIST=$work/1.0.1/dist OUT=$work/o ci/github/release-publish.sh prepare > "$work/out" 2>&1 || rc=$?
   check "publish: the route is refused for anything but a signed dispatch" 'refused "is for a signed dispatch"'
 
+}
+
+publishing_faults() {
   # Every kind of write breaks in every way: refused, done but answered with an error, done and the runner gone.
   fault() { # fault N MODE
     local ok
@@ -177,10 +189,19 @@ promotion_gate() {
   check "gate: a run of only some steps does not count" 'refused "macOS app test: no green run"'
   good; set_state '.runs["rc-smoke.yml"][0].head_sha = "'"$(git commit-tree -m x 'HEAD^{tree}')"'"'; gate v1.0.1
   check "gate: a run on a commit that is not on main does not count" 'refused "did not run on a commit of main"'
+}
+
+promotion_gate_rules() {
   for wf in ci nightly; do good; set_state ".runs[\"$wf.yml\"][0].conclusion = \"failure\""; gate v1.0.1; check "gate: a red $wf is refused" 'refused "$wf.yml is not green"'; done
   for l in release-hold release-blocker; do good; set_state ".issues[\"$l\"] = [{number: 12}]"; gate v1.0.1; check "gate: an open $l is refused" 'refused "$l issues: 12"'; done
   good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .assets[] | select(.name | endswith(".deb")) | .digest) = ("sha256:" + "0" * 64)'; gate v1.0.1
   check "gate: a file with another checksum than SHA256SUMS lists is refused" 'refused "another checksum"'
+  good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .author.login) = "someone"'; gate v1.0.1
+  check "gate: a release that the workflow did not publish is refused" 'refused "was not published by the workflow"'
+  for f in stable-update.json stable-update.json.asc SHA256SUMS.asc; do
+    good; id=$(rel v1.0.1 ".assets[] | select(.name == \"$f\") | .id"); echo other >> "$FAKE/asset-$id"; gate v1.0.1
+    check "gate: another $f than the one the workflow verified is refused" 'refused "$f has no attestation"'
+  done
   good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .immutable) = false'; gate v1.0.1
   check "gate: a release whose files could be replaced is refused" 'refused "is not immutable"'
   good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .assets) |= .[1:]'; gate v1.0.1
@@ -246,14 +267,15 @@ promoting() {
   # Somebody presses the button on GitHub instead.
   good; set_state '(.releases[0].prerelease) = false | .latest = .releases[0].id'; promote v1.0.1
   check "promote: a version made Latest by hand is no success, and the answer says how to take it back" \
-    'refused "v1.0.1 is Latest, but never passed its gate" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
+    'refused "v1.0.1 is a full release, but its page is '"'under-test'"'" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
   publish 1.0.1 prepare
   check "publish: nor does publishing again take it for finished" 'refused "published it by hand"'
   promote --take-back v1.0.1 --reason "It was released before its tests."
   check "take back: puts the version before it back" '[[ $rc -eq 0 && $(latest) == v1.0.0 ]]'
 
-  # --- taking a version back
-  bad="It loses the draft of a payment."
+}
+
+taking_back() {
   good; promote v1.0.1; promote --take-back v1.0.1 --reason "$bad"
   check "take back: v1.0.0 is Latest again, v1.0.1 a pre-release" '[[ $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true && $(rel v1.0.0 .prerelease) == false ]]'
   check "take back: its page starts with the warning, the reason and the version to use" 'rel v1.0.1 .body | head -n 4 | tr "\n" " " | grep -q "Do not use v1.0.1: it was taken back.\*\* $bad .*Use \[v1.0.0\]"'
@@ -262,7 +284,7 @@ promoting() {
   promote v1.0.1
   check "take back: it can never be promoted again" 'refused "is '"'taken-back'"'" && [[ $(latest) == v1.0.0 ]]'
   for w in 16 17; do for m in before after; do
-    good; promote v1.0.1; FAIL_AT=$w FAIL=$m promote --take-back v1.0.1 --reason "$bad"; first=$rc; promote --take-back v1.0.1 --reason "$bad"
+    good; promote v1.0.1; late_old; FAIL_AT=$w FAIL=$m promote --take-back v1.0.1 --reason "$bad"; first=$rc; promote --take-back v1.0.1 --reason "$bad"
     check "take back: write $w breaks ($m); running it again finishes" '[[ $first -ne 0 && $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]]'
   done; done
   good; promote --take-back v1.0.1 --reason "$bad"
@@ -276,11 +298,47 @@ promoting() {
   check "take back: needs a reason users can read" 'refused "--reason must tell users" && [[ $(latest) == v1.0.1 ]]'
   fresh "$work/gh"; promote --take-back v1.0.0 --reason "$bad"
   check "take back: the only release goes too, with its warning, and nothing is Latest" \
-    '[[ $rc -eq 0 && $(rel v1.0.0 .prerelease) == true && $(tail -n 1 "$FAKE/history") == none ]] && rel v1.0.0 .body | grep -q "Do not use v1.0.0" && grep -q "Nothing is Latest" "$work/out"'
+    '[[ $rc -eq 0 && $(rel v1.0.0 .prerelease) == true && $(tail -n 1 "$FAKE/history") == none ]] && rel v1.0.0 .body | grep -q "Do not use v1.0.0" && grep -q "nothing is Latest" "$work/out"'
   promote --take-back v1.0.0 --reason "$bad"
   check "take back: and again changes nothing" '[[ $rc -eq 0 && $(state .writes) -eq 1 ]]'
   good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; promote v1.1.0; FAIL_READ=releases/latest promote --take-back v1.0.1 --reason "$bad"
   check "take back: a failed read never moves Latest backwards" 'refused "cannot read the Latest release" && [[ $(latest) == v1.1.0 ]]'
+  # A full release that never passed its gate counts nowhere.
+  good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; promote v1.1.0
+  set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) = "<!-- under-test -->\nx\n<!-- /under-test -->\n"'; promote --take-back v1.1.0 --reason "$bad"
+  check "take back: a version before it that somebody released by hand is passed over, and named" \
+    '[[ $rc -eq 0 && $(latest) == v1.0.0 ]] && grep -q "v1.0.1 does not count" "$work/out" && rel v1.1.0 .body | grep -q "Use \[v1.0.0\]"'
+  good; promote v1.0.1; set_state '.releases += [{id: 77, tag_name: "v1.0.5", draft: false, prerelease: false, body: "<!-- under-test -->\nx\n<!-- /under-test -->\n", assets: [], author: {login: "x"}}] | .latest = 77'; promote --take-back v1.0.0 --reason "$bad"
+  check "take back: when such a version is Latest, the newest one that passed its gate takes its place" \
+    '[[ $rc -eq 0 && $(latest) == v1.0.1 ]] && grep -q "v1.0.5 does not count" "$work/out"'
+
+}
+
+two_at_once() {
+  # Two people at once. The other one's work happens right before write N of this one.
+  two() { # v1.0.1 is tested and v1.1.0 is too, more than a day old
+    good; publish 1.1.0; tested 1.1.0; set_state '(.releases[] | select(.tag_name == "v1.1.0") | .published_at) = (now - 90000 | floor | todate)'
+    n=$(state .writes)
+  }
+  other() { printf '%s\n' "cd '$PWD'" "unset MEANWHILE; ci/release/promote.sh $* --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"; }
+  two; other v1.1.0; MEANWHILE=$((n + 1)) promote v1.0.1
+  check "two at once: a newer version that came out in between ends as Latest" \
+    '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == false ]] && grep -q "v1.1.0 is Latest" "$work/out"'
+  two; promote v1.0.1; late_old; other v1.1.0; MEANWHILE=$((n + 3)) promote --take-back v1.0.1 --reason "$bad"
+  check "two at once: also when the older one is being taken back" '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == true ]]'
+  two; promote v1.0.1; promote v1.1.0; set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id)'; promote v1.1.0
+  check "repair: a released version is made Latest again when an older one is" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
+  set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id) | .issues["release-hold"] = [{number: 5}]'; promote v1.1.0
+  check "repair: but not while there is a hold" 'refused "release-hold issues: 5" && [[ $(latest) == v1.0.1 ]]'
+  good; printf '%s\n' '#!/usr/bin/env bash' '"$(dirname "$0")/real-gate.sh" "$@" || exit 1' 'jq ".issues[\"release-hold\"] = [{number: 6}]" "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"' > "$work/gate"
+  git mv ci/release/promotion-gate.sh ci/release/real-gate.sh; cp "$work/gate" ci/release/promotion-gate.sh; chmod +x ci/release/promotion-gate.sh; git add ci/release; git commit -q -m gate; git push -q origin main
+  promote v1.0.1
+  git revert --no-edit HEAD > /dev/null && git push -q origin main
+  check "promote: a hold opened while the gate ran is seen before the write" 'refused "release-hold issues: 6" && [[ $(latest) == v1.0.0 && $(state .writes) -eq 14 ]]'
+
+}
+
+taking_back_pages() {
   good; promote v1.0.1; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) |= . + ("line\n" * 24600)'; promote --take-back v1.0.1 --reason "$bad"
   check "take back: a page that is too long is cut, not refused" \
     '[[ $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 ".body | length") -lt 125000 && $(rel v1.0.1 .body) == *"Do not use v1.0.1"*"(The end of this page was cut"* ]]'
@@ -299,12 +357,13 @@ group() { # group NAME: its cases in a copy of the repository
   exit "$fail"
 }
 pids=()
-for g in publishing promotion_gate promoting; do
+groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taking_back_pages)
+for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
 done
 for p in "${pids[@]}"; do wait "$p" || fail=1; done
-cat "$base"/{publishing,promotion_gate,promoting}.out
+for g in "${groups[@]}"; do cat "$base/$g.out"; done
 
 # --- the workflow gives each step what the script asks for: this test's own environment would hide a missing variable
 run python3 -I - "$root/.github/workflows/release-publish-signed.yml" <<'PY'
@@ -342,6 +401,7 @@ for i in 0 1; do
   check "signing: step $((i + 1)) of 2 refuses when the tag has moved" 'refused "but $approved was approved"'
 done
 git -C "$base/repo" push -q -f origin "$approved:refs/tags/v1.0.1"
+git -C "$base/repo" tag -f v1.0.1 "$approved" > /dev/null # the steps fetched the moved one
 
 # --- a format of the phone apps alone holds no desktop release
 phone_change() { # in a copy of the repository, so that the groups above are done with it
@@ -351,6 +411,31 @@ phone_change() { # in a copy of the repository, so that the groups above are don
   echo 'const SEAL_VERSION: u8 = 2;' > rust/crates/dw-app/src/pin_unlock.rs && save five
   ci/release/stored-formats.sh changed HEAD~1 HEAD "$@"
 }
+# The cases below change this copy's history; the groups are done with it.
+formats() { # formats OLD NEW: in the small repository
+  (cd "$base/repo" && ci/release/stored-formats.sh changed "$@")
+}
+here=$base/repo/ci/release/stored-formats.txt
+cp "$here" "$base/list"
+run formats v1.0.0 v1.0.1
+check "stored formats: nothing changed" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+sed -i.bak 's/file.rs FORMAT/moved.rs FORMAT/' "$here"; run formats v1.0.0 v1.1.0
+check "stored formats: a constant that main has moved since still counts at its old place" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+: > "$here"; run formats v1.0.0 v1.0.1
+check "stored formats: an empty list is no answer" 'refused "is empty"'
+rm "$here"; run formats v1.0.0 v1.0.1
+check "stored formats: nor is a missing one" 'refused "cannot read"'
+cp "$base/list" "$here"
+(cd "$base/repo" && vault 1 Refunded && save "a status" && git rm -q --cached ci/release/stored-formats.txt && git commit -q -m "no list" && git reset -q --hard HEAD)
+cp "$base/list" "$here"; run formats v1.0.1 main~1
+check "stored formats: a new variant of a stored enum counts" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs type:Stored" "$work/out"'
+run formats v1.0.1 main
+check "stored formats: a version without a list is refused" 'refused "has no ci/release/stored-formats.txt"'
+echo 'rust/crates/dw-vault/src/gone.rs FORMAT' >> "$here"; run formats v1.0.0 v1.0.1
+check "stored formats: a name that only main knows does not stop an older version" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+(cd "$base/repo" && git add ci/release && git commit -q -m "a wrong list"); run formats v1.0.0 main
+check "stored formats: but a name in the version's own list must exist" 'refused "the list names rust/crates/dw-vault/src/gone.rs FORMAT, but neither"'
+(cd "$base/repo" && cp "$base/list" ci/release/stored-formats.txt && echo 'phone rust/crates/dw-app/src/pin_unlock.rs SEAL_VERSION' >> ci/release/stored-formats.txt)
 run phone_change
 check "stored formats: a phone-only change does not count for a desktop release" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
 run phone_change --phones

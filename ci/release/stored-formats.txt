@@ -5,6 +5,7 @@
 #   PATH             a file, or a directory with everything in it
 #   PATH NAME        the constant NAME in that file
 #   phone PATH NAME  one that only the phone apps read and write: a release without phone apps does not wait for it
+#   PATH type:NAME   a struct or enum that is stored as it is, without a version: every change of it counts
 #   - PATH NAME      a constant with a version in its name that nobody has to wait for
 #
 # A new constant called SCHEMA, FORMAT, VERSION or VER must be added here, or the Rust lint job fails. If in doubt, list
@@ -50,6 +51,28 @@ rust/crates/dw-walletconnect/src/persistence.rs STORE_VERSION
 - rust/crates/dw-engine/src/contact_coverage.rs VERSION
 # A record with another version reads as unverified until it is fetched again
 - rust/crates/dw-engine/src/platform/reverify.rs DIGEST_VERSION
+
+# Orders, sealed in app.sqlite without a version. A status the older app does not know can hide every order from it
+rust/crates/dw-app/src/api/dex/mod.rs type:DexOrder
+rust/crates/dw-app/src/api/gift_cards/store.rs type:Account
+rust/crates/dw-app/src/api/gift_cards/store.rs type:Order
+rust/crates/dw-app/src/api/gift_cards/bitrefill_commands.rs type:StoredOrder
+rust/crates/dw-app/src/api/gift_cards/cardsrelay_commands.rs type:StoredOrder
+rust/crates/dw-app/src/api/gift_cards/ctx_commands.rs type:CtxStoredOrder
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:BitrefillOrder
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CardsRelayOrder
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CtxOrder
+rust/crates/dw-app/src/api/dex/mod.rs type:DexDirection
+rust/crates/dw-app/src/api/dex/mod.rs type:DexOrderStatus
+rust/crates/dw-app/src/api/dex/mod.rs type:DexProvider
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:GiftOrder
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:GiftSignup
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:BitrefillOrderStatus
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CardsRelayOrderReason
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CardsRelayOrderStatus
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CtxOrderStatus
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:CtxPaymentRequest
+rust/crates/dw-app/src/api/gift_cards/mod.rs type:GiftInvoice
 
 # Not stored: network protocols, transaction and message formats, builds, old formats that are only read, caches
 - rust/crates/dw-app/src/api/gift_cards/bitrefill.rs UNKNOWN_BARCODE_FORMAT

@@ -193,7 +193,7 @@ if [[ -z "$release" ]]; then
 fi
 
 # --- the app tests of the published files, and the promotion
-if [[ "$latest" != "$tag" || "$page" != released ]]; then
+if [[ "$latest" != "$tag" || ! "$page" =~ ^(released|promoted)$ ]]; then
   sums=$(jq -r '.assets[] | select(.name == "SHA256SUMS") | .digest | ltrimstr("sha256:")' <<< "$release")
   failed=()
   for test in "${app_tests[@]}"; do
