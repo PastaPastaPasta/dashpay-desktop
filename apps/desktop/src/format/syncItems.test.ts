@@ -118,6 +118,21 @@ describe("the status bar", () => {
     expect(platformItem(contacts(56), false, "unlockedMixingOnly")?.state).toBe("unlockFully");
   });
 
+  // The bar reads an item that waits for an unlock as synced.
+  it("never hides the address pass behind contacts that wait for an unlock", () => {
+    for (const lock of ["locked", "unlockedMixingOnly"] as const) {
+      const at = (addresses: DashPaySyncStatus["addresses"]) => platformItem(platform({ startup: "partialAccountsPending", pendingContactCrypto: 3, addresses }), false, lock);
+      const button = (addresses: DashPaySyncStatus["addresses"]) => barSync(caughtUp, [coreItem(caughtUp), at(addresses), shieldedItem(shielded())]);
+      expect(button("failed")).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
+      expect(row(at("failed"))).toBe("The last pass failed. It tries again shortly.");
+      expect(button("pending").button).toBe("syncing");
+      expect(row(at("done"))).toBe(lock === "locked" ? "Unlock to sync" : "Unlock fully to sync");
+    }
+    // While the contacts are counted down, or their try is paused, the bar is not Synced either.
+    const contacts = (contactsPaused: boolean) => bar(platform({ startup: "partialAccountsPending", pendingContactCrypto: 3, contactsPaused, addresses: "failed" }), shielded()).button;
+    expect([contacts(false), contacts(true)]).toEqual(["syncing", "incomplete"]);
+  });
+
   it("goes on with the contacts when the seed's check only ran out of time", () => {
     const unverified = (pendingContactCrypto: number, contactsPaused: boolean) => platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto, contactsPaused }))!;
     expect(row(unverified(74, false))).toBe("Setting up contacts (74 left)");

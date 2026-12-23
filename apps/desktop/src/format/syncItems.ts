@@ -65,10 +65,13 @@ export function platformItem(s: DashPaySyncStatus | null | undefined, failed = f
   if (!s.platformEnabled) return null;
   if (s.startup === "starting") return item("platform", "syncing");
   const contacts = contactsItem(s, lock);
-  if (contacts) return contacts;
-  if (PLATFORM_INCOMPLETE.has(s.startup)) return item("platform", "incomplete");
+  const waits = contacts?.state === "unlock" || contacts?.state === "unlockFully";
+  if (contacts && !waits) return contacts;
+  if (!contacts && PLATFORM_INCOMPLETE.has(s.startup)) return item("platform", "incomplete");
   if (s.addresses === "pending") return item("platform", "syncing");
   if (s.addresses === "failed") return { ...item("platform", "incomplete"), pass: true };
+  // The bar does not wait on an unlock, so it comes after what would hide behind it.
+  if (contacts) return contacts;
   if (s.startup === "identityUnsettled") return item("platform", lock === "unlockedMixingOnly" ? "unlockFully" : "unlock");
   return item("platform", "done");
 }
