@@ -43,6 +43,20 @@ jobs() {
 }
 red='.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and any(.steps[]?; .conclusion == "failure"))'
 
+# ran_out <run> <attempt>: how many of its cancelled jobs ran out of time. GitHub ends such a job as cancelled, and the
+# run with it when nothing else failed; only its note tells. No limit is under ten minutes.
+ran_out() {
+  local ids id n=0 late
+  ids=$(gh api "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled"
+    and .started_at and .completed_at and (.completed_at | fromdate) - (.started_at | fromdate) >= 590) | .id') || return 1
+  for id in $ids; do
+    late=$(gh api "repos/$GH_REPO/check-runs/$id/annotations?per_page=100" \
+      --jq 'any(.[]; .message | startswith("The job has exceeded the maximum execution time"))') || return 1
+    [[ $late != true ]] || n=$((n + 1))
+  done
+  echo "$n"
+}
+
 sums='.name == "Rust tests (Linux)" or .name == "Playwright / report" or .name == "UI tests (Playwright, axe)"'
 
 reds=() green='' small_green='' rerunning=''
@@ -50,6 +64,7 @@ while read -r run attempt sha conclusion url; do
   if [[ $conclusion == null ]]; then rerunning=$url; continue; fi
   if [[ $conclusion == cancelled ]]; then
     n=$(jobs "$run" "$attempt" "($red) and ($sums | not)")
+    [[ $n -gt 0 ]] || n=$(ran_out "$run" "$attempt")
     if [[ $n -eq 0 ]]; then
       [[ $attempt -eq 1 ]] || rerunning=$url
       continue
