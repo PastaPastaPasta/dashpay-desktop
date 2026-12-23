@@ -7408,6 +7408,13 @@ fn a_shield_payee_is_a_base58_identity_with_a_valid_username() {
         }
         .valid()
     );
+    assert!(
+        ShieldPayee {
+            username: Some("a--b".into()),
+            ..alice()
+        }
+        .valid()
+    );
     for bad in [
         ShieldPayee {
             identity: "not base58!".into(),
