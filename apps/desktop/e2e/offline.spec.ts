@@ -42,7 +42,29 @@ test("contacts that can't be read with no network say so, never that there are n
   await page.evaluate(() => window.__dwFixture!.fail("dashpay_contacts", "none"));
   await page.getByTestId("sidebar-contacts").click();
   await expect(page.getByRole("button", { name: "Try again" }).first()).toBeVisible();
+  await expect(page.getByTestId("contacts-empty")).toHaveCount(0);
   await page.evaluate(() => window.__dwFixture!.fail("dashpay_contacts", null));
   await network(page, true);
   await expect(page.getByRole("button", { name: "Try again" })).toHaveCount(0);
+});
+
+test("gift cards bought are never said to be none with no network, and are there once it is back", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet&giftCards=on"));
+  await expect(page.getByTestId("hero")).toBeVisible();
+  // dw-app answers "can sign in" while CTX can't renew the session, a success (gift_cards/ctx_commands.rs).
+  const ctx = (kind: "signedIn" | "canSignIn") =>
+    page.evaluate((k) => {
+      const world = window.__dwFixture!.world;
+      world.ctxGiftCards = { ...(world.ctxGiftCards ?? { pendingEmail: null, orders: [], nextOrderId: 1 }), account: { kind: k, email: "ctx@example.invalid" } } as typeof world.ctxGiftCards;
+    }, kind);
+  await ctx("canSignIn");
+  await network(page, false);
+  await page.getByTestId("sidebar-explore").click();
+  await page.getByTestId("explore-my-cards").click();
+  await expect(page.getByTestId("gift-orders-loading")).toBeVisible();
+  await expect(page.getByTestId("gift-orders-empty")).toHaveCount(0);
+  await ctx("signedIn");
+  await network(page, true);
+  await expect(page.getByTestId("gift-orders-loading")).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.includes("ctx_gift_card_orders"))).toBe(true);
 });

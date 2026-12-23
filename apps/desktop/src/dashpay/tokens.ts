@@ -200,6 +200,10 @@ export function useRemoveToken(walletId: string) {
   const client = useQueryClient();
   return useMutation({
     mutationFn: (token: string) => b.tokenRemove(walletId, token),
-    onSuccess: () => client.invalidateQueries({ queryKey: tokenKeys.all(walletId) }),
+    onSuccess: (_, token) => {
+      // The balances may not be read again with no network: the row goes by itself.
+      client.setQueriesData<TokenBalance[]>({ queryKey: [...tokenKeys.all(walletId), "balances"] }, (rows) => rows?.filter((r) => r.tokenId !== token || r.source !== "added"));
+      return client.invalidateQueries({ queryKey: tokenKeys.all(walletId) });
+    },
   });
 }

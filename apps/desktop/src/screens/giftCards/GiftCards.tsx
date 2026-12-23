@@ -7,6 +7,7 @@ import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
+import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { navigate, useUi } from "../../app/ui";
 import { generalMoreTab } from "../settings/General";
 import { giftFavoritesKey } from "../../app/walletLocalState";
@@ -65,10 +66,10 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   const cardsrelaySupported = useUi((s) => s.prefs.cardsrelayGiftCardsNetworks.includes(network.dirName)) && CARDSRELAY_NETWORKS.includes(network.kind);
   const isUs = where === "US";
 
-  const piggyAccount = useQuery({ queryKey: ["giftCards", walletId, "account"], queryFn: () => b.giftCardAccount(walletId), enabled: piggySupported, gcTime: 0, retry: false });
+  const piggyAccount = useQuery({ queryKey: ["giftCards", walletId, "account"], queryFn: () => b.giftCardAccount(walletId), enabled: piggySupported, gcTime: 0, retry: false, ...WAITS_FOR_NETWORK });
   const piggyStored = useQuery({ queryKey: ["giftCards", walletId, "accounts"], queryFn: () => b.giftCardAccounts(walletId), enabled: piggySupported, gcTime: 0, retry: false });
-  const ctxAccount = useQuery({ queryKey: ["ctxGiftCards", walletId, "account"], queryFn: () => b.ctxGiftCardAccount(walletId), enabled: ctxEnabled, gcTime: 0, retry: false });
-  const bitrefillAccount = useQuery({ queryKey: ["bitrefillGiftCards", walletId, "account"], queryFn: () => b.bitrefillGiftCardAccount(walletId), enabled: bitrefillSupported, gcTime: 0, retry: false });
+  const ctxAccount = useQuery({ queryKey: ["ctxGiftCards", walletId, "account"], queryFn: () => b.ctxGiftCardAccount(walletId), enabled: ctxEnabled, gcTime: 0, retry: false, ...WAITS_FOR_NETWORK });
+  const bitrefillAccount = useQuery({ queryKey: ["bitrefillGiftCards", walletId, "account"], queryFn: () => b.bitrefillGiftCardAccount(walletId), enabled: bitrefillSupported, gcTime: 0, retry: false, ...WAITS_FOR_NETWORK });
 
   const cardsrelayAccount = useQuery({
     queryKey: ["cardsrelayGiftCards", walletId, "account"],
@@ -76,6 +77,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     enabled: cardsrelaySupported,
     gcTime: 0,
     retry: false,
+    ...WAITS_FOR_NETWORK,
   });
 
   const piggySignedIn = piggySupported && piggyAccount.data?.kind === "signedIn";
@@ -178,7 +180,12 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     failed,
     piggyCatalogReady: !piggySignedIn || piggyCatalog.isFetched,
     orders,
-    ordersLoading: (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
+    // An account not read yet may have cards: none are said to be missing before it answered.
+    ordersLoading:
+      (piggySupported && piggyAccount.isPending) ||
+      (ctxEnabled && ctxAccount.isPending) ||
+      (cardsrelaySupported && cardsrelayAccount.isPending) ||
+      (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
     ordersError:
       (piggySignedIn && piggyOrders.isError ? problem(piggyOrders.error, t("giftCards.providerError")) : null) ??
       (ctxSignedIn && ctxOrders.isError ? problem(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
