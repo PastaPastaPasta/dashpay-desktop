@@ -4,7 +4,8 @@
 #
 #   ci/release/promote.sh vX.Y.Z --repo owner/name
 #       runs promotion-gate.sh and refuses unless it passes; then one API call makes the release Latest and replaces the
-#       notice on its page by the gate's record
+#       notice on its page by the gate's record. For a version that is released already, it only makes sure that the newest
+#       released one is Latest
 #   ci/release/promote.sh --take-back vX.Y.Z --reason "<what is wrong>" --repo owner/name
 #       one call makes it a pre-release again and puts a warning on its page, a second one makes the version before it
 #       Latest. If there is none, nothing is Latest until the next version. Needs no gate. The version never becomes
@@ -49,39 +50,70 @@ edit() {
 latest_is() { # GitHub can answer from before the change for a moment
   local n
   for n in 1 2 3 4 5; do
-    [[ "$(gh api "repos/$repo/releases/latest" --jq .tag_name)" != "$1" ]] || return 0
+    read_latest
+    [[ "$latest" != "$1" ]] || return 0
     [[ $n == 5 ]] || sleep "${DW_RETRY_SECONDS:-3}"
   done
   return 1
+}
+state_of() { # state_of FILE: what the page of the release in FILE says
+  jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state
+}
+newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]; }
+by_hand="somebody made it a full release by hand, and it never passed its gate"
+# newest_released [BEFORE]: the newest version that is out, older than BEFORE if that is given, goes to `newest`, and its
+# release to newest.json. Only a full release counts whose page has no notice: one that is under test or taken back was
+# made a full release by hand.
+newest_released() {
+  local v all
+  newest=
+  all=$(gh api "repos/$repo/releases" --paginate \
+    --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name') || die "cannot list the releases"
+  while read -r v; do
+    [[ -n "$v" ]] || continue
+    [[ -z "${1:-}" ]] || newer "$1" "$v" || continue
+    release "$v" > "$work/newest.json" || die "cannot read the release $v"
+    case "$(state_of "$work/newest.json")" in
+      released | promoted) newest=$v; return ;;
+      *) echo "::warning::promote: $v does not count: $by_hand. Take it back too" >&2 ;;
+    esac
+  done < <(sort -t. -k1.2,1nr -k2,2nr -k3,3nr <<< "$all")
+}
+# settle: Latest is the newest version that is out. Two people can work at the same time, and the last write wins, also when
+# it is the older version; and when a version is taken back, GitHub falls back to any other full release. So every change
+# ends here, whoever came second puts it right, and running this script again does too.
+settle() {
+  local n
+  newest_released
+  read_latest
+  for n in 1 2 3 4; do
+    if [[ "$latest" == "$newest" ]]; then
+      echo "promote: ${newest:-nothing} is Latest"
+      [[ -n "$newest" ]] || echo "promote: no version is released: installed copies find no update until the next one"
+      return
+    fi
+    if [[ -z "$newest" ]]; then
+      latest_is "" || die "no version is released, but GitHub names $latest as Latest; take it back too, or check the releases page and run this again"
+      continue
+    fi
+    edit "$(jq .id "$work/newest.json")" '{make_latest: "true"}'
+    latest_is "$newest" || true
+    newest_released # another one can have come out in the meantime
+  done
+  die "Latest does not settle: it is ${latest:-nothing}, and should be ${newest:-nothing}. Is somebody else changing releases? Run this again"
 }
 
 if ((back)); then
   ((${#reason} >= 20)) || die "--reason must tell users what is wrong (20 characters or more)"
   release "$tag" > "$work/release.json" || die "$tag has no published release"
-  # The newest released version before it. A pre-release never counts, nor one that was taken back, which is one again.
-  before=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name' |
-    { cat; echo "$tag"; } | sort -t. -k1.2,1n -k2,2n -k3,3n -u | awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }')
-  page=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
-  if [[ "$page" != taken-back || "$(jq .prerelease "$work/release.json")" != true ]]; then
+  if [[ "$(state_of "$work/release.json")" != taken-back || "$(jq .prerelease "$work/release.json")" != true ]]; then
+    newest_released "$tag"
     jq -r '.body // ""' "$work/release.json" |
-      python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${before:+--use "$before"} > "$work/page.md"
+      python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${newest:+--use "$newest"} > "$work/page.md"
     edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
     echo "promote: $tag is a pre-release again, with a warning on its page"
   fi
-  read_latest
-  if [[ -z "$before" ]]; then
-    [[ "$latest" != "$tag" ]] || die "$tag is taken back, but GitHub still names it as Latest; check the releases page and run this again"
-    echo "promote: no released version is older than $tag. ${latest:-Nothing} is Latest${latest:+ still}; ship the next version soon"
-  # Only when nothing newer is out: taking back an old version leaves Latest alone.
-  elif [[ -z "$latest" || "$latest" == "$tag" || "$latest" == "$before" ||
-    "$(printf '%s\n%s\n' "$latest" "$before" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$before" ]]; then
-    release "$before" > "$work/before.json" || die "cannot read $before"
-    edit "$(jq .id "$work/before.json")" '{make_latest: "true"}'
-    latest_is "$before" || die "$tag is taken back, but GitHub does not name $before as Latest yet; check the releases page and run this again"
-    echo "promote: $before is Latest"
-  else
-    echo "promote: $latest stays Latest"
-  fi
+  settle
   exit 0
 fi
 
@@ -90,18 +122,23 @@ fi
 git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
 git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status --porcelain -- ci/release)" ]] ||
   die "ci/release differs from main: run this from an up-to-date checkout of main"
-read_latest
-if [[ "$latest" == "$tag" ]]; then
-  release "$tag" > "$work/release.json" || die "cannot read the release $tag"
-  page=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
-  [[ "$page" == released ]] ||
-    die "$tag is Latest, but never passed its gate: its page is '$page', so somebody made it Latest by hand. Installed copies are offered it. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
-  echo "promote: $tag is Latest already"
+release "$tag" > "$work/release.json" || die "$tag has no published release"
+if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
+  page=$(state_of "$work/release.json")
+  [[ "$page" =~ ^(released|promoted)$ ]] ||
+    die "$tag is a full release, but its page is '$page': $by_hand. Installed copies may be offered it. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
+  echo "promote: $tag is released already"
+  read_latest
+  [[ "$latest" == "$tag" ]] || require_no_hold
+  settle
   exit 0
 fi
 "$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
+[[ "$(jq .prerelease "$work/release.json")" == true ]] || die "somebody changed the release $tag while its gate ran; run this again"
 jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
+# The gate takes a while. What can change by a click is asked once more, right before the write.
+require_no_hold
+require_newer "$tag"
 edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}'
-latest_is "$tag" || die "GitHub does not name $tag as Latest yet; check the releases page and run this again"
-echo "promote: $tag is Latest"
+settle

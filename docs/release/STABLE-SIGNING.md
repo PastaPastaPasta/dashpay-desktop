@@ -108,8 +108,9 @@ its gate; `promote.sh` says so, and the way out is to take it back.
 **A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, or since one that
 was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be
 able to go back. `ci/release/stored-formats.sh` decides, by the
-migrations and version constants listed in `ci/release/stored-formats.txt`. The Rust lint job fails when a version
-constant is missing from the list. It does not see a changed encoding whose version nobody raised, nor changes to
+migrations, version constants and stored types listed in `ci/release/stored-formats.txt`, in both versions and on `main`.
+The Rust lint job fails when a version constant, or a type inside a listed one, is missing from the list. It does not see
+a type that is stored without being listed, a changed encoding whose version nobody raised, nor changes to
 `shielded.sqlite`, whose tables the pinned library changes without a version.
 
 **A version that fails its tests** is never promoted, and its number is used up: ship the fix as the next one. Say so on
@@ -121,9 +122,15 @@ its page with the command below.
 ci/release/promote.sh --take-back "$TAG" --reason "What is wrong, for users" --repo "$R"
 ```
 
-It is a pre-release again with a warning at the top of its page, and the version before it is Latest. If no released
-version is older, nothing is Latest until the next one, and installed copies say that no update information is published.
-It can never be promoted again. Copies that already updated stay on it until the next version.
+It is a pre-release again with a warning at the top of its page, and the newest version that is still out is Latest. If
+there is none, nothing is Latest until the next one, and installed copies say that no update information is published.
+A version whose page says that it is under test or taken back never counts as out, even if somebody made it a full
+release by hand; the script names it. An app that is open and has already found the bad version still offers it until it
+checks again. The version can never be promoted again.
+
+**Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
+looks at Latest again afterwards. If an older version won all the same, it puts the newest one back. If Latest is ever
+older than it should be, run `ci/release/promote.sh` for the newest released version again. Copies that already updated stay on it until the next version.
 
 **What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
 workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.

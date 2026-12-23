@@ -4,7 +4,8 @@
   release-page.py under-test vX.Y.Z                    put the notice of an untested version at the top
   release-page.py promoted vX.Y.Z --record FILE        take that notice out and add why the version became Latest
   release-page.py taken-back vX.Y.Z --reason TEXT [--use vA.B.C]   put a warning at the top
-  release-page.py state                                print under-test, taken-back or released
+  release-page.py state                                print under-test, taken-back, promoted (it has the gate's
+                                                       record) or released (none of these: the older way)
 
 Reads the page on stdin and writes it to stdout. The notices stand between markers, so that they can be found again.
 Refuses a page GitHub would refuse (over 125,000 characters), and for a version under test one that leaves no room for
@@ -31,7 +32,9 @@ def find(name, page):
 def state(page):
     if find("taken-back", page):
         return "taken-back"
-    return "under-test" if find("under-test", page) else "released"
+    if find("under-test", page):
+        return "under-test"
+    return "promoted" if find("promotion-record", page) else "released"
 
 
 def shorten(page, limit):
@@ -87,8 +90,8 @@ def main():
         warning = block("taken-back", (
             "> [!CAUTION]\n"
             f"> **Do not use {args.tag}: it was taken back.** {quote(args.reason[:1500])}\n"
-            f"> Installed copies are no longer offered it.{use} If you already run it, stay on it until the next version is out: an\n"
-            "> older app may not open the wallet it wrote."))
+            f"> Installed copies don't find it any more. If yours still offers it, restart the app instead of installing it.{use}\n"
+            "> If you already run it, stay on it until the next version is out: an older app may not open the wallet it wrote."))
         page = warning + shorten(page, LIMIT - 1_000 - len(warning))
     limit = LIMIT - ROOM if args.do == "under-test" else LIMIT
     if len(page) > limit:

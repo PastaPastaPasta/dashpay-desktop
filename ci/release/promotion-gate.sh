@@ -6,7 +6,8 @@
 #
 # Run it from a full-history checkout of main. It requires that:
 #   1. the release is published as an immutable pre-release with exactly the files of a stable release, each with the checksum that
-#      its SHA256SUMS lists, and its page still says that it is under test. One that was taken back never passes;
+#      its SHA256SUMS lists, and its page still says that it is under test. One that was taken back never passes. The
+#      workflow published it and attested the update manifest and the signatures, after it had verified them;
 #   2. the version is newer than Latest, and its commit is on main;
 #   3. ci.yml and nightly.yml are green on the commit (gate-lib.sh);
 #   4. the installed-app tests on macOS, Windows and Linux are green for exactly these files: for each, the newest run on
@@ -51,7 +52,7 @@ git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$tag ($sha)
 gh api "repos/$repo/releases/tags/$tag" > "$work/release.json" || die "$tag has no published release"
 jq -e --arg t "$tag" '.tag_name == $t and .prerelease == true and .draft == false' "$work/release.json" > /dev/null ||
   die "the release $tag is not a published pre-release"
-# SHA256SUMS does not cover the update manifest and the signatures: that nobody can have replaced them is GitHub's word.
+[[ "$(jq -r .author.login "$work/release.json")" == "github-actions[bot]" ]] || die "the release $tag was not published by the workflow"
 [[ "$(jq .immutable "$work/release.json")" == true ]] || die "the release $tag is not immutable: its files could have been replaced"
 state=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
 [[ "$state" == under-test ]] || die "the page of $tag is '$state', not that of a version under test"
@@ -73,6 +74,16 @@ gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" >
 cmp -s <(LC_ALL=C sort -k2 "$work/SHA256SUMS" | awk '{print "sha256:" $1, $2}') \
   <(awk '$2 !~ /^(SHA256SUMS|stable-update\.json)(\.asc)?$/ {print $1, $2}' "$work/have") ||
   die "a file of $tag has another checksum than its SHA256SUMS lists"
+
+# SHA256SUMS does not cover itself, the update manifest and the two signatures. The publishing workflow verified them
+# against the pinned keys and then attested them: the published ones must be those.
+mkdir "$work/attested"
+for f in SHA256SUMS SHA256SUMS.asc stable-update.json stable-update.json.asc; do
+  id=$(jq -r --arg n "$f" '.assets[] | select(.name == $n) | .id' "$work/release.json")
+  gh api -H 'Accept: application/octet-stream' "repos/$repo/releases/assets/$id" > "$work/attested/$f" || die "cannot download $f"
+  gh attestation verify "$work/attested/$f" --repo "$repo" --signer-workflow "$repo/.github/workflows/release-publish-signed.yml" \
+    --source-ref "refs/tags/$tag" --source-digest "$sha" > /dev/null || die "$f has no attestation from release-publish-signed.yml at $tag: it is not what the workflow verified"
+done
 
 require_no_hold
 require_green "$sha" "$tag"
