@@ -1127,6 +1127,7 @@ impl Vault {
                 mixing_continues: false,
                 os_key_retirement_pending: false,
                 replaced_vault_copies: inner.replaced_copies,
+                backup_key: false,
             };
         };
         VaultStatus {
@@ -1146,6 +1147,7 @@ impl Vault {
             mixing_continues: inner.mixing_dek.is_some(),
             os_key_retirement_pending: f.slot_p.is_some() && f.slot_o.is_some(),
             replaced_vault_copies: inner.replaced_copies,
+            backup_key: Self::state_of(inner) == LockState::Unlocked && inner.backup_kek.is_some(),
         }
     }
 

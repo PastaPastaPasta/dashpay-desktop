@@ -87,6 +87,8 @@ export const ru: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Минимальная сумма обмена — {amount}.",
   "dex.sell.maxAboveMaximum": "Максимальная сумма обмена — {amount}.",
   "dex.sell.maxUnavailable": "Не удалось рассчитать максимум. Повторите попытку.",
+  "dex.sent.unknownTitle": "Обмен, возможно, отправлен",
+  "dex.sent.unknown": "Не удалось подтвердить отправку ваших Dash. Проверьте транзакцию, прежде чем начинать новый обмен, и не отправляйте на адрес депозита ещё раз.",
   "lock.mixingContinues": "Заблокировано, перемешивание продолжается. Кошелёк полностью заблокируется, когда перемешивание завершится или остановится.",
   "settings.security.lockedMixingContinues": "Заблокировано автоматически. Перемешивание продолжается.",
   "pay.route.moveFirst.toShielded": "«{source}» не может отправить на адрес Shielded напрямую. Переведите средства на баланс Shielded и отправляйте оттуда.",

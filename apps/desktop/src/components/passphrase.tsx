@@ -119,27 +119,31 @@ export function useBiometricKey(onPress: () => void): PinBiometricKey {
   return { label: t(`lock.method.${method}`), kind: method === "faceId" || method === "face" ? "face" : "fingerprint", onPress };
 }
 
-/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. */
-export function PinGone({ testId }: { testId: string }) {
+/** The last attempt failed: the PIN is gone, and only the recovery phrase opens the wallet now. Where
+ * the phone lost the key of the open wallet and its phrase was never backed up, a new PIN keeps it: set
+ * over the sheet this is in, whose prompt then takes it. `closes`: that sheet goes, as it would have
+ * changed what is lost. */
+export function PinGone({ testId, closes = false }: { testId: string; closes?: boolean }) {
   const t = useT();
   const closeSheet = useContext(SheetClose);
+  const newPinDue = useDeviceUnlock()?.newPinDue === true;
   return (
     <div className="secret-form" data-testid={`${testId}-form`} data-pin>
       <p className="form-problem" role="alert" data-testid={`${testId}-gone`}>
-        {t("onboarding.failure.app.pin_destroyed")}
+        {t(newPinDue ? "lock.pin.lostFirst" : "onboarding.failure.app.pin_destroyed")}
       </p>
       <DashButton
         variant="filledBlue"
         size="large"
         fill
-        data-testid={`${testId}-restore`}
+        data-testid={`${testId}-${newPinDue ? "new-pin" : "restore"}`}
         onClick={() => {
-          // The sheet it is in closes first: Forgot opens over the app, not over a dead prompt.
-          closeSheet?.();
-          ui.set({ forgotPassphrase: true });
+          // The sheet it is in closes first: the next opens over the app, not over a dead prompt.
+          if (!newPinDue || closes) closeSheet?.();
+          ui.set(newPinDue ? { dialog: "lostPin" } : { forgotPassphrase: true });
         }}
       >
-        {t("lock.device.restore")}
+        {t(newPinDue ? "lock.pin.setNew" : "lock.device.restore")}
       </DashButton>
     </div>
   );
@@ -209,7 +213,7 @@ export function PinPrompt({
   }, [askAtOnce, bio, busy, disabled]);
   const countdown = useCountdown(usePinWaitUntil());
   const entry = usePinEntry({ length: pinLengthOf(status), onComplete: submitPin, disabled: disabled || busy || countdown !== null || rechecking, active: padShown });
-  if (status?.keyLost) return <PinGone testId={testId} />;
+  if (status?.keyLost || status?.newPinDue) return <PinGone testId={testId} />;
   if (!padShown)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-pin>
@@ -268,7 +272,20 @@ export function PassphrasePrompt({
   const [text, setText] = useState("");
   const device = useDeviceProtected();
   const unknown = useDeviceProtectedUnknown();
-  const pin = isPinWallet(useDeviceUnlock());
+  const unlock = useDeviceUnlock();
+  const pin = isPinWallet(unlock);
+  const newPinDue = unlock?.newPinDue === true;
+  // What an attempt said of the lost key goes with it: the new PIN's pad does not say it again.
+  const said = useRef<string | null>(null);
+  if (newPinDue) said.current = error;
+  else if (error !== said.current) said.current = null;
+  const problem = said.current === null ? error : null;
+  const { recheck } = usePinRecheck();
+  /** Asks the phone's lock; whether the phone still has the wallet's key is read again after it. */
+  const submitDevice = async () => {
+    await onSubmit(DEVICE_CREDENTIAL);
+    void recheck();
+  };
   const method = useUnlockMethodName();
   const submit = (e: FormEvent) => {
     e.preventDefault();
@@ -279,18 +296,19 @@ export function PassphrasePrompt({
   };
   const asked = useRef(false);
   useEffect(() => {
-    if (!askAtOnce || unknown || pin || !device || asked.current || busy || disabled) return;
+    if (!askAtOnce || unknown || pin || newPinDue || !device || asked.current || busy || disabled) return;
     asked.current = true;
-    void onSubmit(DEVICE_CREDENTIAL);
+    void submitDevice();
     // Once, when the phone's lock is known to be this wallet's.
-  }, [askAtOnce, unknown, pin, device, busy, disabled]);
+  }, [askAtOnce, unknown, pin, newPinDue, device, busy, disabled]);
   if (unknown) return <div className="secret-form" data-testid={`${testId}-form`} aria-busy="true" />;
-  if (pin) return <PinPrompt testId={testId} error={error} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
+  if (pin) return <PinPrompt testId={testId} error={problem} busy={busy} disabled={disabled} pinOnly={pinOnly} askAtOnce={askAtOnce} onSubmit={onSubmit} />;
+  if (newPinDue) return <PinGone testId={testId} />;
   if (device)
     return (
       <div className="secret-form" data-testid={`${testId}-form`} data-device-lock>
         <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-          {error}
+          {problem}
         </p>
         <DashButton
           variant="filledBlue"
@@ -299,7 +317,7 @@ export function PassphrasePrompt({
           disabled={busy || disabled}
           data-testid={`${testId}-device`}
           data-autofocus={!disabled || undefined}
-          onClick={() => void onSubmit(DEVICE_CREDENTIAL)}
+          onClick={() => void submitDevice()}
         >
           {busy ? t("components.passphrase.checking") : t("lock.device.confirmWith", { method })}
         </DashButton>
@@ -319,13 +337,13 @@ export function PassphrasePrompt({
           data-autofocus={(!disabled && !host.info.mobile) || undefined}
           value={text}
           disabled={disabled}
-          aria-invalid={error ? true : undefined}
-          aria-describedby={error ? `${id}-error` : undefined}
+          aria-invalid={problem ? true : undefined}
+          aria-describedby={problem ? `${id}-error` : undefined}
           onChange={(e) => setText(e.target.value)}
         />
       </div>
       <p id={`${id}-error`} className="form-problem" role="alert" data-testid={`${testId}-error`}>
-        {error}
+        {problem}
       </p>
       <DashButton
         type="submit"

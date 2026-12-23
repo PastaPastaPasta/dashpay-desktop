@@ -370,7 +370,8 @@ function checkCredential(w: World, credential: CredentialSpec, purposes: GrantPu
     }
     case "device":
       // The phone's prompt passed (fixture/index.ts shows it first): its secret is the vault's.
-      if (!w.phone?.protected || w.phone.keyLost) throw notDeviceProtected();
+      if (!w.phone?.protected) throw notDeviceProtected();
+      if (w.phone.keyLost) throw fail("app.device_unlock_key_lost", "fixture: the phone lost the key");
       w.lock = { ...w.lock, failedAttempts: 0 };
       return;
     case "unencrypted":
@@ -1043,8 +1044,12 @@ export const HANDLERS: Handlers = {
     if (!phone || way === "open") throw fail("app.pin_required", "fixture: the wallet still opens");
     if (way === "phrase") throw fail("app.restore_needed", "fixture: a new PIN takes the recovery phrase here");
     if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
-    if (phone.vaultFull) throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
-    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinFailed: 0, pinWaitUntil: null });
+    if (phone.vaultFull) {
+      // The new PIN's slot stands beside a vault that may not take it: `pinUnproven`.
+      Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: true });
+      throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
+    }
+    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null });
     world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
   },

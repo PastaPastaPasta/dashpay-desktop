@@ -1521,6 +1521,7 @@ fn a_set_a_pin_that_went_through_is_not_reported_failed_when_its_status_cannot_b
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
     demo.err(
         "pin_to_passphrase",
         json!({ "pin": OTHER, "newPassphrase": "correct horse battery" }),
@@ -1530,6 +1531,7 @@ fn pin_to_passphrase_and_back() {
         "pin_to_passphrase",
         json!({ "pin": PIN, "newPassphrase": "correct horse battery" }),
     );
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(
         (status["pin"].clone(), status["protected"].clone()),
@@ -3698,6 +3700,9 @@ fn set_a_pin_cut_short_leaves_a_passphrase_wallet() {
             "seal written: {seal_written}"
         );
         assert_eq!(demo.ok("device_unlock_status", json!({}))["pin"], false);
+        // Its backups open with the typed passphrase: they go on.
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        crate::device_unlock_tests::wait_for_a_backup(&demo);
     }
 }
 

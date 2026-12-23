@@ -13,6 +13,7 @@ import { fileBackedUp } from "../app/backupReminder";
 import { phraseNotBackedUp, usePhraseBackups } from "../app/phraseBackup";
 import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useUi } from "../app/ui";
 import { available, backupTileSlot, keepsTile, moveShortcut, moveShortcutTo, placeShortcut, selectedSlot, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
+import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
 import { DashButton, GlyphIcon, Icon, VisuallyHidden } from "../components/basics";
 import { VectorIcon, type VectorName } from "../components/icons/vector";
@@ -228,8 +229,10 @@ function useSystemTile(walletId: string): SystemTile | null {
   const facts = usePhraseBackups();
   const wallets = useWallets();
   const wallet = wallets.data?.find((w) => w.walletId === walletId);
+  const phraseOnly = usePhraseOnly();
   if (!compact || !wallet || wallet.watchOnly) return null;
   if (phraseNotBackedUp(facts, wallet)) return "phrase";
+  if (phraseOnly !== false) return null;
   return (!wallet.hasMnemonic || wallet.legacyIssued || wallet.raisedLookahead) && !fileBackedUp(walletId) ? "file" : null;
 }
 

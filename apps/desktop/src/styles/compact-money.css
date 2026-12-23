@@ -549,7 +549,7 @@
 [data-layout="compact"] .amount-sizer::after {
   content: attr(data-value);
   grid-area: 1 / 1;
-  padding-inline: 0.02em;
+  padding-inline: max(0.04em, 2px); /* the caret and the rounding: without it the text runs past its own box */
   visibility: hidden;
   white-space: pre;
 }

@@ -90,6 +90,8 @@ export const lock = {
     /** Under that title in the open wallet: the phone dropped the old one's key, and nobody wrote down the phrase. */
     lost: "This wallet won't open again without one, so set it now and write down your recovery phrase.",
     unsaved: "The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.",
+    /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
+    lostFirst: "The phone lost this wallet's key. Set a new PIN first.",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */
     useBiometric: "Use {method}?",
     /** Under "Use Face ID?": the question names it, the button does not again. */
