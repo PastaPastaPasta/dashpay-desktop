@@ -85,23 +85,25 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 `dash-x64-build`, the organization's pool of single-use VMs, while that is the shorter wait, and on `ubuntu-24.04`
 otherwise:
 
-- `changes` asks the public status board once per run (`ci/github/build-pool.sh`), and these jobs all go the same way. They
-  take the pool when three runners are idle beyond the jobs already waiting. They also take it when it is full, if at
-  least six runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of
-  which the organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A
-  board that is down or over ten minutes old means hosted.
+- `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
+  way. The library build asks again for the shards, which start when it is done, often much later. The answer is the pool
+  when three runners are idle beyond the jobs already waiting. It is also the pool when that is full, if at least six
+  runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of which the
+  organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A board that
+  is down or over ten minutes old means hosted.
 - A pull request from a fork or a GitHub App's bot account, and a dispatch, always take hosted runners.
 - The VMs have Docker and Node but no compiler. `.github/actions/pool-runner` adds one, clang, CMake, rustup (pinned by
   SHA-256) and 8 GB of swap. It also mounts the workspace at the hosted runners' path, so that the Rust cache matches,
-  and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17.
-  Ubuntu packages are downloaded in every job there, not cached.
+  and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17. Ubuntu
+  packages are downloaded in every job there, not cached.
 - The pool stops a job after 90 minutes, its slowest host takes about four times as long as its fastest, and a workflow
-  cannot choose the host. So only short jobs run there. The library build and the integration job stay
-  hosted: they compile the workspace, which took up to 41 minutes on the slowest host, after up to 18 to prepare the
-  runner, and then have more to do. So do the fee bounds, and Playwright, whose tests time out on a slow host.
+  cannot choose the host. So only short jobs run there. The library build and the integration job stay hosted: compiling
+  the workspace alone took up to 41 minutes on the slowest host, after up to 18 to prepare the runner. On `main` the
+  library build also saves the Rust cache that hosted jobs restore. The fee bounds stay hosted too, and so does
+  Playwright, whose tests time out on a slow host.
 - The shards run tests that a hosted runner compiled. That works because both runners are Ubuntu 24.04, the tests are
-  run at the path they were compiled at, and nothing is compiled for a newer CPU than the pool's: its jobs already run
-  the dependencies in the Rust cache, which a hosted runner compiled too.
+  run at the path they were compiled at, and no code needs a newer CPU than the pool's oldest: the dependencies in the
+  Rust cache, compiled on a hosted runner too, already run there.
 - `gh variable set DW_BUILD_POOL --repo dashpay/dashpay-desktop --body off` keeps every new run on hosted runners. A run
   that already chose the pool stays there: if the pool goes down, cancel it and re-run all of its jobs.
 

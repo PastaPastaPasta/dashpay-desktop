@@ -172,7 +172,8 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
     runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
-    timeout-minutes: 60
+    # Ten minutes on a hosted runner, about an hour on the pool's slowest host.
+    timeout-minutes: 85
     defaults:
       run:
         shell: bash
@@ -254,6 +255,12 @@ jobs:
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
+    outputs:
+      # `runs-on` of the library shards, as in `changes`.
+      short-runner: >-
+        ${{ steps.pool.outputs.short == 'true'
+        && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot')
+        && '{"group":"dash-x64-build","labels":"dash-x64-build"}' || '"ubuntu-24.04"' }}
     defaults:
       run:
         shell: bash
@@ -300,13 +307,19 @@ jobs:
           if-no-files-found: error
           compression-level: 0
           retention-days: 3
+      # `changes` chose long ago when this job waited for its runner. The shards start now, so the pool's state is read again.
+      - id: pool
+        if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' }}
+        continue-on-error: true
+        working-directory: .
+        run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
 
   # One shard when a pull request tests only packages other than dw-engine, whose tests take nine tenths of the time.
   rust-linux-shard:
     name: Rust tests (Linux), library shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: [changes, rust-linux-build]
     if: ${{ !cancelled() && needs.rust-linux-build.result == 'success' }}
-    runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
+    runs-on: ${{ fromJSON(needs.rust-linux-build.outputs.short-runner || '"ubuntu-24.04"') }}
     # About 20 minutes on a hosted runner. The build pool stops a job after 90.
     timeout-minutes: 85
     strategy:

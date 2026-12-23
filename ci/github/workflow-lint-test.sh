@@ -324,7 +324,7 @@ on_pr fail "a pull request job on an indexed variable" "\${{ vars['DASH_LIGHT_RU
 on_pr fail "a pull request job on VARS" "\${{ VARS.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
 on_pr fail "a pull request job on another self-hosted label" gh-runner
 on_pr fail "a fork check with a pool label" "\${{ $fork && 'dash-x64-light' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}"
-# ci.yml's renderer and Android jobs: the build pool through the changes job's output, which must be the checked expression.
+# ci.yml's short jobs: the build pool through another job's output, which must be the checked expression.
 build="\${{ fromJSON(needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}"
 same="github.event.pull_request.head.repo.full_name == github.repository"
 output="\${{ steps.pool.outputs.short == 'true' && (github.event_name != 'pull_request' || $same && github.event.pull_request.user.type != 'Bot') && '{\"group\":\"dash-x64-build\",\"labels\":\"dash-x64-build\"}' || '\"ubuntu-24.04\"' }}"
@@ -342,6 +342,11 @@ on_build fail "a build pool output with another label" "$build" "${output//dash-
 on_build fail "a build pool job without a hosted default" "\${{ fromJSON(needs.changes.outputs.short-runner) }}" "$output"
 on_build fail "a build pool job with a secret" "$build" "$output" "    env: {K: '\${{ secrets.K }}'}"
 on_build fail "an always() build pool job" "$build" "$output" "    if: always()"
+on_build fail "a build pool job that names a job without the output" "${build/changes/other}" "$output"
+on_build fail "a build pool job with another default" "${build/ubuntu-24.04/dash-x64-build}" "$output"
+other="  other: {runs-on: ubuntu-24.04, outputs: {short-runner: '\"dash-x64-build\"'}}"
+on_build fail "a build pool job that names a job with another output" "${build/changes/other}" "$output" "$other"
+on_build pass "a build pool job beside one with another output" "$build" "$output" "$other"
 for event in pull_request_target workflow_call workflow_run issue_comment; do
   on_build fail "a build pool job on $event" "$build" "$output" "    needs: changes" "$event"
 done

@@ -30,8 +30,8 @@
    - a literal `fromJSON('{…}')[matrix.x]` map of hosted labels;
    - `vars.X || 'ubuntu-24.04'`, the way to our self-hosted light pool. A workflow that runs on pull_request or
      workflow_call must also send a fork's pull request to the hosted runner;
-   - BUILD_RUNNER, ci.yml's renderer and Android jobs on the self-hosted build pool, while the `changes` job of the same
-     workflow sets that output with exactly BUILD_RUNNER_OUTPUT, which keeps forks and bots on the hosted runner, and
+   - BUILD_RUNNER, ci.yml's short jobs on the self-hosted build pool, while the job it names in the same workflow sets
+     that output with exactly BUILD_RUNNER_OUTPUT, which keeps forks and bots on the hosted runner, and the workflow
      runs on no event but BUILD_RUNNER_EVENTS.
    A job that runs in a cancelled run too (always(), cancelled(), !success(), !failure()) may not name a hosted label,
    unless it is one that must: while it waits for a hosted runner, the run that replaced it cannot start.
@@ -83,7 +83,9 @@ FORK_SAFE_RUNNER = re.compile(
     r"^\$\{\{ github\.event_name == 'pull_request' && github\.event\.pull_request\.head\.repo\.full_name != "
     r"github\.repository && " + HOSTED_DEFAULT + r" \|\| " + DEFAULTED
 )
-BUILD_RUNNER = "${{ fromJSON(needs.changes.outputs.short-runner || '\"ubuntu-24.04\"') }}"
+BUILD_RUNNER = re.compile(
+    r"\$\{\{ fromJSON\(needs\.([a-z-]+)\.outputs\.short-runner \|\| '\"ubuntu-24\.04\"'\) \}\}"
+)
 BUILD_RUNNER_OUTPUT = (
     "${{ steps.pool.outputs.short == 'true' && (github.event_name != 'pull_request' || "
     "github.event.pull_request.head.repo.full_name == github.repository && "
@@ -363,13 +365,16 @@ def release_writes(perms) -> bool:
 
 
 def build_runner(runner: str, doc) -> bool:
-    changes = (doc.get("jobs") or {}).get("changes")
-    outputs = changes.get("outputs") if isinstance(changes, dict) else None
+    match = BUILD_RUNNER.fullmatch(runner)
+    if not match:
+        return False
+    source = (doc.get("jobs") or {}).get(match[1])
+    outputs = source.get("outputs") if isinstance(source, dict) else None
     output = outputs.get("short-runner") if isinstance(outputs, dict) else None
     on = doc.get("on") or ()
     if not set([on] if isinstance(on, str) else on) <= BUILD_RUNNER_EVENTS:
         return False
-    return runner == BUILD_RUNNER and " ".join(str(output).split()) == BUILD_RUNNER_OUTPUT
+    return " ".join(str(output).split()) == BUILD_RUNNER_OUTPUT
 
 
 def runner_breaks(rel: pathlib.PurePath, doc, release: bool) -> list[str]:
