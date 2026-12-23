@@ -124,3 +124,24 @@ async function runFails(page: Page, label: string, source: "shielded" | "platfor
   // No step under the pointer.
   await page.mouse.move(0, 0);
 }
+
+/** The phrase has an identity this wallet does not know: the next start finds it. */
+export const foundElsewhere = (page: Page) =>
+  page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = {
+      identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
+      index: 0,
+      names: ["alice-phone"],
+      mainName: "alice-phone",
+      namesUpdating: false,
+      namesCheck: null,
+      isMain: true,
+      balance: "450000000",
+      balanceAsOf: Date.now(),
+      balanceStale: false,
+      hasDashpayKeys: true,
+      profile: null,
+      unverified: false,
+      creditLevel: "ok",
+    };
+  });
