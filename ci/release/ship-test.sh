@@ -55,7 +55,7 @@ fresh() { # a GitHub where v1.0.0 is Latest and nothing of v1.0.1 exists
   git tag -d v1.0.1 > /dev/null 2>&1 || true
   jq -n --arg m "$(git rev-parse main)" --arg n "$new" '{next: 100, latest: 1, issues: {}, heads: {main: $m, "v1.0.1": $n}, signatures: {},
     runs: {"ci.yml": [], "nightly.yml": [], "release.yml": [], "release-sign-stable.yml": [], "release-publish-signed.yml": [], "macos-qa.yml": [], "rc-smoke.yml": [], "linux-smoke.yml": []},
-    releases: [{id: 1, tag_name: "v1.0.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}, published_at: "2026-01-01T00:00:00Z"}]}' > "$FAKE/state.json"
+    releases: [{id: 1, tag_name: "v1.0.0", draft: false, prerelease: false, body: "", assets: [{name: "stable-update.json"}, {name: "stable-update.json.asc"}], author: {login: "github-actions[bot]"}, published_at: "2026-01-01T00:00:00Z"}]}' > "$FAKE/state.json"
 }
 state() { jq -r "$1" "$FAKE/state.json"; }
 set_state() { jq "$1" "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"; }

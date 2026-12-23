@@ -41,6 +41,7 @@ permissions:
 concurrency:
   group: ${{ inputs.update_to && format('linux-update-{0}', github.run_id) || 'macos-qa-testnet-fixture' }}
   cancel-in-progress: false
+  queue: max
 
 defaults:
   run:

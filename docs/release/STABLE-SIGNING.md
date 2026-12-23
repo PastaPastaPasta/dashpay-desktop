@@ -51,14 +51,16 @@ only when all of these hold, and otherwise rejects the run and says why:
 3. The tag, the commit and, if there is one, the candidate are the ones that were announced, and `stable-gate.sh` passes
    from its own checkout. A run called "Sign vX.Y.Z at <commit> for a pre-release, …" has no summary before the approval, only
    its title:
-   - The title's commit is the announced one and the one the tag names (`git rev-parse "vX.Y.Z^{commit}"`). The job signs
-     no other, even if the tag moves later. Run the gate with `--route prerelease --sha <that commit>`.
+   - The title's commit is the announced one and the one the tag names (`git fetch --force origin tag vX.Y.Z`, then
+     `git rev-parse "vX.Y.Z^{commit}"`). The job signs no other, even if the tag moves later. Run the gate with
+     `--route prerelease --sha <that commit>`.
    - The title also names the build and the Windows signature's commit. They are the ones that were announced. The job
      checks them itself: the build's attestations, and the signature against the pinned publisher.
    - Nobody has tested the app from these files yet, and this is the last decision of the second account. After it, the
      gate for Latest decides by the app tests alone. So if something about the version should wait, reject the run or open
      a `release-hold` now.
-4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
+4. The tag is annotated and signed by a known key: `git fetch --force origin tag vX.Y.Z`, then
+   `git verify-tag vX.Y.Z`. Without `--force`, git keeps an older copy of a tag that has moved.
 5. An expedite reason, if there is one, is true.
 6. If the gate names earlier Nightly runs that were not green, they are accounted for: open each and know why.
 7. If the tag's Release run warns that a Linux bundle ships a library the third-party license notice does not cover, you

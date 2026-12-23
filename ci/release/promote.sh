@@ -107,6 +107,8 @@ settle() {
   local n
   newest_released
   read_latest
+  # The last write of Latest was this script's own, whatever GitHub still answers.
+  [[ -z "$is_known_out" || "$newest" == "$is_known_out" ]] || latest=$is_known_out
   for n in 1 2 3 4; do
     if [[ "$latest" == "$newest" ]]; then
       echo "promote: ${newest:-nothing} is Latest"
@@ -114,7 +116,7 @@ settle() {
       return
     fi
     if [[ -z "$newest" ]]; then
-      latest_is "" || die "no version is released, but GitHub names $latest as Latest; take it back too, or check the releases page and run this again"
+      latest_is "" || die "no version is released, but GitHub names $latest as Latest; check the releases page and run this again, or take $latest back too"
       continue
     fi
     edit "$(jq .id "$work/newest.json")" '{make_latest: "true"}'
@@ -151,7 +153,6 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   echo "promote: $tag is released already"
   read_latest
   [[ "$latest" == "$tag" ]] || require_no_hold
-  is_known_out=$tag
   settle
   exit 0
 fi

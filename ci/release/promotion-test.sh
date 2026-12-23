@@ -340,6 +340,12 @@ old_answers() {
     STALE=$old promote --take-back v1.0.1 --reason "$bad"
     check "old answers: $old after each write, and a take-back ends right" '[[ $rc -eq 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]]'
   done
+  for old in 1 3 5; do
+    good; publish 1.1.0; tested 1.1.0; set_state '(.releases[] | select(.tag_name == "v1.1.0") | .published_at) = (now - 90000 | floor | todate)'
+    n=$(state .writes); printf '%s\n' "cd '$PWD'" "unset MEANWHILE STALE; ci/release/promote.sh v1.1.0 --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+    MEANWHILE=$((n + 1)) STALE=$old promote v1.0.1
+    check "old answers: $old of them while a second person promotes a newer version, which ends as Latest" '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 ]]'
+  done
   good; STALE=99 promote v1.0.1
   check "old answers: when they do not stop, it says so and leaves the promoted version" 'refused "does not show it yet" && [[ $(latest) == v1.0.1 ]]'
 }
