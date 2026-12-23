@@ -14,7 +14,7 @@ status=${RUST_POOL_STATUS:-https://status.testnet.networks.dash.org/api/ci}
 
 # sum <url> <jq filter giving numbers>
 sum() {
-  curl -fsS --max-time 10 --retry 2 "$1" | jq -er --arg pool "$pool" "
+  curl -fsS --retry 2 --retry-all-errors --connect-timeout 5 --max-time 10 --retry-max-time 30 "$1" | jq -er --arg pool "$pool" "
     if now - (.at | sub(\"\\\\.[0-9]+Z\$\"; \"Z\") | fromdate) > 600 then error(\"stale\") else . end
     | [$2] | add // 0"
 }

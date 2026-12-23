@@ -15,7 +15,7 @@ apt=(sudo DEBIAN_FRONTEND=noninteractive apt-get -qq -o Acquire::Retries=3 -o DP
 "${apt[@]}" update
 "${apt[@]}" install -y --no-install-recommends build-essential clang libclang-dev cmake libssl-dev pkg-config > /dev/null
 
-curl -fsSL --retry 3 -o "$RUNNER_TEMP/rustup-init" \
+curl -fsSL --retry 3 --retry-all-errors --connect-timeout 20 --max-time 120 --retry-max-time 300 -o "$RUNNER_TEMP/rustup-init" \
   "https://static.rust-lang.org/rustup/archive/$rustup/x86_64-unknown-linux-gnu/rustup-init"
 echo "$rustup_sha256  $RUNNER_TEMP/rustup-init" | sha256sum -c -
 chmod +x "$RUNNER_TEMP/rustup-init"
