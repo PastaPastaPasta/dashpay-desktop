@@ -1745,6 +1745,133 @@ fn a_reset_keeps_the_old_backups_while_there_is_no_new_one() {
     assert!(old_copies_wait(&session));
 }
 
+/// A wallet removed and added again has lost what only the app kept of it,
+/// here a Dash Core wallet's address range. An automatic backup from before
+/// that is then the only copy, and stays with the vault it belongs to.
+#[test]
+fn an_old_backup_from_before_its_wallet_was_added_again_stays() {
+    keeps_the_fuller_old_backup(true);
+}
+
+/// The same with the wallet added again after a reset by another wallet's
+/// phrase.
+#[test]
+fn an_old_backup_stays_when_a_reset_left_its_wallet_to_be_added_again() {
+    keeps_the_fuller_old_backup(false);
+}
+
+fn keeps_the_fuller_old_backup(before_reset: bool) {
+    const RANGE: &str = "2500,40";
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = launch(
+        dir.path().join("a"),
+        Arc::new(Notices::default()),
+        &Arc::new(MemoryOsStore::new()),
+    );
+    engine
+        .block_on(session.vault_op(|v| v.create(Some(VAULT_PASSPHRASE))))
+        .unwrap();
+    let id = import(&engine, &session, OTHER_PHRASE);
+    let (recovered, phrase) = if before_reset {
+        (id, OTHER_PHRASE)
+    } else {
+        (import(&engine, &session, PHRASE), PHRASE)
+    };
+    let listed = |id: WalletId| {
+        engine
+            .block_on(session.automatic_backups(Some(id)))
+            .unwrap()
+    };
+    // Out of the way of the next backup, which has the minute for its name.
+    let rename = |id: WalletId, date: &str| {
+        wait_until("a backup", || {
+            session.backups.settled() && !listed(id).is_empty()
+        });
+        let newest = listed(id).remove(0);
+        let to = (session.backup_directory()).join(format!("{id}.{date}-00-00.{EXTENSION}"));
+        std::fs::rename(newest.path, &to).unwrap();
+        (to, newest.created_at)
+    };
+    let range = |session: &NetworkSession| {
+        let appdb = Arc::clone(&session.live().unwrap().appdb);
+        appdb
+            .setting(&id.to_string(), crate::compat::ISSUED_SETTING)
+            .unwrap()
+    };
+    rename(recovered, "2019-01-01");
+    if !before_reset {
+        let (first, _) = rename(id, "2019-01-01");
+        std::fs::remove_file(first).unwrap();
+    } else {
+        std::fs::remove_file(listed(id).remove(0).path).unwrap();
+    }
+    let appdb = Arc::clone(&session.live().unwrap().appdb);
+    appdb
+        .set_setting(&id.to_string(), crate::compat::ISSUED_SETTING, Some(RANGE))
+        .unwrap();
+    drop(appdb);
+    run_automatic(&engine, &session, id);
+    let (old, made_at) = rename(id, "2020-01-01");
+    let bytes = std::fs::read(&old).unwrap();
+
+    let add_again = || {
+        wait_until("the next second", || unix_now() > made_at);
+        let passphrase: &[u8] = if before_reset {
+            VAULT_PASSPHRASE
+        } else {
+            b"new pw"
+        };
+        let grant = (session.vault())
+            .authorize(
+                dw_vault::GrantPurpose::Wipe,
+                Some(&id.0),
+                Credential::Passphrase(passphrase),
+            )
+            .unwrap()
+            .id;
+        engine.block_on(session.remove_wallet(id, grant)).unwrap();
+        assert_eq!(import(&engine, &session, OTHER_PHRASE), id);
+        assert_eq!(range(&session), None);
+        wait_until("its backup", || {
+            session.backups.settled() && listed(id).len() == 2
+        });
+    };
+    if before_reset {
+        add_again();
+        rename(id, "2020-02-01");
+    }
+    engine
+        .block_on(session.recover_vault(
+            recovered.0,
+            Zeroizing::new(phrase.to_vec()),
+            Zeroizing::new(Vec::new()),
+            Zeroizing::new(b"new pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 1);
+    if !before_reset {
+        add_again();
+    }
+    engine.block_on(session.settle_old_copies());
+
+    assert!(std::fs::read(&old).ok() == Some(bytes), "the old backup");
+    assert_eq!(session.vault().status().replaced_vault_copies, 1);
+    let (other, restored) = open(dir.path().join("b"), Arc::new(Notices::default()));
+    let passphrase = Zeroizing::new(VAULT_PASSPHRASE.to_vec());
+    other
+        .block_on(restored.restore_backup(old.clone(), Some(passphrase)))
+        .unwrap();
+    assert_eq!(range(&restored).as_deref(), Some(RANGE));
+
+    // Newer backups push it out as any other, and its vault goes after it.
+    engine.block_on(session.set_backup_policy(1)).unwrap();
+    rename(id, "2020-03-01");
+    run_automatic(&engine, &session, id);
+    assert!(!old.exists());
+    engine.block_on(session.settle_old_copies());
+    assert_eq!(session.vault().status().replaced_vault_copies, 0);
+}
+
 /// A removed wallet's notes and labels are in none of the app database's
 /// files once the removal returned.
 #[test]

@@ -1549,9 +1549,11 @@ impl NetworkSession {
     /// once the wallets' backups under it are written: the automatic backups
     /// that open with the old one are made over for the new, those of a vault
     /// a reset replaced are deleted, each only when a current backup of its
-    /// wallet is proved to hold the same keys, and so is the replaced vault
-    /// file. Files the user saved are never touched. What has to wait (a wallet not added back
-    /// yet, a failed write) is tried again after the next start or change.
+    /// wallet, no older, is proved to hold the same keys and the wallet was
+    /// not added again since, and so is the replaced vault file. Files the
+    /// user saved are never touched. What has to wait (a wallet not added
+    /// back yet, a failed write) is tried again after the next start or
+    /// change.
     /// While the vault counts as device-bound no backup is written
     /// ([`Self::set_device_bound`]), so all of it waits.
     async fn settle_old_copies(self: &Arc<Self>) {
@@ -1586,7 +1588,13 @@ impl NetworkSession {
         let mut changed = false;
         // Files of the replaced vaults that stay with what still needs them.
         let mut kept = if waits { replaced.clone() } else { Vec::new() };
-        let mut current = std::collections::HashMap::<WalletId, BTreeSet<String>>::new();
+        // When each wallet was added. Its removal deletes what only the app
+        // keeps of it (a Dash Core wallet's address range, notes, orders), so
+        // a backup from before it was added again may be the only copy.
+        let added: std::collections::HashMap<_, _> = (self.live()?.appdb.wallets()?.into_iter())
+            .map(|(id, _, at)| (id, at))
+            .collect();
+        let mut current = std::collections::HashMap::<WalletId, Vec<_>>::new();
         let mut superseded = Vec::new();
         for info in list_automatic(&self.backup_directory(), &network, None)? {
             let file = match OwnBackup::read(&info.path) {
@@ -1607,7 +1615,7 @@ impl NetworkSession {
                         changed = true;
                         if self.vault.bundle_is_current(&next, header).unwrap_or(false) {
                             (current.entry(info.wallet_id).or_default())
-                                .extend(next.record_kinds());
+                                .push((info.created_at, next.record_kinds()));
                         }
                     }
                     // A bundle from before backups had a key of their own.
@@ -1629,11 +1637,16 @@ impl NetworkSession {
                 .bundle_is_current(bundle, header)
                 .unwrap_or(false)
             {
-                (current.entry(info.wallet_id).or_default()).extend(bundle.record_kinds());
+                (current.entry(info.wallet_id).or_default())
+                    .push((info.created_at, bundle.record_kinds()));
             }
         }
         for (info, kinds, of) in superseded {
-            if !(current.get(&info.wallet_id)).is_some_and(|held| kinds.is_subset(held)) {
+            let same =
+                (added.get(&info.wallet_id.to_string())).is_some_and(|at| *at <= info.created_at);
+            let held = (current.get(&info.wallet_id).into_iter().flatten())
+                .any(|(at, held)| *at >= info.created_at && kinds.is_subset(held));
+            if !(same && held) {
                 waits = true;
                 kept.extend(of);
                 continue;
