@@ -100,7 +100,7 @@ fn no_log_sink_carries_a_link() {
         dw_uri::redact::redact_links(&stderr)
     );
     let trace = std::fs::read_to_string(dir.path().join("trace")).unwrap();
-    let log_file = dw_app::logfile::dir(&dir.path().join("logroot")).join("dashpay.log");
+    let log_file = dw_app::logfile::dir(&dir.path().join("logroot")).join("app.log");
     let log = std::fs::read_to_string(log_file).unwrap();
     for (sink, text) in [
         ("stderr", &*stderr),
@@ -146,7 +146,7 @@ fn no_log_sink_carries_a_link() {
     for line in [
         "careless early line: <link>",
         "careless link line: <link>",
-        "careless field link=<link>",
+        "careless field link=…",
         "careless multiline: <link>",
         "DashPay started",
     ] {
@@ -168,6 +168,50 @@ fn no_log_sink_carries_a_link() {
         queued,
         "{trace}"
     );
+}
+
+const PHONE_CHILD: &str = "DW_PHONE_LOG_CHILD";
+const PHONE_TEST: &str = "a_phones_log_file_holds_no_id_and_keeps_a_panic";
+
+/// The logger as `shell::mobile::run` installs it: the file only, and a panic
+/// kept for the report after the next start.
+#[test]
+fn a_phones_log_file_holds_no_id_and_keeps_a_panic() {
+    let txid = "0123456789abcdef".repeat(4);
+    if let Some(dir) = std::env::var_os(PHONE_CHILD) {
+        dw_app::install_logging(None, Some(dw_app::FILE_LOG_FILTER)).unwrap();
+        dw_uri::redact::redact_panics();
+        dw_app::log_panics();
+        dw_app::open_log_file(Path::new(&dir));
+        tracing::info!(target: "dw_app", %txid, address = ADDRESS, "careless ids");
+        tracing::info!(target: "dw_app", "careless link: dash:{ADDRESS}?amount={AMOUNT}");
+        tracing::info!("a source nobody named");
+        std::panic::catch_unwind(|| panic!("careless panic at {ADDRESS}")).unwrap_err();
+        return;
+    }
+    let dir = dw_testutil::private_tempdir();
+    let out = Command::new(std::env::current_exe().unwrap())
+        .args(["--exact", PHONE_TEST, "--test-threads=1"])
+        .env(PHONE_CHILD, dir.path())
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    let file = dw_app::logfile::dir(dir.path()).join("app.log");
+    let log = std::fs::read_to_string(file).unwrap();
+    let unnamed = "a source nobody named";
+    for whole in [ADDRESS, &txid, AMOUNT, &ADDRESS[..4], &txid[..8], unnamed] {
+        assert!(!log.contains(whole), "{log}");
+    }
+    for line in [
+        "DashPay started",
+        "careless ids txid=#",
+        " address=…",
+        "careless link: <link>",
+        "panicked: careless panic at #",
+        "tests/link_redaction.rs line=",
+    ] {
+        assert!(log.contains(line), "no {line:?} in {log}");
+    }
 }
 
 struct NullSink;

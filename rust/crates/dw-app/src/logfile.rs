@@ -1,6 +1,8 @@
-//! The app's log file, for support: `<data root>/logs/dashpay.log`, which
+//! The app's log file, for support: `<data root>/logs/app.log`, which
 //! Settings ▸ About ▸ Open logs folder shows. `dw_desktop::logs::export`
-//! collects the same folder.
+//! collects the same folder. A phone has no folder to show: Help & support
+//! shares the files as one ([`report`]). What an event may write there is
+//! `log_line`'s to say.
 //!
 //! A file that cannot be written ends the logging; opening the folder
 //! from the app begins it again.
@@ -8,7 +10,7 @@
 //! The logger is installed before the data root is known and before the
 //! instance lock is held, so events wait in memory ([`PENDING_MAX`]) until
 //! [`open`] names the file. The file is the owner's alone (0600 in a 0700
-//! folder). It is bounded: past [`MAX_BYTES`] it becomes `dashpay.1.log`
+//! folder). It is bounded: past [`MAX_BYTES`] it becomes `app.1.log`
 //! and the older files move up, [`KEPT`] of them at most.
 
 use std::fs::{File, OpenOptions};
@@ -18,10 +20,18 @@ use std::sync::Mutex;
 
 /// The folder under the data root.
 pub const DIR: &str = "logs";
-const NAME: &str = "dashpay.log";
-/// The size at which the file is set aside and a new one begun.
-pub const MAX_BYTES: u64 = 8 * 1024 * 1024;
-/// Files set aside that are kept: `dashpay.1.log` (newest) to `dashpay.3.log`.
+const NAME: &str = "app.log";
+/// What a version before `log_line` wrote: it names payments.
+const OLD: [&str; 4] = [
+    "dashpay.log",
+    "dashpay.1.log",
+    "dashpay.2.log",
+    "dashpay.3.log",
+];
+/// The size at which the file is set aside and a new one begun. A phone's
+/// files go out in one message.
+pub const MAX_BYTES: u64 = if cfg!(mobile) { 1 } else { 8 } * 1024 * 1024;
+/// Files set aside that are kept: `app.1.log` (newest) to `app.3.log`.
 pub const KEPT: u32 = 3;
 /// Events kept in memory before [`open`]; later ones are dropped.
 const PENDING_MAX: usize = 256 * 1024;
@@ -63,7 +73,7 @@ pub fn dir(root: &Path) -> PathBuf {
 }
 
 fn set_aside(dir: &Path, n: u32) -> PathBuf {
-    dir.join(format!("dashpay.{n}.log"))
+    dir.join(format!("app.{n}.log"))
 }
 
 struct Rotating {
@@ -135,7 +145,20 @@ impl Rotating {
 /// writes a root's file. A file that cannot be opened ends the logging to
 /// it; the app runs on.
 pub fn open(root: &Path) -> io::Result<()> {
+    if let Err(e) = delete_old(root) {
+        tracing::warn!(error = %e, "an earlier version's log stays until the next start");
+    }
     open_with(root, MAX_BYTES)
+}
+
+/// Deletes the log files of an earlier version ([`OLD`]), as people send the
+/// folder's files on. At every start: it may have run again since.
+fn delete_old(root: &Path) -> io::Result<()> {
+    let gone = OLD.map(|name| match std::fs::remove_file(dir(root).join(name)) {
+        Err(e) if e.kind() != io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    });
+    gone.into_iter().collect()
 }
 
 /// The log folder of `root`, with its file: both are made again when they
@@ -204,9 +227,68 @@ impl Write for LogFile {
     }
 }
 
+/// `head`, then the log files of `root`, oldest first: what a phone hands
+/// the share sheet. A file that is missing or unreadable is left out. None is
+/// set aside meanwhile.
+pub(crate) fn report(root: &Path, head: &str) -> Vec<u8> {
+    let dir = dir(root);
+    let mut out = format!("{head}\n").into_bytes();
+    let files = (1..=KEPT).rev().map(|n| set_aside(&dir, n));
+    with_sink(|_| {
+        for file in files.chain([dir.join(NAME)]) {
+            if let Ok(log) = std::fs::read(file) {
+                out.push(b'\n');
+                out.extend(log);
+            }
+        }
+    });
+    out
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn an_earlier_versions_files_go_and_no_other() {
+        let root = dw_testutil::private_tempdir();
+        let root = root.path();
+        delete_old(root).unwrap();
+        std::fs::create_dir(dir(root)).unwrap();
+        let kept = [NAME, "app.1.log", "dashpay.4.log", "mine.txt"];
+        let there = |name: &str| dir(root).join(name).exists();
+        // One that cannot go (a folder has its name) keeps no other.
+        std::fs::create_dir(dir(root).join(OLD[1])).unwrap();
+        for name in OLD.into_iter().chain(kept).filter(|n| *n != OLD[1]) {
+            std::fs::write(dir(root).join(name), name).unwrap();
+        }
+        assert!(delete_old(root).is_err());
+        assert_eq!(OLD.map(there), [false, true, false, false]);
+        std::fs::remove_dir(dir(root).join(OLD[1])).unwrap();
+        delete_old(root).unwrap();
+        assert!(!OLD.into_iter().any(there));
+        assert!(kept.into_iter().all(there));
+    }
+
+    #[test]
+    fn a_report_holds_every_file_oldest_first() {
+        let root = dw_testutil::private_tempdir();
+        let root = root.path();
+        assert_eq!(report(root, "App: DashPay"), b"App: DashPay\n");
+        std::fs::create_dir(dir(root)).unwrap();
+        for (name, text) in [
+            (NAME, "now\n"),
+            ("app.1.log", "before\n"),
+            ("app.3.log", "first\n"),
+            ("other.txt", "not ours\n"),
+        ] {
+            std::fs::write(dir(root).join(name), text).unwrap();
+        }
+        assert_eq!(
+            String::from_utf8(report(root, "App: DashPay")).unwrap(),
+            "App: DashPay\n\nfirst\n\nbefore\n\nnow\n"
+        );
+    }
 
     fn read(root: &Path, name: &str) -> String {
         std::fs::read_to_string(dir(root).join(name)).unwrap_or_default()
@@ -239,9 +321,9 @@ mod tests {
             LogFile.write_all(line(n).as_bytes()).unwrap();
         }
         assert_eq!(read(root, NAME), line(5));
-        assert_eq!(read(root, "dashpay.1.log"), line(4));
-        assert_eq!(read(root, "dashpay.2.log"), line(3));
-        assert_eq!(read(root, "dashpay.3.log"), line(2));
+        assert_eq!(read(root, "app.1.log"), line(4));
+        assert_eq!(read(root, "app.2.log"), line(3));
+        assert_eq!(read(root, "app.3.log"), line(2));
         let mut names: Vec<_> = std::fs::read_dir(dir(root))
             .unwrap()
             .map(|e| e.unwrap().file_name().into_string().unwrap())
@@ -249,12 +331,7 @@ mod tests {
         names.sort();
         assert_eq!(
             names,
-            [
-                "dashpay.1.log",
-                "dashpay.2.log",
-                "dashpay.3.log",
-                "dashpay.log"
-            ],
+            ["app.1.log", "app.2.log", "app.3.log", "app.log"],
             "the oldest files go"
         );
 
@@ -272,7 +349,7 @@ mod tests {
             std::fs::remove_dir_all(set_aside(&dir(root), n)).unwrap();
         }
         LogFile.write_all(line(7).as_bytes()).unwrap();
-        assert_eq!(read(root, "dashpay.1.log"), line(6));
+        assert_eq!(read(root, "app.1.log"), line(6));
         assert_eq!(read(root, NAME), line(7));
 
         // An event logged from inside the sink is dropped, not waited for.

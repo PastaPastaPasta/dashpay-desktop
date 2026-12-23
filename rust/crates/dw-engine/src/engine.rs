@@ -22,6 +22,10 @@ use crate::{DashNetwork, EngineError, EngineEvent, EventSink, NetworkSession, Se
 /// (`on_runtime`).
 pub const ENGINE_THREAD_STACK_SIZE: usize = 8 * 1024 * 1024;
 
+/// How long a dropped engine's own thread waits for the runtime's threads to
+/// end.
+const DROP_WAIT: Duration = Duration::from_secs(10);
+
 /// The name of the engine runtime's threads.
 const ENGINE_THREAD_NAME: &str = "dw-engine";
 
@@ -637,7 +641,10 @@ impl Drop for Engine {
                         session.close().await;
                     }
                 });
-                rt.shutdown_background();
+                // Not `shutdown_background`: it detaches threads it has just
+                // told to end, and glibc before 2.43 may then read one's
+                // memory after it is freed (glibc bug 19951).
+                rt.shutdown_timeout(DROP_WAIT);
             });
         if let Err(e) = spawned {
             // Without a thread the sessions cannot be closed without

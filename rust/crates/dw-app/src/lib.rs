@@ -25,6 +25,7 @@ mod ipc;
 #[cfg(test)]
 mod ipc_tests;
 pub mod launch;
+mod log_line;
 pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
@@ -243,11 +244,29 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
     Some(now.checked_sub(start)? * 10)
 }
 
-/// What the log file keeps; `DW_LOG`'s filter is added to it. dash-spv's
-/// InstantSend lines are left out: it logs every lock on the network, a
-/// few megabytes a day of other people's transactions, which would push
-/// the days a report needs out of the files kept.
-pub const FILE_LOG_FILTER: &str = "info,dash_spv::sync::instantsend=warn";
+/// What the log file keeps; `DW_LOG`'s filter is added to it. Warnings and
+/// errors from every source; info only from those named here, whose lines are
+/// the same whether or not a block, or a moment, had a payment of the wallet's.
+/// So a source added later writes no info by itself. The sources at `error` warn
+/// of what ordinary payments bring too: a lock's proof that takes long, a
+/// broadcast that waits for a peer. [`log_line`] judges single lines.
+pub const FILE_LOG_FILTER: &str = "warn,dw_app=info,dw_engine::engine=info,\
+     dw_engine::platform::bringup=info,dw_engine::rates=info,\
+     dw_engine::store_upgrade=info,dw_store_upgrade=info,\
+     dash_spv::client::lifecycle=info,dash_spv::client::sync_coordinator=info,\
+     dash_spv::network=info,dash_spv::storage=info,\
+     dash_spv::sync::block_headers=info,dash_spv::sync::chainlock=info,\
+     dash_spv::sync::filter_headers=info,dash_spv::sync::filters=info,\
+     dash_spv::sync::masternodes=info,dash_spv::sync::sync_coordinator=info,\
+     dash_spv::sync::sync_manager=info,\
+     dash_spv::client::transactions=error,dash_spv::sync::filters::pipeline=error,\
+     dash_spv::sync::mempool=error,dash_spv::validation::instantlock=error,\
+     dash_sdk::platform::transition=error,\
+     platform_wallet::wallet::asset_lock=error,\
+     platform_wallet::wallet::identity::network::registration=error,\
+     platform_wallet::wallet::platform_addresses=error,\
+     platform_wallet::wallet::shielded::fund_from_asset_lock=error,\
+     platform_wallet::wallet::shielded::operations=error";
 
 /// The log file's filter: [`FILE_LOG_FILTER`], then `DW_LOG`'s directives,
 /// which win where both name a target.
@@ -258,6 +277,14 @@ pub fn file_log_filter(dw_log: Option<&str>) -> String {
     }
 }
 
+/// A phone's filters, of what is printed and of the log file. A `debug` build
+/// prints at info where `DW_LOG` says nothing, which the file does not follow.
+#[cfg(any(mobile, test))]
+pub(crate) fn phone_log_filters(dw_log: Option<String>, debug: bool) -> (Option<String>, String) {
+    let file = file_log_filter(dw_log.as_deref());
+    (dw_log.or_else(|| debug.then(|| "info".to_owned())), file)
+}
+
 /// Whether [`install_logging`] gave the logger a file sink.
 static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
@@ -265,7 +292,8 @@ static LOGS_TO_FILE: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBo
 /// syntax): `stderr`, and `file` for the log file, which keeps the events
 /// until [`open_log_file`] names it. Every line goes through
 /// [`dw_uri::redact::RedactingWriter`], so no link or part of one reaches
-/// a log (DASHPAY §3.8, DP5-01 D14).
+/// a log (DASHPAY §3.8, DP5-01 D14). The file, which people send on, also
+/// holds nothing of a payment or of who made it ([`log_line`]).
 pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), String> {
     use tracing_subscriber::layer::SubscriberExt as _;
     use tracing_subscriber::util::SubscriberInitExt as _;
@@ -281,6 +309,8 @@ pub fn install_logging(stderr: Option<&str>, file: Option<&str>) -> Result<(), S
     let to_file = file.map(|filter| {
         tracing_subscriber::fmt::layer()
             .with_ansi(false)
+            .event_format(log_line::LogLine)
+            .fmt_fields(log_line::NoFields)
             .with_writer(|| dw_uri::redact::RedactingWriter::new(logfile::LogFile))
             .with_filter(EnvFilter::new(filter))
     });
@@ -309,6 +339,25 @@ pub fn open_log_file(root: &Path) {
         ),
         Err(e) => eprintln!("dashpay-desktop: no log file: {e}"),
     }
+}
+
+/// Also logs every panic, so the log file a phone shares after a crash says
+/// what ended the last run. The logger's writers redact it.
+#[cfg_attr(desktop, allow(dead_code))]
+pub fn log_panics() {
+    let printed = std::panic::take_hook();
+    std::panic::set_hook(Box::new(move |info| {
+        printed(info);
+        let thread = std::thread::current();
+        let at = info.location();
+        tracing::error!(
+            thread = thread.name().unwrap_or("<unnamed>"),
+            file = at.map_or("", |at| at.file()),
+            line = at.map_or(0, |at| at.line()),
+            "panicked: {}",
+            info.payload_as_str().unwrap_or_default()
+        );
+    }));
 }
 
 /// One startup phase, milliseconds from `run`. The same line the cold-start
@@ -720,8 +769,8 @@ pub(crate) fn app_builder<R: Runtime>(
 mod tests {
     use super::*;
 
-    /// The log file keeps info without dash-spv's line per InstantSend
-    /// lock, and `DW_LOG` adds to that rather than replacing it.
+    /// The log file keeps its own sources' info, and `DW_LOG` adds to that
+    /// rather than replacing it.
     #[test]
     fn the_log_file_filter_adds_dw_log_to_its_own() {
         use tracing_subscriber::EnvFilter;
@@ -733,12 +782,24 @@ mod tests {
                 .to_string()
         };
         let own = filter(None);
-        assert!(own.contains("dash_spv::sync::instantsend=warn"), "{own}");
-        assert!(own.contains("info"), "{own}");
+        assert!(own.contains("dw_app=info"), "{own}");
         let more = filter(Some("dw_engine=debug"));
         assert!(more.contains("dw_engine=debug"), "{more}");
-        assert!(more.contains("dash_spv::sync::instantsend=warn"), "{more}");
-        assert!(more.contains("info"), "{more}");
+        assert!(more.contains("dash_spv::sync::mempool=error"), "{more}");
+        assert!(more.contains("dw_app=info"), "{more}");
+    }
+
+    /// A tester's build prints more and keeps the same file as a release.
+    #[test]
+    fn a_debug_phone_build_keeps_the_same_file() {
+        for debug in [true, false] {
+            let (printed, file) = phone_log_filters(None, debug);
+            assert_eq!(printed.as_deref(), debug.then_some("info"));
+            assert_eq!(file, FILE_LOG_FILTER);
+        }
+        let (printed, file) = phone_log_filters(Some("dw_app=debug".into()), true);
+        assert_eq!(printed.as_deref(), Some("dw_app=debug"));
+        assert_eq!(file, format!("{FILE_LOG_FILTER},dw_app=debug"));
     }
 
     #[test]

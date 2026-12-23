@@ -1,7 +1,7 @@
-import jsQR from "jsqr";
 import { expect, test, type Page } from "./base";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle } from "./phone";
+import { decodeQr } from "./qr";
 
 // Receive on a phone: a code another phone reads (decoded here from a screenshot), a payment said once
 // on the code and then a fresh address, the address that copies on a tap, kinds shown only when the
@@ -29,23 +29,6 @@ async function openReceive(page: Page, scenario = "fiat-testnet-dash-only", them
 }
 
 const address = async (page: Page) => (await page.getByTestId("receive-address").textContent())!.replace(/\s/g, "");
-
-/** What a camera reads from the code as drawn: the element's screenshot, decoded. */
-async function decodeQr(page: Page, testId: string): Promise<string | null> {
-  const png = await page.getByTestId(testId).screenshot();
-  const { data, width, height } = await page.evaluate(async (b64) => {
-    const img = new Image();
-    img.src = `data:image/png;base64,${b64}`;
-    await img.decode();
-    const canvas = document.createElement("canvas");
-    canvas.width = img.naturalWidth;
-    canvas.height = img.naturalHeight;
-    const ctx = canvas.getContext("2d")!;
-    ctx.drawImage(img, 0, 0);
-    return { data: [...ctx.getImageData(0, 0, canvas.width, canvas.height).data], width: canvas.width, height: canvas.height };
-  }, png.toString("base64"));
-  return jsQR(Uint8ClampedArray.from(data), width, height)?.data ?? null;
-}
 
 for (const theme of ["light", "dark"] as const)
   test(`the code reads back as the address's payment link, Dash mark and all (${theme})`, async ({ page }) => {
