@@ -24,7 +24,8 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const phoneLock = unlock?.available === true;
-  const cannot = unlock?.available === false && unlock.reason !== "noSecureLockScreen";
+  // Only what never changes on this phone may send its owner to do it by hand: any other reason may pass.
+  const cannot = unlock?.available === false && unlock.reason === "osTooOld";
   // The wallet may lock again before the last step is answered: adding one waits for the PIN.
   const open = useLockStatus().data?.state === "unlocked";
   const start = async (pin: string) => {
@@ -61,7 +62,7 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           </ul>
           {!phoneLock && (
             <p className="sheet-warning" role="note" data-testid="start-over-lock-first">
-              {t("onboarding.startOver.lockFirst")}
+              {t(unlock?.reason === "noSecureLockScreen" ? "onboarding.startOver.lockFirst" : "onboarding.startOver.notNow")}
             </p>
           )}
           <DashButton variant="filledBlue" size="large" fill disabled={!phoneLock} data-testid="start-over-continue" onClick={() => setStep("pin")}>

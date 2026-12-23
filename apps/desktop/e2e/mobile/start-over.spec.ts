@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { fixtureUrl, trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, leaveAndReturn, openPhone } from "./phone";
@@ -160,6 +161,16 @@ test("Android 10 can't ask the phone's lock: the page says how to do it by hand"
   await expect(page.getByTestId("start-over-lock-first")).toHaveCount(0);
 });
 
+test("a phone whose lock can't be asked for now is never told to delete the app", async ({ page }) => {
+  await lockLost(page);
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.noHardware = true));
+  await entry(page).tap();
+  await leaveAndReturn(page);
+  await expect(page.getByTestId("start-over-lock-first")).toHaveText("This phone's lock can't be checked right now. Close this and try again later.");
+  await expect(page.getByTestId("start-over-continue")).toBeDisabled();
+  await expect(page.getByTestId("start-over-cannot")).toHaveCount(0);
+});
+
 test("the page stays through an app switch, and a lock at its last step holds Add wallet back", async ({ page }) => {
   await lockLost(page);
   await entry(page).tap();
@@ -185,6 +196,12 @@ test("with no wallet left, adding one takes the page's place, and it does not co
   await startOver(page);
   await expect(page.getByTestId("onboarding")).toBeVisible();
   expect(await page.evaluate(() => window.__dwFixture!.world.lock.state)).toBe("unlocked");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-finish").tap();
+  await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await page.waitForTimeout(1_000);
   await expect(sheet(page)).toHaveCount(0);
 });
 

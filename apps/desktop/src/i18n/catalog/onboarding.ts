@@ -297,6 +297,8 @@ export const onboarding = {
     gone: "These don't come back: masternode keys you added by hand, unused invitation links, and who your Shielded payments went to, with their messages.",
     kept: "The old wallet data stays on this phone until you wipe the wallet.",
     lockFirst: "Set a screen lock in your phone's settings first.",
+    /** The phone's lock can't be asked, perhaps only for now. */
+    notNow: "This phone's lock can't be checked right now. Close this and try again later.",
     /** A phone whose lock this app can't ask, whatever its owner sets (Android 10). */
     cannot: "This phone can't start over in the app. If you have your wallet's file or keys outside DashPay, delete the app and its data, install it again and add the wallet. This removes every wallet, masternode key, backup and gift card in the app.",
     done: "Your new PIN is set. Add your wallet's file, keys or recovery phrase to pay again.",
