@@ -162,7 +162,10 @@ async fn copy_in(state: &AppState, document: &Path, purpose: FilePurpose) -> Res
     let document = utf8(document.to_owned())?;
     let picked = picked_dir()?;
     tauri::async_runtime::spawn_blocking(move || {
-        let (file, name) = device.open_document(&document)?;
+        // A cloud file while offline, or one the app may not open.
+        let (file, name) = device
+            .open_document(&document)
+            .map_err(|e| AppError::app(AppCode::FileRead, AppError::from(e).message))?;
         let document = Patient::new(file, DOCUMENT_WAIT);
         keep_picked(&picked, &name, document, purpose.max_picked_bytes())
     })
