@@ -253,10 +253,15 @@ fn ms_since_process_start(stat: &str, uptime: &str) -> Option<u64> {
 pub const FILE_LOG_FILTER: &str = "warn,dw_app=info,dw_engine::engine=info,\
      dw_engine::platform::bringup=info,dw_engine::rates=info,\
      dw_engine::store_upgrade=info,dw_store_upgrade=info,\
-     dash_spv=info,dash_spv::client::event_handler=warn,\
-     dash_spv::client::transactions=error,dash_spv::sync::blocks=warn,\
-     dash_spv::sync::filters::pipeline=error,dash_spv::sync::instantsend=warn,\
-     dash_spv::sync::mempool=error,dash_sdk::platform::transition=error,\
+     dash_spv::client::lifecycle=info,dash_spv::client::sync_coordinator=info,\
+     dash_spv::network=info,dash_spv::storage=info,\
+     dash_spv::sync::block_headers=info,dash_spv::sync::chainlock=info,\
+     dash_spv::sync::filter_headers=info,dash_spv::sync::filters=info,\
+     dash_spv::sync::masternodes=info,dash_spv::sync::sync_coordinator=info,\
+     dash_spv::sync::sync_manager=info,\
+     dash_spv::client::transactions=error,dash_spv::sync::filters::pipeline=error,\
+     dash_spv::sync::mempool=error,dash_spv::validation::instantlock=error,\
+     dash_sdk::platform::transition=error,\
      platform_wallet::wallet::asset_lock=error,\
      platform_wallet::wallet::identity::network::registration=error,\
      platform_wallet::wallet::platform_addresses=error,\
@@ -270,6 +275,14 @@ pub fn file_log_filter(dw_log: Option<&str>) -> String {
         Some(more) => format!("{FILE_LOG_FILTER},{more}"),
         None => FILE_LOG_FILTER.to_owned(),
     }
+}
+
+/// A phone's filters, of what is printed and of the log file. A `debug` build
+/// prints at info where `DW_LOG` says nothing, which the file does not follow.
+#[cfg(any(mobile, test))]
+pub(crate) fn phone_log_filters(dw_log: Option<String>, debug: bool) -> (Option<String>, String) {
+    let file = file_log_filter(dw_log.as_deref());
+    (dw_log.or_else(|| debug.then(|| "info".to_owned())), file)
 }
 
 /// Whether [`install_logging`] gave the logger a file sink.
@@ -769,16 +782,24 @@ mod tests {
                 .to_string()
         };
         let own = filter(None);
-        assert!(own.contains("dash_spv::sync::instantsend=warn"), "{own}");
-        assert!(
-            own.contains("dash_spv::client::event_handler=warn"),
-            "{own}"
-        );
         assert!(own.contains("dw_app=info"), "{own}");
         let more = filter(Some("dw_engine=debug"));
         assert!(more.contains("dw_engine=debug"), "{more}");
-        assert!(more.contains("dash_spv::sync::instantsend=warn"), "{more}");
+        assert!(more.contains("dash_spv::sync::mempool=error"), "{more}");
         assert!(more.contains("dw_app=info"), "{more}");
+    }
+
+    /// A tester's build prints more and keeps the same file as a release.
+    #[test]
+    fn a_debug_phone_build_keeps_the_same_file() {
+        for debug in [true, false] {
+            let (printed, file) = phone_log_filters(None, debug);
+            assert_eq!(printed.as_deref(), debug.then_some("info"));
+            assert_eq!(file, FILE_LOG_FILTER);
+        }
+        let (printed, file) = phone_log_filters(Some("dw_app=debug".into()), true);
+        assert_eq!(printed.as_deref(), Some("dw_app=debug"));
+        assert_eq!(file, format!("{FILE_LOG_FILTER},dw_app=debug"));
     }
 
     #[test]

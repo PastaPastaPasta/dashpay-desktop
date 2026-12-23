@@ -556,7 +556,7 @@ fn told(target: &str, message: &str) -> bool {
                 "Wallet synced_height",
             ])
     } else if target.starts_with("dash_spv::sync::sync_coordinator") {
-        !begins(&["Sync complete in"])
+        !begins(&["Initial sync progress", "Sync complete in"])
     } else if target.starts_with("dw_engine::platform::bringup") {
         begins(&[
             "DashPay bring-up finished",
@@ -907,6 +907,7 @@ pub(crate) mod tests {
                 tracing::info!(target: MEMPOOL, "Wallet-relevant mempool transaction: {}", TXID);
                 tracing::info!(target: CHECKER, txid = %TXID, context = %"mempool", "New wallet transaction detected");
                 tracing::info!(target: "dash_spv::sync::mempool::sync_manager", "Wallet monitored set changed, rebuilding bloom filter");
+                tracing::info!(target: "dash_spv::validation::instantlock", "IS lock {} verified by quorum {} (index {})", TXID, TXID, 6);
             }
             tracing::info!(target: "dash_spv::sync::block_headers::manager", "New block announced via inv: {}", TXID);
             tracing::info!(target: FILTERS, "Creating lookahead batch {}-{} (active_batches={})", H, H, 0);
@@ -964,7 +965,7 @@ pub(crate) mod tests {
         }
         quiet!(
             "a_crate_added_later" "a_crate_added_later::and_its_module"
-            "dash_sdk::platform::address_sync" "dash_spv::client::event_handler" "dash_spv::sync::blocks::manager"
+            "dash_sdk::platform::address_sync" "dash_spv::client::event_handler" "dash_spv::sync::blocks::manager" "dash_spv::a_module_added_later"
             "dash_spv::sync::filters::a_module_added_later"
             "dash_spv::sync::instantsend::manager" "dw_coinjoin" "dw_engine::a_module_added_later" "dw_engine::coinjoin"
             "dw_engine::events" "dw_engine::platform::bringup"

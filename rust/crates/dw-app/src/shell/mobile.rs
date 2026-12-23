@@ -43,11 +43,9 @@ pub fn run() {
     // A panic message may quote a link: printed redacted (DP5-01 D14).
     dw_uri::redact::redact_panics();
     // No environment to set on a phone: debug builds print at info.
-    let filter = std::env::var("DW_LOG")
-        .ok()
-        .or_else(|| cfg!(debug_assertions).then(|| "info".to_owned()));
     // The log file is what Help & support shares ([`crate::logfile::report`]).
-    let file = crate::file_log_filter(filter.as_deref());
+    let dw_log = std::env::var("DW_LOG").ok();
+    let (filter, file) = crate::phone_log_filters(dw_log, cfg!(debug_assertions));
     if let Err(e) = crate::install_logging(filter.as_deref(), Some(&file)) {
         eprintln!("logging is off: {e}");
     }
