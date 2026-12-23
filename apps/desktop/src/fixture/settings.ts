@@ -11,6 +11,7 @@ import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary,
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
+import { refuseWithoutWayBack } from "./phone";
 import { fixtureTrezorAddress, type FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
@@ -495,6 +496,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const { world } = ctx;
       if (world.restored) throw restoreOnly();
       requireChosenOrListedBackup(world, path);
+      refuseWithoutWayBack(world);
       const f = file(world, path, "io");
       if (f.info.kind !== "dwBackup" || !f.wallets) throw fail("backup.corrupt", "not a backup");
       if (f.info.network?.dirName !== network(world)) throw fail("backup.network_mismatch", "a backup of another network");
@@ -555,6 +557,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     import_dump_wallet: ({ path, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      refuseWithoutWayBack(ctx.world);
       requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "dumpWallet") throw fail("compat.unsupported_format", "not a dumpwallet file");
@@ -565,6 +568,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     import_wallet_dat: ({ path, walletPassphrase, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      refuseWithoutWayBack(ctx.world);
       requireChosenWalletFile(ctx.world, path);
       const f = file(ctx.world, path, "compat.file_unreadable");
       if (f.info.kind !== "walletDatSqlite" && f.info.kind !== "walletDatBdb") throw fail("compat.unsupported_format", "not a wallet.dat");
@@ -578,6 +582,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     import_key_material: ({ material, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
+      refuseWithoutWayBack(ctx.world);
       const ok =
         material.kind === "hdSeed"
           ? /^([0-9a-f]{2}){16,64}$/i.test(material.seedHex.trim())
