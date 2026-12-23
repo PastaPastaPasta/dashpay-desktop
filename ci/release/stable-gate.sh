@@ -3,8 +3,9 @@
 # cannot be read counts as a refusal (docs/release/STABLE-SIGNING.md).
 #
 #   ci/release/stable-gate.sh --tag vX.Y.Z --run-id <release.yml run> --repo owner/name [--expedite "<reason>"]
-#   ci/release/stable-gate.sh --tag vX.Y.Z --run-id <release.yml run> --repo owner/name --route prerelease
+#   ci/release/stable-gate.sh --tag vX.Y.Z --run-id <release.yml run> --repo owner/name --route prerelease --sha <commit>
 #
+# --sha refuses unless the tag names that commit: the one an approver sees. The route `prerelease` requires it.
 # The route `prerelease` is for a tag that is published as a pre-release and becomes Latest only through
 # promotion-gate.sh, which wants its own files tested. It needs no candidate (2), and must be newer than Latest.
 #
@@ -24,6 +25,7 @@ run_id=
 repo=
 expedite=
 route=candidate
+want_sha=
 while (($#)); do
   case "$1" in
     --tag) tag=${2:?}; shift 2 ;;
@@ -31,6 +33,7 @@ while (($#)); do
     --repo) repo=${2:?}; shift 2 ;;
     --expedite) expedite=${2-}; shift 2 ;;
     --route) route=${2:?}; shift 2 ;;
+    --sha) want_sha=${2:?}; shift 2 ;;
     *) echo "stable-gate: unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -45,6 +48,7 @@ source "$(dirname "${BASH_SOURCE[0]}")/gate-lib.sh"
 [[ -z "${WIN_REF:-}" || "$WIN_REF" =~ ^[0-9a-f]{40}$ ]] || die "the Windows signature must be a full 40-hex commit"
 [[ "$route" == candidate || "$route" == prerelease ]] || die "--route must be candidate or prerelease (got '$route')"
 [[ "$route" == candidate || -z "$expedite" ]] || die "--expedite shortens a candidate's soak: the route prerelease has none"
+[[ "$want_sha" =~ ^[0-9a-f]{40}$ || (-z "$want_sha" && "$route" == candidate) ]] || die "--route prerelease needs --sha, the full commit that is to be signed"
 soak_hours=48
 if [[ -n "$expedite" ]]; then
   ((${#expedite} >= 20)) || die "--expedite needs a reason a reader can check (20 characters or more)"
@@ -53,6 +57,7 @@ fi
 
 git fetch --quiet origin "+refs/tags/$tag:refs/tags/$tag" '+refs/heads/main:refs/remotes/origin/main'
 sha=$(git rev-parse --verify "refs/tags/$tag^{commit}")
+[[ -z "$want_sha" || "$sha" == "$want_sha" ]] || die "$tag names $sha, not $want_sha"
 git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$tag ($sha) is not on main"
 git diff --quiet "$sha" refs/remotes/origin/main -- docs/release/signing-identities.json docs/release/release-key.asc \
   docs/release/release-backup-key.asc docs/release/windows-ca.pem ||

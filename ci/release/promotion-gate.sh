@@ -95,7 +95,7 @@ app_test linux-smoke.yml "Linux app test" "gh workflow run linux-smoke.yml --ref
 
 age=$(jq '((now - (.published_at | fromdate)) / 3600) | floor' "$work/release.json")
 back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-  and ((.body // "") | test("^<!-- taken-back -->"; "m"))) | .tag_name') || die "cannot list the versions that were taken back"
+  and ((.body // "") | test("(^|\n)<!-- taken-back -->"))) | .tag_name') || die "cannot list the versions that were taken back"
 # Those between Latest and this version, in order.
 back=$(printf '%s\n' "$latest" "$back" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
   awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')

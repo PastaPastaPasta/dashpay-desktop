@@ -165,7 +165,7 @@ check "holds that cannot be listed are refused" 'refused "cannot list the open r
 
 # --route prerelease: no candidate, everything else, and newer than Latest
 latest() { jq -n --arg t "$1" '{tag_name: $t}' > "$F/latest.json"; }
-pre() { gate v1.0.0 --route prerelease "$@"; }
+pre() { gate v1.0.0 --route prerelease --sha "${want:-$sha}" "$@"; }
 good; rm "$F/release-v1.0.0-rc.1.json"; latest v0.9.10; GITHUB_STEP_SUMMARY=$work/summary4 pre
 check "route prerelease: passes without a candidate, and says that the files are not tested yet" \
   '[[ $rc -eq 0 ]] && grep -q "| Tested as | not yet: its own files are" "$work/summary4"'
@@ -187,6 +187,12 @@ good; echo '[{"number": 14}]' > "$F/hold.json"; pre
 check "route prerelease: an open release-hold is refused" 'refused "release-hold issues: 14"'
 good; pre --expedite "Fixes a crash when opening the wallet"
 check "route prerelease: there is no soak to shorten" 'refused "the route prerelease has none"'
+good; want=$later pre
+check "route prerelease: a tag that names another commit than the approved one is refused" 'refused "names $sha, not $later"'
+good; gate v1.0.0 --route prerelease
+check "route prerelease: the approved commit is required" 'refused "needs --sha"'
+good; gate v1.0.0 --sha "$later"
+check "a candidate's tag is compared too when a commit is given" 'refused "names $sha, not $later"'
 good; gate v1.0.0 --route latest
 check "an unknown route is refused" 'refused "must be candidate or prerelease"'
 

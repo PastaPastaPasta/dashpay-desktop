@@ -204,6 +204,8 @@ promotion_gate() {
   check "gate: with nothing Latest, a changed format counts from the version that was taken back" 'refused "since v1.0.0: rust" && grep -q "needs 24 hours" "$work/out"'
   good 1.1.0 25; promote --take-back v1.0.0 --reason "It loses the draft of a payment."; gate v1.1.0
   check "gate: and the record names it" '[[ $rc -eq 0 ]] && grep -qF "(compared with v1.0.0 (taken back))" "$work/record.md"'
+  good 1.1.0 0; promote --take-back v1.0.0 --reason "It loses the draft of a payment."; set_state '(.releases[] | select(.tag_name == "v1.0.0") | .body) |= "A line by hand.\n\n" + .'; gate v1.1.0
+  check "gate: also when somebody wrote a line above its warning" 'refused "since v1.0.0: rust"'
   good 1.1.0 0; git tag v1.0.5 v1.1.0; git push -q origin v1.0.5
   set_state '.releases += [{id: 5, tag_name: "v1.0.5", draft: false, prerelease: true, body: "<!-- taken-back -->\nx\n<!-- /taken-back -->\n", assets: []}]'; gate v1.1.0
   check "gate: Latest counts beside a newer version that was taken back" 'refused "since v1.0.0: rust"'
@@ -241,6 +243,15 @@ promoting() {
   good; FAIL_READ=releases/latest promote v1.0.1
   check "promote: a Latest release that cannot be read is no answer" 'refused "cannot read the Latest release" && [[ $(state .writes) -eq 14 ]]'
 
+  # Somebody presses the button on GitHub instead.
+  good; set_state '(.releases[0].prerelease) = false | .latest = .releases[0].id'; promote v1.0.1
+  check "promote: a version made Latest by hand is no success, and the answer says how to take it back" \
+    'refused "v1.0.1 is Latest, but never passed its gate" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
+  publish 1.0.1 prepare
+  check "publish: nor does publishing again take it for finished" 'refused "published it by hand"'
+  promote --take-back v1.0.1 --reason "It was released before its tests."
+  check "take back: puts the version before it back" '[[ $rc -eq 0 && $(latest) == v1.0.0 ]]'
+
   # --- taking a version back
   bad="It loses the draft of a payment."
   good; promote v1.0.1; promote --take-back v1.0.1 --reason "$bad"
@@ -258,8 +269,8 @@ promoting() {
   check "take back: a version whose tests failed gets the warning too, and was never Latest" '[[ $rc -eq 0 ]] && never_latest v1.0.1 && rel v1.0.1 .body | grep -q "Do not use" && ! rel v1.0.1 .body | grep -q "under test"'
   good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; promote v1.1.0; promote --take-back v1.0.1 --reason "$bad"
   check "take back: an old version leaves a newer Latest alone" '[[ $rc -eq 0 && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == true ]]'
-  good; promote --take-back v1.0.1 --reason "$(printf 'x@%.0s' $(seq 1000))"
-  check "take back: a very long reason leaves no comment open" \
+  good; set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) |= . + ("line\n" * 24600)'; promote --take-back v1.0.1 --reason "$(printf 'x@%.0s' $(seq 1000))"
+  check "take back: a very long reason on a long page still fits, and leaves no comment open" \
     '[[ $rc -eq 0 && $(rel v1.0.1 .body | grep -o "<!--" | wc -l) -eq $(rel v1.0.1 .body | grep -o -- "-->" | wc -l) ]]'
   good; promote v1.0.1; promote --take-back v1.0.1 --reason "bad"
   check "take back: needs a reason users can read" 'refused "--reason must tell users" && [[ $(latest) == v1.0.1 ]]'
@@ -307,6 +318,30 @@ for mode in ("prepare", "publish"):
     assert not missing, f"{mode} lacks {missing}"
 PY
 check "release-publish-signed.yml: prepare and publish get every variable, the token included" '[[ $rc -eq 0 ]]'
+
+# --- the signing job, before the gate and right before the key: only the approved commit
+run python3 -I - "$root/.github/workflows/release-sign-stable.yml" "$base" <<'PY'
+import re, sys, textwrap
+steps = re.split(r"(?m)^      - ", open(sys.argv[1]).read())
+same = [s for s in steps if '"$now" == "$TAG_SHA"' in s]
+assert len(same) == 2
+for i, step in enumerate(same):
+    open(f"{sys.argv[2]}/same-{i}.sh", "w").write("set -euo pipefail\n" + textwrap.dedent(step.split("run: |\n")[1]))
+PY
+same() { # same STEP: that step for v1.0.1, approved at the commit it named at first
+  (cd "$base/repo" && TAG=v1.0.1 TAG_SHA=$approved GITHUB_ENV=/dev/null bash "$base/same-$1.sh")
+}
+approved=$(git -C "$base/repo" rev-parse "v1.0.1^{commit}")
+for i in 0 1; do
+  run same "$i"
+  check "signing: step $((i + 1)) of 2 passes while the tag names the approved commit" '[[ $rc -eq 0 ]]'
+done
+git -C "$base/repo" push -q -f origin v1.1.0:refs/tags/v1.0.1
+for i in 0 1; do
+  run same "$i"
+  check "signing: step $((i + 1)) of 2 refuses when the tag has moved" 'refused "but $approved was approved"'
+done
+git -C "$base/repo" push -q -f origin "$approved:refs/tags/v1.0.1"
 
 # --- a format of the phone apps alone holds no desktop release
 phone_change() { # in a copy of the repository, so that the groups above are done with it
