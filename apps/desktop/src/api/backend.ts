@@ -356,6 +356,9 @@ export interface Backend {
   /** A new PIN (its digits) for a PIN wallet whose PIN can no longer open it (`app.pin_invalidated`),
    * behind the PIN's biometric prompt; any other PIN wallet is refused `app.pin_required`. */
   resetPinWithBiometric?(newPin: string): Promise<DeviceUnlockStatus>;
+  /** A new PIN (its digits) for the open wallet whose key the phone lost (`newPinDue`), behind the
+   * phone's own lock where it has one. Phones only. */
+  replaceLostPin?(newPin: string): Promise<DeviceUnlockStatus | null>;
   /** This build can make and open a PIN wallet; until the native PIN commands land only the fixture
    * build can, and the screens offer the phone's lock instead (docs/design/MOBILE-UNLOCK.md). */
   readonly pinSupported?: boolean;

@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { Said } from "../../api/errorText";
 import { summaryMark } from "../../components/stepSummary";
 import { onlineManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import type { MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview, WalletSummary } from "../../api/generated/types";
@@ -66,12 +67,12 @@ function WithdrawalSheet({ row, wallet, shown, onClose, proceed }: SheetProps) {
   const quote = useQuery({
     queryKey: mnKeys.quote(walletId, hash), networkMode: "always",
     queryFn: async () => {
-      if (!onlineManager.isOnline()) throw new Error(t(`${P}.unverified`));
+      if (!onlineManager.isOnline()) throw new Said(t(`${P}.unverified`));
       let timer: ReturnType<typeof setTimeout> | undefined;
       try {
         return await Promise.race([
           backend.mnWithdrawalQuote(walletId, hash),
-          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Error(t(`${P}.unverified`))), 20_000); }),
+          new Promise<never>((_, reject) => { timer = setTimeout(() => reject(new Said(t(`${P}.unverified`))), 20_000); }),
         ]);
       } finally {
         clearTimeout(timer);

@@ -507,7 +507,10 @@ impl NetworkSession {
         }
         if lower {
             replay.note_stale(wallet, current);
+            let before = info.core_wallet.account_generation();
             info.core_wallet.update_synced_height(checkpoint);
+            let after = info.core_wallet.account_generation();
+            replay.note_lowered(wallet, (before, current), (after, checkpoint));
             tracing::info!(wallet = %wallet, checkpoint, target, "rewound the filter checkpoint for a replay");
         }
         let flipped = self.hub.update_wallet_state(wallet, |s| {
@@ -551,6 +554,7 @@ impl NetworkSession {
         let replay = self.live()?.replay;
         self.hub.detect_truncation(wallet, &info.core_wallet);
         let target = (self.record_locked(&replay, wallet, info, checkpoint, Rewind::Ahead)).await?;
+        replay.note_ahead(wallet, checkpoint);
         // A filter batch in flight applied blocks above the scan: the
         // record covers them, so an open after a quit keeps the coins this
         // rewind holds until the scan is past them (#818).
@@ -709,8 +713,8 @@ impl NetworkSession {
         match resumed {
             Ok(Some(target)) => {
                 self.pause_publish().await;
-                let upgrade =
-                    self.upgrade_replay(wallet).await == Some(crate::keys::upgrade_mark(&record));
+                let upgrade = (self.upgrade_replay(wallet).await)
+                    .is_some_and(|mark| crate::keys::is_upgrade_replay(&mark, &record));
                 // The scan may have passed heights, or reached the target,
                 // since the rewind: their events found no rescan to note.
                 let wm = manager.wallet_manager_arc();

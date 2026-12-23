@@ -5,7 +5,8 @@
 // The step and wait copy is DP1-08's (status.ts), so Home, the chip and the wizard agree (D11).
 // Copy follows Android `strings-dashpay.xml` (v11.9.1), adapted where the desktop differs.
 
-import { hasCode, isAppError } from "../api/backend";
+import { errorMessage } from "../api/errorText";
+import { hasCode } from "../api/backend";
 import { FLOW_NAME } from "../api/lockReport";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import type { NameAvailability, FinishReport, LockKind, NameOutcome, RegistrationQuote, RegistrationStatus, UsernameCheck, UsernameRuleName } from "../api/generated/types";
@@ -584,5 +585,5 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
   if (hasCode(e, "platform.unavailable") || hasCode(e, "platform.timeout")) return t("dashpay.registration.startError.unreachable");
   if (hasCode(e, "platform.context_unavailable")) return t("dashpay.registration.startError.notSynced");
   if (hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only") || hasCode(e, "platform.signer_unavailable")) return t("dashpay.registration.startError.unlock");
-  return isAppError(e) || e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
