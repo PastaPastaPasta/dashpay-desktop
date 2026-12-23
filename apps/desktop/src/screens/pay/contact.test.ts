@@ -4,7 +4,7 @@
 import { describe, expect, it, vi } from "vitest";
 import type { AppError, ContactDetailInfo, ContactRecipient, ContactSummaryInfo, GrantPurposeSpec, PreparedTxSummary } from "../../api/generated/types";
 import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, usernameProblem, type AcceptApi, type BannerInput } from "./contact";
-import { contactsOwner } from "../../contacts/model";
+import { contactsOwner, shortId } from "../../contacts/model";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
 import { broadcastFailure, confirmedOf, isContact, keepsPromise, sendErrorText, subtractsFee, unsignedKeepsPromise } from "./model";
 
@@ -50,7 +50,8 @@ const input = (over: Partial<BannerInput> = {}): BannerInput => ({
 describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
   it("names the payee as Contacts does, with its initials", () => {
     expect(payeeOf(summary())).toEqual({ contact: BOB, name: "Bob Builder", sub: "@bob", letters: "BB" });
-    expect(payeeOf(summary({ displayName: null }))).toMatchObject({ name: "bob", sub: null, letters: "B" });
+    expect(payeeOf(summary({ displayName: null }))).toMatchObject({ name: "@bob", sub: null, letters: "B" });
+    expect(payeeOf(summary({ username: null }))).toMatchObject({ name: "Bob Builder", sub: shortId(BOB) });
   });
 
   it("offers to join only after DashPay confirms the wallet has no identity and can register", () => {
@@ -93,7 +94,7 @@ describe("IOS-050 the picker (D4)", () => {
         "My contacts",
         [
           ["Bob Builder", null],
-          ["dave", "Payments cannot be sent right now"],
+          ["@dave", "Payments cannot be sent right now"],
         ],
       ],
       ["requests", "Contact requests", [["Grace", "Accept and pay"]]],

@@ -10,8 +10,9 @@
 //! So the engine keeps each row the library recorded in `app.sqlite`, and a
 //! read adds back the rows the library no longer holds, in place of the
 //! scan's rows that hold their notes, as the library itself prefers a live
-//! row to the scan's. Display only: nothing here writes the library's store
-//! or reads a balance.
+//! row to the scan's. Nothing here writes the library's store or reads a
+//! balance. While a dispatched spend is open, `shielded_pool` rebuilds its
+//! row from the kept one, by whose outputs a scan then proves it.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 
@@ -208,7 +209,10 @@ impl Stored {
 /// row lacks: after a restart the engine rebuilds an open spend's row with
 /// no recipient, memo or kind of its own ([`super::shielded_pool::keep_spend_rows`]).
 /// The status and the height are the library's.
-fn refine(kept: &ShieldedActivityEntry, row: &ShieldedActivityEntry) -> ShieldedActivityEntry {
+pub(super) fn refine(
+    kept: &ShieldedActivityEntry,
+    row: &ShieldedActivityEntry,
+) -> ShieldedActivityEntry {
     let payment = kept.kind == Kind::ShieldFromAssetLock
         && row.kind == Kind::Sent
         && row.direction == Direction::Out;
@@ -280,7 +284,9 @@ pub(crate) fn to_keep(
 /// was closed, or before its row read confirmed). A scan row that holds a
 /// note or a nullifier of a row put back, or has its id (a payment the scan
 /// found on its own), is that row's spend seen by the scan, and is left
-/// out, as the library leaves out a scan's cluster a recorded row holds.
+/// out, as the library leaves out a scan's cluster a recorded row holds. So
+/// is one that holds a note a recorded row learned only after the scan
+/// (`shielded_pool::confirm_by_outputs`).
 /// Sorted for display.
 pub(crate) fn merge(
     entries: Vec<ShieldedActivityEntry>,
@@ -308,7 +314,12 @@ pub(crate) fn merge(
         })
         .collect();
     let ids: HashSet<[u8; 32]> = back.iter().map(|k| k.id).collect();
-    let cmxs: HashSet<[u8; 32]> = back.iter().flat_map(|k| k.note_cmxs.clone()).collect();
+    let cmxs: HashSet<[u8; 32]> = (back.iter())
+        .chain(entries.iter().filter(|e| !scanned(e)))
+        .flat_map(|k| k.note_cmxs.clone())
+        .collect();
+    // Not a recorded row's: another device may have spent the notes of one
+    // that failed or still waits.
     let nullifiers: HashSet<[u8; 32]> = (back.iter())
         .flat_map(|k| k.spent_nullifiers.clone())
         .collect();
