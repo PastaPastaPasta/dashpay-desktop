@@ -87,6 +87,8 @@ export const fr: Record<string, Message> = {
   "dex.sell.maxBelowMinimum": "Le montant minimum de l’échange est de {amount}.",
   "dex.sell.maxAboveMaximum": "Le montant maximum de l’échange est de {amount}.",
   "dex.sell.maxUnavailable": "Impossible de calculer le maximum. Réessayez.",
+  "dex.sent.unknownTitle": "L’échange a peut-être été envoyé",
+  "dex.sent.unknown": "Nous n’avons pas pu confirmer l’envoi de vos Dash. Vérifiez la transaction avant de lancer un autre échange, et n’envoyez plus rien à l’adresse de dépôt.",
   "lock.mixingContinues": "Verrouillé, le mélange continue. Le portefeuille se verrouille entièrement quand le mélange se termine ou s’arrête.",
   "settings.security.lockedMixingContinues": "Verrouillé automatiquement. Le mélange continue.",
   "pay.route.moveFirst.toShielded": "Votre {source} ne peut pas envoyer directement à une adresse Shielded. Transférez des fonds vers votre solde Shielded, puis envoyez depuis celui-ci.",
