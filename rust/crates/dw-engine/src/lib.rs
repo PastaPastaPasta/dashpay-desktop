@@ -27,6 +27,7 @@ mod bounded_read;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
+mod contact_coverage;
 mod context;
 pub mod csv_export;
 #[cfg(test)]
@@ -165,7 +166,7 @@ pub use send::{
     SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
-pub use sync::{PeerInfo, RescanFrom, SyncPhase, SyncPhaseProgress, SyncSnapshot};
+pub use sync::{PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot};
 pub use tools::{
     BUILD_VERSION, ChainLockInfo, ENGINE_VERSION, EngineWarning, HistoryGap, MasternodeCount,
     NodeInfo, RescanProgress, USER_AGENT, WarningCode,

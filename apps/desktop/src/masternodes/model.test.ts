@@ -3,6 +3,7 @@
 import { createElement, Fragment } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it } from "vitest";
+import { Said } from "../api/errorText";
 import { t } from "../i18n";
 import type { MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow } from "../api/generated/types";
 import { CLUB, HOME, newMasternodesWorld, OFFICE, OLD } from "../fixture/masternodes";
@@ -330,7 +331,7 @@ describe("Activity and errors", () => {
     expect(activityChip("Home node", true)).toBe("Payments to Home node's payout address");
   });
 
-  it("turns masternode codes into §3.8's sentences and keeps unknown messages", () => {
+  it("turns masternode codes into §3.8's sentences and never shows the engine's words", () => {
     const e = (code: string, message = "engine text") => ({ code, message, data: null });
     expect(mnErrorText(e("masternodes.update_pending"))).toMatch(/^An earlier change hasn't reached/);
     expect(mnErrorText(e("masternodes.update_abandoned_pending"))).toBe(
@@ -339,8 +340,9 @@ describe("Activity and errors", () => {
     expect(mnErrorText(e("masternodes.in_flight"))).toBe("Another step on this masternode is still running.");
     expect(mnErrorText(e("masternodes.no_owner_key"))).toBe("This wallet doesn't hold this masternode's owner key.");
     expect(mnErrorText(e("masternodes.shared_registration_unknown"))).toBe("This wallet's history doesn't hold this masternode's registration.");
-    expect(mnErrorText(e("internal", "fixture: the masternode list read failed"))).toBe("fixture: the masternode list read failed");
-    expect(mnErrorText(new Error("boom"))).toBe("boom");
+    expect(mnErrorText(e("internal", "fixture: the masternode list read failed"))).toBe("Something went wrong (internal).");
+    expect(mnErrorText(new Error("boom"))).toBe("Something went wrong.");
+    expect(mnErrorText(new Said("Not checked yet."))).toBe("Not checked yet.");
   });
 });
 
@@ -356,7 +358,7 @@ describe("governance vote rows (MG-09 F3)", () => {
     expect(nodeName(home, unlabelled)).toBe(`${rowName({ ...rowOf(HOME), label: null, typeIndex: 2 })} · 203.0.113.7:19999`);
     expect(nodeName(home, unlabelled)).toBe("Masternode 2 · 203.0.113.7:19999");
     expect(nodeName(home)).toBe(`Masternode ${HOME.slice(0, 8)}`);
-    const rows = voteRows([{ proTxHash: HOME, kind: "regular", weight: 1, valid: true, key: { kind: "keychain", index: 0 }, collateralResolved: true, currentVote: null, voteTime: null, keyHolders: 1, keyLastVote: null, keyLastVoteTime: null }], 0, "en-US", names);
+    const rows = voteRows([{ proTxHash: HOME, kind: "regular", weight: 1, valid: true, key: { kind: "keychain", index: 0 }, collateralResolved: true, currentVote: null, voteTime: null, changeAfter: null, unsentVote: null, keyHolders: 1, keyLastVote: null, keyLastVoteTime: null }], 0, "en-US", names);
     expect(rows[0].name).toBe("Home node · 203.0.113.7:19999");
   });
 

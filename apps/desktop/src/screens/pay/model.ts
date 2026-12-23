@@ -3,7 +3,8 @@
 // whether the signed transaction keeps that promise, and how a broadcast ended. A payment to a
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
-import { errorMessage, hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
+import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
+import { alreadyPaid, errorMessage, Said, saysWhy } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -432,7 +433,7 @@ export function contactsUpdatingNotice(e: unknown, contact: boolean, accepted: s
 export function estimateRefusal(e: unknown, contact: boolean, refusal: string | null, syncing = true): { general: string | null; notice: PayNotice | null } {
   const notice = contactsUpdatingNotice(e, contact, null, syncing);
   if (notice) return { general: null, notice };
-  return { general: refusal ?? (contact ? contactDataText(e, syncing) : null) ?? errorMessage(e), notice: null };
+  return { general: refusal ?? (contact ? contactDataText(e, syncing) : requestErrorText(e)) ?? errorMessage(e), notice: null };
 }
 
 // ---------------------------------------------------------------- the payment policy (E0-13 D11)
@@ -509,6 +510,11 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
+const KEY_LOST: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.pin_invalidated", "app.device_unlock_restart"]);
+/** The attempt found that the phone lost the wallet's key, or that its new PIN's vault write may not have
+ * landed: the status is read again, as a new PIN may be due. */
+export const foundKeyLost = (e: unknown): boolean => isAppError(e) && KEY_LOST.has(e.code);
+
 /** A PIN wallet's refusals (docs/design/MOBILE-UNLOCK.md "App PIN (contract)") read as the pad's:
  * the tries left from the first wrong one, a wait as its seconds (the pad counts it down), and a
  * biometric that cannot answer leaves the pad. */
@@ -562,6 +568,10 @@ export interface PayFunding {
   grant: { maxDuffs: number; maxCredits: string } | null;
   /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
   cost: number;
+  /** Where the Dash is, and what to do, for a payment not sent after `run`. */
+  moved: string;
+  /** The payment stops after `run` without being signed: the Dash is free for the next one. */
+  giveUp?(): void;
   /** Moves the Dash under `grantId` and waits for it in the Dash wallet: the estimate the payment is then
    * signed against, and what a move made here cost. Rejects with a `PayFundingRefused` once Dash moved or
    * was refused the move. */
@@ -569,11 +579,17 @@ export interface PayFunding {
 }
 
 /** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
-export class PayFundingRefused extends Error {
+export class PayFundingRefused extends Said {
   constructor(readonly text: string) {
     super(text);
   }
 }
+
+/** What a refusal after a funding's `run` adds of where the Dash is (`PayFunding.moved`): nothing where another
+ * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong; `said`, the
+ * refusal's own words, may be that an order is to be checked first (`orderNotSent`). */
+export const movedNote = (e: unknown, moved: string, said?: string): string =>
+  moved === "" || said === orderNotSent() || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
 /** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;
@@ -757,11 +773,13 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
 
 /** The result sheet's sentence for a payment refused with each code (B-29): what happened and what
  * to do, never the title again. Any other code reads `general`. */
-const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "contactPrepare"]);
+const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "order", "contactPrepare"]);
 
 /** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
  * accept may have gone out, so it speaks of money only). */
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
+/** A gift card order's payment refused before its hand-off: it may have been paid before. */
+export const orderNotSent = () => NOT_SENT_TEXT.order;
 export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
   "send.no_peers": "noPeers",
   "send.broadcast_rejected": "rejected",
@@ -778,7 +796,7 @@ export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> 
 };
 
 /** The result sheet's "failed" for the refusal `e`, its code and any reason the network gave under
- * Details. A code with no sentence of its own reads `unmapped` (the refusal's own words, `null` for none),
+ * Details. A code with no sentence of its own reads `unmapped` (where the app says why),
  * else `otherwise`, else `general`; an internal error never reads its engine message, which is under Details. */
 export function notSentOutcome(e: unknown, unmapped?: () => string | null, otherwise?: string): Extract<Outcome, { kind: "failed" }> {
   const code = isAppError(e) ? e.code : null;
@@ -787,7 +805,7 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
   const reason = code === "send.broadcast_rejected" && isAppError(e) && e.data?.kind === "reason" ? e.data.reason : internal;
   const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
   const key = code ? NOT_SENT_KEY[code] : undefined;
-  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (internal === null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
+  return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (saysWhy(e) || contactDataText(e) !== null || sendErrorText(e, "main") !== null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
@@ -822,8 +840,7 @@ export function failureText(e: unknown, chain: Chain, unit: Unit = "DASH", conta
   if (data) return data;
   const send = sendErrorText(e, chain, unit);
   if (send) return send.text;
-  if (isAppError(e)) return e.message;
-  return e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
 
 /** A P2PKH input (the engine counts 148) and a change output, in bytes, and the most inputs a payment may carry. */

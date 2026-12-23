@@ -903,7 +903,8 @@ fn with_contacts() -> Fixture {
             id(BOB),
             ContactProfileEntry {
                 profile: Some(DashPayProfile {
-                    display_name: Some("Bob".into()),
+                    // The library keeps the text as published.
+                    display_name: Some("@Bob\u{200B}".into()),
                     avatar_url: Some("https://example.com/bob.png".into()),
                     ..Default::default()
                 }),

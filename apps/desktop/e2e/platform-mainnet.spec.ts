@@ -215,12 +215,12 @@ for (const theme of ["light", "dark"] as const) {
       await done(page, errors);
     });
 
-    test("Pay to a Platform address shows the line, with no amount or Review", async ({ page }) => {
+    test("Pay to a Platform address shows the line, with no Max or Review", async ({ page }) => {
       const errors = await open(page, "funded", theme, true);
       await page.getByTestId("sidebar-pay").click();
       await page.getByTestId("pay-address").fill(PAYEE);
       await expect(page.getByTestId("platform-send-mainnet-off")).toHaveText(OFF);
-      await expect(page.getByTestId("pay-amount")).toHaveCount(0);
+      await expect(page.getByTestId("pay-max")).toHaveCount(0);
       await expect(page.getByTestId("pay-continue")).toHaveCount(0);
       await shot(page, `${theme}-pay-off`);
       expect(await callsOf(page, "platform_send_quote")).toBe(0);

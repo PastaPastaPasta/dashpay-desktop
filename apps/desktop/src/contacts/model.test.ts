@@ -8,6 +8,7 @@ import {
   channelTitle,
   contactsOwner,
   findContact,
+  fullName,
   groups,
   initials,
   moveFocus,
@@ -81,12 +82,30 @@ describe("Contacts view model", () => {
   it("IOS-072 names a row by alias, display name, username, else the short id, with @username under it", () => {
     expect(shownName(summary(1, { alias: " Judy (work) ", displayName: "Judy", username: "judy" }))).toBe("Judy (work)");
     expect(shownName(summary(1, { alias: " ", displayName: "Bob Builder", username: "bob" }))).toBe("Bob Builder");
-    expect(shownName(summary(1, { username: "dave" }))).toBe("dave");
+    expect(shownName(summary(1, { username: "dave" }))).toBe("@dave");
     expect(shownName(summary(7))).toBe(shortId(ID(7)));
     expect(shortId("4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF")).toBe("4EfA9J…iSeF");
     expect(subtitle(summary(1, { displayName: "Bob Builder", username: "bob" }))).toBe("@bob");
     expect(subtitle(summary(1, { username: "dave" }))).toBeNull();
-    expect(subtitle(summary(1, { displayName: "X" }))).toBeNull();
+    expect(subtitle(summary(7))).toBeNull();
+  });
+
+  it("tells a display name from the username it copies, and says who is behind it", () => {
+    const named = { displayName: "dave", username: null };
+    expect([shownName(summary(7, named)), subtitle(summary(7, named))]).toEqual(["dave", shortId(ID(7))]);
+    // The username itself is written with its @, which no display name starts with.
+    expect([shownName(summary(1, { username: "dave" })), subtitle(summary(1, { username: "dave" }))]).toEqual(["@dave", null]);
+    expect(subtitle(summary(1, { displayName: "dave", username: "dave" }))).toBe("@dave");
+    // The user's own alias is first, and the person is still beside it.
+    expect([shownName(summary(7, { alias: "Mum" })), subtitle(summary(7, { alias: "Mum" }))]).toEqual(["Mum", shortId(ID(7))]);
+  });
+
+  it("puts the name and who it is in one line, each in its own direction", () => {
+    expect(fullName(summary(1, { displayName: "Bob Builder", username: "bob" }))).toBe("Bob Builder (@bob)");
+    expect(fullName(summary(7, { displayName: "bob" }))).toBe(`bob (${shortId(ID(7))})`);
+    expect(fullName(summary(1, { username: "bob" }))).toBe("@bob");
+    expect(fullName(summary(7))).toBe(shortId(ID(7)));
+    expect(fullName(summary(1, { displayName: "דנה", username: "dana" }))).toBe("\u2068דנה\u2069 (\u2066@dana\u2069)");
   });
 
   it("IOS-072 avatar initials: first and last word, letters only, ? without any", () => {
@@ -143,6 +162,8 @@ describe("Contacts view model", () => {
     expect(networkPrefix("")).toBeNull();
     expect(networkPrefix(" a ")).toBeNull();
     expect(networkPrefix(" al ")).toBe("al");
+    expect(networkPrefix("@al")).toBe("al");
+    expect(networkPrefix("@a")).toBeNull();
     // Two characters, not two UTF-16 units.
     expect(networkPrefix("𝒜")).toBeNull();
   });

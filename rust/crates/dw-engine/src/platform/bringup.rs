@@ -92,6 +92,9 @@ pub(super) const FLOW_WAIT: Duration = DEFAULT_STARTUP_BUDGET.saturating_add(BUD
 /// wallets' bring-ups: the supervisor runs one job at a time.
 pub(super) const FLOW_QUEUE_WAIT: Duration = Duration::from_secs(30);
 
+/// The least a contact-request pass gets of the budget its drain left.
+const CONTACT_PASS_MIN: Duration = Duration::from_secs(10);
+
 /// How often a start retries starting the loops while a pass of an earlier
 /// start is still in flight.
 const LOOP_RETRY: Duration = Duration::from_secs(30);
@@ -120,6 +123,79 @@ enum Ended {
     OverBudget,
     /// The vault locked while the bring-up held its keys.
     Locked,
+}
+
+/// What [`NetworkSession::drain_contact_crypto`] did with the queued builds.
+#[derive(Debug, Clone, Copy)]
+struct ContactDrain {
+    answered: bool,
+    /// Entries taken off the queue, the refreshes of contacts' private
+    /// details among them, which every sweep queues again.
+    drained: usize,
+    /// Account builds queued before it, and after it.
+    before: usize,
+    left: usize,
+}
+
+impl ContactDrain {
+    const REFUSED: Self = Self {
+        answered: false,
+        drained: 0,
+        before: 0,
+        left: 0,
+    };
+
+    /// Nothing is left queued.
+    fn finished(self) -> bool {
+        self.answered && self.left == 0
+    }
+
+    fn progressed(self) -> bool {
+        self.drained > 0
+    }
+
+    /// It built an account.
+    fn built(self) -> bool {
+        self.left < self.before
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_drain_of_refreshes_alone_built_nothing() {
+    let drain = |drained, before, left| ContactDrain {
+        answered: true,
+        drained,
+        before,
+        left,
+    };
+    assert!(drain(1, 2, 2).progressed() && !drain(1, 2, 2).built());
+    assert!(drain(1, 2, 1).built() && !drain(1, 2, 1).finished());
+    assert!(drain(2, 2, 0).built() && drain(2, 2, 0).finished());
+    assert!(!ContactDrain::REFUSED.built() && !ContactDrain::REFUSED.finished());
+}
+
+/// What the contact-request pass after a drain gets: the two share one budget,
+/// as a flow held on another wallet's bring-up waits behind them. `None`: too
+/// little is left, so the pass gets a job of its own. Only a drain that did
+/// something may put it off: one that spent its time on a Platform that does
+/// not answer would do so again and again.
+fn pass_budget(spent: Duration, progressed: bool) -> Option<Duration> {
+    let left = DEFAULT_STARTUP_BUDGET.saturating_sub(spent);
+    if left < CONTACT_PASS_MIN && progressed {
+        return None;
+    }
+    Some(left.max(CONTACT_PASS_MIN))
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_drain_with_work_done_puts_the_contact_pass_off() {
+    let secs = Duration::from_secs;
+    assert_eq!(pass_budget(secs(1), true), Some(secs(19)));
+    assert_eq!(pass_budget(secs(1), false), Some(secs(19)));
+    assert_eq!(pass_budget(secs(20), true), None);
+    assert_eq!(pass_budget(secs(20), false), Some(CONTACT_PASS_MIN));
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -468,6 +544,7 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_balance_pass();
                     this.kick_protocol_refresh();
+                    this.ask_for_contact_pass(&manager).await;
                     balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
                     continue;
                 }
@@ -826,6 +903,7 @@ impl NetworkSession {
         if identity.is_none() && no_identity && !rerun {
             self.platform
                 .record(id, DashPayStartup::new(StartupStatus::NotRun, false));
+            super::restored_locks::start(self, id);
             return;
         }
         // A seed not created here with no identity on file: a restore,
@@ -928,6 +1006,7 @@ impl NetworkSession {
         if has_identity && let Some(crypto) = self.prompt_free_crypto(id).await {
             self.settle_later(id, crypto);
         }
+        super::restored_locks::start(self, id);
     }
 
     /// At the Platform pass's admission: a recovery phase starts (catch-up
@@ -1077,7 +1156,13 @@ impl NetworkSession {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
-            self.drain_contact_crypto(manager, id, true).await;
+            let since = Instant::now();
+            let drain = self.drain_contact_crypto(manager, id, true).await;
+            super::restored_locks::start(self, id);
+            if drain.finished() {
+                let budget = pass_budget(since.elapsed(), drain.progressed());
+                self.settle_contact_accounts(manager, id, budget).await;
+            }
         }
         self.reconcile_rescan(manager, id).await;
     }
@@ -1103,9 +1188,89 @@ impl NetworkSession {
         if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
-        let drained = self.drain_contact_crypto(manager, id, false).await;
-        self.platform.contact_drain_ended(id, drained);
+        let since = Instant::now();
+        let drain = self.drain_contact_crypto(manager, id, false).await;
+        self.platform
+            .contact_drain_ended(id, drain.finished(), drain.built());
+        if drain.finished() {
+            let budget = pass_budget(since.elapsed(), drain.progressed());
+            self.settle_contact_accounts(manager, id, budget).await;
+        }
         self.reconcile_rescan(manager, id).await;
+    }
+
+    /// Every contact account is built: a bring-up that ended before that is
+    /// [`StartupStatus::Ready`] after all, once a contact-request pass
+    /// completes and queues nothing more (the library's own rule for it).
+    /// `budget` is the pass's ([`pass_budget`]).
+    async fn settle_contact_accounts(
+        &self,
+        manager: &Manager,
+        id: WalletId,
+        budget: Option<Duration>,
+    ) {
+        let pending = |s: &DashPayStartup| s.startup == StartupStatus::PartialAccountsPending;
+        if !self.platform.startup_of(&id).is_some_and(|s| pending(&s)) {
+            return;
+        }
+        let Some(wallet) = manager.get_wallet(&id.0).await else {
+            return;
+        };
+        let identity = wallet.identity();
+        let dashpay = identity.dashpay();
+        let Some(budget) = budget else {
+            self.platform.contact_accounts_queued(id);
+            return;
+        };
+        let pass = tokio::time::timeout(budget, dashpay.sync_contact_requests_reporting());
+        let complete = matches!(&pass.await, Ok(Ok(report)) if report.is_complete());
+        #[cfg(test)]
+        let complete = complete || self.platform.contact_pass_completes.load(Ordering::SeqCst);
+        self.platform.contact_pass_ended(id, complete);
+        if !complete || dashpay.pending_contact_crypto_count().await > 0 {
+            return;
+        }
+        let scan_incomplete = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            wm.get_wallet_info(&id.0)
+                .is_some_and(|i| i.identity_manager.identity_scan_is_incomplete(&id.0))
+        };
+        if let Some(entry) = self.platform.write_startup().get_mut(&id)
+            && pending(entry)
+        {
+            entry.identity_scan_incomplete = scan_incomplete;
+            entry.startup = if scan_incomplete {
+                StartupStatus::IdentityScanIncomplete
+            } else {
+                StartupStatus::Ready
+            };
+            tracing::info!(wallet_id = %id, status = entry.startup.as_str(), "the contact accounts are built");
+        }
+    }
+
+    /// Asks again for the contact pass that settles a bring-up whose accounts
+    /// are all built. Accounts still queued are the sweeps' to ask for.
+    pub(super) async fn ask_for_contact_pass(&self, manager: &Manager) {
+        if self.trust.awaits_spv() || !self.platform.lock.borrow().prompt_free {
+            return;
+        }
+        for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+            let open = (self.platform.startup_of(&id))
+                .is_some_and(|s| s.startup == StartupStatus::PartialAccountsPending);
+            if !open || self.platform.contact_pass_waits(&id) {
+                continue;
+            }
+            let Some(wallet) = manager.get_wallet(&id.0).await else {
+                continue;
+            };
+            let queued = (wallet.identity().dashpay())
+                .pending_contact_crypto_count()
+                .await;
+            if queued == 0 {
+                self.platform.contact_accounts_queued(id);
+            }
+        }
     }
 
     async fn reconcile_rescan(&self, manager: &Manager, id: WalletId) {
@@ -1121,35 +1286,49 @@ impl NetworkSession {
         }
     }
 
-    /// The seed-gated contact-crypto drain; `true` when it left no account
-    /// build queued. `notice_again`: a seed mismatch already reported is
-    /// reported again.
+    /// The seed-gated contact-crypto drain. `notice_again`: a seed mismatch
+    /// already reported is reported again.
     async fn drain_contact_crypto(
         self: &Arc<Self>,
         manager: &Manager,
         id: WalletId,
         notice_again: bool,
-    ) -> bool {
+    ) -> ContactDrain {
         #[cfg(test)]
         self.platform
             .contact_drains_run
             .fetch_add(1, Ordering::SeqCst);
         let Some(wallet) = manager.get_wallet(&id.0).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
         let locks = self.platform.lock.borrow().locks;
         let Some(crypto) = self.contact_crypto(id).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
+        let before = wallet
+            .identity()
+            .dashpay()
+            .pending_contact_crypto_count()
+            .await;
         let deadline = Instant::now() + DEFAULT_STARTUP_BUDGET;
         let mut lock = self.platform.lock.subscribe();
-        let answered = tokio::select! {
+        let drained = tokio::select! {
             drained = wallet.drain_pending_contact_crypto_verified(
                 &crypto,
                 None::<&VaultIdentitySigner>,
                 Some(deadline),
             ) => match drained {
-                Ok(_) => true,
+                Ok(drained) => {
+                    // It built something, so the seed is this wallet's: the
+                    // bring-up's check had only run out of time.
+                    if drained > 0
+                        && let Some(entry) = self.platform.write_startup().get_mut(&id)
+                        && entry.startup == StartupStatus::SeedBindingUnverified
+                    {
+                        entry.startup = StartupStatus::PartialAccountsPending;
+                    }
+                    Some(drained)
+                }
                 Err(e @ PlatformWalletError::SeedMismatch { .. }) => {
                     let known = !notice_again
                         && (self.platform.startup_of(&id))
@@ -1159,16 +1338,16 @@ impl NetworkSession {
                     if !known {
                         self.notice_incomplete(id, StartupStatus::SeedBindingUnverified);
                     }
-                    false
+                    None
                 }
                 // Unanswered in time, or the vault locked: still queued for
                 // the next drain.
                 Err(e) => {
                     tracing::warn!(wallet_id = %id, error = %e, "contact-crypto drain refused");
-                    false
+                    None
                 }
             },
-            () = until(&mut lock, |v| v.locks != locks) => return false,
+            () = until(&mut lock, |v| v.locks != locks) => return ContactDrain::REFUSED,
         };
         let pending = wallet
             .identity()
@@ -1181,7 +1360,12 @@ impl NetworkSession {
         // The settle checks the seed binding itself: a drain of an empty
         // queue checks nothing.
         self.settle_later(id, crypto);
-        answered && pending == 0
+        ContactDrain {
+            answered: drained.is_some(),
+            drained: drained.unwrap_or(0),
+            before,
+            left: pending,
+        }
     }
 
     /// The vault's DashPay crypto for wallet `id`

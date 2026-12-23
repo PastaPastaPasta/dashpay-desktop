@@ -733,6 +733,83 @@ fn a_device_protected_wallet_writes_no_backup_file() {
     );
 }
 
+/// A backup made by hand is checked and written in one step for every change of
+/// what opens the wallet: none can set a PIN between the two.
+#[test]
+fn a_backup_made_by_hand_waits_for_a_change_of_the_wallets_lock() {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let store = FakeStore::new();
+    let demo = phone(&store);
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let handle = demo.handle().clone();
+    let (held_tx, held_rx) = std::sync::mpsc::channel();
+    let changed = std::sync::Arc::new(AtomicBool::new(false));
+    let done = std::sync::Arc::clone(&changed);
+    let holder = std::thread::spawn(move || {
+        tauri::async_runtime::block_on(async {
+            let state = handle.state::<AppState>();
+            let changes = state.device.changes().await;
+            held_tx.send(()).unwrap();
+            std::thread::sleep(std::time::Duration::from_secs(1));
+            done.store(true, Ordering::SeqCst);
+            drop(changes);
+        })
+    });
+    held_rx.recv().unwrap();
+    demo.ok(
+        "backup_wallet",
+        json!({ "walletId": created["walletId"], "fileName": "w.dwbackup" }),
+    );
+    assert!(changed.load(Ordering::SeqCst), "written during the change");
+    holder.join().unwrap();
+}
+
+pub(crate) fn backups(demo: &Demo) -> usize {
+    let listed = demo.ok("automatic_backups", json!({ "walletId": null }));
+    listed.as_array().unwrap().len()
+}
+
+pub(crate) fn wait_for_a_backup(demo: &Demo) {
+    let since = std::time::Instant::now();
+    while backups(demo) == 0 {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// A backup sealed to a secret only this phone keeps opens nowhere else: none
+/// is made. A passphrase wallet's still are.
+#[test]
+fn only_a_passphrase_wallet_is_backed_up_automatically() {
+    let store = FakeStore::new();
+    let typed = phone(&store);
+    typed.ok("create_vault", json!({ "passphrase": "typed" }));
+    typed.ok("create_wallet", json!({ "wordCount": 12 }));
+    let since = std::time::Instant::now();
+    wait_for_a_backup(&typed);
+
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    std::thread::sleep((2 * since.elapsed()).max(std::time::Duration::from_secs(2)));
+    assert_eq!(backups(&demo), 0);
+}
+
+/// With a typed passphrase in the device secret's place the backups begin, in
+/// the same session.
+#[test]
+fn a_passphrase_in_the_place_of_the_phones_secret_starts_the_backups() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    demo.ok(
+        "add_passphrase",
+        json!({ "newPassphrase": "typed", "prompt": prompt() }),
+    );
+    wait_for_a_backup(&demo);
+}
+
 #[test]
 fn a_passphrase_wallet_ignores_the_device_credential() {
     let store = FakeStore::new();
@@ -1108,6 +1185,54 @@ fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
         0,
         "a call waited on the store's worker"
     );
+}
+
+/// The phone's lock was removed while the wallet is open: its key is lost, and a wallet added now
+/// would go with the vault at its next lock. A state the store can't read is no lost key.
+#[test]
+fn no_wallet_is_added_once_the_phone_lost_the_device_key() {
+    let store = FakeStore::new();
+    let (demo, ..) = protected(&store);
+    unlock_device(&demo).unwrap();
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    *store.state_error.lock().unwrap() = None;
+    let entries = store.entries.lock().unwrap().len();
+    store.remove_screen_lock();
+    demo.err(
+        "create_wallet",
+        json!({ "wordCount": 12 }),
+        "app.new_pin_needed",
+    );
+    assert_eq!(store.entries.lock().unwrap().len(), entries);
+}
+
+/// A wallet the phone's lock opens, never backed up, whose key went with that lock: a PIN takes its
+/// place while the wallet is open.
+#[test]
+fn a_pin_replaces_a_lost_device_key_while_the_wallet_is_open() {
+    let store = FakeStore::new();
+    let (demo, ..) = protected(&store);
+    unlock_device(&demo).unwrap();
+    store.remove_screen_lock();
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["newPinDue"], json!(true), "{status}");
+    let status = demo.ok(
+        "replace_lost_pin",
+        json!({ "newPin": "4829", "prompt": prompt() }),
+    );
+    assert_eq!(
+        (&status["pin"], &status["keyLost"]),
+        (&json!(true), &json!(false)),
+        "{status}"
+    );
+    assert!(index(&demo).is_none(), "no device slot is left");
+    demo.ok("lock", json!({}));
+    let unlocked = demo.ok(
+        "unlock_with_pin",
+        json!({ "pin": "4829", "mixingOnly": false }),
+    );
+    assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
 }
 
 /// The app's credential markers: public text that stands for a prompt, never a passphrase.

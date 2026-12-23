@@ -4,7 +4,7 @@
 import { useId, useRef, type ButtonHTMLAttributes, type KeyboardEvent, type ReactNode } from "react";
 import type { ContactSummaryInfo, UserHit } from "../../api/generated/types";
 import { Chip, DashButton, VisuallyHidden } from "../../components/basics";
-import { avatarLetters, initials, moveFocus, NETWORK_SHOWN, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
+import { avatarLetters, moveFocus, NETWORK_SHOWN, publicly, relationTitle, rowChips, rowNote, shownName, subtitle, type Group, type RowChip } from "../../contacts/model";
 import { useT } from "../../i18n";
 import { Leaving, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
 import { Avatar } from "./Avatar";
@@ -42,7 +42,9 @@ export function Row({
         <Avatar letters={letters} identity={identity} />
         <span className="contact-row-body ph-stack">
           <span className="contact-row-text tx-row-text">
-            <span className="contact-row-name tx-row-title">{name}</span>
+            <span className="contact-row-name tx-row-title">
+              <bdi>{name}</bdi>
+            </span>
             {sub && (
               <span className="contact-row-username">
                 <bdi>{sub}</bdi>
@@ -233,14 +235,15 @@ export function NetworkResults({
       {state === "done" && shown.length > 0 && (
         <ul className="tx-group-rows" ref={rows} onKeyDown={onKeyDown}>
           {shown.map((h) => {
-            const name = h.displayName?.trim() || h.username;
+            const user = publicly(h);
+            const name = shownName(user);
             return (
               <Row
                 key={h.identity}
-                letters={initials(name)}
+                letters={avatarLetters(user)}
                 identity={h.identity}
                 name={name}
-                sub={name === h.username ? null : `@${h.username}`}
+                sub={subtitle(user)}
                 trailing={
                   <>
                     {h.relation !== "stranger" && <span className="contact-row-note">{relationTitle(h.relation)}</span>}

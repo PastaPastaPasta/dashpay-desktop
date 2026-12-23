@@ -96,7 +96,6 @@ import type {
   DexOrder,
   DexQuote,
   DexQuoteRequest,
-  DexRecordSellInput,
   DisconnectDone,
   DisconnectQuote,
   DispatchStateName,
@@ -1074,6 +1073,20 @@ export function changePin(oldPin: string, newPin: string): Promise<DeviceUnlockS
  */
 export function resetPinWithBiometric(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus> {
   return invoke<DeviceUnlockStatus>("reset_pin_with_biometric", { newPin, prompt });
+}
+
+/**
+ * A new PIN for an open wallet whose key the phone lost, PIN or device
+ * lock, with no biometric left that opens it: after the next lock nothing
+ * would. Only while a phrase in the vault was never backed up and wrong
+ * PINs did not destroy the PIN (`newPinDue` in the status); otherwise
+ * `app.restore_needed`, or `app.pin_required` while the wallet still
+ * opens. The phone's own lock is asked first where it has one (one system
+ * prompt). The vault's passphrase becomes a new secret sealed under
+ * `newPin`, as `passphraseToPin` does, revoking every lease.
+ */
+export function replaceLostPin(newPin: string, prompt: DevicePrompt): Promise<DeviceUnlockStatus | null> {
+  return invoke<DeviceUnlockStatus | null>("replace_lost_pin", { newPin, prompt });
 }
 
 /**
@@ -3128,9 +3141,10 @@ export function shieldedSendQuote(walletId: string, to: string, credits: string)
 }
 
 /**
- * Shielded → Shielded: sends `credits` to `to` under `grant`.
+ * Shielded → Shielded: sends `credits` to `to` under `grant`. `tip`: the
+ * username whose published address `to` is.
  */
-export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: boolean): Promise<ShieldedSpendOutcome> {
+export function shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip: ShieldPayee | null): Promise<ShieldedSpendOutcome> {
   return invoke<ShieldedSpendOutcome>("shielded_send", { walletId, to, credits, memo, grant, confirmUnrecorded, tip });
 }
 
@@ -5341,9 +5355,12 @@ export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
 /**
  * Quotes the largest Sell deposit the wallet can fund, including its network fee.
  * Supplying a limit requests a live quote for the actual destination, up to that amount.
+ * `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
+ * less the room for the deposit's fee; `null` where nothing moves. `alone`: only that pays,
+ * nothing of the Dash wallet's.
  */
-export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null> {
-  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit });
+export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null, alone: boolean): Promise<DexQuote | null> {
+  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit, moved, alone });
 }
 
 /**
@@ -5373,19 +5390,11 @@ export function dexPrepareSellDraft(walletId: string, depositAddress: string, am
  * Broadcasts a Sell deposit draft, at most one transaction per reviewed
  * quote: the engine records the quote's payment before the hand-off and
  * refuses a second transaction for it, and hands it off only before the
- * quote expires.
+ * quote expires. The order, named by the transaction, is saved before
+ * anything is sent; nothing is sent when it can't be (`storage`).
  */
 export function dexSellBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("dex_sell_broadcast", { draft, prepared });
-}
-
-/**
- * Persists a broadcast Sell order and (for NEAR Intents) submits the tx hash to
- * speed up deposit detection. Refused unless the order names the quote the sent
- * transaction paid.
- */
-export function dexRecordSellOrder(walletId: string, input: DexRecordSellInput): Promise<DexOrder> {
-  return invoke<DexOrder>("dex_record_sell_order", { walletId, input });
 }
 
 /**
@@ -5690,6 +5699,7 @@ export type CommandArgs = {
   unlock_with_pin: { pin: string; mixingOnly: boolean };
   change_pin: { oldPin: string; newPin: string };
   reset_pin_with_biometric: { newPin: string; prompt: DevicePrompt };
+  replace_lost_pin: { newPin: string; prompt: DevicePrompt };
   pin_to_passphrase: { pin: string; newPassphrase: string };
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
@@ -5948,7 +5958,7 @@ export type CommandArgs = {
   shield_mixed_coins: { walletId: string; grant: string };
   resume_shield: { walletId: string; txid: string; grant: string };
   shielded_send_quote: { walletId: string; to: string; credits: string };
-  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: boolean };
+  shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: ShieldPayee | null };
   unshield_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
@@ -6224,12 +6234,11 @@ export type CommandArgs = {
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_preview_assets: {  };
   dex_preview_quote: { request: DexQuoteRequest };
-  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
+  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null; moved: number | null; alone: boolean };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
   dex_sell_broadcast: { draft: number; prepared: number };
-  dex_record_sell_order: { walletId: string; input: DexRecordSellInput };
   dex_open_explorer: { url: string };
   bip70_open: { uri: string };
   bip70_draft: { walletId: string; requestId: string };
@@ -6328,6 +6337,7 @@ export type CommandResults = {
   unlock_with_pin: LockStatus;
   change_pin: DeviceUnlockStatus | null;
   reset_pin_with_biometric: DeviceUnlockStatus;
+  replace_lost_pin: DeviceUnlockStatus | null;
   pin_to_passphrase: LockStatus;
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus | null;
@@ -6867,7 +6877,6 @@ export type CommandResults = {
   dex_refresh_order: DexOrder;
   dex_prepare_sell_draft: number;
   dex_sell_broadcast: BroadcastOutcome;
-  dex_record_sell_order: DexOrder;
   dex_open_explorer: null;
   bip70_open: Bip70Open;
   bip70_draft: number;
@@ -6968,6 +6977,7 @@ export const COMMANDS: Record<CommandName, string> = {
   unlock_with_pin: "vault",
   change_pin: "vault",
   reset_pin_with_biometric: "vault",
+  replace_lost_pin: "vault",
   pin_to_passphrase: "vault",
   passphrase_to_pin: "vault",
   device_to_pin: "vault",
@@ -7507,7 +7517,6 @@ export const COMMANDS: Record<CommandName, string> = {
   dex_refresh_order: "dex",
   dex_prepare_sell_draft: "dex",
   dex_sell_broadcast: "dex",
-  dex_record_sell_order: "dex",
   dex_open_explorer: "dex",
   bip70_open: "bip70",
   bip70_draft: "bip70",
@@ -7595,6 +7604,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.pin_rejected",
   "app.pin_unavailable",
   "app.pin_invalidated",
+  "app.new_pin_needed",
+  "app.restore_needed",
   "invalid_config",
   "invalid_argument",
   "network_not_open",

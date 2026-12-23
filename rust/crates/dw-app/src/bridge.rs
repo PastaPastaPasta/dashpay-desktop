@@ -891,6 +891,7 @@ mod tests {
                     done: false,
                 },
             ],
+            scan: None,
             active_phase: (!caught_up).then_some(SyncPhase::Filters),
             tip_height: Some(101),
             tip_time: None,
@@ -1034,6 +1035,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: vec![],
             }),
@@ -1136,6 +1138,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: (0..20)
                     .map(|_| FlowReport {
@@ -1175,6 +1178,7 @@ mod tests {
                     snapshot: SyncSnapshot {
                         running: true,
                         phases: vec![phase; 40],
+                        scan: None,
                         active_phase: Some(SyncPhase::FilterHeaders),
                         tip_height: Some(u32::MAX),
                         tip_time: Some(u64::MAX),
@@ -1435,6 +1439,7 @@ mod tests {
                 mixing_continues: false,
                 os_key_retirement_pending: false,
                 replaced_vault_copies: 0,
+                backup_key: false,
             },
             flows: outcomes
                 .iter()
@@ -1662,6 +1667,7 @@ mod tests {
                     mixing_continues: false,
                     os_key_retirement_pending: false,
                     replaced_vault_copies: 0,
+                    backup_key: false,
                 },
                 flows: outcomes
                     .iter()

@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { SyncStatus } from "../api/generated/types";
 import { NOT_SETTLED, settleSync } from "../format/sync";
 import { t } from "../i18n";
-import { phaseText, processingBlock, stalledMinutes } from "./SyncSheet";
+import { phaseText, processingBlock, scanNotes, stalledMinutes } from "./SyncSheet";
 
 const phase = (over: object) => ({ phase: "filters" as const, currentHeight: 600, targetHeight: 1000, done: false, ...over });
 
@@ -41,6 +41,22 @@ describe("sync phases", () => {
     expect(phaseText(t, phase({}), "en-US")).toBe("600 of 1,000 (60%)");
     // Never "100%" for a phase that isn't done.
     expect(phaseText(t, phase({ currentHeight: 1000 }), "en-US")).toBe("1,000 of 1,000 (99%)");
+  });
+
+  it("says how far the look through past blocks is, without a second percentage", () => {
+    const scan = { fromHeight: 500, height: 600, targetHeight: 1000, blocksRead: 12, wentBack: false, runningSecs: 0 };
+    expect(phaseText(t, phase({}), "en-US", scan)).toBe("600 of 1,000");
+    expect(phaseText(t, phase({ phase: "headers" }), "en-US", scan)).toBe("600 of 1,000 (60%)");
+  });
+
+  it("says a look is long after a minute, and that it went back, but not beside a stall", () => {
+    const at = (runningSecs: number, wentBack = false) => ({ running: true, caughtUp: false, secondsSinceProgress: 0, scan: { runningSecs, wentBack } }) as unknown as SyncStatus;
+    expect(scanNotes(at(59))).toEqual({ wentBack: false, long: false });
+    expect(scanNotes(at(50), 10)).toEqual({ wentBack: false, long: true });
+    expect(scanNotes(at(5, true))).toEqual({ wentBack: true, long: false });
+    expect(scanNotes({ ...at(900, true), secondsSinceProgress: 125 })).toEqual({ wentBack: false, long: false });
+    expect(scanNotes({ ...at(900), caughtUp: true })).toEqual({ wentBack: false, long: false });
+    expect(scanNotes({ ...at(900), scan: null })).toEqual({ wentBack: false, long: false });
   });
 
   it("calls a sync stuck after a minute without progress, only while it runs behind", () => {

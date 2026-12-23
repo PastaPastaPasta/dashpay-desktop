@@ -14,16 +14,18 @@ import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProv
 import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
-import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePinOffer, useUnlockMethodName } from "../../app/useDeviceUnlock";
+import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, usePinRecheck, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, SwitchRow } from "../../components/adaptive";
-import { NewPassphraseForm, PassphrasePrompt } from "../../components/passphrase";
+import { NewPassphraseForm, PassphrasePrompt, PinGone } from "../../components/passphrase";
 import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
+import { type Unfinished, UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
 import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
+import { needsItsKeys } from "../../settings/wallets";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -199,6 +201,8 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   // A PIN wallet (briefs/pin-unlock.md) is "protected" too, but by its PIN: not the phone's lock.
   const deviceUnlock = useDeviceUnlock();
   const pinWallet = isPinWallet(deviceUnlock);
+  // The phone lost this wallet's key: no credential it had proves anything, only a new PIN is offered.
+  const newPinDue = deviceUnlock?.newPinDue === true;
   // Moving to a PIN needs a build that makes PIN wallets and a phone that can keep one; a phone
   // shows the page once it knows, so no row is offered and then taken back.
   // Only the first answer gates the page: once drawn it stays (an open sheet keeps its form) when
@@ -211,6 +215,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const mobile = device.info.mobile;
   const facts = usePhraseBackups();
   const wallets = useWallets();
+  const unfinished = useUnfinishedSwaps(wallets.data ?? [], network);
   const notBackedUp = phraseNotBackedUp(facts, wallets.data?.find((w) => w.walletId === walletId));
   const protection = useProtectionLine(encrypted);
   // A phone's settings file can hold a desktop time (two minutes) or "Immediately": shown as is.
@@ -235,12 +240,12 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
               {t("settings.security.encrypt")}
             </ActionOnPhone>
           )}
-          {encrypted && pinWallet && (
-            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-pin" onClick={() => setSheet("change-pin")}>
-              {t("settings.security.pin.change")}
+          {encrypted && (pinWallet || newPinDue) && (
+            <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-pin" onClick={() => (newPinDue ? ui.set({ dialog: "lostPin" }) : setSheet("change-pin"))}>
+              {t(newPinDue ? "lock.pin.setNew" : "settings.security.pin.change")}
             </ActionOnPhone>
           )}
-          {encrypted && !pinWallet && (
+          {encrypted && !pinWallet && !newPinDue && (
             <ActionOnPhone icon="pin" variant="tintedBlue" data-testid="settings-change-passphrase" onClick={() => setSheet("change")}>
               {deviceLock ? t("settings.security.addPassphrase") : t("settings.security.change")}
             </ActionOnPhone>
@@ -260,7 +265,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
             </ActionOnPhone>
           )}
           {/* A phone's other ways to protect the wallet: a PIN is the default, a passphrase advanced. */}
-          {mobile && encrypted && (pinWallet || pinSupported) && (
+          {mobile && encrypted && !newPinDue && (pinWallet || pinSupported) && (
             <AdvancedDisclosure testId="settings-protection-advanced" className="settings-advanced" summary={t("onboarding.advanced")} icon="sliders">
               {(close) => (
                 <DashButton
@@ -369,7 +374,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet unfinished={unfinished} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -642,6 +647,8 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   useEffect(() => {
     if (model.done) onClose(true);
   }, [model.done, onClose]);
+  const lost = useDeviceUnlock()?.newPinDue === true && device;
+  const { recheck } = usePinRecheck();
   const id = useId();
   const [current, setCurrent] = useState("");
   const [text, setText] = useState("");
@@ -652,13 +659,19 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
     setCurrent("");
     setText("");
     setConfirmation("");
-    void model.change(c, t, r);
+    void model.change(c, t, r).then(recheck);
   };
   const edit = (set: (v: string) => void) => (e: ChangeEvent<HTMLInputElement>) => {
     set(e.target.value);
     model.edited();
   };
   const error = model.message;
+  if (lost)
+    return (
+      <Sheet title={t("settings.security.addPassphraseTitle")} width="medium" testId="settings-change-sheet" onClose={() => onClose(false)}>
+        <PinGone testId="settings-change" closes />
+      </Sheet>
+    );
   return (
     <Sheet title={device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeTitle")} width="medium" testId="settings-change-sheet" closable={!model.lock.working} onClose={() => onClose(false)}>
       {device && (
@@ -706,8 +719,14 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ onClose }: { onClose: () => void }) {
+function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
+  // Once true it stays: the wipe ends the protection it is read from.
+  const now = usePhraseOnly();
+  const [known, setKnown] = useState(now);
+  if (now !== null && now !== known && known !== true) setKnown(now);
+  const phraseOnly = known !== false;
+  const open = useWallets().data;
   const backend = useBackend();
   const client = useQueryClient();
   const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
@@ -733,11 +752,11 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
   useEffect(() => {
     if (model.step !== "done") return;
     ui.set({ wiping: false });
-    showToast(SecurityText.wiped);
+    showToast(phraseOnly ? t("settings.security.wipedPhraseOnly") : SecurityText.wiped);
     navigate("home");
     void client.invalidateQueries();
     onClose();
-  }, [model.step, client, onClose]);
+  }, [model.step, client, onClose, phraseOnly, t]);
   const [sentence, setSentence] = useState("");
   const id = useId();
   const backupDir = useBackupDirectory();
@@ -753,16 +772,19 @@ function WipeSheet({ onClose }: { onClose: () => void }) {
           }}
         >
           <p className="sheet-warning settings-wipe-warning" role="note">
-            {SecurityText.wipeMessage}
+            {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          <p className="field-hint" data-testid="settings-wipe-keeps">
-            {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
-          </p>
+          {!phraseOnly && (
+            <p className="field-hint" data-testid="settings-wipe-keeps">
+              {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+            </p>
+          )}
           {copies > 0 && (
             <p className="field-hint" data-testid="settings-wipe-keeps-copies">
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
           )}
+          <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
           <div className="form-field">
             <label className="settings-wipe-label" htmlFor={`${id}-sentence`}>{t.rich("settings.security.wipeType", { sentence: <bdi data-testid="settings-wipe-phrase">{SecurityText.wipeAcceptPhrase}</bdi> })}</label>
             <input
