@@ -220,6 +220,8 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The same for the identity locks a restore found (`restored_locks`).
+    pub(super) identity_checks: super::restored_locks::IdentityChecks,
     /// The token adds checking now (`tokens.rs`).
     pub(crate) token_adds: super::tokens::TokenAdds,
     /// Tests: `bounded_read::READ_BUDGET` while `None`.
@@ -708,6 +710,7 @@ impl PlatformRuntime {
             app_sign: Default::default(),
             not_own: Default::default(),
             auto_checks: Default::default(),
+            identity_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
             read_budget: Mutex::new(None),
@@ -1298,6 +1301,7 @@ impl PlatformRuntime {
             drains.failed.remove(id);
         }
         self.recovery.forget(id);
+        self.identity_checks.forget(id);
         self.contacts.forget(id);
         self.users.scans.forget(id);
         self.registrations.forget_wallet(*id);

@@ -92,6 +92,9 @@ pub(super) const FLOW_WAIT: Duration = DEFAULT_STARTUP_BUDGET.saturating_add(BUD
 /// wallets' bring-ups: the supervisor runs one job at a time.
 pub(super) const FLOW_QUEUE_WAIT: Duration = Duration::from_secs(30);
 
+/// The least a contact-request pass gets of the budget its drain left.
+const CONTACT_PASS_MIN: Duration = Duration::from_secs(10);
+
 /// How often a start retries starting the loops while a pass of an earlier
 /// start is still in flight.
 const LOOP_RETRY: Duration = Duration::from_secs(30);
@@ -852,6 +855,7 @@ impl NetworkSession {
         if identity.is_none() && no_identity && !rerun {
             self.platform
                 .record(id, DashPayStartup::new(StartupStatus::NotRun, false));
+            super::restored_locks::start(self, id);
             return;
         }
         // A seed not created here with no identity on file: a restore,
@@ -954,6 +958,7 @@ impl NetworkSession {
         if has_identity && let Some(crypto) = self.prompt_free_crypto(id).await {
             self.settle_later(id, crypto);
         }
+        super::restored_locks::start(self, id);
     }
 
     /// At the Platform pass's admission: a recovery phase starts (catch-up
@@ -1103,9 +1108,11 @@ impl NetworkSession {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
+            let since = Instant::now();
             let drain = self.drain_contact_crypto(manager, id, true).await;
+            super::restored_locks::start(self, id);
             if drain.finished() {
-                self.settle_contact_accounts(manager, id).await;
+                self.settle_contact_accounts(manager, id, since).await;
             } else if drain.progressed() {
                 self.platform.contact_accounts_queued(id);
             }
@@ -1134,6 +1141,7 @@ impl NetworkSession {
         if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
+        let since = Instant::now();
         let drain = self.drain_contact_crypto(manager, id, false).await;
         // A drain that ran out of time with work done goes on at once, behind
         // the other jobs waiting: a wallet with 200 contacts needs ten.
@@ -1143,7 +1151,7 @@ impl NetworkSession {
         if going_on {
             self.platform.contact_accounts_queued(id);
         } else if drain.finished() {
-            self.settle_contact_accounts(manager, id).await;
+            self.settle_contact_accounts(manager, id, since).await;
         }
         self.reconcile_rescan(manager, id).await;
     }
@@ -1151,7 +1159,9 @@ impl NetworkSession {
     /// Every contact account is built: a bring-up that ended before that is
     /// [`StartupStatus::Ready`] after all, once a contact-request pass
     /// completes and queues nothing more (the library's own rule for it).
-    async fn settle_contact_accounts(&self, manager: &Manager, id: WalletId) {
+    /// `since`: when the drain before it began, as the two share one budget:
+    /// a flow held on another wallet's bring-up waits behind them.
+    async fn settle_contact_accounts(&self, manager: &Manager, id: WalletId, since: Instant) {
         let pending = |s: &DashPayStartup| s.startup == StartupStatus::PartialAccountsPending;
         if !self.platform.startup_of(&id).is_some_and(|s| pending(&s)) {
             return;
@@ -1161,10 +1171,13 @@ impl NetworkSession {
         };
         let identity = wallet.identity();
         let dashpay = identity.dashpay();
-        let pass = tokio::time::timeout(
-            DEFAULT_STARTUP_BUDGET,
-            dashpay.sync_contact_requests_reporting(),
-        );
+        let left = DEFAULT_STARTUP_BUDGET.saturating_sub(since.elapsed());
+        if left < CONTACT_PASS_MIN {
+            // A job of its own, whose drain finds nothing to do.
+            self.platform.contact_accounts_queued(id);
+            return;
+        }
+        let pass = tokio::time::timeout(left, dashpay.sync_contact_requests_reporting());
         let complete = matches!(&pass.await, Ok(Ok(report)) if report.is_complete());
         #[cfg(test)]
         let complete = complete || self.platform.contact_pass_completes.load(Ordering::SeqCst);
