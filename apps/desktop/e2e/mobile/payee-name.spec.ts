@@ -67,6 +67,22 @@ test("the Dash wallet's PIN digits stay typed under either answer, and pay the s
   }
 });
 
+for (const answer of ["theirs", "another's", "none"] as const) test(`the phone's own prompt names the contact as the review does: the username is ${answer}`, async ({ page }, info) => {
+  await openPhone(page, "dashpay-registered", "light", "&prompt=hold", os(info.project.name));
+  if (answer === "another's") await moveName(page, "bob");
+  if (answer === "none") await page.evaluate(() => (window.__dwFixture!.world.dashpay!.searchOffline = true));
+  await toReview(page, "core", false);
+  await expect(who(page, "core")).toHaveText(answer === "theirs" ? byName(false, "core") : byId(false));
+  await armed(page.getByTestId("pay-confirm-send"));
+  await page.getByTestId("pay-confirm-send").tap();
+  const prompt = page.getByTestId("fixture-system-prompt");
+  await expect(prompt).toContainText("Send 0.10 tDASH");
+  await expect(prompt).toContainText(`to ${answer === "theirs" ? "@bob" : BOB}`);
+  await page.evaluate(() => window.__dwFixture!.answerPrompt("ok"));
+  await page.getByTestId("pay-result-sent").waitFor();
+  expect(await paid(page, "core")).toBe(IDENTITY.bob);
+});
+
 for (const pin of ["123456", "1234"]) test(`the Dash wallet's PIN digits are cleared when the username they were typed for is lost: ${pin.length} digits`, async ({ page }, info) => {
   await openPhone(page, "dashpay-registered", "light", `&unlock=pin-nobio&pinDigits=${pin.length}`, os(info.project.name));
   await toReview(page, "core", false);
