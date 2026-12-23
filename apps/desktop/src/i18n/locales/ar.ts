@@ -326,7 +326,7 @@ export const ar: Record<string, Message> = {
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
-  "transfer.pending.unconfirmed.line": "يتعذّر تأكيد أن {name} استلم {amount} منك. تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل {name} إن كان المبلغ قد وصل.",
+  "transfer.pending.unconfirmed.line": "يتعذّر تأكيد وصول {amount} منك إلى {name}. تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل {name} إن كان المبلغ قد وصل.",
   "transfer.pending.unconfirmed.lineAddress": "يتعذّر تأكيد وصول دفعتك بمبلغ {amount}. تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل المستلم.",
   "transfer.pending.unconfirmed.hide": "إخفاء",
   "transfer.pending.unconfirmed.status": "غير مؤكدة",
