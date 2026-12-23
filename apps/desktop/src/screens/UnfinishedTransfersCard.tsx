@@ -254,7 +254,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
               <span className="pending-transfer-amount">
-                {tr.rich("pay.route.pendingTo", {
+                {tr.rich(p.state === "unconfirmed" ? "transfer.pending.unconfirmed.to" : "pay.route.pendingTo", {
                   recipient: recipientName(p) ? <bdi className="verbatim pending-transfer-name" dir="ltr">{recipientName(p)}</bdi> : compact ? <AddressLine address={p.recipient} /> : <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi>,
                 })}
               </span>

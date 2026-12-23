@@ -166,6 +166,8 @@ export const transfer = {
       line: "Can't confirm {name} got your {amount}. The Dash was used, so don't pay again before asking {name} if it arrived.",
       lineAddress: "Can't confirm your payment of {amount} arrived. The Dash was used, so don't pay again before asking the recipient.",
       hide: "Hide",
+      /** Whom it paid, over `status` in the transfers: nothing is pending any more. */
+      to: "Payment to {recipient}",
       status: "Not confirmed",
       advice: "The Dash was used, so don't pay again before asking {name} if it arrived.",
       adviceAddress: "The Dash was used, so don't pay again before asking the recipient if it arrived.",

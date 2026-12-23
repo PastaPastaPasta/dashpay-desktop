@@ -3719,6 +3719,7 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .tx-detail-explorer {

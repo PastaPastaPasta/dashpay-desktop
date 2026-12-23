@@ -329,6 +329,7 @@ export const ko: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "{name}님에게 {amount} 결제가 도착했는지 확인할 수 없습니다. Dash는 이미 사용되었으니, 다시 결제하기 전에 {name}님에게 도착했는지 물어보세요.",
   "transfer.pending.unconfirmed.lineAddress": "{amount} 결제가 도착했는지 확인할 수 없습니다. Dash는 이미 사용되었으니, 다시 결제하기 전에 받는 사람에게 물어보세요.",
   "transfer.pending.unconfirmed.hide": "숨기기",
+  "transfer.pending.unconfirmed.to": "{recipient}에게 보낸 결제",
   "transfer.pending.unconfirmed.status": "확인되지 않음",
   "transfer.pending.unconfirmed.advice": "Dash는 이미 사용되었으니, 다시 결제하기 전에 {name}님에게 도착했는지 물어보세요.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash는 이미 사용되었으니, 다시 결제하기 전에 받는 사람에게 도착했는지 물어보세요.",

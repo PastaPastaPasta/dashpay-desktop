@@ -329,6 +329,7 @@ export const ru: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "Не удаётся подтвердить, что пользователь {name} получил ваши {amount}. Dash использован, поэтому не платите ещё раз, пока не спросите у {name}, пришёл ли платёж.",
   "transfer.pending.unconfirmed.lineAddress": "Не удаётся подтвердить, что ваш платёж на {amount} дошёл. Dash использован, поэтому не платите ещё раз, пока не спросите у получателя.",
   "transfer.pending.unconfirmed.hide": "Скрыть",
+  "transfer.pending.unconfirmed.to": "Платёж получателю {recipient}",
   "transfer.pending.unconfirmed.status": "Не подтверждено",
   "transfer.pending.unconfirmed.advice": "Dash использован, поэтому не платите ещё раз, пока не спросите у {name}, пришёл ли платёж.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash использован, поэтому не платите ещё раз, пока не спросите у получателя, пришёл ли платёж.",

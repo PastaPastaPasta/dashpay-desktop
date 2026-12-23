@@ -328,6 +328,7 @@ export const zh: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "无法确认 {name} 是否收到了您的 {amount}。这笔 Dash 已被使用，请先向 {name} 确认是否到账，不要直接再次付款。",
   "transfer.pending.unconfirmed.lineAddress": "无法确认您的 {amount} 付款是否到账。这笔 Dash 已被使用，请先向收款人确认，不要直接再次付款。",
   "transfer.pending.unconfirmed.hide": "隐藏",
+  "transfer.pending.unconfirmed.to": "向 {recipient} 付款",
   "transfer.pending.unconfirmed.status": "未确认",
   "transfer.pending.unconfirmed.advice": "这笔 Dash 已被使用，请先向 {name} 确认是否到账，不要直接再次付款。",
   "transfer.pending.unconfirmed.adviceAddress": "这笔 Dash 已被使用，请先向收款人确认是否到账，不要直接再次付款。",

@@ -329,6 +329,7 @@ export const tr: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "{name} kişisine gönderdiğiniz {amount} tutarının ulaştığı doğrulanamıyor. Dash kullanıldı; ulaşıp ulaşmadığını {name} kişisine sormadan yeniden ödeme yapmayın.",
   "transfer.pending.unconfirmed.lineAddress": "{amount} tutarındaki ödemenizin ulaştığı doğrulanamıyor. Dash kullanıldı; alıcıya sormadan yeniden ödeme yapmayın.",
   "transfer.pending.unconfirmed.hide": "Gizle",
+  "transfer.pending.unconfirmed.to": "{recipient} için ödeme",
   "transfer.pending.unconfirmed.status": "Doğrulanmadı",
   "transfer.pending.unconfirmed.advice": "Dash kullanıldı; ulaşıp ulaşmadığını {name} kişisine sormadan yeniden ödeme yapmayın.",
   "transfer.pending.unconfirmed.adviceAddress": "Dash kullanıldı; ulaşıp ulaşmadığını alıcıya sormadan yeniden ödeme yapmayın.",

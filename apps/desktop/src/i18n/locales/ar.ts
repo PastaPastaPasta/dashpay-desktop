@@ -329,6 +329,7 @@ export const ar: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "يتعذّر تأكيد وصول {amount} منك إلى {name}. تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل {name} إن كان المبلغ قد وصل.",
   "transfer.pending.unconfirmed.lineAddress": "يتعذّر تأكيد وصول دفعتك بمبلغ {amount}. تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل المستلم.",
   "transfer.pending.unconfirmed.hide": "إخفاء",
+  "transfer.pending.unconfirmed.to": "دفعة إلى {recipient}",
   "transfer.pending.unconfirmed.status": "غير مؤكدة",
   "transfer.pending.unconfirmed.advice": "تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل {name} إن كان المبلغ قد وصل.",
   "transfer.pending.unconfirmed.adviceAddress": "تم استخدام Dash، فلا تدفع مرة أخرى قبل أن تسأل المستلم إن كان المبلغ قد وصل.",

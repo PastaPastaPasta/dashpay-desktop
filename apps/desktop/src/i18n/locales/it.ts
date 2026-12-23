@@ -329,6 +329,7 @@ export const it: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "Non è possibile confermare che {name} abbia ricevuto i tuoi {amount}. Il Dash è stato usato: non pagare di nuovo prima di aver chiesto a {name} se è arrivato.",
   "transfer.pending.unconfirmed.lineAddress": "Non è possibile confermare che il tuo pagamento di {amount} sia arrivato. Il Dash è stato usato: non pagare di nuovo prima di aver chiesto al destinatario.",
   "transfer.pending.unconfirmed.hide": "Nascondi",
+  "transfer.pending.unconfirmed.to": "Pagamento a {recipient}",
   "transfer.pending.unconfirmed.status": "Non confermato",
   "transfer.pending.unconfirmed.advice": "Il Dash è stato usato: non pagare di nuovo prima di aver chiesto a {name} se è arrivato.",
   "transfer.pending.unconfirmed.adviceAddress": "Il Dash è stato usato: non pagare di nuovo prima di aver chiesto al destinatario se è arrivato.",

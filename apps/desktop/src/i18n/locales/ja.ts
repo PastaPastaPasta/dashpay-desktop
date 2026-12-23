@@ -329,6 +329,7 @@ export const ja: Record<string, Message> = {
   "transfer.pending.unconfirmed.line": "{name} さんに {amount} が届いたか確認できません。Dash は使用済みです。もう一度支払う前に、届いたかどうかを {name} さんに確認してください。",
   "transfer.pending.unconfirmed.lineAddress": "{amount} の支払いが届いたか確認できません。Dash は使用済みです。もう一度支払う前に、受取人に確認してください。",
   "transfer.pending.unconfirmed.hide": "非表示",
+  "transfer.pending.unconfirmed.to": "{recipient} への支払い",
   "transfer.pending.unconfirmed.status": "未確認",
   "transfer.pending.unconfirmed.advice": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを {name} さんに確認してください。",
   "transfer.pending.unconfirmed.adviceAddress": "Dash は使用済みです。もう一度支払う前に、届いたかどうかを受取人に確認してください。",

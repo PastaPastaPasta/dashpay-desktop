@@ -232,6 +232,7 @@ test.describe("a payment whose Dash was used, with no sign that it arrived", () 
     await page.getByTestId("breakdown-shielded").click();
     const rows = page.getByTestId("pending-row");
     await expect(rows).toHaveCount(2);
+    await expect(rows.nth(0)).toContainText("Payment to @bob");
     await expect(rows.nth(0)).toContainText("Not confirmed");
     await expect(rows.nth(0)).toContainText("before asking @bob if it arrived");
     await expect(rows.nth(1)).toContainText("before asking the recipient if it arrived");
