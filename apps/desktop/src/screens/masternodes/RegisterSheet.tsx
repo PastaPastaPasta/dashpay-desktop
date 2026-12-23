@@ -5,6 +5,7 @@
 // the margin. An External registration is saved at Review's [Continue] (`needs_signature`, In
 // progress) and reopens at Prove. A refusal goes back to the step and field it belongs to.
 
+import { errorMessage } from "../../api/errorText";
 import { summaryMark } from "../../components/stepSummary";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from "react";
@@ -129,7 +130,7 @@ export function RegisterSheet({
     if (r.step !== step) setStep(r.step);
     return true;
   };
-  const errorText = (e: unknown) => isAppError(e) && e.code === "platform.timeout" ? t("common.tookTooLong") : mnErrorText(e) === (isAppError(e) ? e.message : String(e)) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
+  const errorText = (e: unknown) => isAppError(e) && e.code === "platform.timeout" ? t("common.tookTooLong") : mnErrorText(e) === errorMessage(e) ? failureText(e, shown.chain, shown.amountUnit) : mnErrorText(e);
   useEffect(() => {
     if (step !== "review" || sendingKeys.current || !preview.isError) return;
     if (!refuse(preview.error)) setGeneral(errorText(preview.error));

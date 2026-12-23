@@ -673,9 +673,9 @@ test("a picked contact's name sits vertically centred in the recipient chip, wit
   const empty = await box(control);
 
   await page.getByTestId("pay-address").tap();
-  await page.getByRole("option", { name: /^dave$/ }).tap();
+  await page.getByRole("option", { name: /^@dave$/ }).tap();
   const chip = page.getByTestId("pay-recipient-chip");
-  await expect(page.getByTestId("pay-payee-name")).toHaveText("dave");
+  await expect(page.getByTestId("pay-payee-name")).toHaveText("@dave");
   await expect(chip.locator(".contact-row-username")).toHaveCount(0);
   await settle(page);
 

@@ -5,7 +5,7 @@
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
 import { device } from "../../app/device";

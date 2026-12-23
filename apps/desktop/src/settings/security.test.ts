@@ -229,6 +229,7 @@ describe("wipe", () => {
     install("two-wallets");
     const model = new WipeModel(b);
     await model.load();
+    expect(model.anyClosed).toBe(false);
     model.accept("I accept");
     expect(model.error).toBe(SecurityText.acceptPhraseMismatch);
     expect(model.step).toBe("sentence");
@@ -288,6 +289,8 @@ describe("wipe", () => {
     await b.unloadWallet(SECOND_WALLET_ID);
     const model = new WipeModel(b);
     await model.load();
+    // Its text can't say that a phrase alone brings a closed wallet back.
+    expect(model.anyClosed).toBe(true);
     model.accept(SecurityText.wipeAcceptPhrase);
     await model.wipe(PASS);
     expect(model.step).toBe("done");
@@ -326,6 +329,7 @@ describe("wipe", () => {
     await b.unloadWallet(SECOND_WALLET_ID);
     fixture.fail("wallet_load_states", "call");
     const model = await wipeReady();
+    expect(model.anyClosed).toBe(true);
     await model.wipe(PASS);
     // listWallets holds only the open wallet: a wipe built on it would delete Main, keep the
     // closed one and fail at the vault (D32).
@@ -414,10 +418,12 @@ describe("wipe", () => {
   it("IOS109_aSecondClickStartsNoSecondWipe", async () => {
     install("unencrypted");
     const model = await wipeReady();
+    const reads = () => fixture.calls.filter((c) => c === "wallet_load_states").length;
+    const loaded = reads();
     const release = fixture.hold("wallet_load_states");
     const before = model.version();
     const first = model.wipe("");
-    await vi.waitFor(() => expect(fixture.calls).toContain("wallet_load_states"));
+    await vi.waitFor(() => expect(reads()).toBe(loaded + 1));
     // The list is still being read: the sheet, told so, stays open and a second click does
     // nothing (D41).
     expect(model.busy).toBe(true);
@@ -425,7 +431,7 @@ describe("wipe", () => {
     const second = model.wipe("");
     release();
     await Promise.all([first, second]);
-    expect(fixture.calls.filter((c) => c === "wallet_load_states")).toHaveLength(1);
+    expect(reads()).toBe(loaded + 1);
     expect(model.step).toBe("done");
     expect(model.busy).toBe(false);
   });

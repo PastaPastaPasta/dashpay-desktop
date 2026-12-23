@@ -13,7 +13,7 @@ import { EMPTY } from "../../components/emptyStates";
 import { usePopoverDismiss } from "../../components/ErrorBoundary";
 import { EmptyState, LoadingState } from "../../components/history";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
-import { avatarLetters, initials, shownName, subtitle } from "../../contacts/model";
+import { avatarLetters, shownName, subtitle } from "../../contacts/model";
 import { useContactActions, useContactList, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { dayTitle, detailDate, groupByDay, rowWhen } from "../../format/tx";
 import { dayKey } from "../../app/localDay";
@@ -411,13 +411,22 @@ function Events({
       </h3>
       <ul className="bell-rows ph-group">
         {events.map((e) => {
+          const person = e.contact ? nameOf(e.contact) : null;
           const body = (
             <>
               {fresh && <span className="bell-dot" aria-hidden="true" />}
-              {e.contact && <Avatar letters={initials(nameOf(e.contact))} identity={e.contact} />}
+              {person && <Avatar letters={person.letters} identity={e.contact} />}
               <span className="bell-row-text">
                 <span className="bell-row-title">{eventText(e, nameOf)}</span>
-                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>{rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}</span>
+                <span className="bell-row-sub" title={detailDate(new Date(e.at * 1000), locale)}>
+                  {person?.sub && (
+                    <>
+                      <bdi data-testid="bell-event-who">{person.sub}</bdi>
+                      {" · "}
+                    </>
+                  )}
+                  {rowWhen(new Date(e.at * 1000), now, locale, timeOnly)}
+                </span>
               </span>
             </>
           );

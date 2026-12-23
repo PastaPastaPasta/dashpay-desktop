@@ -16,7 +16,9 @@ import { Avatar } from "../screens/contacts/Avatar";
 import {
   contactAsideNode,
   TxTitle,
+  contactHandle,
   contactLetters,
+  contactName,
   detailDate,
   groupAmount,
   groupChip,
@@ -94,9 +96,17 @@ export interface RowDecor {
   note?: string;
   /** The row shows no amount (it has none to show). */
   hideAmount?: boolean;
-  /** Who the row is with, shown under its title (a contact paid from a balance). */
+  /** Who the row is with, shown under its title (a contact paid from a balance), and what is
+   * beside that name (`contactHandle`). */
   party?: string;
+  handle?: string | null;
 }
+
+const Dot = () => (
+  <span className="tx-row-sep" aria-hidden="true">
+    ·
+  </span>
+);
 
 function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext; onOpen: (row: TxRow) => void; decorate?: (row: TxRow) => RowDecor }) {
   useT();
@@ -105,6 +115,10 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const title = decor?.title ?? txTitle(row, compact);
   const titleNode = decor?.titleNode ?? (decor?.title ?? txTitleNode(row, compact));
   const noteLine = compact && !decor?.title ? txNoteLine(row) : null;
+  const party = decor?.party ?? null;
+  const name = contactName(row.counterparty);
+  // A label takes the title: who it was with is still said under it.
+  const handle = decor?.title ? (decor.handle ?? null) : (contactHandle(row.counterparty) ?? (title === name ? null : name));
   const chip = decor?.note ?? (compact ? phoneChip(txChip(row.status)) : txChip(row.status));
   const status = trailingStatus(row.status);
   const trailing = compact ? null : status;
@@ -114,7 +128,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
-  const aside = decor?.party ? null : contactAsideNode(row, title);
+  const aside = party ? null : contactAsideNode(row, title);
   const leading =
     decor?.leading ??
     (letters !== null ? <Avatar letters={letters} identity={row.counterparty?.identity} /> : <Icon id={TX_ICON[icon]} size={30} className="tx-row-icon" />);
@@ -133,13 +147,15 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
         {aside && <VisuallyHidden>{aside}</VisuallyHidden>}
         <span className="tx-row-subtitle">
           {/* Isolated, so a @username keeps its @ in front in a right-to-left window. */}
-          {decor?.party && <bdi className="tx-row-party">{decor.party}</bdi>}
-          {noteLine && <span className="tx-row-note">{noteLine}</span>}
-          {(decor?.party || noteLine) && date && (
-            <span className="tx-row-sep" aria-hidden="true">
-              ·
-            </span>
+          {party && <bdi className="tx-row-party">{party}</bdi>}
+          {handle && (
+            <bdi className="tx-row-party tx-row-handle" aria-hidden={(aside !== null && handle === name) || undefined}>
+              {handle}
+            </bdi>
           )}
+          {handle && noteLine && <Dot />}
+          {noteLine && <span className="tx-row-note">{noteLine}</span>}
+          {(party || handle || noteLine) && date && <Dot />}
           {date && <span className="tx-row-time">{timeOfDay(date, ctx.locale)}</span>}
           {decor?.tag && <Chip tone="info">{decor.tag}</Chip>}
           {chip && (

@@ -498,12 +498,15 @@ impl NetworkSession {
             }
             let in_flight = live.manager.platform_address_sync_arc().is_syncing();
             this.hub.restore.forget_wallet_checks(id, in_flight);
+            live.replay.wallet_opens(id).await;
             live.store.set_unloaded(id.0, false);
             if let Err(e) = live.manager.load_from_persistor().await {
                 live.store.set_unloaded(id.0, true);
                 this.hub.unload_wallet(&id);
                 return Err(e.into());
             }
+            let loaded = live.store.loaded_checkpoint(&id.0);
+            (live.replay.wallet_opened(&live.manager, id, loaded)).await;
             #[cfg(test)]
             let pause = this.hub.pause_claims.lock().unwrap().take();
             #[cfg(test)]

@@ -71,7 +71,9 @@ for (const scale of [1, 1.5])
       test(`${dir}, text size ${scale}: every choice sheet's title on Settings ▸ ${id.slice(9)} at 360 wide`, async ({ page }, info) => {
         test.setTimeout(90_000);
         await page.setViewportSize({ width: 360, height: 740 });
-        await openPhone(page, "funded", "light", `&textScale=${scale}${dir === "rtl" ? "&lang=ar" : ""}`, info.project.name.startsWith("android") ? "android" : "ios");
+        // A PIN wallet's Backups has no choices: that page is read with a passphrase wallet.
+        const extra = `&textScale=${scale}${dir === "rtl" ? "&lang=ar" : ""}${id === "settings-backups" ? "&unlock=passphrase" : ""}`;
+        await openPhone(page, "funded", "light", extra, info.project.name.startsWith("android") ? "android" : "ios");
         await fromMore(page, id);
         await page.getByTestId("page-settings").waitFor();
         await settle(page);

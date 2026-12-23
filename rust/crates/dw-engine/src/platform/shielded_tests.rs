@@ -102,7 +102,7 @@ fn platform_text(address: PlatformAddress) -> String {
     address.to_bech32m_string(Network::Regtest)
 }
 
-fn core_address(n: u8) -> Address {
+pub(super) fn core_address(n: u8) -> Address {
     Address::new(
         Network::Regtest,
         Payload::PubkeyHash(PubkeyHash::from_byte_array([n; 20])),
@@ -202,7 +202,7 @@ pub(super) fn signed_spend(
                 binding_signature,
                 core_fee_per_byte: 1,
                 pooling: dpp::withdrawal::Pooling::Never,
-                output_script: CoreScript::from_bytes(vec![0x76, 0xa9, 0x14]),
+                output_script: CoreScript::new_p2pkh([n; 20]),
             },
         )),
         K::IdentityTopUp { identity_id } => StateTransition::IdentityTopUpFromShieldedPool(
@@ -2199,9 +2199,9 @@ fn fee_of(credits: u64, kind: ShieldedFeeKind) -> u64 {
 #[test]
 fn the_activation_is_platforms_and_testnet_and_mainnet_are_past_it() {
     assert_eq!(SHIELDED_ACTIVATION_VERSION, 12);
-    // The SDK's floor for both (`dash_sdk::sdk::min_protocol_version`).
-    for network in [Network::Mainnet, Network::Testnet] {
-        assert!(dash_sdk::sdk::min_protocol_version(network) >= SHIELDED_ACTIVATION_VERSION);
+    for network in [DashNetwork::Mainnet, DashNetwork::Testnet] {
+        let starts_at = crate::platform::protocol::public_network_version(&network).unwrap();
+        assert!(starts_at.protocol_version >= SHIELDED_ACTIVATION_VERSION);
     }
 }
 
@@ -7404,6 +7404,13 @@ fn a_shield_payee_is_a_base58_identity_with_a_valid_username() {
     assert!(
         ShieldPayee {
             username: None,
+            ..alice()
+        }
+        .valid()
+    );
+    assert!(
+        ShieldPayee {
+            username: Some("a--b".into()),
             ..alice()
         }
         .valid()

@@ -73,7 +73,7 @@ test("IOS-073 finds a user by username and sends a contact request under a passp
   await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   // Every hit, with how it relates to the identity (D3).
   await field(page).fill("ma");
-  await expect(page.getByTestId("add-contact-hit").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "mateo", "Maxine", "Mayumi"]);
+  await expect(page.getByTestId("add-contact-hit").locator(".contact-row-name")).toHaveText(["Mallory", "Marta", "@mateo", "Maxine", "Mayumi"]);
   await field(page).fill("a");
   await expect(page.getByTestId("add-contact-hit")).toHaveCount(0);
   const tabs = page.getByTestId("add-contact-tabs");

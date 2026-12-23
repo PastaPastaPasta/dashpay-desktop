@@ -11,7 +11,7 @@ import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
 import { CopyValue } from "../../components/detail";
 import { EmptyState, useRowContext, type RowContext } from "../../components/history";
-import { ChoiceSheet, CompactOnly, FoldOnPhone, SwitchInput } from "../../components/adaptive";
+import { ChoiceSheet, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
 import { FiatLine } from "../../fiat/rates";
@@ -177,20 +177,12 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
         <Avatar letters={avatarLetters(c)} size="pane" identity={c.contact} avatarKey={profileAvatarKey(detail.data?.profile)} />
         <div className="contact-detail-names">
           <h2 ref={heading} id="contact-detail-name" className="add-contact-title verbatim" tabIndex={-1}>
-            {shownName(c)}
+            <bdi>{shownName(c)}</bdi>
           </h2>
           {sub && (
             <p className="contact-row-username">
               <bdi>{sub}</bdi>
             </p>
-          )}
-          {/* A phone shows the username even when it is the name: it is how people find them. */}
-          {!sub && c.username && (
-            <CompactOnly>
-              <p className="contact-row-username" data-testid="contact-detail-username">
-                <bdi>@{c.username}</bdi>
-              </p>
-            </CompactOnly>
           )}
           {chips.length > 0 && (
             <p className="contact-detail-chips">

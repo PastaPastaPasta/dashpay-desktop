@@ -2,7 +2,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { device } from "../../app/device";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { ContactDetailInfo, ContactRecipient, NetworkInfo, TipKindName } from "../../api/generated/types";
 import { keys, useBackend, useBalance, useDexAssets, useLockStatus, usePaymentPending, usePlatformActivity, usePlainSpendable, usePoolBalances, useShieldedStatus, useWalletDashPayInfoMap, useWallets } from "../../api/queries";
 import { txNotesKey } from "../../history/taxCategory";
@@ -17,7 +17,7 @@ import { Chip, DashButton } from "../../components/basics";
 import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
-import { shortId } from "../../contacts/model";
+import { publicly } from "../../contacts/model";
 import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
@@ -49,6 +49,7 @@ import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
 import { acceptsToo, blocks, payBanner, payeeOf, resolveText, type Banner, type Payee } from "./contact";
 import { useResolveLock } from "./contactQueries";
+import { useNameStillTheirs, useReviewedPayee } from "./payeeName";
 import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type FromRow, type PaySource } from "./fromBalance";
@@ -347,7 +348,7 @@ export function Pay({
     }
     if (hit.relation === "contact") {
       pickContact({
-        payee: payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username }),
+        payee: payeeOf(publicly(hit)),
       });
     } else {
       lastSearch.current = input !== undefined ? "" : entryNow.current.text;
@@ -484,10 +485,11 @@ export function Pay({
   const accepted = acceptedContact !== null && acceptedContact === contact;
   const accepts = acceptsToo(detail.data, accepted);
   const summary = detail.data?.summary;
+  const nameCheck = useNameStillTheirs(walletId, contact === null ? null : (summary ?? null));
   const payee = contact === null ? null : summary
-    ? { payee: payeeOf(summary) }
+    ? { payee: payeeOf(nameCheck.theirs === false ? { ...summary, username: null } : summary) }
     : shownAs?.payee.contact === contact ? shownAs
-    : { payee: payeeOf({ contact, alias: null, displayName: null, username: null }) };
+    : { payee: payeeOf(publicly({ identity: contact, displayName: null, username: null })) };
   const banner = contact === null ? null : payBanner({
     detail: detail.data,
     readError: detail.data === undefined && detail.isError ? errorMessage(detail.error) : null,
@@ -737,6 +739,7 @@ export function Pay({
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [sentKind, sentStep, sentOpen, sentRequest, sentError]);
   const balanceOpen = flow !== null && (balance.confirmed !== null || flow.step !== "confirm" || flow.running);
+  const reviewed = useReviewedPayee(summary ?? publicly({ identity: contact ?? "", displayName: null, username: null }), nameCheck.theirs === true, phase.kind === "confirm" || balanceOpen);
   // A lost reply's result is open: it says how the reply settles, so the form's line says nothing behind it.
   const lostOpen = balanceOpen && flow?.step === "lost";
   const lost = !!flow?.unresolved;
@@ -831,6 +834,11 @@ export function Pay({
   };
   // Who the payment under review pays, for the sent state.
   const paidTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (contact !== null && phase.kind === "confirm") paidTo.current = reviewed.payee.name;
+  }, [contact, phase.kind, reviewed.payee.name]);
+  // A username lost since the payment went is on its result no more.
+  const paidName = contact !== null && !reviewed.named && paidTo.current === reviewed.other?.name ? reviewed.payee.name : paidTo.current;
   // Leaving a payment shown as sent: one to a username who is no contact yet offers the request first.
   const finished = (paid: FoundHit | null) => {
     if (paid && owner.kind === "identity" && paid.relation === "stranger") setContactOffer(paid);
@@ -848,11 +856,12 @@ export function Pay({
     setReviewedTip(tip);
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
-      ? (payee?.payee.name ?? null)
+      ? null // Named as the review does, below.
       : walletReviewed !== null
         ? walletReviewed.wallet.name
         : tip ? tipName(tip)
         : spec.more.length > 0 ? t("pay.result.toMany", { count: spec.more.length + 1 }) : middleTruncate(spec.recipient.address, 8);
+    nameCheck.recheck();
     sheets.dismissNotice();
     sheets.review(confirmedOf(spec.recipient, estimate.data, spec.change, spec.more), spec, contact === null && (from === "psbt" || unsignedOnly));
   };
@@ -1046,7 +1055,10 @@ export function Pay({
         } else if (shieldedActive) {
           if (shielded.ready) shielded.review();
         } else if (balance.active) {
-          if (!held && balance.ready) balance.review();
+          if (!held && balance.ready) {
+            nameCheck.recheck();
+            balance.review();
+          }
         } else if (!platform) review("review");
       }}>
         <section className="pay-section">
@@ -1433,7 +1445,7 @@ export function Pay({
           onSend={sheets.begin}
           wallet={reviewedWallet?.wallet}
           contact={identity !== null && payee ? {
-            identity, payee: payee.payee, acceptsToo: accepts,
+            identity, ...reviewed, acceptsToo: accepts,
             onAccepted: () => {
               setAcceptedContact(contact);
               refreshAfter(client, walletId, identity, ["contacts"]);
@@ -1445,8 +1457,7 @@ export function Pay({
         <BalancePaySheet
           flow={flow}
           quote={balance.confirmed}
-          name={payee.payee.name}
-          sub={payee.payee.sub ?? shortId(contact)}
+          payee={reviewed}
           note={note.trim() || null}
           shown={shown}
           retrying={balance.retrying}
@@ -1471,7 +1482,7 @@ export function Pay({
       )}
       {phase.kind === "sending" && !phase.dismissed && <SendingSheet sending={phase.sending} network={network} onClose={sheets.cancel} />}
       {phase.kind === "result" && !sentInBackground && (
-        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidTo.current} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
+        <ResultSheet outcome={phase.outcome} network={network} draft={payDraft} to={paidName} returnFocus={backToForm} retrying={phase.retrying} onRetry={sheets.retry} onDone={(show) => {
           const sent = phase.outcome.kind === "sent";
           const paid = sent ? reviewedUser.current : null;
           reviewedUser.current = null;

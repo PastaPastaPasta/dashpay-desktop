@@ -115,7 +115,7 @@ fn kept(e: &ShieldedActivityEntry) -> bool {
 
 /// The nullifier a note's `rho` names: the note an action spent beside
 /// this output (`orchard::Note` bytes: recipient 43, value 8, rho 32).
-fn rho(note: &ShieldedNote) -> Option<[u8; 32]> {
+pub(super) fn rho(note: &ShieldedNote) -> Option<[u8; 32]> {
     note.note_data.get(51..83)?.try_into().ok()
 }
 
