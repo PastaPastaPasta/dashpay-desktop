@@ -1,5 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { confirmSend, fromMore, giftSignInOnPhone, leaveAndReturn, openGiftOnPhone, openPhone, settle } from "./phone";
+import { noShielded } from "./fixtureCoins";
 
 // Send's result on a phone opens in its review's place (components/sheetMorph.ts): it starts at the review's
 // top, no slide in from the bottom, and travels to its own height in 200 ms while what it says fades in. Its
@@ -31,6 +32,7 @@ async function review(page: Page, size: { width: number; height: number; scale?:
     for (const k of "0.1") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
     await page.getByTestId("pay-continue").tap();
   } else {
+    await noShielded(page);
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
     await page.getByTestId("open-uri-input").fill(`dash:${ADDRESS}?amount=0.3&r=https://shop.example/pr/1042`);
     await page.getByTestId("open-uri-open").tap();

@@ -43,6 +43,8 @@ export interface DexPrefill {
   dashDuffs: number;
   max?: boolean;
   maxBudget?: number | null;
+  /** The balance picked on Send to pay it. */
+  funds?: "auto" | "shielded" | "core";
   /** Optional external asset amount parsed from a payment URI (e.g. bitcoin:?amount=…). */
   externalAmount: string | null;
 }
