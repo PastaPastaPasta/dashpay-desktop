@@ -3,14 +3,15 @@ import { formatLocale, t } from "../i18n";
 
 export type ShownSync = SyncStatus & { heldPercent?: number };
 
-/** Mean of the phases with a target, or the highest such mean already seen in this sync.
+/** How much of the sync is done, or the highest such figure already seen in this sync: the share of
+ * its blocks looked through (`scanPercent`), or without a scan the mean of the phases with a target.
  * Only the display holds a percentage. The engine's phase readings stay raw. */
 export function syncPercent(s: ShownSync): number | null {
   if (s.caughtUp) return 100;
   // Every phase with a height at (or a new block from) its target: what is left (the wallet's own
   // blocks, the masternode list's last step) has no height, so a figure would sit at its cap.
   if (within(s, SETTLE_BLOCKS)) return null;
-  const raw = s.heldPercent ?? phasePercent(s);
+  const raw = s.heldPercent ?? scanPercent(s) ?? phasePercent(s);
   // Never "100%" while the engine says it is not caught up: that reads as a bug.
   return raw === null ? null : Math.min(raw, MAX_SYNCING_PERCENT);
 }
@@ -31,6 +32,21 @@ export const wholePercentText = (percent: number, locale?: string) =>
 /** A percentage cut down to a whole number; a hair added first so a ratio that is a whole percent in
  * decimal (29/100) does not floor below it in binary. */
 const floorPercent = (percent: number) => Math.floor(percent + 1e-9);
+
+/** A scan of this many blocks counts as much as all the other phases together: a longer one, more. */
+const SCAN_EVEN_BLOCKS = 20_000;
+
+/** The share of the work done while the wallet's blocks are looked through. The scan counts from where
+ * it began, not from block 0: a wallet 400,000 blocks behind on a chain of 2.6 million starts near
+ * 0%, where the phases' heights alone would read 96% for hours. `null` without a scan. */
+function scanPercent(s: SyncStatus): number | null {
+  if (!s.scan) return null;
+  const span = Math.max(0, s.scan.targetHeight - s.scan.fromHeight);
+  const looked = span === 0 ? 1 : Math.min(1, Math.max(0, s.scan.height - s.scan.fromHeight) / span);
+  const weight = span / (span + SCAN_EVEN_BLOCKS);
+  const others = phasePercent({ ...s, phases: s.phases.filter((p) => p.phase !== "filters") }) ?? 100;
+  return looked * 100 * weight + others * (1 - weight);
+}
 
 /** The mean of the phases that report a target, as the engine has them (up to 100). An unstarted
  * Masternodes phase reporting 0 is omitted while other phases report progress so it does not pin

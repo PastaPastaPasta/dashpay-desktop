@@ -79,6 +79,8 @@ export interface DashPayWorld {
   lastPass?: SyncPassReport;
   /** The wallet's last Platform-address pass; absent: done. */
   addresses?: AddressSync;
+  /** The last try at the contacts' accounts got nowhere (`contactsPaused`). */
+  contactsPaused?: boolean;
   /** `dashpay_sync_status` fails (the status bar's read of it). */
   syncStatusFails?: boolean;
   /** H-09: how a contact payment's `prepare` ends for a contact whose data is `unverified`, under

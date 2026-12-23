@@ -74,3 +74,25 @@ for (const c of CASES)
     await expect(page.getByTestId("information-masternodes")).toContainText("ChainLocks");
     await expectWholeFigures(page.getByTestId("tools-information").locator(".tool-figure"));
   });
+
+// rc.63 field report: a long look through past blocks says so on the phone too, and Information carries
+// where it is.
+for (const c of CASES)
+  test(`${c.os}: a long look through past blocks is explained in the sheet, its figures in Information, text ×1.3`, async ({ page }, info) => {
+    test.skip(info.project.name !== c.project, `${c.project} only`);
+    await openPhone(page, "sync-scan-went-back", "light", `${c.extra}&textScale=1.3`, c.os);
+    await expect(page.getByTestId("hero-sync")).toContainText("28");
+    await page.getByTestId("hero-sync").tap();
+    const sheet = page.getByTestId("sync-sheet");
+    await sheet.waitFor();
+    await settle(page);
+    await expect(sheet.getByTestId("sync-sheet-scan")).toContainText("Keep DashPay open");
+    await expect(sheet.getByTestId("sync-sheet-went-back")).toBeVisible();
+    await openPhone(page, "sync-long-scan", "light", `${c.extra}&textScale=1.3`, c.os);
+    await fromMore(page, "tools-information");
+    await page.getByTestId("information-sync").waitFor();
+    await settle(page);
+    await expect(page.getByTestId("information-phase-filters")).toContainText("1,052,000 of 1,352,000");
+    await expect(page.getByTestId("information-blocks-read")).toContainText("12,840");
+    await expectWholeFigures(page.getByTestId("tools-information").locator(".tool-figure"));
+  });

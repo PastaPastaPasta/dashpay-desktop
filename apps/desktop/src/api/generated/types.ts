@@ -1410,7 +1410,7 @@ export type DashPaySyncStatus = { startup: StartupStatus, lastPass: SyncPassRepo
 /**
  * Contacts waiting for an unlock to finish setting up.
  */
-pendingContactCrypto: number, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
+pendingContactCrypto: number, contactsPaused: boolean, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
 /**
  * The session runs with Platform (not `--no-platform`): without it no
  * bring-up or pass runs, and none is waited on.
@@ -5763,6 +5763,8 @@ export type SyncPhaseName = "headers" | "filterHeaders" | "filters" | "masternod
 
 export type SyncPhaseStatus = { phase: SyncPhaseName, currentHeight: number | null, targetHeight: number | null, done: boolean, };
 
+export type ScanStatus = { fromHeight: number, height: number, targetHeight: number, blocksRead: number, wentBack: boolean, runningSecs: number, };
+
 /**
  * Raw sync state; the renderer derives the percentage (damping is the host's job).
  */
@@ -5770,7 +5772,7 @@ export type SyncStatus = { running: boolean,
 /**
  * One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
  */
-phases: Array<SyncPhaseStatus>, activePhase: SyncPhaseName | null, tipHeight: number | null,
+phases: Array<SyncPhaseStatus>, scan: ScanStatus | null, activePhase: SyncPhaseName | null, tipHeight: number | null,
 /**
  * UNIX seconds of the best header.
  */

@@ -891,6 +891,7 @@ mod tests {
                     done: false,
                 },
             ],
+            scan: None,
             active_phase: (!caught_up).then_some(SyncPhase::Filters),
             tip_height: Some(101),
             tip_time: None,
@@ -1175,6 +1176,7 @@ mod tests {
                     snapshot: SyncSnapshot {
                         running: true,
                         phases: vec![phase; 40],
+                        scan: None,
                         active_phase: Some(SyncPhase::FilterHeaders),
                         tip_height: Some(u32::MAX),
                         tip_time: Some(u64::MAX),

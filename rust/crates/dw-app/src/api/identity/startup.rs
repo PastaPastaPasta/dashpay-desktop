@@ -125,8 +125,12 @@ impl From<engine::SyncPassReport> for SyncPassReport {
 pub struct DashPaySyncStatus {
     pub startup: StartupStatus,
     pub last_pass: Option<SyncPassReport>,
-    /// Contacts waiting for an unlock to finish setting up.
+    /// Contact accounts still to be built. The session goes on building them
+    /// while the vault is unlocked.
     pub pending_contact_crypto: u32,
+    /// The last try at them, or at the pass that finds them, got nowhere;
+    /// the next comes in a few minutes.
+    pub contacts_paused: bool,
     pub loops: Vec<SyncLoopStatus>,
     pub quorum_source: QuorumSource,
     /// The session runs with Platform (not `--no-platform`): without it no
@@ -155,6 +159,7 @@ impl From<engine::DashPaySyncStatus> for DashPaySyncStatus {
             startup,
             last_pass,
             pending_contact_crypto,
+            contacts_paused,
             loops,
             quorum_source,
             platform_enabled,
@@ -164,6 +169,7 @@ impl From<engine::DashPaySyncStatus> for DashPaySyncStatus {
             startup: startup.into(),
             last_pass: last_pass.map(Into::into),
             pending_contact_crypto,
+            contacts_paused,
             loops: loops.into_iter().map(Into::into).collect(),
             quorum_source: quorum_source.into(),
             platform_enabled,

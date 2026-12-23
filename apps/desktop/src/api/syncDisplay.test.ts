@@ -7,6 +7,7 @@ const owner = {};
 const status = (caughtUp: boolean, behind = 0): SyncStatus => ({
   running: true,
   phases: [{ phase: "headers", currentHeight: 1000 - behind, targetHeight: 1000, done: caughtUp }],
+  scan: null,
   activePhase: null,
   tipHeight: 1000,
   tipTime: null,

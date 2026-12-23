@@ -118,3 +118,39 @@ test("Sync progress asks for the full unlock on Platform once its address pass i
   await page.getByTestId("status-sync").click();
   await expect(page.getByTestId("sync-item-platform")).toContainText("Unlock fully to sync");
 });
+
+// rc.63 field report: a wallet with many transactions read "stuck" for hours. The percentage counts the
+// blocks to look through, the sheet says what runs, and nothing asks for a restart.
+test("a long look through past blocks says what it does, how far it is and to keep the app open", async ({ page }) => {
+  await page.goto(fixtureUrl("sync-long-scan", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("status-bar")).toContainText("28%");
+  await page.getByTestId("status-sync").click();
+  await expect(page.getByTestId("sync-sheet-state")).toContainText("28%");
+  await expect(page.getByTestId("sync-sheet-scan")).toContainText("Keep DashPay Desktop open");
+  await expect(page.getByTestId("sync-sheet-went-back")).toHaveCount(0);
+  await expect(page.getByTestId("sync-phase-filters")).toContainText("1,052,000 of 1,352,000");
+  await expect(page.getByTestId("sync-phase-filters")).not.toContainText("%");
+  await expect(page.getByTestId("sync-blocks-read")).toContainText("12,840");
+  await expect(page.getByTestId("sync-sheet-stalled")).toHaveCount(0);
+});
+
+test("a look that began again further back says so", async ({ page }) => {
+  await page.goto(fixtureUrl("sync-scan-went-back", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.getByTestId("status-sync").click();
+  await expect(page.getByTestId("sync-sheet-went-back")).toContainText("Older blocks are being checked again");
+});
+
+test("contacts still to set up are counted down in Sync progress, and a paused try says when it goes on", async ({ page }) => {
+  await page.goto(fixtureUrl("platform-contacts-building", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("status-state")).toHaveText("Syncing Platform…");
+  await page.getByTestId("status-sync").click();
+  await expect(page.getByTestId("sync-item-platform")).toContainText("Setting up contacts (56 left)");
+  await page.goto(fixtureUrl("platform-contacts-paused", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("status-state")).toHaveText("Platform sync didn't finish");
+  await page.getByTestId("status-sync").click();
+  await expect(page.getByTestId("sync-item-platform")).toContainText("2 contacts aren't set up yet. It tries again in a few minutes.");
+});

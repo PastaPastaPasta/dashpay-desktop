@@ -1771,6 +1771,99 @@ fn queued_changesets_before_a_drain_make_one_drain() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// The field case (rc.63): a bring-up out of time left the contact accounts
+/// to the session, which built them all, and the status still said it had not
+/// finished until a restart. It is Ready once they are built and a contact
+/// pass completes; until then the last try's failure shows.
+#[test]
+fn built_contact_accounts_settle_the_bring_up() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    let dashpay = s.dashpay(id);
+    s.platform
+        .set_status(id, StartupStatus::PartialAccountsPending);
+
+    // Platform does not answer the pass.
+    queue_contact_account(&engine, &s, id);
+    wait_until("the failed pass", Duration::from_secs(40), || {
+        dashpay.sync_status().unwrap().contacts_paused
+    });
+    assert_eq!(queued_contact_work(&engine, &s, id), 0, "built");
+    assert_eq!(startup(&s, &id), StartupStatus::PartialAccountsPending);
+
+    // The session asks again by itself, with nothing new queued, but not at
+    // once.
+    s.platform
+        .contact_pass_completes
+        .store(true, Ordering::SeqCst);
+    let before = drains_run(&s);
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_work(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(drains_run(&s), before);
+    s.platform.contact_drains_unlocked();
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_work(&manager).await }
+    });
+    wait_until("the settled bring-up", Duration::from_secs(40), || {
+        startup(&s, &id) == StartupStatus::Ready
+    });
+    assert!(!dashpay.sync_status().unwrap().contacts_paused);
+
+    // Nothing is left to ask for.
+    let before = drains_run(&s);
+    let manager = s.manager().unwrap();
+    engine.block_on({
+        let s = Arc::clone(&s);
+        async move { s.ask_for_contact_work(&manager).await }
+    });
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(drains_run(&s), before);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A drain that built something and left something goes on at once; one that
+/// built nothing waits.
+#[test]
+fn a_drain_with_work_done_goes_on_at_once() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    std::thread::sleep(Duration::from_millis(500));
+    // Held, so that both are queued when it starts.
+    let pause = Arc::new(TestPause::default());
+    *guard(&s.platform.pause_contact_drain) = Some(Arc::clone(&pause));
+    let before = drains_run(&s);
+    queue_contact_account(&engine, &s, id);
+    wait_until("the drain job", Duration::from_secs(10), || {
+        pause.reached.load(Ordering::SeqCst)
+    });
+    // The contact's identity cannot be fetched: this one stays queued.
+    queue_contact_op(
+        &engine,
+        &s,
+        id,
+        PendingContactCryptoOp::RegisterExternal {
+            encrypted_public_key: vec![1; 96],
+            our_decryption_key_index: 0,
+            contact_encryption_key_index: 0,
+        },
+    );
+    pause.release.notify_one();
+    wait_until("the second drain's end", Duration::from_secs(90), || {
+        s.platform.contact_drain_backed_off(&id)
+    });
+    assert_eq!(queued_contact_work(&engine, &s, id), 1);
+    assert_eq!(drains_run(&s) - before, 2);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// #84: a drain that leaves the work queued is not run again for the next
 /// sweep's changeset within the back-off; an unlock drains it, and after
 /// the unlock a changeset asks for a drain again.

@@ -5,6 +5,7 @@ import { isSyncing, NOT_SETTLED, percentText, SETTLE_BLOCKS, SETTLE_MS, settleSy
 const base: SyncStatus = {
   running: true,
   phases: [],
+  scan: null,
   activePhase: null,
   tipHeight: null,
   tipTime: null,
@@ -29,6 +30,32 @@ describe("syncPercent", () => {
     };
     expect(syncPercent(s)).toBe(62.5);
     expect(syncPercent({ ...s, caughtUp: true })).toBe(100);
+  });
+
+  // rc.63: 426,000 blocks to look through read 96% for hours, as the chain's height counted.
+  describe("while the wallet's blocks are looked through", () => {
+    const TIP = 2_593_000;
+    const at = (fromHeight: number, height: number, headers = TIP): SyncStatus => ({
+      ...base,
+      phases: [
+        { phase: "headers", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filterHeaders", currentHeight: headers, targetHeight: TIP, done: headers === TIP },
+        { phase: "filters", currentHeight: height, targetHeight: TIP, done: false },
+        { phase: "masternodes", currentHeight: TIP, targetHeight: TIP, done: true },
+      ],
+      scan: { fromHeight, height, targetHeight: TIP, blocksRead: 0, wentBack: false, runningSecs: 0 },
+    });
+    it("counts from where the look began", () => {
+      expect(syncPercent(at(TIP - 426_000, TIP - 426_000))).toBeLessThan(5);
+      expect(syncPercent(at(TIP - 426_000, TIP - 213_000))).toBeCloseTo(52.2, 0);
+      expect(syncPercent(at(TIP - 426_000, TIP - 4))).toBeGreaterThan(99.8);
+    });
+    it("leaves the figure to the headers when there is nothing to look through", () => {
+      expect(syncPercent(at(TIP, TIP, TIP / 2))).toBeCloseTo((50 + 50 + 100) / 3);
+    });
+    it("starts a short catch-up near its end", () => {
+      expect(syncPercent(at(TIP - 500, TIP - 500))).toBeGreaterThan(95);
+    });
   });
 
   it("skips an unstarted masternodes phase at 0 so a new-wallet sync rises steadily without a 74% plateau (#389)", () => {

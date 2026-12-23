@@ -609,6 +609,7 @@ mod tests {
             status: SyncStatus {
                 running: true,
                 phases: Vec::new(),
+                scan: None,
                 active_phase: None,
                 tip_height: None,
                 tip_time: None,

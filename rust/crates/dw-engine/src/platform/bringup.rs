@@ -122,6 +122,31 @@ enum Ended {
     Locked,
 }
 
+/// What [`NetworkSession::drain_contact_crypto`] did with the queued builds.
+#[derive(Debug, Clone, Copy)]
+struct ContactDrain {
+    answered: bool,
+    drained: usize,
+    left: usize,
+}
+
+impl ContactDrain {
+    const REFUSED: Self = Self {
+        answered: false,
+        drained: 0,
+        left: 0,
+    };
+
+    /// Nothing is left queued.
+    fn finished(self) -> bool {
+        self.answered && self.left == 0
+    }
+
+    fn progressed(self) -> bool {
+        self.drained > 0
+    }
+}
+
 #[derive(Debug, Clone, Copy)]
 enum Job {
     BringUp,
@@ -468,6 +493,7 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_balance_pass();
                     this.kick_protocol_refresh();
+                    this.ask_for_contact_work(&manager).await;
                     balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
                     continue;
                 }
@@ -1077,7 +1103,12 @@ impl NetworkSession {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
-            self.drain_contact_crypto(manager, id, true).await;
+            let drain = self.drain_contact_crypto(manager, id, true).await;
+            if drain.finished() {
+                self.settle_contact_accounts(manager, id).await;
+            } else if drain.progressed() {
+                self.platform.contact_accounts_queued(id);
+            }
         }
         self.reconcile_rescan(manager, id).await;
     }
@@ -1103,9 +1134,79 @@ impl NetworkSession {
         if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
-        let drained = self.drain_contact_crypto(manager, id, false).await;
-        self.platform.contact_drain_ended(id, drained);
+        let drain = self.drain_contact_crypto(manager, id, false).await;
+        // A drain that ran out of time with work done goes on at once, behind
+        // the other jobs waiting: a wallet with 200 contacts needs ten.
+        let going_on = !drain.finished() && drain.progressed();
+        self.platform
+            .contact_drain_ended(id, drain.finished() || going_on);
+        if going_on {
+            self.platform.contact_accounts_queued(id);
+        } else if drain.finished() {
+            self.settle_contact_accounts(manager, id).await;
+        }
         self.reconcile_rescan(manager, id).await;
+    }
+
+    /// Every contact account is built: a bring-up that ended before that is
+    /// [`StartupStatus::Ready`] after all, once a contact-request pass
+    /// completes and queues nothing more (the library's own rule for it).
+    async fn settle_contact_accounts(&self, manager: &Manager, id: WalletId) {
+        let pending = |s: &DashPayStartup| s.startup == StartupStatus::PartialAccountsPending;
+        if !self.platform.startup_of(&id).is_some_and(|s| pending(&s)) {
+            return;
+        }
+        let Some(wallet) = manager.get_wallet(&id.0).await else {
+            return;
+        };
+        let identity = wallet.identity();
+        let dashpay = identity.dashpay();
+        let pass = tokio::time::timeout(
+            DEFAULT_STARTUP_BUDGET,
+            dashpay.sync_contact_requests_reporting(),
+        );
+        let complete = matches!(&pass.await, Ok(Ok(report)) if report.is_complete());
+        #[cfg(test)]
+        let complete = complete || self.platform.contact_pass_completes.load(Ordering::SeqCst);
+        self.platform.contact_pass_ended(id, complete);
+        if !complete || dashpay.pending_contact_crypto_count().await > 0 {
+            return;
+        }
+        let scan_incomplete = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            wm.get_wallet_info(&id.0)
+                .is_some_and(|i| i.identity_manager.identity_scan_is_incomplete(&id.0))
+        };
+        if let Some(entry) = self.platform.write_startup().get_mut(&id)
+            && pending(entry)
+        {
+            entry.identity_scan_incomplete = scan_incomplete;
+            entry.startup = if scan_incomplete {
+                StartupStatus::IdentityScanIncomplete
+            } else {
+                StartupStatus::Ready
+            };
+            tracing::info!(wallet_id = %id, status = entry.startup.as_str(), "the contact accounts are built");
+        }
+    }
+
+    /// Asks again for the contact work of a bring-up that ended before it was
+    /// done: a sweep that finds nothing new asks for no drain.
+    pub(super) async fn ask_for_contact_work(&self, manager: &Manager) {
+        if self.trust.awaits_spv() || !self.platform.lock.borrow().prompt_free {
+            return;
+        }
+        for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+            let open = self.platform.startup_of(&id).is_some_and(|s| {
+                s.startup == StartupStatus::PartialAccountsPending
+                    || (s.startup == StartupStatus::SeedBindingUnverified
+                        && s.contact_accounts_pending > 0)
+            });
+            if open && !self.platform.contact_pass_waits(&id) {
+                self.platform.contact_accounts_queued(id);
+            }
+        }
     }
 
     async fn reconcile_rescan(&self, manager: &Manager, id: WalletId) {
@@ -1121,35 +1222,44 @@ impl NetworkSession {
         }
     }
 
-    /// The seed-gated contact-crypto drain; `true` when it left no account
-    /// build queued. `notice_again`: a seed mismatch already reported is
-    /// reported again.
+    /// The seed-gated contact-crypto drain. `notice_again`: a seed mismatch
+    /// already reported is reported again.
     async fn drain_contact_crypto(
         self: &Arc<Self>,
         manager: &Manager,
         id: WalletId,
         notice_again: bool,
-    ) -> bool {
+    ) -> ContactDrain {
         #[cfg(test)]
         self.platform
             .contact_drains_run
             .fetch_add(1, Ordering::SeqCst);
         let Some(wallet) = manager.get_wallet(&id.0).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
         let locks = self.platform.lock.borrow().locks;
         let Some(crypto) = self.contact_crypto(id).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
         let deadline = Instant::now() + DEFAULT_STARTUP_BUDGET;
         let mut lock = self.platform.lock.subscribe();
-        let answered = tokio::select! {
+        let drained = tokio::select! {
             drained = wallet.drain_pending_contact_crypto_verified(
                 &crypto,
                 None::<&VaultIdentitySigner>,
                 Some(deadline),
             ) => match drained {
-                Ok(_) => true,
+                Ok(drained) => {
+                    // It built something, so the seed is this wallet's: the
+                    // bring-up's check had only run out of time.
+                    if drained > 0
+                        && let Some(entry) = self.platform.write_startup().get_mut(&id)
+                        && entry.startup == StartupStatus::SeedBindingUnverified
+                    {
+                        entry.startup = StartupStatus::PartialAccountsPending;
+                    }
+                    Some(drained)
+                }
                 Err(e @ PlatformWalletError::SeedMismatch { .. }) => {
                     let known = !notice_again
                         && (self.platform.startup_of(&id))
@@ -1159,16 +1269,16 @@ impl NetworkSession {
                     if !known {
                         self.notice_incomplete(id, StartupStatus::SeedBindingUnverified);
                     }
-                    false
+                    None
                 }
                 // Unanswered in time, or the vault locked: still queued for
                 // the next drain.
                 Err(e) => {
                     tracing::warn!(wallet_id = %id, error = %e, "contact-crypto drain refused");
-                    false
+                    None
                 }
             },
-            () = until(&mut lock, |v| v.locks != locks) => return false,
+            () = until(&mut lock, |v| v.locks != locks) => return ContactDrain::REFUSED,
         };
         let pending = wallet
             .identity()
@@ -1181,7 +1291,11 @@ impl NetworkSession {
         // The settle checks the seed binding itself: a drain of an empty
         // queue checks nothing.
         self.settle_later(id, crypto);
-        answered && pending == 0
+        ContactDrain {
+            answered: drained.is_some(),
+            drained: drained.unwrap_or(0),
+            left: pending,
+        }
     }
 
     /// The vault's DashPay crypto for wallet `id`

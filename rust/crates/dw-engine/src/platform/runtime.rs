@@ -52,12 +52,19 @@ pub(super) const STARTUP_RETRY_MAX: Duration = Duration::from_secs(600);
 /// next one a changeset asks for (#84). An unlock drains whenever.
 pub(super) const CONTACT_DRAIN_BACKOFF: Duration = Duration::from_secs(300);
 
+/// How long a contact-request pass that Platform left unanswered waits before
+/// the session asks again: it can hold the supervisor for its whole budget.
+const CONTACT_PASS_RETRY: Duration = Duration::from_secs(120);
+
 /// The queued-account drains asked of the supervisor (#84): a sweep stores
 /// the queue again for every contact still without its accounts.
 #[derive(Default)]
 pub(super) struct ContactDrains {
     /// A drain is asked for and its job has not started.
     requested: HashSet<WalletId>,
+    /// When the last contact-request pass after a drain ended without an
+    /// answer.
+    unanswered: HashMap<WalletId, Instant>,
     /// When the wallet's last such drain left work queued.
     failed: HashMap<WalletId, Instant>,
 }
@@ -429,6 +436,10 @@ pub(crate) struct PlatformRuntime {
     /// Tests: how many contact-crypto drains ran (`bringup.rs`).
     #[cfg(test)]
     pub(super) contact_drains_run: AtomicU64,
+    /// Tests: the contact pass that settles a bring-up completes, as one
+    /// that Platform answers does.
+    #[cfg(test)]
+    pub(super) contact_pass_completes: AtomicBool,
     /// Tests: holds the next queued-account drain job before it starts.
     #[cfg(test)]
     pub(super) pause_contact_drain: Mutex<Option<Arc<TestPause>>>,
@@ -791,6 +802,8 @@ impl PlatformRuntime {
             #[cfg(test)]
             contact_drains_run: AtomicU64::new(0),
             #[cfg(test)]
+            contact_pass_completes: AtomicBool::new(false),
+            #[cfg(test)]
             pause_contact_drain: Mutex::new(None),
         }
     }
@@ -890,6 +903,30 @@ impl PlatformRuntime {
         }
     }
 
+    /// The contact-request pass that settles `id`'s bring-up ended.
+    pub(super) fn contact_pass_ended(&self, id: WalletId, complete: bool) {
+        let mut drains = guard(&self.contact_drains);
+        if complete {
+            drains.unanswered.remove(&id);
+        } else {
+            drains.unanswered.insert(id, Instant::now());
+        }
+    }
+
+    /// The contact pass that ended without an answer is not due again yet.
+    pub(super) fn contact_pass_waits(&self, id: &WalletId) -> bool {
+        guard(&self.contact_drains)
+            .unanswered
+            .get(id)
+            .is_some_and(|at| at.elapsed() < CONTACT_PASS_RETRY)
+    }
+
+    /// `id`'s last try at its contacts got nowhere; the next comes later.
+    pub(super) fn contact_work_paused(&self, id: &WalletId) -> bool {
+        let drains = guard(&self.contact_drains);
+        drains.failed.contains_key(id) || drains.unanswered.contains_key(id)
+    }
+
     /// Tests: whether `id`'s last queued-account drain left work queued.
     #[cfg(test)]
     pub(super) fn contact_drain_backed_off(&self, id: &WalletId) -> bool {
@@ -898,7 +935,9 @@ impl PlatformRuntime {
 
     /// An unlock drains every wallet: the back-offs end.
     pub(super) fn contact_drains_unlocked(&self) {
-        guard(&self.contact_drains).failed.clear();
+        let mut drains = guard(&self.contact_drains);
+        drains.failed.clear();
+        drains.unanswered.clear();
     }
 
     /// A new supervisor: nothing is asked of it yet.

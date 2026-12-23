@@ -27,6 +27,8 @@ export interface SyncItem {
    * short until the next start. */
   pass?: boolean;
   reason?: string;
+  /** Contacts whose accounts are still to be built: the session goes on with them. */
+  contacts?: number;
 }
 
 const item = (name: SyncItemName, state: SyncItemState, percent: number | null = null): SyncItem => ({ name, state, percent });
@@ -37,8 +39,20 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
   return isSyncing(sync) ? item("core", "syncing") : item("core", "done");
 }
 
-/** The bring-up outcomes that stopped short: they try again at the next start (DASHPAY §3.2). */
-const PLATFORM_INCOMPLETE: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "partialAccountsPending", "seedBindingUnverified"]);
+/** The bring-up outcomes that stopped short: they try again later or at the next start (DASHPAY §3.2). */
+const PLATFORM_INCOMPLETE: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"]);
+
+/** The contacts' accounts, which the session goes on building after the bring-up ended (bringup.rs
+ * `after_contact_accounts_queued`); `null` when the outcome is about something else. */
+function contactsItem(s: DashPaySyncStatus, lock: LockStateName | undefined): SyncItem | null {
+  const contacts = s.pendingContactCrypto;
+  // A seed that could not be checked in time leaves them queued too, and the next try checks it again.
+  if (s.startup !== "partialAccountsPending" && !(s.startup === "seedBindingUnverified" && contacts > 0 && !s.contactsPaused)) return null;
+  if (lock === "locked") return item("platform", "unlock");
+  if (lock === "unlockedMixingOnly") return item("platform", "unlockFully");
+  if (contacts > 0) return { ...item("platform", s.contactsPaused ? "incomplete" : "syncing"), contacts };
+  return s.contactsPaused ? { ...item("platform", "incomplete"), pass: true } : item("platform", "syncing");
+}
 
 /** `null`: Platform is not on this network or this session (`--no-platform`), so not waited on.
  * `failed`: the read failed (`s` is then the last reading, if any). The wallet's address balances
@@ -50,6 +64,8 @@ export function platformItem(s: DashPaySyncStatus | null | undefined, failed = f
   if (s === undefined) return item("platform", failed ? "unread" : "syncing");
   if (!s.platformEnabled) return null;
   if (s.startup === "starting") return item("platform", "syncing");
+  const contacts = contactsItem(s, lock);
+  if (contacts) return contacts;
   if (PLATFORM_INCOMPLETE.has(s.startup)) return item("platform", "incomplete");
   if (s.addresses === "pending") return item("platform", "syncing");
   if (s.addresses === "failed") return { ...item("platform", "incomplete"), pass: true };
@@ -98,8 +114,10 @@ export function itemText(i: SyncItem, percent: (p: number) => string): string {
     case "done":
       return t("shell.sync.done");
     case "syncing":
+      if (i.contacts) return t("shell.sync.items.contacts", { count: i.contacts });
       return i.percent !== null ? t("shell.sync.items.scan", { percent: percent(i.percent) }) : t("shell.sync.items.syncing");
     case "incomplete":
+      if (i.contacts) return t("shell.sync.items.contactsPaused", { count: i.contacts });
       return i.reason ?? t(i.name === "platform" && !i.pass ? "shell.sync.items.platformIncomplete" : "shell.sync.items.shieldedIncomplete");
     case "unread":
       return t("shell.sync.items.unread");

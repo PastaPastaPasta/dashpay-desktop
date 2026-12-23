@@ -3926,6 +3926,11 @@ impl EventHandler for SessionHub {
 
     fn on_wallet_event(&self, event: &WalletEvent) {
         self.apply_wallet_event(event);
+        if let WalletEvent::BlockProcessed { height, .. } = event
+            && self.tracker().on_block_read(*height)
+        {
+            self.pump.mark_sync();
+        }
     }
 
     fn on_error(&self, error: &str) {

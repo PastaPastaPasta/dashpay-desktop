@@ -19,6 +19,7 @@ const status = (tip: number, caughtUp: boolean, filters = tip): SyncStatus => ({
     { phase: "headers", currentHeight: tip, targetHeight: tip, done: true },
     { phase: "filters", currentHeight: filters, targetHeight: tip, done: filters >= tip },
   ],
+  scan: null,
   activePhase: caughtUp ? null : "filters",
   tipHeight: tip,
   tipTime: null,
