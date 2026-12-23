@@ -277,7 +277,7 @@ export function RecipientField({
   const browsable = !phone && !disabled && !open && !selectedRecipient && text.trim() === "" && scan.kind !== "reading" && scan.kind !== "capturing";
   const browseAll = () => {
     setActive(null);
-    setPopup(addressOnly ? "wallets" : "all");
+    setPopup(addressOnly || owner.kind === "starting" ? "wallets" : "all");
   };
   const dismissOnEscape = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing || e.key !== "Escape" || !popup) return false;

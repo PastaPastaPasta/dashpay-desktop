@@ -2,6 +2,7 @@ import { expect, test, type Locator, type Page } from "@playwright/test";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import type { DexOrder, DexProvider } from "../src/api/generated/types";
+import { seriousAxeViolations } from "./axe";
 import { chooseCoin, expectWatchOnlyPayment, fixtureUrl, selectWallet, FUNCTIONAL_THEMES } from "./helpers";
 
 const SHOTS_DIR = process.env.DW_DEX_SHOTS_DIR || "";
@@ -946,6 +947,13 @@ for (const theme of FUNCTIONAL_THEMES) {
       await shot(page, `dex-${side}-choose-open-${theme}`);
       await search.fill("zzzz");
       await expect(list.getByText("No matching assets.")).toBeVisible();
+      await expect(search).toHaveAttribute("aria-expanded", "false");
+      expect(await seriousAxeViolations(page)).toEqual([]);
+      // Enter never picks an unverified token no one highlighted.
+      await search.fill("lausdc");
+      await expect(list.getByRole("option")).toHaveCount(1);
+      await page.keyboard.press("Enter");
+      await expect(list).toBeVisible();
       await page.keyboard.press("Escape");
       await expect(list).toHaveCount(0);
       await expect(coin).toBeFocused();
@@ -960,6 +968,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(search).toBeFocused();
       await page.keyboard.type("eth");
       await page.keyboard.press("ArrowDown");
+      await expect(list.locator(".is-active")).toHaveCount(1);
       await page.keyboard.press("Enter");
       await expect(list).toHaveCount(0);
       await expect(amount).toBeFocused();

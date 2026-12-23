@@ -754,7 +754,7 @@ function AssetPicker({
   useDismiss(open, setOpen, root, row);
   useLayoutEffect(() => {
     if (wasOpen.current && !open) {
-      if (picked.current) next.current?.focus();
+      if (picked.current && next.current) next.current.focus();
       else if (focusIsLost()) row.current?.focus();
     }
     wasOpen.current = open;
@@ -828,6 +828,7 @@ function AssetPicker({
                 <span className="dex-asset-sym">{selected.symbol}</span>
                 <span className="dex-asset-chain">{selected.chainName}</span>
                 {!isCanonicalAsset(selected) && <UnverifiedTag />}
+                {selected.halted && <span className="dex-route-tag is-halted">{t("dex.route.halted")}</span>}
               </span>
             ) : (
               <span id={valueId} className="dex-asset-select-value is-placeholder">{t("dex.picker.choose")}</span>
@@ -882,7 +883,7 @@ export function AssetList({
       document.getElementById(optionId(open[to].id))?.scrollIntoView({ block: "nearest" });
     } else if (e.key === "Enter") {
       e.preventDefault();
-      const pick = activeRow ?? (open.length === 1 ? open[0] : null);
+      const pick = activeRow ?? (open.length === 1 && isCanonicalAsset(open[0]) ? open[0] : null);
       if (pick) onPick(pick.id);
     }
   };
@@ -903,7 +904,7 @@ export function AssetList({
         autoComplete: "off",
         spellCheck: false,
         "aria-autocomplete": "list",
-        "aria-expanded": true,
+        "aria-expanded": rows.length > 0,
         "aria-controls": rows.length > 0 ? `${id}-options` : undefined,
         "aria-activedescendant": activeRow ? optionId(activeRow.id) : undefined,
         onKeyDown: onKey,
@@ -913,7 +914,7 @@ export function AssetList({
   const list = (
     <>
       {rows.length === 0 ? (
-        <p className="field-hint dex-asset-none">{t("dex.sell.noAssets")}</p>
+        <p role="status" className="field-hint dex-asset-none">{t("dex.sell.noAssets")}</p>
       ) : (
         <ul id={`${id}-options`} className="dex-asset-list" role="listbox" aria-label={label}>
           {rows.map((a) => {
@@ -1159,7 +1160,9 @@ export function SellFlow({
   const sellVisitId = useId();
   const nextStepId = useId();
   const amountInput = useRef<HTMLInputElement>(null);
-  const nextStep = nextStepText(t, assets, asset, unit === "fiat" ? fiatText : amountText);
+  const entered = unit === "fiat" ? fiatText : amountText;
+  const inputOnly = asset && !asset.nearAssetId ? t("dex.sell.inputOnly") : null;
+  const nextStep = inputOnly && !entered.trim() ? inputOnly : nextStepText(t, assets, asset, entered);
   const noMemoId = useId();
   const [quoteNonce, setQuoteNonce] = useState(0);
   const reviewIdentity = `${sellVisitId}:${quoteNonce}`;
@@ -1443,7 +1446,7 @@ export function SellFlow({
                 <>
                   <span className="dex-quote-big is-placeholder">— {exactOutput ? "DASH" : asset?.symbol ?? ""}</span>
                   <span id={nextStepId} className="field-hint" role="status">
-                    {dryQuoting ? t("dex.sell.quoting") : nextStep ?? (asset && !asset.nearAssetId ? t("dex.sell.inputOnly") : null)}
+                    {dryQuoting ? t("dex.sell.quoting") : nextStep ?? inputOnly}
                   </span>
                 </>
               )}
