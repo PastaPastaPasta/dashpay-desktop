@@ -2166,15 +2166,15 @@
   min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
-/* There a long name ("Abgeschirmt", "Экранированный") passes the row's centre: a smaller circle keeps off it, its
+/* There a long name ("Abgeschirmt", "Schermato", "Экранированный") passes the row's centre: a smaller circle keeps off it, its
    press as wide as before. */
-[data-layout="compact"]:is(:lang(de), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap {
+[data-layout="compact"]:is(:lang(de), :lang(it), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap {
   width: 26px;
   height: 26px;
   margin: -13px 0;
 }
 
-[data-layout="compact"]:is(:lang(de), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap::before {
+[data-layout="compact"]:is(:lang(de), :lang(it), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap::before {
   inset: -9px;
 }
 
@@ -2258,8 +2258,9 @@
   line-height: var(--dw-type-body-line);
 }
 
-/* Max looks as Send's (above); a longer word keeps off the amount. */
+/* Max looks as Send's (above); a longer word keeps off the amount, a little into the card's padding. */
 [data-layout="compact"]:is(:lang(pl), :lang(ru), :lang(tr), :lang(uk)) .transfer-amount-row > [data-testid="mix-amount-max"].dash-button.dash-button {
+  margin-inline-end: calc(-1 * var(--dw-space-xs));
   padding-inline: var(--dw-space-xs);
 }
 
