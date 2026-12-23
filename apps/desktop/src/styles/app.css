@@ -12514,6 +12514,7 @@ details[open]:not(.row-menu) > summary::before,
   :where(:root:not([data-layout="compact"])) .receive-selector button {
     flex-direction: column;
     gap: var(--dw-space-xxs);
+    padding-inline: var(--dw-space-xxs);
   }
 }
 

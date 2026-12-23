@@ -5138,7 +5138,7 @@
   "pay.contact.from.notSent": "Die Zahlung wurde nicht gesendet. Du kannst diesen Kontakt erneut bezahlen.",
   "pay.contact.from.platform": "Platform-Guthaben",
   "pay.contact.from.sent": "Unterwegs zur Wallet von {name}.",
-  "pay.contact.from.shielded": "Abgeschirmtes Guthaben",
+  "pay.contact.from.shielded": "Abgeschirmt",
   "pay.contact.from.shieldedHeld": "Ein Teil deines abgeschirmten Guthabens wird von einer früheren Zahlung zurückgehalten, die noch durchgehen kann. Du kannst aus dem abgeschirmten Guthaben senden, sobald sie abgeschlossen ist.",
   "pay.contact.from.shieldedPending": "Eine frühere abgeschirmte Zahlung wird noch geprüft. Versuche es erneut, wenn sie abgeschlossen ist.",
   "pay.contact.from.title": "Von",

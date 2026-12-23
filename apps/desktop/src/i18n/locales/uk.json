@@ -5138,7 +5138,7 @@
   "pay.contact.from.notSent": "Платіж не відправлено. Ви знову можете платити цьому контакту.",
   "pay.contact.from.platform": "Баланс Platform",
   "pay.contact.from.sent": "Прямує до гаманця {name}.",
-  "pay.contact.from.shielded": "Екранований баланс",
+  "pay.contact.from.shielded": "Екранований",
   "pay.contact.from.shieldedHeld": "Частину вашого екранованого балансу утримує попередній платіж, який ще може пройти. Відправляти з екранованого балансу можна, коли це з’ясується.",
   "pay.contact.from.shieldedPending": "Попередній екранований платіж ще перевіряється. Спробуйте, коли це з’ясується.",
   "pay.contact.from.title": "Звідки",
