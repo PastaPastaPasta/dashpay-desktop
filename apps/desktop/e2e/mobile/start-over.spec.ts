@@ -126,8 +126,12 @@ test("an empty wallet app whose key goes again offers only to start over; a forg
   await page.getByTestId("lock-forgot").tap();
   await expect(page.getByTestId("forgot-passphrase")).toContainText("delete the app and its data, install it again");
   await page.getByTestId("forgot-passphrase").getByRole("button", { name: "Close" }).tap();
-  await page.evaluate(() => void (window.__dwFixture!.world.phone!.pinInvalidated = true));
-  await leaveAndReturn(page);
+  await enterPin(page, "lock-pin", NEW);
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.phone!.pinInvalidated = true;
+    window.__dwFixture!.shellCommand({ kind: "lock" });
+  });
   await expect(entry(page)).toHaveText("Start over");
   await expect(page.getByTestId("lock-forgot")).toHaveCount(0);
 });
