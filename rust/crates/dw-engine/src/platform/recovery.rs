@@ -66,6 +66,7 @@ use dpp::identity::accessors::IdentityGettersV0;
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::util::strings::convert_to_homograph_safe_chars;
+use dw_uri::text::{profile_message, profile_name};
 use dw_vault::{Credential, GrantKind, GrantPurpose, KeyHold, ScanKey, Vault, VaultError};
 use platform_wallet::changeset::{DpnsNameSaleStatus, DpnsNameStateEntry};
 use platform_wallet::key_wallet_manager::WalletManager;
@@ -535,8 +536,18 @@ pub(super) struct IdentityRead {
     pub(super) open_contests: HashMap<String, Vec<String>>,
 }
 
-/// The facade's form of a stored DashPay profile (an identity's own, or a
-/// contact's).
+/// The facade's form of another user's stored DashPay profile: its texts as
+/// they are shown (`dw_uri::text`).
+pub(super) fn contact_profile_of(p: &DashPayProfile) -> Profile {
+    let own = profile_of(p);
+    Profile {
+        display_name: own.display_name.as_deref().and_then(profile_name),
+        public_message: own.public_message.as_deref().and_then(profile_message),
+        ..own
+    }
+}
+
+/// The facade's form of an identity's own stored DashPay profile.
 pub(super) fn profile_of(p: &DashPayProfile) -> Profile {
     Profile {
         display_name: p.display_name.clone(),

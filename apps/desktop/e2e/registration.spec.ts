@@ -5,7 +5,7 @@ import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../src/fixture/scenarios"
 import { checkUsername } from "../src/fixture/registration";
 import { seriousAxeViolations } from "./axe";
 import { foundElsewhere, payFrom, payFromDashWallet, platformRunFails, setShielded, shieldedRunFails } from "./dashpay";
-import { armed, artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { armed, artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, network, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-09: the username registration wizard on the fixture backend, by parity ID: IOS-066 (choose
 // a username: the checklist, availability, the contested explanation), IOS-067 (the cost and
@@ -480,6 +480,35 @@ test("a start that cannot check for an identity pays nothing, says so, and can b
   await page.evaluate(() => {
     window.__dwFixture!.world.dashpay.elsewhere = undefined;
   });
+  await authorize(page, page.getByTestId("registration-pay"));
+  await expect(screen(page)).toHaveAttribute("data-kind", "progress");
+  expect(await assetLocks(page)).toBe(1);
+  expect(errors).toEqual([]);
+});
+
+test("a registration confirmed with no network fails then in its own words, and does not start when the network is back", async ({ page }) => {
+  const starts = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_registration").length);
+  const errors = await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await chooseName(page, LABEL);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await network(page, false);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = "unreachable";
+  });
+  await authorize(page, page.getByTestId("registration-pay"));
+  await expect(page.getByTestId("registration-error")).toContainText("Nothing was paid. Try again.");
+  expect(await starts()).toBe(1);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = undefined;
+  });
+  await network(page, true);
+  await page.waitForTimeout(500);
+  expect(await starts()).toBe(1);
+  expect(await assetLocks(page)).toBe(0);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
   await expect(screen(page)).toHaveAttribute("data-kind", "progress");
   expect(await assetLocks(page)).toBe(1);

@@ -555,7 +555,7 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("page-contacts").locator("h1")).toBeFocused();
     await page.getByTestId("contacts-search").locator("input").fill("234");
     await expect(page.getByTestId("network-row")).toHaveCount(3);
-    await page.getByTestId("network-row").nth(1).locator(".contact-avatar[data-picture]").waitFor();
+    await page.getByTestId("network-row").nth(1).waitFor();
     await page.getByTestId("contacts-no-saved-match").waitFor();
     await page.mouse.move(0, 0);
     await shoot(page, "contacts-search-network", theme);
@@ -644,6 +644,8 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await instantForm(page);
       await page.getByTestId("registration-next").click();
       await page.getByTestId("registration-fee").waitFor();
+      // Confirm & pay appears where Next was pressed: not under the pointer.
+      await page.mouse.move(0, 0);
     },
   },
   "voting-instant": {
@@ -1409,7 +1411,7 @@ const AVATAR_LISTS: Record<string, (page: Page) => Promise<void>> = {
   bell: async (p) => {
     await p.getByTestId("home-frequent").waitFor();
     await p.getByTestId("toolbar-bell").click();
-    await p.getByTestId("bell-request").first().locator(".contact-avatar[data-picture]").waitFor();
+    await p.getByTestId("bell-event").locator(".contact-avatar[data-picture]").first().waitFor();
   },
   notifications: async (p) => {
     await p.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "notifications" }));

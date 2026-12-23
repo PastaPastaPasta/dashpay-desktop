@@ -1,7 +1,7 @@
 use std::collections::{HashMap, HashSet};
 
 use dw_appdb::{AppDbError, GLOBAL_SCOPE, local_scope};
-use dw_vault::{LockState, Vault};
+use dw_vault::{LockState, Vault, VaultError};
 use serde::{Serialize, de::DeserializeOwned};
 use zeroize::Zeroizing;
 
@@ -34,10 +34,25 @@ pub(super) fn open<T: DeserializeOwned>(
     key: &str,
     value: &str,
 ) -> Option<T> {
-    let plaintext = vault
-        .open_shielded_metadata(wallet, key, value.strip_prefix(SEALED)?)
-        .ok()?;
-    serde_json::from_slice(&plaintext).ok()
+    try_open(vault, wallet, key, value).ok().flatten()
+}
+
+/// `None` for a value that never opens (a lost data key counts). An error is one of the vault's that
+/// may pass: it is locked, or the OS store does not answer.
+pub(super) fn try_open<T: DeserializeOwned>(
+    vault: &Vault,
+    wallet: &str,
+    key: &str,
+    value: &str,
+) -> Result<Option<T>, VaultError> {
+    let Some(sealed) = value.strip_prefix(SEALED) else {
+        return Ok(None);
+    };
+    match vault.open_shielded_metadata(wallet, key, sealed) {
+        Ok(plaintext) => Ok(serde_json::from_slice(&plaintext).ok()),
+        Err(VaultError::Corrupt(_)) => Ok(None),
+        Err(e) => Err(e),
+    }
 }
 
 pub(super) fn can_show(vault: &Vault) -> bool {

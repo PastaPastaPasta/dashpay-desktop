@@ -57,7 +57,8 @@ pub struct SessionSettings {
     /// roots (a dashmate devnet gateway's self-signed certificate).
     pub ca_cert_path: Option<String>,
     /// The protocol version the SDK starts at; auto-detection ratchets it
-    /// up. `null`: the network's floor.
+    /// up. `null`: what mainnet and testnet run, the library's floor on a
+    /// devnet or regtest.
     pub initial_protocol_version: Option<u32>,
     /// The chain has no Platform (a plain dashd regtest).
     pub no_platform: bool,
@@ -727,6 +728,7 @@ fn apply_session_settings(state: &AppState, s: &Arc<NetworkSession>) {
     s.set_retain_block_filters(ui.retain_block_filters);
     s.set_experimental_overrides(ui.engine_experimental_overrides(s.network()));
     crate::shell::sleep::require_beats(s);
+    s.set_device_bound(state.device.bound(s.data_dir().to_owned()));
 }
 
 /// Opens `network`: as the window's ([`open_window_network`]) when it is

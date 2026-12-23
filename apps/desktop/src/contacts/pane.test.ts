@@ -81,7 +81,7 @@ describe("activity and announcements", () => {
   });
 
   it("D14 announces the selection by name and relation", () => {
-    expect(selectionAnnouncement(row({ relation: "pendingIncoming" }))).toBe("Grace Hopper, Request received");
+    expect(selectionAnnouncement(row({ relation: "pendingIncoming" }))).toBe("Grace Hopper (@grace), Request received");
     expect(selectionAnnouncement(null)).toBe("");
   });
 });

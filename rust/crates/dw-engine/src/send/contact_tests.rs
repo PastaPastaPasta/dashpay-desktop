@@ -1551,6 +1551,7 @@ use platform_wallet::wallet::identity::{ContactProfileEntry, DashPayProfile};
 use crate::platform::money_gate::{Point, Refusal, Subject};
 use crate::platform::money_gate_tests::{
     FakePlatform, Proof, gate_session, gate_session_unlatched, hide_username, show_username,
+    shown_username, verify_username,
 };
 use crate::platform::trust::TrustMode;
 
@@ -2070,6 +2071,46 @@ fn a_payee_name_dropped_during_the_wait_is_refused() {
         platform_error(f.engine.block_on(prepare).unwrap()),
         "platform.context_unavailable"
     );
+}
+
+/// A lookup that finds the payee's name with someone else while their
+/// payment is in the gate takes the name from them once the payment is
+/// through. A name verified before does not refuse the payment.
+#[test]
+fn a_name_found_with_another_waits_for_the_payment_in_the_gate() {
+    let f = fixture(false);
+    show_username(&f.session, id(BOB), "bob");
+    let platform = f.gated(TrustMode::Degraded, Proof::Unverified);
+    verify_username(&f.session, id(BOB), "bob");
+    platform.answer_domain("bob", id(CAROL));
+    f.credit(1, COIN);
+    let prepare = f.spawn_prepare(&f.draft(BOB));
+    wait_until(|| platform.fetches() > 0);
+    let shown = || shown_username(&f.session, f.wallet, id(BOB));
+    (f.session).name_belongs_to("b0b", Some(id(CAROL)));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(shown().as_deref(), Some("bob"));
+    platform.set_proof(Proof::Verified);
+    f.engine.block_on(prepare).unwrap().expect("Bob is paid");
+    wait_until(|| shown().is_none());
+}
+
+/// A name never verified for the payee, and someone else's now, refuses the
+/// payment in the gate; the name goes, and a retry pays.
+#[test]
+fn an_unverified_name_found_with_another_refuses_once() {
+    let f = fixture(false);
+    show_username(&f.session, id(BOB), "bob");
+    let platform = f.gated(TrustMode::Degraded, Proof::Unverified);
+    platform.answer_domain("bob", id(CAROL));
+    f.credit(1, COIN);
+    let prepare = f.spawn_prepare(&f.draft(BOB));
+    wait_until(|| platform.fetches() > 0);
+    (f.session).name_belongs_to("b0b", Some(id(CAROL)));
+    platform.set_proof(Proof::Verified);
+    assert!(f.engine.block_on(prepare).unwrap().is_err());
+    wait_until(|| shown_username(&f.session, f.wallet, id(BOB)).is_none());
+    f.prepare(&f.draft(BOB)).expect("a retry pays");
 }
 
 /// H-09 (Astra re-check H1): with no fallback latch, a payee whose data has

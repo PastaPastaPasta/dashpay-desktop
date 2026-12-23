@@ -408,7 +408,7 @@ describe("refusals of a start", () => {
     const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
     expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
     expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
-    expect(startErrorText(new Error("boom"), amount)).toBe("boom");
+    expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });
 
   it("from the Platform balance, its own refusals say what the balance lacks or what holds it", () => {

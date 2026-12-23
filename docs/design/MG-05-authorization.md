@@ -99,7 +99,7 @@ sighash signable by any digest signer at that path. So `MasternodeVoting` is not
   - A vote the store refuses ends `NotSent`; one it takes ends `Sent`.
   - A vote handed off under an unleased dispatch scope is refused, as a row-less asset lock is: its authority is
     the voting lease (D5).
-  - There is no charge and no journal row: a vote moves nothing, and a lost one is cast again with no harm. Core
+  - There is no charge and no journal row: a vote moves nothing, and a lost one is cast again with no harm. One no peer took is kept in `app.sqlite` (`governance/kept_votes.rs`). Core
     dedups by hash and keeps a masternode's newest vote.
 - **`MasternodeOp` Core sends** are row-less Core transactions, like DP3-01's contact payment. `prepare` charges and
   signs, and `broadcast` goes through the fence under the lease's scope. The refund rules are unchanged (E0-04 §4.2).

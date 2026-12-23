@@ -23,16 +23,16 @@ const rowItem = (page: Page, name: string) => page.locator("li").filter({ has: r
 test("IOS-074 accepts a request from the pane under a passphrase grant; the contact moves to My contacts", async ({ page }) => {
   const errors = await openContacts(page);
   await row(page, "heidi").click();
-  await expect(page.getByTestId("contacts-announcer")).toHaveText("heidi, Request received");
+  await expect(page.getByTestId("contacts-announcer")).toHaveText("@heidi, Request received");
   await expect(page.getByTestId("contact-pay")).toHaveCount(0);
   await page.getByTestId("contact-accept").click();
   await expect(page.getByTestId("contact-accept")).toHaveAttribute("data-phase", "accepting");
   await expect(page.getByTestId("contact-accept")).toHaveAccessibleName("Accepting…");
   await expect(page.getByTestId("grant-sheet")).toContainText("authorize this Dash Platform operation");
   await authorize(page, "pending");
-  await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast-host")).toHaveText("You and @heidi are now contacts.");
   await expect(names(page, "requests")).toHaveText(["Grace Hopper"]);
-  await expect(names(page, "contacts")).toContainText(["heidi"]);
+  await expect(names(page, "contacts")).toContainText(["@heidi"]);
   // Now a contact: Pay is offered while the channel finishes its setup (DP3-06 D15), and the
   // private details show.
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
@@ -48,7 +48,7 @@ test("D28 after a keyboard accept in the pane, focus goes to what the pane offer
   await authorize(page, () => page.keyboard.press("Enter"));
   await expect(page.getByTestId("contact-detail-relation")).toHaveText("Contact");
   await expect(page.getByTestId("contact-pane-actions")).toBeFocused();
-  await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast-host")).toHaveText("You and @heidi are now contacts.");
   // Ignore and Unignore move it the same way.
   await row(page, "Grace Hopper").click();
   await page.getByTestId("contact-ignore").focus();
@@ -78,7 +78,7 @@ test("D3 a cancelled passphrase sends nothing; the request stays", async ({ page
   await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
   await expect(page.getByTestId("contact-accept")).toHaveText("Accept");
   await expect(page.locator(".toast-host")).toBeEmpty();
-  await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
 });
 
 test("D15 a request row's Ignore works without selecting it, and a toast says so; Unignore brings it back", async ({ page }) => {
@@ -86,7 +86,7 @@ test("D15 a request row's Ignore works without selecting it, and a toast says so
   await expect(rowItem(page, "Grace Hopper").getByTestId("contact-row-accept")).toHaveAccessibleName("Accept Grace Hopper");
   await rowItem(page, "Grace Hopper").getByTestId("contact-row-ignore").click();
   await expect(page.locator(".toast")).toHaveText("Request ignored. You can find it under Hidden.");
-  await expect(names(page, "requests")).toHaveText(["heidi"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi"]);
   await expect(page.getByTestId("contact-pane-empty")).toBeVisible();
 
   await group(page, "hidden").getByRole("button").click();
@@ -94,7 +94,7 @@ test("D15 a request row's Ignore works without selecting it, and a toast says so
   await expect(page.getByTestId("contact-pane-note")).toHaveText("Ignored");
   await page.getByTestId("contact-unignore").click();
   await expect(page.locator(".toast-host")).toHaveText("The request is back in Contact requests.");
-  await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
   await expect(page.getByTestId("contact-accept")).toBeEnabled();
 });
 
@@ -215,7 +215,7 @@ test("D4 a refused accept stays in an alert until dismissed; a toast shows under
   const why = "This may already have gone through. Check before trying again.";
   await expect(page.getByTestId("toast-alert-text")).toHaveText(why);
   await expect(alert).toHaveAttribute("role", "alert");
-  await expect(names(page, "requests")).toHaveText(["heidi", "Grace Hopper"]);
+  await expect(names(page, "requests")).toHaveText(["@heidi", "Grace Hopper"]);
 
   await page.getByRole("button", { name: "Copy DashPay ID" }).click();
   await expect(page.locator(".toast")).toHaveText("Copied");

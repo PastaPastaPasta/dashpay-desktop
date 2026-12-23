@@ -56,21 +56,21 @@ test("IOS-075 the bell lists the requests and the new events, marks them read, a
 test("IOS-075 accepts a request from the bell under a passphrase grant", async ({ page }) => {
   const errors = await open(page);
   await openBell(page);
-  await expect(request(page, "heidi").getByTestId("bell-accept")).toHaveAccessibleName("Accept heidi");
+  await expect(request(page, "heidi").getByTestId("bell-accept")).toHaveAccessibleName("Accept @heidi");
   const seeAll = page.getByTestId("bell-see-all");
   await expect(seeAll).toBeVisible();
   const before = await seeAll.boundingBox();
   await request(page, "heidi").getByTestId("bell-accept").click();
   await expect(page.getByTestId("grant-sheet")).toBeVisible();
   await authorize(page, "pending");
-  await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast-host")).toHaveText("You and @heidi are now contacts.");
   await expect(request(page, "heidi")).toHaveCount(0);
   await expect(page.getByTestId("bell-request")).toHaveCount(1);
   expect(await seeAll.boundingBox()).toEqual(before);
   // The popover stayed open through the passphrase sheet; Contacts lists heidi as a contact.
   await page.keyboard.press("Escape");
   await page.getByTestId("sidebar-contacts").click();
-  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["heidi"]);
+  await expect(page.getByTestId("contacts-group-contacts").locator(".contact-row-name")).toContainText(["@heidi"]);
   expect(errors).toEqual([]);
 });
 
@@ -84,7 +84,7 @@ test("D4 an accept that ends after the popover closed says so in a toast", async
   await bell(page).click();
   await expect(popover(page)).toHaveCount(0);
   await release.evaluate((r) => r());
-  await expect(page.locator(".toast")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast")).toHaveText("You and @heidi are now contacts.");
 });
 
 test("D27 a wallet switch from the keyboard closes the bell; the other wallet's events stay unread", async ({ page }) => {
@@ -127,7 +127,7 @@ test("D27 an accept that ends after a wallet switch says so under its wallet's n
   await selectWallet(page, { index: 1 });
   await expect(popover(page)).toHaveCount(0);
   await release.evaluate((r) => r());
-  await expect(page.locator(".toast")).toHaveText(`${walletA}: You and heidi are now contacts.`);
+  await expect(page.locator(".toast")).toHaveText(`${walletA}: You and @heidi are now contacts.`);
   // The accept was wallet A's: wallet B's request from heidi still waits.
   await openBell(page);
   await expect(request(page, "heidi")).toHaveCount(1);
@@ -138,7 +138,7 @@ test("D28 after a keyboard accept, focus goes to the next request, then to the p
   await openBell(page, "keyboard");
   await request(page, "heidi").getByTestId("bell-accept").focus();
   await authorize(page, () => page.keyboard.press("Enter"));
-  await expect(page.locator(".toast-host")).toHaveText("You and heidi are now contacts.");
+  await expect(page.locator(".toast-host")).toHaveText("You and @heidi are now contacts.");
   await expect(request(page, "heidi")).toHaveCount(0);
   await expect(request(page, "Grace Hopper").locator(".bell-row-open")).toBeFocused();
   await page.keyboard.press("Tab");
