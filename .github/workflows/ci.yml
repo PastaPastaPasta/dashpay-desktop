@@ -121,6 +121,12 @@ jobs:
       guard: ${{ steps.diff.outputs.guard }}
       crates: ${{ steps.diff.outputs.crates }}
       fees: ${{ steps.diff.outputs.fees }}
+      # `runs-on` of the Rust jobs, as JSON: the build pool while it has room, but never for a fork or a bot
+      # (docs/ci.md, "Runners"; ci/github/workflow-lint.py holds this expression).
+      rust-runner: >-
+        ${{ steps.pool.outputs.free == 'true'
+        && (github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository && github.event.pull_request.user.type != 'Bot')
+        && '{"group":"dash-x64-build","labels":"dash-x64-build"}' || '"ubuntu-24.04"' }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         if: ${{ github.event_name != 'workflow_dispatch' }}
@@ -197,12 +203,17 @@ jobs:
           fi
           printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
             "$lint" "$rust" "$renderer" "$ui" "$guard" "${crates# }" "$fees" | tee -a "$GITHUB_OUTPUT"
+      # The repository variable DW_RUST_POOL=off keeps the Rust jobs on hosted runners. A dispatch has no checkout.
+      - id: pool
+        if: ${{ vars.DW_RUST_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.lint == 'true' }}
+        continue-on-error: true
+        run: ci/github/rust-pool.sh | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 60
     defaults:
       run:
@@ -212,6 +223,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
       - name: Tracked paths are valid on Windows
         working-directory: .
         run: ci/github/windows-paths.py
@@ -221,9 +234,9 @@ jobs:
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
         run: python3 ci/github/funds-gate-test.py
-      - name: Which suite main runs, how a red one is reported, and the fee test check (docs/ci.md, "Main")
+      - name: Which suite main runs, how a red one is reported, the fee test check and the build pool's room (docs/ci.md, "Main", "Runners")
         working-directory: .
-        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh
+        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/rust-pool-test.sh
       - name: Drive Disconnect measurements match the workspace pin and fee-bound test
         working-directory: .
         run: |
@@ -235,12 +248,14 @@ jobs:
         env:
           DW_APT_DOWNLOAD_DEADLINE: "60"
         uses: ./.github/actions/linux-host-deps
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources
@@ -254,13 +269,18 @@ jobs:
         run: |
           node apps/desktop/scripts/licenses.mjs --check-cargo
           python3 -I ci/github/third-party-licenses-test.py
+      # Only a hosted runner saves the entry: one packed in the pool's workspace unpacks elsewhere on a hosted one.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
+        if: runner.environment == 'github-hosted'
+        with: &cargo-deny
           path: |
             ~/.cargo/bin/cargo-deny
             ~/.cargo/.crates.toml
             ~/.cargo/.crates2.json
           key: cargo-deny-${{ runner.os }}-${{ runner.arch }}-0.20.2
+      - uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        if: runner.environment == 'self-hosted'
+        with: *cargo-deny
       - name: cargo-deny
         run: env -u CARGO_TARGET_DIR cargo install cargo-deny --version 0.20.2 --locked
       - name: RustSec advisories and bans (Cargo.lock; ignores and bans in rust/deny.toml)
@@ -273,7 +293,7 @@ jobs:
     name: Rust tests (Linux), library shard ${{ matrix.shard }} of 3
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') && needs.changes.outputs.crates == '' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(!(github.ref == 'refs/heads/main' && matrix.shard == 1) && needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -289,6 +309,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
       # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
       - name: Linux packages for the workspace (WebKitGTK for dw-app)
         # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
@@ -296,14 +318,17 @@ jobs:
         env:
           DW_APT_DOWNLOAD_DEADLINE: "60"
         uses: ./.github/actions/linux-host-deps
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
       # Shard 1 saves the clean default-feature ci-Linux cache on main (without rust-linux-extras's
-      # extra feature permutations, keeping the cache below GitHub's 10 GB cap).
+      # extra feature permutations, keeping the cache below GitHub's 10 GB cap). That run is always on a
+      # hosted runner: every hosted job of a pull request restores what it saves.
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: ${{ github.ref == 'refs/heads/main' && matrix.shard == 1 }}
       - uses: ./.github/actions/pinned-sources
@@ -325,7 +350,7 @@ jobs:
     name: Rust tests (Linux), binary and integration shard ${{ matrix.shard }} of ${{ strategy.job-total }}
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 90
     strategy:
       fail-fast: false
@@ -343,6 +368,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
       # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
       - name: Linux packages for the workspace (WebKitGTK for dw-app)
         # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
@@ -350,12 +377,14 @@ jobs:
         env:
           DW_APT_DOWNLOAD_DEADLINE: "60"
         uses: ./.github/actions/linux-host-deps
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources
@@ -380,7 +409,7 @@ jobs:
     name: Rust tests (Linux), docs, bindings and feature checks
     needs: changes
     if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 150
     env:
       CRATES: ${{ github.event_name == 'pull_request' && needs.changes.outputs.crates || '' }}
@@ -392,6 +421,8 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
       # No linux-free-disk.sh: the runner starts with about 90 GB free; a cold run uses about 20.
       - name: Linux packages for the workspace (WebKitGTK for dw-app)
         # A download that has not finished in a minute has stalled on a mirror (it takes seconds);
@@ -399,12 +430,14 @@ jobs:
         env:
           DW_APT_DOWNLOAD_DEADLINE: "60"
         uses: ./.github/actions/linux-host-deps
+        with:
+          cache: ${{ runner.environment == 'github-hosted' }}
       # Only that toolchain: rust-cache's key hashes every installed one.
       - name: Rust toolchain (rust-toolchain.toml)
         run: ../ci/github/rust-toolchain-only.sh
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources
@@ -486,18 +519,20 @@ jobs:
     name: Rust tests (Linux), Platform fee bounds
     needs: changes
     if: ${{ !cancelled() && needs.changes.outputs.fees == 'true' }}
-    runs-on: ubuntu-24.04
+    runs-on: ${{ fromJSON(needs.changes.outputs.rust-runner || '"ubuntu-24.04"') }}
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+      - id: runner
+        uses: ./.github/actions/pool-runner
       - name: Rust toolchain (rust-toolchain.toml)
         working-directory: rust
         run: ../ci/github/rust-toolchain-only.sh
       - uses: Swatinem/rust-cache@6323deb102c322ba6fcbdcafc7e3dddab59af2b6 # v2.9.2
         with:
-          workspaces: rust -> target
+          workspaces: ${{ steps.runner.outputs.rust }} -> target
           shared-key: ci-${{ runner.os }}
           save-if: false
       - uses: ./.github/actions/pinned-sources
