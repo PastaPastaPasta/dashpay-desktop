@@ -116,6 +116,17 @@ it("a payment left while it authorizes signs on a draft that closes once it sett
   expect(made()).toBe(1);
 });
 
+it("the draft a payment is approved by is the one it signs on, holding what was reviewed", async () => {
+  const { b, made } = fakeBackend(Promise.resolve());
+  const wrote = vi.spyOn(b, "draftSetRecipients");
+  await mount(b);
+  const approved = await draft.open(SPEC);
+  expect(wrote).toHaveBeenLastCalledWith(approved, [SPEC.recipient]);
+  expect((await draft.prepare(SPEC, "grant")).draft).toBe(approved);
+  expect(made()).toBe(1);
+  await act(async () => root.unmount());
+});
+
 it("a lock still closes the draft of a payment under way, though its page went", async () => {
   const signing = deferred<void>();
   const { b } = fakeBackend(signing.promise);

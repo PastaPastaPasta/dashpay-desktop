@@ -120,7 +120,7 @@ async fn broadcast_inner(
 
 /// A PSBT argument: base64 text (`dw_psbt::parse` also reads binary, which a
 /// string cannot carry).
-fn parse_psbt(psbt: &str) -> Result<dw_psbt::PartiallySignedTransaction, AppError> {
+pub(super) fn parse_psbt(psbt: &str) -> Result<dw_psbt::PartiallySignedTransaction, AppError> {
     dw_psbt::parse(psbt.as_bytes())
         .map_err(|e| AppError::from(EngineError::from(PsbtFailure::from(e))))
 }
@@ -220,20 +220,21 @@ commands! {
         Ok(draft_of(&state, draft)?.estimate().await?.into())
     }
 
-    /// Selects coins, builds, signs through the vault with a `Spend` grant
-    /// (or a lease) that caps what leaves the wallet, and reserves the
-    /// inputs. Never broadcasts. Returns the prepared transaction's handle
+    /// Selects coins, builds, signs through the vault with a `payment` grant
+    /// for this draft (or a lease made from one) that caps what leaves the
+    /// wallet, and reserves the inputs. A grant for another payment, or for
+    /// none, is `send.grant_invalid` and stays unused. Never broadcasts. Returns the prepared transaction's handle
     /// and its summary. When the draft was closed (or the network switched)
     /// meanwhile, the transaction is dropped, its inputs are released, and
     /// the call fails with `app.unknown_handle`. The handle is reserved
     /// first: with the table full (open and in-flight prepares), the call
     /// fails with `app.too_many_handles` before the grant is redeemed.
-    #[facade("TxDraft::prepare", "TxDraft::prepare_checked", "PreparedTx::summary")]
+    #[facade("TxDraft::prepare", "TxDraft::prepare_checked", "TxDraft::prepare_approved", "TxDraft::spends_chosen_coins", "PreparedTx::summary")]
     fn draft_prepare(state, draft: u64, grant_id: String) -> PreparedTxHandle {
         let d = draft_of(&state, draft)?;
         let slot = state.sends.reserve_prepared(draft)?;
         let invoice = super::gift_cards::check_before_prepare(&state, draft).await?;
-        let prepared = d.prepare_checked(grant_id, invoice).await?;
+        let prepared = d.prepare_approved(grant_id, invoice).await?;
         let summary = PreparedTxSummary::from(prepared.summary().clone());
         let handle = slot.fill(prepared)?;
         Ok(PreparedTxHandle { handle, summary })
@@ -294,20 +295,21 @@ commands! {
     }
 
     /// "Sign Tx": signs every input the wallet owns and returns the new
-    /// base64 PSBT. Needs a `Spend` grant covering the analysis' `total`.
-    #[facade("NetworkSession::sign_psbt")]
+    /// base64 PSBT. Needs a `payment` grant for this PSBT covering the
+    /// analysis' `total`.
+    #[facade("NetworkSession::sign_psbt", "NetworkSession::sign_psbt_approved")]
     fn sign_psbt(state, wallet_id: String, psbt: String, grant_id: String) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.sign_psbt(id, psbt, grant_id).await?;
+        let signed = state.session().await?.sign_psbt_approved(id, psbt, grant_id).await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 
-    #[facade("NetworkSession::trezor_sign_psbt")]
+    #[facade("NetworkSession::trezor_sign_psbt", "NetworkSession::trezor_sign_psbt_approved")]
     fn trezor_sign_psbt(state, wallet_id: String, psbt: String, grant_id: String, operation_id: String) -> String {
         let id = parse_wallet_id(&wallet_id)?;
         let psbt = parse_psbt(&psbt)?;
-        let signed = state.session().await?.trezor_sign_psbt(id, psbt, grant_id, operation_id).await?;
+        let signed = state.session().await?.trezor_sign_psbt_approved(id, psbt, grant_id, operation_id).await?;
         Ok(dw_psbt::to_base64(&signed))
     }
 

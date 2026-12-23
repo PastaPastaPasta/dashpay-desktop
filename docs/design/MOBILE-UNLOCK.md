@@ -882,7 +882,8 @@ to install it again.
 
 **Wipe** on a phone deletes the kept copies too, before the vault and once its credential is right; one that
 can't be deleted stops the wipe, which can be tried again. The app has no way to open a copy on a phone. A
-computer keeps its copies, which open with their old passphrase.
+computer keeps its copies, which open with their old passphrase. On either, a kept copy also goes once the
+vault holds every key in it and the user has set a passphrase they type (`Vault::retire_replaced_copies`).
 
 ### Flows
 
@@ -997,6 +998,10 @@ a backup. So:
   one nothing reads it back: starting over after a damaged database makes a new
   vault, which can't open it, and a wipe deletes the key. They start again once
   the wallet has a typed passphrase.
+- Automatic backups from before the PIN or device lock stay as they are and open
+  with what they were made under. Remove and Wipe say in one line that such files
+  stay, not as a way back. They follow the next typed passphrase
+  (`dwbackup-v1.md` §2).
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added

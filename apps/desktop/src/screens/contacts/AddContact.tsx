@@ -39,7 +39,7 @@ import {
   type Listed,
   watchClaim,
 } from "../../contacts/add";
-import { initials, NETWORK_DEBOUNCE_MS, NETWORK_LIMIT, NETWORK_LIMIT_MAX, networkPrefix, relationTitle, type ContactsOwner } from "../../contacts/model";
+import { avatarLetters, NETWORK_DEBOUNCE_MS, NETWORK_LIMIT, NETWORK_LIMIT_MAX, networkPrefix, publicly, relationTitle, shownName, subtitle, type ContactsOwner } from "../../contacts/model";
 import { useEligibility, useMyUserLink, useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -260,7 +260,9 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
   const line: CardLine | undefined =
     ctx.owner.kind !== "identity" ? ownerLine(ctx.owner) : claimLine(cardLine(relation, { data: eligibility.data, failed: eligibility.isError && !eligibility.isFetching }), c.claim, now);
   const actions = useOptionalModel(ctx.actions);
-  const name = candidateName(c);
+  const user = publicly(c);
+  const name = shownName(user);
+  const sub = subtitle(user);
 
   const action = useRef<HTMLDivElement>(null);
   const toast = useActionToast(ctx.walletId);
@@ -306,14 +308,14 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
   return (
     <div className="add-contact-candidate" data-testid="add-contact-candidate">
       <header className="contact-detail-header">
-        <Avatar letters={initials(c.displayName || c.username || "")} size="pane" identity={c.identity} />
+        <Avatar letters={avatarLetters(user)} size="pane" identity={c.identity} />
         <div className="contact-detail-names">
           <h3 className="add-contact-name verbatim" tabIndex={-1} ref={heading} data-testid="add-contact-name">
             <bdi>{name}</bdi>
           </h3>
-          {c.username && c.displayName && (
+          {sub && (
             <p className="contact-row-username" data-testid="add-contact-username">
-              <bdi>@{c.username}</bdi>
+              <bdi>{sub}</bdi>
             </p>
           )}
         </div>
@@ -429,15 +431,15 @@ function SearchTab({
     return (
       <ul className="tx-group-rows" aria-label={t("contacts.addContact.usernames")}>
         {search.data.map((h) => {
-          const displayName = h.displayName?.trim();
+          const user = publicly(h);
           const relation = currentRelation(h, ctx.listed);
           return (
             <Row
               key={`${h.identity}/${h.username}`}
-              letters={initials(displayName || h.username)}
+              letters={avatarLetters(user)}
               identity={h.identity}
-              name={displayName || h.username}
-              sub={displayName ? `@${h.username}` : null}
+              name={shownName(user)}
+              sub={subtitle(user)}
               trailing={
                 <>
                   {relation !== "stranger" && <span className="contact-row-note">{relationTitle(relation)}</span>}

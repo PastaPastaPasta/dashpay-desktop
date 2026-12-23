@@ -4,6 +4,7 @@ import { CREDITS_PER_DUFF } from "./pending";
 export function quickValue(purpose: GrantPurposeSpec): bigint | null {
   switch (purpose.kind) {
     case "spend":
+    case "payment":
     case "shieldPayment":
       return BigInt(purpose.maxDuffs);
     case "platformOp":

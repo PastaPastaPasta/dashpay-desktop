@@ -3,8 +3,8 @@
 
 import { describe, expect, it, vi } from "vitest";
 import type { AppError, ContactDetailInfo, ContactRecipient, ContactSummaryInfo, GrantPurposeSpec, PreparedTxSummary } from "../../api/generated/types";
-import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, usernameProblem, type AcceptApi, type BannerInput } from "./contact";
-import { contactsOwner } from "../../contacts/model";
+import { AcceptFailed, acceptsToo, acceptUnderLease, blocks, noOwner, PAYMENT_LOCK_TEXT, payBanner, payeeOf, pickerGroups, resolveText, reviewNames, usernameProblem, type AcceptApi, type BannerInput } from "./contact";
+import { contactsOwner, shortId } from "../../contacts/model";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
 import { broadcastFailure, confirmedOf, isContact, keepsPromise, sendErrorText, subtractsFee, unsignedKeepsPromise } from "./model";
 
@@ -50,7 +50,8 @@ const input = (over: Partial<BannerInput> = {}): BannerInput => ({
 describe("IOS-050 the payee and the tab's owner (D1, D5)", () => {
   it("names the payee as Contacts does, with its initials", () => {
     expect(payeeOf(summary())).toEqual({ contact: BOB, name: "Bob Builder", sub: "@bob", letters: "BB" });
-    expect(payeeOf(summary({ displayName: null }))).toMatchObject({ name: "bob", sub: null, letters: "B" });
+    expect(payeeOf(summary({ displayName: null }))).toMatchObject({ name: "@bob", sub: null, letters: "B" });
+    expect(payeeOf(summary({ username: null }))).toMatchObject({ name: "Bob Builder", sub: shortId(BOB) });
   });
 
   it("offers to join only after DashPay confirms the wallet has no identity and can register", () => {
@@ -93,7 +94,7 @@ describe("IOS-050 the picker (D4)", () => {
         "My contacts",
         [
           ["Bob Builder", null],
-          ["dave", "Payments cannot be sent right now"],
+          ["@dave", "Payments cannot be sent right now"],
         ],
       ],
       ["requests", "Contact requests", [["Grace", "Accept and pay"]]],
@@ -167,7 +168,8 @@ describe("IOS-050 the banner (D6)", () => {
 
 describe("IOS-050 Accept and pay: one credential, one lease (D10, D11)", () => {
   const CRED = { kind: "passphrase", passphrase: "demo" } as const;
-  const args = { walletId: WALLET, identity: ME, from: BOB, spendCap: 1_000_226, credential: CRED };
+  const PAYS = { kind: "draft", draft: 7 } as const;
+  const args = { walletId: WALLET, identity: ME, from: BOB, spendCap: 1_000_226, pays: PAYS, credential: CRED };
   const fake = (over: Partial<AcceptApi> = {}) => {
     const calls: string[] = [];
     const api: AcceptApi = {
@@ -189,7 +191,7 @@ describe("IOS-050 Accept and pay: one credential, one lease (D10, D11)", () => {
     expect(api.authorizeSet).toHaveBeenCalledWith(
       [
         { kind: "platformOp", maxDuffs: 0, maxCredits: "150000000" },
-        { kind: "spend", maxDuffs: 1_000_226 },
+        { kind: "payment", maxDuffs: 1_000_226, to: PAYS },
       ],
       WALLET,
       CRED,
@@ -314,5 +316,24 @@ describe("IOS-050 U-03's promise and refusals for a contact (D9, D13)", () => {
     expect(broadcastFailure(err("storage"), "test", held, false, "DASH", true)).toMatchObject({ kind: "unknown" });
     expect(broadcastFailure(err("contact.payment_locked"), "test", held, true)).toMatchObject({ kind: "unknown" });
     expect(broadcastFailure(err("contact.payment_locked"), "test", held, false, "DASH", true)).toMatchObject({ kind: "unknown" });
+  });
+});
+
+describe("the review and the payment name the same payee (#2778)", () => {
+  const pays: ContactRecipient = { identity: "me", contact: "carol", amount: 1, subtractFee: false, note: null };
+  const drawn = (contact: string, username: string | null, identity = "me") => ({ identity, payee: payeeOf({ contact, alias: null, displayName: "Carol", username }) });
+
+  it("whatever name line the review shows, and it is another payee by their identity alone", () => {
+    expect(reviewNames(pays, drawn("carol", "carol"))).toBe(true);
+    expect(reviewNames(pays, drawn("carol", null))).toBe(true);
+    // Another contact who shows by the same names, another of the wallet's identities, nobody.
+    expect(reviewNames(pays, drawn("mallory", "carol"))).toBe(false);
+    expect(reviewNames(pays, drawn("carol", "carol", "my other identity"))).toBe(false);
+    expect(reviewNames(pays, undefined)).toBe(false);
+  });
+
+  it("an address is not drawn as a contact", () => {
+    expect(reviewNames({ address: "yAddress", amount: 1, subtractFeeFromAmount: false, label: null, message: null }, undefined)).toBe(true);
+    expect(reviewNames({ address: "yAddress", amount: 1, subtractFeeFromAmount: false, label: null, message: null }, drawn("carol", "carol"))).toBe(false);
   });
 });

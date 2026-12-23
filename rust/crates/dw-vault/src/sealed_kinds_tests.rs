@@ -62,6 +62,7 @@ const SEALS: &[(&str, &str, After)] = &[
     ("dw-vault/src/vault.rs", "commit_records_under", New),
     // A backup file has its own password, or the old passphrase.
     ("dw-vault/src/vault/compat.rs", "backup_bundle", New),
+    ("dw-vault/src/vault/compat.rs", "vault_passphrase_slot", New),
     ("dw-vault/src/vault/device.rs", "seal_device_backup", New),
     // Links kept for later: see `LINKS`.
     ("dw-vault/src/vault/links.rs", "seal_into", New),

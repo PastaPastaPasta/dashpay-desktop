@@ -161,6 +161,8 @@ export interface World {
   grants: FixtureGrant[];
   /** `begin_flow`'s lease ids (`lease-` and 32 hex digits) to their `Lease.id` in `leases`. */
   flowLeases: Record<string, string>;
+  /** The payment each lease made from a `payment` grant signs, by lease id. */
+  leasePays: Record<string, string>;
   /** Grant and lease ids issued so far: they are drawn from it, so runs repeat. */
   issued: number;
   /** `dispatch_status` by artifact. */
@@ -310,6 +312,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** A `payment` grant's payment (`paymentTerms`): it signs no other. */
+  pays?: string;
   /** Issued by the post-unlock window, no credential given. */
   unasked?: boolean;
 }
@@ -496,6 +500,7 @@ function base(theme: ThemeName | null, variant: HistoryVariant = "default", plai
     leases: [],
     grants: [],
     flowLeases: {},
+    leasePays: {},
     issued: 0,
     dispatch: {},
     lastLockReport: null,
@@ -900,6 +905,14 @@ function withSyncInfo(t: ThemeName | null, trust: World["trust"], lastPass: Sync
   return w;
 }
 
+/** 56 contacts' accounts still to be built; `paused`: 2, and the last try got nowhere. */
+function withPendingContacts(t: ThemeName | null, paused: boolean): World {
+  const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+  w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: paused ? 2 : 56 };
+  w.dashpay.contactsPaused = paused;
+  return w;
+}
+
 /** A pass that ended 5 s before FIXTURE_NOW after 3 s. */
 const pass = (found: Partial<SyncPassReport>): SyncPassReport => ({
   startedAt: secs(FIXTURE_NOW) - 8,
@@ -923,6 +936,21 @@ function syncing(): SyncStatus {
     }),
     activePhase: "filters",
     caughtUp: false,
+  };
+}
+
+/** A wallet with many transactions 100,000 blocks into a look through its past ones. */
+function scanning(wentBack = false): SyncStatus {
+  const s = caughtUp();
+  const target = s.tipHeight!;
+  const scan = { fromHeight: target - 400_000, height: target - 300_000, targetHeight: target, blocksRead: 12_840, wentBack, runningSecs: 1_800 };
+  return {
+    ...s,
+    phases: s.phases.map((p) => (p.phase === "filters" ? { ...p, currentHeight: scan.height, done: false } : p)),
+    scan,
+    activePhase: "filters",
+    caughtUp: false,
+    secondsSinceProgress: 0,
   };
 }
 
@@ -2227,6 +2255,12 @@ const SCENARIOS = {
     w.sync = syncing();
     return w;
   },
+  /** A long look through past blocks, and one that began again further back (sync.rs `ScanProgress`). */
+  "sync-long-scan": (t) => ({ ...base(t), sync: scanning() }),
+  "sync-scan-went-back": (t) => ({ ...base(t), sync: scanning(true) }),
+  /** Contact accounts the session goes on building after the bring-up, and a try that got nowhere. */
+  "platform-contacts-building": (t) => withPendingContacts(t, false),
+  "platform-contacts-paused": (t) => withPendingContacts(t, true),
   /** No wallet on the network yet, and no vault. */
   "no-wallet": (t) => {
     const w = base(t);
@@ -2388,6 +2422,22 @@ const SCENARIOS = {
    * contacts' show: Carol has none (her initials), and Erin's thumbnail is not a PNG (the
    * initials after it fails). */
   "dashpay-avatars": (t) => withPictures(t, true),
+  /** `dashpay-avatars` with names that do not tell people apart: a request from another "bob" and a
+   * contact who is another "Bob Builder", neither with a username, and Carol's name in Hebrew. */
+  "dashpay-same-names": (t) => {
+    const w = withPictures(t, true);
+    const rename = (id: string, displayName: string, username: string | null) => {
+      const c = w.dashpay.contacts.find((x) => x.summary.contact === id)!;
+      c.summary = { ...c.summary, displayName, username };
+      c.usernames = username ? [username] : [];
+    };
+    rename(IDENTITY.grace, "bob", null);
+    rename(IDENTITY.erin, "Bob Builder", null);
+    rename(IDENTITY.carol, "כרמל לוי", "carol");
+    const paid = w.wallets[0].rows.find((r) => r.counterparty?.identity === IDENTITY.dave)!;
+    paid.counterparty = { identity: IDENTITY.erin, username: null, displayName: "Bob Builder", avatarUrl: null };
+    return w;
+  },
   /** DP4-03 D13: `dashpay-avatars` with "Load contact pictures" off: only Alice's own picture. */
   "dashpay-pictures-off": (t) => withPictures(t, false),
   /** DP4-03 D5: `dashpay-registered` with an upload host, so a picture from a file can be set. */

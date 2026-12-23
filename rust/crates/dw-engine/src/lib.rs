@@ -164,11 +164,11 @@ pub use send::route::{
 };
 pub use send::{
     BroadcastOutcome, ChangePolicy, CoinSource, ContactRecipient, FeeMode, MAX_TX_FEE,
-    PreparedInput, PreparedOutput, PreparedSummary, PreparedTx, Recipient, SMALL_CHANGE,
-    SendFailure, TxDraft, TxEstimate,
+    PaymentPayee, PaymentTerms, PreparedInput, PreparedOutput, PreparedSummary, PreparedTx,
+    RECOMMENDED_FEE_PER_KB, Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
-pub use sync::{PeerInfo, RescanFrom, SyncPhase, SyncPhaseProgress, SyncSnapshot};
+pub use sync::{PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot};
 pub use tools::{
     BUILD_VERSION, ChainLockInfo, ENGINE_VERSION, EngineWarning, HistoryGap, MasternodeCount,
     NodeInfo, RescanProgress, USER_AGENT, WarningCode,

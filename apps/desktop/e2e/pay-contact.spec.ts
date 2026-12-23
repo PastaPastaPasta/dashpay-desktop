@@ -111,7 +111,7 @@ test("PAY-MIX r1 a refusal under Selected coins gives no normal-payment or mixin
 
 test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity attributes it", async ({ page }) => {
   const errors = await openPay(page);
-  await expect(page.getByTestId("pay-frequent-chip").locator(".pay-frequent-name")).toHaveText(["Bob Builder", "dave"]);
+  await expect(page.getByTestId("pay-frequent-chip").locator(".pay-frequent-name")).toHaveText(["Bob Builder", "@dave"]);
   await page.getByTestId("pay-frequent-chip").first().click();
   await expect(page.getByTestId("pay-payee-name")).toHaveText("Bob Builder");
   await expect(page.getByTestId("pay-payee")).toContainText("@bob");
@@ -190,7 +190,7 @@ test("a picked contact with no amount asks only for an amount; To an address sti
 test("IOS-050 the picker searches the contacts and requests, and Change goes back to it", async ({ page }) => {
   await openPay(page);
   await expect(page.getByTestId("pay-picker-contacts").locator(".contact-row-name")).toContainText(["Bob Builder", "Carol"]);
-  await expect(page.getByTestId("pay-picker-requests").locator(".contact-row-name")).toHaveText(["heidi", GRACE]);
+  await expect(page.getByTestId("pay-picker-requests").locator(".contact-row-name")).toHaveText(["@heidi", GRACE]);
   // Requests are newest first (the engine's order); Pending and Hidden are not payable from here.
   await expect(pickerRow(page, "Frank")).toHaveCount(0);
   await expect(pickerRow(page, "Judy")).toHaveCount(0);

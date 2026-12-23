@@ -70,9 +70,14 @@ function SyncPhasesCard() {
       <dl className="detail-list">
         {sync.phases.map((p) => (
           <DetailRow key={p.phase} label={t(`shell.sync.phase.${p.phase}`)} testId={`information-phase-${p.phase}`}>
-            <span className="tool-value tool-figure">{phaseText(t, p, locale)}</span>
+            <span className="tool-value tool-figure">{phaseText(t, p, locale, sync.scan)}</span>
           </DetailRow>
         ))}
+        {sync.scan && (
+          <DetailRow label={t("shell.sync.blocksRead")} testId="information-blocks-read">
+            <span className="tool-value tool-figure">{new Intl.NumberFormat(locale).format(sync.scan.blocksRead)}</span>
+          </DetailRow>
+        )}
       </dl>
     </ToolCard>
   );

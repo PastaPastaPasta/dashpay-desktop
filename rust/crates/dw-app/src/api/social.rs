@@ -33,26 +33,21 @@ use crate::ipc::commands;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
-/// The public name `contact` goes by for `identity` (an OS notification,
-/// `shell::notices`, which the lock screen may show): the display name, else
-/// the username, as the contact list orders them after the user's own alias,
-/// which stays inside the app. `None` for an unknown contact or one without a
-/// name. From local data only.
-pub(crate) fn contact_name(
+/// The public names `contact` goes by for `identity` (an OS notification,
+/// `shell::notices`, which the lock screen may show): the display name and
+/// the username, never the user's own alias, which stays inside the app.
+/// `None` for an unknown contact. From local data only; the read asks for a
+/// username not known yet.
+pub(crate) fn contact_names(
     dashpay: &dw_engine::platform::DashPay,
     identity: &str,
     contact: &str,
-) -> Option<String> {
-    let detail: ContactDetailInfo = dashpay
+) -> Option<(Option<String>, Option<String>)> {
+    let summary = dashpay
         .contact(identity.to_owned(), contact.to_owned())
         .ok()??
-        .into();
-    let s = detail.summary;
-    [s.display_name, s.username]
-        .into_iter()
-        .flatten()
-        .map(|n| n.trim().to_owned())
-        .find(|n| !n.is_empty())
+        .summary;
+    Some((summary.display_name, summary.username))
 }
 
 commands! {
@@ -353,7 +348,12 @@ commands! {
     /// Read the live profile, checking the name against the expected owner.
     #[facade("DashPay::tip_addresses")]
     fn dashpay_tip_addresses(state, wallet_id: String, identity: String, username: Option<String>) -> TipAddresses {
-        Ok(state.dashpay(&wallet_id).await?.tip_addresses(identity, username).await?.into())
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let tips: TipAddresses = dashpay.tip_addresses(identity, username.clone()).await?.into();
+        if let (Some(address), Some(username)) = (&tips.core, username) {
+            state.proved_names.note_address(address, &username);
+        }
+        Ok(tips)
     }
 
     /// Preview a dedicated tip address without reserving it.

@@ -277,6 +277,10 @@ export const onboarding = {
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
+    keepsOldVault: { one: "Its keys stay in the old vault on this computer, locked as before.", other: "Their keys stay in the old vault on this computer, locked as before." },
+    "keepsOldVault@mobile": { one: "Its keys stay in the old vault on this device, locked as before.", other: "Their keys stay in the old vault on this device, locked as before." },
+    /** After a reset of the only wallet to a PIN or the phone's lock. */
+    oldVaultStays: "The old vault stays on this device, locked as before.",
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",

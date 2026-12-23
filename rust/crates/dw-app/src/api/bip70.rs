@@ -784,10 +784,8 @@ crate::ipc::commands! {
         // The merchant expects it InstantSend-locked: no coin that waits for
         // an incoming payment (as a gift card or a swap deposit).
         draft.require_instant_send();
-        // A gift card order's, as its other drafts.
-        if open.provider.is_some() {
-            draft.small_change_to_fee();
-        }
+        // Its Dash may have been moved in from Shielded for it.
+        draft.small_change_to_fee();
         draft.set_recipients(open.recipients())?;
         let handle = state.sends.insert_send_draft(epoch, draft, Some(open.key))?;
         state.bip70.bind_draft(handle, &open.id);

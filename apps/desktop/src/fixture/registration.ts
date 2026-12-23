@@ -136,11 +136,11 @@ export const NETWORK_NAMES: Record<string, NameAvailability> = {
 /** dpp's `convert_to_homograph_safe_chars`: lower case, `o` → `0`, `i` and `l` → `1`. */
 export const homographSafe = (label: string) => label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
 
-/** dash-sdk's `dpns_usernames::is_valid_username`, which contacts.rs `chosen_label` asks of a request's
- * username: 3–63 characters, letters, digits and inner hyphens, never two in a row. The desktop's 23 caps
- * only a name it registers. */
+/** users.rs `dpns_may_hold`, which contacts.rs `chosen_label` asks of a request's username: 3–63
+ * characters, letters, digits and inner hyphens. The desktop's 23, and no two hyphens in a row, hold only
+ * for a name it registers. */
 export const dpnsUsernameValid = (label: string): boolean =>
-  /^[A-Za-z0-9](?:[A-Za-z0-9-]{1,61})[A-Za-z0-9]$/.test(label) && !label.includes("--");
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]{1,61})[A-Za-z0-9]$/.test(label);
 
 /** names.rs `username_check`. */
 export function checkUsername(label: string): UsernameCheck {
@@ -250,6 +250,7 @@ export function restarted(world: World): World {
   world.grants = [];
   world.leases = [];
   world.flowLeases = {};
+  world.leasePays = {};
   if (world.lock.encrypted && world.lock.state !== "noVault") world.lock = { ...world.lock, state: "locked" };
   for (const dp of [world.dashpay, ...Object.values(world.dashpayOf ?? {})]) dp.runs = [];
   // Mixing is memory too: nothing resumes it (U-06 D5).

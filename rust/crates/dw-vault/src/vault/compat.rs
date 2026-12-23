@@ -15,7 +15,7 @@
 //! Version 1 bundles (written by M2 before that fix) carried the records as
 //! stored and a slot wrapping the data key itself; they are still read.
 
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -116,6 +116,16 @@ impl WalletBackupBundle {
         self.wallet_id.as_slice().try_into().ok()
     }
 
+    /// The id of the vault that wrote it.
+    pub fn vault_id(&self) -> &[u8] {
+        &self.vault_id
+    }
+
+    /// Which of the wallet's secrets it holds (its phrase, passphrase, seed).
+    pub fn record_kinds(&self) -> BTreeSet<String> {
+        self.records.keys().cloned().collect()
+    }
+
     /// Network tag of the vault that wrote it.
     pub fn network(&self) -> &str {
         &self.network
@@ -177,7 +187,34 @@ fn vault_wrap_key(dek: &[u8; 32]) -> Key32 {
     Zeroizing::new(h.finalize().into())
 }
 
-fn slot_aad(kind: &[u8], vault_id: &[u8], network: &str, kdf: &KdfParams, salt: &[u8]) -> Vec<u8> {
+/// A v2 slot that the vault passphrase of `kek` opens to `key`.
+pub(super) fn vault_passphrase_slot(
+    kek: &BackupKek,
+    key: &Key32,
+    vault_id: &[u8],
+    network: &str,
+) -> Result<BackupKeySlot, VaultError> {
+    let aad = slot_aad(
+        VAULT_PASSPHRASE_SLOT_AAD,
+        vault_id,
+        network,
+        &kek.kdf,
+        &kek.salt,
+    );
+    Ok(BackupKeySlot::VaultPassphrase {
+        wrapped_key: crypto::seal(&kek.key, &key[..], &aad)?,
+        kdf: kek.kdf,
+        salt: kek.salt.clone(),
+    })
+}
+
+pub(super) fn slot_aad(
+    kind: &[u8],
+    vault_id: &[u8],
+    network: &str,
+    kdf: &KdfParams,
+    salt: &[u8],
+) -> Vec<u8> {
     aad(
         kind,
         &[vault_id, network.as_bytes(), &kdf.aad_bytes()[..], salt],
@@ -199,7 +236,7 @@ const BACKUP_SLOT_AAD_V1: &[u8] = b"dw-vault/backup-slot/v1";
 /// v2 backup-passphrase slot (wraps the backup key).
 const BACKUP_SLOT_AAD: &[u8] = b"dw-vault/backup-slot/v2";
 /// v2 vault-passphrase slot (wraps the backup key).
-const VAULT_PASSPHRASE_SLOT_AAD: &[u8] = b"dw-vault/backup-vault-slot/v2";
+pub(super) const VAULT_PASSPHRASE_SLOT_AAD: &[u8] = b"dw-vault/backup-vault-slot/v2";
 const VAULT_WRAP_AAD: &[u8] = b"dw-vault/backup-vault-wrap/v2";
 const BUNDLE_RECORD_AAD: &[u8] = b"dw-vault/backup-record/v2";
 
@@ -384,18 +421,7 @@ impl Vault {
             }
             (true, None) => {
                 let k = backup_kek.ok_or(VaultError::Locked)?;
-                let aad = slot_aad(
-                    VAULT_PASSPHRASE_SLOT_AAD,
-                    &vault_id,
-                    &network,
-                    &k.kdf,
-                    &k.salt,
-                );
-                BackupKeySlot::VaultPassphrase {
-                    wrapped_key: crypto::seal(&k.key, &backup_key[..], &aad)?,
-                    kdf: k.kdf,
-                    salt: k.salt,
-                }
+                vault_passphrase_slot(&k, &backup_key, &vault_id, &network)?
             }
             (false, Some(pw)) => {
                 let pw = super::new_passphrase(pw)?;
@@ -589,7 +615,7 @@ impl Vault {
 /// The key of a bundle the vault with data key `dek` wrote: v1 bundles are
 /// sealed under the data key itself, v2 under a backup key the vault
 /// wrapped for itself.
-fn own_bundle_key(
+pub(super) fn own_bundle_key(
     bundle: &WalletBackupBundle,
     dek: &Key32,
     wallet: &WalletId,
@@ -614,27 +640,36 @@ fn own_bundle_key(
     key32(&opened)
 }
 
+/// The record `kind` of `bundle`, under its key `key`; `None` without one.
+pub(super) fn open_record(
+    bundle: &WalletBackupBundle,
+    key: &Key32,
+    wallet: &WalletId,
+    legacy: bool,
+    kind: &str,
+) -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
+    let Some(sealed) = bundle.records.get(kind) else {
+        return Ok(None);
+    };
+    let aad = if legacy {
+        file::record_aad(&bundle.vault_id, &bundle.network, &record_id(wallet, kind))
+    } else {
+        bundle_record_aad(&bundle.vault_id, &bundle.network, wallet, kind)
+    };
+    crypto::open(key, sealed, &aad)
+        .map(Some)
+        .ok_or_else(|| VaultError::Corrupt(format!("backup record {kind}")))
+}
+
 /// The wallet's secrets and the payload of `bundle`, under its key `key`.
-fn open_with_key(
+pub(super) fn open_with_key(
     bundle: &WalletBackupBundle,
     key: &Key32,
     wallet: &WalletId,
     legacy: bool,
     header: &[u8],
 ) -> Result<(WalletSecret, Zeroizing<Vec<u8>>), VaultError> {
-    let open_record = |kind: &str| -> Result<Option<Zeroizing<Vec<u8>>>, VaultError> {
-        let Some(sealed) = bundle.records.get(kind) else {
-            return Ok(None);
-        };
-        let aad = if legacy {
-            file::record_aad(&bundle.vault_id, &bundle.network, &record_id(wallet, kind))
-        } else {
-            bundle_record_aad(&bundle.vault_id, &bundle.network, wallet, kind)
-        };
-        crypto::open(key, sealed, &aad)
-            .map(Some)
-            .ok_or_else(|| VaultError::Corrupt(format!("backup record {kind}")))
-    };
+    let open_record = |kind: &str| open_record(bundle, key, wallet, legacy, kind);
     let seed_payload = open_record(REC_SEED)?.ok_or(VaultError::NoSecret)?;
     let (seed, derivation) = decode_seed(&seed_payload)?;
     let secret = WalletSecret {

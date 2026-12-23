@@ -36,7 +36,7 @@ const PHRASE: &str =
 const COIN: u64 = 100_000_000;
 const AMOUNT: u64 = 10_000_000;
 /// Room for the fee of a one-input payment.
-const FEE_ROOM: u64 = 10_000;
+const FEE_ROOM: u64 = 1_000_000;
 const PASS: &[u8] = b"pass phrase";
 /// Our identity, an established contact, one whose request waits, and a
 /// stranger.
@@ -543,6 +543,80 @@ impl Fixture {
     }
 }
 
+/// An approval of one contact's payment pays no other contact, no other
+/// amount and no address, and the address it takes is not one before that.
+#[test]
+fn a_contacts_approval_pays_only_that_contact() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    assert_eq!(
+        terms.payees,
+        [crate::PaymentPayee::Contact {
+            identity: b58(ME),
+            contact: b58(BOB),
+        }]
+    );
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
+    assert_ne!(f.engine.block_on(d.terms()).unwrap().id, terms.id);
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT + 1)).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    let elsewhere = super::test_support::pay(super::test_support::FOREIGN, AMOUNT);
+    d.set_recipients(vec![elsewhere]).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT)).unwrap();
+    assert_eq!(
+        send_failure(prepare(&f.spend(COIN))),
+        SendFailure::GrantInvalid
+    );
+    assert!(f.reserved(BOB).is_none() && f.reserved(CAROL).is_none());
+    let paid_to = paid(&prepare(&grant).unwrap());
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid_to);
+}
+
+/// An approval names the contact's identity, not the name shown for it: the
+/// contact loses the name to another after the approval, and it pays the
+/// contact all the same, never the one who goes by that name now.
+#[test]
+fn an_approval_pays_the_contact_it_named_whatever_name_they_go_by() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    show_username(&f.session, id(BOB), "bob");
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    hide_username(&f.session, id(BOB));
+    show_username(&f.session, id(CAROL), "bob");
+    assert_eq!(f.engine.block_on(d.terms()).unwrap(), terms);
+
+    // Carol can be paid, only not under this approval.
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    let to_carol = f.draft(CAROL);
+    let carols = f.engine.block_on(to_carol.terms()).unwrap();
+    assert_ne!(carols.id, terms.id);
+    let other = (f.engine).block_on(to_carol.prepare_approved(grant.clone(), None));
+    assert_eq!(send_failure(other), SendFailure::GrantInvalid);
+    assert!(f.reserved(CAROL).is_none());
+
+    let sent = (f.engine)
+        .block_on(d.prepare_approved(grant, None))
+        .unwrap();
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid(&sent));
+}
+
 /// The output paying the contact.
 fn paid(p: &PreparedTx) -> String {
     let out = p.summary().outputs.iter().find(|o| !o.is_change).unwrap();
@@ -668,6 +742,10 @@ fn the_estimate_is_the_payment() {
     // The planned size, so the fee; the signed size varies with the
     // signatures' encodings.
     assert_eq!(s.fee, estimate.fee);
+    assert_eq!(
+        s.fee, 22_600,
+        "one coin in, change out, at the recommended rate"
+    );
     assert_eq!(paid(&p), f.contact_address(BOB, 0).to_string());
     let out = s.outputs.iter().find(|o| !o.is_change).unwrap();
     assert!(!out.is_mine, "a contact payment leaves the wallet");
@@ -772,7 +850,7 @@ fn a_grown_fee_is_grant_exceeded() {
     let d = f.draft(BOB);
     let estimate = f.engine.block_on(d.estimate()).unwrap();
     let cap = AMOUNT + estimate.fee;
-    d.set_fee(FeeMode::PerKb(5_000)).unwrap();
+    d.set_fee(FeeMode::PerKb(500_000)).unwrap();
     assert!(matches!(
         send_failure(f.engine.block_on(d.prepare(f.spend(cap)))),
         SendFailure::GrantExceeded { max_duffs, .. } if max_duffs == cap
@@ -1551,6 +1629,7 @@ use platform_wallet::wallet::identity::{ContactProfileEntry, DashPayProfile};
 use crate::platform::money_gate::{Point, Refusal, Subject};
 use crate::platform::money_gate_tests::{
     FakePlatform, Proof, gate_session, gate_session_unlatched, hide_username, show_username,
+    shown_username, verify_username,
 };
 use crate::platform::trust::TrustMode;
 
@@ -2070,6 +2149,46 @@ fn a_payee_name_dropped_during_the_wait_is_refused() {
         platform_error(f.engine.block_on(prepare).unwrap()),
         "platform.context_unavailable"
     );
+}
+
+/// A lookup that finds the payee's name with someone else while their
+/// payment is in the gate takes the name from them once the payment is
+/// through. A name verified before does not refuse the payment.
+#[test]
+fn a_name_found_with_another_waits_for_the_payment_in_the_gate() {
+    let f = fixture(false);
+    show_username(&f.session, id(BOB), "bob");
+    let platform = f.gated(TrustMode::Degraded, Proof::Unverified);
+    verify_username(&f.session, id(BOB), "bob");
+    platform.answer_domain("bob", id(CAROL));
+    f.credit(1, COIN);
+    let prepare = f.spawn_prepare(&f.draft(BOB));
+    wait_until(|| platform.fetches() > 0);
+    let shown = || shown_username(&f.session, f.wallet, id(BOB));
+    (f.session).name_belongs_to("b0b", Some(id(CAROL)));
+    std::thread::sleep(Duration::from_millis(400));
+    assert_eq!(shown().as_deref(), Some("bob"));
+    platform.set_proof(Proof::Verified);
+    f.engine.block_on(prepare).unwrap().expect("Bob is paid");
+    wait_until(|| shown().is_none());
+}
+
+/// A name never verified for the payee, and someone else's now, refuses the
+/// payment in the gate; the name goes, and a retry pays.
+#[test]
+fn an_unverified_name_found_with_another_refuses_once() {
+    let f = fixture(false);
+    show_username(&f.session, id(BOB), "bob");
+    let platform = f.gated(TrustMode::Degraded, Proof::Unverified);
+    platform.answer_domain("bob", id(CAROL));
+    f.credit(1, COIN);
+    let prepare = f.spawn_prepare(&f.draft(BOB));
+    wait_until(|| platform.fetches() > 0);
+    (f.session).name_belongs_to("b0b", Some(id(CAROL)));
+    platform.set_proof(Proof::Verified);
+    assert!(f.engine.block_on(prepare).unwrap().is_err());
+    wait_until(|| shown_username(&f.session, f.wallet, id(BOB)).is_none());
+    f.prepare(&f.draft(BOB)).expect("a retry pays");
 }
 
 /// H-09 (Astra re-check H1): with no fallback latch, a payee whose data has

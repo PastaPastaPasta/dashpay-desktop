@@ -29,8 +29,8 @@ describe("a dropped transaction's details", () => {
   });
 
   it("name the recipient by contact, then label, then address", () => {
-    const counterparty = { identityId: "id", username: "alice", displayName: "Alice A." } as never;
-    expect(recipientOf({ counterparty, label: "Rent", address: "yAddr" })).toBe("Alice A.");
+    const counterparty = { identity: "id", username: "alice", displayName: "Alice A." } as never;
+    expect(recipientOf({ counterparty, label: "Rent", address: "yAddr" })).toBe("Alice A. (@alice)");
     expect(recipientOf({ label: "Rent", address: "yAddr" })).toBe("Rent");
     expect(recipientOf({ label: null, address: "yAddr" })).toBe("yAddr");
     expect(recipientOf({ label: null, address: null })).toBeNull();

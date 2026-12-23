@@ -116,6 +116,7 @@ use crate::vote::VoteSigner;
 use crate::{SignerError, VaultError};
 
 mod compat;
+mod copies;
 mod device;
 mod links;
 pub(crate) mod masternode;
@@ -498,6 +499,7 @@ fn window_purpose(purpose: &GrantPurpose) -> bool {
     matches!(
         purpose,
         GrantPurpose::Spend { .. }
+            | GrantPurpose::Payment { .. }
             | GrantPurpose::PlatformOp { .. }
             | GrantPurpose::ShieldPayment { .. }
             | GrantPurpose::MasternodeWithdraw { .. }
@@ -784,9 +786,21 @@ pub struct CheckedPassphraseChange {
     new: Zeroizing<Vec<u8>>,
     /// Slot P as checked: the vault id and its wrapped data key.
     slot: (Vec<u8>, crypto::Sealed),
+    copies_follow: bool,
     /// Nobody can give the old passphrase any more
     /// ([`Vault::check_lost_passphrase_change`]).
     lost: bool,
+}
+
+impl CheckedPassphraseChange {
+    /// The new passphrase is one the user types: the copies the app made
+    /// under earlier ones follow it ([`Vault::old_copies_follow`]).
+    pub fn copies_follow(self) -> Self {
+        Self {
+            copies_follow: true,
+            ..self
+        }
+    }
 }
 
 impl std::fmt::Debug for CheckedPassphraseChange {
@@ -1225,6 +1239,7 @@ impl Vault {
                         kdf,
                         salt: salt.to_vec(),
                         wrapped_dek,
+                        copies_follow: Some(false),
                     }),
                     None,
                 )
@@ -1331,6 +1346,7 @@ impl Vault {
                 kdf,
                 salt: salt.to_vec(),
                 wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
+                copies_follow: Some(false),
             });
             // Keep `slot_o` recorded until the OS-store copy is actually deleted,
             // so a failed delete or crash never orphans the key without a record.
@@ -1614,6 +1630,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow: false,
             lost: false,
         })
     }
@@ -1636,6 +1653,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow: false,
             lost: true,
         })
     }
@@ -1652,6 +1670,7 @@ impl Vault {
             dek,
             new,
             slot,
+            copies_follow,
             lost,
         } = change;
         let writer = self.writer();
@@ -1678,6 +1697,7 @@ impl Vault {
             kdf,
             salt: salt.to_vec(),
             wrapped_dek: crypto::seal(&kek, &dek[..], &aad)?,
+            copies_follow: Some(copies_follow),
         });
         let retired = device::enrollment(&next);
         next.slot_b = None;
@@ -1867,11 +1887,12 @@ impl Vault {
     /// - `None`: accepted on an unencrypted vault, and on a vault unlocked
     ///   with scope Full except for [`GrantPurpose::requires_credential`]
     ///   purposes, which need the passphrase whenever slot P exists. With
-    ///   slot P, a payment (`Spend`, `PlatformOp`, `MasternodeWithdraw`)
+    ///   slot P, a payment (`Payment`, `Spend`, `PlatformOp`,
+    ///   `MasternodeWithdraw`)
     ///   also needs the open signing window, within its sealed limit; a
     ///   limit of 0 admits none.
     /// - `QuickUnlock` and `Device`: the slot B wrap key, or the device
-    ///   prompt's. Issues `Spend`, `PlatformOp`, `ShieldPayment`,
+    ///   prompt's. Issues `Payment`, `Spend`, `PlatformOp`, `ShieldPayment`,
     ///   `SignMessage` and `MasternodeWithdraw` grants whose value
     ///   ([`GrantPurpose::quick_unlock_value`]) is within the spending limit
     ///   (`QuickUnlockLimitExceeded` above it), only while the passphrase was
@@ -1898,7 +1919,7 @@ impl Vault {
     /// single grant does. Every purpose must be allowed for the credential
     /// ([`Self::authorize`]) or none is issued. With `QuickUnlock` the sum
     /// of the grants' values must be within the spending limit (§3.7), so
-    /// "Accept and pay" (`[PlatformOp{0, accept_cost}, Spend{amount + fee}]`)
+    /// "Accept and pay" (`[PlatformOp{0, accept_cost}, Payment{amount + fee}]`)
     /// reaches the limit once. An empty set is `InvalidArgument`.
     pub fn authorize_set(
         &self,
@@ -3823,6 +3844,35 @@ impl Vault {
         bip39_passphrase: &[u8],
         new_passphrase_bytes: &[u8],
     ) -> Result<Vec<WalletId>, VaultError> {
+        self.recover(
+            wallet,
+            phrase,
+            bip39_passphrase,
+            new_passphrase_bytes,
+            false,
+        )
+    }
+
+    /// [`Self::recover_with_mnemonic`] to a passphrase the user types: what
+    /// the replaced vault left follows it ([`Self::old_copies_follow`]).
+    pub fn recover_to_typed_passphrase(
+        &self,
+        wallet: &WalletId,
+        phrase: &[u8],
+        bip39_passphrase: &[u8],
+        new_passphrase_bytes: &[u8],
+    ) -> Result<Vec<WalletId>, VaultError> {
+        self.recover(wallet, phrase, bip39_passphrase, new_passphrase_bytes, true)
+    }
+
+    fn recover(
+        &self,
+        wallet: &WalletId,
+        phrase: &[u8],
+        bip39_passphrase: &[u8],
+        new_passphrase_bytes: &[u8],
+        copies_follow: bool,
+    ) -> Result<Vec<WalletId>, VaultError> {
         let pw = new_passphrase(new_passphrase_bytes)?;
         let secret = [false, true]
             .into_iter()
@@ -3851,7 +3901,14 @@ impl Vault {
             ),
             (record_id(wallet, REC_SEED), &seed[..]),
         ];
-        let mut lost = self.replace(writer, old, &pw, &payloads, spend_limit_duffs)?;
+        let mut lost = self.replace(
+            writer,
+            old,
+            &pw,
+            &payloads,
+            spend_limit_duffs,
+            copies_follow,
+        )?;
         lost.retain(|w| w != wallet);
         Ok(lost)
     }
@@ -3876,7 +3933,8 @@ impl Vault {
         if Self::state_of(&self.inner()) == LockState::Unlocked {
             return Err(VaultError::InvalidArgument("the vault is open".into()));
         }
-        self.replace(writer, old, &pw, &[], 0)
+        // A secret nobody types: the copies made under earlier passphrases stay.
+        self.replace(writer, old, &pw, &[], 0, false)
     }
 
     /// Replaces `old`, kept aside, with a vault that holds only `payloads`
@@ -3888,6 +3946,7 @@ impl Vault {
         pw: &Zeroizing<Vec<u8>>,
         payloads: &[(String, &[u8])],
         spend_limit_duffs: u64,
+        copies_follow: bool,
     ) -> Result<Vec<WalletId>, VaultError> {
         let held: Vec<WalletId> = old
             .records
@@ -3909,6 +3968,7 @@ impl Vault {
             )?,
             kdf,
             salt: salt.to_vec(),
+            copies_follow: Some(copies_follow),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
         let mut records = BTreeMap::new();

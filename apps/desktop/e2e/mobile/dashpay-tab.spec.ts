@@ -52,8 +52,8 @@ test.describe("a contact's page", () => {
     const errors = trackPageErrors(page);
     await openContact(page, "heidi");
     await expect(page.getByTestId("compact-title")).toHaveText("");
-    await expect(page.locator("#contact-detail-name")).toHaveText("heidi");
-    await expect(page.getByTestId("contact-detail-username")).toHaveText("@heidi");
+    await expect(page.locator("#contact-detail-name")).toHaveText("@heidi");
+    await expect(page.getByTestId("contact-detail").locator(".contact-row-username")).toHaveCount(0);
     await expect(page.getByTestId("contact-detail-relation")).toBeHidden();
     await expect(page.getByTestId("contact-detail").getByText("Request received", { exact: true }).filter({ visible: true })).toHaveCount(0);
     await expect(page.getByTestId("contact-accept-pay")).toHaveCount(0);
@@ -125,8 +125,8 @@ test.describe("Contacts", () => {
 test("Notifications name a waiting request once, under Contact requests", async ({ page }) => {
   await openPhone(page, "dashpay-registered");
   await page.getByTestId("compact-bell").tap();
-  await expect(page.getByTestId("notifications-requests").getByText("heidi", { exact: true })).toBeVisible();
-  await expect(page.getByTestId("bell-event").filter({ hasText: "heidi sent you a contact request" })).toHaveCount(0);
+  await expect(page.getByTestId("notifications-requests").getByText("@heidi", { exact: true })).toBeVisible();
+  await expect(page.getByTestId("bell-event").filter({ hasText: "@heidi sent you a contact request" })).toHaveCount(0);
   await expect(page.getByTestId("bell-event").filter({ hasText: "Grace Hopper sent you a contact request" })).toHaveCount(0);
   await expect(page.getByTestId("bell-event").filter({ hasText: "Bob Builder sent you a payment" })).toHaveCount(1);
   await noOverflow(page);
@@ -240,7 +240,7 @@ test("a contact request that arrives is an OS notification naming the person", a
     { ivan: IDENTITY.ivan, alice: IDENTITY.alice },
   );
   await expect.poll(() => notified(page)).toEqual([
-    { title: "New contact request", body: "Ivan wants to add you as a contact." },
+    { title: "New contact request", body: "Ivan (@ivan) wants to add you as a contact." },
   ]);
 });
 

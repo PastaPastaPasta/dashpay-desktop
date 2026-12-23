@@ -3,6 +3,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ScannedContactInfo } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
+import { shortId } from "./model";
 import {
   AddText,
   AddContactModel,
@@ -122,7 +123,7 @@ describe("eligibility (D4, D13)", () => {
   it("names the candidate by display name, username, then id", () => {
     expect(candidateName({ displayName: "Grace", username: "g", identity: GRACE })).toBe("Grace");
     expect(candidateName({ displayName: null, username: "g", identity: GRACE })).toBe("@g");
-    expect(candidateName({ displayName: null, username: null, identity: GRACE })).toBe(GRACE);
+    expect(candidateName({ displayName: null, username: null, identity: GRACE })).toBe(shortId(GRACE));
   });
 });
 
