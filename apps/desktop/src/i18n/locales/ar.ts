@@ -326,5 +326,5 @@ export const ar: Record<string, Message> = {
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
-  "settings.about.support.introLog": "يتضمن سجلاً بما قام به التطبيق. لا يشمل المبالغ والعناوين والأسماء والمفاتيح، لكنه يُظهر أوقات استخدام التطبيق.",
+  "settings.about.support.introLog": "يتضمن سجلاً بما قام به التطبيق. لا يشمل المبالغ أو العناوين أو الأسماء أو المفاتيح، لكنه يُظهر أوقات استخدام التطبيق.",
 };

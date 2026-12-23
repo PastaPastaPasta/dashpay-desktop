@@ -326,5 +326,5 @@ export const ko: Record<string, Message> = {
   "contacts.pane.moreActions": "추가 작업",
   "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
   "settings.about.license.thirdPartyOpen": "타사 라이선스",
-  "settings.about.support.introLog": "앱이 수행한 작업의 로그가 포함됩니다. 금액, 주소, 이름, 키는 제외됩니다. 단, 앱을 사용한 시간은 나타납니다.",
+  "settings.about.support.introLog": "앱이 수행한 작업의 로그가 포함됩니다. 금액, 주소, 이름, 키는 제외됩니다. 단, 앱을 언제 사용했는지는 나타납니다.",
 };
