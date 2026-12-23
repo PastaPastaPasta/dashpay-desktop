@@ -63,7 +63,7 @@ case ${1:-} in
     build --bins --test '*'
     # These scan other packages' sources and the renderer for signing, vault and key use that must not be there (MG-01,
     # DW-E0-03): they run whichever packages changed.
-    scans='binary(=no_operator_signing) | binary(=engine_only_vault_calls) | binary(=shielded_keyset_in_process)'
+    scans='binary(=no_operator_signing) | binary(=engine_only_vault_calls) | binary(=mg04b_release_check) | binary(=shielded_keyset_in_process)'
     cargo nextest run --locked --workspace --bins --test '*' -E "$packages | $scans"
     ;;
   features)

@@ -696,7 +696,7 @@ test.describe("Backups", () => {
     // The report says where the logs are, and its sheet opens the same folder.
     await page.getByTestId("settings-contact-support").click();
     const sheet = page.getByTestId("contact-support");
-    await expect(sheet.getByTestId("contact-support-diagnostics")).toContainText("Logs: dashpay.log in the logs folder");
+    await expect(sheet.getByTestId("contact-support-diagnostics")).toContainText("Logs: app.log in the logs folder");
     await sheet.getByTestId("contact-support-logs").click();
     await expect.poll(() => world(page, (w) => w.logsOpened ?? 0)).toBe(4);
     await expect(sheet.getByTestId("logs-folder-failed")).toHaveCount(0);

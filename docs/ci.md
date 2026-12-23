@@ -120,8 +120,9 @@ against its base:
 When every Rust-running file is under `rust/crates/<pkg>/` or `rust/bin/<pkg>/`, `changes` outputs those
 packages as `crates`, and `rust-linux` runs only those packages' unit and integration tests. It still compiles the whole
 workspace, because that is the build `main`'s Rust cache holds: `-p <pkg>` resolves other features and compiles Platform's
-crates again. It also still runs the doc tests, the Tauri bindings check and the tests that scan every host package's source: dw-protx's
-`no_operator_signing` (MG-01) and dw-engine's `engine_only_vault_calls` and `shielded_keyset_in_process`.
+crates again. It also still runs the doc tests, the Tauri bindings check and the integration tests that scan other packages' sources: dw-protx's
+`no_operator_signing` (MG-01) and dw-engine's `engine_only_vault_calls`, `mg04b_release_check` and
+`shielded_keyset_in_process`.
 The debug-feature step runs only when `dw-app`, `dwcli` or `dw-engine` is among the packages. Any
 other such file (`rust/Cargo.toml`, `Cargo.lock`, `ci/`, `scripts/`, the renderer files Rust tests read, a
 deleted package) runs the whole workspace, as `main`, nightly and a dispatch always do. `lint`'s
