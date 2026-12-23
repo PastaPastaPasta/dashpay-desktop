@@ -68,7 +68,7 @@ test("extra username registration and primary-name chooser: availability, credit
   await next.click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toHaveText("Confirm your new username");
-  await expect(page.getByTestId("registration-cost")).toHaveText("Paid from your DashPay balance: up to 0.02 tDASH");
+  await expect(page.getByTestId("registration-cost")).toHaveText(/Total, up to.*0\.02 tDASH.*From.*DashPay balance/);
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
 
   // Authorize grant and submit preorder + domain for the current identity.
@@ -151,14 +151,13 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   const locksBefore = await assetLocks(page);
   await page.getByTestId("profile-add-username").click();
   await page.getByTestId("registration-name-field").fill("diana");
-  await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
-  await expect(page.getByTestId("registration-contested")).toBeVisible();
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Costs about 0.22 tDASH.");
   await page.getByTestId("registration-next").click();
 
   await page.getByTestId("instant-offer-decline").click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
-  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.22 tDASH");
-  await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
+  await expect(page.getByTestId("registration-cost")).toContainText("0.22 tDASH");
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 1 hour 30 minutes. If you lose, the voting fee isn't returned.");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
 
@@ -193,7 +192,7 @@ test("contested extra username offers the instant name and quotes both from the 
   await expect(check).toHaveText("Username available");
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
-  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
+  await expect(page.getByTestId("registration-cost")).toContainText("0.24 tDASH");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
   await page.evaluate(() => {
@@ -228,7 +227,7 @@ test("the extra-name pair cannot start when the identity can only fund the conte
   await authorize(page, page.getByTestId("topup-pay"));
   await page.getByTestId("topup-done").click();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
-  await expect(page.getByTestId("registration-cost")).toContainText("up to 0.24 tDASH");
+  await expect(page.getByTestId("registration-cost")).toContainText("0.24 tDASH");
   await expect(page.getByTestId("registration-accept")).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations)).toEqual([]);
 });

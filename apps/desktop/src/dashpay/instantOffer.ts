@@ -54,6 +54,12 @@ export function voteDuration(network: NetworkKind, ms?: number | null): string {
   return spanLong(secs);
 }
 
+/** How long the vote on a name runs from now: an open contest's time left, else a whole vote. */
+export function voteLeft(network: NetworkKind, availability: NameAvailability | undefined, now = Date.now() / 1000): string {
+  if (availability?.kind === "contestOpen" && availability.endsAt !== null && availability.endsAt > now) return spanLong(availability.endsAt - now);
+  return voteDuration(network, availability?.kind === "available" ? availability.votePollMs : undefined);
+}
+
 // ---------------------------------------------------------------------------------------------
 // What became of a registration's temporary name
 

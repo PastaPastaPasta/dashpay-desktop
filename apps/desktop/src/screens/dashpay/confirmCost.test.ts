@@ -1,0 +1,125 @@
+// Confirm, for every way of paying: the username, the total, what pays and, for a voted name, the one line that can
+// cost money, in view with Details closed; everything else only behind Details.
+
+import { createElement } from "react";
+import { renderToStaticMarkup } from "react-dom/server";
+import { beforeEach, describe, expect, it, vi } from "vitest";
+import type { RegistrationQuote } from "../../api/generated/types";
+import type { StatusInputs } from "../../dashpay/status";
+import { RegistrationWizard, type WizardMode } from "../../dashpay/wizard";
+import { ClaimConfirmStep } from "./Claim";
+import { WizardSteps } from "./Registration";
+
+const QUOTE: RegistrationQuote = {
+  contested: true,
+  lockDuffs: 25_000_000,
+  feeDuffs: 2_260,
+  totalDuffs: 25_002_260,
+  remainingCredits: "2000000000",
+  writesCredits: "22700000000",
+  availableDuffs: 10e8,
+  grant: { maxDuffs: 0, maxCredits: "22000000000" },
+  readiness: null,
+  platform: null,
+};
+const SHIELDED: RegistrationQuote = {
+  ...QUOTE,
+  readiness: { denomination: "25000000000", checks: [], readyAt: null, poolNotes: null, poolRequired: 250, change: "100000000000" },
+};
+const PLATFORM: RegistrationQuote = {
+  ...QUOTE,
+  platform: { fundingCredits: "22000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "22481500000" },
+};
+
+const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown }));
+
+vi.mock("../../app/layout", async (original) => ({ ...(await original<object>()), useCompact: () => mock.compact }));
+vi.mock("../../api/queries", async (original) => ({
+  ...(await original<object>()),
+  useBackend: () => ({ locale: "en-US" }),
+  usePoolBalances: () => ({ platform: 0, shielded: 0, shieldedHold: null }),
+}));
+vi.mock("../../onboarding/model", async (original) => ({ ...(await original<object>()), useModel: (model: unknown) => model }));
+vi.mock("../../fiat/rates", async (original) => ({ ...(await original<object>()), useFiat: () => null, FiatLine: () => null }));
+vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
+vi.mock("../../dashpay/queries", async (original) => {
+  const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: false, isSuccess: mock.quote !== undefined, error: null, refetch: () => undefined });
+  return {
+    ...(await original<object>()),
+    useUsernameCheck: () => ({ data: { valid: true, normalized: "a11ce", contested: mock.contested, rules: [] } }),
+    useLabelQuote: read,
+    useClaimQuote: read,
+    useNameCredits: () => ({ ...read(), data: mock.quote && (mock.quote as RegistrationQuote).grant }),
+    useShieldedReadiness: () => null,
+    usePlatformSource: () => undefined,
+    useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
+    useVoteFor: () => "2 weeks",
+  };
+});
+
+const inputs = { amount: (duffs: number) => `${duffs / 1e8} tDASH`, discreet: false, status: { kind: "noIdentity", reason: null } } as unknown as StatusInputs;
+const LOST_PAYMENT = "Goes to a vote for 2 weeks. If you lose, the payment isn&#x27;t returned.";
+const LOST_FEE = "Goes to a vote for 2 weeks. If you lose, the voting fee isn&#x27;t returned.";
+const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
+
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core") {
+  const wiz = new RegistrationWizard({} as never, "w");
+  wiz.begin(mode);
+  if (mode.kind === "core") wiz.setSource(source);
+  wiz.setLabel("alice");
+  wiz.step = "confirm";
+  const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
+  return renderToStaticMarkup(
+    mode.kind === "invitation"
+      ? createElement(ClaimConfirmStep, { wiz, walletId: "w", inputs, network: "testnet" })
+      : createElement(WizardSteps, { wiz, walletId: "w", inputs, network: network as never, onCore: () => undefined }),
+  );
+}
+
+const CASES = [
+  { who: "Dash wallet", mode: { kind: "core" }, source: "core", quote: QUOTE, total: "0.2500226 tDASH", label: "Total", from: "Dash", lost: LOST_PAYMENT },
+  { who: "Shielded", mode: { kind: "core" }, source: "shielded", quote: SHIELDED, total: "0.25 tDASH", label: "Total", from: "Shielded", lost: LOST_PAYMENT },
+  { who: "Platform", mode: { kind: "core" }, source: "platform", quote: PLATFORM, total: "0.224815 tDASH", label: "Total, up to", from: "Platform", lost: LOST_PAYMENT },
+  { who: "DashPay balance", mode: CREDITS, source: "core", quote: QUOTE, total: "0.22 tDASH", label: "Total, up to", from: "DashPay balance", lost: LOST_FEE },
+] as const;
+
+describe.each([{ layout: "window", compact: false }, { layout: "phone", compact: true }])("Confirm on a $layout", ({ compact }) => {
+  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined }));
+
+  it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
+    mock.quote = quote;
+    const html = confirm(mode, source);
+    expect(html).toContain("@alice</p>");
+    expect(html).toContain(`data-testid="registration-fee"`);
+    expect(html).toContain(`>${total}<`);
+    expect(html).toContain(`>${label}<`);
+    expect(html).toContain(`>${from}<`);
+    expect(html).toContain(`>${lost}<`);
+    expect(html).toMatch(/<button[^>]*data-testid="registration-cost-details"/);
+    for (const hidden of ["can&#x27;t be changed", "Network fee", "stays in your DashPay balance", "returns to your Shielded", "leaves your"]) expect(html, hidden).not.toContain(hidden);
+  });
+
+  it.each(CASES)("$who: the vote, what pays and Details are there before the quote", ({ mode, source, from, lost }) => {
+    const html = confirm(mode, source);
+    expect(html).toContain("Working out the fee…");
+    expect(html).toContain(`>${from}<`);
+    expect(html).toContain(`>${lost}<`);
+    expect(html).toContain(`data-testid="registration-cost-details"`);
+    expect(html).not.toContain(`data-testid="registration-fee"`);
+  });
+
+  it("an ordinary name says nothing of a vote", () => {
+    mock.contested = false;
+    mock.quote = { ...QUOTE, contested: false };
+    expect(confirm({ kind: "core" })).not.toContain("registration-confirm-contested");
+  });
+
+  it("an invitation: it pays, and a lost vote costs its voting fee", () => {
+    mock.quote = QUOTE;
+    const html = confirm({ kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null });
+    expect(html).toContain("@alice</p>");
+    expect(html).toContain("nothing is paid from this wallet.");
+    expect(html).toContain(`>${LOST_FEE}<`);
+    expect(html).not.toContain("can&#x27;t be changed");
+  });
+});

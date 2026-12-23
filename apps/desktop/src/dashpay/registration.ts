@@ -55,19 +55,14 @@ const username = (label: string) => ({ username: `@${label}` });
 
 export const REG_COPY = {
   header: (n: 1 | 2) => t("dashpay.registration.header", { n }),
-  name: reg("name", ["title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["title", "addTitle", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
-    message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
-    offer: withTable(reg("confirm.offer", ["networkFee", "total"]), {
-      contested: (duration: string) => t("dashpay.registration.confirm.offer.contested", { duration }),
-    }),
-    contested: (duration: string) => t("dashpay.registration.confirm.contested", { duration }),
-    contestedCredits: (duration: string) => t("dashpay.registration.confirm.contestedCredits", { duration }),
+  name: reg("name", ["title", "addTitle", "field", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
+  confirm: withTable(reg("confirm", ["title", "addTitle", "message", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
+    offer: reg("confirm.offer", ["networkFee", "total"]),
+    vote: (duration: string) => t("dashpay.registration.confirm.vote", { duration }),
+    voteFee: (duration: string) => t("dashpay.registration.confirm.voteFee", { duration }),
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
-    fromCredits: (credits: string, amount: (duffs: number) => string) => t("dashpay.registration.confirm.fromCredits", { amount: amount(creditsToDuffs(credits)) }),
     fromPlatform: (total: string, funding: string, fee: string) => t("dashpay.registration.confirm.fromPlatform", { total, funding, fee }),
     shielded: {
-      leaves: (denomination: string) => t("dashpay.registration.confirm.shielded.leaves", { denomination }),
       fee: (fee: string) => t("dashpay.registration.confirm.shielded.fee", { fee }),
       starts: (start: string, left: string | null) =>
         left === null ? t("dashpay.registration.confirm.shielded.startsNoneLeft", { start }) : t("dashpay.registration.confirm.shielded.starts", { start, left }),
@@ -125,23 +120,40 @@ export const REG_COPY = {
 /** Android's checklist rows, plus the engine's double-hyphen rule. */
 export const RULE_TEXT: Readonly<Record<UsernameRuleName, string>> = reg("rule", ["minLength", "maxLength", "allowedCharacters", "noEdgeHyphen", "noDoubleHyphen"]);
 
-export type AvailabilityTone = "pending" | "ok" | "problem" | "neutral";
+export type AvailabilityTone = "pending" | "ok" | "problem" | "neutral" | "vote";
 
 export interface AvailabilityLine {
   text: string;
   tone: AvailabilityTone;
 }
 
+/** What the name step says of a name the network votes on: how long, and about how much (`null`
+ * while unknown, or when an invitation pays). */
+export interface VoteTerms {
+  duration: string;
+  cost: string | null;
+}
+
+const voteText = ({ duration, cost }: VoteTerms) =>
+  cost === null ? t("dashpay.registration.availability.vote", { duration }) : t("dashpay.registration.availability.voteCost", { duration, amount: cost });
+
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
- * not settled or the answer is not in. */
+ * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
+ * never that it is simply available. */
 export function availabilityLine(
   check: UsernameCheck | undefined,
   availability: NameAvailability | undefined,
   pending: boolean,
   ownIdentity?: string,
+  vote: VoteTerms | null = null,
 ): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
+  if (vote !== null) {
+    if (availability.kind === "available") return { text: voteText(vote), tone: "vote" };
+    if (availability.kind === "contestOpen" || availability.kind === "unknown")
+      return { text: `${t(`dashpay.registration.availability.${availability.kind}`)} ${voteText(vote)}`, tone: "vote" };
+  }
   switch (availability.kind) {
     case "available":
       return { text: t("dashpay.registration.availability.available"), tone: "ok" };
@@ -173,22 +185,22 @@ export function canChoose(check: UsernameCheck | undefined, availability: NameAv
 // Step 2: the cost (IOS-067)
 
 export interface ConfirmModel {
-  /** The fee line's amount: the quote's total (lock and fee); from the Platform balance, what the grant
+  /** The total: the quote's total (lock and fee); from the Platform balance, what the grant
    * binds (the funding and the fee bound), rounded up to the duff. */
   cost: string;
-  /** The fee line's label when it is not the username fee: from the Platform balance, "Total, up to". */
-  label?: string;
+  /** "Total", or from the Platform balance "Total, up to". */
+  label: string;
   /** What a PIN step for this registration repeats as the grant's cap ("Total, up to"): the cost of a
    * Platform quote, whose grant binds exactly that. */
   cap?: string;
+  /** What Details says of the parts. */
   lines: string[];
   /** D5: the quote's total above what the funding can spend now. */
   shortfall: string | null;
 }
 
-/** A Shielded quote's lines (C-funding F20): the denomination that leaves the balance, the fee,
- * what the identity starts with and what stays after the names and the profile (that clause only
- * above zero), the change when there is some, and a note when the denomination is the whole
+/** A Shielded quote's lines (C-funding F20): the fee, what the identity starts with and what stays
+ * after the names and the profile (that clause only above zero), the change when there is some, and a note when the denomination is the whole
  * balance. The quote's grant is the denomination, which pays the names and the profile too; its
  * remaining credits the denomination less the fee, the names and the profile. */
 function shieldedLines(quote: RegistrationQuote, denomination: string, change: string | null, amount: (duffs: number) => string, balanceDuffs: number | null, discreet: boolean): string[] {
@@ -198,14 +210,14 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
   const c = REG_COPY.confirm.shielded;
   const initial = amount(creditsToDuffs(String(start)));
   const balance = start === left ? t("dashpay.identityOnly.starts", { amount: initial }) : c.starts(initial, left > 0n ? amount(creditsToDuffs(String(left))) : null);
-  const lines = [c.leaves(amount(creditsToDuffs(denomination))), c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), balance];
+  const lines = [c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), balance];
   if (discreet) return lines;
   if (change !== null && BigInt(change) > 0n) lines.push(c.change(amount(creditsToDuffs(change))));
   else if (change !== null && balanceDuffs === creditsToDuffs(denomination)) lines.push(c.whole);
   return lines;
 }
 
-/** The phone's cost card for a quote paid from the Dash wallet: the username's price, the network
+/** The parts of a quote paid from the Dash wallet: the username's price, the network
  * fee and the total, and how many contact requests the DashPay balance it starts with pays for
  * (`null` without the cost table). `null` for a Platform or Shielded quote, whose lines say what
  * leaves those balances. */
@@ -240,23 +252,20 @@ const homeActions = (newIdentity: boolean) => (progressOffer(newIdentity) === "o
 export function confirmModel(
   quote: RegistrationQuote,
   amount: (duffs: number) => string,
-  voteFor: string,
   shieldedDuffs: number | null = null,
   discreet = false,
 ): ConfirmModel {
   const r = quote.readiness;
   if (r !== null && r.denomination !== null) {
     const lines = shieldedLines(quote, r.denomination, r.change, amount, shieldedDuffs, discreet);
-    if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
-    return { cost: amount(creditsToDuffs(r.denomination)), lines, shortfall: null };
+    return { cost: amount(creditsToDuffs(r.denomination)), label: REG_COPY.confirm.offer.total, lines, shortfall: null };
   }
   const p = quote.platform;
   const cost = amount(p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs);
   const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
-  if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
   return {
     cost,
-    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : {}),
+    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : { label: REG_COPY.confirm.offer.total }),
     lines,
     shortfall: !p && quote.availableDuffs < quote.totalDuffs ? REG_COPY.confirm.shortfall(amount(quote.totalDuffs)) : null,
   };

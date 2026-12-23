@@ -18,6 +18,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { cameraSupported } from "../../components/cameraScan";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
+import { InfoTip } from "../../components/InfoTip";
 import { CredentialPlace, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
@@ -31,7 +32,7 @@ import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
-import { ErrorLine, InstantConfirmation, StepHeader, useFocusFallback } from "./Registration";
+import { ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, VoteLine } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -170,17 +171,20 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
-      <p className="registration-line verbatim" {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)}>{REG_COPY.confirm.message(wiz.label)}</p>
+      <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
       <InstantConfirmation label={wiz.temporaryLabel} />
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
+        <InfoTip label={tr("common.details")} title={tr("common.details")} testId="registration-cost-details">
+          <p className="registration-line">{REG_COPY.confirm.message}</p>
+        </InfoTip>
       </p>
       {quote.isError && (
         <p className="registration-line registration-problem">
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
       )}
-      {contested && <p className="registration-line">{REG_COPY.confirm.contested(voteFor)}</p>}
+      {contested && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />}
       {recipient && (
         <div className="claim-recipient" data-testid="claim-recipient">
           <label className="registration-accept">

@@ -178,7 +178,7 @@ test("the wizard: the name with its live checks, the cost, then the three steps 
   const field = page.getByTestId("registration-name-field");
   await field.fill("satoshi-fan");
   await inThumbReach(page, "registration-next");
-  await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
+  await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "vote");
   await expect(page.getByTestId("registration-rules").locator("li")).toHaveCount(0);
   await noOverflow(page);
   await page.getByTestId("registration-next").tap();
@@ -203,7 +203,7 @@ for (const os of ["ios", "android"] as const) {
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
     await page.getByTestId("registration-name-field").fill("satoshi-fan");
-    await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
+    await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "vote");
     await page.getByTestId("registration-next").tap();
     const decline = page.getByTestId("instant-offer-decline");
     await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();
