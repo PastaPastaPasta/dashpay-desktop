@@ -40,10 +40,10 @@ import { nextMoveText } from "./sendMatrix";
  * on it (`chosenForYou`), so the choice is never a silent one. A tile that is not picked keeps its
  * reason for a screen reader and as its tooltip. `disabled`: a payment from the form is still under way,
  * so its source stays. */
-export function FromStep({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
-  rows: readonly FromRow[];
-  source: PaySource;
-  onChange: (s: PaySource) => void;
+export function FromStep<S extends string = PaySource>({ rows, source, onChange, chosenForYou = false, onNext, held = null, disabled = false, onFreeCoinJoin }: {
+  rows: readonly FromRow<S>[];
+  source: S;
+  onChange: (s: S) => void;
   chosenForYou?: boolean;
   onNext?: (move: NonNullable<FromRow["next"]>) => void;
   /** What part of the picked Shielded balance waits on an earlier payment. */
@@ -163,7 +163,7 @@ export function FromStep({ rows, source, onChange, chosenForYou = false, onNext,
 /** The chosen source on a phone's From row: its name, its figure and, for the Dash wallet, what of Home's figure
  * that leaves out. The row keeps that third line's room whatever is chosen, so nothing moves as it comes, goes
  * or changes (compact-money.css). */
-function FromValue({ row, id }: { row: FromRow; id: string }) {
+function FromValue({ row, id }: { row: FromRow<string>; id: string }) {
   const detail = row.detail && (row.reason === null || row.source === "core") ? row.detail : null;
   return (
     <span className="pay-from-value" data-testid="pay-from-value">

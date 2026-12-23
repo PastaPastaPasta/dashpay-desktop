@@ -18,6 +18,9 @@ export const DETAILS = [
 
 const detail = (e: unknown) => (isAppError(e) && e.code === "invalid_argument" ? DETAILS.find(([words]) => words.test(e.message))?.[1] : undefined);
 
+/** An order or a swap refused because a payment for it already went, or may have: it must not be paid again. */
+export const alreadyPaid = (e: unknown): boolean => ["pay.error.orderStarted", "pay.error.swapSent"].some((key) => key === detail(e));
+
 /** Whether `errorMessage` says more of `e` than that it went wrong. */
 export const saysWhy = (e: unknown): boolean =>
   e instanceof Said || (isAppError(e) && (detail(e) !== undefined || failureText(e) !== t("onboarding.error.withCode", { code: e.code })));
