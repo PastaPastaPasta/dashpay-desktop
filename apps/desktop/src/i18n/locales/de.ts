@@ -326,4 +326,5 @@ export const de: Record<string, Message> = {
   "contacts.pane.moreActions": "Weitere Aktionen",
   "activity.list.taxCategory": "Steuerkategorie", "activity.list.allCategories": "Alle Kategorien", "activity.tax.title": "Steuerkategorie", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Einnahme", "activity.tax.expense": "Ausgabe", "activity.tax.transferIn": "Übertragung ein", "activity.tax.transferOut": "Übertragung aus", "activity.tax.internal": "Intern", "activity.tax.failed": "Die Steuerkategorie konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.about.license.thirdPartyOpen": "Lizenzen von Drittanbietern",
+  "settings.about.support.introLog": "Enthält ein Protokoll dessen, was die App getan hat. Beträge, Adressen, Namen und Schlüssel sind nicht enthalten. Es zeigt aber, wann die App benutzt wurde.",
 };
