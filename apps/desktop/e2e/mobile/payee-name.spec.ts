@@ -76,8 +76,9 @@ for (const answer of ["theirs", "another's", "none"] as const) test(`the phone's
   await armed(page.getByTestId("pay-confirm-send"));
   await page.getByTestId("pay-confirm-send").tap();
   const prompt = page.getByTestId("fixture-system-prompt");
-  await expect(prompt).toContainText("Send 0.10 tDASH");
-  await expect(prompt).toContainText(`to ${answer === "theirs" ? "@bob" : BOB}`);
+  await expect(prompt).toHaveAttribute("aria-label", "Send 0.10 tDASH");
+  // Face ID's own prompt shows no text.
+  if (os(info.project.name) === "android") await expect(prompt).toContainText(`to ${answer === "theirs" ? "@bob" : BOB}`);
   await page.evaluate(() => window.__dwFixture!.answerPrompt("ok"));
   await page.getByTestId("pay-result-sent").waitFor();
   expect(await paid(page, "core")).toBe(IDENTITY.bob);
