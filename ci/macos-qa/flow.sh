@@ -202,7 +202,8 @@ updates() {
   "$ax" wait "$pid" '^Updates$' 30 || return 1
   # Only a release candidate has the checkbox, off in this fresh data folder.
   local r track=off
-  if "$ax" press "$pid" '^Get release candidates$' 5 AXCheckBox 2>/dev/null; then
+  if "$ax" wait "$pid" '^Get release candidates$' 5 >/dev/null 2>&1; then
+    "$ax" press "$pid" '^Get release candidates$' 30 AXCheckBox || return 1
     track=on
     sleep 2
   fi
