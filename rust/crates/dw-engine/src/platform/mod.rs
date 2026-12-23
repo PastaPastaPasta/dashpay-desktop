@@ -101,6 +101,7 @@ mod recovery_tests;
 mod registration;
 pub(crate) mod registration_flow;
 pub(crate) mod registration_ledger;
+mod registration_look;
 pub(crate) mod registration_platform;
 mod registration_rows;
 mod registration_shielded;
