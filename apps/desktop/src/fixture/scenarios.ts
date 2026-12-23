@@ -900,6 +900,14 @@ function withSyncInfo(t: ThemeName | null, trust: World["trust"], lastPass: Sync
   return w;
 }
 
+/** 56 contacts' accounts still to be built; `paused`: 2, and the last try got nowhere. */
+function withPendingContacts(t: ThemeName | null, paused: boolean): World {
+  const w = withSyncInfo(t, { source: "spv", trustedOnly: false });
+  w.dashpay.startup = { ...w.dashpay.startup, startup: "partialAccountsPending", contactAccountsPending: paused ? 2 : 56 };
+  w.dashpay.contactsPaused = paused;
+  return w;
+}
+
 /** A pass that ended 5 s before FIXTURE_NOW after 3 s. */
 const pass = (found: Partial<SyncPassReport>): SyncPassReport => ({
   startedAt: secs(FIXTURE_NOW) - 8,
@@ -923,6 +931,21 @@ function syncing(): SyncStatus {
     }),
     activePhase: "filters",
     caughtUp: false,
+  };
+}
+
+/** A wallet with many transactions 100,000 blocks into a look through its past ones. */
+function scanning(wentBack = false): SyncStatus {
+  const s = caughtUp();
+  const target = s.tipHeight!;
+  const scan = { fromHeight: target - 400_000, height: target - 300_000, targetHeight: target, blocksRead: 12_840, wentBack, runningSecs: 1_800 };
+  return {
+    ...s,
+    phases: s.phases.map((p) => (p.phase === "filters" ? { ...p, currentHeight: scan.height, done: false } : p)),
+    scan,
+    activePhase: "filters",
+    caughtUp: false,
+    secondsSinceProgress: 0,
   };
 }
 
@@ -2227,6 +2250,12 @@ const SCENARIOS = {
     w.sync = syncing();
     return w;
   },
+  /** A long look through past blocks, and one that began again further back (sync.rs `ScanProgress`). */
+  "sync-long-scan": (t) => ({ ...base(t), sync: scanning() }),
+  "sync-scan-went-back": (t) => ({ ...base(t), sync: scanning(true) }),
+  /** Contact accounts the session goes on building after the bring-up, and a try that got nowhere. */
+  "platform-contacts-building": (t) => withPendingContacts(t, false),
+  "platform-contacts-paused": (t) => withPendingContacts(t, true),
   /** No wallet on the network yet, and no vault. */
   "no-wallet": (t) => {
     const w = base(t);

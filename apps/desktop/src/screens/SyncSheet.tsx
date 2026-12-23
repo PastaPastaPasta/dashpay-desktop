@@ -7,7 +7,7 @@ import { useEffect, useState } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
-import type { SyncPhaseStatus, SyncStatus } from "../api/generated/types";
+import type { ScanStatus, SyncPhaseStatus, SyncStatus } from "../api/generated/types";
 import { useBackend, useSyncStatus } from "../api/queries";
 import { useSyncItems } from "../api/syncItems";
 import { DetailRow } from "../components/detail";
@@ -22,12 +22,25 @@ export const STALL_SECS = 60;
 
 type Translate = ReturnType<typeof useT>;
 
-/** One phase's line: done, waiting for a target, or "current of target (percent)". */
-export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | undefined): string {
+/** A look through past blocks that has run this long is said to be a long one. */
+export const LONG_SCAN_SECS = 60;
+
+/** What to say of a look through past blocks: that it began again further back, and that it is long.
+ * `sinceReading` as in `stalledMinutes`. Nothing while it stalls: the warning says that. */
+export function scanNotes(s: SyncStatus, sinceReading = 0): { wentBack: boolean; long: boolean } {
+  const scan = isSyncing(s) && stalledMinutes(s, sinceReading) === null ? s.scan : null;
+  return { wentBack: !!scan?.wentBack, long: !!scan && scan.runningSecs + sinceReading >= LONG_SCAN_SECS };
+}
+
+/** One phase's line: done, waiting for a target, or "current of target (percent)". The filters' percent
+ * is left out while the wallet's blocks are looked through (`scan`): it counts from block 0, and the
+ * percent above from where the look began. */
+export function phaseText(t: Translate, p: SyncPhaseStatus, locale: string | undefined, scan: ScanStatus | null = null): string {
   if (p.done) return t("shell.sync.done");
   if (p.targetHeight === null || p.targetHeight <= 0) return t("shell.sync.waiting");
   const current = Math.min(p.currentHeight ?? 0, p.targetHeight);
   const n = new Intl.NumberFormat(locale);
+  if (scan && p.phase === "filters") return t("shell.sync.scanAt", { current: n.format(current), target: n.format(p.targetHeight) });
   const percent = wholePercentText(Math.min(current / p.targetHeight, 0.999) * 100, locale);
   return t("shell.sync.progress", { current: n.format(current), target: n.format(p.targetHeight), percent });
 }
@@ -73,6 +86,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const n = new Intl.NumberFormat(locale);
   const since = useSecondsSince(sync);
   const stalled = sync ? stalledMinutes(sync, since) : null;
+  const notes = sync ? scanNotes(sync, since) : null;
   const compact = useCompact();
   // A phone (not a narrow window): Tools ▸ Information there carries the phases.
   const phone = device.info.mobile;
@@ -81,6 +95,16 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
       <p className="sheet-text" data-testid="sync-sheet-state">
         {stateLine(t, sync, items)}
       </p>
+      {notes?.wentBack && (
+        <p className="sheet-text mg-muted" data-testid="sync-sheet-went-back">
+          {t("shell.sync.scanWentBack")}
+        </p>
+      )}
+      {notes?.long && (
+        <p className="sheet-text mg-muted" data-testid="sync-sheet-scan">
+          {t("shell.sync.scanLong")}
+        </p>
+      )}
       {items.filter(Boolean).length > 1 && (
         <section aria-labelledby={compact ? undefined : "sync-items-title"} aria-label={compact ? t("shell.sync.items.title") : undefined}>
           {!compact && (
@@ -123,9 +147,14 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
         <dl className="detail-list card-l1" data-testid="sync-sheet-phases">
           {sync.phases.map((p) => (
             <DetailRow key={p.phase} label={t(`shell.sync.phase.${p.phase}`)} testId={`sync-phase-${p.phase}`}>
-              <span className={sync.activePhase === p.phase && !p.done ? "sync-phase-active" : undefined}>{phaseText(t, p, locale)}</span>
+              <span className={sync.activePhase === p.phase && !p.done ? "sync-phase-active" : undefined}>{phaseText(t, p, locale, sync.scan)}</span>
             </DetailRow>
           ))}
+          {sync.scan && (
+            <DetailRow label={t("shell.sync.blocksRead")} testId="sync-blocks-read">
+              {n.format(sync.scan.blocksRead)}
+            </DetailRow>
+          )}
           {sync.tipHeight !== null && (
             <DetailRow label={t("shell.sync.latestBlock")} testId="sync-tip">
               {sync.tipTime !== null

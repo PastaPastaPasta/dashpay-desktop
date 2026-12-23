@@ -747,6 +747,8 @@ pub struct DeviceUnlock {
     /// ([`Self::is_unproven`]). With each, the slots it was to replace.
     unproven: Mutex<HashMap<String, Vec<Slot>>>,
     unsettled: Mutex<Weak<NetworkSession>>,
+    /// Held while a lost PIN is replaced ([`Self::replacing_pin`]).
+    replacing: Arc<()>,
     /// What the PIN probe knows ([`Self::pin_probe`]).
     pin_probe: Arc<Mutex<ProbeCache>>,
     seal_length: Arc<SealLength>,
@@ -766,6 +768,7 @@ impl Default for DeviceUnlock {
             spent: Arc::default(),
             unproven: Mutex::default(),
             unsettled: Mutex::new(Weak::new()),
+            replacing: Arc::default(),
             pin_probe: Arc::new(Mutex::new(ProbeCache::default())),
             seal_length: Arc::default(),
             #[cfg(test)]
@@ -785,7 +788,10 @@ fn opens_vault(store: &dyn DeviceSecretStore, dir: &Path, vault_id: &[u8]) -> bo
     [SlotKind::Device, SlotKind::Pin].into_iter().any(|kind| {
         let index = match read_index(dir, kind) {
             Ok(index) => index,
-            Err(_) => return true,
+            Err(e) => {
+                tracing::warn!(error = %e, ?kind, "an unlock slot could not be read; no automatic backup is made");
+                return true;
+            }
         };
         index.is_some_and(|i| {
             i.slot_of(&id).is_some_and(|label| {
@@ -1012,6 +1018,12 @@ impl DeviceUnlock {
         self.changes.lock().await
     }
 
+    /// While held, [`Self::bound`] is true: the index names the new PIN's
+    /// slot before it has a seal, and the lost one no more.
+    pub(crate) fn replacing_pin(&self) -> Arc<()> {
+        Arc::clone(&self.replacing)
+    }
+
     /// See [`PinLimit`].
     pub(crate) async fn pin_limit(&self) -> PinLimit<'_> {
         PinLimit(self.limit.lock().await)
@@ -1082,10 +1094,16 @@ impl DeviceUnlock {
     }
 
     /// For the engine's automatic backups of the vault in `dir`
-    /// ([`opens_vault`]); reads the store installed by then.
+    /// ([`opens_vault`]); reads the store installed by then. True while a
+    /// lost PIN is replaced.
     pub(crate) fn bound(&self, dir: PathBuf) -> dw_engine::backup::DeviceBound {
         let store = Arc::clone(&self.store);
+        let replacing = Arc::downgrade(&self.replacing);
         Arc::new(move |vault_id| {
+            // Its own handle is the first.
+            if replacing.strong_count() > 1 {
+                return true;
+            }
             let store = Arc::clone(&store.read().unwrap_or_else(|p| p.into_inner()));
             opens_vault(&*store, &dir, vault_id)
         })

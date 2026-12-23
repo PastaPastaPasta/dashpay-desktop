@@ -96,7 +96,7 @@ export const tools = {
     heldStartingUp: "Sync now waits until DashPay has started.",
     requested: "Started in the background. This card may not show when it ends.",
     requestFailed: "Could not ask for a DashPay pass: {error}",
-    pendingContactsNote: "They're built after an unlock or the DIP-15 contact rescan.",
+    pendingContactsNote: "They're built in the background while the wallet is unlocked.",
     identityScan: "Identity scan",
     lastPass: "Last pass",
     pendingContacts: "Contact accounts waiting to be built",
