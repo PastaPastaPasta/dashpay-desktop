@@ -10,7 +10,7 @@ use dw_vault::{MemoryOsStore, OsSecretStore};
 
 use super::*;
 use crate::api::gift_cards::store::{AccessToken, Account, Change, Order, PiggySession, WalletStore};
-use crate::api::gift_cards::{Context, GiftAccount, GiftCards, GiftInvoice, GiftOrder};
+use crate::api::gift_cards::{Context, GiftAccount, GiftCards, GiftInvoice, GiftOrder, GiftSignup};
 use crate::ipc_tests::Demo;
 
 /// A regtest session holding one wallet with a seed; the gift card code
