@@ -64,10 +64,14 @@ not_ui_tests='^apps/desktop/e2e/(mobile/.*\.spec\.ts|.*\.png)$'
 # Drive's destination rule (#2729).
 fee_paths='^rust/crates/dw-engine/src/masternodes/withdrawal/(drive\.rs|tests\.rs|tests/drive_)|^rust/crates/dw-engine/src/platform/(credit_costs\.rs|credit_transfer\.rs|withdrawal\.rs|shielded_pool\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
 guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
+controls=false
 lint=false rust=false renderer=false ui=false guard=false fees=false any=false full=false crates=""
 add_crate() { [[ " $crates " == *" $1 "* ]] || crates="$crates $1"; }
 while IFS= read -r -d '' f; do
   any=true
+  case $f in
+    .github/* | ci/* | scripts/* | rust/.cargo/* | rust/.config/* | rust/rust-toolchain.toml*) controls=true ;;
+  esac
   read_by=$(readers "$f")
   if [[ $f =~ $docs && $f != rust/* && ! $f =~ $docs_code && -z $read_by ]]; then kind=docs
   elif [[ $f =~ $renderer_only && -z $read_by ]]; then kind=renderer renderer=true
@@ -94,7 +98,7 @@ done < "$changed"
 [[ $any == true ]] || rust=true renderer=true ui=true guard=true
 [[ $any == true && $full == false ]] || crates=""
 [[ $rust == false ]] || lint=true
-if [[ ${DRAIN_BATCH:-off} == on && $FUNDS_FULL_SUITE != true ]]; then
+if [[ ${DRAIN_BATCH:-off} == on && $FUNDS_FULL_SUITE != true && $controls == false ]]; then
   rust=false
   crates=""
 fi

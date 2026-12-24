@@ -22,8 +22,7 @@ RUST = "Rust tests (Linux)"
 CHANGES = "What this pull request changes"
 UI = "UI tests (Playwright, axe)"
 REVIEW = "PastaClaw review"
-POLICY = {".github/CODEOWNERS", "ci/funds-paths.txt", "ci/github/funds-gate.py", "ci/github/drain-batch.py",
-          "ci/github/main-result.sh", ".github/workflows/drain-batch.yml", ".github/workflows/ci.yml"}
+CONTROLS = (".github/", "ci/", "scripts/", "rust/.cargo/", "rust/.config/", "rust/rust-toolchain.toml")
 REQUIRED = {CHANGES, UI, RUST, "Rust lint (fmt, clippy)", "Tauri renderer (tokens, tsc, vitest)",
             "Android compile (phone app)", "iOS compile (phone app)"}
 VISUAL = re.compile(r"Visual: [1-9]\d* passed, 0 failed; e2e .+: [1-9]\d* passed, 0 failed "
@@ -114,6 +113,7 @@ def ready(number, base, expected=None):
             "GitHub requires review or changes")
     files, complete, comments = funds.fetch(REPO, number, info)
     require(complete, "truncated PR file list")
+    require(not any(path.startswith(CONTROLS) for path in files), "CI controls require the standalone drain")
     owner_review(number, head, files)
     passed, _, lines = funds.evaluate(head, files, comments, funds.load_patterns())
     require(passed, "\n".join(lines))
@@ -121,15 +121,14 @@ def ready(number, base, expected=None):
         require(any(not code and (m := VISUAL.fullmatch(line)) and head.startswith(m[1])
                     for code, line in funds.record_lines((info["body"] or "").replace("\r", ""))),
                 "missing passing Visual and e2e line at this head")
-    return head, files, info["merge_commit_sha"]
+    return head, info["merge_commit_sha"]
 
 
 def members(numbers, base):
     heads = []
     for number in numbers:
-        head, files, _ = ready(number, base)
+        head, _ = ready(number, base)
         require(head not in heads, "duplicate PR head")
-        require(len(numbers) == 1 or not POLICY.intersection(files), "land merge policy changes alone")
         heads.append(head)
     return heads
 
@@ -201,7 +200,7 @@ def land(numbers, base, heads, run_id):
 def merge_members(numbers, base, heads, trees, run_id, run):
     for number, head, tree in zip(numbers, heads, trees):
         green_main(base)
-        _, _, preview = ready(number, base, head)
+        _, preview = ready(number, base, head)
         verify_merge(preview, base, head, tree)
         require(api("actions/variables/DW_DRAIN_BATCH")["value"] == "on", "train disabled")
         latest = api(f"actions/runs/{run_id}")

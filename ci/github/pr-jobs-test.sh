@@ -54,6 +54,8 @@ expect() {
 }
 
 css=apps/desktop/src/styles/app.css pkg=apps/desktop/package.json engine=rust/crates/dw-engine
+DRAIN_BATCH=on expect "a CI change still tests the workspace" "rust=true crates=" .github/workflows/ci.yml 's/x/y/'
+DRAIN_BATCH=on expect "the test scripts keep individual checks" "rust=true crates=" ci/github/rustc-one-large.sh 's/x/y/'
 DRAIN_BATCH=on expect "the train defers workspace tests but keeps lint and fee bounds" "rust=false crates= lint=true renderer=true fees=true" "$engine/src/platform/credit_costs.rs" 's/x/y/'
 DRAIN_BATCH=on expect "a new Platform pin still needs fee bounds" "rust=false fees=true" rust/Cargo.toml 's/rev = "1"/rev = "2"/'
 DRAIN_BATCH=on expect "the train keeps Playwright" "rust=false renderer=true ui=true" "$css" 's/x/y/'

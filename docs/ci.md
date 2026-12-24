@@ -45,7 +45,10 @@ With `DW_DRAIN_BATCH=on`, in-repository non-bot PRs into `main` defer workspace 
 [the merge train](#merging-to-main). The path table below describes the default with the switch off.
 Lint, renderer, phone, Playwright and fee checks retain their path filters. The Rust aggregate is skipped
 unless it needs to enforce fee bounds. `FUNDS_FULL_SUITE=true` restores the ordinary per-PR Rust selection
-including its full funds checks. Forks, bots and other bases retain the original selection.
+including its full funds checks. Forks, bots, other bases and changes to CI controls
+(`.github/`, `ci/`, `scripts/`, `rust/.cargo/`, `rust/.config/` or `rust/rust-toolchain.toml`) retain the original
+selection. The train refuses these PRs. Use the standalone maintainer drain after checking the individual results.
+A staged dispatch reads its workflow from the staged branch, so the train cannot accept changes to its own test machinery.
 
 **Main.** Pull requests skip most Playwright runs and often test only the packages they change, so `main` needs the
 full suite, but not on every merge: 31 merges a day used to replace each other's pending runs, and `main` once went
@@ -398,8 +401,8 @@ A green PR can still show **Blocked**. Ruleset `drain-batch-only` (28329959) req
 ### Running a batch
 
 The maintainer or existing drain service supplies **one ordered list of one to eight** reviewed, same-repository,
-non-bot PRs targeting `main`. Group independent changes that can ship separately. Put merge-policy changes
-in their own batch. Collect ready PRs before starting a test. Four Rust PRs in one passing batch use one
+non-bot PRs targeting `main`. Group independent changes that can ship separately. Keep CI controls out of the batch.
+Collect ready PRs before starting a test. Four Rust PRs in one passing batch use one
 workspace build and integration run instead of four, plus the unchanged individual checks and main cadence.
 A failed batch costs another run. Measure actual runner minutes, retries and batch sizes after rollout.
 
@@ -449,7 +452,8 @@ for a subset or a new base. Remove an abandoned staging branch with
    [#2707](https://github.com/dashpay/dashpay-desktop/pull/2707), which can close after this lands.
 2. Run `plan` and `test` on two ready PRs with the switch off. Verify the staged SHA, the successful Rust
    aggregate and all three shards. Configure the maintainer drain to call these steps and `land` on success.
-   Pause the old status publisher and any concurrent merges before enabling the switch.
+   Disable automatic legacy status publication before enabling the switch. Reserve the standalone drain
+   for excluded PRs and recovery, with no other writer running.
 3. Run `gh variable set DW_DRAIN_BATCH --repo dashpay/dashpay-desktop --body on`. Land the canary if the
    base and heads still match. Check the next PR's skipped workspace jobs, applicable fee checks and build
    pool routing, the status link, and the usual main push results. Keep nightly and release checks enabled.

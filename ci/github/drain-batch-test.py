@@ -139,6 +139,8 @@ class Train(unittest.TestCase):
         self.files = ["rust/crates/dw-engine/src/wallets.rs"]
         self.refused("MISSING")
         self.files = ["ci/github/pr-jobs.sh"]
+        self.refused("standalone drain")
+        self.files = ["rust/Cargo.lock"]
         self.reviews = [{"user": {"login": "thepastaclaw"}, "state": "APPROVED", "commit_id": "old"}]
         self.refused("code-owner")
         self.files = ["apps/desktop/src/app.ts"]
