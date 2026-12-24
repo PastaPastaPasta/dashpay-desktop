@@ -77,7 +77,9 @@ struct Fixture {
     wallet: WalletId,
 }
 
-fn fixture(encrypted: bool) -> Fixture {
+/// An engine over a new data folder, its regtest session open and its vault
+/// made, with no wallet.
+fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -107,6 +109,11 @@ fn fixture(encrypted: bool) -> Fixture {
     engine
         .block_on(session.vault_op(move |v| v.create(pass)))
         .unwrap();
+    (dir, engine, session)
+}
+
+fn fixture(encrypted: bool) -> Fixture {
+    let (dir, engine, session) = new_folder(encrypted);
     let wallet = engine
         .block_on(session.import_wallet(
             Zeroizing::new(PHRASE.as_bytes().to_vec()),
@@ -130,6 +137,31 @@ fn fixture(encrypted: bool) -> Fixture {
 }
 
 impl Fixture {
+    /// The wallet backed up now and restored into another data folder.
+    fn restored_elsewhere(&self) -> Self {
+        let (dir, engine, session) = new_folder(false);
+        let path = dir.path().join("wallet.dwbackup");
+        let pass = || Some(Zeroizing::new(b"bk".to_vec()));
+        self.engine
+            .block_on(
+                self.session
+                    .backup_wallet(self.wallet, path.clone(), pass()),
+            )
+            .unwrap();
+        let restored = engine
+            .block_on(session.restore_backup(path, pass()))
+            .unwrap();
+        assert_eq!(restored, [self.wallet]);
+        let f = Self {
+            _dir: dir,
+            engine,
+            session,
+            wallet: self.wallet,
+        };
+        f.gave(FALLBACK);
+        f
+    }
+
     fn appdb(&self) -> Arc<AppDb> {
         self.session.live().unwrap().appdb
     }

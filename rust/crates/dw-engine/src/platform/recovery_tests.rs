@@ -2389,18 +2389,19 @@ fn a_search_asks_again_about_open_indexes_too() {
 }
 
 /// The search before a registration asks past what it walks from index 0.
-/// An identity it finds there counts, whatever the rest came to.
+/// An identity it finds there is stored, though the search fails while another
+/// index has no answer.
 #[test]
 fn the_search_before_paying_asks_again_about_open_indexes() {
-    for (held, expected) in [
-        (None, Err(PlatformError::Unavailable)),
-        (Some(SECOND), Ok(1)),
-    ] {
+    for held in [None, Some(SECOND)] {
         let dir = dw_testutil::private_tempdir();
         let answers = Arc::new(Mutex::new(HashMap::from([(3, None), (17, held)])));
         let (engine, s, id, asked) = with_open_indexes(dir.path(), &[3, 17], answers);
         let searched = engine.block_on(s.search_identities_of(id, 5));
-        assert_eq!(searched, expected);
+        assert_eq!(searched, Err(PlatformError::Unavailable));
+        let manager = s.manager().unwrap();
+        let stored = engine.block_on(super::recovery::wallet_identities(&manager, id));
+        assert_eq!(stored.contains(&Identifier::from(SECOND)), held.is_some());
         assert_eq!(*guard(&asked), [17]);
         let left = record_scan(&engine, &s, id, None);
         assert!(!left.contains(&17), "{left:?}");

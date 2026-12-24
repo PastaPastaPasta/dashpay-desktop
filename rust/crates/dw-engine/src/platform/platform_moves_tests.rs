@@ -1788,6 +1788,19 @@ pub(crate) async fn set_record_state(
         .unwrap();
 }
 
+type Meanwhile = Box<dyn FnOnce(&dw_appdb::AppDb) + Send>;
+
+/// What runs once between the two reads of [`published_fallbacks`], by the
+/// database read.
+static BETWEEN_READS: Mutex<BTreeMap<usize, Meanwhile>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn between_reads(db: &dw_appdb::AppDb) {
+    let run = (BETWEEN_READS.lock().unwrap()).remove(&(std::ptr::from_ref(db) as usize));
+    if let Some(run) = run {
+        run(db);
+    }
+}
+
 static FAILING_ARMS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
 
 /// The next arming of a `FromShielded` record of the session's wallets
@@ -2778,6 +2791,45 @@ fn a_published_fallback_with_no_record_is_never_given_again() {
         Ok(with_payment_pool(&wallet, |pool, _| Ok(pool.addresses()[&deep.0].is_used())).await?)
     });
     assert!(used.unwrap());
+}
+
+/// A restored row marked and deleted, or given another fallback, between the
+/// two reads of what to read alone: its old fallback is still read alone.
+/// Mutant: read the marks before the rows.
+#[test]
+fn a_fallback_taken_out_of_its_row_meanwhile_is_still_read_alone() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let old = bech32m(&addresses[1], w.network());
+    let draft = insert_shielded_row(&w, &old, "keys_prepared", false);
+    let (id, mark) = (w.f.wallet, dw_appdb::dp_registration_published(&old));
+    let appdb = w.f.s.live().unwrap().appdb;
+    let row = (appdb.registration_row(&id.to_string(), draft).unwrap()).unwrap();
+    BETWEEN_READS.lock().unwrap().insert(
+        Arc::as_ptr(&appdb) as usize,
+        Box::new(move |db| {
+            let wallet = id.to_string();
+            db.set_setting_durable(&dw_appdb::local_scope(&wallet), &mark, Some("1"))
+                .unwrap();
+            assert!(
+                db.delete_registration(&wallet, draft, row.owner, &row.phase, None)
+                    .unwrap()
+            );
+        }),
+    );
+    let alone = |w: &World| {
+        w.call(|_, s, _, id| async move { Ok(published_fallbacks(&s, id).await?) })
+            .unwrap()
+    };
+    let during = alone(&w);
+    assert!(
+        (BETWEEN_READS.lock().unwrap())
+            .get(&(Arc::as_ptr(&appdb) as usize))
+            .is_none()
+    );
+    assert!((appdb.registration_row(&id.to_string(), draft).unwrap()).is_none());
+    assert_eq!(during, BTreeSet::from([addresses[1]]));
+    assert_eq!(alone(&w), during);
 }
 
 /// F13: the fallback of a restored row that names no identity may be published

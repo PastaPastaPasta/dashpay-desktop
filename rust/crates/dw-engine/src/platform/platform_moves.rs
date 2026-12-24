@@ -3199,8 +3199,11 @@ async fn published_fallbacks(
     // another, so one of the two reads has it whatever runs in between.
     let (rows, given, marked) = session
         .appdb_op(move |db| {
+            let rows = db.registration_rows(&id)?;
+            #[cfg(test)]
+            tests::between_reads(db);
             Ok((
-                db.registration_rows(&id)?,
+                rows,
                 db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?,
                 db.settings_with_prefix(&scope, prefix)?,
             ))
