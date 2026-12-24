@@ -2418,10 +2418,10 @@ pub(super) async fn send_armed(
         )),
         _ => None,
     };
-    let _purchase = match to {
+    let purchase = match to {
         To::Core(address, Some(purchase)) => {
             let pays = (address, quote.credits);
-            Some(PurchaseSlot::set(session, wallet, purchase, pays))
+            Some(PurchaseSlot::set(session, wallet, purchase, pays)?)
         }
         _ => None,
     };
@@ -2441,7 +2441,7 @@ pub(super) async fn send_armed(
     })
     .await;
     let record = intent.as_ref().and_then(IntentSlot::record);
-    drop(intent);
+    drop((intent, purchase));
     permit.finish(sent.is_ok());
     session
         .hub

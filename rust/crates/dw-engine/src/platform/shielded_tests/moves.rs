@@ -3934,8 +3934,8 @@ fn every_transition_of_a_move_for_a_purchase_names_it() {
         }
     }
 
-    // Cut off between its transitions. The tag does not cover the payment:
-    // an older app, which drops the field, finishes the record too.
+    // Cut off between its transitions. The tag does not cover the payment,
+    // so an older app finishes the record too.
     let fx = Fixture::new(0);
     let notes = nine();
     let mut record = tagged(
@@ -3997,15 +3997,72 @@ fn a_stopped_purchases_move_is_never_finished() {
     }
 }
 
-/// A record of a version before the payment was kept reads without one, and
-/// one with none is written as that version wrote it.
+/// A move's payment is no part of its record, which is written as a version
+/// before payments were kept writes it: such an app rewrites the record and
+/// leaves the payment, which goes with the record in the end.
 #[test]
-fn a_record_from_before_purchases_were_named_reads_and_writes_as_before() {
-    let record = record_of(&nine(), 7 * DASH, &[]);
-    let written = serde_json::to_string(&record).unwrap();
-    assert!(!written.contains("purchase"), "{written}");
-    assert_eq!(
-        serde_json::from_str::<MoveRecord>(&written).unwrap(),
-        record
+fn a_moves_purchase_outlives_an_older_app_rewriting_its_record() {
+    use super::super::incoming::PurchaseIntent;
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = record_of(&notes, 7 * DASH, &[StepNote::Done, StepNote::Planned]);
+    let bare = serde_json::to_string(&record).unwrap();
+    let purchase = PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    };
+    record.purchase = Some(purchase.into());
+    assert_eq!(serde_json::to_string(&record).unwrap(), bare);
+    let mut record = tagged(&fx, &record);
+    put_as_is(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let read = || fx.engine.block_on(read_all(&s, wallet));
+    assert_eq!(read(), [record.clone()]);
+
+    record.steps[1].noted = StepNote::Done;
+    let rewritten = serde_json::to_string(&record).unwrap();
+    (fx.engine).block_on(write_raw(&s, wallet, "feed", &rewritten));
+    assert_eq!(read(), [record.clone()]);
+
+    let lib = wallet_of(notes);
+    for step in &record.steps {
+        spend_notes(&lib, step);
+    }
+    run(&fx, &lib, move |s, lib| async move {
+        prune_now(&s, wallet, &*lib).await
+    });
+    assert!(read().is_empty());
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let left = (fx.engine)
+        .block_on(s.appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-move")))
+        .unwrap();
+    assert_eq!(left, []);
+}
+
+/// A payment that could not be found again by its order is refused, and so
+/// is one for a move that never reaches the Dash wallet.
+#[test]
+fn a_move_is_refused_for_a_purchase_it_could_not_be_found_by() {
+    use super::super::incoming::PurchaseIntent;
+    let of = |provider: &str, order: &str, duffs| PurchaseIntent {
+        provider: provider.into(),
+        order: order.into(),
+        duffs,
+    };
+    let fx = Fixture::new(0);
+    let asked = |to: To, purchase: PurchaseIntent| {
+        let dashpay = fx.s.dashpay(fx.wallet);
+        let call = dashpay.shielded_move(to, DASH, "none".into(), false, None, Some(purchase));
+        let refused = fx.engine.block_on(call).unwrap_err();
+        refused.code() == "invalid_argument"
+    };
+    assert!(asked(To::Platform, of("piggy", "7", 1)));
+    assert!(asked(To::Core, of("", "7", 1)));
+    assert!(asked(To::Core, of("piggy", "", 1)));
+    assert!(asked(To::Core, of("piggy", "7", 0)));
+    assert!(
+        !asked(To::Core, of("piggy", "7", 1)),
+        "refused for its grant"
     );
 }

@@ -82,6 +82,7 @@
 //! transfer leaves it and this list read after can still count it twice,
 //! or the reverse can miss it, for the time between the two reads.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
@@ -89,6 +90,7 @@ use dashcore::ScriptBuf;
 use dashcore::address::NetworkUnchecked;
 use dashcore::hashes::sha256;
 use dpp::balances::credits::CREDITS_PER_DUFF;
+use dw_appdb::dispatch::ShieldedArtifact;
 use platform_wallet::PlatformWallet;
 use serde::{Deserialize, Serialize};
 
@@ -99,6 +101,7 @@ use super::platform_moves::{
     self, FromShieldedRecord, FromShieldedSource, MoveKind, MoveRecord, Snapshot,
 };
 use super::shielded_kept::{self, Awaited, OwnWithdrawal, Standing, Unlock};
+use super::shielded_move::{self, ShieldedMoveTo};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -169,6 +172,39 @@ impl PurchaseLink {
 impl MovePurchase {
     pub(super) fn is_for(&self, provider: &str, order: &str) -> bool {
         self.order == order_hash(provider, order)
+    }
+
+    /// It and the move `id` made for it as one settings key past its prefix.
+    pub(super) fn key_of(&self, id: &str) -> String {
+        format!("{}:{}:{id}", self.order, self.duffs)
+    }
+
+    /// The move id and the payment [`Self::key_of`] wrote.
+    pub(super) fn of_key(key: &str) -> Option<(String, Self)> {
+        let mut parts = key.splitn(3, ':');
+        let (order, duffs, id) = (parts.next()?, parts.next()?, parts.next()?);
+        let purchase = Self {
+            order: order.to_owned(),
+            duffs: duffs.parse().ok()?,
+        };
+        Some((id.to_owned(), purchase))
+    }
+}
+
+impl PurchaseIntent {
+    /// Refuses a move to `to` that could not be found by this payment again:
+    /// only one to Core is linked, and by an order and an amount.
+    pub(super) fn check(&self, to: ShieldedMoveTo) -> Result<(), PlatformError> {
+        let detail = if to != ShieldedMoveTo::Core {
+            "a purchase is paid from the Dash wallet"
+        } else if self.provider.is_empty() || self.order.is_empty() || self.duffs == 0 {
+            "a purchase names its seller, its order and its amount"
+        } else {
+            return Ok(());
+        };
+        Err(PlatformError::InvalidArgument {
+            detail: detail.into(),
+        })
     }
 }
 
@@ -501,7 +537,8 @@ impl DashPay {
 
 /// The gift card payment of the wallet's withdrawal about to sign, standing
 /// while this lives: `send_armed` sets it under the wallet's shielded lock,
-/// so the wallet's next accepted withdrawal is the one made for it.
+/// so the wallet's next accepted withdrawal is the one made for it. A second
+/// one is refused while it stands.
 pub(super) struct PurchaseSlot<'a> {
     session: &'a NetworkSession,
     wallet: WalletId,
@@ -513,15 +550,22 @@ impl<'a> PurchaseSlot<'a> {
         wallet: WalletId,
         purchase: &MovePurchase,
         (to, credits): (&dashcore::Address, u64),
-    ) -> Self {
+    ) -> Result<Self, PlatformError> {
         let link = PurchaseLink {
             purchase: purchase.clone(),
             script: hex::encode(to.script_pubkey().as_bytes()),
             credits,
             at: unix_now(),
         };
-        guard(&session.platform.purchase_intents).insert(wallet, link);
-        Self { session, wallet }
+        match guard(&session.platform.purchase_intents).entry(wallet) {
+            Entry::Occupied(_) => Err(PlatformError::Internal {
+                detail: "another withdrawal's purchase stands".into(),
+            }),
+            Entry::Vacant(slot) => {
+                slot.insert(link);
+                Ok(Self { session, wallet })
+            }
+        }
     }
 }
 
@@ -580,6 +624,71 @@ fn links_of(rows: Vec<(String, Option<String>)>, order: &str) -> (Links, Vec<Opt
     (links, damaged)
 }
 
+/// A transition of a move made for a gift card payment that was handed to
+/// the library, as the move's own record has it.
+pub(super) struct HandedStep {
+    pub(super) link: PurchaseLink,
+    /// The nullifiers of the notes it spends, sorted.
+    pub(super) notes: Vec<[u8; 32]>,
+    /// Its activity row, once the record names it.
+    pub(super) activity: Option<[u8; 32]>,
+    /// Its outcome was noted: it went, or may have.
+    pub(super) sent: bool,
+}
+
+impl PurchaseLink {
+    pub(super) fn of_step(
+        purchase: MovePurchase,
+        script: &ScriptBuf,
+        credits: u64,
+        at: u64,
+    ) -> Self {
+        Self {
+            purchase,
+            script: hex::encode(script.as_bytes()),
+            credits,
+            at,
+        }
+    }
+}
+
+/// The links of `steps`, by the activity of the spend that took each one's
+/// notes: an older app that finishes a move writes none (#2688). One that
+/// went, or may have, and that nothing names fails the read; one with no
+/// noted outcome never went where the journal, written before a send, has
+/// none of its notes.
+fn handed_links(
+    steps: Vec<HandedStep>,
+    artifacts: Option<&[ShieldedArtifact]>,
+) -> Result<Links, PlatformError> {
+    let mut links = Links::new();
+    for step in steps {
+        let mut found = false;
+        for a in artifacts.unwrap_or_default() {
+            let mut took: Vec<[u8; 32]> = a.selected.iter().map(|(n, _)| *n).collect();
+            took.sort_unstable();
+            if took == step.notes {
+                found = true;
+                let link = PurchaseLink {
+                    at: a.at,
+                    ..step.link.clone()
+                };
+                links.insert(a.activity, link);
+            }
+        }
+        if let Some(id) = step.activity {
+            found = true;
+            links.entry(id).or_insert(step.link);
+        }
+        if !found && (step.sent || artifacts.is_none()) {
+            return Err(PlatformError::Storage {
+                detail: "a transition of a gift card order's move has no record".into(),
+            });
+        }
+    }
+    Ok(links)
+}
+
 /// `DashPay::purchase_moves`: the withdrawals linked to `order` that went or
 /// still may ([`shielded_kept::may_still_pay`]). One of them whose link does
 /// not read fails the call.
@@ -593,16 +702,21 @@ async fn read_purchase(
     let rows = (session.appdb_op(move |db| db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)))
         .await
         .map_err(PlatformError::from)?;
-    let (links, damaged) = links_of(rows, order);
-    if damaged.is_empty() && !links.values().any(|l| l.purchase.order == order) {
+    let (mut links, damaged) = links_of(rows, order);
+    let handed = shielded_move::made_for(session, wallet_id, order).await?;
+    if damaged.is_empty() && handed.is_empty() && !links.values().any(|l| l.purchase.order == order)
+    {
         return Ok(Vec::new());
     }
-    let (moves, _, _) = platform_moves::incoming_records(session, wallet_id).await?;
+    let moves = platform_moves::records(session, wallet_id).await?;
     let mut withdrawals =
         (shielded_kept::own_withdrawals(session, wallet_id).await).map_err(PlatformError::from)?;
     // A withdrawal whose kept row does not read is followed by its link.
     let kept: HashSet<[u8; 32]> = withdrawals.iter().map(|w| w.id).collect();
     let artifacts = shielded_kept::artifacts(session, &wallet_id.to_string()).await;
+    for (id, link) in handed_links(handed, artifacts.as_deref())? {
+        links.entry(id).or_insert(link);
+    }
     let went = |id: &[u8; 32]| {
         kept.contains(id) || shielded_kept::may_still_pay(false, id, artifacts.as_deref())
     };

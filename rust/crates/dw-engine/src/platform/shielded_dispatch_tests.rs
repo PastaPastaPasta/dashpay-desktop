@@ -4494,7 +4494,7 @@ mod purchase_links {
             let payload = self.staged_as(n, &[position], ShieldedDispatchKind::Withdraw);
             let _slot = purchase.map(|p| {
                 let pays = (&core_address(n), NOTE);
-                PurchaseSlot::set(&self.f.session, self.f.wallet, &p.into(), pays)
+                PurchaseSlot::set(&self.f.session, self.f.wallet, &p.into(), pays).unwrap()
             });
             self.dispatch(payload)
         }
@@ -4632,11 +4632,102 @@ mod purchase_links {
         h.f.engine
             .block_on(async move {
                 let pays = (&core_address(2), NOTE);
-                let _slot = PurchaseSlot::set(&s, wallet, &purchase("piggy", "8").into(), pays);
+                let _slot =
+                    PurchaseSlot::set(&s, wallet, &purchase("piggy", "8").into(), pays).unwrap();
                 note_purchase(&s, wallet, [2; 32]).await
             })
             .unwrap();
         assert!(moves(&h.f, "piggy", "8").is_empty());
+    }
+
+    /// An older app finishes a cut off move with no link: its transition is
+    /// found by the move's own record, by the notes it took or by its row.
+    /// One that never went is not, nor is another spend of notes the move
+    /// gave up; one that went and that nothing names fails the read.
+    #[test]
+    fn a_transition_an_older_app_ran_is_found_by_its_move() {
+        use super::super::super::shielded_move::plan_tests::{write, write_raw};
+        use super::super::super::shielded_move::{
+            MoveRecord, MoveStep, RECORD_V, ShieldedMoveTo, StepNote,
+        };
+        let refused = StepNote::Refused { code: "x".into() };
+        for (noted, sent, row, found) in [
+            (StepNote::Done, true, false, Some(2)),
+            (StepNote::Pending, true, false, Some(2)),
+            (StepNote::Sending, true, false, Some(2)),
+            (StepNote::Done, true, true, Some(2)),
+            (StepNote::Sending, false, false, Some(1)),
+            (StepNote::Planned, true, false, Some(1)),
+            (refused, true, false, Some(1)),
+            (StepNote::Done, false, false, None),
+        ] {
+            let h = Hooked::new();
+            assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+            if sent {
+                assert_eq!(h.withdraw_for(2, None), Ok(()));
+            }
+            let step = |n: u8, noted: StepNote, row: bool| MoveStep {
+                account: 0,
+                credits: NOTE,
+                fee: 1,
+                notes: nullifiers(&[u64::from(n)])
+                    .iter()
+                    .map(hex::encode)
+                    .collect(),
+                noted,
+                activity: row.then(|| hex::encode([n; 32])),
+            };
+            let record = MoveRecord {
+                v: RECORD_V,
+                id: "feed".into(),
+                to: ShieldedMoveTo::Core,
+                address: core_address(1).to_string(),
+                created_at: 1,
+                steps: vec![step(1, StepNote::Done, true), step(2, noted.clone(), row)],
+                dismissed: false,
+                opening: false,
+                tag: Some("00".into()),
+                purchase: Some(purchase("piggy", "7").into()),
+            };
+            let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+            (h.f.engine).block_on(async move { write(&s, wallet, &record).await });
+            let dashpay = h.f.session.dashpay(h.f.wallet);
+            let read = |order: &str| {
+                (h.f.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+            };
+            let why = format!("{noted:?}, sent {sent}, row {row}");
+            assert_eq!(read("7").ok().map(|m| m.len()), found, "{why}");
+            assert!(read("8").unwrap().is_empty(), "another order: {why}");
+            if found == Some(2) {
+                h.rewrite(2, "status = 'not_executed'");
+                assert_eq!(read("7").unwrap().len(), 1, "it never went: {why}");
+            }
+            let s = Arc::clone(&h.f.session);
+            (h.f.engine).block_on(async move { write_raw(&s, wallet, "feed", "{}").await });
+            assert!(read("7").is_err(), "the record does not read: {why}");
+            assert!(read("8").unwrap().is_empty(), "another order: {why}");
+        }
+    }
+
+    /// A withdrawal's payment stands until its own slot goes: a second one
+    /// is refused, and takes nothing with it.
+    #[test]
+    fn a_second_purchase_does_not_take_the_place_of_the_first() {
+        let f = topup_tests::fixture(true);
+        let set = |order: &str| {
+            let pays = (&core_address(1), NOTE);
+            PurchaseSlot::set(&f.session, f.wallet, &purchase("piggy", order).into(), pays)
+        };
+        let named = || {
+            let intents = f.session.platform.purchase_intents.lock().unwrap();
+            (intents.get(&f.wallet)).map(|l| l.purchase.is_for("piggy", "7"))
+        };
+        let first = set("7").unwrap();
+        assert!(set("8").is_err());
+        assert_eq!(named(), Some(true));
+        drop(first);
+        assert_eq!(named(), None);
+        assert!(set("8").is_ok());
     }
 
     /// A link that cannot be written refuses the send before its artifact.

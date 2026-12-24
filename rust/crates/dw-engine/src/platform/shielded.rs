@@ -1109,7 +1109,9 @@ impl DashPay {
     /// under one `ShieldedSpend` lease begun from `grant`;
     /// `confirm_unrecorded` as for [`Self::shielded_send`]. `purchase` is the
     /// gift card payment a move to Core is made for: kept before the move is
-    /// sent, so a restart finds it ([`Self::purchase_moves`]).
+    /// sent, so a restart finds it ([`Self::purchase_moves`]). One without a
+    /// seller, an order or an amount, or of a move to Platform, is
+    /// `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
@@ -1120,6 +1122,9 @@ impl DashPay {
         purchase: Option<PurchaseIntent>,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        if let Some(purchase) = &purchase {
+            purchase.check(to)?;
+        }
         let to = (to, purchase.map(Into::into));
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::start(
