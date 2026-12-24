@@ -142,10 +142,15 @@ fn refuse_in_use(data_dir: &Path) -> io::Result<()> {
 /// Windows refuses to move a folder with a file in it held open, as a virus
 /// scanner does for a moment just after dash-spv closed it.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    unless_held(|| std::fs::rename(from, to))
+}
+
+/// `act`, tried again for two seconds while Windows says a file is held.
+pub(crate) fn unless_held<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut tries = if cfg!(windows) { 10 } else { 1 };
     loop {
         tries -= 1;
-        match std::fs::rename(from, to) {
+        match act() {
             Err(e) if tries > 0 && held(&e) => {
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
@@ -163,7 +168,7 @@ fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-fn sync_dir(_dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(_dir: &Path) -> io::Result<()> {
     #[cfg(unix)]
     std::fs::File::open(_dir)?.sync_all()?;
     Ok(())

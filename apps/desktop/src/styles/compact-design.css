@@ -711,10 +711,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* On a narrow phone with large text the bar gives way before the word beside it. */
 [data-layout="compact"] .hero-sync-track {
   position: relative;
-  flex: none;
+  flex: 0 1000 auto;
   width: 44px;
+  min-width: 0;
   height: 4px;
   overflow: hidden;
   border-radius: var(--dw-radius-capsule);

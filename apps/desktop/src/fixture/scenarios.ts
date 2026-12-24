@@ -2257,6 +2257,7 @@ const SCENARIOS = {
   },
   /** A long look through past blocks, and one that began again further back (sync.rs `ScanProgress`). */
   "sync-long-scan": (t) => ({ ...base(t), sync: scanning() }),
+  "sync-checking-blocks": (t) => ({ ...base(t), sync: { ...caughtUp(), running: false, caughtUp: false, checking: { percent: 43 }, phases: caughtUp().phases.map((p) => ({ ...p, currentHeight: null, targetHeight: null, done: false })), tipHeight: null, tipTime: null, chainlockHeight: null, connectedPeers: 0 } }),
   "sync-scan-went-back": (t) => ({ ...base(t), sync: scanning(true) }),
   /** Contact accounts the session goes on building after the bring-up, and a try that got nowhere. */
   "platform-contacts-building": (t) => withPendingContacts(t, false),

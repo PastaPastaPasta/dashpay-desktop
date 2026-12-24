@@ -5665,6 +5665,287 @@ fn a_reset_cut_short_leaves_the_chain_data_whole_or_gone() {
     }
 }
 
+/// Filters are missing from 4,100 to 5,999, and stored up to 7,999; or block
+/// headers are, and all chain data goes. A wallet scanned past them goes back
+/// to just below, or to its birth among them, open or closed; one still below
+/// them and one born above them stay. Without its headers dash-spv cannot tell
+/// a fork while the app was closed: each then goes back 100 blocks at least.
+#[test]
+fn a_wallet_scanned_past_missing_chain_data_goes_back_to_it() {
+    use crate::chain_gaps::LOOKED;
+    use crate::chain_gaps::tests::{numbers, write, write_headers};
+    for (synced, birth, back_to) in [
+        (7_000, 0, Some(4_099)),
+        (4_100, 0, Some(4_099)),
+        (7_000, 5_000, Some(4_999)),
+        (4_099, 0, None),
+        (7_000, 6_000, None),
+    ] {
+        for (closed, headers) in [(false, false), (true, false), (false, true), (true, true)] {
+            let case = format!("{synced}, born {birth}, closed {closed}, headers {headers}");
+            let dir = tempfile::tempdir().unwrap();
+            let (engine, session) = open_spv_engine(dir.path().join("data"));
+            create_vault(&engine, &session);
+            let id = import_narrow(&engine, &session, PHRASE, birth);
+            store_checkpoint(&engine, &session, id, synced);
+            let data = session.data_dir().to_path_buf();
+            let missing = |height| (4_100..6_000).contains(&height);
+            let damage = || {
+                for number in 0..4 {
+                    write(&data, number, |place| {
+                        headers || !missing(number * 2_000 + place)
+                    });
+                }
+                write_headers(&data, 0, |place| !headers || !missing(place));
+            };
+            damage();
+            let left: &[u32] = if headers { &[] } else { &[0, 1] };
+            if closed {
+                engine.block_on(session.unload_wallet(id)).unwrap();
+            }
+            let repair = |session: &Arc<NetworkSession>| {
+                let manager = session.manager().unwrap();
+                engine
+                    .block_on(session.repair_chain_gaps(&manager, None))
+                    .unwrap();
+            };
+
+            repair(&session);
+
+            assert_eq!(numbers(&data), left, "{case}");
+            let looked = session.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, LOOKED));
+            assert!(engine.block_on(looked).unwrap().is_some(), "{case}");
+            if closed {
+                engine.block_on(session.load_wallet(id)).unwrap();
+            }
+            let fork = headers.then_some(synced - 100);
+            let back_to = back_to.into_iter().chain(fork).min();
+            let record = back_to.map(|checkpoint| (checkpoint, synced));
+            assert_eq!(replay_record(&engine, &session, id), record, "{case}");
+            let at = back_to.unwrap_or(synced);
+            assert_eq!(synced_height(&engine, &session, id), at, "{case}");
+            // Once: neither this session nor the next looks again.
+            damage();
+            repair(&session);
+            let session = reopen(&engine, session);
+            repair(&session);
+            assert_eq!(numbers(&data), [0, 1, 2, 3], "{case}");
+        }
+    }
+}
+
+/// The app ends while missing filters are repaired: before any is deleted,
+/// the wallet's way back is stored. The next start ends it, with one scan.
+#[test]
+fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
+    use crate::chain_gaps::tests::{numbers, write};
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    store_checkpoint(&engine, &session, id, 7_000);
+    let data = session.data_dir().to_path_buf();
+    for number in 0..4 {
+        write(&data, number, |place| number != 2 || place < 100);
+    }
+    dw_appdb::fault::arm(&data, "chain_gaps.cut", dw_appdb::fault::Stage::After);
+    let manager = session.manager().unwrap();
+    (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap_err();
+    drop(manager);
+    assert_eq!(numbers(&data), [0, 1, 2, 3]);
+    let back = Some((4_099, 7_000));
+    assert_eq!(replay_record(&engine, &session, id), back);
+    assert_eq!(
+        synced_height(&engine, &session, id),
+        4_099,
+        "in this session"
+    );
+
+    let session = reopen(&engine, session);
+    assert_eq!(replay_record(&engine, &session, id), back);
+    let manager = session.manager().unwrap();
+    engine
+        .block_on(session.repair_chain_gaps(&manager, None))
+        .unwrap();
+    assert_eq!(numbers(&data), [0, 1]);
+    assert_eq!(replay_record(&engine, &session, id), back);
+    assert_eq!(synced_height(&engine, &session, id), 4_099);
+}
+
+/// Block headers are missing, and the app ends while the chain data goes: it
+/// is still whole, or gone from where dash-spv reads it. The system does not
+/// let go of it at first: the wallet is back all the same.
+#[test]
+fn missing_headers_leave_the_chain_data_whole_or_gone() {
+    use crate::chain_gaps::tests::{numbers, write, write_headers};
+    for (point, whole) in [("chain_reset.refused", true), ("chain_reset.gone", false)] {
+        let dir = tempfile::tempdir().unwrap();
+        let (engine, session) = open_spv_engine(dir.path().join("data"));
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, 7_000);
+        let data = session.data_dir().to_path_buf();
+        for number in 0..4 {
+            write(&data, number, |_| true);
+        }
+        write_headers(&data, 0, |place| !(4_100..6_000).contains(&place));
+        dw_appdb::fault::arm(&data, point, dw_appdb::fault::Stage::After);
+        let manager = session.manager().unwrap();
+        let repaired = engine.block_on(session.repair_chain_gaps(&manager, None));
+        drop(manager);
+        assert_eq!(repaired.is_err(), whole, "{point}");
+        let left: &[u32] = if whole { &[0, 1, 2, 3] } else { &[] };
+        assert_eq!(numbers(&data), left, "{point}");
+        assert_eq!(synced_height(&engine, &session, id), 4_099, "{point}");
+
+        let session = reopen(&engine, session);
+        start_offline_spv(&engine, &session);
+        assert_eq!(set_aside(&data), [""; 0], "{point}");
+        assert_eq!(numbers(&data), [0; 0], "{point}");
+        // The second look deletes it all again: 100 blocks more.
+        let back = if whole { 3_999 } else { 4_099 };
+        let record = replay_record(&engine, &session, id);
+        assert_eq!(record, Some((back, 7_000)), "{point}");
+        assert_eq!(synced_height(&engine, &session, id), back, "{point}");
+    }
+}
+
+/// Filter headers alone are missing, which no scan reads: the chain data goes
+/// at once, not file by file as dash-spv deletes it, and a wallet goes back
+/// only over the blocks a fork could have replaced meanwhile.
+#[test]
+fn missing_filter_headers_set_a_wallet_back_over_its_last_blocks() {
+    use crate::chain_gaps::tests::{numbers, write, write_filter_headers};
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 3_000);
+    let data = session.data_dir().to_path_buf();
+    write(&data, 0, |_| true);
+    write_filter_headers(&data, 0, |place| place != 7 && place < 3_000);
+    let manager = session.manager().unwrap();
+    engine
+        .block_on(session.repair_chain_gaps(&manager, None))
+        .unwrap();
+    assert_eq!(numbers(&data), [0; 0]);
+    assert_eq!(set_aside(&data), [""; 0]);
+    assert_eq!(replay_record(&engine, &session, id), Some((2_900, 3_000)));
+    assert_eq!(synced_height(&engine, &session, id), 2_900);
+}
+
+/// Starts SPV with filters 0 to 7,999 stored, some missing in the first file,
+/// and holds the look at the second: it reads on once something is written
+/// there. By then the look has lasted long enough for hosts to see it.
+#[cfg(unix)]
+fn hold_the_look(engine: &Engine, session: &Arc<NetworkSession>) -> (std::fs::File, Vec<u8>) {
+    let data = session.data_dir();
+    for number in 0..4 {
+        crate::chain_gaps::tests::write(data, number, |place| number > 0 || place < 100);
+    }
+    let held = data.join(HELD_FILE);
+    let whole = std::fs::read(&held).unwrap();
+    std::fs::remove_file(&held).unwrap();
+    let made = std::process::Command::new("mkfifo").arg(&held).status();
+    assert!(made.unwrap().success());
+
+    let began = std::time::Instant::now();
+    engine.block_on(session.start_spv()).unwrap();
+    let reading = std::fs::File::options().write(true).open(&held).unwrap();
+    assert_eq!(session.spv_state().unwrap(), crate::SpvState::Starting);
+    let checking = session.sync_snapshot().unwrap().checking;
+    if began.elapsed() < crate::sync::CHECK_QUIET {
+        assert_eq!(checking, None, "too soon");
+    }
+    std::thread::sleep(crate::sync::CHECK_QUIET);
+    let check = session.sync_snapshot().unwrap().checking.unwrap();
+    assert!((1..100).contains(&check.percent.unwrap()), "{check:?}");
+    (reading, whole)
+}
+
+#[cfg(unix)]
+const HELD_FILE: &str = "spv/filters/segment_000001.dat";
+
+/// A file that cannot be read ends the start: hosts no longer see the check,
+/// nothing has changed, and the look is not done.
+#[cfg(unix)]
+#[test]
+fn an_error_ends_the_look_and_the_check_hosts_see() {
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 9_000);
+    let (mut reading, whole) = hold_the_look(&engine, &session);
+    let next = session.data_dir().join("spv/filters/segment_000002.dat");
+    std::fs::remove_file(&next).unwrap();
+    std::fs::create_dir(&next).unwrap();
+    std::io::Write::write_all(&mut reading, &whole).unwrap();
+    drop(reading);
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while session.spv_state().unwrap() != crate::SpvState::Stopped {
+        assert!(std::time::Instant::now() < deadline, "still starting");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    assert_eq!(session.sync_snapshot().unwrap().checking, None);
+    let looked =
+        session.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, crate::chain_gaps::LOOKED));
+    assert_eq!(engine.block_on(looked).unwrap(), None);
+    assert_eq!(replay_record(&engine, &session, id), None);
+    assert_eq!(synced_height(&engine, &session, id), 9_000);
+}
+
+/// SPV is stopped (the app quits, another network is chosen) while the first
+/// look reads the files. The stop waits for one file, not for the look, and
+/// the look counts as not done: nothing has changed, and the next start looks
+/// from the beginning. Hosts see it meanwhile, once it takes a while.
+#[cfg(unix)]
+#[test]
+fn a_stop_ends_the_look_which_the_next_start_begins_again() {
+    use crate::chain_gaps::{LOOKED, tests::numbers};
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 9_000);
+    let data = session.data_dir().to_path_buf();
+    let held = data.join(HELD_FILE);
+    let (mut reading, whole) = hold_the_look(&engine, &session);
+
+    let cancelled = session.platform.stopping().unwrap();
+    let stop = {
+        let session = Arc::clone(&session);
+        std::thread::spawn(move || {
+            let rt = session.rt.clone();
+            rt.block_on(session.stop_spv())
+        })
+    };
+    while !*cancelled.borrow() {
+        std::thread::sleep(std::time::Duration::from_millis(5));
+    }
+    std::io::Write::write_all(&mut reading, &whole).unwrap();
+    drop(reading);
+    stop.join().unwrap().unwrap();
+    assert_eq!(session.spv_state().unwrap(), crate::SpvState::Stopped);
+    assert_eq!(session.sync_snapshot().unwrap().checking, None);
+    let looked = session.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, LOOKED));
+    assert_eq!(engine.block_on(looked).unwrap(), None);
+    assert_eq!(replay_record(&engine, &session, id), None);
+    assert_eq!(synced_height(&engine, &session, id), 9_000);
+    assert_eq!(numbers(&data), [0, 1, 2, 3]);
+
+    std::fs::remove_file(&held).unwrap();
+    std::fs::write(&held, whole).unwrap();
+    start_offline_spv(&engine, &session);
+    let back = Some((99, 9_000));
+    assert_eq!(replay_record(&engine, &session, id), back);
+    assert_eq!(session.sync_snapshot().unwrap().checking, None);
+}
+
+/// The first SPV start looks, before dash-spv opens the files.
+#[test]
+fn the_first_spv_start_looks_for_missing_filters() {
+    use crate::chain_gaps::tests::write;
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 3_000);
+    write(session.data_dir(), 0, |place| place < 100);
+    write(session.data_dir(), 1, |_| true);
+    start_offline_spv(&engine, &session);
+    let back = Some((99, 3_000));
+    assert_eq!(replay_record(&engine, &session, id), back);
+}
+
 #[test]
 fn a_wallet_born_at_the_first_stored_header_is_not_reported() {
     let (_dir, engine, session, _) = engine_wallet();

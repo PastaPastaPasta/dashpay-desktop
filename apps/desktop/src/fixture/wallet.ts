@@ -213,6 +213,7 @@ export function caughtUp(): SyncStatus {
       targetHeight: TIP,
       done: true,
     })),
+    checking: null,
     scan: null,
     activePhase: null,
     tipHeight: TIP,

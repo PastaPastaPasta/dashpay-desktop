@@ -601,6 +601,8 @@ pub struct NetworkSession {
     /// The previous session of this network did not close cleanly (its
     /// marker file was still there at open).
     pub(crate) unclean_previous: bool,
+    /// The stored chain data was looked through ([`crate::chain_gaps`]).
+    pub(crate) chain_looked: AtomicBool,
     /// This open upgraded the wallet data without a before-upgrade copy it
     /// can restore ([`NetworkSession::upgrade_notice`]).
     upgrade_notice: Option<dw_store_upgrade::UpgradeNotice>,
@@ -1254,6 +1256,7 @@ impl NetworkSession {
             withdrawal_nonces: Default::default(),
             opened_at: crate::events::unix_now(),
             unclean_previous,
+            chain_looked: Default::default(),
             upgrade_notice,
             startup_list: Mutex::new(startup_list),
             relock: Mutex::new(None),
@@ -1774,12 +1777,28 @@ impl NetworkSession {
 
     /// Starts dash-spv and spawns its run loop. The caller announces the
     /// start ([`Self::emit_spv_running`]) once `spv_state` reads `Running`.
-    pub(crate) async fn start_spv_inner(&self, manager: &Manager) -> Result<(), EngineError> {
+    /// `cancel`: a stop or close of it has come. Nothing ends dash-spv's own
+    /// start once that has begun.
+    pub(crate) async fn start_spv_inner(
+        &self,
+        manager: &Manager,
+        cancel: Option<&watch::Receiver<bool>>,
+    ) -> Result<(), EngineError> {
         let config = self.spv_config()?;
         // Owner-only before dash-spv creates it with the umask's mode.
         let dir = self.data_dir.clone();
         blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
-            crate::chain_files::recover(&dir)?;
+            crate::chain_files::recover(&dir)
+        })
+        .await??;
+        // dash-spv reads all of the chain data too when it opens it.
+        let _checking = self.hub.checking_data(&self.rt);
+        self.repair_chain_gaps(manager, cancel).await?;
+        if cancel.is_some_and(|cancel| *cancel.borrow()) {
+            return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
+        }
+        let dir = self.data_dir.clone();
+        blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
             create_owned_dir(&dir, Path::new(SPV_DIR))
         })
         .await??;
@@ -1908,7 +1927,7 @@ impl NetworkSession {
         // Repair holds the wallet lifecycle through its batch and rewind.
         tokio::time::sleep(Duration::from_millis(200)).await;
         let _wallets = self.wallet_lifecycle.hold().await;
-        self.start_spv_inner(manager).await?;
+        self.start_spv_inner(manager, None).await?;
         self.emit_spv_running();
         Ok(())
     }

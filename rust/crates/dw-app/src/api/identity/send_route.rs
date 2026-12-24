@@ -608,6 +608,7 @@ mod tests {
             network: network(),
             status: SyncStatus {
                 running: true,
+                checking: None,
                 phases: Vec::new(),
                 scan: None,
                 active_phase: None,

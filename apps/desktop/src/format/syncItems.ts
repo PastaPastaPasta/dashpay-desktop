@@ -35,7 +35,7 @@ const item = (name: SyncItemName, state: SyncItemState, percent: number | null =
 
 export function coreItem(sync: SyncStatus | undefined): SyncItem {
   if (!sync) return item("core", "waiting");
-  if (!sync.running) return item("core", "offline");
+  if (!sync.running) return item("core", sync.checking ? "syncing" : "offline");
   return isSyncing(sync) ? item("core", "syncing") : item("core", "done");
 }
 
@@ -103,7 +103,7 @@ export type BarButton = "offline" | "syncing" | "incomplete" | "synced";
  * always was. Then the first item still syncing, then the first that did not finish. */
 export function barSync(sync: SyncStatus | undefined, items: readonly (SyncItem | null)[]): { text: string; percent: number | null; button: BarButton | null } {
   if (!sync) return { text: syncState(sync), percent: null, button: null };
-  if (!sync.running) return { text: syncState(sync), percent: null, button: "offline" };
+  if (!sync.running) return { text: syncState(sync), percent: sync.checking?.percent ?? null, button: sync.checking ? "syncing" : "offline" };
   if (isSyncing(sync)) return { text: syncState(sync), percent: syncPercent(sync), button: "syncing" };
   const others = items.filter((i): i is SyncItem => i !== null && i.name !== "core");
   const syncing = others.find((i) => i.state === "syncing");

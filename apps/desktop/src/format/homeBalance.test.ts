@@ -304,6 +304,12 @@ describe("the line above Home's balance", () => {
     expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: 90 }, null, now)! + NO_PEERS_MS).toBeLessThan(now);
   });
 
+  it("says the stored blocks are checked while the start reads through them, not that the sync stopped", () => {
+    for (const b of [core, null]) for (const arrival of ["starting", "stopped"] as const) expect(line(b, arrival, false, { checking: true })).toBe(HERO_SYNC.checking);
+    expect(line(core, "stopped", false, { checking: true, offline: true })).toBe(HERO_SYNC.offline);
+    expect(line(core, "stopped", false)).toBe(HERO_SYNC.stopped);
+  });
+
   it("is empty only when this wallet is scanned to the tip", () => {
     expect(line(core, "settled", true)).toBe("");
     expect(line(zero, "settled", false)).toBe("");

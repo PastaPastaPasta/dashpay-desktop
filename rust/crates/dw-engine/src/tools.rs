@@ -1207,7 +1207,8 @@ impl NetworkSession {
         for (wallet, checkpoint) in wallets {
             self.record_rewind(manager, *wallet, *checkpoint).await?;
         }
-        self.record_closed_rewinds().await?;
+        self.record_closed_rewinds(|_, birth| Some(birth.saturating_sub(1)))
+            .await?;
         let every: Vec<WalletId> = (wallets.iter().map(|(w, _)| *w))
             .chain(self.live()?.store.unloaded().into_iter().map(WalletId))
             .collect();
@@ -1217,25 +1218,34 @@ impl NetworkSession {
         .await
     }
 
-    /// A reset's replay record for each closed wallet: its next open rescans
-    /// it from its birth height, below the stored checkpoint the old block
-    /// data held it at, as the reset does for an open one.
-    async fn record_closed_rewinds(&self) -> Result<(), EngineError> {
+    /// The replay record of a rewind of each closed wallet to the checkpoint
+    /// `back_to` says from its stored one and its birth height: its next open
+    /// rescans it from there. Returns how many it lowers.
+    pub(crate) async fn record_closed_rewinds(
+        &self,
+        back_to: impl Fn(u32, u32) -> Option<u32>,
+    ) -> Result<usize, EngineError> {
         let live = self.live()?;
+        let mut lowered = 0;
         for id in live.store.unloaded() {
             let db_path = self.data_dir().join(crate::session::WALLET_DB_FILE);
             let (synced, birth) =
                 tokio::task::spawn_blocking(move || crate::store::stored_heights(&db_path, &id))
                     .await?
                     .map_err(|e| EngineError::Storage(format!("the stored checkpoint: {e}")))?;
-            let floor = birth.map_or(0, |b| b.saturating_sub(1));
-            if let Some(synced) = synced.filter(|s| *s > floor) {
-                (live.replay)
-                    .note_rewind(WalletId(id), floor, synced, floor)
-                    .await?;
-            }
+            let birth = birth.unwrap_or(0);
+            let Some((synced, checkpoint)) = synced
+                .and_then(|s| Some((s, back_to(s, birth)?)))
+                .filter(|(s, checkpoint)| s > checkpoint)
+            else {
+                continue;
+            };
+            (live.replay)
+                .note_rewind(WalletId(id), checkpoint, synced, birth.saturating_sub(1))
+                .await?;
+            lowered += 1;
         }
-        Ok(())
+        Ok(lowered)
     }
 
     /// IOS-113 "edit birth height": stores `height` as the wallet's birth
