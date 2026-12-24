@@ -141,9 +141,9 @@ describe("the signing sheet's sentences", () => {
     }
   });
 
-  // The engine leaves “, ” and " out of a name, so one that ends with such a mark can't be closed by the name itself, and
-  // no language has to take more out of it than the engine did.
-  it("keep a token's name as it is, inside marks it can't close", async () => {
+  // The engine leaves “, ” and " out of a name, and no other mark: only between those two can a name neither open nor
+  // close a quote of its own. „, « and 「 stand in names, so no language opens one with them.
+  it("keep a token's name as it is, inside marks it can't hold", async () => {
     expect(readFileSync(resolve(platform, "app_sign_describe.rs"), "utf8")).toContain(`format!("“{}”", name.replace(['“', '”', '"'], ""))`);
     const kinds = [...flatten(en.signing)].filter(([key, english]) => key.startsWith("tokens.") && (english as string).includes("{name}")).map(([key, english]) => [key, english as string]);
     expect(kinds.length).toBeGreaterThan(10);
@@ -151,9 +151,9 @@ describe("the signing sheet's sentences", () => {
       use(tag);
       await loadLanguage();
       for (const [key, english] of kinds)
-        for (const name of ["Gold»VIP", "«Gold»", "« Gold »", "„Gold„", "「Gold」『VIP』", "‹Gold›", "'Gold'"]) {
+        for (const name of ["Gold»VIP", "«Gold»", "« Gold »", "„Gold„", "Gold„VIP", "「Gold」『VIP』", "‹Gold›", "'Gold'"]) {
           const said = signText(`#1: ${english.replace("{name}", name).replace("{price}", `${DASH} each`)}`);
-          expect(said, `${tag}: ${key}`).toMatch(new RegExp(`[“„”]\u2068?${name}\u2069?[“”]`));
+          expect(said, `${tag}: ${key}`).toMatch(new RegExp(`[“”]\u2068?${name}\u2069?[“”]`));
         }
     }
   });

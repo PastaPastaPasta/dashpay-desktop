@@ -194,7 +194,7 @@ export const signing = {
     changeShieldedAddress: "Changes the Shielded address people pay you at to {address}",
     addressWarning: "Payments to your username go to the addresses in your profile. Approve only if these are yours.",
   },
-  // Whatever marks a language uses, the one after {name} is “ or ”: the engine leaves both out of a name.
+  // In every language the marks around {name} are “ and ”, no others: the engine leaves only these out of a name.
   tokens: {
     list: "List “{name}” tokens for sale for {price}",
     listByAmount: "List “{name}” tokens for sale, priced by how many are bought",
