@@ -354,3 +354,18 @@ for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
     await expect(result).not.toContainText("Nothing was paid");
     await expect(result).not.toContainText("Pay again");
   });
+
+// An order paid by its address is read once more before anything is signed.
+for (const kind of ["piggy", "ctx", "bitrefill", "cardsrelay"] as const)
+  test(`a ${kind} order that can't be read as its payment starts is to be checked before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 50_000_000);
+    else await windowCheckout(page, kind, "dash");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm")).toBeVisible();
+    await page.evaluate(() => void (window.__dwFixture!.world.giftOrderRefusal = { at: "check", code: "invalid_argument", message: "CTX declined the request." }));
+    await confirm(page);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("declined");
+    expect(await made(page, AUTH)).toEqual([]);
+  });

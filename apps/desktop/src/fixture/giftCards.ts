@@ -208,7 +208,7 @@ const bitrefillStates = new WeakMap<World, BitrefillState>();
 const isOrderDraft = (world: World, draft: number) => [states, ctxStates, cardsrelayStates, bitrefillStates].some((of) => of.get(world)?.drafts.has(draft));
 
 /** Throws the refusal `world.giftOrderRefusal` sets for this step of an order's payment. */
-function refuseOrder(world: World, at: "prepare" | "broadcast") {
+function refuseOrder(world: World, at: "check" | "prepare" | "broadcast") {
   const refusal = world.giftOrderRefusal;
   if (refusal?.at === at) throw { code: refusal.code, message: refusal.message, data: null } as AppError;
 }
@@ -318,6 +318,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     gift_card_details: ({ walletId, orderId }, { world }) => {
+      refuseOrder(world, "check");
       const order = signedIn(world, walletId).orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Gift card order unavailable.");
       return {
@@ -471,6 +472,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     ctx_gift_card_details: ({ orderId }, { world }) => {
+      refuseOrder(world, "check");
       const s = ctxSignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
       if (!order) throw fail("CTX order unavailable.");
@@ -651,6 +653,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     cardsrelay_gift_card_details: ({ orderId }, { world }) => {
+      refuseOrder(world, "check");
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
       if (!order) throw fail("This CardsRelay order is unavailable.");
       if (world.cardsrelayRefund && !order.paid) {
@@ -774,6 +777,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     bitrefill_gift_card_orders: ({ walletId }, { world }) =>
       bitrefillState(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     bitrefill_gift_card_details: ({ walletId, orderId }, { world }) => {
+      refuseOrder(world, "check");
       const s = bitrefillState(world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Bitrefill order unavailable.");
