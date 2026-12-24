@@ -2,7 +2,7 @@
 // the Stores list (`useGiftCatalog`), a merchant's card starts a purchase (`GiftBuyPane`), and My
 // gift cards (`MyGiftCards`) holds the cards bought and the providers' accounts.
 
-import { companyMessage, errorMessage } from "../../api/errorText";
+import { companyMessage, orderMessage } from "../../api/errorText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
@@ -188,10 +188,10 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
     ordersError:
-      (piggySignedIn && piggyOrders.isError ? errorMessage(piggyOrders.error, t("giftCards.providerError")) : null) ??
-      (ctxSignedIn && ctxOrders.isError ? errorMessage(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
-      (bitrefillSupported && bitrefillOrders.isError ? errorMessage(bitrefillOrders.error, t("giftCards.bitrefill.providerError")) : null) ??
-      (cardsrelaySignedIn && cardsrelayOrders.isError ? errorMessage(cardsrelayOrders.error, t("giftCards.cardsrelay.providerError")) : null),
+      (piggySignedIn && piggyOrders.isError ? orderMessage(piggyOrders.error, t("giftCards.providerError")) : null) ??
+      (ctxSignedIn && ctxOrders.isError ? orderMessage(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
+      (bitrefillSupported && bitrefillOrders.isError ? orderMessage(bitrefillOrders.error, t("giftCards.bitrefill.providerError")) : null) ??
+      (cardsrelaySignedIn && cardsrelayOrders.isError ? orderMessage(cardsrelayOrders.error, t("giftCards.cardsrelay.providerError")) : null),
   };
 }
 
