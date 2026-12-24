@@ -13,7 +13,7 @@ import { PasteButton } from "../../components/PasteButton";
 import { pasteGuard } from "./pasteGuard";
 import { DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, typedTokens, type SendSource } from "../../dashpay/tokens";
+import { sendErrorText, sendMayHaveGone, sendProblem, tokenKeys, tokenName, tokenUnits, type SendSource } from "../../dashpay/tokens";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { GrantModel, namedElsewhere } from "../../tools/grant";
@@ -91,7 +91,7 @@ export function TokenSendSheet({ walletId, identity, row, token, show, stale = f
 
   const startReview = () => {
     if (problem !== null || raw === null) return;
-    const transfer: Transfer = { source, identity: source === "identity" ? identity : null, recipient: to, raw, amount: typedTokens(amount)!, note: withNote && note ? note : null };
+    const transfer: Transfer = { source, identity: source === "identity" ? identity : null, recipient: to, raw, amount, note: withNote && note ? note : null };
     setError(null);
     setReview(transfer);
     if (transfer.source === "shielded") void fetchQuote(transfer);

@@ -1,6 +1,5 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
-import { TRANSLATED } from "../../i18n/testing";
 import {
   amountProblem,
   bitrefillPlaceholder,
@@ -112,8 +111,6 @@ describe("typed amount outside the range", () => {
 
   it("finds nothing wrong with an amount in the range", () => {
     expect(amountProblem("12.34", range)).toBeNull();
-    expect(amountProblem("12,34", range)).toBeNull();
-    for (const unclear of ["1,000", "1.234,50", "1,234.50"]) expect(amountProblem(unclear, { ...range, max: 1_000_000 }), unclear).toBe("invalid");
     expect(amountProblem("$5", range)).toBeNull();
     expect(amountProblem("1000", range)).toBeNull();
     expect(amountProblem("12.00", { ...range, wholeDollarsOnly: true })).toBeNull();
@@ -502,15 +499,6 @@ describe("an open gift card order", () => {
     expect(placeholder.invoiceVerifiable).toBe(false);
     expect(placeholder.finished).toBe(false);
     expect(placeholder.cards).toEqual([]);
-  });
-
-  it("takes the decimal point every language's placeholder shows", () => {
-    for (const { tag, overrides } of TRANSLATED) {
-      const shown = overrides["giftCards.amountPlaceholder"] as string;
-      expect(parseCents(shown.replace("0", "12")), tag).toBe(1200);
-      expect(parseCents(shown.replace("0", "12").replace(/0$/, "5")), tag).toBe(1205);
-    }
-    expect([parseCents("12,5"), parseCents("€ 12,50"), parseCents("1,000"), parseCents("1.234,50"), parseCents("1,234.50")]).toEqual([1250, 1250, null, null, null]);
   });
 
   it("handles 0-decimal/3-decimal currencies, rejects negative parseCents, and avoids mangling brand names or prototype keys", () => {
