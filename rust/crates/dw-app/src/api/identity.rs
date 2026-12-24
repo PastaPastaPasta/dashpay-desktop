@@ -340,7 +340,10 @@ commands! {
     /// The user with exactly this username, if any.
     #[facade("DashPay::resolve_user")]
     fn resolve_user(state, wallet_id: String, username: String) -> Option<UserHit> {
-        let hit = state.dashpay(&wallet_id).await?.resolve_user(username).await?;
+        // An earlier answer stands for nothing while this one is out, or if it fails.
+        state.proved_names.note_lookup(&username, None);
+        let hit = state.dashpay(&wallet_id).await?.resolve_user(username.clone()).await?;
+        state.proved_names.note_lookup(&username, hit.as_ref().map(|h| h.identity.as_str()));
         Ok(hit.map(Into::into))
     }
 
@@ -921,8 +924,8 @@ commands! {
     }
 
     /// Step 2 of a ready two-step payment: pays the recipient the route's
-    /// amount from the Dash wallet under `grant` (a `spend` grant), at most
-    /// once.
+    /// amount from the Dash wallet under `grant` (a `payment` grant for
+    /// the route's payment), at most once.
     #[facade("NetworkSession::route_finish", "NetworkSession::route_draft", "NetworkSession::route_send")]
     fn send_route_finish(state, wallet_id: String, id: String, grant: String) -> SendRouteView {
         let wallet = parse_wallet_id(&wallet_id)?;
@@ -1084,8 +1087,8 @@ commands! {
     /// Repair's self-payment for a wallet's funding step `step`
     /// (`registration/<draft>/funding` or
     /// `topup/<id>/funding`, as `dispatchStatus` names it; E0-04 §6.5).
-    /// `grant` is a `spend` grant or a lease with a Spend budget, as for
-    /// `draftPrepare`: the self-spend's outflow is its fee. Refused
+    /// `grant` is a `spend` grant or a lease with a Spend budget: the
+    /// self-spend's outflow is its fee. Refused
     /// `stuck_funding` with the refusal and whether the same Repair may
     /// succeed later (`retryLater`); on success the step keeps reading
     /// `maybeSent` (or `willBeSent`) until the wallet sees the self-spend

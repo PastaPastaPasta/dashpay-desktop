@@ -28,7 +28,7 @@ pub enum FlowKindName {
     AcceptAndPay,
     PrivateDetails,
     EnableDashPayKeys,
-    /// One payment to a contact, under a `Spend` grant only (DP3-01).
+    /// One payment to a contact, under a `Payment` grant only (DP3-01).
     ContactPayment,
     /// A batch of governance votes under one `governance` grant (MG-05).
     Voting,
