@@ -1186,6 +1186,9 @@ impl NetworkSession {
         if registered && had_secret {
             return Err(EngineError::WalletAlreadyExists(wallet_id.to_string()));
         }
+        if !registered {
+            self.live()?.replay.forget(wallet_id).await;
+        }
         // Keys for a watch-only wallet: it gets Core's range first. A range
         // applied before a later step fails is not narrowed again: its
         // addresses are the wallet's own.

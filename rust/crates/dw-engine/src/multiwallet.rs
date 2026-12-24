@@ -864,6 +864,7 @@ impl NetworkSession {
             // DEC-210: before the first write, as an import of a seed.
             let readmit = id.to_string();
             let readmitted = this.appdb_op(move |db| db.readmit_wallet(&readmit)).await?;
+            live.replay.forget(id).await;
             // Before SPV can match a batch with the pools it publishes: the
             // lookahead it is to scan with and the marker, put back if
             // nothing is registered.

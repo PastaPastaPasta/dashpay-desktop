@@ -4407,6 +4407,48 @@ fn a_batch_applied_after_its_wallet_was_imported_again_ends_no_record() {
     }
 }
 
+/// A wallet leaves its record behind for the session: it was removed and its
+/// app.sqlite rows could not be deleted, so that a late note reads the record
+/// again; or the restore that added it was taken back. The rescan of its next
+/// import is stored all the same.
+#[test]
+fn a_record_left_by_a_removal_does_not_stand_for_the_next_imports() {
+    let stored = [false, true].map(|taken_back| {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        eventually("the commit's pause", || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!f.session.rescan_running());
+        if taken_back {
+            let (s, id) = (Arc::clone(&f.session), f.wallet);
+            (f.engine)
+                .block_on((f.session).on_runtime(async move { s.remove_registered(id).await }))
+                .unwrap();
+        } else {
+            (crate::wallets::FAIL_LISTING_IN.lock().unwrap())
+                .push(f.session.data_dir().to_path_buf());
+            (f.engine)
+                .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+                .unwrap_err();
+        }
+        pause.release.notify_one();
+        f.settle();
+        assert_eq!(f.import_again().unwrap(), f.wallet);
+        f.advance(500);
+        f.rescan(200).unwrap();
+        f.stored_record().is_some()
+    });
+    assert_eq!(stored, [true, true], "removed, taken back");
+}
+
 /// Two wallets rescan, and one is closed: its start follows what is stored,
 /// and nothing is written for the other.
 #[test]

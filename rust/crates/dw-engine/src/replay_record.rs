@@ -1271,7 +1271,9 @@ impl ReplayRecords {
         }
     }
 
-    /// Forgets a removed wallet (its app.sqlite rows are deleted with it). No
+    /// Forgets a wallet that was removed, and again one that is about to be
+    /// imported: a removal that could not delete its app.sqlite rows leaves a
+    /// record there to read, and a restore taken back forgets nothing. No
     /// commit until now counts for the same wallet imported again, whenever
     /// its note is applied: each looks at [`Scan::removed`] under the records'
     /// lock, which this holds.
