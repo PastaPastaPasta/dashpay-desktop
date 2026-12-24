@@ -619,9 +619,13 @@ const NO_LIST = {
   "never come": (page: Page) => holdRead(page, "list_wallets"),
   "come without the new one": (page: Page) =>
     page.evaluate(() => {
+      const known = window.__dwFixture!.world.wallets.map((w) => w.summary.walletId);
       const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, ...rest: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
       const invoke = tauri.invoke;
-      tauri.invoke = (c, ...rest) => (c === "list_wallets" ? Promise.resolve([]) : invoke(c, ...rest));
+      tauri.invoke = async (c, ...rest) => {
+        const answer = await invoke(c, ...rest);
+        return c === "list_wallets" ? (answer as { walletId: string }[]).filter((w) => known.includes(w.walletId)) : answer;
+      };
     }),
 };
 for (const unlock of ["", "&unlock=passphrase"])
