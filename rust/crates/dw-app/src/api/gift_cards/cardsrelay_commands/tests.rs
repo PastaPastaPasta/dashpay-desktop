@@ -909,7 +909,7 @@ fn an_amount_no_longer_sold_is_not_called_a_new_price() {
     let (demo, wallet, _) = wallet(base, false);
     let state = demo.state();
     let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 3000, 600));
-    assert_eq!(bought.unwrap_err().message, NOT_OFFERED);
+    assert_eq!(bought.err().unwrap().message, NOT_OFFERED);
     assert_eq!(server.join().unwrap().len(), 1);
 }
 
