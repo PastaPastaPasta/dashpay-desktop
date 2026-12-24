@@ -12,7 +12,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 
 /** Amounts and counts. */
 // Amounts, and the Shielded address Receive shows while the first scan runs.
-const DATA = [/^[+−-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^t?dash1[a-z0-9]{15,}$/];
+const DATA = [/^\u2066?[+−-]?[\p{Nd}.,٫٬\s<\u2060\u2069]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^t?dash1[a-z0-9]{15,}$/];
 
 const either = (texts: string[]) => [...new Set(texts)].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 const PLACE = either(FIXTURE_MERCHANT_TEXT.flatMap((m) => m.places.map(collapseRepeat)));

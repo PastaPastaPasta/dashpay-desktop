@@ -212,7 +212,7 @@ export function WithdrawSheet({ flow, walletId, network, costs, balance }: { flo
   // "About" a figure: a phone's short one, not seven decimals.
   const phone = usePhoneAmount();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
-  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.compact(duffs)} ${shown.name}`);
+  const amount = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   // A credit figure as Dash at the table's rate, else in credits (as the credits block).
   const credits = (c: string) => creditBalance(c, costs, discreet, amount, shown.masked());
   const { step, outcome } = flow;

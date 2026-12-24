@@ -12,6 +12,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
+import { usePinnedFoot } from "../../components/pinnedFoot";
 import { AUTOFOCUS, FOCUSABLE, holdPlace, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
 import { NO_SUMMARY, PinStepSummary, summaryText, useNoteUnnamed, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
@@ -151,6 +152,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // A sheet whose review the step takes the place of keeps its height (it only grows, to the step),
   // and Back finds the review scrolled where it was.
   useLayoutEffect(() => (takesPlace ? holdPlace(host.panel, place) : undefined), [takesPlace, host, place]);
+  // In a window the step stays in view under a review of any length.
+  usePinnedFoot(() => host.slot, host.panel.classList.contains("sheet"));
   const back = () => {
     if (grants.lock.working) return;
     grants.cancel();

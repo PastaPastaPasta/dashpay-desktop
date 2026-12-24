@@ -62,6 +62,8 @@ use super::unfinished_locks::SpentRead;
 use super::withdrawal::{Rules, expected_duffs};
 use crate::{DashNetwork, ImportOptions, NetworkSession};
 
+#[cfg(unix)]
+mod kill9;
 mod moves;
 mod to_platform;
 mod too_many_notes;
@@ -682,6 +684,7 @@ pub(crate) struct FakeShielded {
     /// What holds a shield's funding back (`funding_hold`), whether the
     /// bring-up runs (`startup_running`) and whether SPV is stopped.
     hold: Mutex<Option<RegistrationWait>>,
+    no_peers: AtomicBool,
     startup_running: AtomicBool,
     spv_stopped: AtomicBool,
     /// CoinJoin account 0's coins (`drain_coins`).
@@ -730,6 +733,8 @@ pub(crate) struct FakeShielded {
     pub(super) own_core: Mutex<HashSet<String>>,
     /// The notes stop reading once a spend returns.
     pub(super) unreadable_after_spend: AtomicBool,
+    /// The next apply holds here once Platform took its lock.
+    apply_hold: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// A spend that succeeds adds no activity row of its own.
     pub(super) no_row_on_spend: AtomicBool,
     /// Once a spend went, a move's read of a fee fails.
@@ -904,6 +909,7 @@ impl Default for FakeShielded {
             coin_reads: AtomicU32::new(0),
             permits: AtomicU32::new(0),
             hold: Mutex::new(None),
+            no_peers: AtomicBool::new(false),
             startup_running: AtomicBool::new(false),
             spv_stopped: AtomicBool::new(false),
             drain: Mutex::default(),
@@ -928,6 +934,7 @@ impl Default for FakeShielded {
             fail_at: Mutex::new(None),
             own_core: Mutex::default(),
             unreadable_after_spend: AtomicBool::new(false),
+            apply_hold: Mutex::default(),
             no_row_on_spend: AtomicBool::new(false),
             fee_fails_after_a_spend: AtomicBool::new(false),
         }
@@ -1777,6 +1784,10 @@ impl ShieldedLib for FakeShielded {
         *self.hold.lock().unwrap()
     }
 
+    fn no_peers(&self) -> bool {
+        self.no_peers.load(Ordering::SeqCst)
+    }
+
     fn startup_running(&self) -> bool {
         self.startup_running.load(Ordering::SeqCst)
     }
@@ -1938,6 +1949,7 @@ impl ShieldedLib for FakeShielded {
             let signed = key_wallet::Signer::sign_ecdsa(&witnessed, path, [7; 32]).await;
             self.signed.lock().unwrap().push(signed.is_ok());
         }
+        crate::coins::pause_at(&self.apply_hold).await;
         if self.consumed.swap(false, Ordering::SeqCst) {
             // As platform-wallet answers it, mapped by the real function.
             let consumed = PlatformWalletError::AssetLockAlreadyConsumed(outpoint);
@@ -7937,10 +7949,9 @@ fn shield_with(fx: &Fixture, lib: &Arc<FakeShielded>) -> Result<ShieldState, Shi
     .map(|o| o.state)
 }
 
-/// A shield whose lock signed and then failed may be out, whatever the
-/// library said of it: a stored lock is the step's until Repair's
-/// self-spend shows the conflict, and a rebuild of the same lock on the
-/// step would carry the ended call's signatures. Its step stays possibly
+/// A shield whose lock signed and then failed without a clear refusal may
+/// be out: a stored lock is the step's until Repair's self-spend shows the
+/// conflict. Its step stays possibly
 /// sent, a stored lock's inputs held, and the next shield is refused.
 #[test]
 fn a_shield_failing_after_its_signature_stays_possibly_sent() {
@@ -7948,7 +7959,6 @@ fn a_shield_failing_after_its_signature_stays_possibly_sent() {
     let step = pool::shield_step(0);
     for (end, error) in [
         (FundEnd::BelowFloor, "platform.broadcast_unknown"),
-        (FundEnd::Rejected, "platform.broadcast_unknown"),
         (FundEnd::Unknown, "platform.broadcast_unknown"),
     ] {
         let fx = Fixture::new(0);
@@ -7969,6 +7979,72 @@ fn a_shield_failing_after_its_signature_stays_possibly_sent() {
         assert_eq!(code(shield_with(&fx, &lib)), "platform.broadcast_unknown");
         assert!(lib.funded.lock().unwrap().is_empty());
     }
+}
+
+/// While an earlier shield may have been sent, its coins are what the next
+/// one lacks: the quote's refusal names that shield, which Repair settles.
+#[test]
+fn a_shield_short_of_coins_an_earlier_one_holds_names_that_one() {
+    let refusals = [
+        ShieldedError::FundingInsufficient {
+            needed: 2,
+            available: 1,
+        },
+        ShieldedError::CoinsLocked,
+        ShieldedError::BelowMinimum { min: 1, max: None },
+    ];
+    let named = |fx: &Fixture, refused: ShieldedError| {
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        (fx.engine.block_on(pool::or_stuck(&s, wallet, refused))).code()
+    };
+    let fx = Fixture::new(0);
+    for refused in refusals.clone() {
+        let code = refused.code();
+        assert_eq!(named(&fx, refused), code, "no earlier one");
+    }
+    let lib = Arc::new(FakeShielded::default());
+    *lib.funder.lock().unwrap() = Some((Arc::downgrade(&fx.s), fx.wallet));
+    *lib.fund_end.lock().unwrap() = Some(FundEnd::Unknown);
+    assert_eq!(code(shield_with(&fx, &lib)), "platform.broadcast_unknown");
+    let codes = refusals.map(|refused| named(&fx, refused));
+    let stuck = "platform.broadcast_unknown";
+    assert_eq!(codes, [stuck, stuck, "shielded.below_minimum"]);
+}
+
+/// A shield whose signed lock the library refused to send, and dropped,
+/// ends as not sent: no coin held, nothing to repair, and the next shield
+/// goes through on the same step.
+#[test]
+fn a_shield_refused_for_want_of_a_peer_frees_its_coins() {
+    let fx = Fixture::new(0);
+    let lib = Arc::new(FakeShielded::default());
+    *lib.funder.lock().unwrap() = Some((Arc::downgrade(&fx.s), fx.wallet));
+    *lib.fund_end.lock().unwrap() = Some(FundEnd::Rejected);
+    assert_eq!(code(shield_with(&fx, &lib)), "platform.context_unavailable");
+    assert!(fx.s.leases.unresolved_lock_inputs(fx.wallet).is_empty());
+    assert!(
+        fx.s.leases
+            .stuck_shield_steps(fx.wallet)
+            .unwrap()
+            .is_empty()
+    );
+    assert_eq!(
+        pool::next_step(&fx.s, fx.wallet).unwrap(),
+        pool::shield_step(0)
+    );
+    *lib.fund_end.lock().unwrap() = None;
+    // No peer yet: nothing is signed.
+    lib.no_peers.store(true, Ordering::SeqCst);
+    assert_eq!(code(shield_with(&fx, &lib)), "platform.context_unavailable");
+    assert_eq!(
+        fx.s.leases.funding_status(fx.wallet, &pool::shield_step(0)),
+        Some(super::flows::DispatchState::NotSent)
+    );
+    assert!(lib.funded.lock().unwrap().is_empty());
+    lib.no_peers.store(false, Ordering::SeqCst);
+    *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
+    let state = shield_with(&fx, &lib).unwrap();
+    assert!(matches!(state, ShieldState::Applied { .. }), "{state:?}");
 }
 
 /// A shield whose wallet was removed or re-created after its lock was

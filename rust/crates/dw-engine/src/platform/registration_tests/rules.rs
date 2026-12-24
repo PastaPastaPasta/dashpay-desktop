@@ -892,16 +892,15 @@ fn review_r6_own_lock_proof_race_must_not_wedge() {
 
 /// Sol r6 R6-03: another device's registration lock on the seed, rebuilt
 /// from the mempool as `Broadcast` at index 0 with this row's amount, shows
-/// up while the row's funding call runs and is rejected. No call of the row
-/// signed it, so the row does not take it; it waits for "Finish transfers".
-/// The rejected lock was signed, so the row's funding may be out (P2b
-/// review M-2): it fails `broadcast_unknown`, not retryable, rather than
+/// up while the row's funding call runs and loses its lock. No call of the
+/// row signed it, so the row does not take it; it waits for "Finish
+/// transfers". The lost lock was signed, so the row's funding may be out: it fails `broadcast_unknown`, not retryable, rather than
 /// funding again.
 #[test]
-fn review_r6_foreign_broadcast_during_rejected_call_must_wait_for_finish() {
+fn review_r6_foreign_broadcast_during_a_lost_call_must_wait_for_finish() {
     let f = fixture(false);
     let fake = f.fake();
-    fake.w().fund_script = Some(FundScript::Rejected);
+    fake.w().fund_script = Some(FundScript::Swept);
     fake.w().skip_tap = true;
     fake.w().proof_arrives = false;
     let lib = Hooked {
@@ -1122,11 +1121,11 @@ fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> Lock
 }
 
 /// A row whose funding call signed its lock, which the library then
-/// rejected and untracked before the tap recorded it (P2b review M-2: it
-/// may still be relayed): `broadcast_unknown`, reserved for that lock.
+/// untracked before the tap recorded it, its outcome unknown:
+/// `broadcast_unknown`, reserved for that lock.
 /// Returns the draft and the signed lock.
 fn signed_then_rejected(f: &Fixture, lib: &Fake, row: NewRegistration) -> (i64, OutPoint) {
-    lib.w().fund_script = Some(FundScript::Rejected);
+    lib.w().fund_script = Some(FundScript::Swept);
     lib.w().skip_tap = true;
     let draft = f.insert(row);
     f.drive(lib, draft, Some(f.lease()), false);

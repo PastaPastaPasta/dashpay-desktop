@@ -23,7 +23,7 @@ async function openCoinJoin(page: Page, scenario: string, theme: Theme, lang: st
 }
 
 /** Formatted Dash amounts shown as plain strings (e.g. "0.200002 tDASH", "1,000 tDASH"). */
-const AMOUNTS = [/^[\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs)(, [\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs))*$/u];
+const AMOUNTS = [/^[\p{Nd}.,٫٬\s•*<\u2066\u2069]+ (t?DASH|mDASH|μDASH|duffs)(, [\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs))*$/u];
 
 /** Move mixed coins ▸ Move to Shielded, approved; `prep` sets how the fixture's lock ends. */
 async function shieldMove(page: Page, theme: Theme, lang: string, prep: string) {

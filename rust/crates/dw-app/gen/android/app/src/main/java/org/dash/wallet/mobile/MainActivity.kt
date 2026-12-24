@@ -3,6 +3,7 @@ package org.dash.wallet.mobile
 import android.content.Intent
 import android.content.pm.ActivityInfo
 import android.content.res.Configuration
+import android.nfc.NfcAdapter
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
@@ -42,7 +43,13 @@ class MainActivity : TauriActivity() {
         view.evaluateJavascript(BACK) { went -> if (went != "true") moveTaskToBack(true) }
       }
     })
+    openTagAsLink(intent)
     super.onCreate(savedInstanceState)
+  }
+
+  // An NFC tag's link takes the way of a tapped one: the deep-link plugin hears only VIEW.
+  private fun openTagAsLink(intent: Intent?) {
+    if (intent?.action == NfcAdapter.ACTION_NDEF_DISCOVERED) intent.action = Intent.ACTION_VIEW
   }
 
   // A phone stays in portrait (the compact layout is built for it); a tablet turns freely.
@@ -131,6 +138,7 @@ class MainActivity : TauriActivity() {
   // task's activity with its old intent and hands the tap over here, before the plugins load
   // (DevicePlugin reads it in load).
   override fun onNewIntent(intent: Intent) {
+    openTagAsLink(intent)
     setIntent(intent)
     super.onNewIntent(intent)
   }

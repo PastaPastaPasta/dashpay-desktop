@@ -272,6 +272,19 @@ describe("pending top-ups (IOS-069, D15)", () => {
     expect(flow.answeredUnknown.has("bb")).toBe(false);
   });
 
+  it("one Platform proves unused no longer reads as used", async () => {
+    const { flow, api } = setup();
+    api.creditsResumeTopUp.mockResolvedValueOnce({ txid: "bb", state: { kind: "consumptionUnknown", balance: null } });
+    await flow.finish(pending);
+    api.creditsResolveTopUp.mockRejectedValueOnce(appError("platform.unavailable"));
+    await flow.creditsArrived(pending);
+    expect(flow.answeredUnknown.has("bb")).toBe(true);
+    api.creditsResolveTopUp.mockRejectedValueOnce(appError("credits.top_up_pending"));
+    await flow.creditsArrived(pending);
+    expect(flow.answeredUnknown.has("bb")).toBe(false);
+    expect(flow.rowResult).toMatchObject({ txid: "bb", outcome: null });
+  });
+
   it("a row's refusal shows under the row", async () => {
     const { flow, api } = setup();
     api.creditsResolveTopUp.mockRejectedValueOnce(appError("invalid_argument"));

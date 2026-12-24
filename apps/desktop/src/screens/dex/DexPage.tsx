@@ -1149,7 +1149,7 @@ export function SellFlow({
   const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
   const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: funds.available, pending, discreet, catalogPending, isMainnet: true });
   /** A balance as From shows it: nothing while balances are hidden. */
-  const held = (balance: number) => (discreet ? null : shown.phone ? `${shown.brief(balance)} ${shown.name}` : shown.withUnit(balance));
+  const held = (balance: number) => (discreet ? null : shown.briefWithUnit(balance));
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
@@ -1430,7 +1430,7 @@ export function SellFlow({
                   value: unit === "fiat" ? fiatText : amountText,
                   shownError: amountProblem,
                   maxError: maxProblem,
-                  secondary: formatExternalSecondary(estimatedDuffs, unit, dash, { ...pricing, assetPriceUsd: null }, b.locale),
+                  secondary: formatExternalSecondary(estimatedDuffs, unit, caption, { ...pricing, assetPriceUsd: null }, b.locale),
                   maxDisabled: preview || !asset || asset.halted || locked || wallet.watchOnly || max.isPending,
                   onChange: editAmount,
                   onMax: fillMax,

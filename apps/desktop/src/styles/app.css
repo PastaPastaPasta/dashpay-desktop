@@ -5283,6 +5283,40 @@ select.verbatim,
   gap: var(--dw-space-l);
 }
 
+/* The last part of a window's sheet, its passphrase and actions, stays in view while the rest scrolls behind it
+   (components/pinnedFoot.ts). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
+   before. */
+.pinned-foot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--dw-space-l);
+  margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+}
+
+/* Not in a window so low that it would leave the rest no room. */
+@media (min-height: 480px) {
+  .pinned-foot {
+    position: sticky;
+    /* From inside the sheet's padding, which it covers. */
+    bottom: calc(-1 * var(--dw-layout-page-padding-h));
+    z-index: var(--z-raised);
+  }
+
+  /* Something is behind it. */
+  .pinned-foot[data-over] {
+    background: var(--dw-role-card);
+    box-shadow: 0 -1px 0 var(--dw-role-separator);
+  }
+
+  /* There is more above: it fades out under the title. */
+  .sheet-body[data-above] {
+    -webkit-mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+    mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+  }
+}
+
 .confirm-summary,
 .result {
   align-items: center;

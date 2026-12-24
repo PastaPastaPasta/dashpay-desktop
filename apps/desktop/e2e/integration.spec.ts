@@ -47,7 +47,7 @@ test.describe("item 2: Move waits for Activity's check", () => {
     const platform = page.getByTestId("breakdown-platform");
     await expect(platform.locator(".amount-number")).toHaveText("0.40");
     await expect(platform.locator(".breakdown-subtitle")).toHaveText("Unverified · cached balance");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
     // The retry is an action: Home's line offers it, with no Platform card.
     const card = page.getByTestId("transfer-attention");
     await expect(card.getByTestId("platform-move-why")).toContainText("Couldn't check for a pending move.");
@@ -115,7 +115,7 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
     await moveFromPlatform(page);
     await authorize(page, page.getByTestId("platform-move-go"));
     await page.getByTestId("platform-move-details-toggle").click();
-    await expect(page.getByTestId("platform-move-details")).toContainText("Platform fee paid: 0.00002000 tDASH");
+    await expect(page.getByTestId("platform-move-details")).toContainText("Platform fee paid: 0.00002 tDASH");
   });
 });
 
@@ -145,7 +145,7 @@ test.describe("item 7: replaced moves, an unproved arrival, a refusal", () => {
     await moveFromPlatform(page);
     await authorize(page, page.getByTestId("platform-move-go"));
     const text = page.getByTestId("platform-move-outcome-text");
-    await expect(text).toContainText("0.40000000 tDASH left your Platform addresses");
+    await expect(text).toContainText("0.40 tDASH left your Platform addresses");
     await expect(text).not.toContainText("on its way");
     const id = await page.evaluate(() => window.__dwFixture!.world.pending.platform!.activity[0].id);
     await page.getByTestId("platform-move-done").click();
@@ -153,7 +153,7 @@ test.describe("item 7: replaced moves, an unproved arrival, a refusal", () => {
     const row = page.locator(`[data-txid="platform:moveToCore:${id}"]`);
     await expect(row.locator(".tx-row-amount")).toContainText("0.4");
     await row.click();
-    await expect(page.getByTestId("source-detail-amount")).toContainText("0.40000000");
+    await expect(page.getByTestId("source-detail-amount")).toContainText("0.40");
   });
 
   test("a refusal the app has no words for says so, not the engine's words", async ({ page }) => {
@@ -193,7 +193,7 @@ test.describe("item 9: a lock that may already be applied is 'Checking'", () => 
     await expect(shielded.locator(".amount-number")).toHaveText("1.25");
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
     // The lock's coins have left the Dash wallet; whether Shielded holds them is what Check again finds out.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.54698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("31.54 tDASH");
     const row = page.getByTestId("pending-checking");
     await expect(row).toContainText(/Can't confirm 0\.50\d* tDASH reached Shielded/);
     await expect(page.getByTestId("pending-checking-action")).toHaveText("Check again");

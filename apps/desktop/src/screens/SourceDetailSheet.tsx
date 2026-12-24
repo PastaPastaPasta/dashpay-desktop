@@ -197,7 +197,7 @@ function Body({ found, network, walletId }: { found: SourceRecord; network: Netw
   const refusalText =
     refusal === "held"
       ? shown.duffs !== 0
-        ? t("activity.sourceDetail.refusal.held", { amount: discreet ? display.masked() : display.briefLine(Math.abs(shown.duffs)) })
+        ? t("activity.sourceDetail.refusal.held", { amount: discreet ? display.masked() : display.briefWithUnit(Math.abs(shown.duffs)) })
         : t("activity.sourceDetail.refusal.heldNoAmount")
       : refusal === "released"
         ? t("activity.sourceDetail.refusal.released")

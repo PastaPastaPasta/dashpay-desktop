@@ -340,6 +340,8 @@ export interface ViewInputs {
   readError?: unknown;
   /** An amount with its unit ("1.2345 tDASH"). */
   amount: (duffs: number) => string;
+  /** How a minimum is written: to the duff, so what it names is enough. `amount` by default. */
+  exact?: (duffs: number) => string;
   /** Discreet mode: amounts show as this instead. */
   masked: string | null;
   /** The wallet's total balance; undefined until read. */
@@ -393,7 +395,7 @@ const actionLabel = (kind: ViewActionKind): string => {
 const action = (kind: ViewActionKind, disabled = false): ViewAction => ({ kind, disabled, label: actionLabel(kind) });
 
 /** S1–S14: the first row that matches wins. */
-export function coinjoinView({ status, readFailed, readError, amount, masked, total, start, now }: ViewInputs): CoinJoinView {
+export function coinjoinView({ status, readFailed, readError, amount, exact = amount, masked, total, start, now }: ViewInputs): CoinJoinView {
   const base = { line: null, percent: null, progressed: false, mixed: null, onHome: false, dismissable: false, busy: false };
   if (readFailed) return { ...base, state: "readFailed", title: CoinJoinText.readFailed, line: failureText(readError), action: action("retry") };
   if (!status) return { ...base, state: "loading", title: "", action: null };
@@ -450,7 +452,7 @@ export function coinjoinView({ status, readFailed, readError, amount, masked, to
   if (status.stopReason === "sessionClosed") return stoppedBy("error", CoinJoinText.stoppedSession);
   if (status.stopReason === "walletUnloaded") return stoppedBy("error", CoinJoinText.stoppedWallet);
   if (u?.kind === "insufficientFunds")
-    return { ...facts, state: "tooLittle", title: CoinJoinText.notStarted, line: CoinJoinText.minimumBalance(amount(u.minDuffs)), action: action("start", true) };
+    return { ...facts, state: "tooLittle", title: CoinJoinText.notStarted, line: CoinJoinText.minimumBalance(exact(u.minDuffs)), action: action("start", true) };
   if (full) return { ...facts, state: "done", title: CoinJoinText.fullyMixed, action: action("start") };
   // After the user's own Stop, or once the wallet has mixing progress (a restart or a Settings
   // turn-off mid-mix), it says Mixing stopped as Home does (0.1.x row 25, issue 1683); before any run it
@@ -485,14 +487,14 @@ export function settingsFailureText(e: unknown): string {
 }
 
 /** What a failed Start or Stop says (D9). */
-export function actionFailureText(e: unknown, amount: (duffs: number) => string): string {
+export function actionFailureText(e: unknown, exact: (duffs: number) => string): string {
   if (hasCode(e, "coinjoin.vault_locked")) return CoinJoinText.vaultLocked;
   if (hasCode(e, "coinjoin.disabled")) return CoinJoinText.disabled;
   if (hasCode(e, "coinjoin.watch_only")) return CoinJoinText.watchOnly;
   if (hasCode(e, "coinjoin.move_running")) return CoinJoinText.moveRunning;
   if (hasCode(e, "coinjoin.insufficient_funds")) {
     const min = e.data?.kind === "limit" ? e.data.duffs : null;
-    return min === null ? t("coinjoin.minimumBalanceUnknown") : CoinJoinText.minimumBalance(amount(min));
+    return min === null ? t("coinjoin.minimumBalanceUnknown") : CoinJoinText.minimumBalance(exact(min));
   }
   return failureText(e);
 }
@@ -515,6 +517,8 @@ export interface ResumeInputs {
   syncing: boolean;
   /** An amount with its unit. */
   amount: (duffs: number) => string;
+  /** How a minimum is written: to the duff, so what it names is enough. `amount` by default. */
+  exact?: (duffs: number) => string;
   /** Discreet mode: the wallet's own amounts show as this instead. */
   masked: string | null;
 }
@@ -523,13 +527,13 @@ export interface ResumeInputs {
  * an earlier round still holds: with no plain coins to mix, and no unfinished denominations beyond
  * what may be held (the engine counts held ones as unfinished too), Return to Core comes first. Too
  * little in the wallet comes before that: returning coins to Core does not add to it. */
-export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, amount, masked }: ResumeInputs): ResumeView | null {
+export function resumeView(status: CoinJoinStatus | undefined, { lock, syncing, amount, exact = amount, masked }: ResumeInputs): ResumeView | null {
   if (!status || status.state !== "idle") return null;
   const u = status.unavailable;
   const b = status.balances;
   if (u?.kind === "watchOnly") return { kind: "watchOnly", short: CoinJoinText.watchOnly, reason: CoinJoinText.watchOnly };
   if (u?.kind === "disabled") return { kind: "settings", short: CoinJoinText.disabledTitle, reason: CoinJoinText.disabled };
-  if (u?.kind === "insufficientFunds") return { kind: "tooLittle", short: t("coinjoin.resume.tooLittleShort"), reason: CoinJoinText.minimumBalance(amount(u.minDuffs)) };
+  if (u?.kind === "insufficientFunds") return { kind: "tooLittle", short: t("coinjoin.resume.tooLittleShort"), reason: CoinJoinText.minimumBalance(exact(u.minDuffs)) };
   const heldOnly = b.heldFromMixing > 0 && b.plainMixable === 0 && b.mixableUnfinished <= b.heldFromMixing;
   if (heldOnly) return { kind: "held", short: t("coinjoin.resume.heldShort"), reason: t("coinjoin.resume.held", { amount: masked ?? amount(b.heldFromMixing) }) };
   if (lock === "locked") return { kind: "unlock", short: null, reason: t("coinjoin.resume.locked") };

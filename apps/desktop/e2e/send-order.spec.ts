@@ -77,7 +77,10 @@ test("a Platform address: an amount typed in dollars is reviewed and sent as the
   await page.getByTestId("platform-send-intro").waitFor();
   await page.getByTestId("pay-amount-toggle").click();
   await page.getByTestId("pay-amount").fill("1.23");
-  const said = (await page.getByTestId("pay-amount-other").textContent())!.replace(/^\D*/, "");
+  const other = page.getByTestId("pay-amount-other");
+  await expect(other).toHaveText(/^0\.\d{2,4} tDASH$/);
+  // Its tooltip has every duff of it, as the review does.
+  const said = (await other.locator("[title]").getAttribute("title"))!;
   expect(said).toMatch(/^0\.\d+ tDASH$/);
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText(said);
@@ -120,7 +123,7 @@ test("a Platform address: Max says nothing of what was typed, and typing or anot
   await expect(max).toHaveAttribute("aria-pressed", "false");
   await expect(amount).toHaveValue("0.01");
   await page.getByTestId("pay-continue").click();
-  await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText(/^0\.0100* tDASH$/);
+  await expect(page.getByTestId("platform-send-confirm-amount")).toHaveText("0.01 tDASH");
   await page.getByTestId("platform-send-cancel").click();
   await max.click();
   await expect(max).toHaveAttribute("aria-pressed", "true");

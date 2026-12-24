@@ -10,6 +10,7 @@ import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, selfSpendFee } from "./coinjoin";
 import { classifyAddress, owns, paymentTerms, refused } from "./send";
+import { FUND_STEP } from "./pending";
 import { SHIELD_STEP } from "./shielded";
 import { FIXTURE_DATA_DIR } from "./settings";
 import { FIXTURE_NOW, makeIds, prng, secs, TIP } from "./wallet";
@@ -507,7 +508,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
     },
     // A move into Shielded left possibly sent (`drainUnknown: "stuck"`, fixture/coinjoin.ts): Repair
     // sends its CoinJoin coins back. A shield (`shieldUnknown`, fixture/shielded.ts): every spendable
-    // coin of the main balance. A network without Shielded has none.
+    // coin of the main balance. A network without Shielded has none. An "Add from Dash wallet"
+    // (`fundUnknown`, fixture/pending.ts) is priced as a shield is.
     stuck_shield_fundings: ({ walletId }, { world }): StuckShieldFunding[] => {
       const w = wallet(world, walletId);
       const priced = (step: string, mixed: boolean, coins: Utxo[], state: StuckShieldFunding["state"] = "maybeSent"): StuckShieldFunding => ({
@@ -524,10 +526,18 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
           : []),
         ...(world.pending.shielded?.shieldWillBeSent === "step" ? [priced(SHIELD_STEP, false, mainBalanceCoins(w), "willBeSent")] : []),
         ...(world.pending.shielded?.shieldWillBeSent === "drainStep" ? [priced(DRAIN_STEP, true, coinJoinAccount(w), "willBeSent")] : []),
+        ...(world.pending.platform?.fundUnknown === true ? [priced(FUND_STEP, false, mainBalanceCoins(w))] : []),
+        // The wallet recorded its payment, which is in no block: only a stop is offered, then its coins are checked.
+        ...(world.pending.platform?.fundUnknown === "recorded" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "ownLockUnconfirmed" as const, retryLater: true } }] : []),
+        ...(world.pending.platform?.fundUnknown === "stopped" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "coinsChecked" as const, retryLater: true } }] : []),
       ];
     },
     resolve_stuck_funding: ({ walletId, step, grant: grantId }, { world }) => {
       wallet(world, walletId);
+      if (step === FUND_STEP && world.pending.platform?.fundUnknown === "recorded") {
+        world.pending.platform.fundUnknown = "stopped";
+        throw fail("stuck_funding", "asset lock was abandoned", { kind: "stuckFunding", refusal: { kind: "lockAbandoned", txid: txidOf(step) }, retryLater: true });
+      }
       // A top-up's step (DP1-10 D16) leaves the stuck list; a registration's row stops waiting.
       const topUp = world.dashpay.credits?.stuck.find((x) => x.step === step);
       const draft = /^registration\/(.+)\/funding$/.exec(step)?.[1];
@@ -537,7 +547,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       const drainWillBeSent = step === DRAIN_STEP && world.pending.shielded?.shieldWillBeSent === "drainStep";
       const plain = step === SHIELD_STEP && world.pending.shielded?.shieldUnknown === true;
       const plainWillBeSent = step === SHIELD_STEP && world.pending.shielded?.shieldWillBeSent === "step";
-      const shield = drain || drainWillBeSent || plain || plainWillBeSent;
+      const fund = step === FUND_STEP && world.pending.platform?.fundUnknown === true;
+      const shield = drain || drainWillBeSent || plain || plainWillBeSent || fund;
       if (!shield && !topUp && (!r || r.waiting !== "fundingUnknown")) throw fail("stuck_funding", "funding state is known", { kind: "stuckFunding", refusal: { kind: "notStuck", status: null }, retryLater: false });
       const g = grant(world, grantId, walletId, ["spend"]);
       if (!g) throw fail("vault.grant_invalid", "grant invalid");
@@ -545,7 +556,8 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       const fee = selfSpendFee((drain || drainWillBeSent ? coinJoinAccount(w) : mainBalanceCoins(w)).length);
       if (shield && g.grant.purpose.kind === "spend" && g.grant.purpose.maxDuffs < fee) throw fail("send.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: g.grant.purpose.maxDuffs, outflow: fee });
       useGrant(world, grantId);
-      if (drain) world.coinjoin.drainUnknown = undefined;
+      if (fund) world.pending.platform!.fundUnknown = undefined;
+      else if (drain) world.coinjoin.drainUnknown = undefined;
       else if (plain) world.pending.shielded!.shieldUnknown = undefined;
       else if (drainWillBeSent || plainWillBeSent) world.pending.shielded!.shieldWillBeSent = undefined;
       else if (topUp) world.dashpay.credits!.stuck = world.dashpay.credits!.stuck.filter((x) => x !== topUp);
@@ -679,6 +691,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       }
       return chosen;
     },
+    forget_picked_file: () => null,
   };
 }
 

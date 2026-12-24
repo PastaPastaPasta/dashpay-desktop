@@ -163,6 +163,26 @@ impl FilePurpose {
             },
         }
     }
+
+    /// The first size a phone refuses to copy in: `open_file`'s limit, and
+    /// for a wallet file, which the engine reads itself, the engine's.
+    #[cfg_attr(not(mobile), allow(dead_code))]
+    pub(crate) fn max_picked_bytes(self) -> u64 {
+        match self {
+            FilePurpose::WalletFile | FilePurpose::WalletBackup => {
+                dw_engine::backup::MAX_FILE_BYTES + 1
+            }
+            other => other.spec().max_bytes,
+        }
+    }
+
+    /// Whether the open dialog offers only the spec's extensions. A phone
+    /// filters by the types the OS gives them, and it knows none for most of
+    /// ours: its picker would grey a `.dwbackup` out. What a file is, its
+    /// content tells.
+    fn filters_open(self) -> bool {
+        cfg!(desktop) || matches!(self, FilePurpose::QrImage | FilePurpose::AvatarImage)
+    }
 }
 
 /// Where a save dialog opens: Documents, else the home folder, else where the OS would. Without
@@ -231,6 +251,9 @@ pub struct FileRequest {
 }
 
 /// Shows a dialog and answers with the chosen path, `None` when cancelled.
+/// A phone's picker names a document, not always a path (Android's
+/// `content://`): `api::files` copies it in before anything reads it. One a
+/// save dialog names so counts as no choice: nothing here writes to it.
 pub type ChooseFn =
     Box<dyn Fn(FileRequest) -> tokio::sync::oneshot::Receiver<Option<PathBuf>> + Send + Sync>;
 
@@ -245,15 +268,14 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
     shell.on_choose(Box::new(move |request| {
         let (tx, rx) = tokio::sync::oneshot::channel();
         let spec = request.purpose.spec();
-        let mut dialog = app
-            .dialog()
-            .file()
-            .set_title(if request.save {
-                spec.save_title
-            } else {
-                spec.open_title
-            })
-            .add_filter(spec.filter, spec.extensions);
+        let mut dialog = app.dialog().file().set_title(if request.save {
+            spec.save_title
+        } else {
+            spec.open_title
+        });
+        if request.save || request.purpose.filters_open() {
+            dialog = dialog.add_filter(spec.filter, spec.extensions);
+        }
         if request.save {
             if let Some(name) = &request.suggested_name {
                 dialog = dialog.set_file_name(name);
@@ -281,10 +303,15 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
         if let Some(window) = app.get_webview_window("main") {
             dialog = dialog.set_parent(&window);
         }
-        // A path the platform cannot name as a file (a mobile content URL)
-        // counts as no choice.
+        let open = !request.save;
         let reply = move |path: Option<tauri_plugin_dialog::FilePath>| {
-            let _ = tx.send(path.and_then(|p| p.into_path().ok()));
+            use tauri_plugin_dialog::FilePath;
+            let _ = tx.send(path.and_then(|p| match p {
+                FilePath::Url(url) if open && url.scheme() != "file" => {
+                    Some(PathBuf::from(String::from(url)))
+                }
+                p => p.into_path().ok(),
+            }));
         };
         if request.save {
             dialog.save_file(reply);

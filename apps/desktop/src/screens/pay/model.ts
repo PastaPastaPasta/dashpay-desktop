@@ -9,7 +9,7 @@ import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinStatus, CoinSource, EligibilityName, FeeMode, LockStatus, PreparedTxSummary, PsbtAnalysis, Recipient, TxEstimate, OutPoint, Utxo } from "../../api/generated/types";
-import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
+import { exactWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
 import { messageTable, t } from "../../i18n";
 import { wrongPinText } from "../../app/pin";
@@ -175,7 +175,7 @@ export const withSubtractFee = (r: PayRecipient): PayRecipient => (isContact(r) 
  * amount is fee; `null` for any other refusal or payment. */
 export function mixedFeeText(e: unknown, spec: { recipient: PayRecipient; source: CoinSource }, chain: Chain, unit: Unit = "DASH"): string | null {
   if (spec.source.kind !== "fullyMixedOnly" || subtractsFee(spec.recipient) || !hasCode(e, "send.absurd_fee")) return null;
-  return e.data?.kind === "fee" ? t("pay.mixedFee", { fee: formatWithUnit(unit, e.data.fee, false, "standard", chain) }) : t("pay.mixedFeeUnknown");
+  return e.data?.kind === "fee" ? t("pay.mixedFee", { fee: exactWithUnit(unit, e.data.fee, chain) }) : t("pay.mixedFeeUnknown");
 }
 
 export function recipientOf(input: PayInput): Recipient {
@@ -291,7 +291,7 @@ function ineligibleText(reason: EligibilityName | null): string {
 export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field; line?: AmountLine } | null {
   if (!isAppError(e)) return null;
   if (isRescanFirst(e)) return { text: RESCAN_HOLD_TEXT.text, field: null };
-  const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
+  const amount = (duffs: number) => exactWithUnit(unit, duffs, chain);
   switch (e.code) {
     case "send.no_recipients":
       return { text: t("pay.error.noRecipients"), field: null };
