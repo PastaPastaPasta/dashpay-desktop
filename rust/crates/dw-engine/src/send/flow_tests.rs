@@ -4228,6 +4228,94 @@ fn a_replays_start_follows_when_the_app_may_end() {
     assert_eq!(f.replay_start(), Some(500));
 }
 
+/// The old chain's batch at 1,001 is stored and would end the rescan's
+/// record, but does so only later: an abandon still runs, or the note of its
+/// commit waits. Meanwhile a fork takes the wallet back to 1,000 and it scans
+/// the new chain's 1,001, not stored yet. The record stays: a crash would
+/// leave the old chain's checkpoint in the store, and the new chain's block
+/// would never be scanned.
+#[test]
+fn an_old_chains_batch_that_would_end_a_record_late_leaves_it() {
+    for held in [true, false] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let hub = &f.session.hub;
+        let abandon = held.then(|| hub.abandon_batch(f.wallet));
+        let pause = Arc::new(crate::coins::TestPause::default());
+        if !held {
+            *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        }
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        match held {
+            true => f.settle(),
+            false => eventually("the commit's pause", || {
+                pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+            }),
+        }
+        f.truncate(1_000);
+        f.advance(1_001);
+        drop(abandon);
+        pause.release.notify_one();
+        let record = f.record();
+        assert_eq!(
+            record.map(|r| (r.target, r.forked_from)),
+            Some((1_000, 1_001)),
+            "held: {held}"
+        );
+        let (f, start) = f.relaunch_after_a_crash();
+        assert!(start <= 1_000, "held: {held}: starts at {start}");
+        // The new chain past the old one's height ends it.
+        f.spv_starts();
+        f.scan_to(1_001);
+        assert!(f.record().is_some(), "held: {held}");
+        f.scan_to(1_002);
+        eventually("the record's end", || f.record().is_none());
+    }
+}
+
+/// A batch that would have ended a wallet's record does not end the one of the
+/// same wallet removed and imported again.
+#[test]
+fn a_removed_wallets_last_batch_does_not_end_the_record_of_its_next_import() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    let hub = &f.session.hub;
+    let abandon = hub.abandon_batch(f.wallet);
+    f.scan_to(1_001);
+    assert!(f.record().is_some());
+    assert!(!f.session.rescan_running());
+    (f.engine)
+        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+        .unwrap();
+    assert_eq!(f.import_again().unwrap(), f.wallet);
+    f.advance(500);
+    f.rescan(100).unwrap();
+    f.advance(501);
+    let before = f.record();
+    assert!(before.is_some_and(|r| r.target == 500));
+    drop(abandon);
+    assert_eq!(f.record(), before);
+}
+
+/// A wallet closed while the app goes on keeps what its rescan has stored,
+/// however recently the start moved.
+#[test]
+fn a_wallet_closed_in_a_replay_stores_where_it_is() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    f.scan_to(500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.reopen_wallet();
+    assert_eq!((f.synced(), f.replay_start()), (500, Some(500)));
+    assert!(replaying(f.guard()));
+}
+
 /// A wallet closed and opened again while SPV runs has its replay resumed
 /// there and then, and the start follows it in that session too.
 #[test]
