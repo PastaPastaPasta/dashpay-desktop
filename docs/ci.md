@@ -67,6 +67,11 @@ run does not reset the eight hours, because `main-result.yml` does not report it
 failed: the merge that fixes `main` runs the full suite again. Stable signing accepts only a full run of the
 candidate's commit (`ci/release/stable-gate.sh`).
 
+The interval was four hours until 2026-12-24. A full run takes about 6.1 runner hours and a small one 0.4 (12-22 and
+12-23), and `main` started five or six full runs on a busy day. At eight hours it starts about three, and a break that
+only the full suite finds can wait up to eight hours, with the merges of that time in its batch, or longer when no merge
+follows and GitHub starts the schedule late.
+
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
 "What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, `ui.yml`'s "Does it need the UI tests?",
@@ -193,9 +198,16 @@ finished. On a draft `ci.yml` runs only `changes` and `ui.yml` runs no UI tests.
 job starts. Marking it ready runs everything the change needs, and so does every later push. To test a draft, run the
 checks locally or dispatch them with `gh workflow run ci.yml --ref <branch>`.
 
-GitHub counts a skipped required check as passed, so a draft must leave the required names missing. The aggregate is named
-"Rust tests wait for Ready for review" and UI uses "UI tests wait for Ready for review" when applicable. A draft's result
-cannot count for a merge. A dispatch uses the branch names "Rust tests on a branch" and "Playwright on a branch".
+GitHub counts a skipped required check as passed, so a draft must not leave all of them skipped: for a moment after
+"Ready for review", before the new jobs exist, the pull request could merge untested. So required checks are missing on
+a draft, not skipped, and other names stand in their place: "Rust tests wait for Ready for review" for "Rust tests
+(Linux)", and "UI tests wait for Ready for review" for "UI tests (Playwright, axe)" if the change needs
+those. "Rust tests (Linux)" comes last in a run and wants `changes`, `lint` and `desktop-renderer` too: re-running a draft's old
+run, or opening a draft with the same head commit, puts a skipped lint in front of a failed one, but cannot replace that
+job's result. A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch,
+whose jobs are called "Rust tests on a branch" and "Playwright on a branch".
+Do not open two pull requests with different bases from one head commit: checks belong to the commit, so what passed for
+the smaller change counts for the other one too.
 
 **Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
 only the new one needs. So `base-change.yml` puts a failed commit status called "What this pull request changes" on the
@@ -441,6 +453,10 @@ python3 -I ci/github/drain-batch.py land "$prs" 123456789
 `main-result.yml` reports those runs without freezing the train. It posts `drain-batch` for that head alone
    and calls GitHub's normal PR merge endpoint with the expected SHA. It checks the resulting parents
    and tree against the staged prefix before continuing. A completed batch deletes its staging branch.
+
+Any other merge to `main` while a batch is being tested invalidates that staged result. Re-stage the same heads from
+that new tip and dispatch CI again before landing. The train never freezes `main`, and other merges never wait for a
+batch test or lock. They may land independently, which is why `land` rechecks that `main` is still the tested base.
 
 **Recovery.** Creating the temporary branch `drain-lock/main` serializes land operations.
 After a hard stop, remove a stale lock only after verifying the writer has stopped and checking the statuses below. GitHub's PR merge API pins the head but cannot atomically pin the base or

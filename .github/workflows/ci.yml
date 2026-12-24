@@ -187,14 +187,8 @@ jobs:
       - id: pool
         if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.renderer == 'true' }}
         continue-on-error: true
-        env:
-          TRAIN: ${{ github.base_ref == 'main' && vars.DW_DRAIN_BATCH || 'off' }}
-        run: |
-          if [[ "$TRAIN" == on ]]; then
-            echo short=true >> "$GITHUB_OUTPUT"
-          else
-            ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
-          fi
+        # Always ask the board. It selects hosted Ubuntu when the self-hosted pool is down or too busy.
+        run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
 
   lint:
     name: Rust lint (fmt, clippy)
@@ -485,6 +479,10 @@ jobs:
           RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: ../ci/github/fee-bounds.sh
 
+  # On a pull request it always runs, last, and wants every required job that the change needs, because GitHub counts a
+  # skipped one as passed: a draft's skipped lint would stand in for one that is still to start, or that failed. On a
+  # draft it goes by another name, so the required check is missing until the run that "Ready for review" starts ends.
+  # So it does on a dispatch of a branch, which would stand in for that run, as `ui-playwright` below.
   # On a light runner: this job runs even in a cancelled run, and a superseded run that waits for a
   # hosted runner here keeps its replacement from starting.
   rust-linux:
