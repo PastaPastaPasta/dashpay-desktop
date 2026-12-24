@@ -2246,10 +2246,9 @@ fn open_app_db(data_dir: &Path) -> Result<(AppDb, NamedWallets), EngineError> {
     record(data_dir, Step::AppDb);
     create_owned_file(data_dir, Path::new(APP_DB_FILE))?;
     create_owned_file(data_dir, Path::new(APP_DB_LOCK_FILE))?;
-    let app_error = |e| EngineError::Storage(format!("app database: {e}"));
-    let db = AppDb::open(&data_dir.join(APP_DB_FILE)).map_err(app_error)?;
+    let db = AppDb::open(&data_dir.join(APP_DB_FILE))?;
     crate::platform::shielded_pool::check_store_presence(data_dir, &db)?;
-    let names = db.wallets().map_err(app_error)?;
+    let names = db.wallets()?;
     Ok((db, names))
 }
 

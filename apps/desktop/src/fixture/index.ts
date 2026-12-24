@@ -8,6 +8,7 @@
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { agreeToServices } from "../services/agreed";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
@@ -65,6 +66,9 @@ export interface FixtureOptions {
   spendUnconfirmedOff?: boolean;
   /** `unit=milliDash|microDash|duffs`: Settings ▸ Unit starts there. */
   unit?: "milliDash" | "microDash" | "duffs";
+  /** `services=ask`: the swap services and the gift card sellers are not agreed to yet (services/agreed.ts);
+   * every other fixture starts agreed. */
+  servicesUnasked?: boolean;
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
@@ -89,7 +93,7 @@ export interface FixtureOptions {
   /** This copy's update availability (`updates=<availability>`, PK-03); with `update=<version>`, the
    * version the stable feed serves, `updatePhase=<kind>` the phase it starts in and
    * `updateFault=<fault>` what goes wrong next. `updateCandidate=<version>` makes the build a release
-   * candidate (`<appVersion>-rc.1`) that reads the candidate feed only, which serves `<version>`;
+   * candidate (`<appVersion>-rc.1`) that reads both feeds, the candidate one serving `<version>`;
    * `updateTrack=candidate` saves the choice of release candidates. */
   updates?: UpdatesWorld["availability"];
   updateServes?: string;
@@ -323,6 +327,7 @@ function applyMainnetLook(world: World) {
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  if (!opts.servicesUnasked) agreeToServices(["swap", "ctx", "piggy", "bitrefill", "cardsrelay"]);
   // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
   if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
@@ -338,7 +343,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (opts.updates) world.updates.availability = opts.updates;
   if (opts.updateServes) world.updates.serves = opts.updateServes;
   if (opts.updateCandidate) {
-    world.updates.feeds = { stable: false, candidate: true };
+    world.updates.feeds = { stable: true, candidate: true };
     world.updates.servesCandidate = opts.updateCandidate;
     world.launch.buildVersion = `${world.launch.appVersion}-rc.1`;
   }
@@ -581,6 +586,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const savedLanguage = saved ?? undefined;
   const language = p.get("lang") ?? undefined;
   if (language !== undefined && !isLanguage(language)) throw new Error(`unknown language ${language}`);
+  const servicesUnasked = oneOf(p, "services", ["ask"] as const) === "ask" || undefined;
   const updates = oneOf(p, "updates", UPDATE_AVAILABILITIES);
   const updateServes = p.get("update") ?? undefined;
   const updateCandidate = p.get("updateCandidate") ?? undefined;
@@ -663,6 +669,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
     spendUnconfirmedOff: p.get("spendUnconfirmed") === "off" || undefined,
     unit: oneOf(p, "unit", ["milliDash", "microDash", "duffs"] as const),
+    servicesUnasked,
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
     replacedVault: p.has("replacedVault") ? Math.max(0, Math.min(9, Math.trunc(Number(p.get("replacedVault"))) || 0)) || undefined : undefined,

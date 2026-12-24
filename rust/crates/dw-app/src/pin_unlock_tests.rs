@@ -1596,8 +1596,8 @@ fn restores_with(file: &std::path::Path, passphrase: &str) -> bool {
 /// An automatic backup from before the wallet moved to a PIN, whatever its
 /// length and however often it changes, opens with the passphrase the user
 /// knew. Once the wallet takes a passphrase again it opens with that one
-/// alone. A reset to a PIN keeps the vault it replaced and its backup; the
-/// next move to a passphrase gives both up. Under a PIN no backup is made.
+/// alone. A reset to a PIN keeps the vault it replaced and its backup, and
+/// so does the next move to a passphrase. Under a PIN no backup is made.
 #[test]
 fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
     const FIRST: &str = "correct horse battery";
@@ -1656,7 +1656,7 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
         "recover_with_pin",
         json!({ "walletId": wallet, "mnemonic": created["mnemonic"], "bip39Passphrase": "", "pin": SHORT }),
     );
-    // Time for a clean-up or a backup that should not run.
+    // Time for a run or a backup that should not happen.
     std::thread::sleep(Duration::from_secs(2));
     // The move above backs up twice: a second file of the same minute would
     // stand in the place of the next passphrase's.
@@ -1674,15 +1674,14 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
         "pin_to_passphrase",
         json!({ "pin": SHORT, "newPassphrase": LAST }),
     );
-    eventually(|| copies() == Value::Null);
-    let left = listed();
-    assert!(
-        !kept.exists() && !old.exists() && !left.is_empty(),
-        "{left:?}"
-    );
-    for file in left {
-        assert!(restores_with(&file, LAST), "{file:?}");
+    let of_before = |p: &std::path::PathBuf| p.to_string_lossy().contains(".2020-");
+    eventually(|| listed().iter().any(|p| !of_before(p)));
+    for file in listed().iter().filter(|p| !of_before(p)) {
+        assert!(restores_with(file, LAST), "{file:?}");
     }
+    assert!(restores_with(&old, NEXT));
+    assert_eq!(std::fs::read(&kept).unwrap(), kept_bytes);
+    assert_eq!(copies(), json!(1));
 }
 
 /// A PIN wallet whose vault file an earlier version wrote, so that it does
@@ -1714,17 +1713,17 @@ fn a_pin_wallet_from_an_earlier_version_keeps_the_backups_from_before_its_pin() 
     std::fs::write(&vault, serde_json::to_vec(&file).unwrap()).unwrap();
     demo.open();
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
-    // Time for a clean-up that should not run.
+    // Time for a run that should not happen.
     std::thread::sleep(Duration::from_secs(2));
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
     assert!(restores_with(&old, FIRST));
 }
 
-/// A reset to a passphrase on a phone that had a PIN, with backups from
-/// before the PIN: they and the replaced vault go once the new vault has a
-/// backup of its own.
+/// A reset to a passphrase on a phone that had a PIN: the backup from before
+/// the PIN stays as it is, and so does the replaced vault, beside the new
+/// vault's own backup.
 #[test]
-fn a_reset_to_a_passphrase_from_a_pin_gives_up_the_earlier_backups() {
+fn a_reset_to_a_passphrase_from_a_pin_keeps_the_earlier_backups() {
     const FIRST: &str = "correct horse battery";
     const LAST: &str = "another horse battery";
     let (store, clock) = (FakeStore::new(), FakeClock::new());
@@ -1742,6 +1741,7 @@ fn a_reset_to_a_passphrase_from_a_pin_gives_up_the_earlier_backups() {
     let new = listed().remove(0);
     let old = new.with_file_name(format!("{wallet}.2020-01-01-00-00.dwbackup"));
     std::fs::rename(&new, &old).unwrap();
+    let bytes = std::fs::read(&old).unwrap();
     demo.ok(
         "passphrase_to_pin",
         json!({ "passphrase": FIRST, "newPin": PIN }),
@@ -1750,14 +1750,17 @@ fn a_reset_to_a_passphrase_from_a_pin_gives_up_the_earlier_backups() {
         "recover_with_mnemonic",
         json!({ "walletId": wallet, "mnemonic": created["mnemonic"], "bip39Passphrase": "", "newPassphrase": LAST }),
     );
-    eventually(|| !old.exists());
-    eventually(|| demo.ok("lock_status", json!({}))["replacedVaultCopies"] == Value::Null);
-    let left = listed();
-    assert!(!left.is_empty());
-    for file in left {
-        assert!(restores_with(&file, LAST), "{file:?}");
-        assert!(!restores_with(&file, FIRST), "{file:?}");
+    eventually(|| listed().len() == 2);
+    for file in listed().iter().filter(|p| **p != old) {
+        assert!(restores_with(file, LAST), "{file:?}");
+        assert!(!restores_with(file, FIRST), "{file:?}");
     }
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+    assert!(restores_with(&old, FIRST));
+    assert_eq!(
+        demo.ok("lock_status", json!({}))["replacedVaultCopies"],
+        json!(1)
+    );
 }
 
 #[test]
@@ -3182,6 +3185,79 @@ fn a_payments_prompt_says_the_payment_it_approves() {
     assert_eq!(said().0, "Send 1.55 tDASH");
 }
 
+/// The amount the phone's prompt says is the one the payment's review says
+/// the payee gets: with the fee taken out of it, and for a transaction with
+/// change and a data output, neither of which anyone is paid.
+#[test]
+fn a_payments_prompt_says_what_its_review_says_the_payee_gets() {
+    const TO: &str = "yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    tauri::async_runtime::block_on(async {
+        let session = demo.state().session().await.unwrap();
+        let id = crate::state::parse_wallet_id(&wallet).unwrap();
+        dw_engine::test_support::credit_coin_with_its_transaction(&session, id, 1, 200_000_000)
+            .await
+            .unwrap();
+    });
+    let said = |to: Value, max: u64| {
+        demo.ok(
+            "authorize",
+            json!({
+                "purpose": { "kind": "payment", "maxDuffs": max, "to": to },
+                "walletId": wallet,
+                "credential": { "kind": "biometric", "prompt": prompt() },
+            }),
+        );
+        let p = store.last_prompt.lock().unwrap().take().expect("a prompt");
+        (p.title, p.subtitle.unwrap_or_default())
+    };
+    let words = |duffs: u64| {
+        let send = format!("Send {}", crate::payment_words::amount(duffs, "testnet"));
+        (send, "to yQWsoTNJ…hPaWz29n".to_owned())
+    };
+    let draft = |amount: u64, subtract_fee: bool| {
+        let draft = demo.ok("new_tx_draft", json!({ "walletId": wallet }));
+        demo.ok(
+            "draft_set_recipients",
+            json!({ "draft": draft, "recipients": [{ "address": TO, "amount": amount, "subtractFeeFromAmount": subtract_fee, "label": null, "message": null }] }),
+        );
+        draft
+    };
+    let d = draft(150_000_000, true);
+    let review = demo.ok("draft_estimate", json!({ "draft": d }));
+    let gets = review["totalSent"].as_u64().unwrap();
+    assert!(gets < 150_000_000, "{review}");
+    assert_eq!(
+        said(json!({ "kind": "draft", "draft": d }), 150_000_000),
+        words(gets)
+    );
+
+    let d = draft(150_000_000, false);
+    let psbt = demo.ok("draft_create_unsigned", json!({ "draft": d }));
+    let mut psbt = dw_psbt::parse(psbt.as_str().unwrap().as_bytes()).unwrap();
+    psbt.unsigned_tx.output.push(dashcore::TxOut {
+        value: 0,
+        script_pubkey: dashcore::ScriptBuf::new_op_return(&[7; 20]),
+    });
+    psbt.outputs.push(Default::default());
+    let psbt = dw_psbt::to_base64(&psbt);
+    let review = demo.ok("analyze_psbt", json!({ "walletId": wallet, "psbt": psbt }));
+    assert_eq!(review["outputs"].as_array().unwrap().len(), 3, "{review}");
+    assert_eq!(review["externalSent"], json!(150_000_000));
+    let total = review["total"].as_u64().unwrap();
+    assert!(total > 150_000_000, "{review}");
+    assert_eq!(
+        said(json!({ "kind": "psbt", "psbt": psbt }), total),
+        words(150_000_000)
+    );
+}
+
 #[test]
 fn connecting_an_app_and_masternode_operations_take_the_pin_never_the_biometric() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
@@ -4562,11 +4638,11 @@ fn replace_pin(
     )
 }
 
-/// The clean-up of older backups runs while a lost PIN is replaced, on a
+/// The making-over of older backups runs while a lost PIN is replaced, on a
 /// wallet whose vault file an earlier version wrote: the backup from before
 /// the PIN keeps every byte.
 #[test]
-fn a_clean_up_while_a_lost_pin_is_replaced_touches_no_backup() {
+fn making_backups_over_while_a_lost_pin_is_replaced_touches_none() {
     const FIRST: &str = "correct horse battery";
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
@@ -4603,7 +4679,7 @@ fn a_clean_up_while_a_lost_pin_is_replaced_touches_no_backup() {
         1,
         Box::new(move || {
             session.back_up_after_credential_change();
-            // Time for a clean-up that should not run.
+            // Time for a run that should not happen.
             std::thread::sleep(Duration::from_secs(3));
             hook.store(true, std::sync::atomic::Ordering::SeqCst);
         }),

@@ -210,7 +210,7 @@ test("create: copying needs confirmation and never counts as a backup", async ({
 
 test("create: 24 words under Advanced options, and without a passphrase", async ({ page }) => {
   await open(page, "no-wallet");
-  await expect(page.getByTestId("onboarding-advanced")).toHaveCount(0);
+  await expect(page.getByTestId("onboarding-advanced")).not.toHaveAttribute("open", "");
   await expect(page.getByTestId("onboarding-24-words")).toHaveCount(0);
   await page.getByTestId("onboarding-create").click();
   await page.getByTestId("onboarding-passphrase-advanced").locator("summary").click();

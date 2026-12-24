@@ -58,6 +58,7 @@ use dpp::version::PlatformVersion;
 use drive::drive::document::cost::{
     CostAssumptions, DocumentCreateCost, FieldChoice, document_type_create_cost,
 };
+use platform_wallet::{AssetLockFundingType, TrackedAssetLock};
 
 use super::credits::{CostTable, CreditLevel};
 use super::errors::PlatformError;
@@ -194,6 +195,21 @@ pub(crate) fn registration_floor_duffs(
     Ok(floor
         .saturating_add(per_key.saturating_mul(keys as u64))
         .div_ceil(CREDITS_PER_DUFF))
+}
+
+/// [`registration_floor_duffs`] of this app's registrations on the session's
+/// network. `None` when it can't be told: no lock is then taken for too small.
+pub(crate) fn registration_least(session: &NetworkSession) -> Option<u64> {
+    let keys = super::keys_policy::registration_specs().len();
+    registration_floor_duffs(session.manager().ok()?.sdk_arc().version(), keys).ok()
+}
+
+/// Whether `lock` is a registration's this app can make no identity from: it
+/// holds less than `least` ([`registration_least`]), or its credit is not the
+/// transaction's first, the only one whose key the library signs with.
+pub(crate) fn makes_no_identity(lock: &TrackedAssetLock, least: Option<u64>) -> bool {
+    lock.funding_type == AssetLockFundingType::IdentityRegistration
+        && (lock.out_point.vout != 0 || least.is_some_and(|least| lock.amount < least))
 }
 
 /// A bound on the fee Platform meters for a withdrawal at `network`

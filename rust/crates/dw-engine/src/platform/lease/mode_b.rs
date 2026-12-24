@@ -129,8 +129,10 @@ use super::fence::{CallStepInfo, CallStepStatus, JournalState};
 use super::resume::{Resumed, Resumer};
 use super::table::{Effects, Entry, Inner, LeaseTable};
 use super::{ArtifactId, FlowOutcome, Lease, LeaseError};
+use crate::platform::credit_costs;
 use crate::platform::errors::PlatformError;
 use crate::platform::flows::{DispatchResolution, DispatchState, is_funding_step};
+use crate::platform::registration_look;
 use crate::{CoinFence, NetworkSession, WalletId};
 
 /// A tracked row's status (platform-wallet `AssetLockStatus`).
@@ -2220,6 +2222,8 @@ impl TrackedLocks for SessionTracked {
                 std::future::pending::<()>().await;
             }
         }
+        let least = credit_costs::registration_least(&session);
+        let cleared = registration_look::cleared(&session, wallet);
         // Not `list_tracked_locks`: it reads a wallet whose info is gone
         // (a removal in flight) as no rows, which would read `None` for a
         // funded step. Here that is unknown: the snapshot stays.
@@ -2235,7 +2239,17 @@ impl TrackedLocks for SessionTracked {
         let mut rows: Vec<TrackedRow> = info
             .tracked_asset_locks
             .values()
-            .map(|lock| attributed_row(lock, &identities))
+            .map(|lock| (lock, attributed_row(lock, &identities)))
+            // Final, of no step's index and of no use to any, or used and
+            // looked into (`registration_look`): a step that lost its marker
+            // may fund past it.
+            .filter(|(lock, row)| {
+                row.trusted
+                    || !row.status.proved()
+                    || !(credit_costs::makes_no_identity(lock, least)
+                        || cleared.contains(&lock.out_point))
+            })
+            .map(|(_, row)| row)
             .collect();
         #[cfg(test)]
         rows.extend(

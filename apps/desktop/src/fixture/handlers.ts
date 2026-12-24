@@ -17,7 +17,7 @@
 
 import { shieldedSeam } from "./shieldedSeam";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, wayBackIn } from "./phone";
-import { isDeviceCredential, isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
+import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
@@ -1216,10 +1216,8 @@ export const HANDLERS: Handlers = {
     // A new vault: no grant or lease of the old one survives (E0-13 D3: `recoverWithMnemonic` revokes every lease).
     revokeGrants(world);
     for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "passphraseChange" }, keyExpiresInSecs: null });
-    // The replaced vault stays beside the new one (`vault.dwv.replaced-*`) while it holds keys the new one doesn't,
-    // and for good after a reset to a secret nobody types.
-    const stays = walletsWithoutSecrets.length > 0 || isPinCredential(newPassphrase) || isDeviceCredential(newPassphrase);
-    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + (stays ? 1 : 0);
+    // The replaced vault stays beside the new one (`vault.dwv.replaced-*`).
+    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + 1;
     world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [walletId], replacedVaultCopies };
     setLock(ctx, "unlocked");
     for (const id of walletsWithoutSecrets) ctx.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: id, loaded: true });
@@ -1435,8 +1433,8 @@ export const HANDLERS: Handlers = {
   },
   stash_invitation: ({ link }, { world }) => {
     const route = routeLink(link);
-    // invitations.rs: other text is `InvitationError::Invalid`.
-    if (route.kind !== "invitation") throw fail("invitation.invalid", "not an invitation link");
+    // invitations.rs: other text, or a link with a control character, is `InvitationError::Invalid`.
+    if (route.kind !== "invitation" || /\p{Cc}/u.test(link.trim())) throw fail("invitation.invalid", "not an invitation link");
     return stashRoute(world.stash, route).id;
   },
   dismiss_stashed_link: ({ linkId }, { world }) => {

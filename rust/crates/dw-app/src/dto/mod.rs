@@ -441,8 +441,8 @@ pub struct WalletSummary {
     pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
-    /// Imported from a Dash Core wallet.dat with legacy issued address
-    /// ranges, which a recovery phrase doesn't restore.
+    /// Imported from a Dash Core wallet that had gone further than a restore
+    /// of the recovery phrase scans.
     pub legacy_issued: bool,
     /// The stored address lookahead is above the default or could not be read.
     pub raised_lookahead: bool,

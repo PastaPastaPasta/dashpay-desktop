@@ -284,7 +284,7 @@ pub fn walletdat_bdb(data: &[u8]) {
 fn inspect_wallet(wallet: &walletdat::SqliteWallet, passphrase: &[u8]) {
     let _ = (wallet.encrypted(), wallet.is_descriptor_wallet());
     let _ = (wallet.has_mnemonic(), wallet.external_descriptor());
-    let _ = (wallet.next_index(), wallet.birth_time());
+    let _ = wallet.birth_time();
     let _ = wallet.hd_accounts();
     let _ = wallet.hd_root(None);
     if wallet.encrypted() && wallet.derivation_rounds() <= FUZZ_ROUNDS {
