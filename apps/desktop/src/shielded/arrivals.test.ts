@@ -130,6 +130,100 @@ describe("one record per move into Shielded", () => {
   });
 });
 
+describe("two moves at once: Transfer and Move mixed coins each send on their own", () => {
+  const FIRST = 3_190_000;
+  const SECOND = 1_190_000;
+
+  it("one refused or cancelled while the other is out takes only itself away", () => {
+    for (const refused of [null, outcome("consumptionUnknown", "b")]) {
+      forgetShieldMoves();
+      const first = shieldSending(W, FIRST);
+      const second = shieldSending(W, SECOND);
+      expect(duffs()).toBe(FIRST + SECOND);
+      second(refused);
+      expect(moves()).toMatchObject([{ txid: null, state: "running", duffs: FIRST, left: FIRST }]);
+      expect(duffs()).toBe(FIRST);
+      expect(duffs([listed()])).toBe(FIRST);
+      first(outcome("applied"));
+      expect(moves()).toMatchObject([{ txid: LOCK, state: "landed", duffs: FIRST, left: FIRST }]);
+      // Also the first of the two.
+      forgetShieldMoves();
+      const other = shieldSending(W, FIRST);
+      shieldSending(W, SECOND);
+      other(refused);
+      expect(moves()).toMatchObject([{ txid: null, duffs: SECOND }]);
+    }
+  });
+
+  it("each ends as itself, in either order, and keeps its place", () => {
+    for (const firstEnds of [0, 1]) {
+      forgetShieldMoves();
+      status(0, 0);
+      const ends = [shieldSending(W, FIRST), shieldSending(W, SECOND)];
+      ends[firstEnds](outcome("applied", `${firstEnds}`));
+      expect(duffs()).toBe(FIRST + SECOND);
+      ends[1 - firstEnds](outcome("applied", `${1 - firstEnds}`));
+      expect(moves()).toMatchObject([{ txid: "0", duffs: FIRST, left: FIRST }, { txid: "1", duffs: SECOND, left: SECOND }]);
+      status(FIRST, 1);
+      expect(moves()).toMatchObject([{ txid: "0", left: 0 }, { txid: "1", left: SECOND }]);
+      expect(duffs()).toBe(SECOND);
+    }
+  });
+
+  it("a lock listed beside one or two running sends is one of theirs", () => {
+    const first = shieldSending(W, FIRST);
+    expect(duffs([listed()])).toBe(FIRST);
+    const second = shieldSending(W, SECOND);
+    expect(duffs([listed()])).toBe(FIRST + SECOND);
+    second(null);
+    first(null);
+    expect(duffs([listed()])).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
+  });
+
+  it("a finish of the lock of a send still out is that send's move, never a second one", () => {
+    for (const came of ["applied", "proofWaiting", null] as const)
+      for (const sendEndsFirst of [false, true]) {
+        forgetShieldMoves();
+        const send = shieldSending(W, FIRST);
+        const finish = shieldFinishing(W, { ...listed(), checking: false });
+        expect(duffs([listed()])).toBe(FIRST);
+        const steps = [() => finish(came), () => send(outcome("applied"))];
+        for (const step of sendEndsFirst ? steps.reverse() : steps) {
+          step();
+          expect(duffs([listed()]), `${came} ${sendEndsFirst}`).toBe(FIRST);
+        }
+        expect(moves()).toMatchObject([{ txid: LOCK, state: "landed", duffs: FIRST }]);
+      }
+  });
+
+  it("a finish that failed leaves what the send itself came to", () => {
+    const send = shieldSending(W, FIRST);
+    const finish = shieldFinishing(W, { ...listed(), checking: false });
+    send(outcome("notApplied"));
+    finish(null);
+    expect(moves()).toMatchObject([{ txid: LOCK, state: "refused", duffs: FIRST }]);
+    expect(duffs([listed()])).toBeNull();
+  });
+
+  it("a finish of an older lock is a move of its own: a send started beside it, or refused, takes nothing from it", () => {
+    const older = 2_000_000 - UNKNOWN_FEE_DUFFS;
+    const finish = shieldFinishing(W, { ...listed(), checking: false });
+    const send = shieldSending(W, SECOND);
+    expect(duffs([listed()])).toBe(older + SECOND);
+    send(null);
+    expect(duffs([listed()])).toBe(older);
+    finish("applied");
+    expect(moves()).toMatchObject([{ txid: LOCK, state: "landed", duffs: older }]);
+    // Started while the send is out, it counts once that is refused.
+    forgetShieldMoves();
+    const refused = shieldSending(W, SECOND);
+    shieldFinishing(W, { ...listed(), checking: false })("applied");
+    expect(duffs()).toBe(SECOND);
+    refused(null);
+    expect(duffs()).toBe(older);
+  });
+});
+
 describe("a move is over once a balance read has it", () => {
   const landed = (gain = GAIN, txid = LOCK) => shieldSending(W, gain)(outcome("applied", txid));
 

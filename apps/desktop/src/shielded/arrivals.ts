@@ -6,6 +6,8 @@ import type { ShieldOutcome, ShieldState } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 
 export interface ShieldMove {
+  /** This session's own number for it, in the order they started. */
+  id: number;
   /** Its lock, `null` while a send runs and has not named it. */
   txid: string | null;
   /** What Shielded gains, the pool's fee out. */
@@ -21,6 +23,8 @@ export interface ShieldMove {
   passAt: number | null;
   /** When the read that shows the last of it was asked for (ms). */
   foundAt: number | null;
+  /** Known only from its open lock: it may be the move of a send still out, which names its own later. */
+  fromList: boolean;
 }
 
 /** A wallet's moves, and its Shielded balance as last read (duffs; `null`: not read yet). */
@@ -45,6 +49,7 @@ export const ARRIVING_MS = 20 * 60_000;
 export const UNKNOWN_FEE_DUFFS = 300_000;
 const gainOf = (lockDuffs: number) => Math.max(0, lockDuffs - UNKNOWN_FEE_DUFFS);
 
+let started = 0;
 const NONE: ShieldArrivals = { balance: null, moves: [] };
 const wallets = new Map<string, ShieldArrivals>();
 const listeners = new Set<() => void>();
@@ -61,25 +66,30 @@ function keep(walletId: string, next: Partial<ShieldArrivals>) {
   for (const f of listeners) f();
 }
 
-const moveOf = (walletId: string, txid: string | null) => shieldArrivals(walletId).moves.find((m) => m.txid === txid);
+const moveOf = (walletId: string, txid: string) => shieldArrivals(walletId).moves.find((m) => m.txid === txid);
+const byId = (walletId: string, id: number) => shieldArrivals(walletId).moves.find((m) => m.id === id);
 
-/** Moves `was` on to `state`; only one that lands keeps what was already found of it. */
-function put(walletId: string, was: string | null, txid: string | null, state: ShieldMove["state"], duffs: number) {
-  const running = state === "landed" ? moveOf(walletId, was) : undefined;
-  const { left, foundAt } = running?.state === "running" ? running : { left: duffs, foundAt: null };
-  const others = shieldArrivals(walletId).moves.filter((m) => m.txid !== was && m.txid !== txid);
-  keep(walletId, { moves: [...others, { txid, duffs, left, state, at: Date.now(), passAt: null, foundAt }] });
+/** Brings the move `id` to `state` where it stands, as the only one of its lock; one that lands keeps what
+ * was already found of it. */
+function put(walletId: string, id: number, txid: string | null, state: ShieldMove["state"], duffs: number, fromList = false) {
+  const { moves } = shieldArrivals(walletId);
+  const was = byId(walletId, id);
+  const { left, foundAt } = state === "landed" && was?.state === "running" ? was : { left: duffs, foundAt: null };
+  const next: ShieldMove = { id, txid, duffs, left, state, at: Date.now(), passAt: null, foundAt, fromList };
+  const others = moves.filter((m) => m.id === id || txid === null || m.txid !== txid);
+  keep(walletId, { moves: was ? others.map((m) => (m === was ? next : m)) : [...others, next] });
 }
 
 const SENT_AS = { applied: "landed", proofWaiting: "sent", notApplied: "refused", consumptionUnknown: null } as const;
 
 /** A send that gives Shielded `duffs` starts. Returns its end, with what it came to (`null`: refused or cancelled). */
 export function shieldSending(walletId: string, duffs: number): (outcome: ShieldOutcome | null) => void {
-  put(walletId, null, null, "running", duffs);
+  const id = ++started;
+  put(walletId, id, null, "running", duffs);
   return (outcome) => {
     const state = outcome && SENT_AS[outcome.state.kind];
-    if (state) put(walletId, null, outcome.txid, state, duffs);
-    else keep(walletId, { moves: shieldArrivals(walletId).moves.filter((m) => m.txid !== null) });
+    if (state) put(walletId, id, outcome.txid, state, duffs);
+    else keep(walletId, { moves: shieldArrivals(walletId).moves.filter((m) => m.id !== id) });
   };
 }
 
@@ -90,15 +100,21 @@ export type FinishedAs = ShieldState["kind"] | null;
 export function shieldFinishing(walletId: string, lock: { txid: string; duffs: number; waits: boolean; checking: boolean }): (came: FinishedAs) => void {
   const { txid } = lock;
   const before = moveOf(walletId, txid);
+  const id = before?.id ?? ++started;
+  const fromList = before?.fromList ?? true;
   const duffs = before?.duffs ?? gainOf(lock.duffs);
   const waits = lock.waits && before?.state !== "refused";
-  if (waits) put(walletId, txid, txid, "running", duffs);
+  if (waits) put(walletId, id, txid, "running", duffs, fromList);
   return (came) => {
+    // Its send, still out when this started, may have named the lock since: that record is the move's.
+    const now = byId(walletId, id) ?? moveOf(walletId, txid) ?? { id, duffs, fromList, state: null };
+    if (now.id !== id && now.state === "landed") return;
+    const end = (state: "landed" | "sent") => put(walletId, now.id, txid, state, now.duffs, now.fromList);
     // One being checked may have landed long ago: the balance may hold it already.
-    if (came === "applied" && !lock.checking) put(walletId, txid, txid, "landed", duffs);
+    if (came === "applied" && !lock.checking) end("landed");
     // A refused one that got past the refusal is on its way again. The app does not try it by itself after
     // the user's own Finish: with its proof in, it waits for the user to finish it.
-    else if (waits || (came === "proofWaiting" && !lock.checking)) put(walletId, txid, txid, "sent", duffs);
+    else if ((waits && now.id === id) || (came === "proofWaiting" && !lock.checking)) end("sent");
   };
 }
 
@@ -151,6 +167,7 @@ export function arrivingShields(
     until = Math.min(until, end);
   };
   for (const m of moves) {
+    if (m.fromList && moves.some((o) => o.txid === null && o.id < m.id)) continue;
     const end = m.at + ARRIVING_MS;
     if (m.state === "refused" || now >= end) continue;
     const listed = m.state === "sent" ? open.find((l) => l.txid === m.txid) : undefined;
