@@ -51,6 +51,10 @@ def latest():
     return (chosen or sorted((r for r in db["releases"] if full(r)), key=lambda r: r["id"], reverse=True) or [None])[0]
 
 
+def etag(release):
+    return '"' + hashlib.sha256(json.dumps(release, sort_keys=True).encode()).hexdigest() + '"'
+
+
 def write(change):
     db["writes"] = db.get("writes", 0) + 1
     if str(db["writes"]) == os.environ.get("MEANWHILE") and (root / "meanwhile").exists():
@@ -129,7 +133,7 @@ def main():
         return
     if args[0] != "api":
         fail(f"unexpected call: {args}")
-    method, path, jq, fields, silent, i = "GET", None, None, {}, False, 1
+    method, path, jq, fields, headers, silent, include, i = "GET", None, None, {}, {}, False, False, 1
     while i < len(args):
         a = args[i]
         if a in ("-X", "--jq", "--input", "-f", "-F", "-H"):
@@ -140,6 +144,9 @@ def main():
                 jq = v
             elif a == "--input":
                 fields = json.loads(pathlib.Path(v).read_text())
+            elif a == "-H":
+                key, value = v.split(":", 1)
+                headers[key.lower()] = value.strip()
             elif a != "-H":
                 k, v = v.split("=", 1)
                 fields[k] = json.loads(v) if a == "-F" else v
@@ -147,6 +154,8 @@ def main():
             continue
         if a == "--silent":
             silent = True
+        elif a == "--include":
+            include = True
         elif a != "--paginate":
             path = a.removeprefix("repos/o/r/")
         i += 1
@@ -186,6 +195,9 @@ def main():
             out = by("id", parts[1])
             if method == "PATCH":
                 def patch():
+                    wanted = headers.get("if-match")
+                    if wanted and wanted != etag(out):
+                        fail("Precondition Failed (HTTP 412)")
                     publishes = out["draft"] and fields.get("draft") is False
                     r = change_release(out, fields)
                     if publishes:
@@ -208,6 +220,10 @@ def main():
         fail(f"unexpected path {path}")
     if out is None or silent:
         return
+    if include and method == "GET" and isinstance(out, dict):
+        print("HTTP/2 200 OK")
+        print(f"ETag: {etag(out)}")
+        print()
     text = json.dumps(out)
     if jq:
         text = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True, check=True).stdout

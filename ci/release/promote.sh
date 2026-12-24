@@ -45,7 +45,25 @@ edit() {
   local id=$1
   shift
   jq -n "$@" > "$work/edit.json"
-  gh api -X PATCH "repos/$repo/releases/$id" --input "$work/edit.json" --silent
+  local -a headers=()
+  [[ -z "${edit_etag:-}" ]] || headers=(-H "If-Match: $edit_etag")
+  gh api -X PATCH "repos/$repo/releases/$id" "${headers[@]}" --input "$work/edit.json" --silent
+}
+release_with_etag() { # release_with_etag TAG FILE: fetch a release and its ETag for an optimistic conditional write
+  local response=$work/release-with-headers
+  gh api --include "repos/$repo/releases/tags/$1" > "$response" || return
+  etag=$(sed -n 's/^[Ee][Tt][Aa][Gg]:[[:space:]]*//p' "$response" | tail -1 | tr -d '\r')
+  [[ -n "$etag" ]] || die "cannot read the ETag of the release $1"
+  awk 'BEGIN { body=0 } body { print; next } /^\r?$/ { body=1; next }' "$response" > "$2"
+}
+baseline_now() {
+  local all
+  read_latest
+  all=$(gh api "repos/$repo/releases" --paginate \
+    --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.body // "") | test("(^|\\n)<!-- taken-back -->"))) | .tag_name') || die "cannot list the versions that were taken back"
+  back_now=$(printf '%s\n' "$latest" "$all" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
+    awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
+  printf 'latest=%s\ntaken-back=%s\n' "$latest" "$back_now"
 }
 latest_is() { # GitHub can answer from before the change for a moment
   local n
@@ -155,13 +173,19 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   settle
   exit 0
 fi
-"$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
-release "$tag" > "$work/release.json" || die "cannot read the release $tag"
-[[ "$(jq .prerelease "$work/release.json")" == true ]] || die "somebody changed the release $tag while its gate ran; run this again"
-jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
-# The gate takes a while. What can change by a click is asked once more, right before the write.
+"$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" --baseline "$work/baseline" || die "$tag stays a pre-release"
+# The format comparison is tied to the Latest and taken-back versions observed by the gate.
 require_no_hold
 require_newer "$tag"
-edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}'
+[[ "$(baseline_now)" == "$(cat "$work/baseline")" ]] ||
+  die "the Latest or taken-back release set changed while the gate ran; run the gate again"
+release_with_etag "$tag" "$work/release.json" || die "cannot read the release $tag"
+[[ "$(jq .prerelease "$work/release.json")" == true ]] || die "somebody changed the release $tag while its gate ran; run this again"
+jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
+# If take-back changed this release after the read, GitHub rejects the conditional write.
+edit_etag=$etag
+edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' ||
+  die "the release $tag changed while it was being promoted; run the gate again"
+unset edit_etag
 is_known_out=$tag
 settle
