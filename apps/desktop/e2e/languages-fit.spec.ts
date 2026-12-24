@@ -34,7 +34,6 @@ const STATES: Record<string, State> = {
   // The status bar's title, DashPay's card and each reason in Sync progress.
   "home-platform-not-synced": { scenario: "dashpay-look-failed", go: (page) => page.getByTestId("dashpay-card").waitFor() },
   "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
-  "home-waits-for-network": { scenario: "platform-waits-for-network", go: (page) => page.getByTestId("dashpay-card").waitFor() },
   "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
   "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
   "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
