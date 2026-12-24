@@ -565,9 +565,15 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-backup-keep-confirm")).toHaveText("Keep 1");
     await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(1);
-    // A count every listed backup fits under is saved at once.
     await page.getByTestId("settings-backup-keep").selectOption("0");
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    // As many as the list has: the next automatic backup counts too, so the oldest goes. It asks.
+    await page.getByTestId("settings-backup-keep").selectOption("2");
+    await expect(sheet).toContainText("each wallet's newest 2 automatic backups");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    // A count every listed backup fits under beside the next one is saved at once.
     await page.getByTestId("settings-backup-keep").selectOption("3");
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
     await expect(sheet).toHaveCount(0);

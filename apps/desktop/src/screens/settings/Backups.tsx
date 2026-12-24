@@ -212,9 +212,9 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
     // the list shows nothing to delete (D42), and from Off any count the list doesn't show deletes
     // none (D47). Off itself deletes nothing. A list still being read is not counted (D30), nor is
     // an old one after a failed read.
-    const deleted = deletedByKeep(backups.isFetching ? undefined : known, keep);
-    if (!keepAsks(policy.isError ? null : (policy.data?.keep ?? 0), keep, deleted)) return void setKeep(keep);
-    setAsking({ keep, deleted });
+    const list = backups.isFetching ? undefined : known;
+    if (!keepAsks(policy.isError ? null : (policy.data?.keep ?? 0), keep, list)) return void setKeep(keep);
+    setAsking({ keep, deleted: deletedByKeep(list, keep) });
   };
   return (
     <SettingsCard title={t("settings.backups.cardAutomaticTitle")} testId="settings-automatic-backups">
