@@ -79,10 +79,8 @@ export function useSharedText(network: NetworkInfo) {
   const shown = useDisplay(network);
   /** Exact: what these sheets state is approved, compared (`termsDiff`) or paid. */
   const dash = shown.withUnit;
-  /** For the lists of shares. */
-  const brief = shown.briefWithUnit;
   const t = useT();
-  return { shown, dash, brief, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
+  return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }
 
 const LANDING = ["choose", "terms", "invitation"] as const;
@@ -612,7 +610,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const b = useBackend();
   const prefs = useUi((s) => s.prefs);
   const refresh = useMasternodesRefresh();
-  const { dash, brief, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
   /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
@@ -942,7 +940,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
                   {r.mine && <span className="mg-muted"> ({t(`${P}.session.you`)})</span>}
                   {!maintenance && r.index === 0 && <span className="mg-node-sub">{t(`${P}.session.coordinator`)}</span>}
                 </td>
-                <td>{brief(r.amount)}</td>
+                <td>{dash(r.amount)}</td>
                 <td>{rowChip(s, r, t)}</td>
               </tr>
             ))}

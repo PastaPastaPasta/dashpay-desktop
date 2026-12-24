@@ -175,6 +175,30 @@ for (const theme of FUNCTIONAL_THEMES) {
     });
   }
 
+  test(`shared masternode ${theme}: the session states each share to the duff`, async ({ page }) => {
+    const errors = await open(page, "sh-capability-active", theme);
+    await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-start-continue").click();
+    await page.getByTestId("sh-setup-label-1").fill("Bob");
+    await page.getByTestId("sh-setup-amount-0").fill("599.999");
+    await page.getByTestId("sh-setup-amount-1").fill("400.001");
+    await page.getByTestId("sh-setup-continue").click();
+    await page.getByTestId("sh-setup-service").fill("1.2.3.30:19999");
+    await page.getByTestId("sh-setup-operator-self").check();
+    await page.getByTestId("sh-setup-operator-share").fill("5");
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-step-exit")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-estimate")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-setup-step-invite")).toBeVisible();
+    await page.getByTestId("sh-setup-continue").click();
+    await expect(page.getByTestId("sh-session")).toBeVisible();
+    await expect(page.getByTestId("sh-row-0")).toContainText("599.999 tDASH");
+    await expect(page.getByTestId("sh-row-1")).toContainText("400.001 tDASH");
+    expect(errors).toEqual([]);
+  });
+
   test(`shared masternode ${theme}: a pasted invitation is joined; Close offers Discard`, async ({ page }, info) => {
     const errors = await open(page, "sh-capability-active", theme);
     await page.getByTestId("mn-shared").click();

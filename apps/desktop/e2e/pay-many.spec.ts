@@ -68,6 +68,11 @@ for (const theme of FUNCTIONAL_THEMES)
     await expect(page.getByTestId("pay-subtract-fee")).not.toBeChecked();
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await shot(page, "pay-many-form", theme);
+    // The fee comes out of Bob's amount, so the total is what was typed, to the duff.
+    await page.getByTestId("pay-more-2-amount").fill("0.20000226");
+    await expect(page.getByTestId("pay-total").locator(".amount-number")).toHaveText(/^\d+\.\d{6}26$/);
+    await page.getByTestId("pay-more-2-amount").fill("0.2");
+    await expect(page.getByTestId("pay-total").locator(".amount-number")).toHaveText(/^\d+\.\d{1,4}$/);
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-confirm")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("Alice");

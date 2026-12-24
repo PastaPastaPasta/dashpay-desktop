@@ -247,7 +247,7 @@ export function MainnetDissolveNote({ network }: { network?: NetworkInfo }) {
 function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, brief, networkName } = useSharedText(c.network);
+  const { dash, networkName } = useSharedText(c.network);
   const share = aloneActorShare(c.session);
   const [accepted, setAccepted] = useState(false);
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
@@ -323,7 +323,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
                   .filter((r) => r.shareIndex !== share)
                   .map((r) => (
                     <li key={r.shareIndex}>
-                      {t(held.has(r.shareIndex) ? `${P}.detail.legendMine` : `${P}.detail.legend`, { label: labelOf(c.legend, r.shareIndex), amount: brief(r.amount) })}
+                      {t(held.has(r.shareIndex) ? `${P}.detail.legendMine` : `${P}.detail.legend`, { label: labelOf(c.legend, r.shareIndex), amount: dash(r.amount) })}
                     </li>
                   ))}
               </ul>

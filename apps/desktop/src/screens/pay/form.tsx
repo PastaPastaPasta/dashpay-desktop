@@ -851,6 +851,7 @@ export function PayFooter({
   problem,
   fee,
   total = null,
+  entered = null,
   shown,
   ready,
   incomplete,
@@ -871,6 +872,8 @@ export function PayFooter({
   fee: number | null;
   /** What leaves the wallet in all with that fee (the confirm sheet's total), when known. */
   total?: number | null;
+  /** The amount typed, when the fee may come out of it; otherwise the total less the fee. */
+  entered?: number | null;
   shown: Shown;
   ready: boolean;
   reviewRef: Ref<HTMLButtonElement>;
@@ -908,7 +911,7 @@ export function PayFooter({
             </span>
             {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
-                {t.rich("pay.form.total", { amount: <AmountText text={shown.briefTotal(total, fee)} unitName={shown.name} glyph={false} title={shown.withUnit(total)} /> })}
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.briefTotal(total, entered ?? total - fee)} unitName={shown.name} glyph={false} title={shown.withUnit(total)} /> })}
               </span>
             )}
           </span>

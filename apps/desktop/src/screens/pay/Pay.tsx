@@ -1380,6 +1380,7 @@ export function Pay({
                 offer={routed || shieldedActive || balance.active || offer === null || !amount.settled ? null : { amount: offer, accept: () => setSubtractFee(true) }}
                 fee={footer.fee}
                 total={footer.total}
+                entered={!routed && !shieldedActive && !balance.active && spec ? [spec.recipient, ...spec.more].reduce((sum, r) => sum + r.amount, 0) : null}
                 shown={shown}
                 ready={footer.ready}
                 incomplete={footer.incomplete}

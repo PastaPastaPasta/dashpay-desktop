@@ -83,8 +83,8 @@ describe("Dissolve Alone (#1002)", () => {
     // Must label the other held share (Alice, share 0) as yours, not lump it under plain "The others".
     expect(html).toContain("You get back (Bob)");
     expect(html).toContain("Remaining shares");
-    expect(html).toContain("Alice · 411.42 tDASH · yours");
-    expect(html).toContain("Carol · 308.57 tDASH");
+    expect(html).toContain("Alice · 411.42857142 tDASH · yours");
+    expect(html).toContain("Carol · 308.57142858 tDASH");
   });
 });
 

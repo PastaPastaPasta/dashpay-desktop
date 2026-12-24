@@ -157,6 +157,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(number.locator(".amount-minor")).toHaveCount(0);
     await expect(page.getByTestId("hero-amount").locator(".amount")).toHaveAttribute("title", "32.04698287 tDASH");
     await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleDescription("32.04698287 tDASH. Hide balance");
   });
 }
 

@@ -38,9 +38,9 @@ export interface Display {
   brief(duffs: number, signed?: boolean): string;
   /** The short form and the unit's name ("1.00 tDASH"). */
   briefWithUnit(duffs: number): string;
-  /** The short form of a total beside the `fee` it holds: four decimals whatever its size, so the fee shows in it.
-   * Exact where the amount itself is finer than that, so it never reads less than the amount. */
-  briefTotal(duffs: number, fee: number): string;
+  /** The short form of a total beside the fee it holds: four decimals whatever its size, so the fee shows in it.
+   * Exact where that would read less than `entered`, the amount typed. */
+  briefTotal(duffs: number, entered: number): string;
   /** A payment's amount (confirm, sent): every duff, trailing zeros trimmed. */
   exact(duffs: number, signed?: boolean): string;
   /** What a figure beside `brief` (its value in a currency) is of, in duffs: on a phone the amount as shown,
@@ -84,9 +84,9 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   return {
     brief: shorten,
     briefWithUnit: (amount) => `${shorten(amount)} ${unitName(unit, chain)}`,
-    briefTotal: (total, fee) => {
+    briefTotal: (total, entered) => {
       const keep = briefKeep(total, unit, chosen ?? 4);
-      return floorDuffs(total - fee, unit, keep) === total - fee ? short(total, false, unit, keep) : exact(total, false, unit);
+      return floorDuffs(total, unit, keep) >= entered ? short(total, false, unit, keep) : exact(total, false, unit);
     },
     shownDuffs: phone ? (amount) => shortDuffs(amount, unit, chosen) : (amount) => amount,
     briefParts: (total, parts) => {
@@ -97,7 +97,7 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
         return duffs === 0 && p > 0 ? { text: isolated(`<${briefAt(step, false, unit, keep)}`), duffs: 0 } : { text: briefAt(duffs, false, unit, keep), duffs };
       });
       const sum = shownParts.reduce((n, p) => n + p.duffs, 0);
-      return { total: { text: sum === 0 ? shorten(total) : briefAt(sum, false, unit, keep), duffs: sum }, parts: shownParts };
+      return { total: sum === 0 ? { text: shorten(total), duffs: shortDuffs(total, unit, chosen) } : { text: briefAt(sum, false, unit, keep), duffs: sum }, parts: shownParts };
     },
     exact: (amount, signed = false) => exact(amount, signed, unit),
     shortens: phone && places < 8 && unitDecimals(unit) > 2,

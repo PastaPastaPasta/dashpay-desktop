@@ -43,6 +43,7 @@ it("keeps an empty pool's cell while it has something pending and drops the stri
   const settled = render(false);
   expect(arriving).toContain('title="30.29698287 tDASH"');
   expect(settled).toContain('title="30.19698287 tDASH"');
+  expect(settled).toContain('aria-description="30.19698287 tDASH. ');
   expect(arriving.match(/data-testid="breakdown-(core|shielded|platform)"/g)).toEqual(['data-testid="breakdown-core"', 'data-testid="breakdown-shielded"']);
   expect(arriving).not.toContain("data-no-strip");
   expect(settled).not.toContain('data-testid="hero-breakdown"');

@@ -207,6 +207,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-dissolve").locator('input[type="radio"]')).toHaveCount(0);
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("You get back (Bob)");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Remaining shares");
+    // The penalty splits unevenly; what is approved shows every duff.
+    await expect(page.getByTestId("sh-dissolve-others")).toContainText("411.42857142 tDASH");
+    await expect(page.getByTestId("sh-dissolve-others")).toContainText("308.57142857 tDASH");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Alice");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("yours");
     await shot(page, "sh-dissolve-two-shares", theme, chromium);

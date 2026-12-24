@@ -77,8 +77,8 @@ describe("shortened amounts (W4)", () => {
       for (const decimalDigits of [2, 5, 8]) {
         const [desk, hand] = [false, true].map((onPhone) => display({ unit, decimalDigits }, TESTNET, onPhone));
         for (const duffs of [0, 1, 226, 227_670, 10_227_670, 25_000_000, 1_752_431_721, 1_919_471_665])
-          expect([desk.brief(duffs), desk.exact(duffs), desk.withUnit(duffs), desk.briefWithUnit(duffs), desk.briefTotal(duffs, 226)]).toEqual([
-            hand.brief(duffs), hand.exact(duffs), hand.withUnit(duffs), hand.briefWithUnit(duffs), hand.briefTotal(duffs, 226),
+          expect([desk.brief(duffs), desk.exact(duffs), desk.withUnit(duffs), desk.briefWithUnit(duffs), desk.briefTotal(duffs, duffs)]).toEqual([
+            hand.brief(duffs), hand.exact(duffs), hand.withUnit(duffs), hand.briefWithUnit(duffs), hand.briefTotal(duffs, duffs),
           ]);
       }
     expect(display({ unit: "dash", decimalDigits: 2 }, TESTNET, false).shortens).toBe(false);
@@ -86,15 +86,18 @@ describe("shortened amounts (W4)", () => {
 
   it("a total beside its fee keeps the fee in sight whatever its size", () => {
     expect(phone().brief(227_670)).toBe("0.0022");
-    expect(phone().briefTotal(10_227_670, 227_670)).toBe("0.1022");
-    expect(phone().briefTotal(500_227_670, 227_670)).toBe("5.0022");
-    expect(phone().briefTotal(10_000_226, 226)).toBe("0.10");
-    expect(phone(8).briefTotal(10_000_226, 226)).toBe("0.10000226");
+    expect(phone().briefTotal(10_227_670, 10_000_000)).toBe("0.1022");
+    expect(phone().briefTotal(500_227_670, 500_000_000)).toBe("5.0022");
+    expect(phone().briefTotal(10_000_226, 10_000_000)).toBe("0.10");
+    expect(phone(8).briefTotal(10_000_226, 10_000_000)).toBe("0.10000226");
   });
 
   it("a total never reads less than an amount finer than four decimals", () => {
-    expect(phone().briefTotal(319_999_774, 226)).toBe("3.19999774");
-    expect(phone().briefTotal(12_345_904, 226)).toBe("0.12345904");
+    expect(phone().briefTotal(319_999_774, 319_999_548)).toBe("3.19999774");
+    expect(phone().briefTotal(12_345_904, 12_345_678)).toBe("0.12345904");
+    // The fee comes out of the amount: the total is the amount typed.
+    expect(phone().briefTotal(10_000_226, 10_000_226)).toBe("0.10000226");
+    expect(phone().briefTotal(10_000_000, 10_000_000)).toBe("0.10");
   });
 
   it("shortens balances and keeps payments exact, trimmed", () => {
@@ -159,8 +162,8 @@ describe("briefParts", () => {
     });
     expect(phone.briefParts(201_000_000, [100_500_000, 100_500_000])).toEqual({ total: { text: "2.00", duffs: 200_000_000 }, parts: [{ text: "1.00", duffs: 100_000_000 }, { text: "1.00", duffs: 100_000_000 }] });
     // Dust alone is never zero.
-    expect(phone.briefParts(5_000, [5_000]).total.text).toBe("\u2066<0.0001\u2069");
-    expect(phone.briefParts(0, [0]).total.text).toBe("0.00");
+    expect(phone.briefParts(5_000, [5_000]).total).toEqual({ text: "\u2066<0.0001\u2069", duffs: 5_000 });
+    expect(phone.briefParts(0, [0]).total).toEqual({ text: "0.00", duffs: 0 });
   });
 });
 

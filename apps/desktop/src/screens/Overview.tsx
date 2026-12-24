@@ -376,6 +376,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // the whole total cut down, so it holds still while money is on its way between rows.
   const heroFigures = home ? (split ? split.total : { text: shown.brief(home.total), duffs: shown.shownDuffs(home.total) }) : null;
   const heroShown = heroFigures && discreet ? { text: shown.masked(), duffs: heroFigures.duffs } : heroFigures;
+  // A window's cut-down total is whole on hover; a screen reader gets it as the description.
+  const exactTotal = home && !shown.phone && !discreet && !settling && shown.brief(home.total) !== shown.exact(home.total) ? shown.withUnit(home.total) : null;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
   const figureDigits = heroFigures ? heroDigits(heroFigures.text) : null;
   const maskDigits = heroDigits(shown.masked());
@@ -485,6 +487,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           data-settling={settling ? "" : undefined}
           data-provisional={provisional || undefined}
           title={toggleLabel}
+          aria-description={exactTotal === null ? undefined : `${exactTotal}. ${toggleLabel}`}
           onPointerDown={(e) => {
             if (!shown.shortens || e.pointerType === "mouse") return;
             const state = { fired: false, timer: setTimeout(() => {
