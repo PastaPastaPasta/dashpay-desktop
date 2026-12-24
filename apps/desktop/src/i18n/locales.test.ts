@@ -61,6 +61,15 @@ describe("every shipped language", () => {
     expect(files.sort()).toEqual(SHIPPED_LOCALES.map((l) => `${l.tag}.json`).sort());
   });
 
+  // The checks here and in the tool read the files from disk; the app loads each by its own import.
+  it.each(SHIPPED_LOCALES)("loads $tag from its own file, as it is checked here", async ({ tag }) => {
+    const own = state.locales.get(tag)!.entries;
+    const loaded: Record<string, Message> = await byTag(tag)!.file!.load();
+    expect(Object.keys(own).length).toBeGreaterThan(0);
+    const differ = Object.keys({ ...own, ...loaded }).filter((key) => JSON.stringify(loaded[key]) !== JSON.stringify(own[key]));
+    expect(differ.slice(0, 3), `${differ.length} texts are not ${tag}.json's`).toEqual([]);
+  });
+
   // English that changed takes its translations with it, and a new text needs one in every language: the same
   // command writes both out for translation (docs/design/LOCALIZATION.md, "Translations").
   it.each(SHIPPED_LOCALES)("says in $tag everything English says, as it says it now", ({ tag, complete }) => {

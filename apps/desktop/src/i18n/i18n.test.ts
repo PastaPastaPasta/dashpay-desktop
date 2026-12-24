@@ -342,18 +342,17 @@ describe("bidi isolation", () => {
   });
 });
 
-describe("other catalogs", () => {
+// The shipped languages hold no text until they are loaded: locales.test.ts checks theirs, from their files.
+describe("the pseudo-locales' texts", () => {
   /** Placeholders and tags a message uses. */
   const marks = (m: string | object) =>
     [...new Set((typeof m === "string" ? [m] : Object.values(m)).flatMap((s: string) => s.match(/\{\w+\}|<\/?\w+>/g) ?? []))].sort();
 
-  it("use only English's placeholders and tags in each message", { timeout: 30_000 }, () => {
+  it("use only English's placeholders and tags in each message", () => {
     const english = flatten(en);
-    for (const l of LANGUAGES)
-      for (const [key, m] of l.messages) {
-        const source = english.get(key);
-        expect(source, `${l.tag} ${key}`).toBeDefined();
-        expect(marks(m).filter((x) => !marks(source!).includes(x)), `${l.tag} ${key}`).toEqual([]);
-      }
+    const pseudo = LANGUAGES.filter((l) => l.pseudo);
+    expect(pseudo.map((l) => l.messages.size)).toEqual([english.size, english.size]);
+    const wrong = pseudo.flatMap((l) => [...l.messages].filter(([key, m]) => !english.has(key) || marks(m).some((x) => !marks(english.get(key)!).includes(x))).map(([key]) => `${l.tag} ${key}`));
+    expect(wrong).toEqual([]);
   });
 });
