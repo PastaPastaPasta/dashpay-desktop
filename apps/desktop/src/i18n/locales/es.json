@@ -686,7 +686,7 @@
   "components.history.confirmations": {"one":"{count} confirmación","other":"{count} confirmaciones"},
   "components.history.date": "Fecha",
   "components.history.immature": "Inmadura, bloques restantes: {blocks}",
-  "components.history.mixingGroup": {"one":"CoinJoin · {count} transacción","other":"CoinJoin · {count} transacciones"},
+  "components.history.mixingGroup": {"one":"CoinJoin · {count} transacción","other":"CoinJoin · {count} transac­ciones"},
   "components.history.party": "Dirección / Etiqueta",
   "components.history.status": "Estado",
   "components.history.type": "Tipo",

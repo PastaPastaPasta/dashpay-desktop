@@ -686,7 +686,7 @@
   "components.history.confirmations": {"one":"{count} Bestätigung","other":"{count} Bestätigungen"},
   "components.history.date": "Datum",
   "components.history.immature": "Unreif, noch {blocks} Blöcke",
-  "components.history.mixingGroup": {"one":"CoinJoin · {count} Transaktion","other":"CoinJoin · {count} Transaktionen"},
+  "components.history.mixingGroup": {"one":"CoinJoin · {count} Transaktion","other":"CoinJoin · {count} Trans­aktionen"},
   "components.history.party": "Adresse / Bezeichnung",
   "components.history.status": "Status",
   "components.history.type": "Art",

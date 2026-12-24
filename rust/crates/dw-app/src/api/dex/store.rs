@@ -54,8 +54,9 @@ impl DexStore {
                     .vault()
                     .open_wallet_data(&this.wallet.0, ORDER_PURPOSE, value.as_bytes())
                     .map_err(|_| storage_error())?;
-                let order: DexOrder =
+                let mut order: DexOrder =
                     serde_json::from_slice(&bytes).map_err(|_| storage_error())?;
+                super::restore_page(&mut order);
                 orders.push(order);
             }
             orders.sort_by_key(|o| std::cmp::Reverse(o.created_at));

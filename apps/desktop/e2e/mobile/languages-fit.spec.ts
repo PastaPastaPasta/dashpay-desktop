@@ -54,8 +54,7 @@ for (const state of STATES)
       await settle(page);
       const dir = process.env.DW_LANG_SHOTS ? join(process.env.DW_LANG_SHOTS, narrow ? "narrow" : "phone", state.name) : null;
       if (dir) mkdirSync(dir, { recursive: true });
-      // There a history row's title beside a wide amount may break inside a word, or stop after its last line.
-      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined, narrow ? /^(broken word|cut lines): tx-.* span\.tx-row-title/ : undefined);
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined);
     });
 
 // What text alone doesn't show: Swap's coin keeps its arrow beside it, on the row it takes, and the names of Buy's first two
