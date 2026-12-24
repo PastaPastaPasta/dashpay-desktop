@@ -190,7 +190,6 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await page.getByTestId("recovery-done").tap();
   await expect(phraseSheet(page)).toHaveCount(0);
   await expect(sheet(page)).toBeVisible();
-  await setNewPin(page);
   await expect(sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" })).toHaveText(
     "The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one.",
   );
