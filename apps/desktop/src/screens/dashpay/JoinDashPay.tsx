@@ -205,12 +205,11 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const readiness = useShieldedReadiness(walletId, joining && shieldedRegOn);
   const platform = usePlatformSource(walletId, joining && platformRegOn);
   const pools = usePoolBalances(walletId);
-  const shieldArriving = useShieldArriving(walletId);
-  const fundsOf = (r: ShieldedReadiness | null, p: typeof platform) => ({
-    shielded: shieldedRegOn ? shieldedFunds(r, pools.shieldedHold, known(pools.shielded) ? pools.shielded : null, shieldArriving) : "no",
+  const fundsOf = (r: ShieldedReadiness | null, p: typeof platform, arriving: number | null) => ({
+    shielded: shieldedRegOn ? shieldedFunds(r, pools.shieldedHold, known(pools.shielded) ? pools.shielded : null, arriving) : "no",
     platform: platformRegOn ? platformFunds(p) : "no",
   } as const);
-  const funds = fundsOf(readiness, platform);
+  const funds = fundsOf(readiness, platform, useShieldArriving(walletId));
   const elsewhere = useDashElsewhere(walletId, network, quote && quote.availableDuffs < quote.totalDuffs ? quote.availableDuffs : null);
   const model = joinModel(inputs, quote?.totalDuffs ?? null, quote?.availableDuffs ?? null, funds, elsewhere, quoteRead.isFetched);
   const join = model.kind === "join" ? model : null;
@@ -219,8 +218,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const identityQuote = useUsernameQuoteRead(walletId, shortfall !== null, true);
   const identityReadiness = useShieldedReadiness(walletId, shortfall !== null && shieldedRegOn, true);
   const identityPlatform = usePlatformSource(walletId, shortfall !== null && platformRegOn, true);
+  const identityArriving = useShieldArriving(walletId, true);
   const identityCore: Funds = identityQuote.data ? (identityQuote.data.availableDuffs < identityQuote.data.totalDuffs ? "no" : "yes") : identityQuote.isFetched ? "unknown" : "unread";
-  const identityFunds: Funds[] = [identityCore, ...Object.values(fundsOf(identityReadiness, identityPlatform))];
+  const identityFunds: Funds[] = [identityCore, ...Object.values(fundsOf(identityReadiness, identityPlatform, identityArriving))];
   const reading = join?.open === "reading";
   const identityOff = join?.waiting || reading || (shortfall !== null && !identityFunds.some((f) => f === "yes" || f === "unknown"));
   // The line keeps its room once it was shown or may come, so what is read later moves nothing.

@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { IDENTITY_ONLY_CREDITS, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
+import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -112,6 +112,24 @@ test("a move into Shielded that Platform refuses is not waited for", async ({ pa
   await expect(page.getByTestId("join-create")).toBeEnabled();
   await move.finish();
   await expect(page.getByTestId("join-receive")).toBeVisible();
+});
+
+test("a move into Shielded that falls short: Receive Dash stays while it runs, lands and is found", async ({ page }) => {
+  await openPhone(page, "empty-activity");
+  const move = await shieldForUsername(page, "applied", (id) => page.getByTestId(id).tap(), "0.02");
+  await joinTab(page);
+  await expect(page.getByTestId("join-receive")).toBeEnabled();
+  const seen = await recordFirstButton(page);
+  await move.finish();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
+  await page.waitForTimeout(500);
+  await shieldedPassEnds(page);
+  // The status is read again after the pass, on its own, with no new quote.
+  await page.waitForTimeout(6_000);
+  await expect(page.getByTestId("join-receive")).toBeEnabled();
+  const buttons = await seen();
+  expect(buttons).toHaveLength(1);
+  expect(buttons[0]).toContain("Receive Dash");
 });
 
 test("while the prices are read again, Receive Dash and the focus stay", async ({ page }) => {

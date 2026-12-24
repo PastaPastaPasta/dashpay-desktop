@@ -10,7 +10,8 @@ import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead }
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
 import { moveThrough, moveView } from "./testNotes";
-import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped, shieldRefused, shieldsSent } from "./flow";
+import { forgetShieldMoves, shieldMoves } from "./arrivals";
+import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -577,25 +578,26 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     expect(shieldedEstimate(WALLET_A)).toBeNull();
   });
 
-  it("notes a move into Shielded that was sent or landed, and none that failed or may have landed", async () => {
+  it("keeps one record of a move into Shielded, worth what its quote says arrives", async () => {
     const { api } = setup();
     const flow = shieldedFor(api, WALLET_A);
+    const kept = () => shieldMoves(WALLET_A).map(({ txid, duffs, state }) => ({ txid, duffs, state }));
     const add = async (state: ShieldState["kind"] | null) => {
-      if (state === null) api.shieldFromCore.mockRejectedValueOnce(new Error("refused"));
-      else api.shieldFromCore.mockResolvedValueOnce({ txid: "t", state: state === "applied" ? { kind: state, balance: "0" } : state === "notApplied" ? { kind: state, error: "platform.unavailable" } : { kind: state } });
-      const before = shieldsSent(WALLET_A).length;
+      api.shieldFromCore.mockImplementationOnce(async () => {
+        expect(kept().filter((m) => m.txid === null)).toEqual([{ txid: null, duffs: 4_990_000, state: "running" }]);
+        if (state === null) throw new Error("refused");
+        return { txid: state, state: state === "applied" ? { kind: state, balance: "0" } : state === "notApplied" ? { kind: state, error: "platform.unavailable" } : { kind: state } };
+      });
+      forgetShieldMoves();
       flow.close();
       flow.begin("add");
       flow.next({ kind: "add", duffs: 5_000_000 });
-      await flow.run(GRANT);
-      return shieldsSent(WALLET_A).slice(before).map(({ duffs, landed }) => ({ duffs, landed }));
+      await flow.run(GRANT, false, undefined, { deltaDuffs: 4_990_000, amountCredits: "4990000000" });
+      return kept();
     };
-    expect(await add("proofWaiting")).toEqual([{ duffs: 5_000_000, landed: false }]);
-    expect(await add("applied")).toEqual([{ duffs: 5_000_000, landed: true }]);
-    for (const state of ["consumptionUnknown", null] as const) expect(await add(state)).toEqual([]);
-    expect(shieldRefused("t")).toBe(false);
-    expect(await add("notApplied")).toEqual([]);
-    expect(shieldRefused("t")).toBe(true);
+    for (const [ends, state] of [["proofWaiting", "sent"], ["applied", "landed"], ["notApplied", "refused"]] as const)
+      expect(await add(ends)).toEqual([{ txid: ends, duffs: 4_990_000, state }]);
+    for (const ends of ["consumptionUnknown", null] as const) expect(await add(ends)).toEqual([]);
   });
 
   it("drops the estimate when a later move runs and ends without Platform's confirmation", async () => {

@@ -594,19 +594,19 @@ export const READINESS_FAILED: ShieldedReadiness = { denomination: null, checks:
 /** Why a Shielded balance that reads too small may still have enough: an earlier payment's hold
  * covers the rest, Dash on its way there does (`arrivingDuffs`), the first scan has not found its
  * notes yet, or a spend of unknown size is still being checked. `null` when it is too small. */
-export function shieldedWaits(readiness: ShieldedReadiness, hold: ShieldedHold | null, balanceDuffs: number | null, arrivingDuffs = 0): "held" | "arriving" | "syncing" | "unsettled" | null {
+export function shieldedWaits(readiness: ShieldedReadiness, hold: ShieldedHold | null, balanceDuffs: number | null, arrivingDuffs: number | null = null): "held" | "arriving" | "syncing" | "unsettled" | null {
   const failed = (check: ShieldedCheckName) => readiness.checks.some((c) => c.check === check && !c.ready);
   if (readiness.denomination === null || !failed("balance")) return null;
   const short = BigInt(readiness.denomination) - BigInt(balanceDuffs ?? 0) * CREDITS_PER_DUFF - BigInt(hold?.credits ?? 0);
   if (hold !== null && short <= 0n) return "held";
-  if (arrivingDuffs > 0 && short <= BigInt(arrivingDuffs) * CREDITS_PER_DUFF) return "arriving";
+  if (arrivingDuffs !== null && short <= BigInt(arrivingDuffs) * CREDITS_PER_DUFF) return "arriving";
   if (failed("synced")) return "syncing";
   return hold === null && failed("noUnsettledSpend") ? "unsettled" : null;
 }
 
 /** The Shielded balance as the Join page's shortfall reads it: enough when a member of the
  * network's set fits and the notes cover it, whether or not they may be spent yet. */
-export function shieldedFunds(readiness: ShieldedReadiness | null, hold: ShieldedHold | null = null, balanceDuffs: number | null = null, arrivingDuffs = 0): Funds {
+export function shieldedFunds(readiness: ShieldedReadiness | null, hold: ShieldedHold | null = null, balanceDuffs: number | null = null, arrivingDuffs: number | null = null): Funds {
   if (readiness === null) return "unread";
   if (readiness.denomination === null || readiness.checks.some((c) => !c.ready && NOT_OFFERED.includes(c.check))) return "no";
   if (readiness.checks.some((c) => c.check === "balance" && c.ready)) return "yes";

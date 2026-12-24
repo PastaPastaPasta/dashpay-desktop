@@ -10,7 +10,8 @@ import { isAppError } from "../api/backend";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome, TxCounterparty } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { Model } from "../onboarding/model";
-import { noteShieldSent, type QuietFinish } from "../shielded/flow";
+import { shieldFinishing } from "../shielded/arrivals";
+import type { QuietFinish } from "../shielded/flow";
 
 export type PendingKind = "shielded" | "platform";
 
@@ -141,8 +142,8 @@ export class PendingFinisher extends Model {
     private readonly flows: { shielded: QuietFinisher<ShieldOutcome>; platform: QuietFinisher<PlatformFundOutcome> },
     private readonly now: () => number = Date.now,
     private readonly store: SeenStore = { load: () => ({}), save: () => undefined },
-    /** A move into this wallet's Shielded balance finished, worth `duffs`. */
-    private readonly landed: (duffs: number) => void = () => undefined,
+    /** A finish of a move into this wallet's Shielded balance starts; returns its end. */
+    private readonly finishing: (lock: { txid: string; duffs: number; waits: boolean; checking: boolean }) => (applied: boolean) => void = () => () => undefined,
   ) {
     super();
     this.#seen = store.load();
@@ -158,6 +159,12 @@ export class PendingFinisher extends Model {
       out.push({ ...this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, now), recipient: s.recipient ?? null, paymentPlan: s.paymentPlan ?? null, recipientUnavailable: s.recipientUnavailable === true, recipientUser: s.recipientUser ?? null });
     for (const f of finishableFunds(this.#inputs.funds)) out.push(this.#view("platform", f.txid, f.duffs, f.consumptionUnknown, f.proved, now));
     return out;
+  }
+
+  /** Whether the listed `s` goes on by itself or at the user's Finish, and when it turns late (ms). */
+  shieldWaits(s: PendingShield): { waits: boolean; lateAt: number } {
+    const { state } = this.#view("shielded", s.txid, s.duffs, s.consumptionUnknown, s.proved, this.now());
+    return { waits: state === "pending" || state === "needsUser", lateAt: this.seenAt(key("shielded", s.txid)) + LATE_MS };
   }
 
   /** When this device first saw `id` (ms): now, the first time it is asked. Kept across restarts. */
@@ -185,8 +192,8 @@ export class PendingFinisher extends Model {
   async byUser(kind: PendingKind, txid: string, run: () => Promise<UserFinish | null>): Promise<void> {
     const e = this.#entry(kind, txid);
     e.tries = MAX_TRIES;
-    const got = await run();
-    if (got) this.#stopped(kind, txid, e, got);
+    const got = await this.#watched(kind, txid, run);
+    if (got) e.stop = stopFor(got);
     this.changed();
   }
 
@@ -204,15 +211,24 @@ export class PendingFinisher extends Model {
     return e;
   }
 
+  /** `run`, a finish of `txid`: a move into this wallet's Shielded balance is told of its start and end,
+   * its amount taken first, as the lists may drop the lock before the call returns. */
+  async #watched<T extends QuietFinish<Outcome> | null>(kind: PendingKind, txid: string, run: () => Promise<T>): Promise<T> {
+    const s = kind === "shielded" ? this.#inputs.shields?.find((l) => l.txid === txid && !paysOther(l)) : undefined;
+    const ended = s && this.finishing({ txid, duffs: s.duffs, waits: this.shieldWaits(s).waits, checking: s.consumptionUnknown });
+    let applied = false;
+    try {
+      const got = await run();
+      applied = got?.kind === "ran" && got.outcome.state.kind === "applied";
+      return got;
+    } finally {
+      ended?.(applied);
+    }
+  }
+
   #saveSeen(now: number) {
     for (const [k, at] of Object.entries(this.#seen)) if (now - at > SEEN_KEEP_MS) delete this.#seen[k];
     this.store.save(this.#seen);
-  }
-
-  #stopped(kind: PendingKind, txid: string, e: Entry, got: Exclude<QuietFinish<Outcome>, { kind: "busy" }>) {
-    e.stop = stopFor(got);
-    const lock = kind === "shielded" && e.stop?.kind === "done" ? this.transfers.find((p) => p.kind === kind && p.txid === txid) : undefined;
-    if (lock && !paysOther(lock) && got.kind === "ran" && got.outcome.state.kind === "applied") this.landed(lock.duffs);
   }
 
   /** When `e`'s lock may be tried next (ms), or `null` for never by itself. */
@@ -243,12 +259,12 @@ export class PendingFinisher extends Model {
     const { e } = due;
     this.#busy = true;
     try {
-      const got = await (this.flows[due.kind] as QuietFinisher<Outcome>).finishQuietly(due.txid);
+      const got = await this.#watched(due.kind, due.txid, () => (this.flows[due.kind] as QuietFinisher<Outcome>).finishQuietly(due.txid));
       if (got.kind === "busy") return;
       e.lastTry = this.now();
       // A check that no grant can be had without a credential signs nothing: no try is spent on it.
       if (got.kind !== "needsUser") e.tries += 1;
-      this.#stopped(due.kind, due.txid, e, got);
+      e.stop = stopFor(got);
     } finally {
       this.#busy = false;
       this.changed();
@@ -316,7 +332,7 @@ const finishers = new Map<string, PendingFinisher>();
 export function pendingFinisherFor(walletId: string, flows: ConstructorParameters<typeof PendingFinisher>[0]): PendingFinisher {
   let f = finishers.get(walletId);
   if (!f) {
-    f = new PendingFinisher(flows, Date.now, localSeenStore(walletId), (duffs) => noteShieldSent(walletId, duffs, true));
+    f = new PendingFinisher(flows, Date.now, localSeenStore(walletId), (lock) => shieldFinishing(walletId, lock));
     finishers.set(walletId, f);
   }
   return f;

@@ -128,9 +128,9 @@ export const WAITING_SHIELDED = {
 };
 export const WAITING_SAYS = { held: "held by an earlier payment", scanning: "still syncing" };
 
-/** Moves 0.033 of the wallet's 0.035 Dash into Shielded, to end as `ends`, and stops while the move runs:
+/** Moves `amount` (0.033) of the wallet's 0.035 Dash into Shielded, to end as `ends`, and stops while the move runs:
  * `finish` lets it end. With the coins spent, neither balance covers a username until it lands. */
-export async function shieldForUsername(page: Page, ends: "applied" | "notApplied", press: (testId: string) => Promise<unknown>) {
+export async function shieldForUsername(page: Page, ends: "applied" | "notApplied", press: (testId: string) => Promise<unknown>, amount = "0.033") {
   await setDash(page, 3_500_000);
   await page.evaluate((how) => {
     window.__dwFixture!.world.pending.shielded!.shield = how;
@@ -141,7 +141,7 @@ export async function shieldForUsername(page: Page, ends: "applied" | "notApplie
     await press("transfer-to");
     await press("transfer-picker-shielded");
   }
-  await page.getByTestId("transfer-amount").fill("0.033");
+  await page.getByTestId("transfer-amount").fill(amount);
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   await press("transfer-continue");
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shield_from_core"));

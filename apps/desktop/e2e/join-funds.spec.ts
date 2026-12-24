@@ -233,6 +233,47 @@ test("a move into Shielded that Platform refuses is not waited for", async ({ pa
   await expect(shortfall(page)).toHaveText("Add about 0.029 tDASH more to create a username.");
 });
 
+for (const amount of ["0.02", "0.03"])
+  test(`a move of ${amount} into Shielded falls short: Receive Dash stays while it runs, lands and is found`, async ({ page }) => {
+    const errors = await open(page, "empty-activity");
+    await home(page);
+    const move = await shieldForUsername(page, "applied", (id) => page.getByTestId(id).click(), amount);
+    await page.keyboard.press("Escape");
+    await joinPage(page);
+    await expect(receive(page)).toBeEnabled();
+    const seen = await recordFirstButton(page);
+    await move.finish();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
+    await page.waitForTimeout(500);
+    await shieldedPassEnds(page);
+    // The status is read again after the pass, on its own, with no new quote.
+    await page.waitForTimeout(6_000);
+    await expect(receive(page)).toBeEnabled();
+    await expect(shortfall(page)).toHaveText("Add about 0.029 tDASH more to create a username.");
+    const buttons = await seen();
+    expect(buttons).toHaveLength(1);
+    expect(buttons[0]).toContain("Receive Dash");
+    expect(errors).toEqual([]);
+  });
+
+test("Shielded falls short while the step is open: no public payment is selected for the user", async ({ page }) => {
+  const errors = await open(page, "empty");
+  await create(page).click();
+  await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded = { ...f.world.pending.shielded!, balance: "0", notes: undefined };
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+  });
+  const platform = page.getByTestId("pay-with-platform").getByRole("radio");
+  await expect(platform).toBeVisible();
+  await expect(platform).not.toBeChecked();
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await platform.check();
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
 test("G, slow first reads: the button takes a press only as what it stays", async ({ page }) => {
   await open(page, "empty-activity", "&hold=registration_quote");
   const seen = await recordFirstButton(page);

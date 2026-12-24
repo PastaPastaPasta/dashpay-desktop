@@ -6,7 +6,7 @@ import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import type { Backend } from "../api/backend";
 import { hasCode } from "../api/backend";
-import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationStatus } from "../api/generated/types";
+import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
@@ -177,6 +177,12 @@ export function useStatusRegistration(walletId: string | undefined, status: Dash
   return draft === null ? undefined : rows.data?.find((r) => r.draft === draft);
 }
 
+/** `takenAt`: when the quote was asked for (ms). */
+export interface ReadinessRead {
+  readiness: RegistrationQuote["readiness"];
+  takenAt: number;
+}
+
 export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) => (identityOnly ? identityReadKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId));
 
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
@@ -186,19 +192,21 @@ export function useShieldedReadiness(walletId: string, enabled = true, identityO
   const b = useBackend();
   const read = useQuery({
     queryKey: shieldedReadinessKey(walletId, identityOnly),
-    queryFn: () =>
-      b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)).then(
-        (quote) => quote.readiness,
-        (e: unknown) => {
-          if (hasCode(e, "platform.feature_off")) return READINESS_FAILED;
+    queryFn: () => {
+      const takenAt = Date.now();
+      return b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)).then(
+        (quote): ReadinessRead => ({ readiness: quote.readiness, takenAt }),
+        (e: unknown): ReadinessRead => {
+          if (hasCode(e, "platform.feature_off")) return { readiness: READINESS_FAILED, takenAt };
           throw e;
         },
-      ),
+      );
+    },
     enabled,
     retry: false,
   });
   if (!enabled) return null;
-  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data ?? null);
+  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);
 }
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform

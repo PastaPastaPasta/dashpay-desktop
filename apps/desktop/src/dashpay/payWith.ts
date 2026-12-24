@@ -57,7 +57,7 @@ export interface PayWithInputs {
   /** What payments that may still go through hold of the Shielded balance. */
   shieldedHold?: ShieldedHold | null;
   /** Dash on its way into Shielded (`useShieldArriving`). */
-  shieldedArriving?: number;
+  shieldedArriving?: number | null;
   /** Duffs with the unit. */
   amount: (duffs: number) => string;
   /** Unix seconds as a clock time. */
@@ -88,7 +88,7 @@ export function shieldedReason(
   clock: (secs: number) => string,
   hold: ShieldedHold | null = null,
   balanceDuffs: number | null = null,
-  arrivingDuffs = 0,
+  arrivingDuffs: number | null = null,
 ): string | null {
   if (readiness === null) return null;
   const failed = readiness.checks.find((c) => !c.ready)?.check;

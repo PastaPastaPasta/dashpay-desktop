@@ -816,6 +816,15 @@ export function autoSource(step: SourceStep, core: PaySourceRow, coreState: Core
   return coreState === "read" && core.reason === null ? "core" : null;
 }
 
+/** The source selected with nothing picked. A public payment is only ever the choice the step opened on:
+ * one that turns out to be the last way to pay while the step is open waits for the user's pick. */
+export function usePreselect(step: SourceStep, coreState: CoreState): PaySource | null {
+  const [platformOpens, setPlatformOpens] = useState(true);
+  const first = step.kind === "sources" ? step.preselect : null;
+  if (platformOpens && step.kind !== "loading" && coreState !== "reading" && first !== "platform") setPlatformOpens(false);
+  return first === "platform" && !platformOpens ? null : first;
+}
+
 /** The wizard sessions (their `mode`) a phone moved past the source step: Back from the name
  * leaves instead of landing on a step it never showed. */
 const autoPicked = new WeakSet<object>();
@@ -846,6 +855,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
     wiz.setSource(auto);
     wiz.pickSource();
   }, [wiz, leaving, auto]);
+  const preselect = usePreselect(step, coreState);
   if (leaving || auto !== null)
     return (
       <section className="registration card-l1" data-testid="registration-pay-with" data-kind="auto" aria-busy="true">
@@ -860,7 +870,6 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
         </ActionBar>
       </section>
     );
-  const preselect = step.kind === "sources" ? step.preselect : null;
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
   const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
   const platformQuote = platform && "quote" in platform ? platform.quote.platform : null;

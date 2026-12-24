@@ -5,12 +5,13 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PendingShield, Utxo } from "../../api/generated/types";
 import { QUERY_DEFAULTS } from "../../api/queryDefaults";
-import { BackendContext } from "../../api/queries";
+import { BackendContext, keys } from "../../api/queries";
 import { IpcBackend } from "../../api/tauri";
 import { ui } from "../../app/ui";
 import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { installFixture } from "../../fixture";
 import { fundFor } from "../../platform/fund";
+import { shieldSending } from "../../shielded/arrivals";
 import { resetShielded, shieldedFor } from "../../shielded/flow";
 import { LATE_MS, pendingFinisherFor, resetPendingFinishers } from "../../transfer/pendingFinish";
 import { FIXTURE_WALLET_ID as walletId } from "../../fixture/scenarios";
@@ -83,6 +84,9 @@ const has = (html: string, id: string) => html.includes(`data-testid="${id}"`);
 const tag = (html: string, id: string) => html.match(new RegExp(`<[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";
 const off = (html: string, id: string) => / disabled(=|>| )/.test(tag(html, id));
 const kind = (html: string) => tag(html, "registration-pay-with").match(/data-kind="([^"]+)"/)?.[1];
+
+const TXID = "0".repeat(64);
+const waits = (html: string) => has(html, "join-create") && !off(html, "join-create") && !has(html, "join-shortfall");
 
 beforeEach(() => {
   resetWizards();
@@ -284,8 +288,6 @@ describe("G: the button waits for the reads that decide what it is", () => {
 });
 
 describe("Dash on its way into Shielded counts as Shielded that waits", () => {
-  const TXID = "0".repeat(64);
-  const waits = (html: string) => has(html, "join-create") && !off(html, "join-create") && !has(html, "join-shortfall");
 
   it("while the move is open: the page keeps Create username, and the step says what it waits for", async () => {
     const app = start("empty-activity");
@@ -349,6 +351,97 @@ describe("Dash on its way into Shielded counts as Shielded that waits", () => {
     expect(waits(await late.settled())).toBe(true);
     vi.setSystemTime(Date.now() + LATE_MS);
     expect(has(late.page(), "join-receive")).toBe(true);
+  });
+});
+
+describe("a move into Shielded that landed counts until it is found, and never again", () => {
+  /** Sends a move that gives `duffs`, as the sheet does, and lands it; then its pass ends, and only the
+   * status is read: `balance` is what Shielded then holds. Returns the page while the pass ran. */
+  const landed = async (app: ReturnType<typeof start>, duffs: number, balance = `${duffs}000`, read = '"status"') => {
+    const s = app.world.pending.shielded!;
+    await app.settled();
+    shieldSending(walletId, duffs)({ txid: TXID, state: { kind: "applied", balance: "0" } });
+    Object.assign(s, { balance: `${duffs}000`, unseenCredits: `${duffs}000`, refreshUntil: Date.now() + 3_600_000 });
+    await app.reread('"shielded"');
+    const during = app.page();
+    Object.assign(s, { balance, refreshUntil: undefined });
+    await app.reread(`"shielded",${read}`);
+    return during;
+  };
+  const statusAgain = async (app: ReturnType<typeof start>) => {
+    await app.reread('"shielded","status"');
+    await app.reread('"shielded","syncInfo"');
+    return app.page();
+  };
+
+  for (const [name, duffs, balance, waitsWhile] of [
+    ["too small by its fee", 2_990_000, undefined, false],
+    ["part of the price", 1_990_000, undefined, false],
+    ["enough, and spent since", 4_990_000, "0", true],
+  ] as const)
+    it(name, async () => {
+      const app = start("empty-activity");
+      const during = await landed(app, duffs, balance);
+      expect(waits(during)).toBe(waitsWhile);
+      await app.reread('"quote"');
+      expect(has(app.page(), "join-receive")).toBe(true);
+      expect(has(await statusAgain(app), "join-receive")).toBe(true);
+      app.step();
+      const step = await app.settled();
+      expect(step).not.toContain("on its way to Shielded");
+      expect(kind(step)).toBe("short");
+    });
+
+  it("the balance read again before the quote is not added to what it already holds", async () => {
+    const app = start("empty-activity");
+    await landed(app, 1_990_000);
+    expect(has(app.page(), "join-receive")).toBe(true);
+  });
+
+  it("nor missed: it waits for the quote", async () => {
+    const app = start("empty-activity");
+    await landed(app, 4_990_000);
+    expect(waits(app.page())).toBe(true);
+    await app.reread('"quote"');
+    expect(waits(app.page())).toBe(true);
+  });
+
+  it("a finish whose lock leaves the list before it returns", async () => {
+    const app = start("empty-activity");
+    app.shields({});
+    await app.settled();
+    await app.finisher.byUser("shielded", TXID, async () => {
+      app.shields();
+      await app.reread('"shielded","status"');
+      expect(waits(app.page())).toBe(true);
+      return { kind: "ran", outcome: { txid: TXID, state: { kind: "applied", balance: "0" } } };
+    });
+    expect(waits(app.page())).toBe(true);
+  });
+
+  it("a status read that fails says nothing of the moves it cannot list", async () => {
+    const app = start("empty-activity");
+    app.shields({});
+    expect(waits(await app.settled())).toBe(true);
+    app.backend.shieldedStatus = () => Promise.reject(appError("internal"));
+    await app.reread('"shielded","status"');
+    expect(app.client.getQueryState(keys.shieldedStatus(walletId))?.status).toBe("error");
+    app.finisher.update({ shields: null, funds: null, shieldReady: false });
+    expect(waits(app.page())).toBe(true);
+  });
+
+  it("an identity alone goes by its own quote, not the username's", async () => {
+    const app = start("empty-activity");
+    await landed(app, 4_990_000, "0", '"syncInfo"');
+    const identityOnAfter = async (own: boolean) => {
+      await new Promise((r) => setTimeout(r, 5));
+      await Promise.all(app.quotes().filter((q) => JSON.stringify(q.queryKey).includes("identityOnly") === own).map((q) => q.fetch().catch(() => undefined)));
+      const html = app.page();
+      expect(has(html, "join-receive")).toBe(true);
+      return !off(html, "join-identity-only");
+    };
+    expect(await identityOnAfter(false)).toBe(true);
+    expect(await identityOnAfter(true)).toBe(false);
   });
 });
 
