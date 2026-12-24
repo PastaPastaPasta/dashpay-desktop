@@ -328,6 +328,7 @@
 /* Dash in CoinJoin, once: its figure with the way back beside it. */
 [data-layout="compact"] .page-coinJoin .coinjoin-in {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
   gap: var(--dw-space-m);
@@ -335,7 +336,7 @@
   padding: var(--dw-space-m) var(--dw-layout-card-padding);
 }
 
-/* The figure on its line, what it is under it. */
+/* The figure on its line, what it is under it; the button under both where a language's does not fit beside them. */
 [data-layout="compact"] .page-coinJoin .coinjoin-in-amount {
   display: flex;
   flex-direction: column;
@@ -344,6 +345,7 @@
 }
 
 [data-layout="compact"] .page-coinJoin .coinjoin-in-figure {
+  white-space: nowrap;
   font-size: var(--dw-type-body-size);
   font-weight: var(--dw-type-headline-weight);
   font-variant-numeric: tabular-nums;
@@ -358,6 +360,7 @@
 
 [data-layout="compact"] .page-coinJoin .coinjoin-in > .dash-button {
   flex: none;
+  max-width: 100%;
   min-height: var(--compact-tap);
 }
 
@@ -580,7 +583,7 @@
 
 [data-layout="compact"] .page-masternodes .tab {
   flex: 1 1 0;
-  min-width: 0;
+  min-width: max-content;
   min-height: 40px;
   padding: var(--dw-space-xxs);
   text-align: center;
@@ -620,7 +623,8 @@
 
 [data-layout="compact"] .page-masternodes .mg-toolbar .segment {
   flex: 1 1 0;
-  min-width: 0;
+  /* Thirds, but never less than its words. */
+  min-width: max-content;
   min-height: 36px;
   padding-inline: var(--dw-space-xxs);
 }
@@ -924,8 +928,7 @@
   font-size: var(--dw-type-title3-medium-size);
   font-weight: var(--dw-type-title3-medium-weight);
   line-height: var(--dw-type-title3-medium-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 /* A list pushed over the hub (Settings, Tools, Help & support, Advanced) starts under the top bar. */

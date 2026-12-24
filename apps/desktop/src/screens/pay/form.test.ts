@@ -5,6 +5,7 @@ import { afterEach, describe, expect, it, vi } from "vitest";
 import { acknowledge, amountFieldError, amountFieldLine, amountLineOf, beginPayment, beginRetry, dismissNotice, draftClosed, keptPayment, outliving, payAttempt, payFormKey, resetKeptPayments, usePaySheets } from "./form";
 import type { Outcome, PayNotice } from "./model";
 import { ENTRY_TEXT } from "../../fiat/entry";
+import { forgetUnsent, unsentOf, unsentRead } from "./unsent";
 import type { DraftApi } from "./useDraft";
 
 const KEY = payFormKey("w");
@@ -12,7 +13,10 @@ const SENDING = { amount: 5, fee: 1 };
 const unknown: Outcome = { kind: "unknown", text: "No answer.", retry: true, txid: "ab".repeat(32), draft: 1, prepared: 2, amount: 5, fee: 1 };
 const sent: Outcome = { kind: "sent", txid: "cd".repeat(32), amount: 5, fee: 1 };
 
-afterEach(resetKeptPayments);
+afterEach(() => {
+  resetKeptPayments();
+  forgetUnsent();
+});
 
 describe("the amount field's error", () => {
   it("says a zero or negative amount must be larger than 0, and that unparsed text is not an amount", () => {
@@ -168,4 +172,100 @@ describe("a phone's line for the amount the renderer refuses (funds ruling)", ()
     expect(amountLineOf(shown, amount(null), null, { error: "No spendable Dash is available.", line: { line: "No Dash to send" } })).toEqual({ line: "No Dash to send" });
     expect(amountLineOf(shown, amount(null), null, noMax)).toBeNull();
   });
+});
+
+describe("a payment not sent after Dash moved for it", () => {
+  const moved: Outcome = { kind: "failed", text: "Nothing was swapped.", moved: true };
+  const failed: Outcome = { kind: "failed", text: "The authorization expired." };
+  const noop = () => {};
+
+  async function page(retention: "remount" | "opened" | "visit", run: (sheets: () => ReturnType<typeof usePaySheets>, leave: () => Promise<void>) => Promise<void>) {
+    vi.stubGlobal("window", { HTMLIFrameElement: class {} });
+    vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
+    const doc = { addEventListener: noop, removeEventListener: noop };
+    const root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+    const client = new QueryClient();
+    let sheets!: ReturnType<typeof usePaySheets>;
+    function Review() {
+      sheets = usePaySheets("k", "w", {} as DraftApi, noop, null, retention);
+      return null;
+    }
+    try {
+      await act(async () => root.render(createElement(QueryClientProvider, { client }, createElement(Review))));
+      await run(() => sheets, () => act(async () => root.render(null)));
+    } finally {
+      await act(async () => root.unmount());
+      vi.unstubAllGlobals();
+    }
+  }
+
+  for (const retention of ["opened", "visit"] as const) {
+    it(`is kept for its wallet once its page is gone (${retention})`, () =>
+      page(retention, async (sheets, leave) => {
+        const attempt = sheets().begin(SENDING)!;
+        await leave();
+        attempt.outcome(moved);
+        expect(unsentOf("w")).toEqual(moved);
+        expect(unsentOf("v")).toBeNull();
+        expect(keptPayment("k")).toBeNull();
+        unsentRead("w", unsentOf("w")!);
+        expect(unsentOf("w")).toBeNull();
+      }));
+
+    it(`is kept where its page went with the result unread, not where it was read (${retention})`, async () => {
+      await page(retention, async (sheets, leave) => {
+        await act(async () => sheets().begin(SENDING)!.outcome(moved));
+        expect(sheets().phase).toMatchObject({ kind: "result", outcome: moved });
+        expect(unsentOf("w")).toBeNull();
+        await leave();
+        expect(unsentOf("w")).toEqual(moved);
+      });
+      forgetUnsent();
+      await page(retention, async (sheets, leave) => {
+        await act(async () => sheets().begin(SENDING)!.outcome(moved));
+        await act(async () => sheets().done(false));
+        await leave();
+        expect(unsentOf("w")).toBeNull();
+      });
+    });
+
+    it(`is dropped with its wallet, before and after it ends (${retention})`, () =>
+      page(retention, async (sheets, leave) => {
+        const attempt = sheets().begin(SENDING)!;
+        await leave();
+        forgetUnsent("w");
+        attempt.outcome(moved);
+        expect(unsentOf("w")).toBeNull();
+      }));
+
+    it(`says nothing of one for which no Dash moved (${retention})`, () =>
+      page(retention, async (sheets, leave) => {
+        const attempt = sheets().begin(SENDING)!;
+        await leave();
+        attempt.outcome(failed);
+        expect(unsentOf("w")).toBeNull();
+      }));
+  }
+
+  it("stays with a form that shows it when it comes back", () =>
+    page("remount", async (sheets, leave) => {
+      const attempt = sheets().begin(SENDING)!;
+      await leave();
+      attempt.outcome(moved);
+      expect(unsentOf("w")).toBeNull();
+      expect(keptPayment("k")).toMatchObject({ kind: "result", outcome: moved });
+    }));
+
+  it("each is read in turn", () =>
+    page("visit", async (sheets, leave) => {
+      const attempt = sheets().begin(SENDING)!;
+      await leave();
+      attempt.outcome(moved);
+      const second: Outcome = { ...moved, text: "Second." };
+      attempt.outcome(second);
+      unsentRead("w", unsentOf("w")!);
+      expect(unsentOf("w")).toEqual(second);
+      forgetUnsent("w");
+      expect(unsentOf("w")).toBeNull();
+    }));
 });

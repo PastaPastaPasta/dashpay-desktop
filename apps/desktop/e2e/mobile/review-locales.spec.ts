@@ -9,7 +9,7 @@ import { openPhone, settle } from "./phone";
 // screen, size and text size. No row is taller, no label or value takes more lines, no figure or address is drawn
 // smaller or shorter, the sheet is no taller and its buttons stand no lower than English's, each on one line.
 
-const LANGS = ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGS = ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const SECOND = "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV";
 const SHIELDED = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";

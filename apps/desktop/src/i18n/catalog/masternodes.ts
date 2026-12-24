@@ -1988,6 +1988,6 @@ export const masternodes = {
     unknownProtocol: "Update DashPay Desktop to withdraw with the owner key. This version can't tell which address Platform will pay.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
-      "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
+      "If the change will never confirm, abandon it in Activity and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
   },
 } as const satisfies Tree;
