@@ -1,3 +1,4 @@
+import { said } from "../../src/i18n/testing";
 import { expect, test, type Page } from "./base";
 import { fixtureUrl } from "../helpers";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
@@ -59,14 +60,15 @@ test("a unit and decimal places chosen in a window's General are the phone's Amo
   await expect(page.getByTestId("settings-unit-row")).toContainText("duffs");
 });
 
-for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`${lang}: More's search finds Amounts, Unit and Decimal places and lands on Amounts, the card in place in every frame it is drawn`, async ({ page }) => {
     await openPhone(page, "funded", "light", `&lang=${lang}`);
-    for (const [query, result] of [
-      ["Amounts", "more-find-amounts"],
-      ["Unit", "more-find-unit"],
-      ["Decimal places", "more-find-decimals"],
+    for (const [key, result] of [
+      ["amounts", "more-find-amounts"],
+      ["unit", "more-find-unit"],
+      ["decimals", "more-find-decimals"],
     ] as const) {
+      const query = said(lang, `settings.general.${key}`);
       await tab(page, "more");
       await page.getByTestId("more-search").fill(query);
       await startPaintedTops(page, "settings-amounts");
@@ -213,7 +215,7 @@ test("a unit not saved says so in Amounts, above its rows, and nowhere else", as
   await expect(page.getByTestId("settings-unit-row")).not.toContainText("mDASH");
 });
 
-for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`${lang}: at 360 wide and text ×1.3 the disabled Decimal places shows its value whole, on the row's line`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await openPhone(page, "funded", "light", `&textScale=1.3&lang=${lang}&unit=duffs`);

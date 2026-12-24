@@ -1,3 +1,4 @@
+import { unsentKeeper, unsentOf } from "../screens/pay/unsent";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -389,6 +390,18 @@ describe("event bridge", () => {
     emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
     expect(isCreatedWallet("a")).toBe(false);
     expect(isCreatedWallet("b")).toBe(true);
+  });
+
+  it("a removed wallet's unsent payment goes with it, and every one with the network", async () => {
+    for (const w of ["a", "b"]) unsentKeeper(w)({ kind: "failed", text: "Nothing was paid.", moved: true });
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, new QueryClient(), "testnet");
+    emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
+    expect(unsentOf("a")).toBeNull();
+    expect(unsentOf("b")).not.toBeNull();
+    emit({ kind: "sessionClosed", network: "testnet" });
+    expect(unsentOf("b")).toBeNull();
   });
 
   it("a wallet that comes or goes drops its cached receive reads (DP3-03b D17)", async () => {
