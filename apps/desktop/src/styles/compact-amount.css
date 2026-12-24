@@ -286,7 +286,7 @@
 /* One-line labels whose words are longer than English's: at most the share of the screen's width at which the longest
    still fits, so only a large text size on a narrow phone reaches it (the shortcuts, 390 wide: from 14 px). */
 [data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .shortcut-title {
-  font-size: min(var(--ph-footnote-size), 3.55vw);
+  font-size: min(var(--ph-footnote-size), 3.62vw);
 }
 
 [data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.ph-group-title, .page-settings .settings-card-title) {
@@ -310,11 +310,11 @@
 }
 
 [data-layout="compact"]:lang(es) .page-masternodes .mg-list [data-testid^="proposal-row-"] > .mg-row-trailing > .chip {
-  font-size: min(var(--dw-type-caption1-medium-size), 3.3vw);
+  font-size: min(var(--dw-type-caption1-medium-size), max(11px, 3.3vw));
 }
 
 /* The recovery phrase's one German word, with the row's chevron after it. */
-[data-layout="compact"]:lang(de) .page-settings .settings-card .ph-item-title {
+[data-layout="compact"]:lang(de) .page-settings .settings-card [data-testid$="-phrase"] > .ph-item-title {
   font-size: min(var(--dw-type-body-size), 5vw);
 }
 
@@ -330,10 +330,9 @@
   white-space: normal;
 }
 
-/* A history row's title beside a wide amount: more lines before it is cut, broken at a syllable. */
-[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .tx-row-text > .tx-row-title {
-  hyphens: auto;
-  -webkit-hyphens: auto;
+/* A history row's title beside a wide amount: more lines before it is cut. No hyphens: a username may be in
+   it. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) [data-testid^="tx-"] > .tx-row-text > .tx-row-title {
   -webkit-line-clamp: 4;
   line-clamp: 4;
 }
