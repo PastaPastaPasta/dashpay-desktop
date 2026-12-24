@@ -230,8 +230,9 @@ test("IOS-066: the checklist as typed, availability once valid, the contested ex
   await expect(page.getByTestId("voting-info")).toBeVisible();
   await page.keyboard.press("Escape");
 
+  // An open contest whose end has passed: no length, never a whole new vote's.
   await field.fill("carol");
-  await expect(page.getByTestId("registration-availability")).toHaveText(/^Someone else asked for this username\. Needs a vote \(.+\)\. Fee: about 0\.25 tDASH\.$/);
+  await expect(page.getByTestId("registration-availability")).toHaveText("Someone else asked for this username. This username goes to a vote. Fee: about 0.25 tDASH.");
   await expect(next).toBeEnabled();
 
   await field.fill(LABEL);
