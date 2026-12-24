@@ -236,6 +236,40 @@ fn the_cadence_paces_the_loops() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// Back without a connection, no pass completes: the first is tried at once,
+/// each further one the visible pace later, whether one ever completed or not.
+#[test]
+fn a_pass_that_does_not_complete_is_tried_again_at_the_visible_pace() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s) = session(dir.path());
+    s.platform.loops_on.store(true, Ordering::SeqCst);
+    let secs = Duration::from_secs;
+    let tries = [None, Some(1)].map(|last| {
+        let tries = Arc::new(Mutex::new(Vec::new()));
+        let (seen, back) = (Arc::clone(&tries), Instant::now());
+        s.keep_pace(
+            (secs(4), secs(60)),
+            move || Some(last),
+            move || {
+                guard(&seen).push(back.elapsed());
+                std::future::ready(())
+            },
+        );
+        tries
+    });
+    for tries in tries {
+        wait_until("three tries", secs(30), || guard(&tries).len() >= 3);
+        let at = guard(&tries).clone();
+        assert!(at[0] < secs(4), "the first is not at once: {at:?}");
+        assert!(
+            at[1] - at[0] >= secs(4) && at[2] - at[1] >= secs(4),
+            "{at:?}"
+        );
+    }
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// A balance that went stale meanwhile is refreshed when the user is back,
 /// not when they leave, nor at the next turn of the 60 s timer.
 #[test]

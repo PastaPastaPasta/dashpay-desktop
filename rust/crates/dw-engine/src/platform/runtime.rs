@@ -1603,9 +1603,10 @@ impl NetworkSession {
     /// A loop takes a new interval only with its next sleep, so one that fell
     /// asleep at its hidden pace would stay slow for that long on the way
     /// back. Until then this runs a pass whenever one is due at the visible
-    /// pace, however often the user comes and goes.
+    /// pace, however often the user comes and goes; one that did not complete
+    /// is run again only that pace later.
     /// `last`: when the last pass ended, `None` once the session is gone.
-    fn keep_pace<F: Future<Output = ()> + Send>(
+    pub(super) fn keep_pace<F: Future<Output = ()> + Send>(
         &self,
         (every, asleep): (Duration, Duration),
         last: impl Fn() -> Option<Option<u64>> + Send + 'static,
@@ -1617,10 +1618,15 @@ impl NetworkSession {
         let this_return = returns.load(Ordering::SeqCst);
         self.rt.spawn(async move {
             let awake = tokio::time::Instant::now() + asleep;
+            let mut failed = None;
             while let Some(before) = last() {
                 let since = Duration::from_secs(unix_now().saturating_sub(before.unwrap_or(0)));
                 // At least a second: a pass already running leaves `before` as it is.
-                let due = every.saturating_sub(since).max(Duration::from_secs(1));
+                let due = if failed == Some(before) {
+                    every
+                } else {
+                    every.saturating_sub(since).max(Duration::from_secs(1))
+                };
                 let hidden = super::bringup::until(&mut visible, |v| !*v);
                 if tokio::time::timeout(due, hidden).await.is_ok()
                     || tokio::time::Instant::now() >= awake
@@ -1631,6 +1637,7 @@ impl NetworkSession {
                 }
                 if last() == Some(before) {
                     run().await;
+                    failed = Some(before);
                 }
             }
         });
