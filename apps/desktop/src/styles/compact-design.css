@@ -2527,8 +2527,8 @@
   }
 
   /* Too narrow for three glyphs and amounts in a row, by its own width (text size counted): each glyph goes over its
-     amount. */
-  @container hero-strip (max-width: 14em) {
+     amount, a little smaller, so balances of four digits fit side by side too. */
+  @container hero-strip (max-width: 15.5em) {
     [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
       grid-template-columns: auto auto;
       grid-template-rows: auto auto auto;
@@ -2556,6 +2556,10 @@
       grid-row: 3;
       grid-column: 1 / span 2;
       text-align: center;
+    }
+
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
+      font-size: calc(0.88 * var(--ph-footnote-size));
     }
   }
 
