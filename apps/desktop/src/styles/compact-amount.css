@@ -374,7 +374,7 @@
 
 /* A history row's title beside a wide amount: more lines before it is cut. No hyphens: a username may be in
    it. */
-[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) [data-testid^="tx-"] > .tx-row-text > .tx-row-title {
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) [data-testid^="tx-"] > .tx-row-text > .tx-row-title {
   -webkit-line-clamp: 4;
   line-clamp: 4;
 }
