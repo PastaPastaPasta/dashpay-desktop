@@ -17,7 +17,7 @@ import { useT } from "../../i18n";
 import { useMasternodesRefresh } from "../../masternodes/queries";
 import { portsOf } from "../../masternodes/registration";
 import {
-  COIN,
+  dashText,
   DEFAULT_FEE,
   MAX_SHARES,
   operatorKeyProblem,
@@ -91,7 +91,8 @@ export function SharedSetup({
   const [showProblems, setShowProblems] = useState(false);
   const [created, setCreated] = useState<SharedOutcome | null>(null);
 
-  const whole = (duffs: number) => new Intl.NumberFormat(t.language.tag, { maximumFractionDigits: 8 }).format(duffs / COIN);
+  // As the fields beside it read them: what is still unassigned can be typed as it stands here.
+  const whole = dashText;
   const shares: SetupShare[] = rows.map((r) => ({ label: r.label, amount: parseDash(r.amount) ?? 0 }));
   const sum = shares.reduce((a, s) => a + s.amount, 0);
   const smallest = shares.length ? Math.min(...shares.map((s) => s.amount)) : 0;
