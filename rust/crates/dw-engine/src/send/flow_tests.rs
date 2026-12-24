@@ -4304,6 +4304,34 @@ fn a_removed_wallets_last_batch_does_not_end_the_record_of_its_next_import() {
     assert_eq!(f.record(), before);
 }
 
+/// A wallet's removal waits for the note of its last batch, which would
+/// otherwise count for the same wallet imported again.
+#[test]
+fn a_wallets_removal_waits_for_its_last_batch() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(500);
+    f.commit(500).unwrap();
+    eventually("the commit's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let remove = {
+        let (s, id, grant) = (Arc::clone(&f.session), f.wallet, f.wipe_grant(f.wallet));
+        (f.session.rt).spawn(async move { s.remove_wallet(id, grant).await })
+    };
+    let manager = f.session.manager().unwrap();
+    eventually("the wallet's end", || {
+        let wm = manager.wallet_manager_arc();
+        (f.engine).block_on(async { wm.read().await.get_wallet_info(&f.wallet.0).is_none() })
+    });
+    std::thread::sleep(Duration::from_millis(1_000));
+    let waited = !remove.is_finished();
+    pause.release.notify_one();
+    f.engine.block_on(remove).unwrap().unwrap();
+    assert!(waited);
+}
+
 /// A wallet closed while the app goes on keeps what its rescan has stored,
 /// however recently the start moved.
 #[test]

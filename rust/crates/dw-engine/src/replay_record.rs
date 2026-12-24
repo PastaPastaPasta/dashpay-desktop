@@ -40,8 +40,8 @@ const KEY: &str = "replay";
 /// a scan can commit many batches at once and then none for minutes.
 pub(crate) const FOLLOW_EVERY: std::time::Duration = std::time::Duration::from_secs(10);
 
-/// How long a clean close, of the session or of one wallet, waits for the
-/// notes of its last commits. After that no start of a closed session moves
+/// How long a clean close, of the session or of one wallet, and a wallet's
+/// removal wait for the notes of its last commits. After that no start of a closed session moves
 /// any more: it waits only for a write under way.
 const SETTLE_AT_CLOSE: std::time::Duration = std::time::Duration::from_secs(2);
 
@@ -1264,8 +1264,11 @@ impl ReplayRecords {
         }
     }
 
-    /// Forgets a removed wallet (its app.sqlite rows are deleted with it).
+    /// Forgets a removed wallet (its app.sqlite rows are deleted with it),
+    /// once the notes of its last commits are applied: one applied later
+    /// would count for the same wallet imported again.
     pub(crate) async fn forget(&self, wallet: WalletId) {
+        let _ = tokio::time::timeout(SETTLE_AT_CLOSE, self.settled()).await;
         self.records.lock().await.remove(&wallet);
         (self.starts.lock().unwrap_or_else(|p| p.into_inner())).remove(&wallet);
         // Commits go on counting, or an old number would do for a wallet
