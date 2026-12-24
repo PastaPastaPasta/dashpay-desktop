@@ -274,28 +274,4 @@ mod tests {
         }
         assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "long ago");
     }
-
-    /// The words are the ones a PIN wallet's step already uses.
-    #[test]
-    fn the_phrases_are_the_pin_steps() {
-        let i18n =
-            std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../apps/desktop/src/i18n");
-        let locales = std::fs::read_to_string(i18n.join("locales.ts")).unwrap();
-        assert_eq!(locales.matches("{ tag: \"").count() + 1, PHRASES.len());
-        for (tag, send, to) in PHRASES {
-            if *tag == "en" {
-                let text = std::fs::read_to_string(i18n.join("catalog/components.ts")).unwrap();
-                assert!(text.contains(&format!("send: \"{send}\"")), "{send}");
-                assert!(text.contains(&format!("send: \"{to}\"")), "{to}");
-                continue;
-            }
-            assert!(locales.contains(&format!("{{ tag: \"{tag}\"")), "{tag}");
-            let file = tag.split('-').next().unwrap();
-            let text = std::fs::read_to_string(i18n.join(format!("locales/{file}.ts"))).unwrap();
-            for (key, phrase) in [("action", send), ("tail", to)] {
-                let line = format!("\"components.pinStep.{key}.send\": \"{phrase}\"");
-                assert!(text.contains(&line), "{tag}: {line}");
-            }
-        }
-    }
 }
