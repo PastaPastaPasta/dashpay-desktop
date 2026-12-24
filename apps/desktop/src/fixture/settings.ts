@@ -467,13 +467,13 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const path = ctx.world.settings.trezorPairedPath ?? FIRST_TREZOR_PATH;
       if (xpub !== fixtureTrezorXpub(path)) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
       const id = walletIdOf(`xpub ${xpub}`);
-      (ctx.world.settings.trezorPaths ??= {})[id] = path;
       const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
-      if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {
-        existing.summary.trezor = true;
-        return id;
-      }
-      return register(ctx, id, null, null, true);
+      // As the engine: a watch-only wallet of a later account is not paired in place.
+      const inPlace = existing?.summary.trezor || path.endsWith("/0'");
+      if (existing?.summary.watchOnly && inPlace && !ctx.world.settings.closed.includes(id)) existing.summary.trezor = true;
+      else register(ctx, id, null, null, true);
+      (ctx.world.settings.trezorPaths ??= {})[id] = path;
+      return id;
     },
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();

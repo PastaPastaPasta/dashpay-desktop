@@ -111,6 +111,16 @@ describe("fixture settings engine", () => {
     expect(await cmd.listWallets()).toHaveLength(2);
   });
 
+  it("does not pair a watch-only wallet of a later account in place", async () => {
+    const account = cmd.trezorAccount("test", "m/44'/1'/2'");
+    const prompt = await cmd.trezorPrompt("test");
+    await cmd.trezorReply("test", prompt!.promptId, "", null);
+    const { xpub } = await account;
+    const id = await cmd.importWatchOnly(xpub, { name: "Travel", birthHeight: null, lookahead: null });
+    await expect(cmd.importTrezorAccount(xpub)).rejects.toMatchObject({ code: "wallet_already_exists" });
+    expect(await cmd.walletInfo(id)).toMatchObject({ watchOnly: true, trezor: false });
+  });
+
   it("takes the same bare file names as the backend", async () => {
     for (const bad of ["é".repeat(101), "x\u0085", "x\u0080y.dwbackup", "x\u3000", "\u2028x.dwbackup", "a:b.dwbackup", "a\\b.dwbackup"]) {
       await expect(cmd.backupWallet(W, bad, null)).rejects.toMatchObject({ code: "invalid_argument" });

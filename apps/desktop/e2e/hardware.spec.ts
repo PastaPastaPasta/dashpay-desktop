@@ -212,6 +212,11 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
     await custom.getByRole("button", { name: /public key/i }).click();
     await expect(page.getByTestId("settings-xpub-path")).toContainText("m/0'/7");
+    await page.keyboard.press("Escape");
+    await page.getByTestId("settings-tabs-security").click();
+    await page.getByTestId("settings-wipe").click();
+    await expect(page.getByTestId("settings-wipe-trezors").getByRole("listitem")).toHaveText([/Account 3$/, /m\/0'\/7$/]);
+    expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 

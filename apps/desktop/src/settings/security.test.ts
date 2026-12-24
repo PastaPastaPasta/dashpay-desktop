@@ -297,6 +297,19 @@ describe("wipe", () => {
     expect(fixture.world.wallets).toEqual([]);
   });
 
+  it("the wipe names where each Trezor keeps its account", async () => {
+    install("two-wallets");
+    const model = new WipeModel(b);
+    await model.load();
+    expect(model.trezors).toEqual([]);
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    const paired = new WipeModel(b);
+    await paired.load();
+    expect(paired.trezors).toMatchObject([{ walletId: id, path: "m/0'/7" }]);
+  });
+
   it("IOS109_aFailedRemovalStopsBeforeTheVaultIsDestroyed", async () => {
     install("two-wallets");
     fixture.fail("remove_wallet", "none");

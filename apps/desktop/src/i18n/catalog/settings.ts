@@ -686,6 +686,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** As above, where a wallet holds keys no phrase brings back. */
     wipeKeysOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back.",
     wipedPhraseOnly: "The wallets and the vault were deleted.",
+    /** Above a list of wallets, each with its account number or derivation path. */
+    wipeTrezorPaths: "Write these down first. You need them to add your Trezor wallets again:",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",

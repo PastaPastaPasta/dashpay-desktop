@@ -26,6 +26,7 @@ import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
 import { needsItsKeys } from "../../settings/wallets";
+import { accountOf } from "../../onboarding/trezorPath";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -374,7 +375,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet unfinished={unfinished} onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet network={network} unfinished={unfinished} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -719,7 +720,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: () => void }) {
+function WipeSheet({ network, unfinished, onClose }: { network: NetworkInfo; unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
   // Once true it stays: the wipe ends the protection it is read from.
   const now = usePhraseOnly();
@@ -761,6 +762,7 @@ function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: (
   const id = useId();
   const backupDir = useBackupDirectory();
   const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
+  const trezors = model.trezors.map((w) => ({ ...w, account: accountOf(network.kind, w.path) })).filter((w) => w.account !== 1);
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
       {model.step === "sentence" && (
@@ -783,6 +785,19 @@ function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: (
             <p className="field-hint" data-testid="settings-wipe-keeps-copies">
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
+          )}
+          {trezors.length > 0 && (
+            <div className="sheet-warning settings-wipe-trezors" role="note" data-testid="settings-wipe-trezors">
+              <p>{t("settings.security.wipeTrezorPaths")}</p>
+              <ul>
+                {trezors.map((w) => (
+                  <li key={w.walletId}>
+                    <bdi>{w.name}</bdi>
+                    {w.account !== null ? <span>{t("onboarding.hardware.accounts.named", { number: w.account })}</span> : <bdi className="mono">{w.path}</bdi>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
           <div className="form-field">
