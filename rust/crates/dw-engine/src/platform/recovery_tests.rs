@@ -2081,10 +2081,10 @@ fn a_search_before_paying_needs_only_an_unlocked_vault() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
-/// A search that found nothing with an index unanswered cannot say there is
-/// nothing to find; one that found an identity can say so.
+/// A search with an index unanswered cannot say there is nothing more to find,
+/// so it fails, whether or not it found an identity; one it found is stored.
 #[test]
-fn a_search_with_an_unanswered_index_finds_or_fails() {
+fn a_search_with_an_unanswered_index_fails_and_keeps_what_it_found() {
     for found in [0, 1] {
         let dir = dw_testutil::private_tempdir();
         let platform = Arc::new(Platform {
@@ -2095,8 +2095,10 @@ fn a_search_with_an_unanswered_index_finds_or_fails() {
         let (engine, s) = session(dir.path(), Arc::clone(&platform));
         let id = restore(&engine, &s);
         let searched = engine.block_on(s.search_identities_of(id, 5));
-        let expected = [Err(PlatformError::Unavailable), Ok(1)];
-        assert_eq!(searched, expected[found]);
+        assert_eq!(searched, Err(PlatformError::Unavailable));
+        let manager = s.manager().unwrap();
+        let stored = engine.block_on(super::recovery::wallet_identities(&manager, id));
+        assert_eq!(stored.len(), found, "stored");
         engine.block_on(engine.shutdown()).unwrap();
     }
 }

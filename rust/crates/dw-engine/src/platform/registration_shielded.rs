@@ -1097,7 +1097,8 @@ const NAMED_MARGIN: u64 = 60 * 60;
 /// one shows none of them, the create can never execute any more, and its
 /// identity absent at or above that read, no create of the same notes made it
 /// either. It may have executed as Platform's fallback before: the row's own
-/// fallback, never handed out, is then on Platform.
+/// fallback, never handed out, is then on Platform. The absence must also cover
+/// the height an earlier pass read one of its notes spent at ([`notes_read`]).
 async fn without_artifact(
     session: &NetworkSession,
     wallet: WalletId,
@@ -1122,8 +1123,17 @@ async fn without_artifact(
             let key = anchors_seen_key(identity);
             let held: std::collections::BTreeSet<String> =
                 now.anchors.iter().map(|a| hex::encode(&a[..8])).collect();
-            let (at, seen_key) = (scope.clone(), key.clone());
-            let seen = (session.appdb_op(move |db| db.setting(&at, &seen_key)).await)?
+            let (at, seen_key, spent_key) = (scope.clone(), key.clone(), notes_spent_key(identity));
+            let (seen, spent) = (session.appdb_op(move |db| {
+                Ok((db.setting(&at, &seen_key)?, db.setting(&at, &spent_key)?))
+            }))
+            .await?;
+            // A journal lost since a pass read a note spent: an absence below
+            // that says nothing of the create that may have spent it.
+            if spent.is_some_and(|at| !at.parse().is_ok_and(|at: u64| absent_at >= at)) {
+                return Ok(ShieldedOutcome::Unknown);
+            }
+            let seen = seen
                 .and_then(|text| serde_json::from_str::<AnchorsSeen>(&text).ok())
                 .filter(|seen| seen.named_by == ask.named_by);
             match seen {

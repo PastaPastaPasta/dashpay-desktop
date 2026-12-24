@@ -6075,7 +6075,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     `not_executed`), the
     identity's proved presence still settles it. Absent, the anchors of the first SPV-verified read whose block is an
     hour past the row's last write are kept for that write (`dp_registration_anchors_seen/<identity>`): once a later
-    one holds none of them and the identity reads absent at or above it, the create can execute no more. The row then
+    one holds none of them and the identity reads absent at or above it, and at or above a height one of its notes was
+    read spent at, the create can execute no more. The row then
     fails `registration.refunded`, with no refund record, when Platform holds its fallback address, and is `Unsent`
     when a read at or above that height shows it does not. The engine's reading of the library's outcomes leaves a create to this evidence: its
     unpadded spend read executed there would read here as Platform's fallback. A matching index permits registration to adopt the identity, while the

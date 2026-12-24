@@ -4111,6 +4111,42 @@ fn a_restored_row_ends(status: &str, disposition: &str) {
     assert_eq!(look(2, 110), ShieldedOutcome::Unsent, "{status}");
 }
 
+/// The journal lost after a pass read the notes spent: the row has no artifact
+/// any more, but what was read stands, so an absence below that height ends
+/// nothing, though every anchor is gone. One at that height does. Mutant: end it
+/// by the anchors alone.
+#[test]
+fn a_lost_journal_does_not_undo_a_note_read_spent() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'unresolved'");
+    let ev = Evidence::default();
+    *ev.spent.lock().unwrap() = Some(210);
+    *ev.identity.lock().unwrap() = (false, 200);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    h.rewrite(12, "status = 'archived'");
+    let look = |anchor: u8, height| {
+        *ev.anchors.lock().unwrap() = AnchorsRead {
+            anchors: vec![[anchor; 32]],
+            height,
+            time: NAMED_BY + 3_600,
+        };
+        *ev.identity.lock().unwrap() = (false, height);
+        *ev.fallback.lock().unwrap() = (false, height);
+        h.evidence(draft, &id, &ev)
+    };
+    assert_eq!(look(1, 190), ShieldedOutcome::Unknown);
+    assert_eq!(
+        look(1, 210),
+        ShieldedOutcome::Unknown,
+        "its anchors are kept"
+    );
+    assert_eq!(look(2, 211), ShieldedOutcome::Unsent);
+    h.set(format!("dp_registration_notes_spent/{id}"), "212");
+    assert_eq!(look(2, 211), ShieldedOutcome::Unknown, "below the spend");
+    assert_eq!(look(2, 212), ShieldedOutcome::Unsent);
+}
+
 /// A create named here and never sent clears its row, unless its identity was
 /// once proved present: another install's create of the same notes made it, so
 /// no second one is paid for, whatever a later read says.
