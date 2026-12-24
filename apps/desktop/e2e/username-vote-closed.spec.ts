@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -89,16 +89,18 @@ for (const [who, way] of Object.entries(WAYS)) {
       expect(errors).toEqual([]);
     });
 
-    test(`a vote that closed after the payment says where it is ${who}`, async ({ page }) => {
+    test(`a vote that closed after the payment says where it is, and its identity takes another name ${who}`, async ({ page }) => {
       const errors = await open(page, way);
       await start(page);
       await closesAfterPaying(page, way.paid!);
+      await anotherAfterPaying(page, way.paid!, press(page), pay(page));
       expect(errors).toEqual([]);
     });
   }
 }
 
 test("the wallet's own open vote is still answered, at no charge", async ({ page }) => {
+  test.slow();
   const errors = await open(page, WAYS["for another username"]);
   await ownVoteStillAnswers(page, press(page), pay(page));
   expect(errors).toEqual([]);
@@ -124,5 +126,6 @@ for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }]) 
       await open(page, WAYS[who]);
       await start(page);
       await closesAfterPaying(page, WAYS[who].paid!, true);
+      await anotherAfterPaying(page, WAYS[who].paid!, press(page), pay(page), true);
     });
 }

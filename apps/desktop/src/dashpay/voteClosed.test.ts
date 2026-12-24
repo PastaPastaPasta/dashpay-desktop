@@ -5,7 +5,7 @@ import { describe, expect, it } from "vitest";
 import type { AppError, NameAvailability, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { claimErrorText } from "./claim";
 import { voteLeft } from "./instantOffer";
-import { availabilityLine, canChoose, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
+import { availabilityLine, canChoose, closedVoteLine, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
 
 const CLOSED = "The vote on this username is closed. Choose another one.";
 const UNCHECKED = "The vote on this username couldn't be checked. Try again.";
@@ -68,6 +68,11 @@ describe("the name step", () => {
     expect(voteLeft("mainnet", contest(true), NOW)).toBe("1 day");
   });
 
+  it("the wallet's own vote is not someone else's, and asking again costs no fee", () => {
+    expect(availabilityLine(check(true), contest(true), false, undefined, vote, "alice")).toEqual({ text: "The network is now voting on @alice.", tone: "vote" });
+    expect(availabilityLine(check(true), contest(false), false, undefined, vote, "alice")?.text).toBe(CLOSED);
+  });
+
   it("an ordinary name nobody could look up goes on, as before", () => {
     expect(availabilityLine(check(false), { kind: "unknown" }, false)?.text).toBe("Could not check availability. You can still continue.");
     expect(canChoose(check(false), { kind: "unknown" }, false)).toBe(true);
@@ -109,6 +114,16 @@ describe("a vote that closed after the payment", () => {
 
   it("an invitation's is not the user's payment", () => {
     expect(lines({ invitation: INVITATION })).toBe(`${late} What the invitation paid, less fees, is in your DashPay balance.`);
+  });
+
+  it("the identity's card still says it once the page was left, until it has a name", () => {
+    const paid = row({ phase: "done", identity: "A", nameFailure: "name.contest_open", fundsCommitted: true, fromShielded: true });
+    const text = `${late} Your payment, less fees, is in your DashPay balance.`;
+    expect(closedVoteLine([paid], "A")).toBe(text);
+    expect(closedVoteLine([paid], "B")).toBeNull();
+    expect(closedVoteLine(undefined, "A")).toBeNull();
+    expect(closedVoteLine([{ ...paid, nameFailure: "name.taken" }], "A")).toBeNull();
+    expect(closedVoteLine([{ ...paid, fromShielded: false }], "A")).toBeNull();
   });
 
   it("claims no payment where there was none: a name for an identity the wallet had", () => {

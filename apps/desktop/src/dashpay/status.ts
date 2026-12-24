@@ -108,6 +108,8 @@ export interface StatusInputs {
   amount: (duffs: number) => string;
   /** Discreet mode: the card leaves out the wallet's balance. */
   discreet: boolean;
+  /** Why the identity has no username yet, for one paid for whose vote closed first (registration.ts `closedVoteLine`). */
+  closedVote?: string | null;
   /** While the own contest is open: what the instant username's offer reads (D4 reversed). */
   instant?: InstantInputs;
 }
@@ -508,7 +510,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case "ready": {
       const names = namesState(i.main);
       if (names === "none")
-        return card("noUsername", "quiet", COPY.noUsername.title, [COPY.noUsername.message], { action: action("chooseName", COPY.noUsername.action) });
+        return card("noUsername", "quiet", COPY.noUsername.title, [i.closedVote ?? COPY.noUsername.message], { action: action("chooseName", COPY.noUsername.action) });
       const level = names === "named" ? i.main?.creditLevel : null;
       if (level !== "low" && level !== "empty") return null;
       const copy = level === "low" ? COPY.lowCredits : COPY.emptyCredits;

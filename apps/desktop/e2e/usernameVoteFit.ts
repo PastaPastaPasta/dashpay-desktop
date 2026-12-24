@@ -49,13 +49,14 @@ export const hiddenLines = (page: Page, testId: string) =>
       .map((r) => `${Math.round(r.top)}–${Math.round(r.bottom)}`);
   });
 
-/** The screen now open holds its text in each language, each "@" left of its name, and every line of `inView` in sight. */
-export async function fitsEach(page: Page, inView?: string) {
+/** The screen now open holds its text in each language, each "@" left of its name, and every line of `inView` in sight. `known`:
+ * faults of the screen's other parts (`expectLanguagesFit`). */
+export async function fitsEach(page: Page, inView?: string, known?: RegExp) {
   await drawEach(page);
   await expectLanguagesFit(page, async (lang) => {
     expect(await strayAt(page), lang).toEqual([]);
     if (inView) await expect.poll(() => hiddenLines(page, inView), { message: lang }).toEqual([]);
-  });
+  }, known);
   await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
 }
 

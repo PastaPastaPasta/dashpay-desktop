@@ -1,5 +1,5 @@
 import { authorize } from "../helpers";
-import { closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -67,18 +67,23 @@ for (const [way, { scenario, paid, name }] of Object.entries(WAYS))
     if (paid !== null)
       test(`a registration ${way} whose vote closed says what became of the money, in every language at ${width}x${height}`, async ({ page }, info) => {
         test.slow();
+        // The next name is paid from the DashPay balance, as above.
+        info.annotations.push(UNNAMED);
         await page.setViewportSize({ width, height });
         for (const after of [false, true]) {
           await openPhone(page, scenario, "light", "", osOf(info.project.name));
           await name(page);
           await start(page);
-          if (after) await closesAfterPaying(page, paid, true);
-          else await stopsBeforePaying(page, press(page), true);
+          if (after) {
+            await closesAfterPaying(page, paid, true);
+            await anotherAfterPaying(page, paid, press(page), pay(page), true);
+          } else await stopsBeforePaying(page, press(page), true);
         }
       });
   }
 
 test("the wallet's own open vote is still answered, at no charge", async ({ page }, info) => {
+  test.slow();
   info.annotations.push(UNNAMED);
   const { scenario, name } = WAYS["from the DashPay balance"];
   await openPhone(page, scenario, "light", "", osOf(info.project.name));

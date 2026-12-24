@@ -153,18 +153,21 @@ export function voteEntry(availability: NameAvailability | undefined, contested:
 
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
- * never that it is simply available. */
+ * never that it is simply available. `ownVote`: the name as this wallet asked for it, while the
+ * network votes on it: that vote is its own, and asking again costs nothing. */
 export function availabilityLine(
   check: UsernameCheck | undefined,
   availability: NameAvailability | undefined,
   pending: boolean,
   ownIdentity?: string,
   vote: VoteTerms | null = null,
+  ownVote: string | null = null,
 ): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
   const entry = voteEntry(availability, check.contested);
   if (entry !== "open") return { text: t(`dashpay.registration.availability.${entry === "closed" ? "voteClosed" : "voteUnchecked"}`), tone: "problem" };
+  if (availability.kind === "contestOpen" && ownVote !== null) return { text: t("dashpay.alerts.votingBody", { username: `@${ownVote}` }), tone: "vote" };
   if (vote !== null) {
     if (availability.kind === "available") return { text: voteText(vote), tone: "vote" };
     if (availability.kind === "contestOpen")
@@ -424,6 +427,12 @@ export const onlyLocalCompletionRemains = (row: RegistrationStatus): boolean =>
 
 export const isExistingNamePair = (row: RegistrationStatus): boolean =>
   row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
+
+/** Why the identity still has no username, where its registration was paid for and the vote on its name closed first. */
+export function closedVoteLine(rows: RegistrationStatus[] | undefined, identity: string | null): string | null {
+  const row = rows?.findLast((r) => r.identity === identity && r.phase === "done" && r.nameFailure === "name.contest_open" && paidBy(r) !== null);
+  return row ? REG_COPY.nameFailed.message(row.label, nameFailureText("name.contest_open", paidBy(row))) : null;
+}
 
 /** The screen for `row` (the design's R1–R11). */
 export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenModel {

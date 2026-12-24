@@ -16,7 +16,7 @@ import { useDisplay } from "../format/display";
 import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import type { PaySource, PayWithInputs } from "./payWith";
-import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
+import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
@@ -373,6 +373,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const main = mainIdentityOf(effective);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, effective);
+  const rows = useRegistrations(walletId, effective?.kind === "ready").data;
   const instant = useInstantInputs(walletId, effective);
   const lock = useLockStatus().data;
   const display = useDisplay(network);
@@ -398,6 +399,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.compact(duffs)} ${display.name}`,
       discreet,
+      closedVote: effective?.kind === "ready" ? closedVoteLine(rows, main) : null,
       instant,
     },
     retry: () => void status.refetch(),

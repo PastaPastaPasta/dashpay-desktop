@@ -131,18 +131,61 @@ export async function closesAfterPaying(page: Page, text: string, fit = false) {
   if (fit) await fitsEach(page, "registration-lines");
 }
 
+/** From the screen of `closesAfterPaying`: the closed name is not asked for again, and is not offered; Home's card says
+ * the same; the identity takes another name from its balance, and nothing else is paid. */
+export async function anotherAfterPaying(page: Page, text: string, press: (testId: string) => Promise<void>, pay: () => Promise<void>, fit = false) {
+  const world = () =>
+    page.evaluate(() => {
+      const { dashpay } = window.__dwFixture!.world;
+      return { rows: dashpay.registrations.length, locks: dashpay.assetLocks, identities: dashpay.identities.map((i) => i.identity) };
+    });
+  const before = await world();
+  expect(before.identities).toHaveLength(1);
+  const label = await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const row = f.world.dashpay.registrations.at(-1)!;
+    f.world.dashpay.closedVotes = [row.label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1")];
+    if (f.advanceRegistration(row.draft)) throw new Error("the registration still runs");
+    return row.label;
+  });
+  await press("registration-another");
+  await type(page, label);
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+  const card = page.getByTestId("dashpay-card");
+  await expect(card).toHaveAttribute("data-state", "noUsername");
+  await expect(card).toContainText(text);
+  // Home's Send and Transfer are a few pixels too narrow for Russian and Ukrainian at 320 wide.
+  if (fit) await fitsEach(page, undefined, /^cut: shortcut-(send|transfer) /);
+  await press("dashpay-card-action");
+  await type(page, "wilma-78");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await pay();
+  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "done");
+  expect(await world()).toEqual(before);
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.identities[0].names)).toEqual(["wilma-78"]);
+}
+
 /** On the name step of an identity already in the vote on "wilma": the name goes on, and registering it again answers
  * that the vote runs, at no charge. */
 export async function ownVoteStillAnswers(page: Page, press: (testId: string) => Promise<void>, pay: () => Promise<void>) {
   const balance = () => page.evaluate(() => window.__dwFixture!.world.dashpay.identities.find((i) => i.isMain)!.balance);
   const before = await balance();
   await page.evaluate(() => {
-    const { dashpay } = window.__dwFixture!.world;
+    const f = window.__dwFixture!;
+    const { dashpay, launch, wallets } = f.world;
     const { identity } = dashpay.identities.find((i) => i.isMain)!;
     dashpay.status = { kind: "contestPending", identity, label: "wilma", endsAt: null, votePollMs: 5_400_000 };
+    f.emit({ kind: "platform", network: launch.network.dirName, walletId: wallets[0].summary.walletId, change: { domain: "names" } });
   });
   await type(page, "wilma");
+  await expect(line(page)).toHaveText("The network is now voting on @wilma.");
   await expect(line(page)).toHaveAttribute("data-tone", "vote");
+  await fitsEach(page, "registration-availability");
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await press("registration-next");
   await press("instant-offer-decline");

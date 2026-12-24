@@ -28,7 +28,7 @@ import { known } from "../../format/homeBalance";
 import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor, useVotePrice, useVoteReread } from "../../dashpay/queries";
 import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
-import { INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
+import { homographSafe, INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
 import type { NetworkKind, NetworkInfo } from "../../api/generated/types";
 import { identityShortfall, TOPUP_COPY } from "../../dashpay/topup";
 import {
@@ -238,8 +238,9 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
     setRechecked(null);
     if (focusIsLost(field.current)) placePageFocus(field.current);
   }, [retries, rechecked, field]);
+  const ownVote = availability?.kind === "contestOpen" && inputs.status?.kind === "contestPending" && homographSafe(inputs.status.label) === check?.normalized ? inputs.status.label : null;
   // The line under it says why this name can't be chosen here at all.
-  const line = refused && voteEntry(availability, true) !== "open" && !pending ? null : availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price == null ? null : inputs.amount(price) } : null);
+  const line = refused && voteEntry(availability, true) !== "open" && !pending ? null : availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price == null ? null : inputs.amount(price) } : null, ownVote);
   const passed = (rule: keyof typeof RULE_TEXT) => check?.rules.find((r) => r.rule === rule)?.passed;
   const stepTitle = instant ? REG_COPY.name.instantTitle : extra ? REG_COPY.name.addTitle : REG_COPY.name.title;
   const cancel = () => {
@@ -286,7 +287,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
               ))}
         </ul>
         <div className="registration-status" data-testid={voted ? "registration-contested" : undefined}>
-          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone} data-fee-room={voted && price === undefined ? ` ${voteFeeText(inputs.amount(FEE_ROOM[wiz.fromPlatform ? "platform" : wiz.mode.kind === "credits" ? "credits" : "other"]))}` : undefined}>
+          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone} data-fee-room={voted && ownVote === null && price === undefined ? ` ${voteFeeText(inputs.amount(FEE_ROOM[wiz.fromPlatform ? "platform" : wiz.mode.kind === "credits" ? "credits" : "other"]))}` : undefined}>
             {line?.text}
           </p>
           {voted && (
