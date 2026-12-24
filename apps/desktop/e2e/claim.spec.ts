@@ -345,6 +345,16 @@ test("Open an invitation: Paste fills the field, and an empty clipboard says so"
   await expect(claim(page)).toHaveAttribute("data-state", "invited");
 });
 
+test("Open an invitation: the window is kept out of captures while the field holds a link", async ({ page }) => {
+  await openPasteSheet(page);
+  const secure = () => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown === true);
+  expect(await secure()).toBe(false);
+  await page.getByTestId("claim-paste-field").fill(INVITE);
+  await expect.poll(secure).toBe(true);
+  await page.getByTestId("claim-paste-field").fill("");
+  await expect.poll(secure).toBe(false);
+});
+
 test("Open an invitation: closed while the link is being read, it opens nothing", async ({ page }) => {
   await openPasteSheet(page);
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("stash_invitation"));

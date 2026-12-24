@@ -26,6 +26,7 @@ import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
+import { useScanOpen } from "../components/scanOpen";
 import { TrezorPromptHost } from "../components/TrezorPrompt";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
@@ -81,6 +82,7 @@ import {
   ToolsPage,
   Transactions,
   TxDetailSheet,
+  UnsentSheet,
   UpdateRestartNotice,
   WalletConnectPage,
 } from "./lazyScreens";
@@ -94,7 +96,8 @@ import { useModel } from "../onboarding/model";
 import { clearWelcomeIntent } from "../onboarding/welcomeIntent";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
-import { navigate, switchWallet, ui, useUi, type Route } from "./ui";
+import { navigate, switchWallet, ui, useCapturesOff, useUi, type Route } from "./ui";
+import { unsentRead, useUnsent } from "../screens/pay/unsent";
 import { LostPinSheet } from "../screens/settings/LostPinSheet";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
@@ -517,7 +520,7 @@ function Shell() {
   const addWallet = useUi((s) => s.onboarding);
   const wiping = useUi((s) => s.wiping);
   const forgot = useUi((s) => s.forgotPassphrase);
-  const secretShown = useUi((s) => s.secrets > 0);
+  const secretShown = useCapturesOff();
   // The first-run notice stays up until it is dismissed; the save that keeps it dismissed may
   // fail (the notice then shows again next start), so it does not wait for it.
   const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);
@@ -697,6 +700,18 @@ function Shell() {
   useEffect(() => {
     if (lostPinDue && !lostPinClosed.current) ui.set({ dialog: "lostPin" });
   }, [lostPinDue]);
+  // Said again after a lock that took it down, until it is closed.
+  const unsent = useUnsent(wallet?.walletId);
+  const scanOpen = useScanOpen();
+  const unsentDue = unsent !== null && !locked && !covered && !notice && !scanOpen;
+  useEffect(() => {
+    if (unsentDue) ui.set({ dialog: "unsent" });
+    else if (unsent === null && ui.get().dialog === "unsent") closeDialog();
+  }, [unsentDue, unsent]);
+  const closeUnsent = () => {
+    closeDialog();
+    if (wallet && unsent) unsentRead(wallet.walletId, unsent);
+  };
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
@@ -760,6 +775,11 @@ function Shell() {
       {drawnDialog === "lostPin" && (
         <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
           <LostPinSheet onClose={closeLostPin} />
+        </SheetErrorBoundary>
+      )}
+      {drawnDialog === "unsent" && unsent && (
+        <SheetErrorBoundary scope="sheet:unsent" onClose={closeUnsent}>
+          <UnsentSheet outcome={unsent} network={network} onClose={closeUnsent} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "recoveryPhrase" && (
@@ -866,6 +886,17 @@ function useShellProtection(backend: Backend, discreet: boolean, canLock: boolea
       ),
     );
   }, [backend, discreet, canLock, secretShown, protectionTries]);
+  // The window's shell going with everything in it (a crash) takes the secret with it: nothing else is
+  // left to say so. The menus stay as they were.
+  const last = useRef({ discreet, canLock, secretShown });
+  last.current = { discreet, canLock, secretShown };
+  useEffect(
+    () => () => {
+      const { secretShown: shown, ...menus } = last.current;
+      if (shown) shellSynced.current = shellSynced.current.then(() => backend.shellSync({ ...menus, secretShown: false }).then(() => undefined, () => undefined));
+    },
+    [backend],
+  );
 }
 
 /** A first run before its network is chosen (issue 1867): Welcome and the first-run notice, with no
@@ -874,7 +905,7 @@ function FirstRun() {
   const backend = useBackend();
   const launch = useLaunch();
   const discreet = useUi((s) => s.discreet);
-  const secretShown = useUi((s) => s.secrets > 0);
+  const secretShown = useCapturesOff();
   useShellProtection(backend, discreet, false, secretShown);
   const [noticeClosed, setNoticeClosed] = useState(false);
   const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);

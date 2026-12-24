@@ -5,6 +5,7 @@ import { VectorIcon } from "../../components/icons/vector";
 import { PinDots, PinKeys, PinStatus, type PinBiometricKey, type PinEntry } from "../../components/PinPad";
 import { useT } from "../../i18n";
 import type { scanPrompt } from "../LockScanToPay";
+import { CaptureGuard } from "../../app/ui";
 
 interface Pin {
   entry: PinEntry;
@@ -131,6 +132,7 @@ function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unl
       )}
       {typing && (
         <div className="phone-passphrase">
+          <CaptureGuard />
           {!unlock.biometric && <>
             <Dial><VectorIcon name="lock" size={32} stroke={1.65} /></Dial>
             <h1 className="phone-heading">{t("lock.title")}</h1>

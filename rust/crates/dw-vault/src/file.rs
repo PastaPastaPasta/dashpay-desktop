@@ -102,6 +102,12 @@ pub(crate) struct PassphraseSlot {
     #[serde(with = "hex_bytes")]
     pub salt: Vec<u8>,
     pub wrapped_dek: Sealed,
+    /// A change set a passphrase the user types: the copies the
+    /// app made under earlier ones are to follow it. Part of the write that
+    /// sets the passphrase, so a change that never happened leaves none.
+    /// `None`: an earlier version wrote the slot, which did not say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub copies_follow: Option<bool>,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
@@ -188,8 +194,11 @@ pub(crate) fn file_path(dir: &Path) -> PathBuf {
 
 /// Reads and parses the vault file; `Ok(None)` when it does not exist.
 pub(crate) fn read(dir: &Path) -> Result<Option<VaultFile>, VaultError> {
-    let path = file_path(dir);
-    let meta = match std::fs::metadata(&path) {
+    read_at(&file_path(dir))
+}
+
+fn read_at(path: &Path) -> Result<Option<VaultFile>, VaultError> {
+    let meta = match std::fs::metadata(path) {
         Ok(m) => m,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
         Err(e) => return Err(e.into()),
@@ -200,7 +209,7 @@ pub(crate) fn read(dir: &Path) -> Result<Option<VaultFile>, VaultError> {
             meta.len()
         )));
     }
-    let bytes = std::fs::read(&path)?;
+    let bytes = std::fs::read(path)?;
     let file: VaultFile = serde_json::from_slice(&bytes)
         .map_err(|e| VaultError::Corrupt(format!("vault file does not parse: {e}")))?;
     if file.format != FORMAT {

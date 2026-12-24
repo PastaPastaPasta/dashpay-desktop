@@ -665,6 +665,22 @@ pub struct AppDb {
     unfinished: Mutex<HashSet<String>>,
 }
 
+/// The largest database a wallet's removal rebuilds: about a second's work.
+const MAX_REBUILD_BYTES: i64 = 32 * 1024 * 1024;
+
+/// Empties the write-ahead log into the database; fails while a reader holds
+/// it.
+fn truncate_wal(conn: &Connection) -> Result<()> {
+    let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
+    if busy != 0 {
+        return Err(AppDbError::Sqlite(rusqlite::Error::SqliteFailure(
+            rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
+            Some("the WAL could not be truncated".into()),
+        )));
+    }
+    Ok(())
+}
+
 impl AppDb {
     /// Opens (creating if needed) the database at `path` and applies pending
     /// migrations. When no other instance of the file is open, in this
@@ -764,6 +780,9 @@ impl AppDb {
     fn init(mut conn: Connection) -> Result<Self> {
         conn.pragma_update(None, "journal_mode", "WAL")?;
         conn.pragma_update(None, "synchronous", "NORMAL")?;
+        // A deleted row is overwritten, not only unlinked: a removed wallet's
+        // notes and labels leave the file.
+        conn.pragma_update(None, "secure_delete", "ON")?;
         conn.busy_timeout(std::time::Duration::from_secs(5))?;
         embedded::migrations::runner()
             .set_abort_divergent(true)
@@ -1868,14 +1887,32 @@ impl AppDb {
     pub fn compact_and_truncate_wal(&self) -> Result<()> {
         self.durably(|conn| {
             conn.execute_batch("VACUUM")?;
-            let busy: i64 = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |r| r.get(0))?;
-            if busy != 0 {
-                return Err(AppDbError::Sqlite(rusqlite::Error::SqliteFailure(
-                    rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_BUSY),
-                    Some("the WAL could not be truncated".into()),
-                )));
-            }
-            Ok(())
+            truncate_wal(conn)
+        })
+    }
+
+    /// Takes what a removed wallet left out of the files: the log that still
+    /// holds its rows is emptied, and a database of at most
+    /// [`MAX_REBUILD_BYTES`] is rebuilt, which also drops what builds without
+    /// `secure_delete` left in its pages. A larger one is not: that would
+    /// hold every other read up, and the rows deleted from it were
+    /// overwritten as they went. Not while a restore may be rolled back (the
+    /// caller holds the wallet lifecycle): a rebuild may renumber rows.
+    pub fn clear_deleted_rows(&self) -> Result<()> {
+        self.clear_deleted_rows_up_to(MAX_REBUILD_BYTES)
+    }
+
+    fn clear_deleted_rows_up_to(&self, most: i64) -> Result<()> {
+        self.durably(|conn| {
+            let pragma = |name| conn.query_row(name, [], |r| r.get::<_, i64>(0));
+            let bytes = pragma("PRAGMA page_count")?.saturating_mul(pragma("PRAGMA page_size")?);
+            let rebuilt = if bytes <= most {
+                conn.execute_batch("VACUUM")
+            } else {
+                Ok(())
+            };
+            truncate_wal(conn)?;
+            Ok(rebuilt?)
         })
     }
 
@@ -2498,6 +2535,74 @@ mod tests {
         drop(db);
         let db = AppDb::open(&path).unwrap();
         assert_eq!(db.wallet_names().unwrap(), vec![(W.into(), "Main".into())]);
+    }
+
+    /// A removed wallet's text is in no file of the database once its rows
+    /// are cleared, with the database rebuilt or (a big one) not, and the
+    /// other wallets' rows and their order are as they were.
+    #[test]
+    fn a_removed_wallets_text_leaves_the_files() {
+        for most in [MAX_REBUILD_BYTES, 0] {
+            let dir = tempfile::tempdir().unwrap();
+            let path = dir.path().join(APP_DB_FILE);
+            let db = AppDb::open(&path).unwrap();
+            for w in [W, W2, "cc"] {
+                db.set_wallet_name(w, &format!("wallet {w}"), 1).unwrap();
+            }
+            for n in 0..300 {
+                for (w, text) in [(W, "zeppelin rental"), (W2, "kept as it was")] {
+                    let txid = format!("{n:064x}");
+                    db.set_tx_message(w, &txid, Some("first words, replaced"), 1)
+                        .unwrap();
+                    db.set_tx_message(w, &txid, Some(text), 2).unwrap();
+                }
+            }
+            let holds = |text: &str| {
+                [path.clone(), dir.path().join(format!("{APP_DB_FILE}-wal"))]
+                    .iter()
+                    .filter_map(|p| std::fs::read(p).ok())
+                    .any(|b| b.windows(text.len()).any(|w| w == text.as_bytes()))
+            };
+            assert!(holds("zeppelin rental"));
+            db.delete_wallet(W).unwrap();
+            assert!(holds("zeppelin rental"), "the log still has it");
+            db.clear_deleted_rows_up_to(most).unwrap();
+            assert!(!holds("zeppelin rental"), "{most}");
+            assert!(!holds("wallet aa"), "{most}");
+            assert!(holds("kept as it was"));
+            assert_eq!(
+                (db.wallets().unwrap().into_iter())
+                    .map(|w| w.0)
+                    .collect::<Vec<_>>(),
+                [W2, "cc"]
+            );
+            assert_eq!(
+                db.tx_message(W2, &format!("{:064x}", 299))
+                    .unwrap()
+                    .as_deref(),
+                Some("kept as it was")
+            );
+        }
+    }
+
+    /// A reader that pins the log leaves it, and says so.
+    #[test]
+    fn clearing_deleted_rows_fails_while_a_reader_holds_the_log() {
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join(APP_DB_FILE);
+        let db = AppDb::open(&path).unwrap();
+        db.set_wallet_name(W, "Main", 1).unwrap();
+        db.conn()
+            .busy_timeout(std::time::Duration::from_millis(50))
+            .unwrap();
+        let reader = Connection::open(&path).unwrap();
+        reader
+            .execute_batch("BEGIN; SELECT * FROM wallets;")
+            .unwrap();
+        db.set_wallet_name(W, "Other", 1).unwrap();
+        assert!(db.clear_deleted_rows_up_to(0).is_err());
+        reader.execute_batch("COMMIT").unwrap();
+        db.clear_deleted_rows().unwrap();
     }
 
     #[test]

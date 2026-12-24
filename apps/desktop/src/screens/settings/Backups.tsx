@@ -8,7 +8,7 @@ import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
-import { ui, useSecretScreen } from "../../app/ui";
+import { CaptureGuard, ui, useSecretScreen } from "../../app/ui";
 import { usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
@@ -20,7 +20,7 @@ import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
@@ -221,7 +221,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         title={t("settings.backups.keep")}
         icon="backup"
         tone="gray"
-        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(), testId: `settings-backup-keep-${n}` }))}
+        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(formatLocale(undefined)), testId: `settings-backup-keep-${n}` }))}
         current={policy.data?.keep ?? -1}
         value={policy.data ? undefined : ""}
         onPick={choose}
@@ -513,6 +513,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             <>
               {plan.passphrase && (
                 <div className="form-field">
+                  <CaptureGuard />
                   <label htmlFor={`${id}-pass`}>{plan.passphrase}</label>
                   <input
                     id={`${id}-pass`}

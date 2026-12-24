@@ -97,7 +97,7 @@ fn signed(demo: &Demo, wallet: String, provider: DexProvider) -> Deposit {
     let grant = demo.ok(
         "authorize",
         json!({
-            "purpose": { "kind": "spend", "maxDuffs": 200_000_000u64 },
+            "purpose": { "kind": "payment", "maxDuffs": 200_000_000u64, "to": { "kind": "draft", "draft": draft } },
             "walletId": wallet,
             "credential": { "kind": "passphrase", "passphrase": PASS },
         }),
@@ -335,6 +335,27 @@ fn an_order_the_provider_moved_on_keeps_its_status() {
     tauri::async_runtime::block_on(store.save(&order)).unwrap();
     tauri::async_runtime::block_on(move_order(&store, &order.id, DexOrderStatus::AwaitingDeposit, DexOrderStatus::Pending)).unwrap();
     swap.assert_listed(&demo, "completed");
+}
+
+/// Support learns that an order was not saved and why, and nothing of the swap.
+#[test]
+fn an_order_that_is_not_saved_is_in_the_log() {
+    let (demo, swap) = start();
+    dw_engine::test_support::accept_broadcasts(&swap.network(&demo));
+    swap.broadcast(&demo).unwrap();
+    let order = tauri::async_runtime::block_on(swap.store(&demo).list()).unwrap().remove(0);
+    let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    // The vault has nothing of this wallet: no other test's order fails for that.
+    let store = DexStore::new(session, dw_engine::WalletId([7; 32]));
+    let failed = || crate::log_line::tests::kept(|| assert!(tauri::async_runtime::block_on(store.save(&order)).is_err()));
+    let lines = failed();
+    assert_eq!(lines.len(), 1, "{lines:?}");
+    assert!(lines[0].contains("dex_order_save"), "{lines:?}");
+    for of_the_swap in [&order.id, &order.deposit_address, &order.from_amount] {
+        assert!(!lines[0].contains(of_the_swap.as_str()), "{lines:?}");
+    }
+    demo.ok("lock", json!({}));
+    assert_eq!(failed(), [""; 0]);
 }
 
 /// Without a saved order nothing is sent, and the payment can be tried again.
