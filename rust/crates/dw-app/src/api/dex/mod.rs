@@ -3231,11 +3231,11 @@ mod tests {
         );
         assert_eq!(
             explained("refundTo is not valid", DexDirection::Sell),
-            "refundTo is not valid"
+            "NEAR Intents declined the request."
         );
         assert_eq!(
             explained("Amount is too low for bridge", DexDirection::Buy),
-            "Amount is too low for bridge"
+            "NEAR Intents declined the request."
         );
     }
 
