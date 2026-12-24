@@ -2,6 +2,7 @@
 // transition, its warnings, the exact signing identity and key, and all decoded fields before
 // the user approves under an `appSign` grant or declines.
 
+import { signField, signText } from "../../dashpay/signText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SignField, SignItem } from "../../api/generated/types";
@@ -73,15 +74,15 @@ function SignHeader({ flow }: { flow: SignFlow }) {
   );
 }
 
-function FieldRows({ fields, testId }: { fields: SignField[]; testId: string }) {
+function FieldRows({ fields, testId, item }: { fields: SignField[]; testId: string; item?: SignItem }) {
   if (fields.length === 0) return null;
   return (
     <dl className="detail-list connect-terms" data-testid={testId}>
       {fields.map((f, i) => (
         <div key={`${f.label}-${i}`} className="detail-row">
-          <dt className="detail-label">{f.label}</dt>
+          <dt className="detail-label">{signField(f, item).label}</dt>
           <dd className={f.mono ? "detail-value mono" : "detail-value"}>
-            <bdi dir={f.mono ? "ltr" : "auto"}>{f.value}</bdi>
+            <bdi dir={f.mono ? "ltr" : "auto"}>{signField(f, item).value}</bdi>
           </dd>
         </div>
       ))}
@@ -92,13 +93,13 @@ function FieldRows({ fields, testId }: { fields: SignField[]; testId: string }) 
 function ItemCard({ item, index }: { item: SignItem; index: number }) {
   return (
     <li className="sign-item" data-testid="sign-item" data-index={index}>
-      <p className="sign-item-heading">{item.heading}</p>
+      <p className="sign-item-heading">{signText(item.heading)}</p>
       {item.warning && (
         <p className="sheet-warning" role="note" data-testid="sign-item-warning">
-          {item.warning}
+          {signText(item.warning)}
         </p>
       )}
-      <FieldRows fields={item.fields} testId={`sign-item-fields-${index}`} />
+      <FieldRows item={item} fields={item.fields} testId={`sign-item-fields-${index}`} />
     </li>
   );
 }
@@ -119,8 +120,8 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         void flow.approve();
       }}
     >
-      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(sheet.summary, "", undefined, sheet.summaryAmount ?? "")}>
-        {sheet.summary}
+      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(signText(sheet.summary), "", undefined, sheet.summaryAmount ?? "")}>
+        {signText(sheet.summary)}
       </p>
       {sheet.warnings.length > 0 && (
         <div className="sign-warnings" data-testid="sign-warnings">
