@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl, openTransfer } from "./helpers";
+import { chooseCoin, fixtureUrl, openTransfer } from "./helpers";
 
 const reportBalance = 199_999_810;
 const evm = "0x00000000000000000000000000000000000000ab";
@@ -58,8 +58,7 @@ async function openSwap(page: Page, confirmed: number, pending: number, spendPen
   await page.getByTestId("sidebar-swap").click();
   await setFunds(page, confirmed, pending, own);
   await page.getByTestId("dex-start-sell").click();
-  await page.getByLabel("Search coins").fill("usdc");
-  await page.getByTestId(/^dex-asset-ARB\.USDC-/).first().click();
+  await chooseCoin(page, /^dex-asset-ARB\.USDC-/, "usdc");
 }
 
 async function openExternalPayWithMixing(page: Page) {
@@ -415,8 +414,7 @@ test("Swap Max caps the amount at a provider maximum", async ({ page }) => {
 
 test("Maya Max leaves the exact fee for a memo-bearing deposit", async ({ page }) => {
   await openSwap(page, reportBalance, 0);
-  await page.getByLabel("Search coins").fill("cacao");
-  await page.getByTestId("dex-asset-MAYA.CACAO").click();
+  await chooseCoin(page, "dex-asset-MAYA.CACAO", "cacao");
   await page.getByRole("button", { name: "Max", exact: true }).click();
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("Maya Protocol");
   const amount = Number(await page.getByTestId("dex-sell-amount").inputValue());
