@@ -990,6 +990,19 @@ select.verbatim,
   font: inherit;
 }
 
+@media (max-width: 1000px) {
+  .status-bar,
+  .status-left,
+  .status-right,
+  .status-sync-trigger {
+    gap: var(--dw-space-s);
+  }
+
+  .status-progress {
+    min-width: var(--dw-space-m);
+  }
+}
+
 @media (hover: hover) {
   .status-sync-trigger:hover {
     background: var(--dw-role-accent-tint);
