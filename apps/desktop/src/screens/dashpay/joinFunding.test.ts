@@ -577,7 +577,7 @@ describe("the wording around what is arriving and held", () => {
   });
 
   it("the line's room holds what names the Dash that can't be used, before there is any", async () => {
-    expect(await start("empty-activity").settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.031 tDASH/);
+    expect(await start("empty-activity").settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.031 tDASH locked\./);
   });
 });
 

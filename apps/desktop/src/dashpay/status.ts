@@ -630,7 +630,7 @@ export function shortfallOf(i: Pick<StatusInputs, "amount" | "discreet">, costDu
 /** Every wording the line may change between while the page is open: it keeps the longest one's room. */
 export function shortfallRoom(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number): string[] {
   const price = i.amount(roundedCost(costDuffs));
-  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving, JOIN_COPY.shortfallHeld(price)];
+  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving, JOIN_COPY.shortfallHeld(t("home.core.gap.locked", { amount: price }))];
 }
 
 export function joinModel(
