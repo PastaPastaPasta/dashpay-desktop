@@ -589,8 +589,8 @@ test("B-74: a paid card's copy icons take a phone's tap", async ({ page }) => {
 });
 
 test("right to left, a store's Latin name reads in its own order as the sheet's title", async ({ page }) => {
-  await page.setViewportSize({ width: 360, height: 740 });
-  await storesAll(page, "&network=mainnet&lang=ar&textScale=1.3");
+  // On one line: a wrapped name could hide words that changed places.
+  await storesAll(page, "&network=mainnet&lang=ar");
   await page.getByTestId("explore-merchant-row").filter({ hasText: "Bean & Barrel Coffee" }).first().tap();
   const title = page.getByTestId("explore-merchant-sheet").locator(".sheet-title");
   await expect(title).toHaveText("Bean & Barrel Coffee");
@@ -608,6 +608,7 @@ test("right to left, a store's Latin name reads in its own order as the sheet's 
     return out.sort((a, b) => a.top - b.top || a.left - b.left).map((w) => w.word);
   });
   expect(words).toEqual(["Bean", "Barrel", "Coffee"]);
+  expect(new Set(await title.evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h); return [...r.getClientRects()].map((x) => Math.round(x.top / 8)); })).size, "one line").toBe(1);
 });
 
 test("B-75: right to left, Stores' chevrons point to the row's end and a place's address reads in its own order", async ({ page }) => {
