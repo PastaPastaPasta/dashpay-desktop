@@ -1245,8 +1245,7 @@ impl RegistrationLib for Fake {
                 _ => None,
             };
             let me = flow::parse_identity(identity).ok();
-            let now = crate::events::unix_now();
-            names::registration_step(&found, me.as_ref(), until, now)?;
+            names::registration_step(&found, me.as_ref(), until, found.read_at)?;
         }
         {
             let mut w = self.w();
@@ -1342,7 +1341,7 @@ impl RegistrationLib for Fake {
                     vote_poll_ms: None,
                 },
                 contenders: Vec::new(),
-                over: false,
+                read_at: 0,
             })
         })
     }

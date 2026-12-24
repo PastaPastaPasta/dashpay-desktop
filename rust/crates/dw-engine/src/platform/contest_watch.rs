@@ -356,7 +356,7 @@ pub(crate) fn contender_labels(
 
 /// DPNS's `domain` poll for `normalized`, as the SDK's own DPNS queries
 /// name it.
-fn dpns_poll(normalized: &str) -> ContestedDocumentResourceVotePoll {
+pub(super) fn dpns_poll(normalized: &str) -> ContestedDocumentResourceVotePoll {
     ContestedDocumentResourceVotePoll {
         contract_id: SystemDataContract::DPNS.id(),
         document_type_name: "domain".into(),

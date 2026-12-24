@@ -43,7 +43,7 @@ fn contest(contenders: Vec<Identifier>, ends_at: Option<u64>) -> Lookup {
             joinable: None,
         },
         contenders,
-        over: false,
+        read_at: in_secs(0),
     }
 }
 
@@ -51,7 +51,7 @@ fn verdict(availability: NameAvailability) -> Lookup {
     Lookup {
         availability,
         contenders: Vec::new(),
-        over: false,
+        read_at: 0,
     }
 }
 
@@ -195,19 +195,27 @@ fn refusals(lib: &Fake) -> Vec<(&'static str, Result<Lookup, PlatformError>, &'s
         ),
         ("after the deadline", Ok(joinable_for(lib, -TICK)), CLOSED),
         (
+            "after the deadline, the clock slow",
+            Ok(Lookup {
+                read_at: in_secs(3 * HOUR),
+                ..joinable_for(lib, 2 * HOUR)
+            }),
+            CLOSED,
+        ),
+        (
+            "after the deadline, the node behind",
+            Ok(Lookup {
+                read_at: in_secs(-3 * HOUR),
+                ..joinable_for(lib, -HOUR)
+            }),
+            CLOSED,
+        ),
+        (
             "past its end",
             Ok(contest(other.clone(), Some(in_secs(-HOUR)))),
             CLOSED,
         ),
-        (
-            "over",
-            Ok(Lookup {
-                over: true,
-                ..contest(other.clone(), None)
-            }),
-            CLOSED,
-        ),
-        ("no known end", Ok(contest(other, None)), read),
+        ("not in the list of votes", Ok(contest(other, None)), read),
         (
             "no vote state",
             Ok(verdict(NameAvailability::Unknown)),
@@ -382,7 +390,9 @@ fn a_row_that_waited_stops_before_it_pays_for_a_closed_vote() {
     }
 }
 
-/// While Platform does not say, the row waits unpaid, and pays once it does.
+/// While Platform does not say, the row waits unpaid, and pays once it does:
+/// a vote that has just begun is not in a list of votes one block behind it,
+/// which never ends the row.
 #[test]
 fn a_row_waits_unpaid_while_the_vote_cannot_be_read() {
     for way in PAYING {
@@ -486,7 +496,8 @@ fn paid(f: &Fixture, lib: &Fake, way: Way) -> (i64, Lease) {
 /// The money rule: once a payment may be out, nothing about the vote stops
 /// the row. It makes its identity, and its name is asked for up to the
 /// deadline itself, inside the margin too; after that the row ends `Done`
-/// with the name's refusal, as before.
+/// with the name's refusal and asks no more. Its identity then takes another
+/// name, and nothing is paid for a second one.
 #[test]
 fn a_paid_registration_finishes_whatever_the_vote_says() {
     for way in PAYING {
@@ -494,7 +505,11 @@ fn a_paid_registration_finishes_whatever_the_vote_says() {
             if way == Way::Platform && mainnet {
                 continue;
             }
-            for (secs, name_error) in [(MINUTE, None), (-TICK, Some(CLOSED))] {
+            for (secs, name_error) in [
+                (MINUTE, None),
+                (-TICK, Some(CLOSED)),
+                (-8 * 24 * HOUR, Some(CLOSED)),
+            ] {
                 let what = format!("{way:?}, mainnet {mainnet}, {secs} s left");
                 let f = fixture(false);
                 let lib = f.fake();
@@ -512,6 +527,37 @@ fn a_paid_registration_finishes_whatever_the_vote_says() {
                 );
                 assert_eq!(row.name_error.as_deref(), name_error, "{what}");
                 assert_eq!(lib.w().lookups, asked, "{what}: a paid row asked");
+                if name_error.is_none() {
+                    continue;
+                }
+                let status = f.status(&lib, draft);
+                assert_eq!(status.name_failure.as_deref(), name_error, "{what}");
+                assert_eq!(status.waiting, None, "{what}");
+                let identity = row.identity.unwrap();
+                let listed = (lib.w().identities.iter()).any(|(_, id)| *id == identity);
+                if !listed {
+                    // The scripted Platform and Shielded creates list none.
+                    let index = row.identity_index.unwrap();
+                    lib.w().identities.push((index, identity.clone()));
+                }
+                let (paid, identities) = (payments(&lib), lib.w().identities.len());
+                let next = RegistrationRequest {
+                    funding: RegistrationFunding::ExistingIdentity {
+                        identity: identity.clone(),
+                    },
+                    temporary_label: Some(PLAIN.into()),
+                    ..request(CONTESTED)
+                };
+                lib.w().identity_balance = 9 * COIN * 1000;
+                lib.w().lookup = None;
+                let next = begin(&f, &lib, next).0.unwrap().parse().unwrap();
+                f.settle(next);
+                let row = f.row(next);
+                assert_eq!((phase(&row), row.name_error), (Phase::Done, None), "{what}");
+                let named = (identity, PLAIN.to_owned());
+                assert!(lib.w().names.contains(&named), "{what}");
+                assert_eq!(payments(&lib), paid, "{what}: paid again");
+                assert_eq!(lib.w().identities.len(), identities, "{what}");
             }
         }
     }
@@ -584,20 +630,50 @@ fn evidence_of_a_payment_is_adopted_before_the_vote_is_asked_about() {
 }
 
 /// A funding whose outcome is unknown keeps saying so: the vote's end neither
-/// replaces that nor frees the row for a discard.
+/// replaces that nor frees the row for a discard, also where the process died
+/// before the outcome was written, in the same session or the next.
 #[test]
 fn an_unknown_funding_is_not_ended_by_the_vote() {
-    let f = fixture(false);
-    let lib = f.fake();
-    let (draft, lease) = unpaid(&f, &lib, Way::Core);
-    lib.w().fund_script = Some(FundScript::LostUntracked);
-    f.drive(&lib, draft, Some(lease.clone()), false);
-    let before = f.row(draft);
-    says(&lib, Ok(joinable_for(&lib, -TICK)));
-    f.drive(&lib, draft, Some(lease), false);
-    let row = f.row(draft);
-    assert_eq!(row.error.as_deref(), Some("platform.broadcast_unknown"));
-    assert_eq!((row.error, row.phase), (before.error, before.phase));
-    assert!(f.discard(&lib, draft).is_err());
-    assert_eq!(lib.w().funds, 1);
+    for reopened in [false, true] {
+        let mut f = fixture(false);
+        let lib = f.fake();
+        let (draft, lease) = unpaid(&f, &lib, Way::Core);
+        lib.w().fund_script = Some(FundScript::LostUntracked);
+        f.drive(&lib, draft, Some(lease), false);
+        let before = f.row(draft);
+        assert_eq!(before.error.as_deref(), Some("platform.broadcast_unknown"));
+        assert_eq!(lib.w().funds, 1);
+        f.kill(draft);
+        let unwritten = RegistrationChange {
+            failure: Some(None),
+            ..Default::default()
+        };
+        f.appdb()
+            .update_registration(
+                &f.wallet.to_string(),
+                draft,
+                before.owner,
+                &before.phase,
+                before.error.is_some(),
+                &unwritten,
+                2,
+            )
+            .unwrap();
+        assert_eq!(f.row(draft).error, None);
+        if reopened {
+            reopen_with(&mut f, None);
+        }
+        let lib = f.fake();
+        says(&lib, Ok(joinable_for(&lib, -TICK)));
+        f.drive(&lib, draft, Some(f.lease()), false);
+        let row = f.row(draft);
+        assert_eq!(
+            (row.error, row.phase),
+            (before.error, before.phase),
+            "reopened {reopened}"
+        );
+        assert_eq!(lib.w().funds, 0, "reopened {reopened}");
+        assert_eq!(lib.w().lookups, 0, "reopened {reopened}");
+        assert!(f.discard(&lib, draft).is_err(), "reopened {reopened}");
+    }
 }

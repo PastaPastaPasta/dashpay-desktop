@@ -31,9 +31,12 @@ use std::future::Future;
 use std::sync::Arc;
 
 use dash_sdk::drive::config::DEFAULT_QUERY_LIMIT;
+use dash_sdk::drive::query::VotePollsByEndDateDriveQuery;
+use dash_sdk::platform::FetchMany;
 use dash_sdk::platform::dpns_usernames::{
     convert_to_homograph_safe_chars, is_contested_username, is_valid_username,
 };
+use dash_sdk::query_types::VotePollsGroupedByTimestamp;
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::{KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::string_encoding::Encoding;
@@ -41,6 +44,7 @@ use dpp::prelude::Identifier;
 use dpp::system_data_contracts::SystemDataContract;
 use dpp::version::PlatformVersion;
 use dpp::voting::vote_info_storage::contested_document_vote_poll_winner_info::ContestedDocumentVotePollWinnerInfo;
+use dpp::voting::vote_polls::VotePoll;
 use dpp::voting::vote_polls::contested_document_resource_vote_poll::required_vote_resolution_fund_to_join;
 use dw_vault::{GrantKind, GrantPurpose};
 use platform_wallet::{DpnsNameInfo, ManagedIdentity, PlatformWallet, WalletPersister};
@@ -97,15 +101,14 @@ const DPNS_DOMAIN: &str = "domain";
 const PREORDER_FEE_BOUND: u64 = 100_000_000;
 const DOMAIN_FEE_BOUND: u64 = 300_000_000;
 /// How long past a contest's join deadline its closing is taken as final,
-/// seconds: DAPI nodes lag, and the deadline is read against this clock.
+/// seconds: DAPI nodes lag.
 const CLOSED_MARGIN: u64 = 10 * 60;
 /// How long before a contest's join deadline the engine stops offering it
 /// and paying to join it, seconds. The payment comes first and cannot be
 /// taken back, and the name is asked for only after it: the lock's proof (5
 /// minutes for InstantSend, else a block and its ChainLock), the identity,
 /// the preorder and the domain, with a new approval if the vault locked
-/// meanwhile, all against this machine's clock. An hour of mainnet's week
-/// covers that with room for a clock that is slow.
+/// meanwhile. An hour of mainnet's week covers that.
 const JOIN_MARGIN_MAINNET: u64 = 60 * 60;
 /// The same on a test network, whose contests take contenders for 45
 /// minutes only: the InstantSend wait and as long again.
@@ -497,9 +500,10 @@ pub(crate) struct Lookup {
     /// A running contest's contenders, as far as one page of the vote state
     /// lists them.
     pub(crate) contenders: Vec<Identifier>,
-    /// The contest is over and not settled yet: Platform's list of running
-    /// votes was read, and no longer has it.
-    pub(crate) over: bool,
+    /// The network's own time as the running contest was read, UNIX seconds:
+    /// its block's, which the quorum signed, never this machine's clock.
+    /// Zero without a contest.
+    pub(crate) read_at: u64,
 }
 
 impl Lookup {
@@ -507,7 +511,7 @@ impl Lookup {
         Self {
             availability,
             contenders: Vec::new(),
-            over: false,
+            read_at: 0,
         }
     }
 
@@ -549,7 +553,7 @@ pub(crate) fn vote_verdict(
             joinable: None,
         },
         contenders,
-        over: false,
+        read_at: 0,
     }
 }
 
@@ -586,8 +590,7 @@ pub(super) async fn lookup(
     let mut found = vote_verdict(winner, state.contenders.into_keys().collect());
     if let NameAvailability::ContestOpen { ends_at, .. } = &mut found.availability {
         match running_until(sdk, normalized).await {
-            Ok(Some(end)) => *ends_at = Some(end),
-            Ok(None) => found.over = true,
+            Ok((read_at, end)) => (*ends_at, found.read_at) = (end, read_at),
             Err(e) => {
                 tracing::info!(label = %normalized, "contest end unavailable: {e}");
             }
@@ -596,18 +599,31 @@ pub(super) async fn lookup(
     Ok(found)
 }
 
-/// When the running contest for `normalized` ends, UNIX seconds; `None` when
-/// none is running, so one whose vote state still has contenders is over.
-/// The vote state carries no deadline; the list of current contests does.
+/// The network's time and when the contest for `normalized` ends, UNIX
+/// seconds. The vote state carries no deadline; the list of vote polls does,
+/// but not its block's time, which one poll read before it gives.
+///
+/// Read from its start, the list holds every contest until the block that
+/// records its winner, one past its end too. So `None` proves nothing: the
+/// list and the vote state came from different blocks (the SDK takes an
+/// answer one block behind), and the contest has just begun or was just
+/// settled, which the next read tells apart.
 async fn running_until(
     sdk: &dash_sdk::Sdk,
     normalized: &str,
-) -> Result<Option<u64>, PlatformError> {
-    let now_ms = crate::events::unix_now().saturating_mul(1000);
-    let contests = sdk
-        .get_current_dpns_contests(Some(now_ms), None, None)
-        .await?;
-    Ok(contests.get(normalized).map(|ms| ms / 1000))
+) -> Result<(u64, Option<u64>), PlatformError> {
+    let first = VotePollsByEndDateDriveQuery {
+        start_time: None,
+        end_time: None,
+        limit: Some(1),
+        offset: None,
+        order_ascending: true,
+    };
+    let (_, block): (VotePollsGroupedByTimestamp, _) =
+        VotePoll::fetch_many_with_metadata(sdk, first, None).await?;
+    let contests = sdk.get_current_dpns_contests(None, None, None).await?;
+    let end = contests.get(normalized).map(|ms| ms / 1000);
+    Ok((block.time_ms / 1000, end))
 }
 
 /// [`running_until`], best effort: `None` when the read fails too.
@@ -615,7 +631,7 @@ async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
     (running_until(sdk, normalized).await)
         .inspect_err(|e| tracing::info!(label = %normalized, "contest end unavailable: {e}"))
         .ok()
-        .flatten()
+        .and_then(|(_, end)| end)
 }
 
 /// The contested-name vote poll duration on `network` at `version`, in ms.
@@ -697,9 +713,11 @@ pub(crate) fn registration_step(
 /// Whether a contested name may be paid for at `now`, for `identity` or, with
 /// none, for one the payment is to create: [`registration_step`]'s refusals,
 /// the contest's join deadline taken as [`JOIN_MARGIN_MAINNET`] (or the test
-/// networks' margin) earlier, and a contest that is over closed. For a
+/// networks' margin) earlier. `now` is this machine's clock: the later of it
+/// and the network's time counts, so a slow clock lets nothing late through
+/// and a node that lags does not either; a fast one only refuses. For a
 /// payment that has not begun only: a name already paid for has until the
-/// deadline itself ([`DashPay::register_name`]).
+/// deadline itself, by the network's time alone ([`DashPay::register_name`]).
 pub(crate) fn contest_entry(
     found: &Lookup,
     identity: Option<&Identifier>,
@@ -714,9 +732,9 @@ pub(crate) fn contest_entry(
         NameAvailability::ContestOpen {
             ends_at: Some(end), ..
         } => Some(join_deadline(end, network, version).saturating_sub(margin)),
-        _ => found.over.then_some(0),
+        _ => None,
     };
-    registration_step(found, identity, pay_until, now).map(drop)
+    registration_step(found, identity, pay_until, now.max(found.read_at)).map(drop)
 }
 
 /// `found` as [`DashPay::name_availability`] answers it to a wallet holding
@@ -1211,9 +1229,8 @@ impl DashPay {
         }
         let found = net.lookup(&ask.check).await?;
         let join_until = Self::join_until(session, net, &found);
-        let now = crate::events::unix_now();
         if let Some(outcome) =
-            Self::conclude(session, wallet, &locks, &ask, kind, &found, join_until, now).await?
+            Self::conclude(session, wallet, &locks, &ask, kind, &found, join_until).await?
         {
             return Ok(outcome);
         }
@@ -1269,8 +1286,7 @@ impl DashPay {
                 let Ok(again) = net.lookup(&ask.check).await else {
                     return Err(e.into());
                 };
-                return match Self::conclude(session, wallet, &locks, &ask, kind, &again, None, now)
-                    .await
+                return match Self::conclude(session, wallet, &locks, &ask, kind, &again, None).await
                 {
                     Ok(Some(outcome)) => Ok(outcome),
                     Err(refused @ (NameError::Taken | NameError::Locked)) => Err(refused),
@@ -1339,12 +1355,9 @@ impl DashPay {
             if unplaced && other.check.contested && !ask.check.contested {
                 return Err(PlatformError::Unavailable.into());
             }
-            let now = crate::events::unix_now();
             // Refusals were recorded; they say nothing about `ask`.
-            let concluded = Self::conclude(
-                session, wallet, locks, &other, kind, &found, join_until, now,
-            )
-            .await;
+            let concluded =
+                Self::conclude(session, wallet, locks, &other, kind, &found, join_until).await;
             if let Err(NameError::Platform(e)) = concluded
                 && e != PlatformError::Unavailable
             {
@@ -1360,8 +1373,7 @@ impl DashPay {
     /// returned), or neither yet (`Ok(None)` to write, or a refusal that
     /// rests on incomplete evidence, such as a vote-state page too full to
     /// show every contender or an unknown deadline, with the label kept
-    /// pending).
-    #[expect(clippy::too_many_arguments, reason = "one registration's context")]
+    /// pending). The deadline is judged by the network's time.
     async fn conclude(
         session: &NetworkSession,
         wallet: &PlatformWallet,
@@ -1370,8 +1382,8 @@ impl DashPay {
         kind: NameKind,
         found: &Lookup,
         join_until: Option<u64>,
-        now: u64,
     ) -> Result<Option<NameOutcome>, NameError> {
+        let now = found.read_at;
         match registration_step(found, Some(&ask.identity), join_until, now) {
             Ok(Some(outcome)) => Ok(Some(
                 Self::settle(session, wallet, locks, ask, kind, outcome).await?,
@@ -1380,8 +1392,8 @@ impl DashPay {
             Err(e) => {
                 let for_good = match &e {
                     NameError::Taken | NameError::Locked => true,
-                    // Closed well before now (DAPI nodes and clocks lag), and
-                    // the identity is not among every contender.
+                    // Closed well before now (DAPI nodes lag), and the
+                    // identity is not among every contender.
                     NameError::ContestOpen => {
                         !found.contenders_truncated()
                             && join_until.is_some_and(|until| now >= until + CLOSED_MARGIN)
