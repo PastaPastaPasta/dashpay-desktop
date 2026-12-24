@@ -450,6 +450,8 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 
   test(`shared masternode ${theme}: mainnet turns off setting up and joining, and keeps Discard and Abandon`, async ({ page }, info) => {
+    // It opens the app eight times: 16 to 31 s in WebKit on a busy machine.
+    test.setTimeout(90_000);
     const reason = "This version can set up and join shared masternodes on test networks only.";
     const startOff = "This version can start a shared masternode on test networks only.";
     const joinOff = "On mainnet, this version reads these messages but can't join a shared masternode yet.";
