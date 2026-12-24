@@ -5307,8 +5307,8 @@ select.verbatim,
 
   /* There is more above: it fades out under the title. */
   .sheet-body[data-above] {
-    -webkit-mask-image: linear-gradient(transparent, #000 var(--dw-space-xxxl));
-    mask-image: linear-gradient(transparent, #000 var(--dw-space-xxxl));
+    -webkit-mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+    mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
   }
 }
 

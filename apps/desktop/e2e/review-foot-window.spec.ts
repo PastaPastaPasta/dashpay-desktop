@@ -42,6 +42,12 @@ const record = (page: Page) =>
   }, IDS);
 const frames = (page: Page) => page.evaluate(() => (window as unknown as { __review: Frame[] }).__review);
 
+/** Total, the field and both buttons are there, and whole on screen. */
+const expectWhole = (f: Frame, what = "") => {
+  expect(IDS.filter((id) => !f.places[id]), `${what}: there`).toEqual([]);
+  expect(f.hidden, `${what}: whole on screen`).toEqual([]);
+};
+
 /** The foot closes the sheet, so nothing shows under it, and where the review ends it stands as far under the facts as the
  * form's parts from each other. */
 const foot = (page: Page) =>
@@ -127,7 +133,7 @@ for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].inc
     await page.waitForTimeout(1200);
     await record(page);
     await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
-    expect((await frames(page)).at(-1)!.hidden).toEqual([]);
+    expectWhole((await frames(page)).at(-1)!);
     const { room, cut } = await page.locator(".pinned-foot").evaluate((el) => ({
       room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
       cut: [...el.querySelectorAll<HTMLElement>(".dash-button, label, p")].filter((e) => e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("sr-only")).map((e) => e.textContent),
@@ -189,7 +195,7 @@ test("a window made smaller and larger again under an open review keeps its butt
   const inView = async (what: string) => {
     await record(page);
     await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
-    expect((await frames(page)).at(-1)!.hidden, what).toEqual([]);
+    expectWhole((await frames(page)).at(-1)!, what);
   };
   await page.setViewportSize({ width: 920, height: 600 });
   await expect.poll(async () => (await room())[0], "too long for the small one").toBeGreaterThan(20);

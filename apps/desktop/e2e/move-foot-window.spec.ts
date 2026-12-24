@@ -68,6 +68,7 @@ for (const [name, route, amount, go] of MOVES) {
     const seen = await frames(page);
     expect([...new Set(seen.flatMap((f) => f.hidden))], "in some frame not whole on screen").toEqual([]);
     expect([...new Set(seen.map((f) => f.places))], "one place").toHaveLength(1);
+    await expect(page.locator(".sheet-body[data-above]"), "longer than its window").toHaveCount(1);
     // Cancel gives the review back, its own buttons in reach.
     await page.getByTestId("grant-sheet-cancel").click();
     await expect(page.getByTestId("grant-sheet")).toHaveCount(0);
@@ -115,6 +116,7 @@ for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].inc
       room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
       cut: [...el.querySelectorAll<HTMLElement>(".dash-button, label, p")].filter((e) => e.scrollWidth > e.clientWidth + 1 && !e.classList.contains("sr-only")).map((e) => e.textContent),
     }));
+    await expect(page.locator(".sheet-body[data-above]"), "longer than its window").toHaveCount(1);
     expect(room, "px of the review above the step").toBeGreaterThan(100);
     expect(cut, "words past their box").toEqual([]);
   });
