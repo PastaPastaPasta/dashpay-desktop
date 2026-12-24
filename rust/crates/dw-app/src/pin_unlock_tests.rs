@@ -2928,6 +2928,14 @@ fn a_phrase_backup_that_is_not_saved_lets_no_wrong_pin_destroy() {
         for n in 1..PIN_MAX_ATTEMPTS + 2 {
             let e = wrong();
             assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+            // Said before each try all the same: with the check saved, the last one destroys.
+            let left = PIN_MAX_ATTEMPTS.checked_sub(n).filter(|left| *left > 0);
+            let status = demo.ok("device_unlock_status", json!({}));
+            assert_eq!(
+                status["pinAttemptsLeft"],
+                json!(left),
+                "attempt {n}: {status}"
+            );
         }
     });
     let saved = || std::fs::read_to_string(backup_record(&demo)).unwrap();

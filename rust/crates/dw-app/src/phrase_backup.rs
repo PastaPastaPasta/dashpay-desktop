@@ -522,9 +522,15 @@ pub(crate) fn confirm(
     }
     match found.origin {
         Origin::Wallet { dir, wallet } => {
+            let already = load_saved(&dir)
+                .is_ok_and(|saved| saved.of(&wallet) == Some(PhraseBackup::Verified));
             let Err(e) = record(&dir, &wallet, PhraseBackup::Verified, limit) else {
                 return Ok(true);
             };
+            // Checked once more: the record says so already.
+            if already {
+                return Ok(true);
+            }
             if read(&dir).is_err() {
                 return Err(AppError::invalid_argument(format!(
                     "the backup was not recorded: {e}"
@@ -662,6 +668,11 @@ mod tests {
             load_saved(d.path()).ok().unwrap().of("w1"),
             Some(PhraseBackup::Verified)
         );
+        // Checked once more while nothing can be saved: the record says so already.
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(answer("w1").unwrap());
+        assert!(!has_unsaved(d.path()));
+        std::fs::remove_dir(&blocker).unwrap();
         // Saved, it no longer outlives what is recorded after it.
         importing(d.path(), "w1", &held()).unwrap();
         assert_eq!(

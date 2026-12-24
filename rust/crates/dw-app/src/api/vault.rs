@@ -1553,6 +1553,14 @@ async fn device_unlock_status_of(
             told_pin_cap(session),
         )
         .await?;
+    // The next wrong PIN may save the check, and then counts as on any backed-up wallet: that is still said.
+    let cap = pin_cap(session);
+    if device.pin
+        && cap != told_pin_cap(session)
+        && let Some(pin) = pin_slot(state, session).await?
+    {
+        device.pin_attempts_left = state.device.pin_state(&pin, cap).await?.attempts_left;
+    }
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
     let asks = device.key_lost || state.device.settled(session).is_err();
     if status.state == dw_vault::LockState::Unlocked && asks {
