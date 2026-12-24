@@ -59,7 +59,8 @@ candidate's commit (`ci/release/stable-gate.sh`).
 
 The interval was four hours until 2026-12-24. A full run takes about 6.1 runner hours and a small one 0.4 (12-22 and
 12-23), and `main` started five or six full runs on a busy day. At eight hours it starts about three, and a break that
-only the full suite finds can wait up to eight hours, with the merges of that time in its batch.
+only the full suite finds can wait up to eight hours, with the merges of that time in its batch, or longer when no merge
+follows and GitHub starts the schedule late.
 
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
@@ -176,8 +177,8 @@ name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
 The result job, "Rust tests (Linux)", runs on every pull request, last and on a light runner. It fails unless each of
-the other required `ci.yml` jobs that the change needs passed, so it is red too when only `lint` or `desktop-renderer`
-is. "Drafts" says why.
+the other required `ci.yml` jobs that the change needs passed, so it is red too when only `changes`, `lint` or
+`desktop-renderer` is. "Drafts" says why.
 When the Rust jobs don't run, `changes` runs `windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
 every job; a push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
 cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `changes` ("What this pull request
@@ -190,12 +191,14 @@ does every later push. To test a draft, run the checks locally or dispatch them:
 
 GitHub counts a skipped required check as passed, so a draft must not leave all of them skipped: for a moment after
 "Ready for review", before the new jobs exist, the pull request could merge untested. So required checks are missing on
-a draft, not skipped, and other names stand in their place: "Rust and renderer checks wait for Ready for review" for
-"Rust tests (Linux)", and "UI tests wait for Ready for review" for "UI tests (Playwright, axe)" if the change needs
-those. "Rust tests (Linux)" comes last in a run and wants `lint` and `desktop-renderer` too: re-running a draft's old
+a draft, not skipped, and other names stand in their place: "Rust tests wait for Ready for review" for "Rust tests
+(Linux)", and "UI tests wait for Ready for review" for "UI tests (Playwright, axe)" if the change needs
+those. "Rust tests (Linux)" comes last in a run and wants `changes`, `lint` and `desktop-renderer` too: re-running a draft's old
 run, or opening a draft with the same head commit, puts a skipped lint in front of a failed one, but cannot replace that
 job's result. A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch,
 whose jobs are called "Rust tests on a branch" and "Playwright on a branch".
+Do not open two pull requests with different bases from one head commit: checks belong to the commit, so what passed for
+the smaller change counts for the other one too.
 
 **Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
 only the new one needs. So `base-change.yml` puts a failed commit status called "What this pull request changes" on the

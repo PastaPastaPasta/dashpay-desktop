@@ -103,7 +103,7 @@ jobs:
   #   readers pr-jobs.sh knows, and then those too.
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
   # Rust file, or a path naming a funds word) runs every required job.
-  # - a draft: nothing, whatever it changes.
+  # - a draft: nothing, whatever it changes; every job below says so itself.
   # Skipped required jobs report success, so on every pull request `rust-linux` waits for them all. A push to main
   # runs the small or the full suite (ci/github/main-suite.sh); a dispatch, and any failure here, runs them all.
   # This job is a required check too: a run cancelled while it is pending skips the other jobs,
@@ -144,12 +144,9 @@ jobs:
       # The phone app's checks. Empty on every other event: there they go with the Rust jobs.
       - id: phone
         if: ${{ github.event_name == 'pull_request' }}
-        env:
-          DRAFT: ${{ github.event.pull_request.draft }}
         run: ci/github/phone-changes.sh | tee -a "$GITHUB_OUTPUT"
       - id: diff
         env:
-          DRAFT: ${{ github.event.pull_request.draft }}
           # For ci/github/main-suite.sh, which a pull request does not run.
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
         run: |
@@ -182,7 +179,7 @@ jobs:
   lint:
     name: Rust lint (fmt, clippy)
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.lint == 'false') }}
     # On main always hosted: it saves the cache that this job restores everywhere, and only a hosted runner's entry
     # unpacks on both kinds.
     runs-on: ${{ fromJSON(github.ref != 'refs/heads/main' && needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
@@ -268,7 +265,7 @@ jobs:
   rust-linux-build:
     name: Rust tests (Linux), library build
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     outputs:
@@ -389,7 +386,7 @@ jobs:
   rust-linux-integration:
     name: Rust tests (Linux), binaries, integration, docs and features
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     env:
@@ -445,7 +442,7 @@ jobs:
   fee-bounds:
     name: Rust tests (Linux), Platform fee bounds
     needs: changes
-    if: ${{ !cancelled() && needs.changes.outputs.fees == 'true' }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.fees == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -475,7 +472,7 @@ jobs:
   # draft it goes by another name, so the required check is missing until the run that "Ready for review" starts ends.
   # So it does on a dispatch of a branch, which would stand in for that run, as `ui-playwright` below.
   rust-linux:
-    name: ${{ github.event.pull_request.draft && 'Rust and renderer checks wait for Ready for review' || (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'Rust tests (Linux)' || 'Rust tests on a branch' }}
+    name: ${{ github.event.pull_request.draft && 'Rust tests wait for Ready for review' || (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'Rust tests (Linux)' || 'Rust tests on a branch' }}
     needs: [changes, lint, rust-linux-build, rust-linux-shard, rust-linux-integration, fee-bounds, desktop-renderer]
     if: ${{ always() && (github.event_name == 'pull_request' || !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
@@ -484,6 +481,7 @@ jobs:
       - name: Require every job this run needs
         env:
           DRAFT: ${{ github.event.pull_request.draft }}
+          CHANGES: ${{ needs.changes.result }}
           RUST_NEEDED: ${{ needs.changes.outputs.rust }}
           BUILD: ${{ needs.rust-linux-build.result }}
           LIBRARY: ${{ needs.rust-linux-shard.result }}
@@ -500,7 +498,7 @@ jobs:
             exit
           fi
           failed=0
-          # expect <job> <its result> <did "changes" ask for it>: without an answer, it had to run.
+          # expect <job> <its result> <did `changes` ask for it>: without an answer, it had to run.
           expect() {
             local want=success
             [[ "$3" != false ]] || want=skipped
@@ -512,6 +510,7 @@ jobs:
           expect "Binary, integration, docs and features" "$INTEGRATION" "$RUST_NEEDED"
           expect "Fee bounds" "$FEES" "${FEES_NEEDED:-false}"
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
+            expect "What this pull request changes" "$CHANGES" true
             expect "Rust lint" "$LINT" "$LINT_NEEDED"
             expect "Tauri renderer" "$RENDERER" "$RENDERER_NEEDED"
           fi
@@ -520,7 +519,7 @@ jobs:
   desktop-renderer:
     name: Tauri renderer (tokens, tsc, vitest)
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && needs.changes.outputs.renderer == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.renderer == 'false') }}
     runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     # Three to five minutes on a hosted runner; the pool's slowest host takes about four times as long.
     timeout-minutes: 75
@@ -672,7 +671,7 @@ jobs:
   android-check:
     name: Android compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
     runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     # Nine minutes on a hosted runner; the pool stops a job after 90.
     timeout-minutes: 85
@@ -714,7 +713,7 @@ jobs:
   ios-check:
     name: iOS compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -745,7 +744,7 @@ jobs:
     name: Phone UI tests
     needs: changes
     if: >-
-      ${{ !cancelled() && (github.event_name == 'pull_request' && needs.changes.outputs.phone-suite == 'true'
+      ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' && needs.changes.outputs.phone-suite == 'true'
       || github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
     uses: ./.github/workflows/phone-ui.yml
     with:
