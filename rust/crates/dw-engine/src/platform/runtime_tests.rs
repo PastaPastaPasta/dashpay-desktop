@@ -249,8 +249,9 @@ fn the_cadence_paces_the_loops() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
-/// Back without a connection, no pass completes: the first is tried at once,
-/// each further one the visible pace later, whether one ever completed or not.
+/// A try that records no time (a pass already in flight, or one that panicked;
+/// a pass that only failed records it): the first comes at once, each further
+/// one the visible pace later, whether a pass ever completed or not.
 #[test]
 fn a_pass_that_does_not_complete_is_tried_again_at_the_visible_pace() {
     let _serial = serial();
