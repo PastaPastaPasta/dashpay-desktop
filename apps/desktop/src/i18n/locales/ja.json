@@ -2279,7 +2279,7 @@
   "errors.hardware": "ハードウェアウォレットでこの操作が完了しませんでした。",
   "errors.height_out_of_range": "ネットワークはまだこのブロックに達していません。",
   "errors.identity.keys_missing": "このウォレットには、この操作に必要なキーがありません。",
-  "errors.identity.not_found": "このアイデンティティはDash Platformにありません。",
+  "errors.identity.not_found": "このアイデンティティが見つかりません。",
   "errors.insufficient_credits": "Platform残高が不足しています。",
   "errors.invalid_address": "これはこのネットワークのDashアドレスではありません。",
   "errors.invitation.already_has_identity": "このウォレットはすでにDashPayに参加しています。",

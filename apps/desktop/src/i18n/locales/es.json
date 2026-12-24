@@ -2279,7 +2279,7 @@
   "errors.hardware": "La billetera de hardware no terminó la operación.",
   "errors.height_out_of_range": "La red aún no ha llegado a este bloque.",
   "errors.identity.keys_missing": "Esta billetera no tiene la clave que se necesita para esto.",
-  "errors.identity.not_found": "Esta identidad no está en Dash Platform.",
+  "errors.identity.not_found": "No se encuentra esta identidad.",
   "errors.insufficient_credits": "El saldo de Platform es demasiado bajo.",
   "errors.invalid_address": "No es una dirección de Dash de esta red.",
   "errors.invitation.already_has_identity": "Esta billetera ya se unió a DashPay.",

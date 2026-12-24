@@ -2279,7 +2279,7 @@
   "errors.hardware": "ac47fb5bcb",
   "errors.height_out_of_range": "8768011538",
   "errors.identity.keys_missing": "69ddee6b40",
-  "errors.identity.not_found": "860c008b78",
+  "errors.identity.not_found": "788b6c5db0",
   "errors.insufficient_credits": "d9c21f9521",
   "errors.invalid_address": "7371fd7189",
   "errors.invitation.already_has_identity": "929ff9d549",

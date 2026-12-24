@@ -2279,7 +2279,7 @@
   "errors.hardware": "لم تُكمل محفظة الأجهزة هذه العملية.",
   "errors.height_out_of_range": "لم تصل الشبكة إلى هذه الكتلة بعد.",
   "errors.identity.keys_missing": "لا تملك هذه المحفظة المفتاح اللازم لذلك.",
-  "errors.identity.not_found": "هذه الهوية ليست على Dash Platform.",
+  "errors.identity.not_found": "تعذّر العثور على هذه الهوية.",
   "errors.insufficient_credits": "رصيد Platform منخفض جدًا.",
   "errors.invalid_address": "هذا ليس عنوان Dash على هذه الشبكة.",
   "errors.invitation.already_has_identity": "سبق أن انضمت هذه المحفظة إلى DashPay.",

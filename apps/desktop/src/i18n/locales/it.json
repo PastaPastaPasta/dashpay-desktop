@@ -2279,7 +2279,7 @@
   "errors.hardware": "Il portafoglio hardware non ha completato l’operazione.",
   "errors.height_out_of_range": "La rete non ha ancora raggiunto questo blocco.",
   "errors.identity.keys_missing": "Questo portafoglio non ha la chiave necessaria.",
-  "errors.identity.not_found": "Questa identità non è su Dash Platform.",
+  "errors.identity.not_found": "Impossibile trovare questa identità.",
   "errors.insufficient_credits": "Il saldo Platform è troppo basso.",
   "errors.invalid_address": "Questo non è un indirizzo Dash di questa rete.",
   "errors.invitation.already_has_identity": "Questo portafoglio si è già unito a DashPay.",

@@ -2279,7 +2279,7 @@
   "errors.hardware": "Апаратний гаманець не завершив цю дію.",
   "errors.height_out_of_range": "Мережа ще не дійшла до цього блоку.",
   "errors.identity.keys_missing": "У цьому гаманці немає потрібного для цього ключа.",
-  "errors.identity.not_found": "Цього ідентифікатора немає в Dash Platform.",
+  "errors.identity.not_found": "Не вдається знайти цей ідентифікатор.",
   "errors.insufficient_credits": "Баланс Platform замалий.",
   "errors.invalid_address": "Це не адреса Dash цієї мережі.",
   "errors.invitation.already_has_identity": "Цей гаманець уже приєднався до DashPay.",

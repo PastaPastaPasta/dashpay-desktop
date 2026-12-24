@@ -2279,7 +2279,7 @@
   "errors.hardware": "硬件钱包未完成此操作。",
   "errors.height_out_of_range": "网络尚未到达此区块。",
   "errors.identity.keys_missing": "此钱包没有执行此操作所需的密钥。",
-  "errors.identity.not_found": "Dash Platform 上没有此身份。",
+  "errors.identity.not_found": "找不到此身份。",
   "errors.insufficient_credits": "Platform 余额不足。",
   "errors.invalid_address": "这不是当前网络的 Dash 地址。",
   "errors.invitation.already_has_identity": "此钱包已加入 DashPay。",

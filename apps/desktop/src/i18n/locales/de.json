@@ -2279,7 +2279,7 @@
   "errors.hardware": "Die Hardware-Wallet hat das nicht abgeschlossen.",
   "errors.height_out_of_range": "Das Netzwerk hat diesen Block noch nicht erreicht.",
   "errors.identity.keys_missing": "Diese Wallet hat den dafür nötigen Schlüssel nicht.",
-  "errors.identity.not_found": "Diese Identität ist nicht auf Dash Platform.",
+  "errors.identity.not_found": "Diese Identität wurde nicht gefunden.",
   "errors.insufficient_credits": "Das Platform-Guthaben ist zu niedrig.",
   "errors.invalid_address": "Das ist keine Dash-Adresse dieses Netzwerks.",
   "errors.invitation.already_has_identity": "Diese Wallet ist DashPay bereits beigetreten.",

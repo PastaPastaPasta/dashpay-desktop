@@ -219,7 +219,7 @@ describe("ContactActions", () => {
     expect(actionError(appError("contact.already_contact"))).toBe("You are already contacts.");
     expect(actionError(appError("platform.timeout"))).toBe("Could not reach Dash Platform. Try again.");
     expect(actionError(appError("contact.details_too_long", { kind: "size", bytes: 2100, max: 2031 }))).toBe("The alias and note are too long.");
-    expect(actionError(appError("identity.not_found", null, "identity not found"))).toBe("This identity is not on Dash Platform.");
+    expect(actionError(appError("identity.not_found", null, "identity not found"))).toBe("This identity can't be found.");
   });
 
   it("says a write whose outcome is unknown may already be out, never the engine's bare message", () => {

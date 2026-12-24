@@ -2279,7 +2279,7 @@
   "errors.hardware": "Аппаратный кошелёк не завершил это действие.",
   "errors.height_out_of_range": "Сеть ещё не дошла до этого блока.",
   "errors.identity.keys_missing": "В этом кошельке нет ключа, нужного для этого.",
-  "errors.identity.not_found": "Этого идентификатора нет в Dash Platform.",
+  "errors.identity.not_found": "Не удаётся найти этот идентификатор.",
   "errors.insufficient_credits": "Баланс Platform слишком мал.",
   "errors.invalid_address": "Это не адрес Dash этой сети.",
   "errors.invitation.already_has_identity": "Этот кошелёк уже присоединился к DashPay.",

@@ -137,7 +137,7 @@ export const errors = {
     contest_closed: "Voting on this name has ended.",
     not_a_contender: "That identity isn't a contender for this name.",
   },
-  identity: { not_found: "This identity is not on Dash Platform.", keys_missing: "This wallet doesn't hold the key this needs." },
+  identity: { not_found: "This identity can't be found.", keys_missing: "This wallet doesn't hold the key this needs." },
   invitation: {
     invalid: "This invitation link is not valid.",
     claimed: "This invitation has already been used. Ask for a new one.",

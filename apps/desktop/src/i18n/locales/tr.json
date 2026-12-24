@@ -2279,7 +2279,7 @@
   "errors.hardware": "Donanım cüzdanı bunu tamamlamadı.",
   "errors.height_out_of_range": "Ağ bu bloğa henüz ulaşmadı.",
   "errors.identity.keys_missing": "Bu cüzdanda bunun için gereken anahtar yok.",
-  "errors.identity.not_found": "Bu kimlik Dash Platform’da yok.",
+  "errors.identity.not_found": "Bu kimlik bulunamıyor.",
   "errors.insufficient_credits": "Platform bakiyesi çok düşük.",
   "errors.invalid_address": "Bu, bu ağa ait bir Dash adresi değil.",
   "errors.invitation.already_has_identity": "Bu cüzdan DashPay’e zaten katıldı.",

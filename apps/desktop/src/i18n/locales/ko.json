@@ -2279,7 +2279,7 @@
   "errors.hardware": "하드웨어 지갑에서 이 작업을 마치지 못했습니다.",
   "errors.height_out_of_range": "네트워크가 아직 이 블록에 도달하지 않았습니다.",
   "errors.identity.keys_missing": "이 지갑에는 이 작업에 필요한 키가 없습니다.",
-  "errors.identity.not_found": "이 아이덴티티는 Dash Platform에 없습니다.",
+  "errors.identity.not_found": "이 아이덴티티를 찾을 수 없습니다.",
   "errors.insufficient_credits": "Platform 잔액이 부족합니다.",
   "errors.invalid_address": "이 네트워크의 Dash 주소가 아닙니다.",
   "errors.invitation.already_has_identity": "이 지갑은 이미 DashPay에 가입했습니다.",
