@@ -195,7 +195,10 @@ export const giftCards = {
   ctxSignInHint: "Sign in with email to buy from CTX.",
   amountPlaceholder: "0.00",
   soldBy: "Sold by {provider}",
+  /** Where a gift card can be used, on its purchase and its order. `{country}` is a country's name as the
+   * system writes it ("Spain", no preposition or case), or `worldwide`. */
   worksIn: "Works in: {country}",
+  /** A gift card that can be used in any country: alone in the Stores list, and as `worksIn`'s `{country}`. */
   worldwide: "Worldwide",
   paymentGoesTo: "Payment goes to {provider}",
   paymentRecipient: "Pay to",
