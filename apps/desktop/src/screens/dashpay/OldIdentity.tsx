@@ -6,6 +6,7 @@ import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useWallets } from "../../api/queries";
 import { useStillOpen } from "../../app/stillOpen";
+import { CaptureGuard } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
@@ -193,6 +194,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
           <p className="sheet-text old-identity-note">{t(`${P}.key.text`)}</p>
           <p className="sheet-text old-identity-note">{t(`${P}.only`)}</p>
           <div className="form-field">
+            <CaptureGuard />
             <label htmlFor={`${id}-key`}>{t(`${P}.key.field`)}</label>
             <input
               id={`${id}-key`}
