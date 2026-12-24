@@ -1910,6 +1910,11 @@
   margin-top: calc(var(--ph-group-gap) - var(--dw-space-l));
 }
 
+/* What pays is said whole beside its short title, past the 55% a value has elsewhere. */
+[data-layout="compact"] .registration-pay-with-row.ph-group .ph-item-value {
+  max-width: none;
+}
+
 [data-layout="compact"] .registration-cost:has(+ .registration-pay-with-row) {
   padding-bottom: 0;
 }

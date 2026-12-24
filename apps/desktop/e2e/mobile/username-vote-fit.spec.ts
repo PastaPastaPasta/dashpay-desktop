@@ -12,6 +12,22 @@ const join = async (page: Page, name: string) => {
 
 const WAYS: Record<string, { scenario: string; extra?: string; name: (page: Page) => Promise<void> }> = {
   "of a new identity": { scenario: "dashpay-no-identity", extra: "&mainnetLook=1", name: (page) => join(page, "satoshi-fan") },
+  "from the DashPay balance": {
+    scenario: "dashpay-one-username",
+    name: async (page) => {
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+      await page.getByTestId("profile-add-username").tap();
+      await page.getByTestId("registration-name-field").fill("diana");
+    },
+  },
+  "from an invitation": {
+    scenario: "invitation-contested",
+    name: async (page) => {
+      await page.getByTestId("saved-links").getByTestId("saved-link-open").first().tap();
+      await page.getByTestId("claim-accept").tap();
+      await page.getByTestId("registration-name-field").fill("diana");
+    },
+  },
   "with no known end": { scenario: "dashpay-no-identity", name: (page) => join(page, "carol") },
 };
 
