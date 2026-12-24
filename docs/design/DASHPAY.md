@@ -899,7 +899,7 @@ impl DashPay {
 
     // names
     pub async fn name_availability(&self, label: String) -> Result<NameAvailability, NameError>;
-        // Invalid{rules} | Available{contested} | Taken{owner} | ContestOpen{ends_at, contenders} | Locked | Unknown
+        // Invalid{rules} | Available{contested} | Taken{owner} | ContestOpen{ends_at, contenders, joinable} | Locked | Unknown
     pub async fn register_name(&self, identity: String, label: String, grant: String) -> Result<NameOutcome, NameError>;
     pub async fn contest_status(&self, identity: String, label: String) -> Result<ContestStatus, NameError>;
     pub async fn search_users(&self, prefix: String, limit: u32) -> Result<Vec<UserHit>, NameError>;  // with relation

@@ -99,6 +99,17 @@ const DOMAIN_FEE_BOUND: u64 = 300_000_000;
 /// How long past a contest's join deadline its closing is taken as final,
 /// seconds: DAPI nodes lag, and the deadline is read against this clock.
 const CLOSED_MARGIN: u64 = 10 * 60;
+/// How long before a contest's join deadline the engine stops offering it
+/// and paying to join it, seconds. The payment comes first and cannot be
+/// taken back, and the name is asked for only after it: the lock's proof (5
+/// minutes for InstantSend, else a block and its ChainLock), the identity,
+/// the preorder and the domain, with a new approval if the vault locked
+/// meanwhile, all against this machine's clock. An hour of mainnet's week
+/// covers that with room for a clock that is slow.
+const JOIN_MARGIN_MAINNET: u64 = 60 * 60;
+/// The same on a test network, whose contests take contenders for 45
+/// minutes only: the InstantSend wait and as long again.
+const JOIN_MARGIN_TEST: u64 = 10 * 60;
 /// What a name's preorder and domain may cost in fees, together.
 pub(crate) const NAME_FEE_BOUND: u64 = PREORDER_FEE_BOUND + DOMAIN_FEE_BOUND;
 
@@ -146,9 +157,13 @@ pub enum NameAvailability {
     Taken {
         owner: Option<String>,
     },
+    /// `joinable`: a new contender may still pay to join ([`contest_entry`]),
+    /// or one of the wallet's identities contends already. `false` while
+    /// `ends_at` is unknown.
     ContestOpen {
         ends_at: Option<u64>,
         contenders: u32,
+        joinable: bool,
     },
     Locked,
     Unknown,
@@ -526,6 +541,7 @@ pub(crate) fn vote_verdict(
         availability: NameAvailability::ContestOpen {
             ends_at: None,
             contenders: u32::try_from(contenders.len()).unwrap_or(u32::MAX),
+            joinable: false,
         },
         contenders,
     }
@@ -536,7 +552,10 @@ pub(crate) fn vote_verdict(
 /// makes it `Taken`; a contested label with no domain is then judged by its
 /// vote state ([`vote_verdict`]). A failed domain query is an error; a
 /// failed vote-state query only leaves the contest `Unknown`, as iOS does.
-async fn lookup(sdk: &dash_sdk::Sdk, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
+pub(super) async fn lookup(
+    sdk: &dash_sdk::Sdk,
+    check: &UsernameCheck,
+) -> Result<Lookup, PlatformError> {
     let normalized = &check.normalized;
     if let Some(owner) = sdk.resolve_dpns_name(normalized).await? {
         return Ok(Lookup::verdict(NameAvailability::Taken {
@@ -597,7 +616,7 @@ pub(crate) fn vote_poll_ms(network: &DashNetwork, version: &PlatformVersion) -> 
 /// `VotingValidationVersions`, `DPPVotingVersions`; iOS
 /// `contenderJoinDeadline`). Mainnet uses the mainnet values, every other
 /// network the test-network ones.
-fn join_deadline(ends_at: u64, network: &DashNetwork, version: &PlatformVersion) -> u64 {
+pub(super) fn join_deadline(ends_at: u64, network: &DashNetwork, version: &PlatformVersion) -> u64 {
     let join = &version.dpp.validation.voting;
     let (poll_ms, join_ms) = match network {
         DashNetwork::Mainnet => (
@@ -619,17 +638,19 @@ fn join_deadline(ends_at: u64, network: &DashNetwork, version: &PlatformVersion)
 /// its window, and the preorder's fee would be spent on a domain Platform
 /// refuses, so it is `platform.unavailable` (review DP1-03 R2). A contest
 /// whose contenders fill a vote-state page cannot be priced or searched for
-/// the identity, so it is refused like a closed one.
+/// the identity, so it is refused like a closed one. No `identity`: one that
+/// is still to be created.
 pub(crate) fn registration_step(
     found: &Lookup,
-    identity: &Identifier,
+    identity: Option<&Identifier>,
     join_until: Option<u64>,
     now: u64,
 ) -> Result<Option<NameOutcome>, NameError> {
     match &found.availability {
         NameAvailability::Available { .. } => Ok(None),
         NameAvailability::Taken { owner } => {
-            if owner.as_deref() == Some(identity.to_string(Encoding::Base58).as_str()) {
+            let identity = identity.map(|id| id.to_string(Encoding::Base58));
+            if identity.is_some() && *owner == identity {
                 Ok(Some(NameOutcome::Registered))
             } else {
                 Err(NameError::Taken)
@@ -637,7 +658,7 @@ pub(crate) fn registration_step(
         }
         NameAvailability::Locked => Err(NameError::Locked),
         NameAvailability::ContestOpen { ends_at, .. } => {
-            if found.contenders.contains(identity) {
+            if identity.is_some_and(|id| found.contenders.contains(id)) {
                 return Ok(Some(NameOutcome::ContestStarted { ends_at: *ends_at }));
             }
             if found.contenders_truncated() {
@@ -654,6 +675,48 @@ pub(crate) fn registration_step(
             rules: rules.clone(),
         }),
     }
+}
+
+/// Whether a contested name may be paid for at `now`, for `identity` or, with
+/// none, for one the payment is to create: [`registration_step`]'s refusals,
+/// the contest's join deadline taken as [`JOIN_MARGIN_MAINNET`] (or the test
+/// networks' margin) earlier. For a payment that has not begun only: a name
+/// already paid for has until the deadline itself ([`DashPay::register_name`]).
+pub(crate) fn contest_entry(
+    found: &Lookup,
+    identity: Option<&Identifier>,
+    (network, version): (&DashNetwork, &PlatformVersion),
+    now: u64,
+) -> Result<(), NameError> {
+    let margin = match network {
+        DashNetwork::Mainnet => JOIN_MARGIN_MAINNET,
+        _ => JOIN_MARGIN_TEST,
+    };
+    let pay_until = match found.availability {
+        NameAvailability::ContestOpen {
+            ends_at: Some(end), ..
+        } => Some(join_deadline(end, network, version).saturating_sub(margin)),
+        _ => None,
+    };
+    registration_step(found, identity, pay_until, now).map(drop)
+}
+
+/// `found` as [`DashPay::name_availability`] answers it to a wallet holding
+/// the identities `own`: a contest one of them is in stays joinable, as
+/// registering it again only answers that it is.
+fn shown_availability(
+    found: Lookup,
+    own: &[Identifier],
+    (network, version): (&DashNetwork, &PlatformVersion),
+    now: u64,
+) -> NameAvailability {
+    let may = |identity| contest_entry(&found, identity, (network, version), now).is_ok();
+    let open = may(None) || own.iter().any(|id| may(Some(id)));
+    let mut availability = found.availability;
+    if let NameAvailability::ContestOpen { joinable, .. } = &mut availability {
+        *joinable = open;
+    }
+    availability
 }
 
 /// What registering a label costs in credits, at most.
@@ -967,8 +1030,9 @@ impl DashPay {
     }
 
     /// The label's checklist verdict, then the network's (F4): see
-    /// [`lookup`]. Another identity's open contest is `ContestOpen`; whether
-    /// it still takes contenders is for `register_name` to say.
+    /// [`lookup`]. Another identity's open contest is `ContestOpen`, and its
+    /// `joinable` says whether a registration for it would still be started
+    /// ([`contest_entry`]).
     pub async fn name_availability(&self, label: String) -> Result<NameAvailability, NameError> {
         let check = username_check(&label);
         if !check.valid {
@@ -977,14 +1041,25 @@ impl DashPay {
             });
         }
         let network = self.session.network().clone();
-        let read = self.on_wallet(move |_, manager, _| async move {
-            let mut a = lookup(&manager.sdk_arc(), &check).await?.availability;
+        let read = self.on_wallet(move |_, manager, wallet| async move {
+            let sdk = manager.sdk_arc();
+            let found = lookup(&sdk, &check).await?;
+            let own: Vec<Identifier> = {
+                let state = crate::wallet_read::info_of(&wallet)
+                    .await
+                    .map_err(PlatformError::from)?;
+                let id = wallet.wallet_id();
+                (state.identity_manager.wallet_managed_identities(&id))
+                    .map(|m| m.identity.id())
+                    .collect()
+            };
+            let now = crate::events::unix_now();
+            let mut a = shown_availability(found, &own, (&network, sdk.version()), now);
             if let NameAvailability::Available {
                 contested: true,
                 vote_poll_ms: ref mut ms,
             } = a
             {
-                let sdk = manager.sdk_arc();
                 *ms = super::protocol::platform_version(sdk.protocol_version_number())
                     .ok()
                     .map(|v| vote_poll_ms(&network, v));
@@ -1274,7 +1349,7 @@ impl DashPay {
         join_until: Option<u64>,
         now: u64,
     ) -> Result<Option<NameOutcome>, NameError> {
-        match registration_step(found, &ask.identity, join_until, now) {
+        match registration_step(found, Some(&ask.identity), join_until, now) {
             Ok(Some(outcome)) => Ok(Some(
                 Self::settle(session, wallet, locks, ask, kind, outcome).await?,
             )),

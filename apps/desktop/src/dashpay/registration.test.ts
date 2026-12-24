@@ -100,13 +100,13 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), { kind: "locked" }, false)).toMatchObject({ tone: "problem" });
     expect(availabilityLine(check(true), { kind: "invalid", rules: ["minLength"] }, false)).toMatchObject({ tone: "problem" });
-    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false)?.text).toMatch(/Someone else asked/);
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1, joinable: false }, false)?.text).toMatch(/Someone else asked/);
     expect(availabilityLine(check(true), { kind: "unknown" }, false)).toMatchObject({ text: "Could not check availability. You can still continue.", tone: "neutral" });
   });
 
   it("D3: Continue on available, an open contest or an unknown answer; never while pending or refused", () => {
     expect(canChoose(check(true), { kind: "available", contested: true, votePollMs: null }, false)).toBe(true);
-    expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2 }, false)).toBe(true);
+    expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2, joinable: true }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "unknown" }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "available", contested: false, votePollMs: null }, true)).toBe(false);
     expect(canChoose(check(true), undefined, false)).toBe(false);

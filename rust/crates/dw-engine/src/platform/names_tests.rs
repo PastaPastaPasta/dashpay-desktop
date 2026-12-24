@@ -199,7 +199,8 @@ fn the_vote_state_verdicts() {
         open.availability,
         NameAvailability::ContestOpen {
             ends_at: None,
-            contenders: 2
+            contenders: 2,
+            joinable: false,
         }
     );
     assert_eq!(open.contenders, vec![id(2), id(3)]);
@@ -208,7 +209,8 @@ fn the_vote_state_verdicts() {
 #[test]
 fn the_registration_steps() {
     let me = id(1);
-    let step = |found: &Lookup, until: Option<u64>| registration_step(found, &me, until, 1_000);
+    let step =
+        |found: &Lookup, until: Option<u64>| registration_step(found, Some(&me), until, 1_000);
     let code = |r: Result<Option<NameOutcome>, NameError>| r.unwrap_err().code();
     let verdict = Lookup::verdict;
 
@@ -246,6 +248,7 @@ fn the_registration_steps() {
         availability: NameAvailability::ContestOpen {
             ends_at: Some(5_000),
             contenders: u32::try_from(contenders.len()).unwrap(),
+            joinable: false,
         },
         contenders,
     };
@@ -332,6 +335,90 @@ fn the_join_deadline_is_the_poll_less_the_join_window_before_the_end() {
     ] {
         assert_eq!(join_deadline(end, &network, version), end - 45 * 60);
     }
+}
+
+/// Paying for a contested name stops an hour before mainnet's join deadline
+/// and 10 minutes before a test network's; a name already paid for has until
+/// the deadline itself.
+#[test]
+fn a_contested_name_is_paid_for_only_well_before_its_deadline() {
+    let version = PlatformVersion::latest();
+    let end = 1_800_000_000;
+    let found = contest_with(vec![id(2)], Some(end));
+    for (network, left, margin) in [
+        (DashNetwork::Mainnet, 7 * 24 * 3600, 3600),
+        (DashNetwork::Testnet, 45 * 60, 600),
+        (DashNetwork::Regtest, 45 * 60, 600),
+    ] {
+        let on = (&network, version);
+        let deadline = end - left;
+        let pay = |now| contest_entry(&found, None, on, now).map_err(|e| e.code());
+        let shown = |now| match shown_availability(found.clone(), &[id(7)], on, now) {
+            NameAvailability::ContestOpen {
+                ends_at: Some(at),
+                contenders: 1,
+                joinable,
+            } if at == end => joinable,
+            other => panic!("{other:?}"),
+        };
+        for (now, open) in [
+            (deadline - margin - 1, true),
+            (deadline - margin, false),
+            (deadline - 1, false),
+            (deadline, false),
+            (end, false),
+            (end + 1, false),
+        ] {
+            let want = if open {
+                Ok(())
+            } else {
+                Err("name.contest_open")
+            };
+            assert_eq!(pay(now), want, "{network:?} at {now}");
+            assert_eq!(shown(now), open, "{network:?} at {now}");
+        }
+        let until = Some(join_deadline(end, &network, version));
+        assert_eq!(
+            registration_step(&found, None, until, deadline - 1),
+            Ok(None),
+            "{network:?}: a paid name's last second"
+        );
+    }
+}
+
+/// What nobody can be shown to join: no known end, a vote-state page too full
+/// to price. The wallet's own contest stays joinable throughout: asked for
+/// again, it costs nothing.
+#[test]
+fn a_contest_of_unknown_end_is_joinable_only_for_its_contender() {
+    let on = (&DashNetwork::Mainnet, PlatformVersion::latest());
+    let now = 1_800_000_000;
+    let crowded: Vec<Identifier> = (2..=101).map(id).collect();
+    let joinable = |found: &Lookup, own: &[Identifier]| {
+        matches!(
+            shown_availability(found.clone(), own, on, now),
+            NameAvailability::ContestOpen { joinable: true, .. }
+        )
+    };
+    for (found, code) in [
+        (contest_with(vec![id(2)], None), "platform.unavailable"),
+        (
+            contest_with(crowded, Some(now + 13 * 24 * 3600)),
+            "name.contest_open",
+        ),
+        (contest_with(vec![id(2)], Some(1)), "name.contest_open"),
+    ] {
+        let refused = contest_entry(&found, None, on, now).unwrap_err();
+        assert_eq!(refused.code(), code);
+        assert!(!joinable(&found, &[]) && !joinable(&found, &[id(150)]));
+        assert!(joinable(&found, &[id(150), id(2)]));
+    }
+    // Every other answer is passed on as it is.
+    let taken = Lookup::verdict(NameAvailability::Taken { owner: b58(3) });
+    assert_eq!(
+        shown_availability(taken.clone(), &[id(3)], on, now),
+        taken.availability
+    );
 }
 
 struct NullSink;
@@ -868,6 +955,7 @@ fn contest_with(contenders: Vec<Identifier>, ends_at: Option<u64>) -> Lookup {
         availability: NameAvailability::ContestOpen {
             ends_at,
             contenders: u32::try_from(contenders.len()).unwrap(),
+            joinable: false,
         },
         contenders,
     }

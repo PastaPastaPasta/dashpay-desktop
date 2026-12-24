@@ -127,7 +127,7 @@ export function existingNameQuote(dp: DashPayWorld, request: RegistrationRequest
 export const NETWORK_NAMES: Record<string, NameAvailability> = {
   b0b: { kind: "taken", owner: IDENTITY.bob },
   "ma11ory": { kind: "taken", owner: IDENTITY.mallory },
-  car01: { kind: "contestOpen", endsAt: secs(FIXTURE_NOW) + 5 * 24 * 3600, contenders: 2 },
+  car01: { kind: "contestOpen", endsAt: secs(FIXTURE_NOW) + 5 * 24 * 3600, contenders: 2, joinable: true },
   "sat0sh1": { kind: "locked" },
   // A plain name taken, for the instant username's form (DP1-09 D4 reversed).
   a11ce3: { kind: "taken", owner: IDENTITY.mallory },
