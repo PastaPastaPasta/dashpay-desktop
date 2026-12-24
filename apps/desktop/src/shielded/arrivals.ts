@@ -2,7 +2,7 @@
 // for Dash on its way there (transfer/shieldArriving.ts). It only watches: no move is sent, tried again
 // or finished from here.
 
-import type { ShieldOutcome } from "../api/generated/types";
+import type { ShieldOutcome, ShieldState } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 
 export interface ShieldMove {
@@ -83,17 +83,21 @@ export function shieldSending(walletId: string, duffs: number): (outcome: Shield
   };
 }
 
-/** A finish of an open lock starts. Returns its end: whether Platform took the lock. */
-export function shieldFinishing(walletId: string, lock: { txid: string; duffs: number; waits: boolean; checking: boolean }): (applied: boolean) => void {
+/** What a finish came to: `null` when it was refused, cancelled or not run. */
+export type FinishedAs = ShieldState["kind"] | null;
+
+/** A finish of an open lock starts. Returns its end. */
+export function shieldFinishing(walletId: string, lock: { txid: string; duffs: number; waits: boolean; checking: boolean }): (came: FinishedAs) => void {
   const { txid } = lock;
   const before = moveOf(walletId, txid);
   const duffs = before?.duffs ?? gainOf(lock.duffs);
   const waits = lock.waits && before?.state !== "refused";
   if (waits) put(walletId, txid, txid, "running", duffs);
-  return (applied) => {
+  return (came) => {
     // One being checked may have landed long ago: the balance may hold it already.
-    if (applied && !lock.checking) put(walletId, txid, txid, "landed", duffs);
-    else if (waits) put(walletId, txid, txid, "sent", duffs);
+    if (came === "applied" && !lock.checking) put(walletId, txid, txid, "landed", duffs);
+    // A refused one that got past the refusal goes on by itself again.
+    else if (waits || (came === "proofWaiting" && !lock.checking)) put(walletId, txid, txid, "sent", duffs);
   };
 }
 

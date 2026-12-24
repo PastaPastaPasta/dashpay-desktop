@@ -12,7 +12,7 @@ import { myQr } from "../../contacts/add";
 import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
 import { ActionBar } from "../../components/ActionBar";
-import { DashButton } from "../../components/basics";
+import { DashButton, SlotLabel } from "../../components/basics";
 import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../components/sheet";
@@ -833,6 +833,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const { step, rows, coreState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
   const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
   const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
+  const asksForDash = shortfall === null || shortfall.kind === "add";
+  const receiveDash = t("dashpay.topUp.shortfall.receive");
   const waitingForSync = isWaitingForSync(inputs.status);
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
@@ -913,7 +915,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
           <p className="registration-line" data-testid="registration-no-funds">
             {waitingForSync ? REG_COPY.name.syncWait
               : shortfall === null ? t("transfer.loading")
-              : wiz.identityOnly && shortfall.kind !== "held" ? t("dashpay.identityOnly.short", { amount: inputs.amount(roundedCost(core.totalDuffs)) })
+              : wiz.identityOnly && shortfall.kind === "add" ? t("dashpay.identityOnly.short", { amount: inputs.amount(roundedCost(core.totalDuffs)) })
+              : wiz.identityOnly && shortfall.kind === "arriving" ? t("common.fundsConfirming", { amount: inputs.amount(elsewhere!.arriving) })
               : shortfall.text}
           </p>
         )}
@@ -966,9 +969,9 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
                 </DashButton>
               )}
             </>
-          ) : step.kind === "short" ? shortfall?.kind !== "held" && (
-            <DashButton variant="filledBlue" data-testid="registration-receive" disabled={shortfall === null} onClick={() => navigate("receive")}>
-              {t("dashpay.topUp.shortfall.receive")}
+          ) : step.kind === "short" ? (
+            <DashButton variant="filledBlue" data-testid={asksForDash ? "registration-receive" : "registration-next"} disabled={shortfall === null} aria-disabled={!asksForDash || undefined} onClick={() => asksForDash && navigate("receive")}>
+              <SlotLabel label={asksForDash ? receiveDash : REG_COPY.name.next} other={asksForDash ? REG_COPY.name.next : receiveDash} />
             </DashButton>
           ) : (
             <DashButton variant="filledBlue" type="submit" data-testid="registration-next" disabled={waitingForSync || chosen === undefined || chosen.reason !== null}>

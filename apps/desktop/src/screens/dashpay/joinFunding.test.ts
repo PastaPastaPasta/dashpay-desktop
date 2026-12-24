@@ -7,6 +7,7 @@ import type { PendingShield, Utxo } from "../../api/generated/types";
 import { QUERY_DEFAULTS } from "../../api/queryDefaults";
 import { BackendContext, keys } from "../../api/queries";
 import { IpcBackend } from "../../api/tauri";
+import { device } from "../../app/device";
 import { ui } from "../../app/ui";
 import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { installFixture } from "../../fixture";
@@ -76,13 +77,13 @@ function start(scenario: "empty" | "empty-activity", shielded: Record<string, un
     await new Promise((r) => setTimeout(r, 5));
     await Promise.all(queries().filter((q) => q.queryKey[0] === "dashpay" && JSON.stringify(q.queryKey).includes(part)).map((q) => q.fetch().catch(() => undefined)));
   };
-  const step = () => wizardFor(backend, walletId).begin({ kind: "core" }, "source");
+  const step = (identityOnly = false) => wizardFor(backend, walletId).begin({ kind: "core", identityOnly }, "source");
   return { world, backend, client, page, settled, quotes, dash, step, finisher, shields, reread };
 }
 
 const has = (html: string, id: string) => html.includes(`data-testid="${id}"`);
 const tag = (html: string, id: string) => html.match(new RegExp(`<[^>]*data-testid="${id}"[^>]*>`))?.[0] ?? "";
-const off = (html: string, id: string) => / disabled(=|>| )/.test(tag(html, id));
+const off = (html: string, id: string) => / (aria-)?disabled(=|>| )/.test(tag(html, id));
 const kind = (html: string) => tag(html, "registration-pay-with").match(/data-kind="([^"]+)"/)?.[1];
 
 const TXID = "0".repeat(64);
@@ -507,14 +508,14 @@ describe("the wording around what is arriving and held", () => {
   });
 
   it("the page holds its button, and says nothing, until the coins say whether Dash is to be added", async () => {
-    for (const [coins, says, receives] of [
-      [[], "Add about 0.031 tDASH to create a username.", true],
-      [[coin(3_100_000, UNSEEN)], "Your Dash is arriving.", true],
-      [[coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], "Your Dash can’t be used for this yet: 0.05 tDASH locked", false],
+    for (const [coins, says, receives, unconfirmed] of [
+      [[], "Add about 0.031 tDASH to create a username.", true, 0],
+      [[coin(3_100_000, UNSEEN)], "Your Dash is arriving.", false, 3_100_000],
+      [[coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], "Your Dash can’t be used for this yet: 0.05 tDASH locked", false, 0],
     ] as const) {
       const app = start("empty-activity");
       const total = coins.reduce((n, c) => n + c.amount, 0);
-      app.dash([...coins], receives ? 0 : total, receives ? total : 0);
+      app.dash([...coins], total - unconfirmed, unconfirmed);
       const utxos = app.backend.utxos.bind(app.backend);
       app.backend.utxos = () => new Promise(() => {});
       await Promise.race([app.settled(), new Promise((r) => setTimeout(r, 300))]);
@@ -528,7 +529,37 @@ describe("the wording around what is arriving and held", () => {
       const read = await app.settled();
       expect(read).toContain(`<span data-testid="join-shortfall">${says}`);
       expect(has(read, "join-receive")).toBe(receives);
+      expect(off(read, "join-create")).toBe(!receives);
       clearMocks();
+    }
+  });
+
+  it("the step asks for Dash only when it is missing: with enough on its way, Continue waits", async () => {
+    for (const [identityOnly, says] of [[false, "Your Dash is arriving. You can create a username once it confirms."], [true, "0.031 tDASH is still confirming. Try again in a few minutes."]] as const) {
+      const app = start("empty-activity");
+      app.dash([coin(3_100_000, UNSEEN)], 0, 3_100_000);
+      app.step(identityOnly);
+      const step = await app.settled();
+      expect(kind(step)).toBe("short");
+      expect(step).toContain(says);
+      expect(has(step, "registration-receive")).toBe(false);
+      expect(off(step, "registration-next")).toBe(true);
+      clearMocks();
+    }
+  });
+
+  it("on a phone the line gives its amounts their unit, as a window's does", async () => {
+    const { mobile } = device.info;
+    device.info.mobile = true;
+    try {
+      const app = start("empty-activity");
+      app.dash([coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], 5_000_000);
+      const says = "Your Dash can’t be used for this yet: 0.05 tDASH locked.";
+      expect(await app.settled()).toContain(says);
+      app.step();
+      expect(await app.settled()).toContain(says);
+    } finally {
+      device.info.mobile = mobile;
     }
   });
 

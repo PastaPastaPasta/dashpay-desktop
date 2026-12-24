@@ -62,8 +62,14 @@ test("Dash that arrives turns the page into the usual one, and nothing moves", a
   await receive(page).focus();
   await setDash(page, 3_100_000, "confirming");
   await expect(shortfall(page)).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
-  await expect(create(page)).toHaveCount(0);
+  // Nothing to add any more: Create username waits, keeps the focus, and takes no press.
+  await expect(receive(page)).toHaveCount(0);
+  await expect(create(page)).toBeDisabled();
+  await expect(create(page)).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("registration-pay-with")).toHaveCount(0);
   expect(await places(page)).toEqual(before);
+  expect(await seriousAxeViolations(page)).toEqual([]);
   await setDash(page, 3_100_000);
   await expect(create(page)).toBeEnabled();
   await expect(create(page)).toBeFocused();
@@ -172,6 +178,29 @@ test("C, Dash locked in the wallet: the page and the step say where it is, not t
   await setDash(page, 5_000_000, "locked");
   await expect(page.getByTestId("registration-no-funds")).toHaveText(says);
   await expect(page.getByTestId("registration-receive")).toHaveCount(0);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+});
+
+test("the payment step while Dash arrives: Continue waits in the place of Receive Dash, with its focus", async ({ page }) => {
+  const errors = await open(page, "empty-activity");
+  await setDash(page, 3_100_000);
+  await create(page).click();
+  await setDash(page, 0);
+  const receiveDash = page.getByTestId("registration-receive");
+  await receiveDash.focus();
+  const at = await receiveDash.boundingBox();
+  await setDash(page, 3_100_000, "confirming");
+  await expect(page.getByTestId("registration-no-funds")).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
+  const next = page.getByTestId("registration-next");
+  await expect(receiveDash).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await expect(next).toBeFocused();
+  expect(await next.boundingBox()).toEqual(at);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("registration-no-funds")).toBeVisible();
+  await setDash(page, 3_100_000);
+  await expect(page.getByTestId("privacy-shield-first")).toBeEnabled();
+  expect(errors).toEqual([]);
 });
 
 test("F, Platform does not answer: no Dash is asked for, and the step says which balance could not be read", async ({ page }) => {
@@ -353,7 +382,7 @@ for (const [width, height] of [[1280, 820], [920, 600]] as const)
       const at: Record<string, unknown> = {};
       for (const [duffs, how] of [[0, "spendable"], [1_500_000, "spendable"], [3_100_000, "confirming"], [3_100_000, "spendable"]] as const) {
         await setDash(page, duffs, how);
-        await expect(duffs === 3_100_000 && how === "spendable" ? create(page) : receive(page)).toBeVisible();
+        await expect(duffs === 3_100_000 ? create(page) : receive(page)).toBeVisible();
         expect(await overflow(page), `${tag} ${duffs} ${how}`).toEqual([]);
         at[`${duffs} ${how}`] = await places(page);
       }

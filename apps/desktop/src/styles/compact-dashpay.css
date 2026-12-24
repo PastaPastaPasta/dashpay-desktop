@@ -891,6 +891,11 @@
   flex-basis: 100%;
 }
 
+[data-layout="compact"] :is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card));
+  color: var(--dw-role-text-on-hero);
+}
+
 [data-layout="compact"] .join-actions.action-bar > [data-testid="join-invitation"] {
   flex-basis: 100%;
   order: 2;

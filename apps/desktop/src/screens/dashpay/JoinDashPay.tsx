@@ -229,7 +229,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // Shielded funds that will pay, or may: resting, on their way, held by an earlier payment, or not scanned yet.
   const showReadiness = join !== null && (funds.shielded === "yes" || funds.shielded === "unknown" || pools.shieldedHold !== null);
   const receiveDash = tr("dashpay.topUp.shortfall.receive");
-  const receives = shortfall !== null && shortfall.kind !== "held";
+  const receives = shortfall?.kind === "add";
+  // Enough is there or on its way: Create username waits for it, and keeps the focus meanwhile.
+  const waitsForDash = shortfall !== null && !receives;
   const [sheet, setSheet] = useState<"faq" | "invitation" | null>(null);
   const [mixPrompt, setMixPrompt] = useState(false);
   const continueFromCore = () => {
@@ -452,8 +454,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               <DashButton
                 variant="filledBlue"
                 data-testid={receives ? "join-receive" : "join-create"}
-                disabled={(model.waiting && !waitingForSync) || reading || shortfall?.kind === "held"}
-                onClick={() => (receives ? navigate("receive") : wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync))}
+                disabled={(model.waiting && !waitingForSync) || reading}
+                aria-disabled={waitsForDash || undefined}
+                onClick={() => waitsForDash ? undefined : (receives ? navigate("receive") : wiz.begin({ kind: "core" }, waitingForSync ? "name" : "source", waitingForSync))}
               >
                 <SlotLabel label={receives ? receiveDash : JOIN_COPY.create} other={receives ? JOIN_COPY.create : receiveDash} />
               </DashButton>

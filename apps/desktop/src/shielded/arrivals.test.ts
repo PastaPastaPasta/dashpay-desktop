@@ -60,10 +60,10 @@ describe("one record per move into Shielded", () => {
     const ended = shieldFinishing(W, { ...listed(), checking: false });
     status(0, 1, { pendingShields: [] });
     expect(duffs()).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
-    ended(true);
+    ended("applied");
     expect(duffs()).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
     forgetShieldMoves();
-    shieldFinishing(W, { ...listed(), checking: false })(false);
+    shieldFinishing(W, { ...listed(), checking: false })(null);
     expect(duffs([listed()])).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
   });
 
@@ -71,13 +71,37 @@ describe("one record per move into Shielded", () => {
     shieldSending(W, GAIN)(outcome("notApplied"));
     const again = shieldFinishing(W, { ...listed(), checking: false });
     expect(duffs([listed()])).toBeNull();
-    again(true);
+    again("applied");
     expect(duffs()).toBe(GAIN);
     forgetShieldMoves();
     const check = shieldFinishing(W, { ...listed({ waits: false }), checking: true });
     expect(duffs()).toBeNull();
-    check(true);
+    check("applied");
     expect(duffs()).toBeNull();
+  });
+
+  it("a refused one whose Finish waits for its proof is on its way again, worth what it was", () => {
+    shieldSending(W, GAIN)(outcome("notApplied"));
+    shieldFinishing(W, { ...listed(), checking: false })("proofWaiting");
+    expect(moves()).toMatchObject([{ txid: LOCK, state: "sent", duffs: GAIN, left: GAIN }]);
+    expect(duffs([listed()])).toBe(GAIN);
+    // Also one whose last finish failed, so that the list no longer waits for it; never one being checked.
+    forgetShieldMoves();
+    shieldFinishing(W, { ...listed({ waits: false }), checking: false })("proofWaiting");
+    expect(duffs([listed()])).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
+    forgetShieldMoves();
+    shieldFinishing(W, { ...listed({ waits: false }), checking: true })("proofWaiting");
+    expect(moves()).toEqual([]);
+  });
+
+  it("a refused one refused again, or whose Finish was cancelled, still waits for the user", () => {
+    for (const came of ["notApplied", "consumptionUnknown", null] as const) {
+      forgetShieldMoves();
+      shieldSending(W, GAIN)(outcome("notApplied"));
+      shieldFinishing(W, { ...listed(), checking: false })(came);
+      expect(moves()).toMatchObject([{ txid: LOCK, state: "refused", duffs: GAIN }]);
+      expect(duffs([listed()])).toBeNull();
+    }
   });
 
   it("a lock of an earlier session leaves room for the fee it was not told", () => {

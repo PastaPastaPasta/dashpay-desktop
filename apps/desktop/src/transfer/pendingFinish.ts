@@ -10,7 +10,7 @@ import { isAppError } from "../api/backend";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome, TxCounterparty } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { Model } from "../onboarding/model";
-import { shieldFinishing } from "../shielded/arrivals";
+import { shieldFinishing, type FinishedAs } from "../shielded/arrivals";
 import type { QuietFinish } from "../shielded/flow";
 
 export type PendingKind = "shielded" | "platform";
@@ -143,7 +143,7 @@ export class PendingFinisher extends Model {
     private readonly now: () => number = Date.now,
     private readonly store: SeenStore = { load: () => ({}), save: () => undefined },
     /** A finish of a move into this wallet's Shielded balance starts; returns its end. */
-    private readonly finishing: (lock: { txid: string; duffs: number; waits: boolean; checking: boolean }) => (applied: boolean) => void = () => () => undefined,
+    private readonly finishing: (lock: { txid: string; duffs: number; waits: boolean; checking: boolean }) => (came: FinishedAs) => void = () => () => undefined,
   ) {
     super();
     this.#seen = store.load();
@@ -216,13 +216,13 @@ export class PendingFinisher extends Model {
   async #watched<T extends QuietFinish<Outcome> | null>(kind: PendingKind, txid: string, run: () => Promise<T>): Promise<T> {
     const s = kind === "shielded" ? this.#inputs.shields?.find((l) => l.txid === txid && !paysOther(l)) : undefined;
     const ended = s && this.finishing({ txid, duffs: s.duffs, waits: this.shieldWaits(s).waits, checking: s.consumptionUnknown });
-    let applied = false;
+    let came: FinishedAs = null;
     try {
       const got = await run();
-      applied = got?.kind === "ran" && got.outcome.state.kind === "applied";
+      if (got?.kind === "ran") came = (got.outcome as ShieldOutcome).state.kind;
       return got;
     } finally {
-      ended?.(applied);
+      ended?.(came);
     }
   }
 

@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome } from "../api/generated/types";
+import { forgetShieldMoves, shieldArrivals } from "../shielded/arrivals";
 import type { QuietFinish } from "../shielded/flow";
-import { inFlightDuffs, LATE_MS, MAX_TRIES, NEEDS_USER_RECHECK_MS, PendingFinisher, RETRY_MS, type PendingInputs, type QuietFinisher, type SeenStore } from "./pendingFinish";
+import { inFlightDuffs, LATE_MS, MAX_TRIES, NEEDS_USER_RECHECK_MS, PendingFinisher, pendingFinisherFor, resetPendingFinishers, RETRY_MS, type PendingInputs, type QuietFinisher, type SeenStore } from "./pendingFinish";
 
 const appError = (code: string) => Object.assign(new Error(code), { code, data: null, __appError: true });
 
@@ -217,7 +218,7 @@ describe("safety", () => {
     expect(shielded.calls).toHaveLength(2);
   });
 
-  it("tells of each finish of a move into Shielded, its own and the user's: the amount before it, then whether it landed", async () => {
+  it("tells of each finish of a move into Shielded, its own and the user's: the amount before it, then what it came to", async () => {
     const told: string[] = [];
     let answer: QuietFinish<ShieldOutcome> = applied;
     const flow = fakeFlow<ShieldOutcome>(() => {
@@ -227,7 +228,7 @@ describe("safety", () => {
     });
     const finisher: PendingFinisher = new PendingFinisher({ shielded: flow, platform: fakeFlow(() => fundApplied) }, () => 1, memoryStore(), (lock) => {
       told.push(`${lock.txid} ${lock.duffs} ${lock.waits} ${lock.checking}`);
-      return (landed) => told.push(`${lock.txid} ${landed}`);
+      return (came) => told.push(`${lock.txid} ${came}`);
     });
     made.push(finisher);
     const list = async (...shields: PendingShield[]) => {
@@ -235,13 +236,29 @@ describe("safety", () => {
       await new Promise((r) => setTimeout(r, 0));
       return told.splice(0);
     };
-    expect(await list(shield())).toEqual(["a 100000000 true false", "a true"]);
+    expect(await list(shield())).toEqual(["a 100000000 true false", "a applied"]);
     answer = { kind: "refused", error: appError("x"), ran: true };
-    expect(await list(shield({ txid: "b" }))).toEqual(["b 100000000 true false", "b false"]);
+    expect(await list(shield({ txid: "b" }))).toEqual(["b 100000000 true false", "b null"]);
     expect(await list(shield({ txid: "c", consumptionUnknown: true }), shield({ txid: "d", recipient: "tdash1z" }))).toEqual([]);
     await finisher.byUser("shielded", "d", async () => applied as never);
     await finisher.byUser("shielded", "c", async () => applied as never);
-    expect(told).toEqual(["c 100000000 false true", "c true"]);
+    expect(told).toEqual(["c 100000000 false true", "c applied"]);
+  });
+
+  it("the wallet's own finisher keeps each on its record, from before its call to after it", async () => {
+    resetPendingFinishers();
+    forgetShieldMoves();
+    const kept = () => shieldArrivals("w").moves.map(({ txid, duffs, state }) => ({ txid, duffs, state }));
+    const during: ReturnType<typeof kept>[] = [];
+    const flow = fakeFlow<ShieldOutcome>(() => (during.push(kept()), applied));
+    const finisher = pendingFinisherFor("w", { shielded: flow, platform: fakeFlow(() => fundApplied) });
+    made.push(finisher);
+    // 0.05 Dash, enough for a username with room for a fee it was not told.
+    finisher.update({ shields: [shield({ duffs: 5_000_000 })], funds: [], shieldReady: true });
+    await vi.waitFor(() => expect(kept()).toEqual([{ txid: "a", duffs: 4_700_000, state: "landed" }]));
+    expect(during).toEqual([[{ txid: "a", duffs: 4_700_000, state: "running" }]]);
+    resetPendingFinishers();
+    forgetShieldMoves();
   });
 
   it("turns late when its time passes, with no new read", async () => {

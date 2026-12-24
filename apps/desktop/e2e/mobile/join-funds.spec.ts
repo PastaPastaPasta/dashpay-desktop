@@ -36,6 +36,8 @@ test("with no Dash: what to add and Receive Dash; Dash that arrives moves nothin
   expect(await places(page)).toEqual(before);
   await setDash(page, 3_100_000, "confirming");
   await expect(line).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
+  await expect(page.getByTestId("join-receive")).toHaveCount(0);
+  await expect(page.getByTestId("join-create")).toBeDisabled();
   expect(await places(page)).toEqual(before);
   await setDash(page, 3_100_000);
   await expect(page.getByTestId("join-create")).toBeEnabled();
@@ -186,12 +188,13 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
       const at: Record<string, unknown> = {};
       for (const [duffs, how] of [[0, "spendable"], [1_500_000, "spendable"], [3_100_000, "confirming"]] as const) {
         await setDash(page, duffs, how);
-        await expect(page.getByTestId("join-receive")).toBeVisible();
+        await expect(page.getByTestId(how === "confirming" ? "join-create" : "join-receive")).toBeVisible();
         expect(await horizontalOverflow(page), `${tag} ${duffs}`).toEqual([]);
         at[how + duffs] = await places(page);
       }
       await setDash(page, 5_000_000, "locked");
       await expect(page.getByTestId("join-create")).toBeDisabled();
+      await expect(page.getByTestId("join-shortfall")).toContainText(/0[.,٫]05 tDASH/);
       expect(await horizontalOverflow(page), `${tag} locked`).toEqual([]);
       at.locked = await places(page);
       for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at.spendable0);

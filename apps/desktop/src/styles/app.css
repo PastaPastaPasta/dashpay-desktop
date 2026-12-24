@@ -8377,6 +8377,12 @@ button.bell-row-open:focus-visible {
   margin-top: var(--dw-space-s);
 }
 
+/* Off while the wallet waits for Dash that is there or on its way: it keeps its focus, and looks disabled. */
+:is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: var(--dw-c-button-tinted-gray-background);
+  color: var(--dw-role-text-tertiary);
+}
+
 .join-actions .dashpay-card-note {
   align-self: center;
   margin: 0;

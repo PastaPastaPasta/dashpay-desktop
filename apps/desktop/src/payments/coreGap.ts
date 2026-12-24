@@ -24,7 +24,7 @@ export function useCoreGap(walletId: string, network: NetworkInfo, offered: numb
  * spendable, and all of it by name, CoinJoin's included where Home shows that apart. `undefined`
  * while unread; `offered` `null` reads no coins. */
 export function useDashElsewhere(walletId: string, network: NetworkInfo, offered: number | null): DashElsewhere | undefined {
-  const { gap, parts, apart, amount, coins, read } = useGap(walletId, network, offered, offered !== null);
+  const { gap, parts, apart, amount, coins, read } = useGap(walletId, network, offered, offered !== null, true);
   if (offered === null || !read) return undefined;
   const all = apart > 0 ? [...parts, { text: inCoinJoinText(amount(apart)) }] : parts;
   const duffs = apart + (gap ? Object.values(gap).reduce((n, part) => n + part, 0) : 0);
@@ -34,7 +34,7 @@ export function useDashElsewhere(walletId: string, network: NetworkInfo, offered
   };
 }
 
-function useGap(walletId: string, network: NetworkInfo, offered: number | null | undefined, enabled = true) {
+function useGap(walletId: string, network: NetworkInfo, offered: number | null | undefined, enabled = true, unit = false) {
   const balanceRead = useBalance(walletId);
   const hero = useHeroSync(walletId);
   const statusRead = useCoinJoinStatus(walletId);
@@ -47,8 +47,9 @@ function useGap(walletId: string, network: NetworkInfo, offered: number | null |
   const read = balanceRead.isFetched && statusRead.isFetched && coinsRead.isFetched;
   // As Overview draws it, its sync reading included (a scan in progress shows Dash whole).
   const home = balance ? homeBalance(balance, "absent", "absent", status, hero, 0, shown.phone).pools.core : null;
-  // Short amounts, as Home's own "0.20 pending": a phone's without the unit, a window's with it.
-  const amount = (d: number) => (discreet ? shown.masked() : shown.phone ? shown.brief(d) : `${shown.brief(d)} ${shown.name}`);
+  // Short amounts, as Home's own "0.20 pending": a phone's without the unit, a window's with it. In a
+  // sentence (`unit`) a phone's has it too.
+  const amount = (d: number) => (discreet ? shown.masked() : shown.phone && !unit ? shown.brief(d) : `${shown.brief(d)} ${shown.name}`);
   const money = coinJoinMoney(status, shown.phone);
   const gap = coreGap(home, offered, { balance, coins, coinjoin: money });
   return { gap, parts: coreGapParts(gap, amount), apart: money && !money.inHomeDash ? money.duffs : 0, amount, coins, read };

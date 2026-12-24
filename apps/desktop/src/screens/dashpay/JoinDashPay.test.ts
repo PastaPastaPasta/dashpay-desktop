@@ -189,8 +189,11 @@ describe("JoinDashPayPage with no Dash", () => {
     expect(state.identityReads).toBe(0);
   });
 
-  it("says Dash on its way is arriving", () => {
-    expect(renderPage({ ...broke, pending: 3_100_000 })).toContain("Your Dash is arriving.");
+  it("with enough Dash on its way, says so beside Create username, off but still able to hold the focus", () => {
+    const html = renderPage({ ...broke, pending: 3_100_000 });
+    expect(html).toContain("Your Dash is arriving.");
+    expect(has(html, "join-receive")).toBe(false);
+    expect(html).toMatch(/<button(?=[^>]*data-testid="join-create")(?=[^>]*aria-disabled="true")(?![^>]* disabled)/);
   });
 
   it("shows Create username when Platform or Shielded can pay, and while one is unread", () => {
