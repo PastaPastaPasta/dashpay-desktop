@@ -140,33 +140,50 @@ fn decode_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
     let (width, height) = luma.dimensions();
     let slices = slices(width, height);
     if slices.len() == 1 {
-        return decode_slice_with_rxing(luma);
+        return decode_slice_with_rxing(luma)
+            .into_iter()
+            .map(|code| (code.corner, code.text))
+            .collect();
     }
-    let mut found: Vec<((i32, i32), String)> = Vec::new();
+    let mut found: Vec<RxingCode> = Vec::new();
     for (left, width) in slices {
         let slice = image::imageops::crop_imm(&luma, left, 0, width, height).to_image();
-        for ((y, x), text) in decode_slice_with_rxing(slice) {
-            let x = x + left as i32;
-            // Two slices read a code in their overlap at the same place, give or take a pixel; two
-            // codes are at least 21 pixels apart.
-            let known = found.iter().any(|((y0, x0), text0)| {
-                *text0 == text && y0.abs_diff(y) < 10 && x0.abs_diff(x) < 10
+        for mut code in decode_slice_with_rxing(slice) {
+            code.corner.1 += left as i32;
+            code.center.1 += left as f32;
+            // Two slices read a code in their overlap at the same place, give or take a pixel; the
+            // centers of two codes are at least 21 pixels apart.
+            let known = found.iter().any(|other| {
+                other.text == code.text
+                    && (other.center.0 - code.center.0).abs() < 10.0
+                    && (other.center.1 - code.center.1).abs() < 10.0
             });
             if !known {
-                found.push(((y, x), text));
+                found.push(code);
             }
         }
     }
     found
+        .into_iter()
+        .map(|code| (code.corner, code.text))
+        .collect()
+}
+
+/// A code `rxing` read, its places as (y, x).
+struct RxingCode {
+    corner: (i32, i32),
+    center: (f32, f32),
+    text: String,
 }
 
 /// The left edge and width of each part of a `width` × `height` image that `rxing` reads: the
 /// whole image, unless it is over `MAX_SLICE_WIDTH` and four times as wide as it is tall. Slices
 /// overlap by at least twice the height, more than a readable code is wide, so each code is whole
-/// in one of them.
+/// in one of them. An image under 40 pixels high stays whole: `rxing` has one threshold for all of
+/// it, and few rows to search.
 fn slices(width: u32, height: u32) -> Vec<(u32, u32)> {
     let slice = height.saturating_mul(4).max(MAX_SLICE_WIDTH);
-    if width <= slice {
+    if width <= slice || height < 40 {
         return vec![(0, width)];
     }
     // On the binarizer's 8 px blocks, for the thresholds of the whole image.
@@ -177,7 +194,7 @@ fn slices(width: u32, height: u32) -> Vec<(u32, u32)> {
         .collect()
 }
 
-fn decode_slice_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
+fn decode_slice_with_rxing(luma: GrayImage) -> Vec<RxingCode> {
     let (w, h) = (luma.width(), luma.height());
     let raw = luma.into_raw();
     let Ok(src) = Luma8LuminanceSource::new(raw, w, h) else {
@@ -202,13 +219,20 @@ fn decode_slice_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
                 .contains_key(&RXingResultMetadataType::STRUCTURED_APPEND_SEQUENCE)
         })
         .map(|result| {
-            let corner = result
-                .getRXingResultPoints()
+            let points = result.getRXingResultPoints();
+            let corner = points
                 .iter()
                 .map(|p| (p.y.round() as i32, p.x.round() as i32))
                 .min()
                 .unwrap_or((0, 0));
-            (corner, result.getText().to_owned())
+            let mean = |of: fn(&rxing::Point) -> f32| {
+                points.iter().map(of).sum::<f32>() / points.len().max(1) as f32
+            };
+            RxingCode {
+                corner,
+                center: (mean(|p| p.y), mean(|p| p.x)),
+                text: result.getText().to_owned(),
+            }
         })
         .collect()
 }
@@ -402,16 +426,22 @@ mod tests {
 
     #[test]
     fn slices_overlap_by_more_than_a_code_and_leave_photos_whole() {
-        for (w, h) in [(4032, 3024), (8192, 100), (12_000, 3000), (3000, 13_000)] {
+        for (w, h) in [
+            (4032, 3024),
+            (8192, 100),
+            (12_000, 3000),
+            (3000, 13_000),
+            (1_000_000, 39),
+        ] {
             assert_eq!(slices(w, h), [(0, w)], "{w}x{h}");
         }
         for (w, h) in [
-            (8193, 1),
+            (8193, 40),
             (8200, 2049),
             (12_001, 3000),
             (12_649, 3162),
             (65_366, 244),
-            (13_333_333, 3),
+            (1_000_000, 40),
         ] {
             let slices = slices(w, h);
             assert!(slices.len() > 1, "{w}x{h}");
@@ -423,6 +453,14 @@ mod tests {
             assert_eq!(left + width, w);
             assert!(slices.iter().all(|(_, s)| *s <= (4 * h).max(8192)));
         }
+    }
+
+    /// A code in the overlap of two slices, whose top corners are level: the slices disagree on
+    /// which one is higher.
+    #[test]
+    fn a_code_two_slices_read_a_little_differently_is_read_once() {
+        let png = include_bytes!("../../../../testdata/qr/wide_image_code_in_slice_overlap.png");
+        assert_eq!(decode(png).unwrap().len(), 1);
     }
 
     /// Codes in a very wide image: at its left edge, across the first slice's end, in an overlap
