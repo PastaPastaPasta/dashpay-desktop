@@ -6,7 +6,7 @@ use std::path::Path;
 use refinery::Target;
 use rusqlite::{Connection, OpenFlags, params};
 
-use crate::{AppDb, embedded};
+use crate::{AppDb, AppDbError, embedded};
 
 const INITIAL: i64 = 2026100501;
 const DASHPAY: i64 = 2026100801;
@@ -1915,4 +1915,56 @@ fn request_username_upgrade_keeps_legacy_requests_and_checks_overrides() {
             value
         );
     }
+}
+
+fn record_migration(conn: &Connection, version: i64, name: &str) {
+    conn.execute(
+        "INSERT INTO refinery_schema_history (version, name, applied_on, checksum)
+         VALUES (?1, ?2, '2026-12-23T00:00:00Z', '1')",
+        params![version, name],
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_database_from_a_newer_build_is_refused_as_too_new_and_unchanged() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(crate::APP_DB_FILE);
+    drop(AppDb::open(&path).unwrap());
+    record_migration(
+        &Connection::open(&path).unwrap(),
+        TX_NOTES + 1,
+        "from_a_newer_build",
+    );
+    let before = std::fs::read(&path).unwrap();
+
+    match AppDb::open(&path).err() {
+        Some(AppDbError::SchemaTooNew {
+            migration,
+            supported,
+        }) => {
+            assert_eq!(migration, format!("V{}__from_a_newer_build", TX_NOTES + 1));
+            assert_eq!(supported, TX_NOTES);
+        }
+        other => panic!("{other:?}"),
+    }
+    assert!(std::fs::read(&path).unwrap() == before);
+}
+
+#[test]
+fn a_skipped_migration_of_this_build_is_not_a_newer_build() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join(crate::APP_DB_FILE);
+    drop(AppDb::open(&path).unwrap());
+    Connection::open(&path)
+        .unwrap()
+        .execute(
+            "DELETE FROM refinery_schema_history WHERE version = ?1",
+            [REGISTRATION_TEMPORARY_NAME],
+        )
+        .unwrap();
+    assert!(matches!(
+        AppDb::open(&path).err(),
+        Some(AppDbError::Migration(_))
+    ));
 }

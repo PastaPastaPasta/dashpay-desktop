@@ -708,7 +708,8 @@ call permit when its task lands.
   its marker (an earlier funding's). A ChainLocked self-spend reads `NotSent` over a `Built`/`Broadcast` row.
 - The catch-up's pass (H6 part 2) runs after SPV starts, on every peers 0 → >0, after a journal write succeeds
   following a failed one, and when a wallet is opened; a row stops blocking once its library attempt returned,
-  whatever the result. A stop disarms the passes; a closed wallet's rows block again until its reopen's pass.
+  whatever the result. A stop ends and disarms the passes: a row not yet resumed this
+  session still blocks until the next start's pass. A closed wallet's rows block again until its reopen's pass.
 - Repair's self-spend spends every spendable coin of the funding accounts, the tracked locks' inputs exempt from
   their reservation on this path only, to a fresh receive address. It is refused while any spend of the funding
   accounts' coins is not ChainLocked, and unless it takes an input of every lock the step's calls signed (row or
@@ -2400,6 +2401,20 @@ guards. A flow aborted after the drain is outside every permit, or inside an exp
 session. The journal is closed last, after the manager's shutdown: it is per network, so switching networks closes
 one journal and opens the other. E0-05 owns the cancelation of the bring-up task. This design adds only the lease
 steps.
+
+**Quit.** The app's exit closes every session, with a limit (issue 426):
+1. every encrypted vault locks before the first close and stays locked, also when an unlock is under way
+   (`Vault::end_unlocks`). It is `lock_vault`'s gate and freeze (§8.1): a call admitted before it keeps its permit
+   and ends in the drain, and one that needs another signature then fails `Locked`, as at any lock;
+2. the sessions close as above. The app waits 90 s for that (`QUIT_LIMIT`): the library's own shutdown
+   budgets together (about 86 s), and longer than H and dash-spv's 65 s acceptance wait together, so a payment going out at the quit still gets its message and address-book entry;
+3. on the desktop the process ends itself five seconds later, should the rest of the exit be stuck.
+
+What is still running at the limit ends as a crash would end it (the `kill9` tests). A payment, an asset lock or a
+Shielded spend, or the mark that it may have gone out, is on disk before the hand-off (I1, H-03), so the next start
+resends or settles it. A credit transfer, a withdrawal from an identity, a contact request, a profile change and a
+transition approved for an app keep no record of their own: Platform decides whether they happened, and the next start
+reads it there, as after any quit.
 
 ### 8.6 Other revocations and epoch changes
 

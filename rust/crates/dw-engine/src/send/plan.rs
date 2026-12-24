@@ -574,7 +574,7 @@ mod tests {
         let mut builder = TransactionBuilder::new()
             .set_current_height(1000)
             .set_fee_rate(rate1())
-            .set_selection_strategy(SelectionStrategy::LargestFirst)
+            .set_selection_strategy(SelectionStrategy::SmallestFirst)
             .set_change_address(change_address.clone())
             .add_inputs(plan.inputs.clone());
         for (o, amount) in outputs.iter().zip(&plan.amounts) {

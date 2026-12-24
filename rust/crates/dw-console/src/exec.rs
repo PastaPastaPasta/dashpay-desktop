@@ -21,7 +21,7 @@ use zeroize::Zeroizing;
 
 use crate::json::Json;
 use crate::parse::{Executor, Parsed, execute};
-use crate::{CATEGORIES, COMMANDS, ConsoleFailure, command};
+use crate::{CATEGORIES, COMMANDS, ConsoleFailure, ConsolePayment, command};
 
 /// Core RPC error codes used here (src/rpc/protocol.h).
 pub(crate) mod code {
@@ -155,6 +155,7 @@ impl ConsoleContext {
             .ok_or_else(|| ConsoleFailure::AuthorizationRequired {
                 purpose,
                 wallet: self.wallet.map(Box::new),
+                payment: None,
             })
     }
 }
@@ -852,6 +853,11 @@ impl ConsoleContext {
                 let comment = arg(args, 2).filter(|c| !c.is_empty()).map(str::to_string);
                 let subtract = arg(args, 4).map(parse_bool).transpose()?.unwrap_or(false);
                 let draft = s.new_tx_draft(w).rpc()?;
+                let pays = ConsolePayment {
+                    address: address.clone(),
+                    amount,
+                    subtract_fee: subtract,
+                };
                 draft
                     .set_recipients(vec![Recipient {
                         address,
@@ -865,10 +871,21 @@ impl ConsoleContext {
                 // amount does not cost an authorization.
                 let fee = draft.estimate().await.rpc()?.fee;
                 // The grant caps what leaves the wallet, fee included.
-                let grant = self.take_grant(GrantPurpose::Spend {
+                let purpose = GrantPurpose::Payment {
                     max_duffs: amount.saturating_add(fee),
+                    payment: draft.terms().await.rpc()?.id,
+                };
+                let grant = self.take_grant(purpose).map_err(|e| match e {
+                    ConsoleFailure::AuthorizationRequired {
+                        purpose, wallet, ..
+                    } => ConsoleFailure::AuthorizationRequired {
+                        purpose,
+                        wallet,
+                        payment: Some(Box::new(pays)),
+                    },
+                    e => e,
                 })?;
-                let prepared = draft.prepare(grant).await.rpc()?;
+                let prepared = draft.prepare_approved(grant, None).await.rpc()?;
                 let outcome = draft.broadcast(prepared).await.rpc()?;
                 Ok(Json::Str(outcome.txid))
             }

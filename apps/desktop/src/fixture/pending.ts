@@ -935,7 +935,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
     // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
-    world.pending.networkChoice = { chosen: network, saved: true };
+    if (!world.networkSwitch?.saveFails) world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
