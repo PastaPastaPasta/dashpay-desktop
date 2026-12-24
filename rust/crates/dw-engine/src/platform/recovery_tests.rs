@@ -39,7 +39,7 @@ use super::recovery::{
 use super::reverify::{Held, Recorded, ShownProfile, confirmed, held_unverified, record_step};
 use super::runtime::{TestPause, guard};
 use super::runtime_tests::names_only_stuck_loops;
-use super::{DashPay, IdentitySummary, NamesCheck, SpvState, StartupStatus};
+use super::{DashPay, DashPayStatus, IdentitySummary, NamesCheck, SpvState, StartupStatus};
 use crate::session::Manager;
 use crate::{
     DashNetwork, Engine, EngineConfig, EngineError, EngineEvent, EventSink, ImportOptions,
@@ -328,6 +328,8 @@ struct Platform {
     names: Vec<([u8; 32], Vec<Name>)>,
     /// Identities only `discover_identities` finds.
     discovered: Vec<([u8; 32], u32)>,
+    /// That search leaves an index unanswered.
+    search_incomplete: bool,
     /// Labels a later bring-up (not the first) finds for an identity.
     replayed_names: Vec<([u8; 32], &'static str)>,
     /// (identity, contact) pairs the bring-up's DashPay pass establishes.
@@ -384,6 +386,10 @@ impl Drop for Flag {
 }
 
 impl MockPlatform for Platform {
+    fn scan_incomplete(&self) -> bool {
+        self.search_incomplete
+    }
+
     fn bring_up(
         &self,
         manager: Arc<Manager>,
@@ -2052,6 +2058,342 @@ fn discovery_forgets_the_proven_absence_and_recovers_what_it_finds() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// The search before a registration pays takes no grant: an unlocked vault
+/// answers it, and a locked one refuses rather than finding nothing.
+#[test]
+fn a_search_before_paying_needs_only_an_unlocked_vault() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform {
+        discovered: vec![(ALICE, 3)],
+        ..Platform::default()
+    });
+    let (engine, s) = session_with(dir.path(), Arc::clone(&platform), Some(PASSPHRASE));
+    let id = restore(&engine, &s);
+    s.lock_vault_sync().unwrap();
+    assert_eq!(
+        engine.block_on(s.search_identities_of(id, 5)),
+        Err(PlatformError::SignerUnavailable)
+    );
+    engine
+        .block_on(s.vault_op(move |v| v.unlock(PASSPHRASE, UnlockScope::Full)))
+        .unwrap();
+    assert_eq!(engine.block_on(s.search_identities_of(id, 5)), Ok(1));
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A search that found nothing with an index unanswered cannot say there is
+/// nothing to find; one that found an identity can say so.
+#[test]
+fn a_search_with_an_unanswered_index_finds_or_fails() {
+    for found in [0, 1] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete: true,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let searched = engine.block_on(s.search_identities_of(id, 5));
+        let expected = [Err(PlatformError::Unavailable), Ok(1)];
+        assert_eq!(searched, expected[found]);
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// The search before a registration pays is not the user's "find": one that
+/// found nothing, or could not be done, leaves the wallet as it was, with its
+/// proof of no identity and the offer to register. What it finds ends both.
+#[test]
+fn a_search_before_paying_keeps_the_proven_absence_until_it_finds() {
+    for (found, search_incomplete) in [(0, false), (0, true), (1, false)] {
+        let dir = dw_testutil::private_tempdir();
+        let platform = Arc::new(Platform {
+            discovered: vec![(ALICE, 3); found],
+            search_incomplete,
+            ..Platform::default()
+        });
+        let (engine, s) = session(dir.path(), Arc::clone(&platform));
+        let id = restore(&engine, &s);
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let db = s.live().unwrap().appdb;
+        let now = crate::events::unix_now().to_string();
+        db.set_setting(&scope, NO_IDENTITY_KEY, Some(&now)).unwrap();
+        let before = s.dashpay_status_of(id).unwrap();
+        let none = |status: &_| matches!(status, DashPayStatus::NoIdentity { .. });
+        assert!(none(&before), "{before:?}");
+
+        let searched = engine.block_on(s.search_identities_of(id, 5));
+        assert_eq!(searched.is_err(), search_incomplete);
+        let proof = db.setting(&scope, NO_IDENTITY_KEY).unwrap();
+        assert_eq!(proof.is_some(), found == 0);
+        if found == 0 {
+            assert_eq!(s.dashpay_status_of(id).unwrap(), before);
+        }
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
+/// DP6-01's "find" that finds nothing leaves the offer to register: with the
+/// bring-up skipped on Platform's proof, that proof alone gives the status.
+/// The next start looks again in spite of it, once.
+#[test]
+fn a_find_that_finds_nothing_keeps_the_offer_and_looks_again_at_the_next_start() {
+    let dir = dw_testutil::private_tempdir();
+    let platform = Arc::new(Platform::default());
+    let (engine, s) = session(dir.path(), Arc::clone(&platform));
+    let id = restore(&engine, &s);
+    let looks = || platform.bring_ups.load(Ordering::SeqCst);
+    let starts = |ends: StartupStatus| {
+        start(&engine, &s);
+        wait_until("the start", || {
+            s.dashpay_startup(&id).unwrap().startup == ends
+        });
+    };
+    starts(StartupStatus::NoIdentity);
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 1, "skipped on the proof");
+    // Waited for: a read while the library writes shows the last snapshot.
+    let offered = |when: &str| {
+        wait_until(when, || {
+            let status = s.dashpay_status_of(id).unwrap();
+            matches!(status, DashPayStatus::NoIdentity { .. })
+        });
+    };
+    offered("the offer to register");
+
+    let scan = grant(&engine, &s, id, GrantPurpose::IdentityScan);
+    let found = engine.block_on(s.dashpay(id).discover_identities(scan));
+    assert_eq!(found, Ok(0));
+    offered("the offer to register after the find");
+
+    stop(&engine, &s);
+    starts(StartupStatus::NoIdentity);
+    assert_eq!(looks(), 2, "the start after a find looks");
+    stop(&engine, &s);
+    starts(StartupStatus::NotRun);
+    assert_eq!(looks(), 2, "answered: skipped again");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// [`wait_until`] past a bring-up that Platform does not answer, which tries
+/// for the whole of its budget.
+fn settled(what: &str, done: impl FnMut() -> bool) {
+    wait_for(what, Duration::from_secs(90), done);
+}
+
+/// The wallet's identity scan as the library has it: `scanned` recorded over
+/// what is on file, and the indexes left open.
+fn record_scan(
+    engine: &Engine,
+    s: &Arc<NetworkSession>,
+    id: WalletId,
+    scanned: Option<platform_wallet::changeset::IdentityScanStateEntry>,
+) -> Vec<u32> {
+    let manager = s.manager().unwrap();
+    engine.block_on(async {
+        if let Some(scanned) = scanned {
+            let wallet = manager.get_wallet(&id.0).await.unwrap();
+            let mut info = crate::wallet_read::info_mut_of(&wallet).await.unwrap();
+            info.identity_manager.record_identity_scan(id.0, scanned);
+        }
+        super::recovery::open_indexes(&manager, id).await
+    })
+}
+
+/// A session whose Platform is out of reach, with a wallet that has ALICE on
+/// file and `open` identity indexes, asked again of `answers`: the indexes
+/// that get an answer, each with the identity it holds, if any. The indexes
+/// asked, in order.
+#[allow(clippy::type_complexity)]
+fn with_open_indexes(
+    dir: &std::path::Path,
+    open: &[u32],
+    answers: Arc<Mutex<HashMap<u32, Option<[u8; 32]>>>>,
+) -> (Engine, Arc<NetworkSession>, WalletId, Arc<Mutex<Vec<u32>>>) {
+    use platform_wallet::changeset::IdentityScanStateEntry as Scan;
+    let (engine, s) = session(dir, Arc::new(Platform::default()));
+    *guard(&s.platform.recovery.mock) = None;
+    s.trust.note_masternodes_synced();
+    let id = restore(&engine, &s);
+    let manager = s.manager().unwrap();
+    engine.block_on(add_identities(&manager, id, &[(ALICE, 0)]));
+    record_scan(
+        &engine,
+        &s,
+        id,
+        Some(Scan::incomplete(0, 21, open.to_vec())),
+    );
+    let asked = Arc::new(Mutex::new(Vec::new()));
+    let (log, weak) = (Arc::clone(&asked), Arc::downgrade(&manager));
+    *guard(&s.platform.recovery.index_answers) = Some(Arc::new(move |read| {
+        // The library's own scan, of this index alone.
+        let index = read.start_index.expect("one index");
+        assert_eq!(read.gap_limit, 1);
+        let (log, answers, weak) = (Arc::clone(&log), Arc::clone(&answers), weak.clone());
+        Box::pin(async move {
+            guard(&log).push(index);
+            let Some(held) = guard(&answers).get(&index).copied() else {
+                return;
+            };
+            let manager = weak.upgrade().unwrap();
+            if let Some(identity) = held {
+                add_identities(&manager, id, &[(identity, index)]).await;
+            }
+            let wallet = manager.get_wallet(&id.0).await.unwrap();
+            let mut info = crate::wallet_read::info_mut_of(&wallet).await.unwrap();
+            let answered = Scan::completed(index, index + 1);
+            info.identity_manager.record_identity_scan(id.0, answered);
+        })
+    }));
+    (engine, s, id, asked)
+}
+
+/// A search reaches further than a bring-up's scan, which ends after 5 empty
+/// indexes. One it left unanswered up there is asked again by every bring-up,
+/// a repeated one too, until it is answered: only that settles the wallet's
+/// identities, on which its fundings wait. What is answered is not asked
+/// again.
+#[test]
+fn a_bring_up_asks_again_about_the_indexes_its_scan_does_not_reach() {
+    let dir = dw_testutil::private_tempdir();
+    let answers = Arc::new(Mutex::new(HashMap::from([(9, None)])));
+    let (engine, s, id, asked) = with_open_indexes(dir.path(), &[9, 13, 17], Arc::clone(&answers));
+    let ended = || s.platform.startup_of(&id).and_then(|s| s.finished_at);
+    let open = || s.dashpay_startup(&id).unwrap().identity_scan_incomplete;
+    start(&engine, &s);
+    settled("the bring-up", || ended().is_some());
+    // 13 got no answer and kept neither 9 nor 17 from being asked.
+    assert_eq!(*guard(&asked), [9, 13, 17]);
+    let left = record_scan(&engine, &s, id, None);
+    assert!(!left.contains(&9) && left.contains(&13) && left.contains(&17));
+    assert!(open());
+
+    guard(&answers).extend([(13, None), (17, None)]);
+    guard(&asked).clear();
+    // As after a contact pass that ended: here Platform answers none, and
+    // what is left of it outranks the open indexes.
+    s.platform
+        .set_status(id, StartupStatus::IdentityScanIncomplete);
+    assert!(s.platform.retry_startup(id), "a held funding's request");
+    settled("the repeated bring-up", || guard(&asked).len() == 2);
+    assert_eq!(*guard(&asked), [13, 17]);
+    settled("nothing it cannot reach is open", || {
+        (record_scan(&engine, &s, id, None).iter()).all(|index| *index <= 5)
+    });
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// With every open index answered the wallet's identities are settled, though
+/// Platform answers nothing else.
+#[test]
+fn a_bring_up_with_its_open_indexes_answered_is_settled() {
+    let dir = dw_testutil::private_tempdir();
+    let answers = Arc::new(Mutex::new(HashMap::from([(17, None)])));
+    let (engine, s, id, asked) = with_open_indexes(dir.path(), &[17], answers);
+    start(&engine, &s);
+    settled("the bring-up", || {
+        s.platform
+            .startup_of(&id)
+            .is_some_and(|s| s.finished_at.is_some())
+    });
+    assert_eq!(*guard(&asked), [17]);
+    assert_eq!(record_scan(&engine, &s, id, None), [0_u32; 0]);
+    let startup = s.dashpay_startup(&id).unwrap();
+    assert!(!startup.identity_scan_incomplete, "{startup:?}");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// An index answered after the library looked settles only what it was open
+/// for: work left on contact accounts stays.
+#[test]
+fn a_late_answer_settles_the_scan_alone() {
+    use WalletStartupStatus::{IdentityScanIncomplete, PartialAccountsPending, Ready};
+    for (status, settled) in [
+        (IdentityScanIncomplete, Ready),
+        (PartialAccountsPending, PartialAccountsPending),
+    ] {
+        let mut outcome = WalletStartupOutcome {
+            status,
+            identity_id: Some(Identifier::from(ALICE)),
+            discovery_attempts: 1,
+            dashpay_sync_ran: true,
+            seed_binding_unverified: false,
+            identity_scan_incomplete: true,
+            contact_accounts_drained: 0,
+            contact_accounts_pending: 0,
+            elapsed: Duration::ZERO,
+        };
+        super::bringup::settle_scan(&mut outcome);
+        assert_eq!(
+            (outcome.status, outcome.identity_scan_incomplete),
+            (settled, false)
+        );
+    }
+}
+
+/// An open index that holds an identity: it is shown, and gets the rest of a
+/// recovery, as one a search finds.
+#[test]
+fn an_identity_at_an_open_index_is_found_like_any_other() {
+    const CAROL: [u8; 32] = [23; 32];
+    let dir = dw_testutil::private_tempdir();
+    let answers = Arc::new(Mutex::new(HashMap::from([(17, Some(CAROL))])));
+    let (engine, s, id, _) = with_open_indexes(dir.path(), &[17], answers);
+    start(&engine, &s);
+    settled("both identities", || {
+        let shown = s.dashpay(id).identities().unwrap();
+        let ids: Vec<_> = shown.iter().map(|i| i.identity.clone()).collect();
+        ids.contains(&base58(ALICE)) && ids.contains(&base58(CAROL))
+    });
+    settled("the names of what was found", || {
+        s.platform.recovery.names_passes.load(Ordering::SeqCst) > 0
+    });
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// The user's own search asks about every index its scan does not walk, but 0:
+/// an answer there alone would also settle where an earlier scan was cut off.
+#[test]
+fn a_search_asks_again_about_open_indexes_too() {
+    let dir = dw_testutil::private_tempdir();
+    let answers = Arc::new(Mutex::new(HashMap::from([
+        (0, None),
+        (3, None),
+        (17, None),
+    ])));
+    let (engine, s, id, asked) = with_open_indexes(dir.path(), &[0, 3, 17], answers);
+    // Past the highest identity on file: neither is on its way.
+    let scan = grant(&engine, &s, id, GrantPurpose::IdentityScan);
+    let found = engine.block_on(s.dashpay(id).discover_identities(scan));
+    assert!(found.is_err(), "Platform is out of reach: {found:?}");
+    assert_eq!(*guard(&asked), [3, 17]);
+    let left = record_scan(&engine, &s, id, None);
+    assert!(left.contains(&0) && !left.contains(&17), "{left:?}");
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// The search before a registration asks past what it walks from index 0.
+/// An identity it finds there counts, whatever the rest came to.
+#[test]
+fn the_search_before_paying_asks_again_about_open_indexes() {
+    for (held, expected) in [
+        (None, Err(PlatformError::Unavailable)),
+        (Some(SECOND), Ok(1)),
+    ] {
+        let dir = dw_testutil::private_tempdir();
+        let answers = Arc::new(Mutex::new(HashMap::from([(3, None), (17, held)])));
+        let (engine, s, id, asked) = with_open_indexes(dir.path(), &[3, 17], answers);
+        let searched = engine.block_on(s.search_identities_of(id, 5));
+        assert_eq!(searched, expected);
+        assert_eq!(*guard(&asked), [17]);
+        let left = record_scan(&engine, &s, id, None);
+        assert!(!left.contains(&17), "{left:?}");
+        engine.block_on(engine.shutdown()).unwrap();
+    }
+}
+
 /// Review r1 M1: a grant the user confirmed with the passphrase on a locked
 /// or mixing-only vault carries its own key, and scans through its hold.
 #[test]
@@ -2329,6 +2671,17 @@ fn an_unlock_settle_needs_a_verified_seed_binding() {
     });
     std::thread::sleep(Duration::from_millis(300));
     assert_eq!(state(BOB), Some(PublishState::Published));
+    // Another try at the queued contact work changes nothing.
+    let drains = || s.platform.contact_drains_run.load(Ordering::SeqCst);
+    let before = drains();
+    s.platform.contact_drains_unlocked();
+    s.platform.contact_accounts_queued(id);
+    wait_until("the try", || drains() > before);
+    std::thread::sleep(Duration::from_millis(500));
+    assert_eq!(
+        s.dashpay_startup(&id).unwrap().startup,
+        StartupStatus::SeedBindingUnverified
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 

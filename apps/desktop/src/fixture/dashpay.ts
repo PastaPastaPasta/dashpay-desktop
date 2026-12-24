@@ -52,6 +52,9 @@ export interface DashPayWorld {
   /** DP1-09 D4 reversed: the next registration's temporary name is refused (registration_flow.rs
    * logs the failure and goes on to the contest). */
   temporaryRefused?: boolean;
+  /** An identity made elsewhere from this phrase, which the next start finds; `unreachable`: it
+   * cannot tell; `outOfReach`: it exists and is not found, said once (registration_look.rs). */
+  elsewhere?: IdentitySummary | "unreachable" | "outOfReach";
   /** C-funding F3: each Platform-funded row's stored funding and plan, by draft. */
   platformPlans?: Record<string, PlatformRegisterPlan>;
   /** C-funding F10: what each next identity create from the Platform balance comes to, first
@@ -79,6 +82,8 @@ export interface DashPayWorld {
   lastPass?: SyncPassReport;
   /** The wallet's last Platform-address pass; absent: done. */
   addresses?: AddressSync;
+  /** The last try at the contacts' accounts got nowhere (`contactsPaused`). */
+  contactsPaused?: boolean;
   /** `dashpay_sync_status` fails (the status bar's read of it). */
   syncStatusFails?: boolean;
   /** H-09: how a contact payment's `prepare` ends for a contact whose data is `unverified`, under
@@ -396,7 +401,7 @@ const ORDERS: Record<ContactSortName, (a: ContactSummaryInfo, b: ContactSummaryI
  * four characters the start of the identity id. */
 function matches(c: ContactSummaryInfo, text: string): boolean {
   const t = text.toLowerCase();
-  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t)) || (text.length >= 4 && c.contact.startsWith(text));
+  return [c.username, c.displayName, c.alias].some((v) => v?.toLowerCase().includes(t.replace(/^@/, ""))) || (text.length >= 4 && c.contact.startsWith(text));
 }
 
 /** What `dashpay_contacts` answers: the sections asked for (empty = all; each once, in the query's

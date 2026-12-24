@@ -13,7 +13,7 @@ import { CameraIcon, QrSources } from "../../components/qrSources";
 import { ScanScreen } from "../../components/ScanScreen";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
-import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
+import { initials, NETWORK_DEBOUNCE_MS, networkPrefix, publicly, relationTitle, SEARCH_DEBOUNCE_MS } from "../../contacts/model";
 import { useNetworkSearch, useScreenScanMode } from "../../contacts/queries";
 import { useUsernameCheck } from "../../dashpay/queries";
 import { shortAddress } from "../../format/tx";
@@ -77,12 +77,12 @@ export function RecipientField({
   const t = useT();
   const b = useBackend();
   const id = useId();
-  const [popup, setPopup] = useState<"search" | "contacts" | "wallets" | null>(null);
+  const [popup, setPopup] = useState<"search" | "all" | "contacts" | "wallets" | null>(null);
   const [active, setActive] = useState<string | null>(null);
   const root = useRef<HTMLDivElement>(null);
   const listbox = useRef<HTMLDivElement>(null);
   const selectedUser = contact ?? (found && {
-    payee: payeeOf({ contact: found.identity, alias: null, displayName: found.displayName, username: found.username }),
+    payee: payeeOf(publicly(found)),
   });
   const selectedRecipient = selectedUser !== null || wallet !== null;
   const close = () => {
@@ -146,7 +146,9 @@ export function RecipientField({
   const localText = useDebounced(localQuery.replace(/^@/, ""), SEARCH_DEBOUNCE_MS);
   const prefix = networkPrefix(search.replace(/^@/, ""));
   const lookup = useDebounced(prefix, NETWORK_DEBOUNCE_MS);
-  const browsingContacts = popup === "contacts";
+  // "all" is a window's list on a click in the empty field: recent contacts, wallets, then every contact.
+  const browsingAll = popup === "all";
+  const browsingContacts = popup === "contacts" || browsingAll;
   const browsingWallets = popup === "wallets";
   const browsing = browsingContacts || browsingWallets;
   const local = usePayPicker(walletId, browsingContacts || localQuery ? identity : null, browsingContacts ? "" : localText);
@@ -160,41 +162,34 @@ export function RecipientField({
   const networkHits = listing ? pickerHits(hits, listing) : null;
   const options = listing && !browsingWallets ? recipientSuggestions(listing, hits) : [];
   const fallbackMatched = walletFallback || (addressFallback && options.length > 0);
-  // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once.
-  const open = !disabled && (
-    browsingContacts
-    || (browsingWallets && wallets.length > 0)
-    || (!selectedRecipient && !address && popup === "search" && (
-      ((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched))
-      || saved.length > 0
-      || matchedWallets.length > 0
-    ))
-  );
-
-  const listedWallets = browsingWallets ? wallets : browsingContacts ? (phone ? wallets : []) : matchedWallets;
-  const recent = open && browsingContacts ? (frequent.data ?? []) : [];
-  // A phone lists a recent contact once, not again under My contacts (B-32); a window's picker keeps
-  // its full list under the recent ones.
-  const listedRecent = new Set(phone ? recent.map((c) => c.contact) : []);
+  const listedWallets = browsingWallets || browsingAll ? wallets : browsingContacts ? (phone ? wallets : []) : matchedWallets;
+  const recent = !disabled && browsingContacts ? (frequent.data ?? []) : [];
+  // A phone and "all" list a recent contact once, not again under My contacts (B-32); a window's Contacts
+  // keeps its full list under the recent ones.
+  const once = phone || browsingAll;
+  const listedRecent = new Set(once ? recent.map((c) => c.contact) : []);
   // A reason the listed row would have said (a payment that cannot be sent now) goes with the one row.
   const reasonOf = new Map(options.flatMap((o) => (o.kind === "contact" && o.payee.reason ? [[o.payee.contact, o.payee.reason] as const] : [])));
-  const optionRows: { key: string; payee: Payee; wallet?: WalletPayee; reason: string | null; group: string; pick: () => void; address?: string }[] = [
-    ...listedWallets.map((w) => ({
-      key: `wallet-${w.walletId}`,
-      payee: { contact: w.identity ?? "", letters: w.letters, name: w.name, sub: w.sub },
-      wallet: w,
-      reason: walletRowReason(w),
-      group: "wallets",
-      pick: () => onWallet?.(w),
-    })),
-    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: (phone && reasonOf.get(c.contact)) || null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
+  type OptionRow = { key: string; payee: Payee; wallet?: WalletPayee; reason: string | null; group: string; pick: () => void; address?: string };
+  const walletRows: OptionRow[] = listedWallets.map((w) => ({
+    key: `wallet-${w.walletId}`,
+    payee: { contact: w.identity ?? "", letters: w.letters, name: w.name, sub: w.sub },
+    wallet: w,
+    reason: walletRowReason(w),
+    group: "wallets",
+    pick: () => onWallet?.(w),
+  }));
+  const optionRows: OptionRow[] = [
+    ...(browsingAll ? [] : walletRows),
+    ...recent.map((c) => ({ key: `recent-${c.contact}`, payee: payeeOf(c), reason: (once && reasonOf.get(c.contact)) || null, group: "recent", pick: () => onContact({ payee: payeeOf(c) }) })),
+    ...(browsingAll ? walletRows : []),
     ...options.filter((o) => !(o.kind === "contact" && listedRecent.has(o.payee.contact))).map((o) => {
       if (o.kind === "contact") {
         const { payee } = o;
         return { key: payee.contact, payee, reason: payee.reason, group: o.group, pick: () => onContact({ payee }) };
       }
       const { hit } = o;
-      const payee = payeeOf({ contact: hit.identity, alias: null, displayName: hit.displayName, username: hit.username });
+      const payee = payeeOf(publicly(hit));
       return { key: hit.identity, payee, reason: hit.relation === "stranger" ? null : relationTitle(hit.relation), group: "network", pick: () => onFound(hit) };
     }),
     ...(browsing ? [] : saved).map((e) => ({
@@ -206,6 +201,18 @@ export function RecipientField({
       pick: () => onSaved(e.address, e.label),
     })),
   ];
+  // While DashPay starts, a typed name still opens the list: it says DashPay is starting, once. "all" waits
+  // for the contacts, so they do not land above a wallet being clicked.
+  const open = !disabled && (
+    popup === "contacts"
+    || (browsingAll && listing !== null && !frequent.isPending && optionRows.length > 0)
+    || (browsingWallets && wallets.length > 0)
+    || (!selectedRecipient && !address && popup === "search" && (
+      ((identity !== null || owner.kind === "starting") && (search !== "" || fallbackMatched))
+      || saved.length > 0
+      || matchedWallets.length > 0
+    ))
+  );
 
   const refocusButton = () => {
     const target = popup === "wallets" ? "pay-wallets" : "pay-contacts";
@@ -267,6 +274,11 @@ export function RecipientField({
     if (hasOptions && browsing && selectedRecipient) listbox.current?.focus({ preventScroll: true });
   }, [hasOptions, browsing, selectedRecipient]);
 
+  const browsable = !phone && !disabled && !open && !selectedRecipient && text.trim() === "" && scan.kind !== "reading" && scan.kind !== "capturing";
+  const browseAll = () => {
+    setActive(null);
+    setPopup(addressOnly || identity === null ? "wallets" : "all");
+  };
   const dismissOnEscape = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing || e.key !== "Escape" || !popup) return false;
     e.preventDefault();
@@ -279,7 +291,10 @@ export function RecipientField({
   const onKey = (e: KeyboardEvent<HTMLElement>) => {
     if (e.nativeEvent.isComposing) return;
     if (dismissOnEscape(e)) return;
-    if ((e.key === "ArrowDown" || e.key === "ArrowUp") && (search || fallbackMatched || browsing)) {
+    if (e.key === "ArrowDown" && browsable) {
+      e.preventDefault();
+      browseAll();
+    } else if ((e.key === "ArrowDown" || e.key === "ArrowUp") && (search || fallbackMatched || browsing)) {
       e.preventDefault();
       if (popup === null) setPopup("search");
       if (optionRows.length === 0) return;
@@ -324,6 +339,9 @@ export function RecipientField({
     network: t("pay.recipient.network"),
     saved: t("pay.recipient.saved"),
   };
+  const groupOrder: (keyof typeof groupLabels)[] = browsingAll
+    ? ["recent", "wallets", "contacts", "requests"]
+    : ["wallets", "recent", "contacts", "requests", "network", "saved"];
   const showDashPayStatus = !browsingWallets && !(popup === "search" && identity === null && matchedWallets.length > 0);
 
   return (
@@ -333,8 +351,8 @@ export function RecipientField({
       <div className="pay-recipient-head">
         {selectedRecipient ? <span id={`${id}-label`}>{title}</span> : <label htmlFor={id}>{title}</label>}
         <div className="pay-recipient-actions">
-          {!addressOnly && <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && browsingContacts} aria-controls={hasOptions && browsingContacts ? `${id}-options` : undefined} onClick={() => {
-            if (open && browsingContacts) return close();
+          {!addressOnly && <DashButton variant="tintedGray" size="small" data-testid="pay-contacts" disabled={disabled} aria-expanded={open && popup === "contacts"} aria-controls={hasOptions && popup === "contacts" ? `${id}-options` : undefined} onClick={() => {
+            if (open && popup === "contacts") return close();
             scanner.dismiss();
             inputRef.current?.focus();
             setActive(null);
@@ -378,8 +396,8 @@ export function RecipientField({
           {selectedUser ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-payee">
               <Avatar letters={selectedUser.payee.letters} identity={selectedUser.payee.contact} />
-              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}>{selectedUser.payee.name}</span>
-              {selectedUser.payee.sub && <span className="contact-row-username">{selectedUser.payee.sub}</span>}
+              <span className="pay-payee-name" data-testid="pay-payee-name" title={phone ? selectedUser.payee.name : undefined}><bdi>{selectedUser.payee.name}</bdi></span>
+              {selectedUser.payee.sub && <span className="contact-row-username"><bdi>{selectedUser.payee.sub}</bdi></span>}
             </span>
           ) : wallet ? (
             <span className="pay-recipient-person" aria-labelledby={`${id}-label`} data-testid="pay-wallet-payee">
@@ -418,6 +436,9 @@ export function RecipientField({
                 setFocused(true);
                 if ((search || fallbackMatched) && popup === null) setPopup("search");
                 else if (phone && text.trim() === "" && popup === null) setPopup("contacts");
+              }}
+              onClick={() => {
+                if (browsable) browseAll();
               }}
               onPaste={(e) => {
                 const file = imageOf(e.clipboardData);
@@ -493,9 +514,10 @@ export function RecipientField({
               tabIndex={0}
               onKeyDown={onKey}
               aria-activedescendant={activeRow ? `${id}-option-${activeRow.key}` : undefined}
-              aria-label={t(browsingWallets ? "pay.recipient.wallets" : browsingContacts ? "pay.recipient.contacts" : "pay.recipient.suggestions")}
+              aria-label={t(browsingWallets ? "pay.recipient.wallets" : popup === "contacts" ? "pay.recipient.contacts" : "pay.recipient.suggestions")}
             >
-              {Object.entries(groupLabels).map(([group, label]) => {
+              {groupOrder.map((group) => {
+                const label = groupLabels[group];
                 const groupRows = optionRows.filter((row) => row.group === group);
                 return groupRows.length > 0 && (
                   <div key={group} role="group" aria-label={label} data-testid={group === "recent" ? "pay-frequent" : `pay-picker-${group}`}>
@@ -530,8 +552,8 @@ export function RecipientField({
                           </span>
                         ) : (
                           <span>
-                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}>{row.payee.name}</span>
-                            {row.payee.sub && <span className="contact-row-username"> {row.payee.sub}</span>}
+                            <span className={group === "recent" ? "pay-frequent-name" : "contact-row-name"}><bdi>{row.payee.name}</bdi></span>
+                            {row.payee.sub && <span className="contact-row-username"> <bdi>{row.payee.sub}</bdi></span>}
                           </span>
                         )}
                         {row.reason && <span className="contact-row-note">{row.reason}</span>}

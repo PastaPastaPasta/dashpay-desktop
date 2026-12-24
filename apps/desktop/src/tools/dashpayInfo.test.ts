@@ -24,6 +24,7 @@ const sync = (over: Partial<DashPaySyncStatus> = {}): DashPaySyncStatus => ({
   startup: "ready",
   lastPass: null,
   pendingContactCrypto: 0,
+  contactsPaused: false,
   loops: LOOPS,
   quorumSource: "spv",
   platformEnabled: true,

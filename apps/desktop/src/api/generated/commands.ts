@@ -122,7 +122,6 @@ import type {
   GiftCardProduct,
   GiftOrder,
   GiftOrderDetails,
-  GiftSignup,
   GiftStoredAccount,
   GovernanceClock,
   GovernanceInfo,
@@ -4778,8 +4777,8 @@ export function giftCardAccounts(walletId: string): Promise<Array<GiftStoredAcco
  * Creates a PiggyCards account and starts email verification if
  * required, once the buyer accepted PiggyCards' terms and conditions.
  */
-export function giftCardSignup(walletId: string, info: GiftSignup, termsAccepted: boolean): Promise<GiftAccount> {
-  return invoke<GiftAccount>("gift_card_signup", { walletId, info, termsAccepted });
+export function giftCardSignup(walletId: string, email: string, termsAccepted: boolean): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_signup", { walletId, email, termsAccepted });
 }
 
 /**
@@ -5375,9 +5374,12 @@ export function dexPreviewQuote(request: DexQuoteRequest): Promise<DexQuote> {
 /**
  * Quotes the largest Sell deposit the wallet can fund, including its network fee.
  * Supplying a limit requests a live quote for the actual destination, up to that amount.
+ * `moved`: what a move from Shielded can add to the Dash wallet for this deposit, in duffs,
+ * less the room for the deposit's fee; `null` where nothing moves. `alone`: only that pays,
+ * nothing of the Dash wallet's.
  */
-export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null): Promise<DexQuote | null> {
-  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit });
+export function dexSellMax(walletId: string, assetId: string, address: string | null, limit: number | null, moved: number | null, alone: boolean): Promise<DexQuote | null> {
+  return invoke<DexQuote | null>("dex_sell_max", { walletId, assetId, address, limit, moved, alone });
 }
 
 /**
@@ -5533,17 +5535,17 @@ export function updateStatus(): Promise<UpdateStatus> {
 }
 
 /**
- * Asks the feed of the user's track for a newer release, for at most
+ * Asks the feeds of the user's track for a newer release, for at most
  * 30 s: the user's "Check for updates", or the automatic check they
  * turned on. The stable track reads the stable feed with the stable
- * key; the candidate track, which the user opted in to, the candidate
- * feed with the candidate key. The request carries no wallet data and
- * no identifier.
+ * keys; the candidate track, which the user opted in to, also the
+ * candidate feed with the candidate key, and offers the newer release.
+ * The requests carry no wallet data and no identifier.
  * `app.updates_unavailable` when this copy cannot update itself from
  * that track,
  * `app.update_not_published` when the Latest release has no feed,
- * `app.update_check` when the feed cannot be reached or read (the
- * status stays as it was). While an install is under way it fetches
+ * `app.update_check` when a feed cannot be reached or read and none
+ * offers a release (the status stays as it was). While an install is under way it fetches
  * nothing.
  */
 export function checkForUpdate(): Promise<UpdateStatus> {
@@ -6173,7 +6175,7 @@ export type CommandArgs = {
   refresh_rates: {  };
   gift_card_account: { walletId: string };
   gift_card_accounts: { walletId: string };
-  gift_card_signup: { walletId: string; info: GiftSignup; termsAccepted: boolean };
+  gift_card_signup: { walletId: string; email: string; termsAccepted: boolean };
   gift_card_open_terms: {  };
   gift_card_verify_email: { walletId: string; code: string };
   gift_card_sign_in: { walletId: string; account: string | null };
@@ -6253,7 +6255,7 @@ export type CommandArgs = {
   dex_quote: { walletId: string; request: DexQuoteRequest };
   dex_preview_assets: {  };
   dex_preview_quote: { request: DexQuoteRequest };
-  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null };
+  dex_sell_max: { walletId: string; assetId: string; address: string | null; limit: number | null; moved: number | null; alone: boolean };
   dex_orders: { walletId: string };
   dex_refresh_order: { walletId: string; orderId: string };
   dex_prepare_sell_draft: { walletId: string; depositAddress: string; amountDuffs: number; memo: string | null; expiresAt: number };
@@ -7826,6 +7828,9 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.islock_timeout",
   "registration.recoverable",
   "registration.already_has_username",
+  "registration.identity_found",
+  "registration.identity_out_of_reach",
+  "registration.identity_unchecked",
   "registration.unsupported",
   "registration.funded_elsewhere",
   "registration.funding_cancelled",

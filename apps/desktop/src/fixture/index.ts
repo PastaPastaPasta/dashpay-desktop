@@ -89,7 +89,7 @@ export interface FixtureOptions {
   /** This copy's update availability (`updates=<availability>`, PK-03); with `update=<version>`, the
    * version the stable feed serves, `updatePhase=<kind>` the phase it starts in and
    * `updateFault=<fault>` what goes wrong next. `updateCandidate=<version>` makes the build a release
-   * candidate (`<appVersion>-rc.1`) that reads the candidate feed only, which serves `<version>`;
+   * candidate (`<appVersion>-rc.1`) that reads both feeds, the candidate one serving `<version>`;
    * `updateTrack=candidate` saves the choice of release candidates. */
   updates?: UpdatesWorld["availability"];
   updateServes?: string;
@@ -338,7 +338,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
   if (opts.updates) world.updates.availability = opts.updates;
   if (opts.updateServes) world.updates.serves = opts.updateServes;
   if (opts.updateCandidate) {
-    world.updates.feeds = { stable: false, candidate: true };
+    world.updates.feeds = { stable: true, candidate: true };
     world.updates.servesCandidate = opts.updateCandidate;
     world.launch.buildVersion = `${world.launch.appVersion}-rc.1`;
   }
@@ -423,7 +423,8 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       const asked = promptFor(world, cmd, (payload ?? {}) as Record<string, unknown>);
       if (asked && world.phone) await systemPrompt(world.phone, asked.prompt, asked.biometricOnly);
       const stages: MoveStage[] = ["checkTransfer"];
-      const callContext: Ctx = progress ? { ...ctx, moveStage: (stage) => stages.push(stage) } : ctx;
+      const answered: (() => void)[] = [];
+      const callContext: Ctx = { ...ctx, whenAnswered: (then) => void answered.push(then), ...(progress ? { moveStage: (stage) => stages.push(stage) } : {}) };
       let answer: FixtureAnswer;
       try {
         if (cls === "artifact" && progress) {
@@ -447,6 +448,7 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
         for (const stage of stages.splice(0, Math.max(1, pause + 1))) progress?.(stage, { kind: "running" });
         await release.promise;
       }
+      for (const then of answered) then();
       if (cmd === "app_connect_approve" && walletId) {
         const { linkId } = (payload ?? {}) as { linkId?: string };
         const link = linkId ? world.connect?.[linkId] : undefined;

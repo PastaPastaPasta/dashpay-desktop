@@ -136,11 +136,11 @@ export const NETWORK_NAMES: Record<string, NameAvailability> = {
 /** dpp's `convert_to_homograph_safe_chars`: lower case, `o` → `0`, `i` and `l` → `1`. */
 export const homographSafe = (label: string) => label.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
 
-/** dash-sdk's `dpns_usernames::is_valid_username`, which contacts.rs `chosen_label` asks of a request's
- * username: 3–63 characters, letters, digits and inner hyphens, never two in a row. The desktop's 23 caps
- * only a name it registers. */
+/** users.rs `dpns_may_hold`, which contacts.rs `chosen_label` asks of a request's username: 3–63
+ * characters, letters, digits and inner hyphens. The desktop's 23, and no two hyphens in a row, hold only
+ * for a name it registers. */
 export const dpnsUsernameValid = (label: string): boolean =>
-  /^[A-Za-z0-9](?:[A-Za-z0-9-]{1,61})[A-Za-z0-9]$/.test(label) && !label.includes("--");
+  /^[A-Za-z0-9](?:[A-Za-z0-9-]{1,61})[A-Za-z0-9]$/.test(label);
 
 /** names.rs `username_check`. */
 export function checkUsername(label: string): UsernameCheck {
@@ -572,6 +572,20 @@ function settleStatus(dp: DashPayWorld) {
   else if (dp.identities.length === 0) dp.status = { kind: "noIdentity", reason: null };
 }
 
+/** registration_look.rs: an identity of the phrase the wallet did not know is stored and shown
+ * instead of a second one being paid for. */
+function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
+  const found = dp.elsewhere;
+  if (found === undefined) return;
+  if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  dp.elsewhere = undefined;
+  if (found === "outOfReach") throw fail("registration.identity_out_of_reach", "the wallet's phrase has an identity this wallet cannot find");
+  dp.identities = [found];
+  dp.status = { kind: "ready", main: found.identity };
+  ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+  throw fail("registration.identity_found", "the wallet already has an identity");
+}
+
 export function registrationHandlers(d: RegistrationDeps): Handlers {
   /** Starts a funded run of `request` under `grant` (registration.rs `start`), skipping the
    * wedged blockers in `past`. */
@@ -597,6 +611,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     }
     const blocker = dp.registrations.find((r) => blocks(r) && !(past.includes(r.draft) && reported(world, walletId, dp, r).waiting === "fundingUnknown"));
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     if (plan) return startFromPlatform(ctx, walletId, request, grantId, plan);
     const { totalDuffs, credits: names } = costs(request.label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;
@@ -672,6 +687,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(credits), remaining: g.grant.purpose.maxCredits });
     const blocker = dp.registrations.find(blocks);
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     d.newLease(ctx, walletId, "registration", [g]);
     const draft = `reg-${dp.assetLocks + dp.registrations.length + 1}`;
     const now = secs(FIXTURE_NOW);

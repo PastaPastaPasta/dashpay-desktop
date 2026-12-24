@@ -172,6 +172,18 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ step: null, draft: "reg-1", error: null, wedge: null });
   });
 
+  it("a start that finds the wallet's identity leaves the steps, and one that could not check stays on Confirm", async () => {
+    const { wiz, api, vault } = setup();
+    atConfirm(wiz, "alice-77");
+    api.startRegistration.mockRejectedValueOnce(appError("registration.identity_unchecked"));
+    await wiz.confirm(quote("x"));
+    expect(wiz).toMatchObject({ step: "confirm", draft: null, error: { code: "registration.identity_unchecked" } });
+    api.startRegistration.mockRejectedValueOnce(appError("registration.identity_found"));
+    await wiz.confirm(quote("x"));
+    expect(wiz).toMatchObject({ step: null, draft: null, found: true, error: null });
+    expect(vault.calls.revoked).toHaveLength(2);
+  });
+
   it("D27: a start refused by a row stopped for good shows that row and says why", async () => {
     const { wiz, api, setRows } = setup();
     setRows([row({ draft: "reg-1", phase: "failed", waiting: null, failure: { code: "registration.islock_timeout", phase: "fundingSent", retryable: false, needed: null, available: null } })]);

@@ -5,7 +5,7 @@
 
 import type { ActivityFilterName, ContactActivityItem, ContactSummaryInfo, CostTable, PrivateContactDetails } from "../api/generated/types";
 import { t } from "../i18n";
-import { relationTitle, shownName } from "./model";
+import { fullName, relationTitle, shownName } from "./model";
 
 /** What the pane offers (D2): a request to answer, one sent, a contact, or an ignored sender. */
 export type PaneActions =
@@ -35,7 +35,7 @@ export function paneActions(c: Pick<ContactSummaryInfo, "relation" | "channel" |
 
 /** Who a held-back Pay names: the display name, else the `@username`. */
 function payeeName(c: Pick<ContactSummaryInfo, "displayName" | "username" | "alias" | "contact">): string {
-  return c.displayName?.trim() || (c.username ? `@${c.username}` : shownName(c));
+  return shownName({ ...c, alias: null });
 }
 
 /** D9, by the DIP-15 channel: only a broken one holds Pay back (DP3-01 D19: a payment finishes a
@@ -104,5 +104,5 @@ export function activityRow(item: ContactActivityItem): { title: string; signed:
 
 /** D14: what the detail slot announces when the selection changes. */
 export function selectionAnnouncement(c: Pick<ContactSummaryInfo, "alias" | "displayName" | "username" | "contact" | "relation"> | null): string {
-  return c ? t("contacts.pane.announce", { name: shownName(c), relation: relationTitle(c.relation) }) : "";
+  return c ? t("contacts.pane.announce", { name: fullName(c), relation: relationTitle(c.relation) }) : "";
 }

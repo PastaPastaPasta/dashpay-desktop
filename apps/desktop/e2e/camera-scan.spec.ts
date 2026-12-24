@@ -306,7 +306,6 @@ test("Join ▸ Have an invitation? ▸ Scan: the camera's invitation link opens 
   await page.locator("[data-testid=onboarding], [data-testid=toolbar]").first().waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
   await page.getByTestId("join-invitation").click();
-  await page.getByTestId("claim-paste-scan").click();
   await page.getByTestId("claim-qr-camera").click();
   await expect(view(page, "claim-qr-camera")).toHaveAttribute("data-state", "live");
   await show(page, ["dashpay://invite?du=bob&assetlocktx=00ff&pk=cMadeUpKey&islock=00"]);
@@ -315,25 +314,21 @@ test("Join ▸ Have an invitation? ▸ Scan: the camera's invitation link opens 
   expect(await tracksLive(page)).toBe(0);
 });
 
-test("Join's invitation scan: a screen pick under way is cancelled at once; Back is the footer", async ({ page }) => {
+test("Join's invitation scan: a screen pick under way is cancelled at once, and the link field stays", async ({ page }) => {
   await stubCamera(page, "live");
   await page.goto(fixtureUrl("dashpay-no-identity", "light"));
   await page.locator("[data-testid=onboarding], [data-testid=toolbar]").first().waitFor();
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
   await page.getByTestId("join-invitation").click();
-  await page.getByTestId("claim-paste-scan").click();
   const scan = page.getByTestId("claim-qr-scan");
-  await expect(scan.locator(".sheet-text")).toHaveText("Scan the invitation's QR code with your camera, from your screen or from an image.");
   await expect(scan.getByRole("group", { name: "Scan a QR code" }).getByRole("button")).toHaveText(["Camera", "Screen", "Image"]);
-  await expect(scan.locator(".sheet-actions").getByRole("button")).toHaveText(["Back"]);
   await page.evaluate(() => (window.__dwFixture!.world.scan.holdScreen = true));
   await page.getByTestId("claim-qr-screen").click();
   await expect(page.getByTestId("claim-qr-camera")).toBeDisabled();
   await page.getByTestId("claim-qr-screen-cancel").click();
   await expect(page.getByTestId("claim-qr-screen")).toBeEnabled();
   await expect(page.getByTestId("claim-qr-camera")).toBeEnabled();
-  await expect(page.getByTestId("claim-qr-error")).toHaveCount(0);
-  await page.getByTestId("claim-qr-back").click();
+  await expect(page.getByTestId("claim-paste-error")).toHaveCount(0);
   await expect(page.getByTestId("claim-paste-field")).toBeVisible();
 });
 
@@ -399,7 +394,6 @@ for (const theme of THEMES) {
     await join.locator("[data-testid=onboarding], [data-testid=toolbar]").first().waitFor();
     await join.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
     await join.getByTestId("join-invitation").click();
-    await join.getByTestId("claim-paste-scan").click();
     await shot(join, "invitation-buttons");
     await join.getByTestId("claim-qr-camera").click();
     await expect(view(join, "claim-qr-camera")).toHaveAttribute("data-state", "live");

@@ -25,8 +25,16 @@ scripts/sign-stable-release*.sh
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
 ci/github/pr-jobs*.sh
+ci/github/rust-tests.sh
+ci/github/nextest-inventory.py
+rust/.config/nextest.toml
+ci/github/build-pool*.sh
+ci/github/pool-runner.sh
+ci/github/workflow-lint*
+.github/actions/pool-runner/**
 .github/workflows/playwright.yml
 .github/workflows/ui.yml
+.github/workflows/base-change.yml
 
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).

@@ -750,6 +750,10 @@ impl NetworkSession {
             let dir = data_dir.clone();
             blocking_io(&rt, &data_dir, "network directory", move || {
                 create_owned_dir(&dir, Path::new(""))?;
+                if let Err(e) = crate::chain_files::recover(&dir) {
+                    // The start of dash-spv tries again, and fails with it.
+                    tracing::warn!(error = %e, "a reset of the chain data that was cut short could not be ended");
+                }
                 crate::store_upgrade::stores_opening(&dir);
                 Ok::<_, EngineError>(dir.join(crate::tools::SESSION_MARKER).exists())
             })
@@ -1775,6 +1779,7 @@ impl NetworkSession {
         // Owner-only before dash-spv creates it with the umask's mode.
         let dir = self.data_dir.clone();
         blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
+            crate::chain_files::recover(&dir)?;
             create_owned_dir(&dir, Path::new(SPV_DIR))
         })
         .await??;

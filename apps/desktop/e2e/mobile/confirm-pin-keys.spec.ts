@@ -134,6 +134,19 @@ async function padFrames(page: Page) {
   return frames;
 }
 
+/** What the review keeps on screen now: the last read of a body of the size it has now. The last painted read can be from
+ * before the screen changed size: a frame is read only when the next one starts, and a busy browser may start none. */
+async function keepsNow(page: Page) {
+  const read = () =>
+    page.evaluate(() => {
+      const body = document.querySelector('[data-testid="pay-confirm-credential"]')!.closest(".sheet-body")!;
+      const all = (window as unknown as { __padFrames: { someKey: boolean; tail: boolean; size: string }[] }).__padFrames;
+      return all.filter((f) => f.size === `${body.clientWidth}x${body.clientHeight}`).at(-1) ?? null;
+    });
+  await expect.poll(read, "a read of the review at its present size").not.toBeNull();
+  return (await read())!;
+}
+
 /** Each of these whole between the sheet's header and its body's foot, and nothing drawn over its centre. */
 const seen = (page: Page, ids: string[]) =>
   page.evaluate((ids) => {
@@ -402,13 +415,20 @@ const REVIEWS = {
   "two paid": { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV"], scale: "1" },
   "three paid": { payees: ["yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV", "yeRZBWYfeNE4yVUHV4ZLs83Ppn9aMRH57A"], scale: "1" },
 };
-for (const [name, how] of Object.entries(REVIEWS))
-  for (const [from, to] of [[844, 640], [844, 560], [915, 640], [640, 844]] as const)
-    test(`${name}, the screen ${from} → ${to} tall with the review open: what the review keeps on screen stays whole while a key shows`, async ({ page }, info) => {
+const CHANGES: [string, number, number, boolean][] = Object.keys(REVIEWS).flatMap((name) => ([[844, 640], [844, 560], [915, 640], [640, 844]] as const).map(([from, to]): [string, number, number, boolean] => [name, from, to, false]));
+// The page called back for no frame after the change, as in a busy browser: the last one read is of the old size.
+CHANGES.push(["three paid", 844, 560, true]);
+for (const [name, from, to, unread] of CHANGES)
+    test(`${name}, the screen ${from} → ${to} tall with the review open${unread ? ", no frame read after it" : ""}: what the review keeps on screen stays whole while a key shows`, async ({ page }, info) => {
+      const how: { mixed?: boolean; payees: string[]; amount?: string; payeeAmount?: string; scale?: string } = REVIEWS[name as keyof typeof REVIEWS];
       const insets = "&safeTop=24&safeBottom=16";
       await longReview(page, 390, from, insets, os(info.project.name), how);
       await page.waitForTimeout(1000);
       await page.evaluate(() => void ((window as unknown as { __padFrames: unknown[] }).__padFrames.length = 0));
+      if (unread) {
+        await page.waitForFunction(() => (window as unknown as { __padFrames: { painted: boolean }[] }).__padFrames.some((f) => f.painted));
+        await page.evaluate(() => void (window.requestAnimationFrame = () => 0));
+      }
       await page.setViewportSize({ width: 390, height: to });
       await page.waitForTimeout(1200);
       const state = JSON.stringify(await fitState(page));
@@ -416,7 +436,8 @@ for (const [name, how] of Object.entries(REVIEWS))
       expect(frames.length, `frames at ${to}`).toBeGreaterThan(0);
       const off = frames.filter((f) => f.someKey && !(f.tail ? f.money : f.facts));
       expect(off.length, `frames with a key showing and what the review keeps not whole: ${JSON.stringify(off.slice(0, 2))}; ${state}`).toBe(0);
-      const last = frames[frames.length - 1];
+      const last = await keepsNow(page);
+      if (unread) expect(last.tail, "three paid and the pad do not fit at 560").toBe(true);
       if (!last.tail) {
         const payees = Array.from({ length: how.payees.length + 1 }, (_, i) => `pay-confirm-recipient-${i}`);
         const all = await seen(page, [...payees, "pay-confirm-fee", "pay-confirm-total"]);
@@ -426,6 +447,54 @@ for (const [name, how] of Object.entries(REVIEWS))
         expect(await seen(page, ["pay-confirm-fee", "pay-confirm-total"]), `at ${to}: ${state}`).toEqual({ "pay-confirm-fee": true, "pay-confirm-total": true });
       }
     });
+
+// The window telling its new size before the page is laid out for it (as WebKit can): whether the card and the pad fit is
+// decided as for a change told in time.
+for (const from of [844, 915])
+  test(`three paid, the screen ${from} → 640 tall, told before the page is laid out for it: decided as when told in time`, async ({ page }, info) => {
+    await longReview(page, 390, from, "&safeTop=24&safeBottom=16", os(info.project.name), REVIEWS["three paid"]);
+    await page.waitForTimeout(1000);
+    const at640 = async () => {
+      await page.setViewportSize({ width: 390, height: 640 });
+      await page.waitForTimeout(1200);
+      const { pinTop, scroll, ch, sh } = await fitState(page);
+      return { pinTop, scroll, ch, sh };
+    };
+    const inTime = await at640();
+    await page.setViewportSize({ width: 390, height: from });
+    await page.waitForTimeout(1200);
+    await page.evaluate(() => {
+      Object.defineProperty(window, "innerHeight", { get: () => 640, configurable: true });
+      window.dispatchEvent(new Event("resize"));
+    });
+    expect(await at640()).toEqual(inTime);
+  });
+
+// A block above the pad that changes while the sheet slides is measured where the slide has it, a hair beside where it
+// ends: the review still scrolls to the whole pixel, and nothing of what goes under the facts shows below them.
+test("measured at any point of the sheet's slide, the review leaves nothing showing under its facts", async ({ page }, info) => {
+  await longReview(page, 360, 640, "&safeTop=24&safeBottom=16", os(info.project.name), { mixed: true, amount: "1.05", scale: "1" });
+  await page.waitForTimeout(1000);
+  const shows = await page.evaluate(async () => {
+    const facts = document.querySelector<HTMLElement>('[data-testid="pay-confirm-facts"]')!;
+    const sheet = facts.closest<HTMLElement>(".sheet")!;
+    const details = document.querySelector<HTMLElement>('[data-testid="pay-confirm-details"]')!;
+    const frames = () => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    const height = details.getBoundingClientRect().height;
+    const out: number[] = [];
+    for (let i = 0; i < 24; i++) {
+      sheet.style.transform = `translateY(${(i * 7.3 + i / 13).toFixed(3)}px)`;
+      details.style.minHeight = `${height + 1 + (i % 2)}px`;
+      await frames();
+      sheet.style.transform = "";
+      await frames();
+      const edge = facts.getBoundingClientRect().bottom;
+      out.push(Math.max(0, ...[...facts.parentElement!.children].filter((el) => el !== facts).map((el) => el.getBoundingClientRect()).filter((r) => r.height > 0 && r.top < edge && r.bottom > edge).map((r) => r.bottom - edge)));
+    }
+    return out;
+  });
+  expect(Math.max(...shows), `px shown below the facts at each step: ${shows.map((s) => s.toFixed(2)).join(" ")}`).toBeLessThanOrEqual(0.5);
+});
 
 // Something other than the user moving the review's scroll while the sheet slides in (on iPhone WebKit, a focus placed at
 // the top of the sheet): the pad is fitted again, every key and Total whole once the sheet settled.

@@ -3054,6 +3054,20 @@ select.verbatim,
   white-space: nowrap;
 }
 
+/* The name gives way before who it is. */
+.tx-row-party {
+  flex-shrink: 100;
+}
+
+.tx-row-handle {
+  flex-shrink: 1;
+}
+
+.tx-row-sep ~ .tx-row-time {
+  flex: none;
+  white-space: nowrap;
+}
+
 .tx-row-party,
 .tx-row-note,
 .tx-row-sep,
@@ -5061,6 +5075,10 @@ select.verbatim,
   line-height: var(--dw-type-footnote-line);
 }
 
+:where(:root:not([data-layout="compact"])) .pay-frequent-chips {
+  align-items: center;
+}
+
 :where(:root:not([data-layout="compact"])) .pay-frequent-chip {
   gap: var(--dw-space-s);
   max-width: 180px;
@@ -5101,6 +5119,34 @@ select.verbatim,
   }
 }
 
+.pay-frequent-names {
+  display: flex;
+  flex-direction: column;
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+:where(:root[data-layout="compact"]) .pay-frequent-names {
+  text-align: center;
+}
+
+/* Two lines in the avatar's height, so a chip is one height with or without the second. */
+:where(:root:not([data-layout="compact"])) .pay-frequent-names,
+:where(:root:not([data-layout="compact"])) .pay-frequent-names > .contact-row-username {
+  line-height: 1.2;
+}
+
+.pay-frequent-names > .contact-row-username {
+  font-weight: var(--dw-type-footnote-weight);
+  white-space: nowrap;
+}
+
+[data-layout="compact"] .pay-frequent-names > .contact-row-username {
+  font-size: inherit;
+  line-height: inherit;
+}
+
 .pay-frequent-name {
   max-width: 100%;
   overflow: hidden;
@@ -5126,6 +5172,25 @@ select.verbatim,
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+/* What goes with a wallet that has an unfinished swap, and the button that copies it (Remove wallet, Wipe). */
+.unfinished-swaps {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-xs);
+}
+
+/* A swap's amounts are never cut: they wrap, each with its unit. */
+[data-testid="tx-detail-swap"] .tx-detail-contact-name {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+[data-testid="tx-detail-swap"] .tx-detail-contact-name span {
+  display: inline-block;
 }
 
 /* Home's frequent strip (DP3-07 D7): DP3-06's strip in a card above History. */
@@ -5424,18 +5489,12 @@ select.verbatim,
   justify-content: center;
 }
 
-/* One column (the grid above holds two from 2 × 340 + 16 px = 696): while the address loads, the card
-   keeps the room the address line, button row and (Platform) note take, so they do not push the page down
-   when they come. 20px: a medium button's block padding (--dw-button-medium-padding, 10 + 10). */
-@container receive (inline-size < 696px) {
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > :is([data-testid="receive-loading"], [data-testid="platform-receive-loading"]))::after {
-    content: "";
-    block-size: calc(var(--dw-type-footnote-line) + var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
-  }
-
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > [data-testid="platform-receive-loading"])::after {
-    block-size: calc(2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
-  }
+/* While the address is read (Receive.tsx `Room`): what comes with it, hidden, in the card's own flow. */
+.receive-room {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  visibility: hidden;
 }
 
 :where(:root[data-layout="compact"]) .receive-columns > .receive-card > .shielded-receive-scan {
@@ -5531,9 +5590,10 @@ select.verbatim,
   }
 }
 
-/* The tile says why Copy link waits, so its reason line takes no room in the row; the button keeps it as its
-   description and title. */
-.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why {
+/* The tile says why Copy link waits; while the address or the username setting is read, Create gives no reason of its
+   own (`data-reading`). Their reason lines take no room in the row; the button keeps it as its description and title. */
+.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why,
+:where(:root:not([data-layout="compact"])) .request-form .card-actions > [data-reading] + .dash-button-why {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -9579,6 +9639,16 @@ details[open]:not(.row-menu) > summary::before,
   overflow-wrap: anywhere;
 }
 
+/* Report a problem's two introductions share one place, so the kind moves nothing below them. */
+.support-intro {
+  display: grid;
+}
+.support-intro > p {
+  grid-area: 1 / 1;
+}
+.support-intro > [data-hidden] {
+  visibility: hidden;
+}
 .license-text {
   max-height: 12rem;
   overflow: auto;
@@ -10411,6 +10481,25 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
+}
+
+/* Words that may change while they are read (a payee's username, once it is known to be theirs) hold the
+   room of the longer of the two ways they can read. */
+.keeps-room {
+  display: grid;
+}
+
+.keeps-room > *,
+.keeps-room::after {
+  grid-area: 1 / 1;
+  min-width: 0;
+}
+
+.keeps-room[data-room]::after {
+  content: attr(data-room);
+  content: attr(data-room) / "";
+  visibility: hidden;
+  overflow-wrap: anywhere;
 }
 
 /* A lost payment reply's result settles in place: its words keep the room the unknown ones took. */
@@ -12877,7 +12966,7 @@ details[open]:not(.row-menu) > summary::before,
 .connect-entry-scan {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
@@ -13711,11 +13800,6 @@ html[data-native-scan] .app-under-switch > * {
 
 .qr-sources.is-compact .dash-button {
   padding-inline: var(--dw-space-s);
-}
-
-/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
-.claim-qr-footer {
-  margin-top: var(--dw-space-m);
 }
 
 /* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window

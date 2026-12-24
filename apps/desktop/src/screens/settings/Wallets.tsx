@@ -20,6 +20,7 @@ import { useDisplay } from "../../format/display";
 import { homeBalance } from "../../format/homeBalance";
 import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/walletName";
 import { useT } from "../../i18n";
+import { UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
 import { failureText, useModel } from "../../onboarding/model";
 import { RemoveWalletModel, removeFundedKey, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
@@ -45,6 +46,8 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
     if (message) setNotice(message);
     refresh();
   };
+  // Read before a Remove sheet opens, so the sheet has its line from the start.
+  useUnfinishedSwaps(wallets.data ?? [], network);
   return (
     <>
       <SettingsCard title={t("settings.wallets.title")} testId="settings-wallet">
@@ -364,16 +367,22 @@ function PhraseFirst({ row, onClose }: { row: WalletRow; onClose: () => void }) 
 }
 
 /** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
- * A closed wallet's balance is not read. */
+ * A closed wallet's balance and swaps are not read. */
 function RemoveWarning({ row, displayName, network }: { row: WalletRow; displayName: string; network: NetworkInfo }) {
   const t = useT();
   const phraseOnly = usePhraseOnly() !== false;
+  const unfinished = useUnfinishedSwaps(row.loaded ? [row] : [], network);
   const question = (
     <p className="sheet-warning" role="note">
       {t.rich(removeQuestionKey(row, phraseOnly), { name: walletNamePart(displayName) })}
     </p>
   );
-  return row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question;
+  return (
+    <>
+      {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
+      <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
+    </>
+  );
 }
 
 function FundedWarning({ row, displayName, network, question }: { row: WalletRow; displayName: string; network: NetworkInfo; question: ReactNode }) {

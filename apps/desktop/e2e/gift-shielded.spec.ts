@@ -82,10 +82,6 @@ async function piggy(page: Page, theme: Theme) {
   await toStores(page);
   await page.getByTestId("explore-my-cards").click();
   await page.getByTestId("gift-accounts-toggle").click();
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").click();
-  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).click();

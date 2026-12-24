@@ -95,6 +95,8 @@ export interface MasternodesWorld {
   registrations: string[];
   /** Evonodes whose latest registered payout address is known to be P2SH. */
   p2shPayouts?: string[];
+  /** Platform runs a protocol version newer than the app's. */
+  newerPlatform?: boolean;
   /** Labels of listed masternodes that are no row. */
   labels: Record<string, string>;
   /** Payouts to the main wallet, by ProTx hash, newest first. */
@@ -923,7 +925,7 @@ function rewardQuote(world: World, hash: string): MnWithdrawalQuote {
     expectedDuffs: claimableCredits === "0" ? null : Number(BigInt(claimableCredits) / 1000n) - 1000,
     ownerKey: held("owner") ? { source: { kind: "attached_owner" }, identityKeyId: 0 } : null,
     payoutKey: held("payout") ? { source: { kind: "attached_payout" }, identityKeyId: 1 } : null,
-    ownerDestination: held("owner") ? (nodes.p2shPayouts?.includes(hash) ? { kind: "checking", reason: "owner_payout_p2sh" } : fixed) : null,
+    ownerDestination: held("owner") ? (nodes.newerPlatform ? { kind: "checking", reason: "unknown_protocol" } : nodes.p2shPayouts?.includes(hash) ? { kind: "checking", reason: "owner_payout_p2sh" } : fixed) : null,
     payoutDestination: held("payout") ? fixed : null,
     open: nodes.withdrawals.find((record) => record.proTxHash === hash && ["signed", "sent", "refused", "couldnt_confirm"].includes(record.state)) ?? null,
   };
@@ -1077,7 +1079,7 @@ export function masternodesHandlers({ wallet, useGrant }: { wallet: (w: World, w
         throw fail("masternodes.withdraw_destination_changed", "Payout key changed");
       if (retryId !== (quote.open?.id ?? null) || (quote.open && quote.open.state !== "refused")) throw fail("masternodes.withdrawal_pending", "Withdrawal pending");
       if (target.key === "owner" && quote.ownerDestination?.kind !== "fixed")
-        throw fail("masternodes.withdrawal_destination_checking", "Owner payout is P2SH");
+        throw fail("masternodes.withdrawal_destination_checking", "Owner payout is not known");
       if (target.key === "owner" && target.reviewedAddress !== rewardAddressOf(world.masternodes, proTxHash))
         throw fail("masternodes.withdraw_destination_changed", "Payout changed");
       if (BigInt(credits) < BigInt(quote.minCredits) || BigInt(credits) > BigInt(quote.claimableCredits)) throw fail("masternodes.withdrawal_amount_out_of_range", "Invalid amount");

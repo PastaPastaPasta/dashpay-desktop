@@ -98,6 +98,15 @@ pub struct DeviceCapabilities {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub locate: Option<bool>,
+    /// `device_share` takes `supportLog`: the app's log goes with the text.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub support_log: Option<bool>,
+    /// Settings lists the experimental features: a computer, and a phone's
+    /// debug build.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub experiments: Option<bool>,
 }
 
 /// What `device_info` answers.
@@ -142,6 +151,7 @@ impl DeviceInfo {
                 launch_at_login: cfg!(desktop),
                 screen_capture: cfg!(desktop),
                 self_update: cfg!(desktop),
+                experiments: cfg!(desktop).then_some(true),
                 ..DeviceCapabilities::default()
             },
         }
@@ -172,6 +182,11 @@ pub struct ShareContent {
     pub url: Option<String>,
     #[ts(optional)]
     pub file: Option<ShareFile>,
+    /// The text goes as the head of a file that holds the app's log
+    /// (`capabilities.supportLog`), which dw-app reads.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub support_log: Option<bool>,
 }
 
 /// A file for the share sheet (a CSV, a QR image).

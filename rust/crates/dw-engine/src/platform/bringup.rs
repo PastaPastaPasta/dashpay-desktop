@@ -31,12 +31,15 @@ use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::PlatformWalletError;
 use platform_wallet::manager::startup::{
     DEFAULT_STARTUP_BUDGET, ScanKeyError, WalletStartupOptions, WalletStartupOutcome,
+    WalletStartupStatus,
 };
+use platform_wallet::wallet::identity::network::IdentityDiscoveryOptions;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
+use super::recovery::{open_indexes, scan_is_incomplete, wallet_identities};
 use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
@@ -92,6 +95,9 @@ pub(super) const FLOW_WAIT: Duration = DEFAULT_STARTUP_BUDGET.saturating_add(BUD
 /// wallets' bring-ups: the supervisor runs one job at a time.
 pub(super) const FLOW_QUEUE_WAIT: Duration = Duration::from_secs(30);
 
+/// The least a contact-request pass gets of the budget its drain left.
+const CONTACT_PASS_MIN: Duration = Duration::from_secs(10);
+
 /// How often a start retries starting the loops while a pass of an earlier
 /// start is still in flight.
 const LOOP_RETRY: Duration = Duration::from_secs(30);
@@ -105,6 +111,9 @@ pub(crate) const CREATED_HERE_KEY: &str = "dashpay.created_here";
 /// Platform proved that the seed owns no identity: later starts skip the
 /// bring-up until the wallet has one on file (§3.2).
 pub(crate) const NO_IDENTITY_KEY: &str = "dashpay.no_identity";
+/// The user searched for the seed's identities ("find") after that proof: the
+/// next bring-up looks again, though the proof still says what is known.
+pub(crate) const LOOK_AGAIN_KEY: &str = "dashpay.look_again";
 
 /// The keys of an unattended bring-up, built only while the vault is
 /// prompt-free and dropped when it ends (§3.2 "Signers at startup").
@@ -120,6 +129,79 @@ enum Ended {
     OverBudget,
     /// The vault locked while the bring-up held its keys.
     Locked,
+}
+
+/// What [`NetworkSession::drain_contact_crypto`] did with the queued builds.
+#[derive(Debug, Clone, Copy)]
+struct ContactDrain {
+    answered: bool,
+    /// Entries taken off the queue, the refreshes of contacts' private
+    /// details among them, which every sweep queues again.
+    drained: usize,
+    /// Account builds queued before it, and after it.
+    before: usize,
+    left: usize,
+}
+
+impl ContactDrain {
+    const REFUSED: Self = Self {
+        answered: false,
+        drained: 0,
+        before: 0,
+        left: 0,
+    };
+
+    /// Nothing is left queued.
+    fn finished(self) -> bool {
+        self.answered && self.left == 0
+    }
+
+    fn progressed(self) -> bool {
+        self.drained > 0
+    }
+
+    /// It built an account.
+    fn built(self) -> bool {
+        self.left < self.before
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn a_drain_of_refreshes_alone_built_nothing() {
+    let drain = |drained, before, left| ContactDrain {
+        answered: true,
+        drained,
+        before,
+        left,
+    };
+    assert!(drain(1, 2, 2).progressed() && !drain(1, 2, 2).built());
+    assert!(drain(1, 2, 1).built() && !drain(1, 2, 1).finished());
+    assert!(drain(2, 2, 0).built() && drain(2, 2, 0).finished());
+    assert!(!ContactDrain::REFUSED.built() && !ContactDrain::REFUSED.finished());
+}
+
+/// What the contact-request pass after a drain gets: the two share one budget,
+/// as a flow held on another wallet's bring-up waits behind them. `None`: too
+/// little is left, so the pass gets a job of its own. Only a drain that did
+/// something may put it off: one that spent its time on a Platform that does
+/// not answer would do so again and again.
+fn pass_budget(spent: Duration, progressed: bool) -> Option<Duration> {
+    let left = DEFAULT_STARTUP_BUDGET.saturating_sub(spent);
+    if left < CONTACT_PASS_MIN && progressed {
+        return None;
+    }
+    Some(left.max(CONTACT_PASS_MIN))
+}
+
+#[cfg(test)]
+#[test]
+fn only_a_drain_with_work_done_puts_the_contact_pass_off() {
+    let secs = Duration::from_secs;
+    assert_eq!(pass_budget(secs(1), true), Some(secs(19)));
+    assert_eq!(pass_budget(secs(1), false), Some(secs(19)));
+    assert_eq!(pass_budget(secs(20), true), None);
+    assert_eq!(pass_budget(secs(20), false), Some(CONTACT_PASS_MIN));
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -468,6 +550,7 @@ impl NetworkSession {
                     let Some(this) = session.upgrade() else { return };
                     this.kick_balance_pass();
                     this.kick_protocol_refresh();
+                    this.ask_for_contact_pass(&manager).await;
                     balances_due = tokio::time::Instant::now() + BALANCE_PASS_EVERY;
                     continue;
                 }
@@ -971,6 +1054,7 @@ impl NetworkSession {
         );
         if startup.startup == StartupStatus::NoIdentity {
             self.set_bring_up_marker(id, NO_IDENTITY_KEY).await;
+            self.settle_look_again(id).await;
         }
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
@@ -1025,6 +1109,23 @@ impl NetworkSession {
                 gap_limit: None,
             },
         );
+        let mut before = None;
+        let call = async {
+            // The indexes the scan does not reach on its own.
+            let from = IdentityDiscoveryOptions::default().gap_limit;
+            let open = (open_indexes(manager, id).await.iter()).any(|index| *index >= from);
+            if open {
+                before = Some(wallet_identities(manager, id).await);
+            }
+            // The key is built only for these reads, as the library does.
+            match keys.filter(|_| open).map(|k| k.scan.resolve()) {
+                Some(Ok(master)) => {
+                    self.beside_open_indexes(manager, id, from, &master, call)
+                        .await
+                }
+                _ => call.await,
+            }
+        };
         let mut lock = self.platform.lock.subscribe();
         let locked = async {
             match keys {
@@ -1034,14 +1135,30 @@ impl NetworkSession {
         };
         // The lock first: a key the lock ended can make the call answer at
         // once, and both are then ready (review r1 M5).
-        tokio::select! {
+        let mut ended = tokio::select! {
             biased;
             () = locked => Ended::Locked,
             ended = tokio::time::timeout(budget + BUDGET_SLACK, call) => match ended {
                 Ok(result) => Ended::Done(result.map_err(EngineError::from)),
                 Err(_) => Ended::OverBudget,
             },
+        };
+        let Some(before) = before else {
+            return ended;
+        };
+        // The first identity gets the rest of a recovery from this bring-up;
+        // another one, or one this bring-up missed, from the next, as one
+        // that a search finds.
+        let first = before.is_empty()
+            && matches!(&ended, Ended::Done(Ok(outcome)) if outcome.identity_id.is_some());
+        let queued = !first && self.queue_discovered(manager, id, &before).await > 0;
+        if let Ended::Done(Ok(outcome)) = &mut ended
+            && !queued
+            && !scan_is_incomplete(manager, id).await
+        {
+            settle_scan(outcome);
         }
+        ended
     }
 
     /// The bring-up's providers, or `None` unless the vault is prompt-free.
@@ -1079,8 +1196,13 @@ impl NetworkSession {
             self.bring_up_wallet(manager, id, Instant::now(), false)
                 .await;
         } else {
-            self.drain_contact_crypto(manager, id, true).await;
+            let since = Instant::now();
+            let drain = self.drain_contact_crypto(manager, id, true).await;
             super::restored_locks::start(self, id);
+            if drain.finished() {
+                let budget = pass_budget(since.elapsed(), drain.progressed());
+                self.settle_contact_accounts(manager, id, budget).await;
+            }
         }
         self.reconcile_rescan(manager, id).await;
     }
@@ -1106,9 +1228,89 @@ impl NetworkSession {
         if admitted != Some(true) || !self.platform.lock.borrow().prompt_free {
             return;
         }
-        let drained = self.drain_contact_crypto(manager, id, false).await;
-        self.platform.contact_drain_ended(id, drained);
+        let since = Instant::now();
+        let drain = self.drain_contact_crypto(manager, id, false).await;
+        self.platform
+            .contact_drain_ended(id, drain.finished(), drain.built());
+        if drain.finished() {
+            let budget = pass_budget(since.elapsed(), drain.progressed());
+            self.settle_contact_accounts(manager, id, budget).await;
+        }
         self.reconcile_rescan(manager, id).await;
+    }
+
+    /// Every contact account is built: a bring-up that ended before that is
+    /// [`StartupStatus::Ready`] after all, once a contact-request pass
+    /// completes and queues nothing more (the library's own rule for it).
+    /// `budget` is the pass's ([`pass_budget`]).
+    async fn settle_contact_accounts(
+        &self,
+        manager: &Manager,
+        id: WalletId,
+        budget: Option<Duration>,
+    ) {
+        let pending = |s: &DashPayStartup| s.startup == StartupStatus::PartialAccountsPending;
+        if !self.platform.startup_of(&id).is_some_and(|s| pending(&s)) {
+            return;
+        }
+        let Some(wallet) = manager.get_wallet(&id.0).await else {
+            return;
+        };
+        let identity = wallet.identity();
+        let dashpay = identity.dashpay();
+        let Some(budget) = budget else {
+            self.platform.contact_accounts_queued(id);
+            return;
+        };
+        let pass = tokio::time::timeout(budget, dashpay.sync_contact_requests_reporting());
+        let complete = matches!(&pass.await, Ok(Ok(report)) if report.is_complete());
+        #[cfg(test)]
+        let complete = complete || self.platform.contact_pass_completes.load(Ordering::SeqCst);
+        self.platform.contact_pass_ended(id, complete);
+        if !complete || dashpay.pending_contact_crypto_count().await > 0 {
+            return;
+        }
+        let scan_incomplete = {
+            let wm = manager.wallet_manager_arc();
+            let wm = wm.read().await;
+            wm.get_wallet_info(&id.0)
+                .is_some_and(|i| i.identity_manager.identity_scan_is_incomplete(&id.0))
+        };
+        if let Some(entry) = self.platform.write_startup().get_mut(&id)
+            && pending(entry)
+        {
+            entry.identity_scan_incomplete = scan_incomplete;
+            entry.startup = if scan_incomplete {
+                StartupStatus::IdentityScanIncomplete
+            } else {
+                StartupStatus::Ready
+            };
+            tracing::info!(wallet_id = %id, status = entry.startup.as_str(), "the contact accounts are built");
+        }
+    }
+
+    /// Asks again for the contact pass that settles a bring-up whose accounts
+    /// are all built. Accounts still queued are the sweeps' to ask for.
+    pub(super) async fn ask_for_contact_pass(&self, manager: &Manager) {
+        if self.trust.awaits_spv() || !self.platform.lock.borrow().prompt_free {
+            return;
+        }
+        for id in manager.wallet_ids().await.into_iter().map(WalletId) {
+            let open = (self.platform.startup_of(&id))
+                .is_some_and(|s| s.startup == StartupStatus::PartialAccountsPending);
+            if !open || self.platform.contact_pass_waits(&id) {
+                continue;
+            }
+            let Some(wallet) = manager.get_wallet(&id.0).await else {
+                continue;
+            };
+            let queued = (wallet.identity().dashpay())
+                .pending_contact_crypto_count()
+                .await;
+            if queued == 0 {
+                self.platform.contact_accounts_queued(id);
+            }
+        }
     }
 
     async fn reconcile_rescan(&self, manager: &Manager, id: WalletId) {
@@ -1124,35 +1326,49 @@ impl NetworkSession {
         }
     }
 
-    /// The seed-gated contact-crypto drain; `true` when it left no account
-    /// build queued. `notice_again`: a seed mismatch already reported is
-    /// reported again.
+    /// The seed-gated contact-crypto drain. `notice_again`: a seed mismatch
+    /// already reported is reported again.
     async fn drain_contact_crypto(
         self: &Arc<Self>,
         manager: &Manager,
         id: WalletId,
         notice_again: bool,
-    ) -> bool {
+    ) -> ContactDrain {
         #[cfg(test)]
         self.platform
             .contact_drains_run
             .fetch_add(1, Ordering::SeqCst);
         let Some(wallet) = manager.get_wallet(&id.0).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
         let locks = self.platform.lock.borrow().locks;
         let Some(crypto) = self.contact_crypto(id).await else {
-            return false;
+            return ContactDrain::REFUSED;
         };
+        let before = wallet
+            .identity()
+            .dashpay()
+            .pending_contact_crypto_count()
+            .await;
         let deadline = Instant::now() + DEFAULT_STARTUP_BUDGET;
         let mut lock = self.platform.lock.subscribe();
-        let answered = tokio::select! {
+        let drained = tokio::select! {
             drained = wallet.drain_pending_contact_crypto_verified(
                 &crypto,
                 None::<&VaultIdentitySigner>,
                 Some(deadline),
             ) => match drained {
-                Ok(_) => true,
+                Ok(drained) => {
+                    // It built something, so the seed is this wallet's: the
+                    // bring-up's check had only run out of time.
+                    if drained > 0
+                        && let Some(entry) = self.platform.write_startup().get_mut(&id)
+                        && entry.startup == StartupStatus::SeedBindingUnverified
+                    {
+                        entry.startup = StartupStatus::PartialAccountsPending;
+                    }
+                    Some(drained)
+                }
                 Err(e @ PlatformWalletError::SeedMismatch { .. }) => {
                     let known = !notice_again
                         && (self.platform.startup_of(&id))
@@ -1162,16 +1378,16 @@ impl NetworkSession {
                     if !known {
                         self.notice_incomplete(id, StartupStatus::SeedBindingUnverified);
                     }
-                    false
+                    None
                 }
                 // Unanswered in time, or the vault locked: still queued for
                 // the next drain.
                 Err(e) => {
                     tracing::warn!(wallet_id = %id, error = %e, "contact-crypto drain refused");
-                    false
+                    None
                 }
             },
-            () = until(&mut lock, |v| v.locks != locks) => return false,
+            () = until(&mut lock, |v| v.locks != locks) => return ContactDrain::REFUSED,
         };
         let pending = wallet
             .identity()
@@ -1184,7 +1400,12 @@ impl NetworkSession {
         // The settle checks the seed binding itself: a drain of an empty
         // queue checks nothing.
         self.settle_later(id, crypto);
-        answered && pending == 0
+        ContactDrain {
+            answered: drained.is_some(),
+            drained: drained.unwrap_or(0),
+            before,
+            left: pending,
+        }
     }
 
     /// The vault's DashPay crypto for wallet `id`
@@ -1207,15 +1428,20 @@ impl NetworkSession {
     }
 
     /// (created here, Platform proved no identity within
-    /// [`NO_IDENTITY_TTL`]) from the wallet's local settings. A read error
+    /// [`NO_IDENTITY_TTL`] and the user has not searched since) from the
+    /// wallet's local settings. A read error
     /// counts as neither: the longer budget, and a bring-up that runs.
     async fn bring_up_markers(&self, id: WalletId) -> (bool, bool) {
-        let read = self.appdb_op(move |db| read_bring_up_markers(db, id)).await;
-        read.map(|(created_here, until)| (created_here, until.is_some()))
-            .unwrap_or_else(|e| {
-                tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
-                (false, false)
-            })
+        let read = self.appdb_op(move |db| {
+            let (created_here, until) = read_bring_up_markers(db, id)?;
+            let scope = dw_appdb::local_scope(&id.to_string());
+            let again = db.setting(&scope, LOOK_AGAIN_KEY)?.is_some();
+            Ok((created_here, until.is_some() && !again))
+        });
+        read.await.unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
+            (false, false)
+        })
     }
 
     async fn set_bring_up_marker(&self, id: WalletId, key: &'static str) {
@@ -1236,13 +1462,40 @@ impl NetworkSession {
         self.set_bring_up_marker(id, CREATED_HERE_KEY).await;
     }
 
-    /// Forgets that Platform proved `id` owns no identity, so the next
-    /// bring-up runs discovery again: `discover_identities`, DP6-01's "find"
-    /// (E0-05 r1 ruling).
+    /// Forgets that Platform proved `id` owns no identity: a search found one.
     pub(crate) async fn forget_proven_absence(&self, id: WalletId) -> Result<(), EngineError> {
         let scope = dw_appdb::local_scope(&id.to_string());
         self.appdb_op(move |db| db.set_setting(&scope, NO_IDENTITY_KEY, None))
             .await
+    }
+
+    /// The next bring-up of `id` runs discovery again: `discover_identities`,
+    /// DP6-01's "find" (E0-05 r1 ruling). The proof stays until something is
+    /// found, or a find that finds nothing would take the offer to register
+    /// away.
+    pub(crate) async fn look_again(&self, id: WalletId) -> Result<(), EngineError> {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, Some("1")))
+            .await
+    }
+
+    /// A bring-up answered [`Self::look_again`].
+    async fn settle_look_again(&self, id: WalletId) {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let settled = self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, None));
+        if let Err(e) = settled.await {
+            tracing::warn!(wallet_id = %id, error = %e, "could not settle the search to run again");
+        }
+    }
+}
+
+/// The last open identity index was answered after the library looked: what it
+/// would have said since. It ranks an open index last, so nothing else is
+/// left where it names that.
+pub(super) fn settle_scan(outcome: &mut WalletStartupOutcome) {
+    outcome.identity_scan_incomplete = false;
+    if outcome.status == WalletStartupStatus::IdentityScanIncomplete {
+        outcome.status = WalletStartupStatus::Ready;
     }
 }
 

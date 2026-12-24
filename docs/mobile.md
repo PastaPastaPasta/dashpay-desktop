@@ -368,7 +368,7 @@ in `ios/`, the same methods on both).
 | `info` | `device_info` | `DevicePlugin.info` (vibrator, camera) | `DevicePlugin.info` |
 | `haptic(kind)` | `device_haptic` | `tauri-plugin-haptics` | `tauri-plugin-haptics` |
 | `copied()` | `device_haptic("light")` | Android 13+ also shows its clipboard notice | |
-| `share({title,text,url,file})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
+| `share({title,text,url,file,supportLog})` | `device_share` | `DevicePlugin.share`: `ACTION_SEND` chooser, a file through the `${applicationId}.dwshare` FileProvider (cache `share/` only) | `UIActivityViewController` |
 | `scannerStart()` / `scannerStop()` / `scannerTorch(on)` | `device_scanner_start`, `device_scanner_stop`, `device_scanner_torch` (and shell event `scanned`) | CameraX (`PreviewView` behind WebView) + open-source ZXing-C++ (`io.github.zxing-cpp:android`, Apache-2.0, zero Play Services) | `AVFoundation` (`AVCaptureSession` + `AVCaptureMetadataOutput` behind WebView, multi-camera macro support) |
 | `statusBar(style)` (`app/statusBar.ts`) | `device_set_status_bar` | `WindowInsetsControllerCompat` light/dark bar icons | `setStatusBarStyle` (`UIViewControllerBasedStatusBarAppearance` = false) |
 | `openMaps(query)` | `device_open_maps` | `geo:0,0?q=` through the opener | `maps.apple.com/?q=` |
@@ -499,6 +499,49 @@ Contact and still offers Save to Files and AirDrop, while a backup's sheet keeps
 Copy; on Android 13 and 14 a Core export's chooser offers no text preview, and
 if it offers Copy, the pasted clip shows no preview and stays out of Gboard's
 clipboard history, while a backup's chooser is unchanged.
+
+### Logs
+
+A phone keeps the desktop's log file (`<data root>/logs/app.log`, set aside
+three times, 1 MiB each), owner-only, in the data root and so out of every
+backup. Nothing is sent by itself: Help & support, Report a problem puts it under
+the short report as one text file for the share sheet (`device_share` with
+`supportLog`; `logfile::report`).
+
+- The file is made to be sent on, on a computer too, and the pinned wallet and
+  Platform crates log a payment with its payee, amount, address and transaction id.
+  `log_line` writes an event's fields by an allow-list (any other reads `name=…`),
+  and in every value and message a tag stands for an id (`#3fa2c1`: the same for the
+  same id while the app runs, made with a key that is never kept), and `…` for an
+  amount, a name an error quotes, a gRPC status's metadata or a key's bytes. No link
+  or part of one is written either (`dw_uri::redact`). What `DW_LOG` prints to a
+  terminal is not touched.
+- Unless `DW_LOG` is set, nothing marks a single payment that went well, nor the block it is in. Warnings and
+  errors come from every source, info only from those `FILE_LOG_FILTER` names, whose
+  lines are the same with a payment and without: the app's start and refused commands,
+  peers, headers, ChainLocks, masternode lists, prices, store upgrades, the end of a
+  DashPay bring-up. A crate added later writes no info by itself. Warnings that an
+  ordinary payment brings too (a lock's proof that takes long, a broadcast that waits
+  for a peer or is tried again, a payment sent again at the start) are left out, and so
+  are the refusals a form gets while it is filled in, a mistyped passphrase and a closed
+  prompt among them.
+- A block's height loses its last four digits, except the chain's own: headers,
+  ChainLocks, masternode lists, the tip.
+- **What the file still shows:** when the app ran; what failed and when, a payment that
+  failed included, or a fault beside one that went well; how the sync went. Of a scan it
+  has the start, a line every ten minutes, each full batch of 5,000 blocks (about nine
+  days of the chain) with its time, and when the app was first caught up; where it had
+  fewer blocks than that to catch up with, at least a minute later than it was. A batch
+  takes longer where the wallets have more payments, so it can show in which weeks there
+  were many. A scan that starts again further back can mean a new contact. A caught-up
+  wallet that takes in a new block leaves no line, unless it stalls there.
+- A panic is logged with its thread, place and message. What the app cannot log
+  itself is read at a later start and logged then: Android 11+ says how the last
+  run ended (`ApplicationExitInfo`: a native crash, no memory, not responding),
+  iOS hands over its own crash reports (MetricKit), with the crashed thread's
+  frames as `binary+offset`. No third-party crash service.
+- Unless `DW_LOG` is set, a release build prints only startup times, short status lines and panics
+  (cut at a link) to logcat or the unified log, and on Android a plugin's own warnings.
 
 ### Deep links and shortcuts
 

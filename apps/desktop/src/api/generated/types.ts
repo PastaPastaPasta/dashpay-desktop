@@ -1408,9 +1408,15 @@ export type DashPayStatus = { "kind": "noIdentity", reason: NoIdentityReason | n
  */
 export type DashPaySyncStatus = { startup: StartupStatus, lastPass: SyncPassReport | null,
 /**
- * Contacts waiting for an unlock to finish setting up.
+ * Contact accounts still to be built. The session goes on building them
+ * while the vault is unlocked.
  */
-pendingContactCrypto: number, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
+pendingContactCrypto: number,
+/**
+ * The last try at them, or at the pass that finds them, got nowhere, or
+ * none came for ten minutes. The session tries again by itself.
+ */
+contactsPaused: boolean, loops: Array<SyncLoopStatus>, quorumSource: QuorumSource,
 /**
  * The session runs with Platform (not `--no-platform`): without it no
  * bring-up or pass runs, and none is waited on.
@@ -1503,7 +1509,16 @@ screenBright?: boolean,
 /**
  * `device_locate` asks the OS where the device is.
  */
-locate?: boolean, };
+locate?: boolean,
+/**
+ * `device_share` takes `supportLog`: the app's log goes with the text.
+ */
+supportLog?: boolean,
+/**
+ * Settings lists the experimental features: a computer, and a phone's
+ * debug build.
+ */
+experiments?: boolean, };
 
 /**
  * What `device_info` answers.
@@ -2067,8 +2082,6 @@ export type GiftOrder = { id: string, name: string, cents: number, expiresAt: nu
 export type GiftOrderDetails = { order: GiftOrder, invoiceVerifiable: boolean, status: GiftOrderStatus, cards: Array<GiftCardSecret>, };
 
 export type GiftOrderStatus = "awaitingPayment" | "processing" | "complete" | "cancelled" | "unknown";
-
-export type GiftSignup = { firstName: string, lastName: string, email: string, state: string, };
 
 /**
  * A PiggyCards account stored for the wallet; `id` names it for
@@ -2935,7 +2948,7 @@ export type MixedShieldQuote = { inputs: number, totalDuffs: number, feeDuffs: n
  */
 credits: string, fullyMixedDuffs: number, notFullyMixedDuffs: number, };
 
-export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unverified" | "spv_unsynced";
+export type MnCheckingReason = "platform_behind" | "payout_change_pending" | "payout_change_abandoned" | "payout_change_unconfirmed" | "owner_payout_p2sh" | "unknown_protocol" | "unverified" | "spv_unsynced";
 
 export type MnDestination = { "kind": "fixed", address: string, } | { "kind": "checking", reason: MnCheckingReason, };
 
@@ -4380,7 +4393,7 @@ export type RegistrarCapabilityName = { "kind": "available", signer: RegistrarSi
 
 export type RegistrarSignerName = "keychain" | "attached";
 
-export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed";
+export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed";
 
 export type RegistrationFacts = { registeredHeight: number | null, collateral: CollateralStateName, ownerAddress: string | null, votingAddress: string | null, payoutAddress: string | null, payoutScript: string | null,
 /**
@@ -4666,6 +4679,27 @@ export type Route = "home" | "pay" | "receive" | "contacts" | "activity" | "coin
 export type RowKind = "merchant" | "atm";
 
 /**
+ * The wallets' look through the blocks, while it runs.
+ */
+export type ScanStatus = {
+/**
+ * The last block that needed no look when this scan began.
+ */
+fromHeight: number,
+/**
+ * How far the look has come, ahead of what is stored.
+ */
+height: number, targetHeight: number,
+/**
+ * Blocks read for the wallets since the sync started.
+ */
+blocksRead: number,
+/**
+ * It is below blocks already looked at: a rescan, or a new contact.
+ */
+wentBack: boolean, runningSecs: number, };
+
+/**
  * The kind of a scanned code (m4 §2.4).
  */
 export type ScannedCodeInfo = { "kind": "userLink" } | { "kind": "autoAcceptClaim", scan: string, expiresAt: number, };
@@ -4804,7 +4838,12 @@ export type SettledByName = "abandon_tx" | "other_spend";
  * What `device_share` hands the share sheet: text, a link, a file, or
  * several of them.
  */
-export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile, };
+export type ShareContent = { title?: string, text?: string, url?: string, file?: ShareFile,
+/**
+ * The text goes as the head of a file that holds the app's log
+ * (`capabilities.supportLog`), which dw-app reads.
+ */
+supportLog?: boolean, };
 
 /**
  * One share of a registration, from the wallet's history.
@@ -5799,7 +5838,7 @@ export type SyncStatus = { running: boolean,
 /**
  * One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
  */
-phases: Array<SyncPhaseStatus>, activePhase: SyncPhaseName | null, tipHeight: number | null,
+phases: Array<SyncPhaseStatus>, scan: ScanStatus | null, activePhase: SyncPhaseName | null, tipHeight: number | null,
 /**
  * UNIX seconds of the best header.
  */
@@ -6820,8 +6859,8 @@ watchOnly: boolean, trezor: boolean,
  */
 hasMnemonic: boolean,
 /**
- * Imported from a Dash Core wallet.dat with legacy issued address
- * ranges, which a recovery phrase doesn't restore.
+ * Imported from a Dash Core wallet that had gone further than a restore
+ * of the recovery phrase scans.
  */
 legacyIssued: boolean,
 /**

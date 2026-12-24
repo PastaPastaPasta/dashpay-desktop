@@ -239,12 +239,12 @@ pkcs11-tool --module "$YKCS11" --list-objects --type cert
 ```
 
 libykcs11 maps PIV slots to IDs as follows: `9a` → `01`, `9c` → `02`, `9d` → `03`, `9e` → `04`. For slot `9a` the URIs
-are `pkcs11:id=%01;type=cert` and `pkcs11:id=%01;type=private`.
+are `pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert` and
+`pkcs11:id=%01;type=private`.
 
-libykcs11 can also list a "PIV Attestation" certificate for the slot. Check how many certificates carry the ID:
-`pkcs11-tool --module "$YKCS11" --list-objects --type cert` should show exactly one with `ID: 01`. If it shows more,
-pin the code-signing certificate by its label as well, using the `label:` that `pkcs11-tool` printed (URL-encoded),
-for example `pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert`. A wrong certificate
+The certificate needs its label (`object=`): libykcs11 also lists the slot's "PIV Attestation" certificate under the
+same ID, and `pkcs11:id=%01;type=cert` picks that one. Compare the label with the `label:` that
+`pkcs11-tool --module "$YKCS11" --list-objects --type cert` prints for the code-signing certificate. A wrong certificate
 fails closed later, in `osslsigncode verify` and in the pinned leaf hash, but it costs a signing round.
 
 Save the CA's intermediate certificates (PEM) next to your other signing material, for example
@@ -392,7 +392,7 @@ the **PIV PIN**. Touch the key if its touch policy asks. It needs the network (t
 ```sh
 ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$UNSIGNED" --sigs-dir "$SIGS" --out-dir "$OUT" \
   --pkcs11-module "$YKCS11" \
-  --pkcs11-cert "pkcs11:id=%01;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
+  --pkcs11-cert "pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
   --chain "$HOME/certs/dashcore-win-chain.pem" --tsa "http://timestamp.digicert.com"
 ```
 
