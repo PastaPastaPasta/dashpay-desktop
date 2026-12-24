@@ -2,6 +2,7 @@ import type { Message } from "../core";
 
 export const ja: Record<string, Message> = {
   "giftCards.worksIn": "利用可能な国：{country}", "giftCards.worldwide": "全世界",
+  "services.continue": "続ける", "services.swap.title": "交換の情報を見られる相手", "services.swap.detailsTitle": "コイン、金額、アドレス", "services.swap.details": "NEAR Intents が確認します。売るときは Maya も確認できる場合があります。", "services.swap.ipTitle": "IP アドレス", "services.swap.ip": "続けると、両社に知られます。", "services.swap.publicTitle": "交換は公開されます", "services.swap.public": "誰でも、あなたの Dash と相手側のアドレスを結び付けられます。", "services.giftCards.title": "注文の情報を見られる相手", "services.giftCards.emailTitle": "メールアドレス", "services.giftCards.email": "購入先の販売業者に送られます。", "services.giftCards.orderTitle": "注文と支払い", "services.giftCards.order": "同じ販売業者に送られます。返金用アドレスも受け取る業者もあります。", "services.giftCards.ipTitle": "IP アドレス", "services.giftCards.ip": "閲覧中でも、すべての販売業者に知られます。", "services.giftCards.ipBitrefill": "閲覧中でも、すべての販売業者に知られます。Bitrefill には国もわかります。", "services.giftCards.choose": "販売業者を選ぶ",
   "shell.sidebar.updateAvailable": "アップデートがあります", "shell.sidebar.restartToUpdate": "再起動して更新",
   "components.date.at": "{date} {time}",
   "common.cancel": "キャンセル", "common.save": "保存", "common.listSeparator": "、",

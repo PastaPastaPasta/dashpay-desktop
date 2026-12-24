@@ -13,7 +13,7 @@ use dw_appdb::{PayoutBarrierRow, WithdrawalRow};
 use dw_vault::WithdrawalKey;
 use tokio::time::Instant;
 
-use super::drive::{Window, identity_key, key_hashes, window};
+use super::drive::{Window, identity_key, key_hashes, window_of};
 use super::net::{MnWithdrawNet, Proved};
 use super::{Env, HeldKey, PayoutChange, WalletKeys, WithdrawalError, on_db};
 use crate::masternodes::protx_records::ProTxOperationState;
@@ -116,10 +116,9 @@ pub(crate) struct Seen {
     pub(crate) header_tip: Option<u32>,
     /// `None` when (a)–(c) hold.
     pub(crate) reason: Option<WithdrawalCheckingReason>,
-    /// The latest payout in the wallets' history is P2SH: Drive would pay
-    /// an owner-key withdrawal to the P2PKH of its 20 bytes, which nobody
-    /// can spend.
-    pub(crate) payout_p2sh: bool,
+    /// Why an owner-key withdrawal is refused when (a)–(c) hold
+    /// ([`owner_held`]).
+    pub(crate) owner: Option<WithdrawalCheckingReason>,
 }
 
 impl Seen {
@@ -141,18 +140,15 @@ impl Seen {
     }
 
     /// [`Self::holds`] for a withdrawal by `key`; an owner key is refused
-    /// too while the payout is P2SH.
+    /// for [`Self::owner`] too.
     pub(crate) fn holds_for(&self, key: WithdrawalKeyChoice) -> Result<(), WithdrawalError> {
         self.holds()?;
-        match self.owner_reason(key) {
-            None => Ok(()),
-            Some(reason) => Err(WithdrawalError::DestinationChecking { reason }),
+        match self.owner {
+            Some(reason) if key == WithdrawalKeyChoice::Owner => {
+                Err(WithdrawalError::DestinationChecking { reason })
+            }
+            _ => Ok(()),
         }
-    }
-
-    fn owner_reason(&self, key: WithdrawalKeyChoice) -> Option<WithdrawalCheckingReason> {
-        (key == WithdrawalKeyChoice::Owner && self.payout_p2sh)
-            .then_some(WithdrawalCheckingReason::OwnerPayoutP2sh)
     }
 }
 
@@ -188,12 +184,12 @@ pub(crate) async fn look(
     } else {
         None
     };
-    let payout_p2sh = owner_payout_p2sh(&changes, identity.read.value.as_ref());
+    let owner = owner_held(&changes, &identity.read);
     Ok(Seen {
         identity,
         header_tip,
         reason,
-        payout_p2sh,
+        owner,
     })
 }
 
@@ -204,7 +200,7 @@ pub(super) fn unpaid_changes(
     changes: &[PayoutChange],
     read: &Proved<Option<Identity>>,
 ) -> (bool, bool) {
-    let paid = match read.value.as_ref().map(window) {
+    let paid = match window_of(read) {
         Some(Window::Pays { script, .. }) => Some(script),
         _ => None,
     };
@@ -220,34 +216,48 @@ pub(super) fn unpaid_changes(
     )
 }
 
-/// Whether an owner-key withdrawal would pay a script nobody can spend: the
-/// latest payout of `changes` is P2SH while Drive's window in `identity`
-/// still pays P2PKH (dashpay/platform#5840). Once Drive's window pays the
-/// P2SH script itself, nothing is refused.
-pub(super) fn owner_payout_p2sh(changes: &[PayoutChange], identity: Option<&Identity>) -> bool {
-    latest_is_p2sh(changes) && identity.is_some_and(window_pays_p2pkh)
+/// Why an owner-key withdrawal is refused whatever (a)–(c) say:
+/// - Platform runs, or is about to run, a protocol version this build has no
+///   destination rule for;
+/// - it would pay a script nobody can spend: the latest payout of `changes`
+///   is P2SH while Drive's window still pays P2PKH (dashpay/platform#5840).
+///   Once the window pays the P2SH script itself, nothing is refused.
+pub(super) fn owner_held(
+    changes: &[PayoutChange],
+    read: &Proved<Option<Identity>>,
+) -> Option<WithdrawalCheckingReason> {
+    match window_of(read)? {
+        Window::UnknownProtocol => Some(WithdrawalCheckingReason::UnknownProtocol),
+        Window::Pays { script, .. }
+            if latest_is_p2sh(changes)
+                && dashcore::Script::from_bytes(script.as_bytes()).is_p2pkh() =>
+        {
+            Some(WithdrawalCheckingReason::OwnerPayoutP2sh)
+        }
+        _ => None,
+    }
 }
 
-fn window_pays_p2pkh(identity: &Identity) -> bool {
-    matches!(window(identity), Window::Pays { script, .. }
-        if dashcore::Script::from_bytes(script.as_bytes()).is_p2pkh())
-}
-
-/// Whether an open owner-key record must stay unsent. Drive takes the
-/// destination at execution, so any P2SH payout in `changes` pays the
-/// P2PKH of that script's 20 bytes until the window has moved on. The hold
-/// lifts only when the window pays a P2SH script, or pays the latest
-/// payout's P2PKH script and [`unpaid_changes`] reports nothing unconfirmed
-/// or above the proof's core height. No window that shows either leaves it
-/// held.
+/// Whether an open owner-key record must stay unsent: Drive takes the
+/// destination at execution. It is held while the window can't say what
+/// Drive will pay (the two rules differ, or the protocol version is
+/// unknown). Any P2SH payout in `changes` pays the P2PKH of that script's
+/// 20 bytes until the window has moved on: that hold lifts only when the
+/// window pays a P2SH script, or pays the latest payout's P2PKH script and
+/// [`unpaid_changes`] reports nothing unconfirmed or above the proof's core
+/// height. No window that shows either leaves it held.
 pub(super) fn owner_key_resend_held(
     changes: &[PayoutChange],
     read: &Proved<Option<Identity>>,
 ) -> bool {
+    let window = window_of(read);
+    if let Some(Window::RulesDiffer | Window::UnknownProtocol) = window {
+        return true;
+    }
     if !any_is_p2sh(changes) {
         return false;
     }
-    let Some(Window::Pays { script, .. }) = read.value.as_ref().map(window) else {
+    let Some(Window::Pays { script, .. }) = window else {
         return true;
     };
     if dashcore::Script::from_bytes(script.as_bytes()).is_p2sh() {
@@ -263,7 +273,7 @@ pub(super) fn owner_key_resend_held(
 }
 
 /// Whether any payout in `changes` is P2SH.
-pub(super) fn any_is_p2sh(changes: &[PayoutChange]) -> bool {
+fn any_is_p2sh(changes: &[PayoutChange]) -> bool {
     changes
         .iter()
         .any(|c| c.script.as_deref().is_some_and(script_is_p2sh))
@@ -363,6 +373,7 @@ pub(super) async fn clear_barriers_unproved(
         core_height: 0,
         time_ms: 0,
         verified: false,
+        protocol: 0,
     };
     let identity = Gated {
         read,
@@ -391,9 +402,8 @@ async fn clears(
     let platform = identity.passed.then_some(&identity.read);
     if evidence
         && let Some(read) = platform
-        && let Some(id) = &read.value
         && read.time_ms >= barrier.created_at.saturating_mul(1000)
-        && let Window::Pays { script, .. } = window(id)
+        && let Some(Window::Pays { script, .. }) = window_of(read)
         && script.as_bytes() == barrier.barrier.payout_script.as_slice()
     {
         return Ok(None);
@@ -554,12 +564,10 @@ pub(crate) async fn quote(
             reason: reason.unwrap_or(WithdrawalCheckingReason::SpvUnsynced),
         },
     };
-    let owner_destination = match (&owner_key, window(identity)) {
-        (Some(_), Window::Pays { script, .. }) => {
-            Some(match seen.owner_reason(WithdrawalKeyChoice::Owner) {
-                Some(reason) if seen.reason.is_none() => Destination::Checking { reason },
-                _ => fixed(&script),
-            })
+    let owner_destination = match (&owner_key, seen.reason.or(seen.owner), window_of(read)) {
+        (Some(_), None, Some(Window::Pays { script, .. })) => Some(fixed(&script)),
+        (Some(_), Some(reason), Some(Window::Pays { .. } | Window::UnknownProtocol)) => {
+            Some(Destination::Checking { reason })
         }
         _ => None,
     };

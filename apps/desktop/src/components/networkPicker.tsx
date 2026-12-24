@@ -29,7 +29,7 @@ export function nextStartNetwork(view: Pick<NetworkChoiceView, "active" | "chose
   return view.forcedByFlag && view.chosen !== selectedNetwork(view) ? view.chosen : null;
 }
 
-export function useNetworkPicker() {
+export function useNetworkPicker(onFailed?: () => void) {
   const backend = useBackend();
   const client = useQueryClient();
   const query = useNetworkChoice();
@@ -71,12 +71,13 @@ export function useNetworkPicker() {
       ui.set({ switching: to });
     },
     onSuccess: (result, to) => {
-      if (result.opened !== null) return void bootAgain(result.choice.chosen === to ? null : NetworkText.notSaved);
+      if (result.opened !== null) return void bootAgain(result.choice.saved && result.choice.chosen === to ? null : NetworkText.notSaved);
       // Pinned: saved for the next start, and the window stays.
       ui.set({ switching: null });
       client.setQueryData(keys.networkChoice, result.choice);
     },
     onError: (e, to) => {
+      onFailed?.();
       const outcome = switchOutcome(e, to, current ?? to, lock.data?.encrypted === true);
       // A first run had nothing open, and still has not: it says so where the choice is.
       if ("reboot" in outcome && firstRun) {
@@ -89,22 +90,38 @@ export function useNetworkPicker() {
       setProblem(outcome.problem);
     },
   });
-  const choose = (to: ChosenNetwork) => {
-    if (switching) return;
+  const choose = (to: ChosenNetwork): boolean => {
+    if (ui.get().switching) return false;
     // A pinned window cannot switch, but the next start's choice can still be saved.
-    if (pinned) return to === view?.chosen ? undefined : run.mutate(to);
-    if (firstRun) return run.mutate(to);
-    if (to === current) return;
-    if (noWallet) return run.mutate(to);
+    if (pinned) {
+      if (to === view?.chosen) return false;
+      ui.set({ switching: to });
+      run.mutate(to);
+      return true;
+    }
+    if (firstRun) {
+      ui.set({ switching: to });
+      run.mutate(to);
+      return true;
+    }
+    if (to === current) return false;
+    if (noWallet) {
+      ui.set({ switching: to });
+      run.mutate(to);
+      return true;
+    }
     setAttempt((n) => n + 1);
     setConfirming(to);
+    return false;
   };
   return {
     /** The network the control shows pressed; `null` while it is read, or when dw-app has no such command. */
     choice: current,
     /** The network this window runs, regtest and devnet too. */
     running: view && !firstRun ? view.active.kind : null,
-    /** No network is open yet: a wallet waits for the choice. */
+    /** The network of the two this window is on, a first run's included; `null` on another or while it is read. */
+    window: view ? selectedNetwork(view) : null,
+    /** No network choice is saved yet: a wallet waits for it. */
     firstRun,
     available: view !== null,
     loading: query.isPending,
@@ -119,9 +136,11 @@ export function useNetworkPicker() {
     problem,
     choose,
     confirm: () => {
-      if (!confirming || checking) return;
+      if (!confirming || checking || ui.get().switching) return;
+      const to = confirming;
       setConfirming(null);
-      run.mutate(confirming);
+      ui.set({ switching: to });
+      run.mutate(to);
     },
     cancel: () => setConfirming(null),
   };
@@ -144,9 +163,21 @@ export function SwitchingCard() {
 export type NetworkPickerState = ReturnType<typeof useNetworkPicker>;
 
 /** `row`: a phone's settings list shows it as a row that opens the choices in a sheet.
- * `assumed`: before a first run's choice, the network a phone's Create or Restore opens, shown
- * pressed; tapping it does nothing more than those do. */
-export function NetworkPicker({ state, testId, row = false, assumed }: { state: NetworkPickerState; testId: string; row?: boolean; assumed?: ChosenNetwork }) {
+ * `assumed`: before a first run's choice, the default network Welcome opens on action, shown
+ * pressed; choosing it does nothing more than those buttons do. */
+export function NetworkPicker({
+  state,
+  testId,
+  row = false,
+  assumed,
+  showProblem = true,
+}: {
+  state: NetworkPickerState;
+  testId: string;
+  row?: boolean;
+  assumed?: ChosenNetwork;
+  showProblem?: boolean;
+}) {
   const t = useT();
   const id = useId();
   const { choice, available, loading, switching, confirming } = state;
@@ -204,7 +235,7 @@ export function NetworkPicker({ state, testId, row = false, assumed }: { state: 
           {NetworkText.pinned(state.pinned, state.nextStart)}
         </p>
       )}
-      {state.problem && (
+      {showProblem && state.problem && (
         <p className="form-problem" role="alert" data-testid={`${testId}-problem`}>
           {state.problem}
         </p>

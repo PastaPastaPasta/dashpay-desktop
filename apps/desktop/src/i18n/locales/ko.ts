@@ -2,6 +2,7 @@ import type { Message } from "../core";
 
 export const ko: Record<string, Message> = {
   "giftCards.worksIn": "사용 가능 지역: {country}", "giftCards.worldwide": "전 세계",
+  "services.continue": "계속", "services.swap.title": "내 스왑을 보는 곳", "services.swap.detailsTitle": "코인, 금액, 주소", "services.swap.details": "NEAR Intents가 봅니다. 판매할 때는 Maya도 볼 수 있습니다.", "services.swap.ipTitle": "내 IP 주소", "services.swap.ip": "계속하면 두 서비스 모두 볼 수 있습니다.", "services.swap.publicTitle": "스왑은 공개됩니다", "services.swap.public": "누구나 내 Dash를 상대편 주소와 연결할 수 있습니다.", "services.giftCards.title": "내 주문을 보는 곳", "services.giftCards.emailTitle": "내 이메일", "services.giftCards.email": "구매하는 판매처에 전달됩니다.", "services.giftCards.orderTitle": "주문 및 결제", "services.giftCards.order": "같은 판매처에 전달됩니다. 일부는 환불 주소도 받습니다.", "services.giftCards.ipTitle": "내 IP 주소", "services.giftCards.ip": "둘러보기만 해도 모든 판매처에서 볼 수 있습니다.", "services.giftCards.ipBitrefill": "둘러보기만 해도 모든 판매처에서 볼 수 있습니다. Bitrefill은 국가도 봅니다.", "services.giftCards.choose": "판매처 선택",
   "shell.sidebar.updateAvailable": "업데이트 가능", "shell.sidebar.restartToUpdate": "다시 시작하여 업데이트",
   "components.date.at": "{date} {time}",
   "common.cancel": "취소", "common.save": "저장", "common.listSeparator": ", ",

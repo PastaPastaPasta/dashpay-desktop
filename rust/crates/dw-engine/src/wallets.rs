@@ -55,9 +55,9 @@ pub struct WalletInfo {
     pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
-    /// The wallet was imported from a Dash Core wallet.dat with legacy
-    /// issued address ranges, which a recovery phrase doesn't restore. A
-    /// failed read counts as `true`.
+    /// The wallet was imported from a Dash Core wallet that had gone further
+    /// than a restore of the recovery phrase scans. A failed read counts as
+    /// `true`.
     pub legacy_issued: bool,
     /// The stored address lookahead cannot be read. Any other is one a
     /// restore of the recovery phrase scans with.
@@ -186,7 +186,9 @@ impl NetworkSession {
             legacy_issued: live.as_ref().map_or(true, |live| {
                 live.appdb
                     .setting(&scope, crate::compat::ISSUED_SETTING)
-                    .map_or(true, |v| v.is_some())
+                    .map_or(true, |v| {
+                        v.is_some_and(|v| crate::compat::issued_past_lookahead(&v))
+                    })
             }),
             raised_lookahead: live.as_ref().map_or(true, |live| {
                 live.appdb
@@ -544,6 +546,12 @@ impl NetworkSession {
                 return Ok(());
             }
             this.erase_dispatch_rows(id).await;
+            let appdb = Arc::clone(&live.appdb);
+            match tokio::task::spawn_blocking(move || appdb.clear_deleted_rows()).await {
+                Ok(Ok(())) => {}
+                Ok(Err(e)) => tracing::warn!(error = %e, "a removed wallet's rows are deleted, but not yet cleared from the app database's files"),
+                Err(e) => tracing::warn!(error = %e, "the app database was not cleared after a wallet's removal"),
+            }
             Ok(())
         })
         .await

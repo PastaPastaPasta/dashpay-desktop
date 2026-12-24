@@ -244,6 +244,9 @@ const LOGOS: Record<string, string> = {
   "f-cinema": "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAIAAAACACAIAAABMXPacAAACQElEQVR42u3dQU4jUQyEYWL1MWY5e64wJ+Fw3Ij7zGIWSCwQjID0a9vPX62jxM+/q6wknc7t968/D5Sn0AIAACAAACAAACAAACAAACAAACAAACAAACAAACAAPtXL818AaCqA1/FvbQIOAGBq+m/lgL4wRBAAJ418UxNwAABT1++GDugIRgQBMDh/NnRAOzyhvwDYAVIIgJn5s20ENUIVegqAJSyFAJiZPyIIgJXj38I3HADA7OUROgiACNp6/It7iAOSdbvnlmXbB/QX9fh05DjgnhfW/RMcMNwKp8xf1CllYPfPXMKjGJx42KhZ1pDun7YDhqyEFRMWXQrdsvsL34htxmDdcaJj0dt0f9UO2GYlXDBDsccx+pYdOx2mY8Gx35F6lXq7/g8cKq+E66ckJhyycmEx56g1S4ppB65WzC39T3xyV0L6HMTk6avgwhibAEUy0FURACStgSJvRzgAAABoNIDELK6wBjgAAABm5k+RAjhABAFAQwEU+TAgtwwOSFbvi9fePlJ28+7M7j90vgwy7SvJe2b2P+3+8dOO+1J+Rfc7WuHYpvXvHuaGTSfnz3dH+7uPzwJ2bDP4Ta0Qu3a/y1Y4Nm59CytUvDp63cwmvnSbCFragseno1oiRanWX9OdUgyujqDPQiClKR8Wc3ElMWfwa1oh0rs/Fn8ygFL7cMoPNN4yt+ybo9cKrywvJg9+BSvk/0RpuHwnDAAABAAABAAABAAABAAABAAABAAABAAABAAABAAABAAAtED/AMOssSYgbjDmAAAAAElFTkSuQmCC",
 };
 
+/** The gift card merchants, whose logos are on a seller's host. */
+const SELLER_LOGOS = new Set(BRANDS.filter((b) => b.payment === "giftCard").map((b) => b.merchantId));
+
 /** When the fixture's directory was published: 2026-12-08 06:00 UTC. */
 const PUBLISHED = 1_796_623_200_000;
 
@@ -493,7 +496,8 @@ export function exploreHandlers(): Handlers {
     explore_atms: ({ query }, { world }) => (installedOrThrow(world), atms(query)),
     explore_places: ({ text }, { world }) => (installedOrThrow(world), places(text)),
     explore_territories: (_a, { world }) => (installedOrThrow(world), [...new Set(BRANDS.flatMap((b) => b.rows.map((r) => r.territory)))].sort()),
-    explore_logo: ({ merchantId }, { world }) => (exploreOf(world).consented ? (LOGOS[merchantId] ?? null) : null),
+    // A merchant sold as gift cards has its logo on a seller's host: only a seller agreed to may be read.
+    explore_logo: ({ merchantId, ctx, piggy }, { world }) => (exploreOf(world).consented && (ctx || piggy || !SELLER_LOGOS.has(merchantId)) ? (LOGOS[merchantId] ?? null) : null),
     explore_open: ({ kind, id, action }, { world }) => {
       installedOrThrow(world);
       const c = contactOf(kind, id);

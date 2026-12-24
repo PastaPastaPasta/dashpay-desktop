@@ -98,6 +98,7 @@ describe("dust protection", () => {
     expect(dustThreshold("1")).toBe(1);
     expect(dustThreshold("1,000,000")).toBe(1_000_000);
     expect(dustThreshold("1000001")).toBe(OptionsText.dustThresholdInvalid);
+    for (const none of ["1000,5", "10,5", "1,0000", "0,500"]) expect(dustThreshold(none), none).toBe(OptionsText.dustThresholdInvalid);
     expect(dustThreshold("5.5")).toBe(OptionsText.dustThresholdInvalid);
     expect(dustThreshold("")).toBe(OptionsText.dustThresholdInvalid);
   });

@@ -24,6 +24,8 @@ import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect", "appSign"]);
+/** A payment's own approval says what any spend's does. */
+const purposeText = (kind: GrantAsk["kind"]): string | undefined => PURPOSE_TEXT[kind === "payment" ? "spend" : kind];
 
 /** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
  * own review is open (a sheet or page step that hosts `grants`), it is that review's next step, in
@@ -226,7 +228,7 @@ function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; r
   const pinWallet = isPinWallet(useDeviceUnlock());
   return (
     <>
-      {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
+      {!pinWallet && <p className="sheet-text">{prompt ?? purposeText(request.purpose.kind) ?? t("tools.grant.continue")}</p>}
       {request.to && (
         <p className="sheet-text address-to" data-testid="grant-to">
           {t.rich("transfer.shielded.move.to", { address: <AddressLine address={request.to} testId="grant-to-address" whole /> })}

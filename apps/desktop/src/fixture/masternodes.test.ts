@@ -549,6 +549,15 @@ describe("fixture masternodes: import keys and withdraw all (key_import.rs)", ()
   });
 });
 
+describe("fixture masternodes: a Platform newer than the app", () => {
+  it("holds the owner key only", async () => {
+    const { masternodes: m } = install("mn-evonodes-keys").world;
+    m.newerPlatform = true;
+    expect((await cmd.mnWithdrawalQuote(W, GUILD)).ownerDestination).toEqual({ kind: "checking", reason: "unknown_protocol" });
+    expect((await cmd.mnWithdrawalQuote(W, CLUB)).payoutDestination).toMatchObject({ kind: "fixed" });
+  });
+});
+
 describe("fixture masternodes: the keychain", () => {
   it("pages each role and matches keys to masternodes", async () => {
     install("mn-keys");

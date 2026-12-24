@@ -91,9 +91,10 @@ import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
+import { clearWelcomeIntent } from "../onboarding/welcomeIntent";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
-import { navigate, switchWallet, ui, useUi, type Route } from "./ui";
+import { navigate, switchWallet, ui, useCapturesOff, useUi, type Route } from "./ui";
 import { LostPinSheet } from "../screens/settings/LostPinSheet";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
@@ -516,7 +517,7 @@ function Shell() {
   const addWallet = useUi((s) => s.onboarding);
   const wiping = useUi((s) => s.wiping);
   const forgot = useUi((s) => s.forgotPassphrase);
-  const secretShown = useUi((s) => s.secrets > 0);
+  const secretShown = useCapturesOff();
   // The first-run notice stays up until it is dismissed; the save that keeps it dismissed may
   // fail (the notice then shows again next start), so it does not wait for it.
   const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);
@@ -650,6 +651,11 @@ function Shell() {
     if (noWallet) ui.set({ onboarding: true });
     else if (locked && addWallet) ui.set({ onboarding: false });
   }, [noWallet, locked, addWallet]);
+  // A first run's Welcome action goes on only at Welcome: a network that has a wallet drops it.
+  const walletListed = (wallets.data?.length ?? 0) > 0;
+  useEffect(() => {
+    if (walletListed) clearWelcomeIntent();
+  }, [walletListed]);
   // The new wallet is listed before onboarding closes: a list still empty would open it again
   // (review r1 #5). A failed read that only still has the empty list from before the save stays
   // on the ready step; the screen reports it and tries the read again.
@@ -860,6 +866,17 @@ function useShellProtection(backend: Backend, discreet: boolean, canLock: boolea
       ),
     );
   }, [backend, discreet, canLock, secretShown, protectionTries]);
+  // The window's shell going with everything in it (a crash) takes the secret with it: nothing else is
+  // left to say so. The menus stay as they were.
+  const last = useRef({ discreet, canLock, secretShown });
+  last.current = { discreet, canLock, secretShown };
+  useEffect(
+    () => () => {
+      const { secretShown: shown, ...menus } = last.current;
+      if (shown) shellSynced.current = shellSynced.current.then(() => backend.shellSync({ ...menus, secretShown: false }).then(() => undefined, () => undefined));
+    },
+    [backend],
+  );
 }
 
 /** A first run before its network is chosen (issue 1867): Welcome and the first-run notice, with no
@@ -868,7 +885,7 @@ function FirstRun() {
   const backend = useBackend();
   const launch = useLaunch();
   const discreet = useUi((s) => s.discreet);
-  const secretShown = useUi((s) => s.secrets > 0);
+  const secretShown = useCapturesOff();
   useShellProtection(backend, discreet, false, secretShown);
   const [noticeClosed, setNoticeClosed] = useState(false);
   const noticeSaved = useUi((s) => s.prefs.preReleaseNoticeDismissed);

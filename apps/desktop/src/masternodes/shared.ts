@@ -10,6 +10,7 @@ import { ui } from "../app/ui";
 import { isExperimentalEnabled } from "../settings/experimental";
 import { t } from "../i18n";
 import { serviceError, type Ports } from "./registration";
+import { typedAmount } from "../format/typedAmount";
 
 export const COIN = 100_000_000;
 export const SHARE_TOTAL = 1_000 * COIN;
@@ -554,10 +555,10 @@ export function penaltyError(shares: readonly SetupShare[], periodBlocks: number
   return penalty < smallest ? null : "penalty";
 }
 
-/** A whole-Dash entry ("400", "12.5", "0,001") as duffs; `null` when it isn't one. The setup's
+/** A whole-Dash entry ("400", "12.5", "0,001") as duffs; `null` when it isn't one, or could be two ("1,000"). The setup's
  * share, penalty and fee fields are in Dash whatever the display unit (§4.25.8). */
 export function parseDash(text: string): number | null {
-  const m = /^(\d{1,5})(?:[.,](\d{1,8}))?$/.exec(text.trim());
+  const m = /^(\d{1,5})(?:\.(\d{1,8}))?$/.exec(typedAmount(text)?.trim() ?? "");
   if (!m) return null;
   return Number(m[1]) * COIN + Number((m[2] ?? "").padEnd(8, "0"));
 }
@@ -578,7 +579,7 @@ export function operatorKeyProblem(text: string): "secret" | "invalid" | null {
 
 /** The operator's share as typed ("5", "2.5", "12.25") in basis points; `null` past 100 % or two decimals. */
 export function parsePercent(text: string): number | null {
-  const m = /^(\d{1,3})(?:[.,](\d{1,2}))?$/.exec(text.trim());
+  const m = /^(\d{1,3})(?:\.(\d{1,2}))?$/.exec(typedAmount(text)?.trim() ?? "");
   if (!m) return null;
   const bp = Number(m[1]) * 100 + Number((m[2] ?? "").padEnd(2, "0"));
   return bp <= 10_000 ? bp : null;
