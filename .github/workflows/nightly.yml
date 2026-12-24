@@ -43,7 +43,8 @@ defaults:
 
 # On main, tags and chore/nightly-* dispatches, serialize by commit SHA without cancelling an
 # in-progress run: once it finishes green, a queued duplicate exits immediately in `decide` instead
-# of burning another full suite. Feature-branch dispatches still cancel older runs on that branch.
+# of burning another full suite (GitHub keeps one run waiting: a third cancels the second and, seeing it
+# cancelled, runs the suites). Feature-branch dispatches still cancel older runs on that branch.
 concurrency:
   group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/chore/nightly-')) && format('nightly-sha-{0}', github.sha) || format('nightly-{0}', github.ref) }}
   cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/heads/chore/nightly-') }}

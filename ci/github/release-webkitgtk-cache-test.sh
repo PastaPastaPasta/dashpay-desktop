@@ -261,5 +261,10 @@ reset_api
 rm -f "$work/api/artifacts.json"
 expect "API failure fails open to cache miss" miss
 
+# A renamed job or note in release.yml would quietly turn every run into a miss.
+for line in '    name: WebKitGTK (pinned, Ubuntu 22.04)' '          echo "::notice title=webkitgtk-source-build::$KEY $sha"'; do
+  grep -qxF -- "$line" "$here/../../.github/workflows/release.yml" || { echo "FAIL: release.yml has no line: $line"; fail=1; }
+done
+
 [[ $fail == 0 ]] && echo "release-webkitgtk-cache-test: ok"
 exit "$fail"

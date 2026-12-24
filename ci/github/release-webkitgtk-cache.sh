@@ -198,8 +198,7 @@ PY
     return 1
   fi
 
-  mkdir -p "$(dirname "$out_tar")"
-  mv "$cdir/extracted/webkitgtk-jammy.tar" "$out_tar"
+  mkdir -p "$(dirname "$out_tar")" && mv "$cdir/extracted/webkitgtk-jammy.tar" "$out_tar" || return 1
   echo "webkitgtk-cache: hit $key from release.yml run $run_id (artifact $art_id, commit ${head_sha:0:12}, sha256 $actual_sha)"
   return 0
 }

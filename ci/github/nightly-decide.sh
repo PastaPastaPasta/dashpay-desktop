@@ -7,7 +7,7 @@
 # Appends `run=true` or `run=false` to $GITHUB_OUTPUT. Fails open (`run=true`) on any API error,
 # forced dispatch (`FORCE=true`), re-run attempt (`GITHUB_RUN_ATTEMPT > 1`), or when any newer
 # non-PR run on this commit failed, was cancelled, or is still unfinished — preserving clean-CI
-# release gating (`ci/release/stable-gate.sh` / `ci/release/gate-lib.sh`).
+# release gating (`ci/release/stable-gate.sh`).
 #
 # Needs: gh, jq, GH_TOKEN, GH_REPO, GITHUB_SHA, GITHUB_RUN_ID, GITHUB_OUTPUT.
 set -euo pipefail
