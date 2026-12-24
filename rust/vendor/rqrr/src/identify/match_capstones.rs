@@ -21,8 +21,12 @@ pub fn find_and_rank_possible_neighbors(
 ) -> Vec<(usize, usize)> {
     const VIABILITY_THRESHOLD: f64 = 0.25;
 
+    *work += 5 * capstones.len() as u64;
+    if *work >= limit {
+        return Vec::new();
+    }
     let (hlist, vlist) = find_possible_neighbors(capstones, idx);
-    *work += 5 * capstones.len() as u64 + 30 * hlist.len() as u64 * vlist.len() as u64;
+    *work += 30 * hlist.len() as u64 * vlist.len() as u64;
     if *work >= limit {
         return Vec::new();
     }

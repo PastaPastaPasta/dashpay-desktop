@@ -417,7 +417,18 @@ mod tests {
         let texts: Vec<String> = (0..49)
             .map(|i| format!("\u{feff}dash:sheet-code-{i:03}"))
             .collect();
-        assert_eq!(decode(&sheet(&texts, 7)).unwrap().len(), 49);
+        let mut found = decode(&sheet(&texts, 7)).unwrap();
+        let by_rqrr = found.iter().filter(|text| text.starts_with('\u{feff}'));
+        assert!((1..49).contains(&by_rqrr.count()));
+        for text in &mut found {
+            *text = text.trim_start_matches('\u{feff}').to_owned();
+        }
+        found.sort();
+        let expected: Vec<_> = texts
+            .iter()
+            .map(|text| text.trim_start_matches('\u{feff}'))
+            .collect();
+        assert_eq!(found, expected);
     }
 
     /// A small code just below a large one that the camera's tilt made half as high as wide.

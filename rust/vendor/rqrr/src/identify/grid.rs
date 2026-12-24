@@ -44,7 +44,10 @@ impl SkewedGridLocation {
     }
 
     /// The part of `from_group` that only reads the image.
-    pub fn measure<S>(img: &mut PreparedImage<S>, mut group: CapStoneGroup) -> Option<MeasuredGroup>
+    pub(crate) fn measure<S>(
+        img: &mut PreparedImage<S>,
+        mut group: CapStoneGroup,
+    ) -> Option<MeasuredGroup>
     where
         S: ImageBuffer,
     {
@@ -106,7 +109,7 @@ impl SkewedGridLocation {
 }
 
 /// A group of capstones whose grid size is known, with an estimate of its fourth corner.
-pub struct MeasuredGroup {
+pub(crate) struct MeasuredGroup {
     group: CapStoneGroup,
     hd: Point,
     align: Point,
@@ -115,12 +118,12 @@ pub struct MeasuredGroup {
 
 impl MeasuredGroup {
     /// Whether `locate` searches the image for an alignment pattern, and paints what it finds.
-    pub fn has_alignment_pattern(&self) -> bool {
+    pub(crate) fn has_alignment_pattern(&self) -> bool {
         self.grid_size > 21
     }
 
     /// The rest of `from_group`, up to the perspective before it is fitted to the image.
-    pub fn locate<S>(self, img: &mut PreparedImage<S>) -> Option<SkewedGridLocation>
+    pub(crate) fn locate<S>(self, img: &mut PreparedImage<S>) -> Option<SkewedGridLocation>
     where
         S: ImageBuffer,
     {
