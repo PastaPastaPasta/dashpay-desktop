@@ -510,7 +510,7 @@ test.describe("Pay", () => {
     await rows.filter({ hasText: "0.19698287" }).locator("input").check();
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
     await rows.filter({ hasText: "2.50" }).locator("input").check();
-    await expect(page.getByTestId("coin-summary")).toContainText(/2\.69(?!\d)/);
+    await expect(page.getByTestId("coin-summary")).toContainText("2.69698287");
     await expect(page.getByTestId("pay-fee-line")).toContainText(/0\.0003\s*tDASH/);
     await page.getByTestId("coins-done").click();
 

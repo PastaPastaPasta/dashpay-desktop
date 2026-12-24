@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { full } from "../src/format/amount";
+import { exact } from "../src/format/amount";
 import { minorToDuffs } from "../src/format/fiat";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl } from "./helpers";
@@ -50,7 +50,8 @@ test("Send in dollars: a comma converts as a point does, and switching units wit
   await expect(other).toContainText("$60.61");
   await toggle.click();
   await expect(field).toHaveValue("60.61");
-  await expect(other).toHaveText(`${full(123_456_789, false, "DASH")} DASH`);
+  await expect(other).toHaveText("1.23 DASH");
+  await expect(other.locator("[title]")).toHaveAttribute("title", "1.23456789 DASH");
   await toggle.click();
   await expect(field).toHaveValue("1,23456789");
   await expect(other).toContainText("$60.61");
@@ -58,17 +59,18 @@ test("Send in dollars: a comma converts as a point does, and switching units wit
   await toggle.click();
   const duffs = Number(minorToDuffs(1250n, "49.0967", "USD"));
   await field.fill("12,50");
-  await expect(other).toHaveText(`${full(duffs, false, "DASH")} DASH`);
+  await expect(other).toHaveText(/^0\.\d{4} DASH$/);
+  await expect(other.locator("[title]")).toHaveAttribute("title", `${exact(duffs, false, "DASH")} DASH`);
   for (const typed of UNCLEAR) {
     await field.fill(typed);
     await expect(other, typed).toHaveCount(0);
     await expect(page.getByTestId("pay-continue"), typed).toBeDisabled();
   }
   await field.fill("12,50");
-  await expect(await review(page)).toContainText(full(duffs, false, "DASH"));
+  await expect(await review(page)).toContainText(exact(duffs, false, "DASH"));
   await page.keyboard.press("Escape");
   await toggle.click();
-  await expect(field).toHaveValue(full(duffs, false, "DASH"));
+  await expect(field).toHaveValue(exact(duffs, false, "DASH"));
 });
 
 test("Swap: Sell quotes what the comma means, and says how to write what is unclear", async ({ page }) => {
