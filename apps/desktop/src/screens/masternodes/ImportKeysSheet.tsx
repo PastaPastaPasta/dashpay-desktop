@@ -14,6 +14,7 @@ import { importSummary, keyLines, MAX_KEYS } from "../../masternodes/keyImport";
 import { canAttach, isVaultLocked, MnText, mnErrorText } from "../../masternodes/model";
 import { useKeysChanged } from "../../masternodes/queries";
 import { SheetFooter } from "./tracking";
+import { CaptureGuard } from "../../app/ui";
 
 const P = "masternodes.myMasternodes.importKeys";
 
@@ -118,6 +119,7 @@ export function ImportKeysSheet({ onClose, onUnlock, onShow, onWithdraw }: Props
         >
           <p className="mg-muted mg-small mg-flush">{t(`${P}.intro`)}</p>
           <div className={`form-field ${error ? "has-error" : ""}`}>
+            <CaptureGuard />
             <label htmlFor={`${id}-keys`}>{t(`${P}.input`)}</label>
             <textarea
               id={`${id}-keys`}

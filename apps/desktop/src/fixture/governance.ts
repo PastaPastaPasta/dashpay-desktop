@@ -34,7 +34,7 @@ const TIP = 2_372_666;
 const NEXT = 2_375_048;
 /** `proposal_fee` (MG-06 D16) and the fee transaction's network fee. */
 export const PROPOSAL_FEE = COIN;
-export const FEE_NETWORK = 227;
+export const FEE_NETWORK = 22_700;
 const BUDGET = 6_018 * COIN;
 const THRESHOLD = 357;
 const HEX64 = /^[0-9a-f]{64}$/;

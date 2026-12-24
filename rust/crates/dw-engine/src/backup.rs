@@ -30,7 +30,9 @@ use dw_vault::{Credential, GrantPurpose, LockState, Vault, VaultError, WalletBac
 use serde::{Deserialize, Serialize};
 use zeroize::Zeroizing;
 
-use crate::compat::{TEMP_MARK, is_staging_name, move_new, publish_new_private, sync_dir};
+use crate::compat::{
+    TEMP_MARK, is_staging_name, move_new, publish_new_private, replace_private, sync_dir,
+};
 use crate::events::unix_now;
 use crate::gate::Lifecycle;
 use crate::keys::{AutoBackup, Checked, Origin};
@@ -64,6 +66,9 @@ const KEEP_SETTING: &str = "backup.keep";
 /// dw-appdb setting, in a wallet's `local:` scope, holding when its latest
 /// automatic backup failed (UNIX seconds); absent once one succeeds.
 const AUTO_FAILED_SETTING: &str = "backup.auto_failed_at";
+/// dw-appdb setting naming the passphrase every copy the app made is known to
+/// have followed ([`Vault::old_copies_follow`], in hex).
+const COPIES_FOLLOWED_SETTING: &str = "backup.copies_followed";
 
 /// Why a backup call failed (`backup.*` codes).
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -1483,16 +1488,22 @@ impl NetworkSession {
                 this.backups.started.store(false, Ordering::SeqCst);
                 return;
             };
+            let mut run = AutomaticRun::Done;
             for id in manager.list_wallet_ids_blocking() {
                 let Ok(_op) = this.enter().await else { return };
-                if this.automatic_backup(WalletId(id)).await == AutomaticRun::Locked {
-                    #[cfg(test)]
-                    crate::coins::pause_at(&this.backups.pause_locked).await;
-                    this.backups.started.store(false, Ordering::SeqCst);
-                    if this.backups.asked_again.load(Ordering::SeqCst) {
-                        this.back_up_every_wallet_once();
-                    }
+                run = this.automatic_backup(WalletId(id)).await;
+                if run == AutomaticRun::Locked {
                     break;
+                }
+            }
+            if run == AutomaticRun::Locked
+                || this.make_old_copies_over().await == AutomaticRun::Locked
+            {
+                #[cfg(test)]
+                crate::coins::pause_at(&this.backups.pause_locked).await;
+                this.backups.started.store(false, Ordering::SeqCst);
+                if this.backups.asked_again.load(Ordering::SeqCst) {
+                    this.back_up_every_wallet_once();
                 }
             }
             #[cfg(test)]
@@ -1507,6 +1518,209 @@ impl NetworkSession {
     pub fn back_up_after_credential_change(self: &Arc<Self>) {
         self.backups.started.store(false, Ordering::SeqCst);
         self.back_up_every_wallet_once();
+    }
+}
+
+impl NetworkSession {
+    /// Runs `change`, which replaces the vault's passphrase, while no
+    /// [`Self::make_old_copies_over`] does: one that began under the earlier
+    /// passphrase would seal copies to a secret they were not meant for.
+    pub(crate) async fn changing_passphrase<T>(
+        self: &Arc<Self>,
+        change: impl Future<Output = Result<T, EngineError>>,
+    ) -> Result<T, EngineError> {
+        let _copies = self.backups.old_copies.lock().await;
+        change.await
+    }
+
+    /// The passphrase the copies the app made have yet to follow, if any, of
+    /// a vault that is not device-bound. One an earlier version set counts
+    /// where the host said which vaults are ([`Self::set_device_bound`]).
+    pub(crate) fn copies_to_follow(&self) -> Result<Option<String>, EngineError> {
+        let typed = self.backups.device_bound.get().is_some();
+        let Some(to) = self.vault.old_copies_follow(typed).map(hex::encode) else {
+            return Ok(None);
+        };
+        let followed = self.live()?.appdb.setting("", COPIES_FOLLOWED_SETTING)?;
+        Ok(Some(to).filter(|to| followed.as_ref() != Some(to)))
+    }
+
+    /// After a passphrase change to one the user types, or at the first
+    /// unlock that brings the backup key after an update from a version that
+    /// did not do this (a phone's biometric unlock does not), once the
+    /// wallets' backups under it are written: the automatic backups this
+    /// vault made under an earlier passphrase are made over to open with the
+    /// new one instead. Nothing is deleted. A file the user saved is never
+    /// touched, nor one that is not, on the very bytes rewritten, a whole
+    /// automatic backup of its name's wallet: what can't be told, read or
+    /// written durably stays as it is, and is tried again after the next
+    /// start or change. `Locked` when the backup key is missing: the next
+    /// unlock that brings it goes on.
+    /// While the vault counts as device-bound no backup is written
+    /// ([`Self::set_device_bound`]), so all of it waits.
+    async fn make_old_copies_over(self: &Arc<Self>) -> AutomaticRun {
+        // Before the gate, as a passphrase change takes them: a close waits
+        // for whoever is inside.
+        let _copies = self.backups.old_copies.lock().await;
+        let Ok(_op) = self.enter().await else {
+            return AutomaticRun::Done;
+        };
+        if self.vault_is_device_bound().await {
+            return AutomaticRun::Done;
+        }
+        let _policy = self.backups.hold_policy().await;
+        let this = Arc::clone(self);
+        let made = tokio::task::spawn_blocking(move || this.make_old_copies_over_now()).await;
+        match made {
+            Ok(Ok(false)) => {}
+            Ok(Ok(true)) => self.emit_backups(),
+            Ok(Err(EngineError::Backup(BackupFailure::VaultLocked))) => {
+                return AutomaticRun::Locked;
+            }
+            Ok(Err(e)) => tracing::warn!(error = %e, "old backups wait for a later start"),
+            Err(e) => tracing::warn!(error = %e, "old backups wait for a later start"),
+        }
+        AutomaticRun::Done
+    }
+
+    /// [`Self::make_old_copies_over`]; whether a backup changed.
+    fn make_old_copies_over_now(&self) -> Result<bool, EngineError> {
+        let Some(to) = self.copies_to_follow()? else {
+            return Ok(false);
+        };
+        let network = self.network.dir_name();
+        let dir = self.backup_directory();
+        let mut names = Vec::new();
+        match std::fs::symlink_metadata(&dir) {
+            Ok(meta) if meta.is_dir() => {
+                for entry in std::fs::read_dir(&dir)? {
+                    names.push(entry?.file_name());
+                }
+            }
+            // Whose folder a link leads to can't be told.
+            Ok(_) => {
+                return Err(EngineError::Storage(
+                    "the folder of the automatic backups is a link".into(),
+                ));
+            }
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e.into()),
+        }
+        let (mut changed, mut waits) = (false, false);
+        for name in names {
+            let Some(id) = automatic_wallet(&name.to_string_lossy()) else {
+                continue;
+            };
+            let path = dir.join(name);
+            match self.make_copy_over(&path, id, &network) {
+                Ok(made) => changed |= made,
+                Err(e @ EngineError::Backup(BackupFailure::VaultLocked)) => return Err(e),
+                Err(e) => {
+                    tracing::warn!(path = %path.display(), error = %e, "an automatic backup was not made over for the new passphrase");
+                    waits = true;
+                }
+            }
+        }
+        if !waits {
+            let appdb = self.live()?.appdb;
+            appdb.set_setting("", COPIES_FOLLOWED_SETTING, Some(&to))?;
+        }
+        Ok(changed)
+    }
+
+    /// Makes the file at `path`, whose name is an automatic backup's of `id`,
+    /// open with the vault's passphrase; `false`, with nothing written, for
+    /// one that need not or can't be made over.
+    fn make_copy_over(
+        &self,
+        path: &Path,
+        id: WalletId,
+        network: &str,
+    ) -> Result<bool, EngineError> {
+        let Some(file) = OwnBackup::read(path, id, network)? else {
+            return Ok(false);
+        };
+        if !(self.vault.own_key_only(&file.bundle) && file.bundle.has_passphrase_slot()) {
+            return Ok(false);
+        }
+        let next = match self.vault.reseal_backup_bundle(&file.bundle, file.header()) {
+            Ok(next) => next,
+            // From before backups had a key of their own, or damaged.
+            Err(VaultError::InvalidArgument(_) | VaultError::Corrupt(_)) => return Ok(false),
+            Err(e) => return Err(vault_failure(e)),
+        };
+        replace_private(path, &file.bytes, &file.with(&next)?, &id.to_string())?;
+        Ok(true)
+    }
+}
+
+/// An automatic backup file as read: the lines before its body, kept byte
+/// for byte, and its one bundle.
+struct OwnBackup {
+    bytes: Vec<u8>,
+    header: std::ops::Range<usize>,
+    body: serde_json::Value,
+    bundle: WalletBackupBundle,
+}
+
+impl OwnBackup {
+    /// The automatic backup of `id` on `network` at `path`. `None` when what
+    /// is there is something else: a link, a file the user saved (its header
+    /// does not say automatic), a damaged one or one of a later version.
+    /// `Err` when it could not be read.
+    fn read(path: &Path, id: WalletId, network: &str) -> Result<Option<Self>, EngineError> {
+        if !std::fs::symlink_metadata(path)?.is_file() {
+            return Ok(None);
+        }
+        let mut bytes = Vec::new();
+        dw_fs::open_regular_read(path)?
+            .take(MAX_FILE_BYTES + 1)
+            .read_to_end(&mut bytes)?;
+        if bytes.len() as u64 > MAX_FILE_BYTES {
+            return Ok(None);
+        }
+        Ok(Self::parse(bytes, id, network))
+    }
+
+    fn parse(bytes: Vec<u8>, id: WalletId, network: &str) -> Option<Self> {
+        let (header, line, body) = split_header(&bytes).ok()?;
+        let parsed = parse_body(body).ok()?;
+        if !header.automatic
+            || header.network != network
+            || bundle_ids(&header, &parsed).ok()? != [id]
+        {
+            return None;
+        }
+        let at = bytes.len() - body.len();
+        let header = at - 1 - line.len()..at - 1;
+        let body = serde_json::from_slice(body).ok()?;
+        let [bundle] = <[_; 1]>::try_from(parsed.bundles).ok()?;
+        Some(Self {
+            bytes,
+            header,
+            body,
+            bundle,
+        })
+    }
+
+    /// The header line, which the payload is sealed with.
+    fn header(&self) -> &[u8] {
+        &self.bytes[self.header.clone()]
+    }
+
+    /// The file with `next` for its bundle, whatever else its body holds.
+    fn with(&self, next: &WalletBackupBundle) -> Result<Vec<u8>, EngineError> {
+        let corrupt = |e: serde_json::Error| BackupFailure::Corrupt(format!("body: {e}"));
+        let mut body = self.body.clone();
+        body["bundles"][0]["slot"] = serde_json::to_value(next).map_err(corrupt)?["slot"].take();
+        let mut bytes = self.bytes[..=self.header.end].to_vec();
+        serde_json::to_writer(&mut bytes, &body).map_err(corrupt)?;
+        bytes.push(b'\n');
+        let (_, header, body) = split_header(&bytes)?;
+        if header != self.header() || parse_body(body)?.bundles != [next.clone()] {
+            return Err(BackupFailure::Corrupt("the rewritten backup".into()).into());
+        }
+        Ok(bytes)
     }
 }
 
@@ -1598,6 +1812,9 @@ pub(crate) struct BackupRuntime {
     asked_again: AtomicBool,
     /// Orders `set_backup_policy` with each automatic backup.
     policy: tokio::sync::Mutex<()>,
+    /// Held while the vault's passphrase changes and while the old copies
+    /// follow it: taken before every other lock.
+    old_copies: tokio::sync::Mutex<()>,
     device_bound: std::sync::OnceLock<DeviceBound>,
     /// Wallets whose automatic backup is being written.
     in_flight: std::sync::Mutex<std::collections::HashSet<WalletId>>,
@@ -1666,7 +1883,7 @@ impl BackupRuntime {
 
 /// The complete automatic backups of `network` in `dir` (of `wallet` only,
 /// when given), newest first. A file that is not a complete backup of the
-/// wallet its name names is skipped.
+/// wallet its name names is skipped, and so is one the user saved.
 fn list_automatic(
     dir: &Path,
     network: &str,
@@ -1690,6 +1907,9 @@ fn list_automatic(
         let Ok(AtName::Complete(header)) = check_automatic(&path, id, network) else {
             continue;
         };
+        if !header.automatic {
+            continue;
+        }
         out.push(BackupInfo {
             size_bytes: entry.metadata().map(|m| m.len()).unwrap_or(0),
             path,

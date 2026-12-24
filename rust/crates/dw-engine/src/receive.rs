@@ -200,7 +200,7 @@ fn request_uri(
 
 impl NetworkSession {
     /// key-wallet still marks an issued address available until it receives a payment.
-    async fn issued_receive_addresses(
+    pub(crate) async fn issued_receive_addresses(
         &self,
         wallet: WalletId,
     ) -> Result<BTreeSet<String>, EngineError> {
@@ -224,7 +224,10 @@ impl NetworkSession {
         .map_err(|e| EngineError::Storage(e.to_string()))
     }
 
-    async fn core_tip_addresses(&self, wallet: WalletId) -> Result<HashSet<String>, EngineError> {
+    pub(crate) async fn core_tip_addresses(
+        &self,
+        wallet: WalletId,
+    ) -> Result<HashSet<String>, EngineError> {
         let scope = dw_appdb::local_scope(&wallet.to_string());
         let mut tips: HashSet<String> = self
             .appdb_op(move |db| {

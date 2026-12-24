@@ -46,7 +46,7 @@ for (const [width, height] of [[360, 740], [320, 720]]) {
 
     const sheet = page.getByTestId("create-sheet");
     const total = sheet.getByTestId("create-review-total").locator("dd");
-    await expect(total).toContainText("1.00000227");
+    await expect(total).toContainText("1.000227");
     await settle(page);
     const footerTop = await sheet.locator("footer.mg-sheet-footer").evaluate((el) => el.getBoundingClientRect().top);
     const totalBottom = await total.evaluate((el) => {

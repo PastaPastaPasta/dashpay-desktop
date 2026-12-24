@@ -245,8 +245,8 @@ export const settings = {
         other: "{count} address-book labels were not imported.",
       },
       scriptsNotImported: {
-        one: "{count} script was not imported.",
-        other: "{count} scripts were not imported.",
+        one: "{count} script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+        other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
       },
       invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
       invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
@@ -370,6 +370,10 @@ export const settings = {
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup or export made beforehand can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
+    removeKeepsBackups: "Its automatic backups stay on this computer.",
+    "removeKeepsBackups@mobile": "Its automatic backups stay on this device.",
+    /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
+    removeKeepsEarlier: "Its earlier backup files stay on this device.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",
@@ -564,6 +568,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       set: "Set a PIN",
       usePassphrase: "Use a passphrase instead",
       next: "Next",
+      setKeepsBackups: "Earlier backups still open with this passphrase.",
       changed: "PIN changed",
       isSet: "PIN set",
       passphraseSet: "Passphrase set",
@@ -673,6 +678,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     new: "New passphrase",
     repeat: "Repeat the new passphrase",
     changeSubmit: "Change passphrase",
+    changeKeepsFiles: "Backups you saved yourself still open with the old passphrase.",
     wipeCard: "Delete wallet data",
     wipe: "Wipe wallet…",
     "wipe@mobile": "Wipe wallet",
@@ -685,6 +691,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipePhraseOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase brings them back.",
     /** As above, where a wallet holds keys no phrase brings back. */
     wipeKeysOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back.",
+    /** Under either, when there are backup files an earlier version or an earlier passphrase left. */
+    wipeKeepsEarlier: "Earlier backup files stay on this device.",
     wipedPhraseOnly: "The wallets and the vault were deleted.",
     /** Above a list of wallets, each with its account number or derivation path. */
     wipeTrezorPaths: "Write these down first. You need them to add your Trezor wallets again:",

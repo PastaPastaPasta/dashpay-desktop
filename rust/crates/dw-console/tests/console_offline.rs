@@ -122,6 +122,7 @@ fn test_qt_145_console_answers_wallet_commands_offline() {
         Err(ConsoleFailure::AuthorizationRequired {
             purpose: GrantPurpose::SignMessage,
             wallet,
+            payment: None,
         }) => assert_eq!(wallet.as_deref(), Some(&w)),
         other => panic!("{other:?}"),
     }
