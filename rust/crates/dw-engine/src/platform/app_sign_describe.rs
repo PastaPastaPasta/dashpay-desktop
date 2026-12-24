@@ -60,6 +60,7 @@ use dpp::state_transition::public_key_in_creation::accessors::{
 };
 use dpp::state_transition::shield_from_identity_transition::accessors::ShieldFromIdentityTransitionAccessorsV0;
 use dpp::system_data_contracts::{dashpay_contract, dpns_contract};
+use dw_uri::text::mark_unseen;
 use serde::{Deserialize, Serialize};
 
 use super::{app_sign_system, app_sign_tokens};
@@ -144,10 +145,10 @@ pub(super) fn format_credits(credits: u64) -> String {
     format!("{} ({credits} credits)", format_credits_dash(credits))
 }
 
-/// A token's name in quotes: its contract chose it, and it may read as part
-/// of the sentence around it.
+/// A token's name in quotes, as its contract gives it. `token_meta` shows a
+/// name that holds a quotation mark as base units.
 pub(super) fn quoted(name: &str) -> String {
-    format!("“{}”", name.replace(['“', '”', '"'], ""))
+    format!("“{name}”")
 }
 
 pub(super) fn format_token_amount(
@@ -195,17 +196,52 @@ fn token_meta(
         .localizations()
         .get("en")
         .or_else(|| conv.localizations().values().next())
-        .and_then(|loc| dw_uri::text::clean_untrusted_text(loc.singular_form()));
+        .and_then(|loc| dw_uri::text::quotable_name(loc.singular_form()));
     (name, Some(decimals))
 }
 
+/// The name of a document type or an index, with a sign for what can't be
+/// shown and for a cut.
 fn clean_doc_type(raw: &str) -> String {
-    dw_uri::text::strip_display_controls(raw, Some(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS))
-        .unwrap_or_else(|| "(invalid)".to_owned())
+    let name = mark_unseen(raw);
+    let mut shown: String = name
+        .chars()
+        .take(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS)
+        .collect();
+    if shown.len() < name.len() {
+        shown.push('…');
+    }
+    match shown.trim().is_empty() {
+        true => "(invalid)".to_owned(),
+        false => shown,
+    }
 }
 
-pub(super) fn clean_public_note(raw: &str) -> Option<String> {
-    dw_uri::text::strip_display_controls(raw, Some(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS))
+/// The rows of a text the request carries: `limit` characters of it, a sign
+/// for each control, and a row that says how much is shown where it is longer.
+/// `false` when not all of it is.
+pub(super) fn text_rows(
+    label: &str,
+    raw: &str,
+    limit: usize,
+    mono: bool,
+) -> (Vec<SignField>, bool) {
+    let text = mark_unseen(raw);
+    let total = text.chars().count();
+    let count = total.min(limit);
+    let mut rows = vec![field(
+        label,
+        text.chars().take(limit).collect::<String>(),
+        mono,
+    )];
+    if count < total {
+        rows.push(field(
+            "Characters shown",
+            format!("{count} of {total}"),
+            false,
+        ));
+    }
+    (rows, count == total && !text.contains('\u{FFFD}'))
 }
 
 pub(crate) fn purpose_name(purpose: Purpose) -> &'static str {
@@ -403,18 +439,12 @@ fn is_identifier_type(t: &DocumentPropertyType) -> bool {
     }
 }
 
-fn strip_controls_unbounded(raw: &str) -> String {
-    raw.chars()
-        .filter(|&c| !dw_uri::text::is_display_format_control(c))
-        .collect()
-}
-
 /// One document property's value in plain words: text as written, ids
 /// (by the contract's schema) in base58, other bytes in hex. An array keeps
 /// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
 pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
     match value {
-        Value::Text(text) => strip_controls_unbounded(text),
+        Value::Text(text) => mark_unseen(text),
         Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
         Value::Bytes(bytes) if as_id && bytes.len() == 32 => {
             Identifier::from_bytes(bytes).map_or_else(|_| hex::encode(bytes), |id| b58(&id))
@@ -428,7 +458,7 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
                 .iter()
                 .map(|item| match item {
                     Value::Text(text) => {
-                        serde_json::to_string(&strip_controls_unbounded(text)).unwrap_or_default()
+                        serde_json::to_string(&mark_unseen(text)).unwrap_or_default()
                     }
                     other => document_value_text(other, as_id),
                 })
@@ -437,7 +467,7 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
         }
         other => {
             let raw = serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}"));
-            strip_controls_unbounded(&raw)
+            mark_unseen(&raw)
         }
     }
 }
@@ -484,6 +514,7 @@ fn raw_json(st: &StateTransition) -> (String, bool) {
     // Format the decoded StateTransition into human-readable JSON (falling back
     // to structured Debug if JSON conversion is unavailable for any variant).
     let text = serde_json::to_string_pretty(st).unwrap_or_else(|_| format!("{st:#?}"));
+    let text = dw_uri::text::escape_unseen(&text);
     const MAX_RAW_CHARS: usize = 262_144;
     if text.len() > MAX_RAW_CHARS {
         let mut end = MAX_RAW_CHARS;
