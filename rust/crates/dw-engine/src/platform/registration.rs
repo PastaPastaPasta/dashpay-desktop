@@ -1960,6 +1960,8 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
                 return Ok(Err(why));
             }
             let outpoint = row.asset_lock_outpoint.as_deref();
+            super::registration_shielded::keep_published(db, &w, &row.funding)
+                .map_err(flow::db_error)?;
             if !db
                 .delete_registration(&w, id, owner, &row.phase, outpoint)
                 .map_err(flow::db_error)?
@@ -2136,6 +2138,8 @@ async fn drop_row<L: RegistrationLib>(
             return Ok(false);
         };
         let outpoint = row.asset_lock_outpoint.as_deref();
+        super::registration_shielded::keep_published(db, &w, &row.funding)
+            .map_err(flow::db_error)?;
         let deleted = db
             .delete_registration(&w, id, owner, &row.phase, outpoint)
             .map_err(flow::db_error)?;

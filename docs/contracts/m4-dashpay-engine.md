@@ -5995,7 +5995,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     (`dp_registration_fallback/<address>`, valued its index) before it is named, with the fallbacks the wallet's
     rows name, so none is offered again and no fallback is an address handed out before it, across restarts and
     after its row is discarded; a recorded fallback that no row names and no create published, which the dispatch
-    hook marks durably (`dp_registration_published/<address>`) before it names the create, never left the install
+    hook marks durably (`dp_registration_published/<address>`) before it names the create, and the engine for a
+    restored row before its first evidence pass and before the row is deleted, never left the install
     and is given to the next start instead, the lowest first, so starts dropped before their create was sent take
     no more of the account) and runs it; `ShieldedCheck` gains `pool_size`, checked last:
     Platform's pool must hold at least `ShieldedReadiness.pool_required` notes (250, the protocol's floor for an
@@ -6021,11 +6022,15 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     first, for an identity at an index of its own. Once the notes read spent the engine writes its proof `consumed`,
     searches for the seed's identities, and the row adopts an identity of the seed at the row's index other than the
     one named, else fails `registration.registered_elsewhere` (not retryable). A padded create's identity cannot be
-    another's, so its mismatch waits. A search that fails leaves the row waiting, and the next pass searches again.
+    another's, so its mismatch waits. A search that fails, or that does not find the identity named, leaves the row
+    waiting, and the next pass searches again; once searches have missed it for an hour the row ends all the same.
+    A verified read of a note spent, or of the identity present, is kept durably
+    (`dp_registration_notes_spent/<identity>`, `dp_registration_identity_present/<identity>`): a later read that says
+    otherwise is from a node behind and decides nothing, whatever the create's status.
     A `not_executed` unpadded create reads its identity first: present, it answers as above. Absent, its nullifiers are
     read. Some or all spent, the row may pay again if they were at or below the absence read, else it waits: another
     install's create of the same notes may have made the identity since. None spent counts only while neither the
-    journal nor the library's scan saw one of its notes spent, and only on a proof that the create never executes,
+    journal nor the library's scan nor an earlier verified read saw one of its notes spent, and only on a proof that the create never executes,
     never on the status alone: no dispatch was recorded; the journal's disposition is `refused` or `pruned`; or the
     engine's proof `dp_registration_proved` reads `pruned` or `failed` (the library failed it, written before the
     journal settles it: the library fails only a create that was never delivered, that the hook refused, whose anchor
@@ -6062,7 +6067,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     not settled `not_executed` answers first. Anything
     else (a dispatch recorded with no artifact, an unresolved artifact before that proof, an absence read below h, a
     failed read) is `waiting: payment_unknown`, and so stays a row whose anchor was never read recorded, or a pool so
-    quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup, the
+    quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup
+    (an artifact archived when its wallet was removed here counts as none), the
     identity's proved presence still settles it. Absent, the anchors of the first SPV-verified read whose block is an
     hour past the row's last write are kept for that write (`dp_registration_anchors_seen/<identity>`): once a later
     one holds none of them and the identity reads absent at or above it, the create can execute no more. The row then

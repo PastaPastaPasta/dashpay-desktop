@@ -1398,6 +1398,16 @@ pub(crate) fn platform_committed(row: &RegistrationRow) -> bool {
     )
 }
 
+/// How long searches must keep missing an identity Platform holds before its
+/// row ends without it, in seconds.
+const ELSEWHERE_LASTS: u64 = 60 * 60;
+
+/// The `local:` key of when a search first missed `identity`, which another
+/// device registered (Unix seconds).
+fn elsewhere_missing_key(identity: &str) -> String {
+    format!("dp_registration_elsewhere_missing/{identity}")
+}
+
 /// A Shielded-funded row whose create named its identity (C-funding F11):
 /// the create may have been sent, and only evidence that it never executes,
 /// or that Platform refunded it, clears the name. The name stays once the
@@ -3114,6 +3124,39 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         }
     }
 
+    /// Whether the search for `named`, the identity another device registered
+    /// with row `draft`'s notes, is over: the wallet holds it, or searches have
+    /// not found it for [`ELSEWHERE_LASTS`], so it is out of their reach and
+    /// not merely missing from a node behind.
+    async fn brought_from_elsewhere(&self, draft: i64, named: &str) -> Result<bool, PlatformError> {
+        let searched = self.lib.search_identities(registration_look::FAR_GAP).await;
+        if (self.lib.identities().await?.iter()).any(|(_, id)| id == named) {
+            return Ok(true);
+        }
+        if let Err(error) = searched {
+            tracing::info!(draft, %error, "the identity another device registered was not searched for");
+            return Ok(false);
+        }
+        let scope = dw_appdb::local_scope(&self.wallet.to_string());
+        let (key, now) = (elsewhere_missing_key(named), crate::events::unix_now());
+        let since = (self.session.appdb_op(move |db| {
+            if let Some(since) = db.setting(&scope, &key)?.and_then(|at| at.parse().ok()) {
+                return Ok(since);
+            }
+            db.set_setting_durable(&scope, &key, Some(&now.to_string()))?;
+            Ok(now)
+        }))
+        .await
+        .map_err(PlatformError::from)?;
+        let over = now.saturating_sub(since) >= ELSEWHERE_LASTS;
+        tracing::info!(
+            draft,
+            over,
+            "the identity another device registered was not found"
+        );
+        Ok(over)
+    }
+
     /// KeysPrepared → IdentityRegistered for a row funded from the Shielded
     /// balance (C-funding F11–F13, F16): one pass under the wallet's
     /// shielded lock. A row whose create named its identity is settled by
@@ -3192,12 +3235,10 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 | ShieldedOutcome::Consumed(ref named)
                 | ShieldedOutcome::Elsewhere(ref named)),
             ) => {
+                // Its proof stands, so the next pass comes back here.
                 if matches!(spent, ShieldedOutcome::Elsewhere(_))
-                    && let Err(error) =
-                        (self.lib.search_identities(registration_look::FAR_GAP)).await
+                    && !self.brought_from_elsewhere(row.id, named).await?
                 {
-                    // Its proof stands, so the next pass comes back here.
-                    tracing::info!(draft = row.id, %error, "the identity another device registered was not searched for");
                     return Ok(Step::Wait(RegistrationWait::PaymentUnknown));
                 }
                 match (self.lib.identities().await?)

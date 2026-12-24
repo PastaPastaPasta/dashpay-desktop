@@ -226,8 +226,8 @@ pub(crate) async fn accept_create(
     let activity_lock = super::platform_moves::wallet_lock(wallet);
     let _activity = activity_lock.lock().await;
     let scope = dw_appdb::local_scope(&wallet.to_string());
-    let published = dw_appdb::dp_registration_published(&fallback);
-    (session.appdb_op(move |db| db.set_setting_durable(&scope, &published, Some("1"))))
+    let published = fallback.clone();
+    (session.appdb_op(move |db| mark_published(db, &scope, &published)))
         .await
         .map_err(|e| format!("the registration's fallback was not marked published: {e}"))?;
     let name = b58(&id);
@@ -284,6 +284,33 @@ pub(crate) async fn accept_create(
         armed.named = Some(identity);
     }
     Ok(Some(identity))
+}
+
+/// Marks `fallback` published ([`dw_appdb::dp_registration_published`]),
+/// durably, unless it is.
+fn mark_published(db: &dw_appdb::AppDb, scope: &str, fallback: &str) -> dw_appdb::Result<()> {
+    let key = dw_appdb::dp_registration_published(fallback);
+    match db.setting(scope, &key)? {
+        Some(_) => Ok(()),
+        None => db.set_setting_durable(scope, &key, Some("1")),
+    }
+}
+
+/// [`mark_published`] of the fallback of a row that names an identity, before
+/// the row is deleted: a restored one may have no mark of its own.
+pub(super) fn keep_published(
+    db: &dw_appdb::AppDb,
+    wallet: &str,
+    funding: &str,
+) -> dw_appdb::Result<()> {
+    match Funding::decode(funding) {
+        Decoded::Known(Funding::Shielded {
+            fallback,
+            identity: Some(_),
+            ..
+        }) => mark_published(db, &dw_appdb::local_scope(wallet), &fallback),
+        _ => Ok(()),
+    }
 }
 
 /// After the hook wrote the artifact of the create `st_hash` whose identity
@@ -727,6 +754,10 @@ pub(crate) async fn fund(
         trust: &session.trust,
     };
     if let Some(identity) = &ask.identity {
+        // A restored row has no mark, and what settles it clears its name.
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let published = ask.fallback.clone();
+        (session.appdb_op(move |db| mark_published(db, &scope, &published))).await?;
         return evidence(session, wallet, (lib, net), &ask, identity, lease).await;
     }
     if !lib.feature_enabled(crate::ExperimentalFeature::ShieldedRegistration) {
@@ -816,8 +847,8 @@ pub(crate) async fn fund(
     }
     let id = Identifier::new(identity);
     let name = b58(&id);
-    if let Ok((true, _)) = net.identity(id).await
-        && let Ok(artifacts) = session.leases.shielded_artifacts(wallet).await
+    if let Some((true, _)) = identity_read(session, wallet, net, (&name, id)).await
+        && let Ok(artifacts) = session.leases.unarchived_shielded_artifacts(wallet).await
     {
         let artifact = create_artifact(&artifacts, &id);
         let outcome =
@@ -834,7 +865,8 @@ pub(crate) async fn fund(
 }
 
 /// What the evidence proves of the create that named `identity` in `ask`'s
-/// row (C-funding F12). Its artifact first: none means never sent, but
+/// row (C-funding F12). Its artifact first, but one archived with the wallet
+/// before it was restored is none: none means never sent, but
 /// only while the row was named on this install and the hook never
 /// recorded the dispatch (else the journal is lost or older); not executed
 /// means nothing was spent. An executed or unresolved one (the library
@@ -855,7 +887,7 @@ async fn evidence(
     lease: Option<&Lease>,
 ) -> Result<ShieldedOutcome, PlatformError> {
     let id = parse_identity(identity)?;
-    let Ok(artifacts) = session.leases.shielded_artifacts(wallet).await else {
+    let Ok(artifacts) = session.leases.unarchived_shielded_artifacts(wallet).await else {
         return Ok(ShieldedOutcome::Unknown);
     };
     let scope = dw_appdb::local_scope(&wallet.to_string());
@@ -900,6 +932,83 @@ async fn evidence(
     }
 }
 
+/// The `local:` keys of the heights a pass first proved a note of the create
+/// naming `identity` spent at ([`notes_read`]), and that identity present
+/// ([`identity_read`]).
+fn notes_spent_key(identity: &str) -> String {
+    format!("dp_registration_notes_spent/{identity}")
+}
+
+fn identity_present_key(identity: &str) -> String {
+    format!("dp_registration_identity_present/{identity}")
+}
+
+/// `read`, held against what an earlier pass proved of the same create, across
+/// restarts. `lasting` gives the height at which it proves what stays so for
+/// good: a verified one is kept durably under `key`, and a read that says
+/// otherwise after it comes from a node behind. Such a read is no answer, nor
+/// is one that fails or cannot be kept or compared.
+async fn lasting_read<T>(
+    session: &NetworkSession,
+    wallet: WalletId,
+    key: String,
+    read: impl Future<Output = Result<T, PlatformError>>,
+    lasting: impl FnOnce(&T) -> Option<u64>,
+) -> Option<T> {
+    let (read, tally) = trust::scoped(read).await;
+    let read = read.ok()?;
+    let at = lasting(&read);
+    let keep = at.filter(|_| tally.verified()).map(|at| at.to_string());
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let seen = session
+        .appdb_op(move |db| {
+            let seen = db.setting(&scope, &key)?.is_some();
+            if !seen && let Some(at) = keep {
+                db.set_setting_durable(&scope, &key, Some(&at))?;
+            }
+            Ok(seen)
+        })
+        .await;
+    match seen {
+        Ok(seen) => (at.is_some() || !seen).then_some(read),
+        Err(error) => {
+            tracing::warn!(%error, "a read of a Shielded-funded create was not kept");
+            None
+        }
+    }
+}
+
+/// Whether the nullifiers of `artifact`, whose create named `identity`, are
+/// spent ([`lasting_read`]).
+async fn notes_read(
+    session: &NetworkSession,
+    wallet: WalletId,
+    net: &impl CreateEvidence,
+    (identity, artifact): (&str, &ShieldedArtifact),
+) -> Option<NullifierRead> {
+    let key = notes_spent_key(identity);
+    let read = net.nullifiers(&artifact.published);
+    lasting_read(session, wallet, key, read, |read| match *read {
+        NullifierRead::Spent(at) | NullifierRead::Partly(at) => Some(at),
+        NullifierRead::Unspent(_) => None,
+    })
+    .await
+}
+
+/// Whether `identity`, which a create named, exists ([`lasting_read`]).
+async fn identity_read(
+    session: &NetworkSession,
+    wallet: WalletId,
+    net: &impl CreateEvidence,
+    (identity, id): (&str, Identifier),
+) -> Option<(bool, u64)> {
+    let key = identity_present_key(identity);
+    lasting_read(session, wallet, key, net.identity(id), |&(present, at)| {
+        present.then_some(at)
+    })
+    .await
+}
+
 /// The anchors Platform held when a create with no artifact here was first
 /// looked at ([`without_artifact`]), each cut to its first bytes.
 #[derive(serde::Serialize, serde::Deserialize)]
@@ -939,11 +1048,11 @@ async fn without_artifact(
     lease: Option<&Lease>,
 ) -> Result<ShieldedOutcome, PlatformError> {
     let (read, tally) = trust::scoped(net.anchors()).await;
-    match net.identity(id).await {
-        Ok((true, _)) => {
+    match identity_read(session, wallet, net, (identity, id)).await {
+        Some((true, _)) => {
             return present_identity((session, wallet), net, ask, identity, lease, None).await;
         }
-        Ok((false, absent_at)) => {
+        Some((false, absent_at)) => {
             let Ok(now) = read else {
                 return Ok(ShieldedOutcome::Unknown);
             };
@@ -985,7 +1094,7 @@ async fn without_artifact(
                 None => {}
             }
         }
-        Err(_) => {}
+        None => {}
     }
     Ok(ShieldedOutcome::Unknown)
 }
@@ -1127,8 +1236,8 @@ async fn by_artifact(
     (identity, id): (&str, Identifier),
     (artifact, named_at, unsent): (&ShieldedArtifact, u64, bool),
 ) -> Result<ShieldedOutcome, PlatformError> {
-    let present = async || match net.identity(id).await {
-        Ok((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
+    let present = async || match identity_read(session, wallet, net, (identity, id)).await {
+        Some((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
         _ => ShieldedOutcome::Unknown,
     };
     let unresolved = match artifact.status {
@@ -1148,44 +1257,49 @@ async fn by_artifact(
         ArtifactStatus::Unresolved { unrecorded: false } => true,
         _ => return Ok(present().await),
     };
-    let executed_by = match net.nullifiers(&artifact.published).await {
+    let executed_by = match notes_read(session, wallet, net, (identity, artifact)).await {
         // A bundle's padding is spent by this create alone. A bundle of two
         // or more notes has none: its nullifiers spent may be another
         // spend's of the same notes (another install of the seed), so they
         // prove nothing of this create; only its identity does.
-        Ok(NullifierRead::Spent(at)) if unresolved && unpadded(artifact) => {
+        Some(NullifierRead::Spent(at)) if unresolved && unpadded(artifact) => {
             return Ok(consumed(session, wallet, net, (identity, id), (artifact, at)).await);
         }
-        Ok(NullifierRead::Spent(at)) => at,
-        Ok(NullifierRead::Unspent(_)) if unresolved => {
-            return Ok(match present().await {
-                ShieldedOutcome::Unknown => {
-                    never_executes(session, wallet, (lib, net), artifact).await
-                }
-                registered => registered,
-            });
-        }
-        Ok(NullifierRead::Partly(at)) if unresolved => {
-            return Ok(match net.identity(id).await {
-                Ok((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
-                Ok((false, absent)) if absent >= at => match artifact.st_hash {
-                    Some(st_hash) => released(session, wallet, lib, st_hash, CONFLICTED).await,
+        Some(NullifierRead::Spent(at)) => at,
+        Some(NullifierRead::Unspent(_)) if unresolved => {
+            return Ok(
+                match identity_read(session, wallet, net, (identity, id)).await {
+                    Some((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
+                    Some((false, _)) => {
+                        never_executes(session, wallet, (lib, net), (identity, artifact)).await
+                    }
                     None => ShieldedOutcome::Unknown,
                 },
-                _ => ShieldedOutcome::Unknown,
-            });
+            );
+        }
+        Some(NullifierRead::Partly(at)) if unresolved => {
+            return Ok(
+                match identity_read(session, wallet, net, (identity, id)).await {
+                    Some((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
+                    Some((false, absent)) if absent >= at => match artifact.st_hash {
+                        Some(st_hash) => released(session, wallet, lib, st_hash, CONFLICTED).await,
+                        None => ShieldedOutcome::Unknown,
+                    },
+                    _ => ShieldedOutcome::Unknown,
+                },
+            );
         }
         _ if unresolved => return Ok(present().await),
         _ => return Ok(ShieldedOutcome::Unknown),
     };
-    match net.identity(id).await {
-        Ok((true, _)) => Ok(ShieldedOutcome::Registered(identity.to_owned())),
+    match identity_read(session, wallet, net, (identity, id)).await {
+        Some((true, _)) => Ok(ShieldedOutcome::Registered(identity.to_owned())),
         // Another spend of the same notes may have been the one that
         // executed: its refund, if any, is not at this row's fallback.
-        Ok((false, at)) if at >= executed_by && !attributed(artifact) => {
+        Some((false, at)) if at >= executed_by && !attributed(artifact) => {
             Ok(ShieldedOutcome::Consumed(identity.to_owned()))
         }
-        Ok((false, at)) if at >= executed_by => {
+        Some((false, at)) if at >= executed_by => {
             let Some(st_hash) = artifact.st_hash else {
                 return Ok(ShieldedOutcome::Unknown);
             };
@@ -1213,7 +1327,8 @@ async fn by_artifact(
 ///   which it needs;
 /// - no other create of the same notes made the identity since the absence
 ///   read: a note that reads spent must do so at or below that read, and a
-///   read of none spent counts only while nothing here saw one taken.
+///   read of none spent counts only while nothing here saw one taken, an
+///   earlier pass included ([`notes_read`]).
 ///
 /// With no proof on file (an artifact an earlier build settled) and no note
 /// spent, its anchor's prune decides as for an unresolved create
@@ -1226,25 +1341,25 @@ async fn not_executed(
     artifact: &ShieldedArtifact,
     unsent: bool,
 ) -> ShieldedOutcome {
-    let absent_at = match net.identity(id).await {
-        Ok((true, _)) => return ShieldedOutcome::Registered(identity.to_owned()),
-        Ok((false, at)) => at,
-        Err(_) => return ShieldedOutcome::Unknown,
+    let absent_at = match identity_read(session, wallet, net, (identity, id)).await {
+        Some((true, _)) => return ShieldedOutcome::Registered(identity.to_owned()),
+        Some((false, at)) => at,
+        None => return ShieldedOutcome::Unknown,
     };
     let Some(proof) = proof_on_file(session, wallet, artifact).await else {
         return ShieldedOutcome::Unknown;
     };
     let taken = proof == Some(CONFLICTED) || artifact.selected.iter().any(|&(_, spent)| spent);
-    match net.nullifiers(&artifact.published).await {
-        Ok(NullifierRead::Spent(at) | NullifierRead::Partly(at)) if at <= absent_at => {
+    match notes_read(session, wallet, net, (identity, artifact)).await {
+        Some(NullifierRead::Spent(at) | NullifierRead::Partly(at)) if at <= absent_at => {
             ShieldedOutcome::Unsent
         }
-        Ok(NullifierRead::Unspent(_)) if taken => ShieldedOutcome::Unknown,
-        Ok(NullifierRead::Unspent(_)) if unsent || never_leaves(artifact, proof) => {
+        Some(NullifierRead::Unspent(_)) if taken => ShieldedOutcome::Unknown,
+        Some(NullifierRead::Unspent(_)) if unsent || never_leaves(artifact, proof) => {
             ShieldedOutcome::Unsent
         }
-        Ok(NullifierRead::Unspent(_)) => {
-            never_executes(session, wallet, (lib, net), artifact).await
+        Some(NullifierRead::Unspent(_)) => {
+            never_executes(session, wallet, (lib, net), (identity, artifact)).await
         }
         _ => ShieldedOutcome::Unknown,
     }
@@ -1308,9 +1423,9 @@ async fn consumed(
     (identity, id): (&str, Identifier),
     (artifact, spent_at): (&ShieldedArtifact, u64),
 ) -> ShieldedOutcome {
-    match net.identity(id).await {
-        Ok((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
-        Ok((false, at)) if at >= spent_at => {
+    match identity_read(session, wallet, net, (identity, id)).await {
+        Some((true, _)) => ShieldedOutcome::Registered(identity.to_owned()),
+        Some((false, at)) if at >= spent_at => {
             let unresolved = ArtifactStatus::Unresolved { unrecorded: false };
             match artifact.st_hash {
                 Some(st_hash)
@@ -1536,7 +1651,7 @@ async fn never_executes(
     session: &NetworkSession,
     wallet: WalletId,
     (lib, net): (&impl ShieldedLib, &impl CreateEvidence),
-    artifact: &ShieldedArtifact,
+    (identity, artifact): (&str, &ShieldedArtifact),
 ) -> ShieldedOutcome {
     let (Some(anchor), Some(st_hash)) = (artifact.anchor, artifact.st_hash) else {
         return ShieldedOutcome::Unknown;
@@ -1558,8 +1673,8 @@ async fn never_executes(
     if !matches!(seen, Some(Some(seen)) if read_at > seen) {
         return ShieldedOutcome::Unknown;
     }
-    match net.nullifiers(&artifact.published).await {
-        Ok(NullifierRead::Unspent(at)) if at >= read_at => {}
+    match notes_read(session, wallet, net, (identity, artifact)).await {
+        Some(NullifierRead::Unspent(at)) if at >= read_at => {}
         _ => return ShieldedOutcome::Unknown,
     }
     released(session, wallet, lib, st_hash, PRUNED).await

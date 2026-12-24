@@ -7,7 +7,8 @@ use std::sync::Arc;
 
 use dw_engine::platform::{RegistrationFunding, RegistrationRequest, ShieldedCheck};
 use dw_engine::{
-    DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, ImportOptions, SessionOptions,
+    DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, ExperimentalFeature,
+    ExperimentalOverrides, ImportOptions, SessionOptions,
 };
 use dw_vault::{KdfParams, KdfPolicy, MemoryOsStore, VaultConfig};
 use zeroize::Zeroizing;
@@ -109,6 +110,22 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
                 "registration.shielded_not_ready",
                 "{network:?}: a Shielded registration reaches the pool"
             );
+            let mut off = ExperimentalOverrides::default();
+            off.set(ExperimentalFeature::ShieldedRegistration, false);
+            session.set_experimental_overrides(off);
+            let refused = [
+                engine.block_on(dp.registration_quote(req())).map(drop),
+                engine
+                    .block_on(dp.start_registration(req(), "no-grant".into()))
+                    .map(drop),
+            ];
+            for refused in refused {
+                assert_eq!(
+                    refused.unwrap_err().code(),
+                    "platform.feature_off",
+                    "{network:?}: Settings turns it off"
+                );
+            }
             engine.block_on(engine.close_network(network)).unwrap();
             continue;
         }

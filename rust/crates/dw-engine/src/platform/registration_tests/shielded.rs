@@ -874,8 +874,10 @@ fn mainnet_registers_from_the_shielded_balance() {
 /// F12: another install registered with the same notes, at an index of its
 /// own: the wallet searches for that identity and the row fails
 /// `registration.registered_elsewhere`, not retryable, its name cleared and
-/// free to discard. A search that fails leaves it waiting, to search again. A
-/// different identity of the seed at the row's own index is the row's.
+/// free to discard. A search that fails, or that does not find it, leaves it
+/// waiting, to search again; an hour of searches that miss it ends the row, as
+/// it is out of their reach. A different identity of the seed at the row's own
+/// index is the row's. Mutants: end at an empty search; never end.
 #[test]
 fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     let f = fixture(false);
@@ -908,6 +910,14 @@ fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     );
 
     lib.w().unsearchable = None;
+    script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+    f.drive(&lib, draft, None, false);
+    let row = f.row(draft);
+    assert_eq!(
+        (row.error.as_deref(), named(&row)),
+        (None, Some(created())),
+        "a node behind may miss it"
+    );
     lib.w().elsewhere = vec![(3, created())];
     script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
     f.drive(&lib, draft, None, false);
@@ -917,12 +927,50 @@ fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     );
     f.discard(&lib, draft).unwrap();
 
+    lib.w().identities.clear();
+    let scope = dw_appdb::local_scope(&f.wallet.to_string());
+    let missed = format!("dp_registration_elsewhere_missing/{}", created());
+    for (ago, error) in [
+        (3_500, None),
+        (3_600, Some("registration.registered_elsewhere")),
+    ] {
+        let since = (now() - ago).to_string();
+        (f.appdb().set_setting(&scope, &missed, Some(&since))).unwrap();
+        let draft = f.insert(shielded_row(Some(created())));
+        lib.w().elsewhere = vec![(40, created())];
+        script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
+        f.drive(&lib, draft, None, false);
+        assert_eq!(f.row(draft).error.as_deref(), error, "{ago}");
+    }
+
     let own = flow::b58(&dpp::prelude::Identifier::from([0x62u8; 32]));
     lib.w().identities = vec![(0, own.clone()), (3, created())];
     let draft = f.insert(shielded_row(Some(created())));
     script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
     f.drive(&lib, draft, None, false);
     assert_eq!(f.row(draft).identity, Some(own));
+}
+
+/// F13: a row that names an identity is what tells a restored wallet its
+/// fallback is published. Discarded, it leaves the mark behind, so the address
+/// is still read alone and never given again. Mutant: delete it alone.
+#[test]
+fn a_discarded_row_leaves_its_published_fallback_marked() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let scope = dw_appdb::local_scope(&f.wallet.to_string());
+    let mark = dw_appdb::dp_registration_published(FALLBACK);
+    let marked = || f.appdb().setting(&scope, &mark).unwrap();
+    let unnamed = f.insert(shielded_row(None));
+    f.discard(&lib, unnamed).unwrap();
+    assert_eq!(marked(), None, "it never left this install");
+    let draft = f.insert(NewRegistration {
+        phase: Phase::IdentityRegistered.as_str().into(),
+        identity: Some(created()),
+        ..shielded_row(Some(created()))
+    });
+    f.discard(&lib, draft).unwrap();
+    assert!(marked().is_some());
 }
 
 /// F12, F13: Platform's fallback on the pass that created: the library

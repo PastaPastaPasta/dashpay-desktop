@@ -2887,6 +2887,20 @@ impl Hooked {
             .unwrap();
     }
 
+    /// Drops what earlier passes proved for good of the create naming
+    /// `identity`, for a scenario where they had not.
+    fn forget_reads(&self, identity: &str) {
+        let scope = dw_appdb::local_scope(&self.f.wallet.to_string());
+        for fact in ["notes_spent", "identity_present"] {
+            let (scope, key) = (scope.clone(), format!("dp_registration_{fact}/{identity}"));
+            (self.f.engine)
+                .block_on(
+                    (self.f.session).appdb_op(move |db| db.set_setting_durable(&scope, &key, None)),
+                )
+                .unwrap();
+        }
+    }
+
     fn refunds(&self) -> Vec<super::super::platform_moves::FromShieldedRecord> {
         use super::super::platform_moves::FromShieldedSource;
         (self.records().into_iter())
@@ -2957,6 +2971,7 @@ fn a_missing_artifact_proves_unsent_only_with_the_markers() {
         h.evidence(draft, &name, &ev),
         ShieldedOutcome::Registered(name.clone())
     );
+    h.forget_reads(&name);
     *ev.identity.lock().unwrap() = (false, 1);
     let scope = dw_appdb::local_scope(&h.f.wallet.to_string());
     let set = |key: String| {
@@ -3740,6 +3755,7 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
             ShieldedOutcome::Registered(id.clone()),
             "{disposition} {proof:?}"
         );
+        h.forget_reads(&id);
         *ev.identity.lock().unwrap() = (false, 100);
         ev.reads.lock().unwrap().clear();
         assert_eq!(
@@ -3770,10 +3786,10 @@ fn a_two_note_create_that_never_executes_frees_its_row() {
 /// A proof that this create never executes says nothing of another install's
 /// create of the same notes, which makes the same identity: an absence read
 /// below the height one of the notes was spent at decides nothing, however
-/// the proof reads, nor does a read of none spent once the journal, or the
-/// library's scan (`conflicted`), saw one taken. Else the row would pay for a
-/// second identity. Mutants: skip the nullifiers; ignore their height;
-/// ignore the taken note.
+/// the proof reads, nor does a read of none spent once the journal, the
+/// library's scan (`conflicted`) or an earlier pass saw one taken. Else the
+/// row would pay for a second identity. Mutants: skip the nullifiers; ignore
+/// their height; ignore the taken note; forget what an earlier pass read.
 #[test]
 fn a_stale_absence_never_frees_a_row_whose_notes_another_install_spent() {
     for proof in ["failed", "conflicted", "pruned"] {
@@ -3790,6 +3806,13 @@ fn a_stale_absence_never_frees_a_row_whose_notes_another_install_spent() {
             ShieldedOutcome::Unknown,
             "{proof}: all spent above the absence"
         );
+        *ev.spent.lock().unwrap() = None;
+        *ev.unspent_at.lock().unwrap() = 99;
+        assert_eq!(
+            h.evidence(draft, &id, &ev),
+            ShieldedOutcome::Unknown,
+            "{proof}: a node behind what the last pass read"
+        );
         *ev.partly_spent.lock().unwrap() = Some(100);
         assert_eq!(
             h.evidence(draft, &id, &ev),
@@ -3802,8 +3825,13 @@ fn a_stale_absence_never_frees_a_row_whose_notes_another_install_spent() {
             ShieldedOutcome::Unsent,
             "{proof}"
         );
+
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, "status = 'not_executed'");
+        let hash = h.artifact(12).unwrap().st_hash.unwrap();
+        h.set(dw_appdb::dp_registration_proved(&hex::encode(hash)), proof);
         *ev.partly_spent.lock().unwrap() = None;
-        *ev.spent.lock().unwrap() = None;
         *ev.unspent_at.lock().unwrap() = 100;
         if proof == "conflicted" {
             assert_eq!(
@@ -3821,6 +3849,115 @@ fn a_stale_absence_never_frees_a_row_whose_notes_another_install_spent() {
             "{proof}: the journal saw a note taken"
         );
     }
+}
+
+/// The same of a create still unresolved: once its notes read spent above its
+/// identity's absence, a node behind both, whose pool no longer records its
+/// anchor, does not prove that it never executes. A read at their height
+/// settles it. Mutant: forget what an earlier pass read.
+#[test]
+fn a_node_behind_never_releases_an_unresolved_create_whose_notes_were_read_spent() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'unresolved'");
+    let ev = Evidence::default();
+    *ev.spent.lock().unwrap() = Some(210);
+    *ev.identity.lock().unwrap() = (false, 200);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    *ev.spent.lock().unwrap() = None;
+    *ev.unspent_at.lock().unwrap() = 200;
+    *ev.pruned.lock().unwrap() = Some(200);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    assert_eq!(
+        h.artifact(12).unwrap().status,
+        ArtifactStatus::Unresolved { unrecorded: false }
+    );
+    *ev.spent.lock().unwrap() = Some(210);
+    *ev.identity.lock().unwrap() = (false, 210);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Consumed(id));
+}
+
+/// An identity once proved present stays so. While the row's keys cannot be
+/// derived nothing says whose it is, so the row waits; a node behind that then
+/// reads it absent, its notes unspent and its anchor gone, does not free the
+/// row, whatever its artifact reads. Mutant: forget that it was present; take
+/// such a read for its absence.
+#[test]
+fn a_node_behind_never_undoes_an_identity_read_present() {
+    for status in ["not_executed", "unresolved", "archived"] {
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, &format!("status = '{status}'"));
+        if status == "not_executed" {
+            let hash = h.artifact(12).unwrap().st_hash.unwrap();
+            h.set(
+                dw_appdb::dp_registration_proved(&hex::encode(hash)),
+                "failed",
+            );
+        }
+        let ev = Evidence::default();
+        let look = |anchor: u8, height: u64, present: bool| {
+            *ev.anchors.lock().unwrap() = AnchorsRead {
+                anchors: vec![[anchor; 32]],
+                height,
+                time: NAMED_BY + 3_600,
+            };
+            *ev.identity.lock().unwrap() = (present, height);
+            *ev.fallback.lock().unwrap() = (false, height);
+            *ev.unspent_at.lock().unwrap() = height;
+            h.evidence(draft, &id, &ev)
+        };
+        if status == "archived" {
+            assert_eq!(look(1, 90, false), ShieldedOutcome::Unknown, "kept");
+        }
+        *ev.unproved_index.lock().unwrap() = true;
+        assert_eq!(look(2, 100, true), ShieldedOutcome::Unknown);
+        *ev.pruned.lock().unwrap() = Some(99);
+        assert_eq!(look(2, 99, false), ShieldedOutcome::Unknown, "{status}");
+        *ev.unproved_index.lock().unwrap() = false;
+        *ev.spent.lock().unwrap() = Some(100);
+        assert_eq!(look(2, 100, true), ShieldedOutcome::Registered(id));
+    }
+}
+
+/// F12: a wallet removed and restored here keeps the artifact of its create
+/// in the archive, where nothing settles it any more, so the restored row
+/// ends as one with no artifact does. F13: its fallback, whose mark went with
+/// the wallet, is marked published again before the row can lose its name.
+/// Mutants: read the archived artifact; mark nothing.
+#[test]
+fn a_restored_row_whose_create_is_archived_still_ends() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'archived'");
+    let published = dw_appdb::dp_registration_published(
+        &own_platform().to_bech32m_string(dashcore::Network::Testnet),
+    );
+    for key in [
+        dw_appdb::dp_registration_named(&id),
+        dw_appdb::dp_registration_dispatched(&id),
+        published.clone(),
+    ] {
+        assert!(h.setting(key.clone()).is_some(), "{key}");
+        let scope = dw_appdb::local_scope(&h.f.wallet.to_string());
+        (h.f.engine)
+            .block_on((h.f.session).appdb_op(move |db| db.set_setting_durable(&scope, &key, None)))
+            .unwrap();
+    }
+    let ev = Evidence::default();
+    let look = |anchor: u8, height| {
+        *ev.anchors.lock().unwrap() = AnchorsRead {
+            anchors: vec![[anchor; 32]],
+            height,
+            time: NAMED_BY + 3_600,
+        };
+        *ev.identity.lock().unwrap() = (false, height);
+        *ev.fallback.lock().unwrap() = (false, height);
+        h.evidence(draft, &id, &ev)
+    };
+    assert_eq!(look(1, 100), ShieldedOutcome::Unknown);
+    assert!(h.setting(published).is_some(), "marked by the first pass");
+    assert_eq!(look(2, 110), ShieldedOutcome::Unsent);
 }
 
 /// F12: a row restored from a backup, or whose journal is lost, has no
