@@ -30,7 +30,7 @@ class Train(unittest.TestCase):
         self.comments = []
         self.body = ""
         self.checks = [{"name": name, "app": {"id": 5645999 if name == d.REVIEW else 15368},
-                        "status": "completed", "conclusion": "skipped" if name == d.RUST else "success"}
+                        "status": "completed", "conclusion": "success"}
                        for name in sorted(d.REQUIRED | {d.REVIEW})]
         self.statuses = [{"context": "Funds review gate", "state": "success"}]
         self.reviews = []
@@ -128,6 +128,10 @@ class Train(unittest.TestCase):
         self.recorded_base = "old-main"
         self.execute("plan", "1,2")
         self.assertFalse(self.writes)
+
+    def test_skipped_rust_aggregate_is_rejected(self):
+        self.checks[[c["name"] for c in self.checks].index(d.RUST)]["conclusion"] = "skipped"
+        self.refused(r"Rust tests \(Linux\) is not green")
 
     def test_main_and_proof(self):
         self.base = "moved"

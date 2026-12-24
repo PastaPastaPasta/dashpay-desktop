@@ -729,7 +729,7 @@ calling the entry points the app calls with it:
 |---|---|---|
 | `link` | an opened, dropped, pasted or scanned link | `dw_uri::deeplink` (`classify_link`, `normalize_invitation`, `DashPayUserLink::parse`, `DashPayContactCode::parse`, `dpns_label`), `dw_uri::ext::parse_payment_uri` / `parse_payment_string`, `dw_uri::redact`; checks that a link the stash keeps is cut whole from a log line |
 | `send_input` | text pasted on the Send screen or typed as an address | `dw_uri::core::handle_uri` (every network), `dw_uri::keyio` (`classify_address`, `decode_destination`, `decode_platform_destination`, `decode_secret`), amounts, `qr_matrix`; checks address and amount round trips |
-| `qr_image` | an image scanned for QR codes | `dw_desktop::qr::decode` |
+| `qr_image` | an image scanned for QR codes, up to 2 million pixels: larger ones need more than the time limit in the instrumented build | `dw_desktop::qr::decode` |
 | `psbt` | a PSBT file or clipboard text | `dw_psbt::parse`, then `analyze`, `spent_output`, `input_signed`, `finalize`, `extract`, `fee_rate_per_kb`; checks the binary and base64 round trips |
 | `dumpwallet` | a `dumpwallet` file | `dw_compat::dump::parse`, `write`, the label escaping, the mnemonic check |
 | `listdescriptors` | `listdescriptors true` output, a descriptor | `dw_compat::descriptor::parse_listdescriptors`, `PkhDescriptor::parse` (checks that a written descriptor reads back when its checksum can be computed; a key outside the descriptor charset, such as `pkh(é/0/*)`, still goes to the parser) |

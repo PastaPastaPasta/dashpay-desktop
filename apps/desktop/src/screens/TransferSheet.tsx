@@ -496,7 +496,7 @@ const HOW: Partial<Record<RouteId, () => string>> = {
  * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
  * need; 3 also closes the form's gaps and the space over Continue to 6 px. Every amount route lays out alike, so the step
  * the first one takes holds for all of them. Raised, never lowered, while the sheet is open, so nothing goes back and
- * forth. `false`: no tighter step left (the last one is `lastStep`'s). */
+ * forth. `false`: no tighter step left (the last ones are `lastStep`'s). */
 function tighten(body: HTMLElement, most = 3): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   const level = Number(sheet?.dataset.tight ?? 0);
@@ -505,19 +505,21 @@ function tighten(body: HTMLElement, most = 3): boolean {
   return true;
 }
 
-/** The sheets that have weighed the last step, once each while open. */
+/** The sheets that have weighed the last steps, once each while open. */
 const weighedLast = new WeakSet<HTMLElement>();
 
-/** The last step (`data-tight="4"`): From's caption (what of Home's Dash it leaves out; a refusal still says it) and the
- * amount's value in money under its digits (the fee line and the review still say money) go, only where that makes
- * everything fit: where it still would not, the sheet stays a step looser, caption and money kept, and stops on a row's
- * edge. Weighed once per open, before the sheet is painted, so neither line comes and goes afterwards. */
+/** The last steps, only where one makes everything fit: `data-tight="4"`, the amount's value in money under its digits
+ * goes (the fee line and the review still say money); 5, From's caption too (what of Home's Dash it leaves out; a refusal
+ * still says it). Where neither does, the sheet stays a step looser, both kept, and stops on a row's edge. Weighed once
+ * per open, before the sheet is painted, so neither line comes and goes afterwards. */
 function lastStep(body: HTMLElement, over: () => number): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   if (!sheet || sheet.dataset.tight !== "3" || weighedLast.has(sheet)) return false;
   weighedLast.add(sheet);
-  sheet.dataset.tight = "4";
-  if (over() <= 1) return true;
+  for (const step of ["4", "5"]) {
+    sheet.dataset.tight = step;
+    if (over() <= 1) return true;
+  }
   sheet.dataset.tight = "3";
   return false;
 }

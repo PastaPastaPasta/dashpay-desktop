@@ -669,9 +669,10 @@
 [data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-row-meta {
   grid-column: 1 / -1;
   grid-row: 3;
+  align-self: center;
   justify-self: end;
   max-width: 7rem;
-  white-space: nowrap;
+  text-align: end;
 }
 
 /* ------------------------------------------------------------------ a masternode's details (audit C-32) */

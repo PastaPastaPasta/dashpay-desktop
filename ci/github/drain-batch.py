@@ -66,7 +66,7 @@ def checks(head):
             require(job["app"]["id"] == 15368, f"unexpected app for {name}")
         else:
             continue
-        allowed = {"success"} if name in (CHANGES, UI, REVIEW) else {"success", "skipped"}
+        allowed = {"success"} if name in (CHANGES, UI, REVIEW, RUST) else {"success", "skipped"}
         require(job["status"] == "completed" and job["conclusion"] in allowed, f"{name} is not green")
         seen.add(name)
     missing = (REQUIRED | {REVIEW}) - seen
@@ -203,6 +203,8 @@ def verify_merge(sha, base, head, tree):
 def land(numbers, base, heads, run_id):
     run, trees = proof(run_id, base, numbers, heads)
     require(api("actions/variables/DW_DRAIN_BATCH")["value"] == "on", "train disabled")
+    # The lock ref is the maintainer drain's lease. Other merge writers must
+    # honor the same ref before landing, while batch testing stays unlocked.
     api("git/refs", "POST", ref="refs/heads/drain-lock/main", sha=base)
     try:
         merge_members(numbers, base, heads, trees, run_id, run)
@@ -224,8 +226,17 @@ def merge_members(numbers, base, heads, trees, run_id, run):
         require(main_sha() == base, "main moved before merge")
         path = f"statuses/{head}"
         try:
+            # GitHub's pull-request merge endpoint has no expected-base SHA.
+            # Every merge writer must honor this lease during landing. If the
+            # lease or main moves, fail before publishing success or calling it.
+            lock = api("git/ref/heads/drain-lock/main")["object"]["sha"]
+            require(lock == base and api("git/ref/heads/main")["object"]["sha"] == base,
+                    "main or drain lock moved before merge")
             api(path, "POST", state="success", context="drain-batch", target_url=run["html_url"],
                 description=f"Batch {run_id} passed at {run['head_sha'][:12]}")
+            require(api("git/ref/heads/drain-lock/main")["object"]["sha"] == base
+                    and api("git/ref/heads/main")["object"]["sha"] == base,
+                    "main or drain lock moved before merge")
             result = api(f"pulls/{number}/merge", "PUT", sha=head, merge_method="merge")
             require(result["merged"] is True, f"GitHub refused #{number}")
             verify_merge(result["sha"], base, head, tree)

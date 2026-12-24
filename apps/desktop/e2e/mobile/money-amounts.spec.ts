@@ -162,11 +162,11 @@ test("Confirm: To, the exact fee and total in DASH with fiat beside them; how th
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.25");
   await expect(page.getByTestId("pay-confirm-amount")).not.toContainText("0.25000000");
   // Money leaving the wallet is exact: no "About", no fee only in fiat, no padding zeros.
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226 tDASH");
-  await expect(page.getByTestId("pay-confirm-total")).toContainText("0.25000226 tDASH");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.000226 tDASH");
+  await expect(page.getByTestId("pay-confirm-total")).toContainText("0.250226 tDASH");
   await expect(page.getByTestId("pay-confirm-facts")).not.toContainText(/about/i);
   await expect(page.getByTestId("pay-confirm-total-fiat")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-fee-fiat")).toHaveText("\u2066< $0.01\u2069");
+  await expect(page.getByTestId("pay-confirm-fee-fiat")).toHaveText("$0.01");
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeHidden();
   await expect(page.locator(".confirm-question")).toBeHidden();
   // The address is written whole: no spaces or groups are put into it.

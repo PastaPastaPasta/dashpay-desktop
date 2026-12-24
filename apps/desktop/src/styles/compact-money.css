@@ -813,16 +813,23 @@
   text-align: start;
 }
 
-[data-layout="compact"] .coinjoin-free-figure {
+/* The figure is never cut: where a language's action does not fit beside it, the action goes under it. */
+[data-layout="compact"] .coinjoin-free-words {
+  display: flex;
   flex: 1;
+  flex-wrap: wrap;
+  align-items: center;
+  column-gap: var(--dw-space-s);
   min-width: 0;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+}
+
+[data-layout="compact"] .coinjoin-free-figure {
+  flex: 1 0 auto;
+  max-width: 100%;
 }
 
 [data-layout="compact"] .coinjoin-free-label {
-  flex: none;
+  max-width: 100%;
   color: var(--dw-role-accent);
   font-weight: var(--dw-type-subhead-medium-weight);
 }
@@ -1345,7 +1352,7 @@
    the shared segment's tap-high press (B-71). */
 [data-layout="compact"] .page-receive .receive-selector {
   display: grid;
-  grid-auto-columns: minmax(0, 1fr);
+  grid-auto-columns: minmax(min-content, 1fr);
   grid-auto-flow: column;
   width: 100%;
   margin: calc((var(--compact-tap) - 36px) / 2) 0 var(--dw-space-l);
@@ -2159,6 +2166,18 @@
   min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
+/* There a long name ("Abgeschirmt", "Schermato", "Экранированный") passes the row's centre: a smaller circle keeps off it, its
+   press as wide as before. */
+[data-layout="compact"]:is(:lang(de), :lang(it), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap {
+  width: 26px;
+  height: 26px;
+  margin: -13px 0;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(it), :lang(ru), :lang(uk)) [data-testid="transfer-sheet"][data-tight] .transfer-swap::before {
+  inset: -9px;
+}
+
 /* Scrolled so the header's edge is on the line between From and To, the swap would show half a button under it:
    it steps out of sight until From is scrolled back (TransferSheet's `useWholeRows`). */
 [data-layout="compact"] .transfer-ends[data-swap-covered] > .transfer-swap {
@@ -2173,43 +2192,43 @@
 
 /* Tighter still (`data-tight="2"`), the amount's box gives up the room round its digits it does not need: 50 px for
    48 px digits whose ink is some 35 px tall, the digits' size and Max's 44 px press unchanged. */
-[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .ph-amount-row {
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] .ph-amount-row {
   --ph-amount-box: 50px;
 }
 
-[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="2"], [data-tight="3"], [data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] .ph-amount-row .amount-sizer {
   line-height: var(--ph-amount-box);
 }
 
 /* Tightest (`data-tight="3"`; an SE at text size 1 with its status bar), the form's gaps and the space over Continue close
    to 6 px: the amount row, the limit's line, the fee's line and Continue's row, each whole. */
-[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] {
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] {
   --transfer-form-gap: var(--dw-space-xs);
 }
 
-[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) .topup-form > .transfer-amount-actions,
-[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"]) [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"], [data-tight="5"]) .topup-form > .transfer-amount-actions,
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="3"], [data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] .topup-form:has(> .mix-amount-fields) > .sheet-actions {
   padding-top: var(--dw-space-xs);
 }
 
-/* The last step (`data-tight="4"`, TransferSheet's `lastStep`; a 360×740 at text size 1.3), taken only where it makes
-   everything fit: From gives up its caption, what of Home's Dash it leaves out (an amount it refuses still says so), and
-   takes To's two lines' height, and the amount gives up its value in money under the digits (the fee line and the review
-   still say money). From's figure stays. */
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] .transfer-end > .transfer-from-gap {
-  display: none;
-}
-
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] .transfer-ends .transfer-end {
-  min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
-}
-
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] [data-testid="transfer-body"] .ph-amount-row {
+/* The last steps (TransferSheet's `lastStep`), each taken only where it makes everything fit. 4: the amount gives up its
+   value in money under the digits (the fee line and the review still say money). 5 (a 360×740 at text size 1.3): From
+   also gives up its caption, what of Home's Dash it leaves out (an amount it refuses still says so), and takes To's two
+   lines' height. From's figure stays. */
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] .ph-amount-row {
   grid-template-rows: var(--ph-amount-box);
 }
 
-[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="4"] [data-testid="transfer-body"] .ph-amount-row > .ph-amount-sub {
+[data-layout="compact"] [data-testid="transfer-sheet"]:is([data-tight="4"], [data-tight="5"]) [data-testid="transfer-body"] .ph-amount-row > .ph-amount-sub {
   display: none;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="5"] .transfer-end > .transfer-from-gap {
+  display: none;
+}
+
+[data-layout="compact"] [data-testid="transfer-sheet"][data-tight="5"] .transfer-ends .transfer-end {
+  min-height: calc(var(--dw-type-body-line) + var(--dw-type-footnote-line) + 2 * var(--dw-space-s));
 }
 
 /* ------------------------------------------------------------------ Transfer and a requested amount */
@@ -2239,7 +2258,12 @@
   line-height: var(--dw-type-body-line);
 }
 
-/* Max looks as Send's (above). */
+/* Max looks as Send's (above); a longer word keeps off the amount, a little into the card's padding. */
+[data-layout="compact"]:is(:lang(pl), :lang(ru), :lang(tr), :lang(uk)) .transfer-amount-row > [data-testid="mix-amount-max"].dash-button.dash-button {
+  margin-inline-end: calc(-1 * var(--dw-space-xs));
+  padding-inline: var(--dw-space-xs);
+}
+
 [data-layout="compact"] .transfer-amount-row > :is([data-testid="transfer-max"], [data-testid="mix-amount-max"]).dash-button {
   margin: 0;
 }
