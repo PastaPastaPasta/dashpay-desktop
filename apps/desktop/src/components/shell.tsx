@@ -730,7 +730,7 @@ export function StatusBar({
               aria-label={syncLabel}
               onClick={onSync}
             >
-              <span data-testid="status-state">{bar.text}</span>
+              <span className="status-text" data-testid="status-state">{bar.text}</span>
               {bar.percent !== null && (
                 <>
                   <span aria-hidden="true">{percentText}</span>
@@ -744,7 +744,7 @@ export function StatusBar({
           </>
         ) : (
           <>
-            <span role="status" data-testid="status-state">
+            <span role="status" className="status-text" data-testid="status-state">
               {bar.text}
             </span>
             {bar.percent !== null && (

@@ -906,6 +906,7 @@ select.verbatim,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--dw-space-l);
   height: var(--dw-layout-status-bar-height);
   padding: 0 var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
@@ -951,10 +952,27 @@ select.verbatim,
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  white-space: nowrap;
+}
+
+/* One line in every language: the progress gives way first, then the state's end. */
+.status-left,
+.status-sync-trigger {
+  min-width: 0;
+}
+
+.status-right {
+  flex: none;
+}
+
+.status-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-progress {
-  width: var(--dw-layout-status-progress-width);
+  flex: 0 1000 var(--dw-layout-status-progress-width);
+  min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
 }
