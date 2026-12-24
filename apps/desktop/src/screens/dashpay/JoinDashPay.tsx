@@ -24,7 +24,7 @@ import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuote } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
-import { isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
+import { foundModel, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, type CardActionKind } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
@@ -350,6 +350,13 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         )}
       </Page>
     );
+  // The start looked for an identity of this phrase first, and found one: nothing was paid.
+  if (wiz.found)
+    return (
+      <Page route="joinDashPay" title={PROFILE_COPY.settings.title}>
+        <RegistrationScreen wiz={wiz} model={foundModel(inputs.main?.mainName ?? null)} onAction={onScreenAction} inputs={inputs} />
+      </Page>
+    );
   if (wiz.named) {
     const extra = wiz.mode.kind === "credits" && wiz.mode.extra === true ? { returnTo: wiz.mode.returnTo } : undefined;
     return (
@@ -369,6 +376,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     const contest = status?.kind === "contestPending" && status.label === row.label ? status : null;
     const screen = screenModel(row, {
       receivedName: row.identityOnly && inputs.main?.identity === row.identity && headerModel(inputs.main).shareable ? inputs.main.mainName : null,
+      mainName: inputs.main?.mainName ?? null,
       contestPending: contest !== null,
       contestEndsAt: contest?.endsAt ?? null,
       date: inputs.date,

@@ -96,12 +96,13 @@ pub enum MnCheckingReason {
     PayoutChangeAbandoned,
     PayoutChangeUnconfirmed,
     OwnerPayoutP2sh,
+    UnknownProtocol,
     Unverified,
     SpvUnsynced,
 }
 mirror_enum!(engine::WithdrawalCheckingReason => MnCheckingReason {
     PlatformBehind, PayoutChangePending, PayoutChangeAbandoned, PayoutChangeUnconfirmed,
-    OwnerPayoutP2sh, Unverified, SpvUnsynced,
+    OwnerPayoutP2sh, UnknownProtocol, Unverified, SpvUnsynced,
 });
 
 #[derive(Debug, Serialize, TS)]

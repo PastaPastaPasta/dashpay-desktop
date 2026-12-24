@@ -644,6 +644,8 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await instantForm(page);
       await page.getByTestId("registration-next").click();
       await page.getByTestId("registration-fee").waitFor();
+      // Confirm & pay appears where Next was pressed: not under the pointer.
+      await page.mouse.move(0, 0);
     },
   },
   "voting-instant": {

@@ -31,12 +31,15 @@ use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::PlatformWalletError;
 use platform_wallet::manager::startup::{
     DEFAULT_STARTUP_BUDGET, ScanKeyError, WalletStartupOptions, WalletStartupOutcome,
+    WalletStartupStatus,
 };
+use platform_wallet::wallet::identity::network::IdentityDiscoveryOptions;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
+use super::recovery::{open_indexes, scan_is_incomplete, wallet_identities};
 use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
@@ -108,6 +111,9 @@ pub(crate) const CREATED_HERE_KEY: &str = "dashpay.created_here";
 /// Platform proved that the seed owns no identity: later starts skip the
 /// bring-up until the wallet has one on file (§3.2).
 pub(crate) const NO_IDENTITY_KEY: &str = "dashpay.no_identity";
+/// The user searched for the seed's identities ("find") after that proof: the
+/// next bring-up looks again, though the proof still says what is known.
+pub(crate) const LOOK_AGAIN_KEY: &str = "dashpay.look_again";
 
 /// The keys of an unattended bring-up, built only while the vault is
 /// prompt-free and dropped when it ends (§3.2 "Signers at startup").
@@ -1048,6 +1054,7 @@ impl NetworkSession {
         );
         if startup.startup == StartupStatus::NoIdentity {
             self.set_bring_up_marker(id, NO_IDENTITY_KEY).await;
+            self.settle_look_again(id).await;
         }
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
@@ -1102,6 +1109,23 @@ impl NetworkSession {
                 gap_limit: None,
             },
         );
+        let mut before = None;
+        let call = async {
+            // The indexes the scan does not reach on its own.
+            let from = IdentityDiscoveryOptions::default().gap_limit;
+            let open = (open_indexes(manager, id).await.iter()).any(|index| *index >= from);
+            if open {
+                before = Some(wallet_identities(manager, id).await);
+            }
+            // The key is built only for these reads, as the library does.
+            match keys.filter(|_| open).map(|k| k.scan.resolve()) {
+                Some(Ok(master)) => {
+                    self.beside_open_indexes(manager, id, from, &master, call)
+                        .await
+                }
+                _ => call.await,
+            }
+        };
         let mut lock = self.platform.lock.subscribe();
         let locked = async {
             match keys {
@@ -1111,14 +1135,30 @@ impl NetworkSession {
         };
         // The lock first: a key the lock ended can make the call answer at
         // once, and both are then ready (review r1 M5).
-        tokio::select! {
+        let mut ended = tokio::select! {
             biased;
             () = locked => Ended::Locked,
             ended = tokio::time::timeout(budget + BUDGET_SLACK, call) => match ended {
                 Ok(result) => Ended::Done(result.map_err(EngineError::from)),
                 Err(_) => Ended::OverBudget,
             },
+        };
+        let Some(before) = before else {
+            return ended;
+        };
+        // The first identity gets the rest of a recovery from this bring-up;
+        // another one, or one this bring-up missed, from the next, as one
+        // that a search finds.
+        let first = before.is_empty()
+            && matches!(&ended, Ended::Done(Ok(outcome)) if outcome.identity_id.is_some());
+        let queued = !first && self.queue_discovered(manager, id, &before).await > 0;
+        if let Ended::Done(Ok(outcome)) = &mut ended
+            && !queued
+            && !scan_is_incomplete(manager, id).await
+        {
+            settle_scan(outcome);
         }
+        ended
     }
 
     /// The bring-up's providers, or `None` unless the vault is prompt-free.
@@ -1388,15 +1428,20 @@ impl NetworkSession {
     }
 
     /// (created here, Platform proved no identity within
-    /// [`NO_IDENTITY_TTL`]) from the wallet's local settings. A read error
+    /// [`NO_IDENTITY_TTL`] and the user has not searched since) from the
+    /// wallet's local settings. A read error
     /// counts as neither: the longer budget, and a bring-up that runs.
     async fn bring_up_markers(&self, id: WalletId) -> (bool, bool) {
-        let read = self.appdb_op(move |db| read_bring_up_markers(db, id)).await;
-        read.map(|(created_here, until)| (created_here, until.is_some()))
-            .unwrap_or_else(|e| {
-                tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
-                (false, false)
-            })
+        let read = self.appdb_op(move |db| {
+            let (created_here, until) = read_bring_up_markers(db, id)?;
+            let scope = dw_appdb::local_scope(&id.to_string());
+            let again = db.setting(&scope, LOOK_AGAIN_KEY)?.is_some();
+            Ok((created_here, until.is_some() && !again))
+        });
+        read.await.unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
+            (false, false)
+        })
     }
 
     async fn set_bring_up_marker(&self, id: WalletId, key: &'static str) {
@@ -1417,13 +1462,40 @@ impl NetworkSession {
         self.set_bring_up_marker(id, CREATED_HERE_KEY).await;
     }
 
-    /// Forgets that Platform proved `id` owns no identity, so the next
-    /// bring-up runs discovery again: `discover_identities`, DP6-01's "find"
-    /// (E0-05 r1 ruling).
+    /// Forgets that Platform proved `id` owns no identity: a search found one.
     pub(crate) async fn forget_proven_absence(&self, id: WalletId) -> Result<(), EngineError> {
         let scope = dw_appdb::local_scope(&id.to_string());
         self.appdb_op(move |db| db.set_setting(&scope, NO_IDENTITY_KEY, None))
             .await
+    }
+
+    /// The next bring-up of `id` runs discovery again: `discover_identities`,
+    /// DP6-01's "find" (E0-05 r1 ruling). The proof stays until something is
+    /// found, or a find that finds nothing would take the offer to register
+    /// away.
+    pub(crate) async fn look_again(&self, id: WalletId) -> Result<(), EngineError> {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, Some("1")))
+            .await
+    }
+
+    /// A bring-up answered [`Self::look_again`].
+    async fn settle_look_again(&self, id: WalletId) {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let settled = self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, None));
+        if let Err(e) = settled.await {
+            tracing::warn!(wallet_id = %id, error = %e, "could not settle the search to run again");
+        }
+    }
+}
+
+/// The last open identity index was answered after the library looked: what it
+/// would have said since. It ranks an open index last, so nothing else is
+/// left where it names that.
+pub(super) fn settle_scan(outcome: &mut WalletStartupOutcome) {
+    outcome.identity_scan_incomplete = false;
+    if outcome.status == WalletStartupStatus::IdentityScanIncomplete {
+        outcome.status = WalletStartupStatus::Ready;
     }
 }
 
