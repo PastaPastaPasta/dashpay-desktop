@@ -370,10 +370,30 @@ fn the_amount_said_is_of_the_payment_the_approval_names() {
     assert_ne!(terms(&f, &d), approved);
 }
 
+/// With the fee taken out of it, what the payee gets is not known until the
+/// payment can be planned: there is nothing to approve, for the same reason
+/// the payment itself is refused.
+#[test]
+fn a_payment_whose_fee_is_not_known_has_no_terms() {
+    let f = fixture(false);
+    let d = f.draft(vec![Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, AMOUNT)
+    }]);
+    assert!(matches!(
+        send_failure(f.engine.block_on(d.terms())),
+        SendFailure::AmountExceedsBalance { .. }
+    ));
+    f.credit(1, COIN);
+    assert!(terms(&f, &d).amount < AMOUNT);
+}
+
 /// A payment named by its address before its draft exists is the draft's.
+/// Only what the payee gets, with the fee taken out, is not known yet.
 #[test]
 fn an_address_payments_terms_are_its_drafts() {
     let f = fixture(false);
+    f.credit(1, COIN);
     for subtract_fee_from_amount in [false, true] {
         let d = f.draft(vec![Recipient {
             subtract_fee_from_amount,
@@ -382,7 +402,10 @@ fn an_address_payments_terms_are_its_drafts() {
         let named = (f.session)
             .address_terms(f.wallet, FOREIGN, AMOUNT, subtract_fee_from_amount)
             .unwrap();
-        assert_eq!(named, terms(&f, &d));
+        let mut of_draft = terms(&f, &d);
+        assert_eq!(of_draft.amount < AMOUNT, subtract_fee_from_amount);
+        of_draft.amount = AMOUNT;
+        assert_eq!(named, of_draft);
     }
     assert!(matches!(
         send_failure(f.session.address_terms(f.wallet, "nope", AMOUNT, false)),

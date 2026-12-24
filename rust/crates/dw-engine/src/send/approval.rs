@@ -171,7 +171,8 @@ impl TxDraft {
 
     /// The terms of the payment the draft makes as it stands, for its
     /// approval. Reads which change address is the wallet's; nothing is
-    /// planned, signed or reserved.
+    /// signed or reserved. The fee taken out of the amount takes a plan, and
+    /// without one there are no terms, for the reason `estimate` gives.
     pub async fn terms(self: &Arc<Self>) -> Result<PaymentTerms, EngineError> {
         let state = self.state().clone();
         if state.recipients.is_empty() {
@@ -188,10 +189,10 @@ impl TxDraft {
             }
         };
         let asked: u64 = state.recipients.iter().map(|r| r.amount).sum();
-        // Of the state the id is of, whatever the draft says meanwhile. Coins
-        // that don't suffice are the prepare's to refuse.
+        // Of the state the id is of, whatever the draft says meanwhile. What
+        // the payee would get is not known without a plan: no terms then.
         let amount = match state.recipients.iter().any(|r| r.subtract_fee) {
-            true => (self.estimate_as(Some(state.clone())).await).map_or(asked, |e| e.total_sent),
+            true => self.estimate_as(Some(state.clone())).await?.total_sent,
             false => asked,
         };
         let address = |a: &Address| PaymentPayee::Address(a.to_string());
