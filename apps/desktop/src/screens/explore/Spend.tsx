@@ -16,7 +16,7 @@ import { useTopBarCuts } from "../../components/topBarCuts";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { directoryRowKey, duplicateMerchantIds, mergeStoreRows, rowDiscount, type StoreRow } from "../../explore/merge";
-import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, isPerLocation, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, type SpendFilters } from "../../explore/model";
+import { DEFAULT_SPEND_FILTERS, defaultSpendScope, distanceUnit, filtersChanged, isPerLocation, merchantQuery, monogram, monogramTone, nearestLine, radiusSteps, sellerId, withoutGiftCardStores, type SpendFilters } from "../../explore/model";
 import { useCachedLogos, useGiftCardNames, useMerchant, useMerchants, useTerritories } from "../../explore/queries";
 import { armLocateOnReturn, autoLocateExploreSpot, consumeLocateOnReturn, locateExploreSpot, shouldAutoLocateExplore } from "../../explore/spot";
 import { useT } from "../../i18n";
@@ -24,7 +24,9 @@ import { GiftAccountsSheet, GiftBuyPane, setGiftCountry, useGiftCatalog, useGift
 import { FavoriteStar } from "../giftCards/FavoriteStar";
 import { merchantSections, useGiftFavorites } from "../giftCards/favorites";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
-import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { useCardCountryName } from "../giftCards/country";
+import { cardCountry, SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { merchantProviders } from "../giftCards/ProviderIdentity";
 import { useGiftSellers } from "../giftCards/sellers";
 import { GiftServicesSheet } from "../services/ServicesSheet";
 import { sellersRefused, setSellersRefused } from "../../services/agreed";
@@ -50,6 +52,7 @@ import {
 
 let lastScope: MerchantScope | null = null;
 let lastFilters: SpendFilters = DEFAULT_SPEND_FILTERS;
+const NO_NAMES: readonly string[] = [];
 
 const GIFT_GLYPH = <path d="M3.5 8h13v8.5a.8.8 0 0 1-.8.8H4.3a.8.8 0 0 1-.8-.8V8Zm-1-3h15v3h-15zM10 5v12.3M10 5C9 3 6.5 2.6 6 4c-.4 1.2 1.6 1 4 1Zm0 0c1-2 3.5-2.4 4-1 .4 1.2-1.6 1-4 1Z" />;
 
@@ -89,7 +92,7 @@ export function SpendTab({
   const [unit] = useState(() => distanceUnit());
   const distance = useDistance();
   // Until the user agrees to the gift card sellers, Stores is the directory alone. It asks by itself
-  // once; after a no, a gift card's button asks again. Agreed, the sellers turn on (giftAutoOn.ts).
+  // once; after a no, a gift card's button or an empty list's asks again. Agreed, the sellers turn on (giftAutoOn.ts).
   const { sellers, ask } = useGiftSellers(network);
   const [asking, setAsking] = useState(() => ask && !sellersRefused(net));
   // Also when a seller not yet agreed to was turned on in Settings, once Stores shows again.
@@ -134,12 +137,15 @@ export function SpendTab({
   const activeBounds = scope === "online" ? null : mapBounds;
   const perLocation = isPerLocation(scope, query, activeBounds);
   const q = merchantQuery(query, scope, filters, at, unit, 0, activeBounds);
-  const list = useMerchants(net, q, !needsPlace);
+  const { storesSellCards } = catalog;
+  const list = useMerchants(net, storesSellCards ? q : withoutGiftCardStores(q), !needsPlace);
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   // Provider merchants join only All and Online, unfiltered by Dash, a region or a map viewport:
   // there the directory's gift card names, read up front, keep the count and the rows from moving.
-  const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
-  const giftNames = useGiftCardNames(net, q, !needsPlace && providerRows);
+  const sellersJoin = scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
+  const providerRows = catalog.merchants.length > 0 && sellersJoin;
+  const names = useGiftCardNames(net, q, !needsPlace && providerRows && storesSellCards);
+  const giftNames = storesSellCards ? names.data : NO_NAMES;
   const merged = useMemo(
     () =>
       mergeStoreRows(items, !list.hasNextPage, catalog.merchants, {
@@ -150,12 +156,12 @@ export function SpendTab({
         located: at !== null,
         territory: scope === "nearby" || activeBounds ? null : filters.territory,
         bounded: activeBounds !== null,
-      }, giftNames.data ?? null),
-    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, activeBounds, giftNames.data],
+      }, giftNames ?? null),
+    [items, list.hasNextPage, catalog.merchants, query, scope, filters.payment, filters.sort, at, filters.territory, activeBounds, giftNames],
   );
   // Until the first names are in, a provider row may be a directory merchant on a later page: those
   // rows and the count wait for them (a later search keeps the last names meanwhile).
-  const namesPending = providerRows && giftNames.isPending;
+  const namesPending = providerRows && storesSellCards && names.isPending;
   const rows = needsPlace ? [] : namesPending ? merged.rows.filter((r) => r.directory) : merged.rows;
   const total = (list.data?.pages[0]?.total ?? 0) + merged.count;
   const catalogWait = filters.sort === "discount" && ((catalog.loading && onlineManager.isOnline()) || namesPending);
@@ -230,7 +236,7 @@ export function SpendTab({
     offer: row?.gift ?? null,
     loading: catalog.loading,
     ask: ask ? () => setAsking(true) : null,
-    piggySignIn: catalog.piggySupported && !catalog.piggySignedIn ? () => setAccountsOpen(true) : null,
+    piggySignIn: catalog.piggyJoinable ? () => setAccountsOpen(true) : null,
     onBuy: (m) => buy(m, row?.directory ?? null),
   });
   const map = at && !needsPlace && scope !== "online" && mapSupported() && (
@@ -343,7 +349,19 @@ export function SpendTab({
         </DashButton>
       </div>
     );
-  else if (list.isPending || catalogWait || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
+  else if (list.isPending || catalogWait || (rows.length === 0 && (list.hasNextPage || (sellersJoin && catalog.loading && onlineManager.isOnline())))) body = <SkeletonRows />;
+  else if (rows.length === 0 && sellersJoin && catalog.failed.length > 0)
+    // Without a seller's list, "no matches" would not be known.
+    body = (
+      <div className="explore-empty card-l1" role="alert" data-testid="explore-sellers-failed">
+        {catalog.failed.map((f) => (
+          <h3 key={f.provider}>{f.message}</h3>
+        ))}
+        <DashButton variant="tintedBlue" onClick={() => catalog.failed.forEach((f) => void f.retry())}>
+          {t("explore.setup.retry")}
+        </DashButton>
+      </div>
+    );
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">
@@ -359,6 +377,11 @@ export function SpendTab({
         {changed > 0 && (
           <DashButton variant="tintedBlue" onClick={() => setFilters(DEFAULT_SPEND_FILTERS)}>
             {t("explore.list.clearFilters")}
+          </DashButton>
+        )}
+        {sellersJoin && ask && (
+          <DashButton variant="tintedBlue" data-testid="explore-empty-ask" onClick={() => setAsking(true)}>
+            {t("explore.merchant.buyGiftCard")}
           </DashButton>
         )}
       </div>
@@ -417,7 +440,7 @@ export function SpendTab({
   };
   // PiggyCards lists its cards only once signed in: where the directory says it sells this one (on
   // mainnet, where it works), the store page offers it one sign-in away.
-  const placeDetail = useMerchant(net, catalog.piggySupported && !catalog.piggySignedIn ? (buying?.place?.merchantId ?? null) : null, at);
+  const placeDetail = useMerchant(net, catalog.piggyJoinable ? (buying?.place?.merchantId ?? null) : null, at);
   const joinOffers = placeDetail.isLoading ? null : placeDetail.data?.providers.some((p) => sellerId(p.provider) === "piggy") ? [{ provider: "piggy" as const }] : [];
   const buyPane = buying && (
     <GiftBuyPane
@@ -431,7 +454,6 @@ export function SpendTab({
       signInOffers={joinOffers}
     />
   );
-  const countryChoices = catalog.bitrefillSupported ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
@@ -471,7 +493,7 @@ export function SpendTab({
       )}
       {accountsOpen && <GiftAccountsSheet wallet={wallet} catalog={catalog} onClose={() => setAccountsOpen(false)} />}
       {placeOpen && <PlaceSheet net={net} onPick={() => setMapBounds(null)} onClose={() => setPlaceOpen(false)} />}
-      {filtersOpen && <FilterSheet net={net} scope={scope} value={filters} countries={countryChoices} onApply={setFilters} onClose={() => setFiltersOpen(false)} />}
+      {filtersOpen && <FilterSheet net={net} scope={scope} value={filters} onApply={setFilters} onClose={() => setFiltersOpen(false)} />}
     </div>
   );
 }
@@ -487,7 +509,11 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
 }) {
   const t = useT();
   const m = row.directory;
-  const line = !m || m.kind === "online" ? t("explore.merchant.online") : nearestLine(m);
+  const country = useGiftCountry();
+  const countryName = useCardCountryName();
+  // With another country than the US chosen, a card says where it works.
+  const works = !m && row.gift && country !== "US" ? countryName(cardCountry(row.gift, merchantProviders(row.gift)[0], country)) : null;
+  const line = !m || m.kind === "online" ? [t("explore.merchant.online"), works].filter(Boolean).join(" · ") : nearestLine(m);
   return (
     <li className={row.gift ? "explore-row-item has-star" : "explore-row-item"} data-favorite-key={row.gift?.key}>
       <button type="button" className="explore-row" aria-current={selected || undefined} data-testid="explore-merchant-row" data-gift-key={row.gift?.key} onClick={onOpen}>
@@ -500,7 +526,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
           <span className="explore-row-title">
             <bdi>{row.name}</bdi>
           </span>
-          <span className="explore-row-sub">
+          <span className={`explore-row-sub${works ? " is-whole" : ""}`}>
             <bdi>{line}</bdi>
           </span>
           <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
@@ -516,17 +542,17 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
   );
 }
 
-function FilterSheet({ net, scope, value, countries, onApply, onClose }: {
+function FilterSheet({ net, scope, value, onApply, onClose }: {
   net: string;
   scope: MerchantScope;
   value: SpendFilters;
-  countries: { value: string; label: string }[] | null;
   onApply: (f: SpendFilters) => void;
   onClose: () => void;
 }) {
   const t = useT();
   const [f, setF] = useState(value);
   const [where, setWhere] = useState(useGiftCountry());
+  const countryName = useCardCountryName();
   const [unit] = useState(() => distanceUnit());
   const territories = useTerritories(net, scope !== "nearby");
   const choice = <K extends keyof SpendFilters>(key: K, options: { v: SpendFilters[K]; label: string }[], label: string, testId: string) => (
@@ -583,12 +609,10 @@ function FilterSheet({ net, scope, value, countries, onApply, onClose }: {
             />
           </div>
         )}
-        {countries && (
-          <div className="explore-filter-group">
-            <span className="explore-field-label">{t("giftCards.countryLabel")}</span>
-            <DropdownField value={where} options={countries} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
-          </div>
-        )}
+        <div className="explore-filter-group">
+          <span className="explore-field-label">{t("giftCards.countryLabel")}</span>
+          <DropdownField value={where} options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${countryName(c.code)} (${c.currency})` }))} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
+        </div>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" onClick={() => setF(DEFAULT_SPEND_FILTERS)}>
             {t("explore.filters.reset")}
