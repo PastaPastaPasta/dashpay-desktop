@@ -708,7 +708,8 @@ call permit when its task lands.
   its marker (an earlier funding's). A ChainLocked self-spend reads `NotSent` over a `Built`/`Broadcast` row.
 - The catch-up's pass (H6 part 2) runs after SPV starts, on every peers 0 → >0, after a journal write succeeds
   following a failed one, and when a wallet is opened; a row stops blocking once its library attempt returned,
-  whatever the result. A stop disarms the passes; a closed wallet's rows block again until its reopen's pass.
+  whatever the result. A stop ends and disarms the passes: a row not yet resumed this
+  session still blocks until the next start's pass. A closed wallet's rows block again until its reopen's pass.
 - Repair's self-spend spends every spendable coin of the funding accounts, the tracked locks' inputs exempt from
   their reservation on this path only, to a fresh receive address. It is refused while any spend of the funding
   accounts' coins is not ChainLocked, and unless it takes an input of every lock the step's calls signed (row or

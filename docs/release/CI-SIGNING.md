@@ -217,7 +217,7 @@ certificate in the repository variable `DW_ANDROID_RC_CERT_SHA256` (required: wi
    ci/release/fetch-unsigned.sh --tag "$TAG" --tag-sha "$TAG_SHA" --run-id "$RUN_ID" --repo "$REPO" \
      --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" &&
    ci/release/sign-windows.sh --version "$VERSION" --unsigned-dir "$WORK/unsigned" --sigs-dir "$WORK/sigs" --out-dir "$WORK/out" \
-     --pkcs11-module "$YKCS11" --pkcs11-cert "pkcs11:id=%01;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
+     --pkcs11-module "$YKCS11" --pkcs11-cert "pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert" --pkcs11-key "pkcs11:id=%01;type=private" \
      --chain docs/release/windows-chain.pem --tsa "http://timestamp.digicert.com" &&
    SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$WORK/sigs" --gpg-key "$PGP_FPR") &&
      export SIGS_COMMIT && echo "$SIGS_COMMIT"

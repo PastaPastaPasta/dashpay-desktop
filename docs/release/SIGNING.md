@@ -151,7 +151,7 @@ maps to `id=%03`. The code-signing certificate is in slot `9a`:
 
 ```sh
 export WIN_PKCS11_MODULE="$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib"
-export WIN_PKCS11_CERT="pkcs11:id=%01;type=cert"
+export WIN_PKCS11_CERT="pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert"
 export WIN_PKCS11_KEY="pkcs11:id=%01;type=private"
 ```
 
@@ -447,7 +447,7 @@ ci/release/sign-windows.sh \
   --sigs-dir "$SIGS" \
   --out-dir "$OUT" \
   --pkcs11-module "$(brew --prefix yubico-piv-tool)/lib/libykcs11.dylib" \
-  --pkcs11-cert "pkcs11:id=%01;type=cert" \
+  --pkcs11-cert "pkcs11:id=%01;object=X.509%20Certificate%20for%20PIV%20Authentication;type=cert" \
   --pkcs11-key "pkcs11:id=%01;type=private" \
   --chain docs/release/windows-chain.pem \
   --tsa "http://timestamp.digicert.com"
