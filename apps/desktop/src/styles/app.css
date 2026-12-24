@@ -947,23 +947,38 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
 
-.status-left,
-.status-right {
+.status-left {
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  margin-inline-end: auto;
+}
+
+/* Its items are the bar's own, so that one of them can give way. */
+.status-right {
+  display: contents;
+}
+
+/* One line in every language: the voting item gives way first (its tooltip says it whole), then the progress, then the state's
+   end. At a small shrink ratio the text would lose a part of a pixel too, and that is enough for an ellipsis. */
+.status-bar {
   white-space: nowrap;
 }
 
-/* One line in every language: the progress gives way first, then the state's end. At a small shrink ratio the text would lose a
-   part of a pixel too, and that is enough for an ellipsis. */
+.status-right > * {
+  flex: none;
+}
+
+.status-right > .status-governance {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-left,
 .status-sync-trigger {
   min-width: 0;
-}
-
-.status-right {
-  flex: none;
 }
 
 .status-text {
@@ -995,7 +1010,6 @@ select.verbatim,
 @media (max-width: 1000px) {
   .status-bar,
   .status-left,
-  .status-right,
   .status-sync-trigger {
     gap: var(--dw-space-s);
   }

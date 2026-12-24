@@ -36,6 +36,8 @@ const STATES: Record<string, State> = {
   "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
   "home-waits-for-network": { scenario: "platform-waits-for-network", go: (page) => page.getByTestId("dashpay-card").waitFor() },
   "home-shielded-syncing": { scenario: "shielded-syncing", go: (page) => page.getByTestId("hero").waitFor() },
+  "home-voting-shielded-syncing": { scenario: "governance-shielded-syncing", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
+  "home-voting-shielded-not-synced": { scenario: "governance-shielded-failed", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
   "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
   "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
   "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },

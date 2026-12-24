@@ -82,7 +82,7 @@ test("D3: Sync now asks the engine for a pass, says so, and reads the card again
   await expect(state(page)).toHaveAttribute("data-state", "running");
   // The mount's reads have landed: the count holds still. From here only `runFor` moves the clock; an installed one also
   // runs with the time the test itself takes.
-  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 1_000));
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   const before = await calls(page, "dashpay_sync_status");
   await c.getByTestId("information-dashpay-sync-now").click();
   await page.clock.runFor(100);

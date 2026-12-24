@@ -19,7 +19,7 @@ export function GovernanceStatusItem({ walletId }: { walletId: string }) {
   const clock = info.data && clockView(info.data, now);
   if (!synced || !canVote || !clock?.statusBar) return null;
   return (
-    <button type="button" className="status-button" data-testid="status-governance" title={clock.statusTooltip} onClick={() => navigate("masternodes")}>
+    <button type="button" className="status-button status-governance" data-testid="status-governance" title={clock.statusTooltip} onClick={() => navigate("masternodes")}>
       {clock.statusBar}
     </button>
   );

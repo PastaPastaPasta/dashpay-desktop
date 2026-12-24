@@ -592,8 +592,9 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn fee_bound(&self) -> impl Future<Output = Result<u64, PlatformError>> + Send;
     /// What holds a funding back (SPV behind, the bring-up not answered).
     fn funding_hold(&self) -> Option<RegistrationWait>;
-    /// Whether the wallet's DashPay bring-up is running (not run yet, or
-    /// starting): a `Startup` hold that clears on its own.
+    /// Whether the wallet's DashPay bring-up is running (not run yet,
+    /// starting, or waiting for the network): a `Startup` hold that clears on
+    /// its own.
     fn startup_running(&self) -> bool {
         false
     }
