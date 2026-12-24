@@ -429,11 +429,11 @@ test("the app closed between the parts of a move: the payment moves the rest, an
   expect(moved.duffs).toBe(12_545_678);
 });
 
-/** A card an earlier version funded with too little for the fee: its Dash is in the Dash wallet, 100 duffs above
- * the price, and nothing says what it was moved for. */
+/** A card an earlier version funded at the old network fee: its Dash is in the Dash wallet, 2,000 duffs above
+ * the price, and nothing says what it was moved for. A payment costs more than that now. */
 for (const theme of FUNCTIONAL_THEMES) {
   test(`a card funded before the update asks before anything more moves, and does not repeat that when the app closes on it (${theme})`, async ({ page }) => {
-    await ctxOrder(page, theme, 12_345_778);
+    await ctxOrder(page, theme, 12_347_678);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     // The second move's cost, the payment's fee and the room for it.
     await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00494392");

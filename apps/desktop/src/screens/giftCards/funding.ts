@@ -260,12 +260,14 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const amount = fundableAmount(spec);
   const named = amount === null ? null : paymentShortfall(refusal, amount);
   if (amount === null || named === null) return null;
-  // The Dash wallet's own coins it takes, where the refusal names no fee for them.
-  const coins = named.needed === BigInt(amount) && counted(named) > 0n ? await spendableCoins(api, walletId).catch(() => null) : 0;
+  const landing = (made ?? []).filter((m) => m.arriving).length;
+  // The Dash wallet's own coins, where the refusal names no fee for them. A small change is not counted on, but
+  // may be a part of the order's own move, in before the rest.
+  const held = named.needed === BigInt(amount) && (counted(named) > 0n || (landing > 0 && named.available > 0n)) ? await spendableCoins(api, walletId).catch(() => null) : 0;
+  const coins = counted(named) > 0n ? held : 0;
   if (coins === null) return null;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
   const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
-  const landing = (made ?? []).filter((m) => m.arriving).length;
   let short = shortWith(Math.max(landing, 1));
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
@@ -274,8 +276,12 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const ofOrder = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
   // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
-  const fee = named.needed === BigInt(amount) ? feeOf(coins + landing, 1 + spec.more.length) : landing * INPUT_FEE;
-  const pays = landing > 0 && counted(named) + BigInt(coming(made ?? [])) >= named.needed + BigInt(fee);
+  const paysWith = (duffs: bigint, inputs: number | null): boolean => {
+    if (landing === 0 || inputs === null) return false;
+    const fee = named.needed === BigInt(amount) ? feeOf(inputs + landing, 1 + spec.more.length) : landing * INPUT_FEE;
+    return duffs + BigInt(onWay) >= named.needed + BigInt(fee);
+  };
+  const pays = paysWith(counted(named), coins) || paysWith(named.available, held);
   if (pays || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, ofOrder);
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest() * CREDITS_PER_DUFF) return null;
