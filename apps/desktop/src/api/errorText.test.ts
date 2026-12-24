@@ -66,6 +66,10 @@ describe("the details of a refused argument", () => {
     expect(says({ ...declined("Out of stock"), message: "Could not reach Bitrefill." })).toBe(t("errors.provider.unreachable", { provider: "Bitrefill" }));
   });
 
+  it("know how many coins a payment needs, counted or not", () => {
+    for (const needs of ["72", "more than 50"]) expect(detailText(`this payment would use ${needs} coins and at most 50 can be used: send Dash to your own wallet first to combine them, then try again`)).toBe(t("errors.detail.combineFirst"));
+  });
+
   // Raised once the money has left: reviewing or sending again would pay twice.
   it("never invite a second payment of what was already sent or started", () => {
     for (const said of ["This swap was already sent. Its deposit address must not be paid again."]) expect(detailText(said)).toBe(t("pay.error.swapSent"));
@@ -122,9 +126,9 @@ describe("the details of a refused argument", () => {
       for (const f of readdirSync(join(crates, dir), { recursive: true, encoding: "utf8" }).sort()) {
         const file = `${dir}/${f}`.replaceAll("\\", "/");
         if (!file.endsWith(".rs") || /test/.test(file)) continue;
-        for (const [, argument] of rustFile(file).matchAll(/(?:invalid_argument|InvalidArgument)\(\s*((?:format!\(\s*)?(?:"[^"\n]*"?|[^\s")]+\)?))/g)) {
+        for (const [, argument] of rustFile(file).matchAll(/(?:(?:invalid_argument|InvalidArgument|InvalidParameter)\(|(?:InvalidArgument|InvalidParameter) \{\s*detail:?)\s*((?:format!\(\s*)?(?:"[^"\n]*"?|[^\s")]+\)?))/g)) {
           const text = argument.replace(/\s+/g, "");
-          if (!/^(format!\()?"[A-Za-z]/.test(text) && !/^(_|s\(|message:|String\))/.test(text)) found.push(`${file}: ${argument.replace(/\s+/g, " ")}`);
+          if (!/^(format!\()?"[A-Za-z]/.test(text) && !/^(_|s\(|message:|String|[}),])/.test(text)) found.push(`${file}: ${argument.replace(/\s+/g, " ")}`);
         }
       }
     await expect(`${found.join("\n")}\n`).toMatchFileSnapshot("./errorText.messages.txt");

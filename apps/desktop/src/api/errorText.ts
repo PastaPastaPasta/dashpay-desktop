@@ -173,7 +173,7 @@ export function errorKey(code: ErrorCode): Key | null {
  * engine's own words is read as one. The same test lists the messages that don't start with words of the engine. */
 export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.maxAboveMaximum"][] = [
   [/This payment has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
-  [/this payment would use \d+ coins and at most \d+ can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
+  [/this payment would use (more than )?\d+ coins and at most \d+ can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
   [/the words do not match the phrase/, "errors.detail.phraseMismatch"],
   [/looks like a secret key, not a public key/, "errors.detail.secretKey"],
   [/not an operator BLS public key/, "errors.detail.operatorKey"],
