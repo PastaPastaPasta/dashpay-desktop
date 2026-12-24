@@ -6,6 +6,7 @@
 
 use std::collections::BTreeSet;
 use std::sync::Arc;
+use std::task::Poll;
 
 use dashcore::{OutPoint, Transaction, Txid};
 use dw_vault::{Credential, GrantPurpose};
@@ -1347,7 +1348,7 @@ fn the_stores_block_spends_are_read_once_per_block() {
     let before = dashcore::BlockHash::from_byte_array([1; 32]);
     header_chain(&session, &[(TIP, before)]);
     chain_lock(&engine, &session, id, TIP, before);
-    let reads = || (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst);
+    let reads = || store_reads(&session);
     settle_at_tip(&engine, &session, id, TIP);
     let first = reads();
     assert!(first > 0, "never read");
@@ -1359,6 +1360,156 @@ fn the_stores_block_spends_are_read_once_per_block() {
     sent_elsewhere(&engine, &session, id, paid, a);
     assert!(reads() > first);
     assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+}
+
+fn store_reads(session: &NetworkSession) -> usize {
+    (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst)
+}
+
+async fn finally_spent(
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    coins: &[OutPoint],
+) -> Vec<OutPoint> {
+    let wallet = session.wallet(&id).await.unwrap();
+    let coins = coins.iter().copied().collect();
+    let spent = session.finally_spent(id, &wallet, &coins).await;
+    spent.into_keys().collect()
+}
+
+/// A wallet whose coin `a` another device sent away in the block at `TIP + 1`,
+/// under a ChainLock at `TIP + 2`, with that block's header still missing.
+/// `before` runs once the ChainLock is in and that block is not. Returns the
+/// chain with the header.
+fn spent_with_no_header(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    paid: Transaction,
+    before: impl FnOnce(),
+) -> [(u32, dashcore::BlockHash); 3] {
+    let other = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: OutPoint::new(paid.txid(), 0),
+            ..Default::default()
+        }],
+        ..foreign()
+    };
+    let txs = vec![paid, other];
+    let first = dashcore::BlockHash::from_byte_array([1; 32]);
+    let spend = (TIP + 1, block_with(txs.clone()).block_hash());
+    let last = (TIP + 2, block_with(vec![foreign()]).block_hash());
+    header_chain(session, &[(TIP, first), last]);
+    chain_lock(engine, session, id, TIP, first);
+    mined(engine, session, id, TIP + 2, vec![foreign()]);
+    chain_lock(engine, session, id, TIP + 2, last.1);
+    before();
+    mined(engine, session, id, TIP + 1, txs);
+    [(TIP, first), spend, last]
+}
+
+/// A spend whose block's header is not there yet settles nothing and is asked
+/// about again: the header alone, with no new block, then settles it.
+#[test]
+fn a_spend_is_asked_about_again_until_its_blocks_header_comes() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+    let session = super::reopen(&engine, session);
+    let chain = spent_with_no_header(&engine, &session, id, paid, || ());
+    for _ in 0..2 {
+        let reads = store_reads(&session);
+        settle_at_tip(&engine, &session, id, TIP + 2);
+        assert!(store_reads(&session) > reads, "not asked again");
+        assert_eq!(status(&session, id, step), Some(DispatchState::WillBeSent));
+    }
+    header_chain(&session, &chain);
+    settle_at_tip(&engine, &session, id, TIP + 2);
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+}
+
+/// The same for a coin an earlier look at the same tip found not spent, its
+/// block then coming with a rescan.
+#[test]
+fn an_earlier_answer_at_the_tip_does_not_hide_a_spend_with_no_header() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+    let look = |coins: &[OutPoint]| engine.block_on(finally_spent(&session, id, coins));
+    let chain = spent_with_no_header(&engine, &session, id, paid, || {
+        assert!(look(&[a]).is_empty());
+    });
+    let reads = store_reads(&session);
+    assert!(look(&[a]).is_empty());
+    assert_eq!(store_reads(&session), reads, "the rescan moved the tip");
+    assert!(look(&[a, b]).is_empty());
+    header_chain(&session, &chain);
+    assert_eq!(look(&[a]), [a]);
+}
+
+/// Two looks at once each keep what the other read.
+#[test]
+fn looks_at_the_same_time_keep_each_others_answers() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+    sent_elsewhere(&engine, &session, id, paid, a);
+    let first = store_reads(&session);
+    let (only_a, only_b) = ([a], [b]);
+    engine.block_on(async {
+        let (x, y) = tokio::join!(
+            finally_spent(&session, id, &only_a),
+            finally_spent(&session, id, &only_b),
+        );
+        assert_eq!((x, y), (vec![a], vec![]));
+    });
+    let reads = store_reads(&session);
+    assert_eq!(reads, first + 2);
+    let both = engine.block_on(finally_spent(&session, id, &[a, b]));
+    assert_eq!((both, store_reads(&session)), (vec![a], reads));
+}
+
+/// A look that a block overtakes does not replace the answer read after it.
+#[test]
+fn a_slow_look_does_not_replace_a_newer_answer() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let txs = sent_elsewhere(&engine, &session, id, paid, a);
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    let chain = [(TIP, before), (TIP + 1, block_with(txs).block_hash())];
+    let headers = Arc::new(tokio::sync::Semaphore::new(0));
+    let held = Arc::clone(&headers);
+    session.hub.attach_headers(Arc::new(move |height| {
+        let hash = chain
+            .iter()
+            .find(|(h, _)| *h == height)
+            .map(|(_, hash)| *hash);
+        let held = Arc::clone(&held);
+        Box::pin(async move {
+            let _open = held.acquire().await;
+            hash
+        })
+    }));
+    let coins = [a];
+    let mut slow = Box::pin(finally_spent(&session, id, &coins));
+    engine.block_on(async {
+        let first = std::future::poll_fn(|cx| Poll::Ready(slow.as_mut().poll(cx))).await;
+        assert!(first.is_pending());
+    });
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, TIP + 2, vec![foreign()]);
+    let look = || engine.block_on(finally_spent(&session, id, &coins));
+    assert_eq!(look(), [a]);
+    let reads = store_reads(&session);
+    headers.add_permits(1);
+    assert_eq!(engine.block_on(slow), [a]);
+    assert_eq!((look(), store_reads(&session)), (vec![a], reads));
 }
 
 /// Another device sends the whole of `coin`, an output of `paid`, away, in a

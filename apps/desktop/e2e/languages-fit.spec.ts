@@ -9,10 +9,6 @@ import { fixtureUrl } from "./helpers";
 import { expectLanguagesFit } from "./languageFit";
 import { STATES as SWEPT, type State } from "./sweepStates";
 
-// Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
-// smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
-
-const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
 /** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
 const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Page) => Promise<void>): State => ({
   scenario: "coinjoin-move",
@@ -23,12 +19,13 @@ const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Pag
     await then?.(page);
   },
 });
+
+// Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
+// smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
+
+const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
 const STATES: Record<string, State> = {
   ...SWEPT,
-  "repair-own-payment": stuckAdd("recorded"),
-  "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
-  "repair-payment-stopped": stuckAdd("stopped"),
-  "repair-coins-uncounted": stuckAdd("uncounted"),
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
   "import-refused": {
     scenario: "funded",
@@ -42,6 +39,10 @@ const STATES: Record<string, State> = {
       await page.getByTestId("settings-import-error").waitFor();
     },
   },
+  "repair-own-payment": stuckAdd("recorded"),
+  "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
+  "repair-payment-stopped": stuckAdd("stopped"),
+  "repair-coins-uncounted": stuckAdd("uncounted"),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
