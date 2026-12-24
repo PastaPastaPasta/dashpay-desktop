@@ -715,6 +715,11 @@ describe("a payment whose app closed while its Dash moved", () => {
     vi.mocked(a.utxos).mockResolvedValue([]);
     kept[0].brings = INVOICE + FEE - 1;
     expect((await review(a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - FEE + 1);
+    // With no coin in the Dash wallet there is none to read.
+    vi.mocked(a.utxos).mockRejectedValueOnce(new Error("unread"));
+    expect((await review(a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - FEE + 1);
+    expect(a.utxos).not.toHaveBeenCalled();
+    vi.mocked(a.utxos).mockReset().mockResolvedValue([]);
     kept[0].brings = INVOICE + FEE;
     const w = wallet(0);
     const again = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);

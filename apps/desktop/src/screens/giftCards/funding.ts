@@ -272,7 +272,7 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const landing = parts.length;
   // The Dash wallet's own coins count where the refusal names no fee for them.
   const unnamed = named.needed === BigInt(amount) && counted(named) > 0n;
-  const held = unnamed || landing > 0 ? await spendableCoins(api, walletId).catch(() => null) : [];
+  const held = unnamed || (landing > 0 && named.available > 0n) ? await spendableCoins(api, walletId).catch(() => null) : [];
   if (unnamed && held === null) return null;
   const coins = unnamed ? held!.length : 0;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
