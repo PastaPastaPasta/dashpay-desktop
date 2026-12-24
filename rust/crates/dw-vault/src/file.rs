@@ -308,31 +308,6 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
     Ok(copy)
 }
 
-/// The replaced copies in `dir`, each with its contents when it reads as a
-/// vault file of this build.
-pub(crate) fn replaced_files(dir: &Path) -> Vec<(PathBuf, Option<VaultFile>)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(REPLACED_PREFIX))
-        .map(|e| {
-            let file = read_at(&e.path()).ok().flatten();
-            (e.path(), file)
-        })
-        .collect()
-}
-
-/// Makes a name added to or removed from `dir` durable.
-pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
-    #[cfg(unix)]
-    std::fs::File::open(dir)?.sync_all()?;
-    #[cfg(not(unix))]
-    let _ = dir;
-    Ok(())
-}
-
 /// How many replaced copies are in `dir`. A directory that can't be read
 /// counts none.
 pub(crate) fn replaced_copies(dir: &Path) -> u32 {
