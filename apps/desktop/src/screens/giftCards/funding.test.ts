@@ -6,7 +6,7 @@ import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
+import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, feeBeyondRoom, fundedEstimate, fundingWords, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -375,6 +375,19 @@ describe("funding a payment", () => {
     const stopped = runFunding(api(), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait);
     await expect(stopped).rejects.toMatchObject({ text: expect.stringMatching(/^refused: send\.cancelled Nothing was paid\./) });
     expect(estimate).toHaveBeenCalledTimes(2);
+  });
+
+  it("says to check a gift card order that refused its payment once the Dash moved, not that nothing was paid", async () => {
+    const shown = { chain: "main", amountUnit: "DASH" } as unknown as Parameters<typeof fundingWords>[0]["shown"];
+    const words = (giftOrder: boolean) => fundingWords({ shown, credits: String, duffs: String }, giftOrder);
+    const refusedAs = (code: Parameters<typeof appError>[0], giftOrder: boolean) =>
+      runFunding(api(), WALLET_A, vi.fn().mockRejectedValueOnce(noCoins).mockRejectedValue(appError(code)), spec(), plan, "g", Date.now() + 600_000, words(giftOrder), noWait);
+    for (const code of ["invalid_argument", "uri.payment_request_changed", "uri.payment_request_expired"] as const) {
+      await expect(refusedAs(code, true)).rejects.toMatchObject({ text: "Check the order before you pay again.", moved: true });
+      resetFunding();
+      await expect(refusedAs(code, false)).rejects.toMatchObject({ text: expect.stringContaining("Nothing was paid."), moved: true });
+      resetFunding();
+    }
   });
 
   it("stops once all of it is in and the Dash wallet is still short, and says the payment is confirmed again", async () => {

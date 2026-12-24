@@ -50,7 +50,7 @@ import {
   withSubtractFee,
   contactRefusal,
   orderNotSent,
-  orderRefusal,
+  orderNotSentOutcome,
   PayFundingRefused,
 } from "./model";
 import { t } from "../../i18n";
@@ -964,11 +964,18 @@ describe("a payment refused after its Dash moved", () => {
       "Something no one wrote words for.",
     ]) {
       const refused = { ...err("invalid_argument"), message };
-      const { text } = notSentOutcome(refused, () => orderRefusal(refused, "main"), orderNotSent());
+      const { text } = orderNotSentOutcome(refused, "main");
       expect(`${text}${movedNote(refused, moved, text)}`, message).toBe(orderNotSent());
     }
+    // An order paid by its payment request is refused in the request's codes too; an ordinary request keeps its words.
+    for (const code of ["uri.payment_request_expired", "uri.payment_request_changed"] as const) {
+      const { text, error } = orderNotSentOutcome(err(code), "main");
+      expect([`${text}${movedNote(err(code), moved, text)}`, error]).toEqual([orderNotSent(), code]);
+      expect(notSentOutcome(err(code)).text).not.toBe(orderNotSent());
+    }
+    expect(orderNotSentOutcome(err("uri.payment_request_paid"), "main").text).toBe(notSentOutcome(err("uri.payment_request_paid")).text);
     const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
-    const { text } = notSentOutcome(started, () => orderRefusal(started, "main"), orderNotSent());
+    const { text } = orderNotSentOutcome(started, "main");
     expect(text).toMatch(/^A payment for this order was already started\./);
     expect(movedNote(started, moved, text)).toBe("");
     // No Dash moved for it.

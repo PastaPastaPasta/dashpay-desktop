@@ -63,8 +63,7 @@ import {
   movedNote,
   notSentOutcome,
   contactRefusal,
-  orderNotSent,
-  orderRefusal,
+  orderNotSentOutcome,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -154,7 +153,7 @@ export function ConfirmSheet({
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
-  const invoice = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  const invoice = draft.giftOrder === true || draft.dexSwap === true || request !== undefined;
   const canCreateUnsigned = !contact && !invoice;
   const watchOnlyNote = !canCreateUnsigned && watchOnlyKnown === true
     ? t(contact ? "pay.contact.watchOnly" : "pay.request.watchOnly")
@@ -697,9 +696,9 @@ export function ConfirmSheet({
         return;
       }
       const toContact = isContact(spec.recipient);
-      const said = () => (draft.giftOrderId !== undefined ? orderRefusal(e, chain, amountUnit) : failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true));
-      const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-      attempt.outcome(o);
+      attempt.outcome(draft.giftOrder
+        ? orderNotSentOutcome(e, chain, amountUnit)
+        : notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : undefined));
       return;
     }
     if (contact?.acceptsToo) {
@@ -847,7 +846,7 @@ export function ConfirmSheet({
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text, undefined, e.moved || moved !== "");
         else {
-          const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
+          const o = draft.giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit));
           notSent(o.text, o.error);
         }
         return;
@@ -869,8 +868,9 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => (toContact ? contactRefusal(e, chain, amountUnit, syncing) : draft.giftOrderId !== undefined ? orderRefusal(e, chain, amountUnit) : failureText(e, chain, amountUnit));
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
+        const o = draft.giftOrder
+          ? orderNotSentOutcome(e, chain, amountUnit)
+          : notSentOutcome(e, () => (toContact ? contactRefusal(e, chain, amountUnit, syncing) : failureText(e, chain, amountUnit)), toContact ? contactPrepareNotSent() : undefined);
         notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }
       return;
@@ -899,7 +899,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? (draft.giftOrderId !== undefined ? notSentOutcome(e, () => orderRefusal(e, chain, amountUnit), orderNotSent()) : notSentOutcome(e, () => failureText(e, chain, amountUnit))) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? (draft.giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit))) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error));

@@ -784,10 +784,6 @@ export const contactRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH", sy
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
 /** A gift card order's payment refused before its hand-off: it may have been paid before. */
 export const orderNotSent = () => NOT_SENT_TEXT.order;
-/** What the app says of a gift card order's refused payment, or `null` for `orderNotSent`: the order's own refusals (it
- * waits for no payment any more, its quote expired, the company declined) can come after it was paid, so none of them may
- * be followed by "nothing was paid" (`movedNote`). */
-export const orderRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH"): string | null => (hasCode(e, "invalid_argument") && !alreadyPaid(e) ? null : failureText(e, chain, unit));
 export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
   "send.no_peers": "noPeers",
   "send.broadcast_rejected": "rejected",
@@ -814,6 +810,17 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
   const outcome = { kind: "failed" as const, text: "", ...(code && { error: reason ? `${code}: ${reason}` : code }) };
   const key = code ? NOT_SENT_KEY[code] : undefined;
   return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (saysWhy(e) || contactDataText(e) !== null || sendErrorText(e, "main") !== null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
+}
+
+/** The order's own refusals: it waits for no payment any more, its quote or its payment request expired or changed, the
+ * company declined. */
+const ORDER_REFUSALS = ["invalid_argument", "uri.payment_request_expired", "uri.payment_request_changed"] as const;
+
+/** `notSentOutcome` of a payment for a gift card order (`DraftApi.giftOrder`). The order's own refusals can come after it
+ * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). */
+export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
+  const code = alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c));
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, orderNotSent) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */

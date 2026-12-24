@@ -21,7 +21,7 @@ import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
-import { failureText, isContact, movedNote, notSentOutcome, PayFundingRefused, type PayFunding } from "../pay/model";
+import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, type PayFunding } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -237,8 +237,8 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
 
 /** A refusal in words: of the move, or `ofPayment`, of the payment that waits for its Dash. */
 export type FundingWords = (e: unknown, ofPayment?: boolean) => string;
-export const fundingWords = ({ shown, credits, duffs }: ReturnType<typeof useFormats>): FundingWords => (e, ofPayment) =>
-  ofPayment ? notSentOutcome(e, () => failureText(e, shown.chain, shown.amountUnit)).text : shieldedErrorText(e, credits, duffs, "out");
+export const fundingWords = ({ shown, credits, duffs }: ReturnType<typeof useFormats>, giftOrder = false): FundingWords => (e, ofPayment) =>
+  ofPayment ? (giftOrder ? orderNotSentOutcome(e, shown.chain, shown.amountUnit) : notSentOutcome(e, () => failureText(e, shown.chain, shown.amountUnit))).text : shieldedErrorText(e, credits, duffs, "out");
 
 /** Runs `plan`'s move under `grantId`, then waits until the Dash wallet can pay `spec` (its own
  * estimate passes) or `until` (ms) comes: the estimate to sign against, and what a move made here cost.
@@ -292,8 +292,9 @@ export async function runFunding(
   const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
   for (;;) {
     const now = await ask().catch((e: unknown) => {
-      const note = movedNote(e, moved);
-      throw new PayFundingRefused(`${said(e, true)}${note}`, note !== "");
+      const words = said(e, true);
+      const note = movedNote(e, moved, words);
+      throw new PayFundingRefused(`${words}${note}`, note !== "" || words === orderNotSent());
     });
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
@@ -354,7 +355,7 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
   live.current = { draft, expiresAt, fmt, moved };
   const { estimate } = draft;
   const funded = useMemo(() => {
-    const said: FundingWords = (e, ofPayment) => fundingWords(live.current.fmt)(e, ofPayment);
+    const said: FundingWords = (e, ofPayment) => fundingWords(live.current.fmt, live.current.draft.giftOrder)(e, ofPayment);
     return {
       estimate: async (spec: DraftSpec): Promise<TxEstimate> => {
         try {

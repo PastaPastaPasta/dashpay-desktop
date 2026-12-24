@@ -40,6 +40,9 @@ export interface UnsignedPayment {
 }
 
 export interface DraftApi {
+  /** Pays a gift card order, by its address or its payment request: what refuses it can come after the order was paid
+   * (`orderNotSentOutcome`). */
+  giftOrder?: boolean;
   giftOrderId?: string;
   giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
@@ -289,5 +292,5 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
+  return { giftOrder: giftOrderId !== undefined, giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
 }

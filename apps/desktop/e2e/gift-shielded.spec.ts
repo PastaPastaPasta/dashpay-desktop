@@ -1,4 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
+import { windowCheckout } from "./giftCheckout";
+import { CHECKOUT_KINDS } from "./giftCheckoutUnit";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 // A gift card bought by a wallet whose Dash wallet can't pay for it and whose Shielded balance can.
@@ -300,3 +302,55 @@ test("a card neither balance can pay says what the Dash wallet lacks, as before"
   await expect(page.getByTestId("gift-insufficient")).toContainText("Add about 3.16666667 DASH");
   await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
 });
+
+// An order's refusal can come after it was paid, by an earlier try or from another wallet. Whatever it says, whichever
+// company's order it is and whatever pays for it, the result never says that nothing was paid, nor to pay again.
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  for (const from of ["the Dash wallet", "Shielded"] as const)
+    test(`a ${kind} order that refuses its payment from ${from} is to be checked before it is paid again`, async ({ page }) => {
+      if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 50_000_000);
+      else await windowCheckout(page, kind, "dash");
+      const result = page.getByTestId("pay-result");
+      const pay = async (at: "prepare" | "broadcast", code: "invalid_argument" | "uri.payment_request_changed") => {
+        await page.evaluate(([at, code]) => void (window.__dwFixture!.world.giftOrderRefusal = { at, code, message: "This order is no longer awaiting payment. Refresh its status." }), [at, code] as const);
+        await page.getByRole("button", { name: "Continue to Pay" }).click();
+        await confirm(page);
+      };
+      const refused = async () => {
+        await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+        await expect(result).not.toContainText("Nothing was paid");
+        await expect(result).not.toContainText("Pay again");
+      };
+      if (from === "Shielded") {
+        await dashWalletHolds(page, 0);
+        await pay("prepare", "invalid_argument");
+        await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+        await reaches(page, 12_545_678);
+      } else await pay("prepare", "invalid_argument");
+      await refused();
+      expect(await made(page, ["draft_prepare"])).toHaveLength(1);
+
+      if (from === "Shielded") return;
+      await result.getByRole("button", { name: "Back to payment" }).click();
+      await pay("broadcast", kind === "ctx-request" ? "uri.payment_request_changed" : "invalid_argument");
+      await refused();
+      expect(await made(page, ["draft_prepare"])).toHaveLength(2);
+    });
+
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  test(`a ${kind} order that refuses the signed payment Shielded funded is to be checked before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 0);
+    else {
+      await windowCheckout(page, kind, "dash");
+      await dashWalletHolds(page, 0);
+    }
+    await page.evaluate((code) => void (window.__dwFixture!.world.giftOrderRefusal = { at: "broadcast", code, message: "The gift card quote expired. Get a new quote before paying." }), kind === "ctx-request" ? "uri.payment_request_expired" as const : "invalid_argument" as const);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+    await reaches(page, 12_545_678);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("Nothing was paid");
+    await expect(result).not.toContainText("Pay again");
+  });

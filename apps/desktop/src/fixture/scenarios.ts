@@ -280,6 +280,8 @@ export interface World {
   /** dw-app's refusal of a CTX request draft's prepare, read from CTX before signing (giftCards.ts):
    * the message it refuses with. */
   ctxPrepareRefusal?: string;
+  /** How a gift card order, of any company, refuses its payment while it is signed or handed over (giftCards.ts). */
+  giftOrderRefusal?: { at: "prepare" | "broadcast"; code: AppError["code"]; message: string };
   /** Calls of the CTX `Payment` retry so far (giftCards.ts). */
   ctxRetryCalls?: number;
   /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */

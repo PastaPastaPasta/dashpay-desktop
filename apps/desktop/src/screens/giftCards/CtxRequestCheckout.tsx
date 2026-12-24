@@ -98,7 +98,7 @@ export function CtxRequestCheckout({
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const send = useCallback((id: string, d: number, p: number) => b.ctxGiftCardRequestBroadcast(order.id, id, d, p), [b, order.id]);
-  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName")), network, order.expiresAt);
+  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, { send, provider: t("giftCards.ctxName") }), network, order.expiresAt);
   const sheets = usePaySheets(`ctxRequest:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();
