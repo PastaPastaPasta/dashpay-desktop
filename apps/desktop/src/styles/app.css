@@ -8469,6 +8469,12 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-type-footnote-line);
 }
 
+/* A voted name's fee keeps its room until it is known, so its arrival moves nothing. */
+.registration-availability[data-fee-room]::after {
+  content: attr(data-fee-room);
+  visibility: hidden;
+}
+
 .registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }

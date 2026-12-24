@@ -89,7 +89,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
   it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
     mock.quote = quote;
     const html = confirm(mode, source);
-    expect(html).toContain("@alice</p>");
+    expect(html).toContain(`<bdi dir="ltr">@alice</bdi>`);
     expect(html).toContain(`data-testid="registration-fee"`);
     expect(html).toContain(`>${total}<`);
     expect(html).toContain(`>${label}<`);
@@ -114,6 +114,25 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     expect(confirm(mode, source)).toContain(`>${lost.replace("Goes to a vote for 2 weeks.", "This username goes to a vote.")}<`);
   });
 
+  it.each(CASES)("$who: the no-refund line comes before the total on a phone, after it in a window", ({ mode, source, quote, lost, total }) => {
+    mock.quote = quote;
+    const html = confirm(mode, source);
+    expect(html.indexOf(`>${lost}<`) < html.indexOf(`>${total}<`)).toBe(compact);
+  });
+
+  it.each(["shielded", "platform"] as const)("an identity without a username from %s has Details before the quote", (source) => {
+    const html = confirm({ kind: "core", identityOnly: true }, source);
+    expect(html).toContain(`data-testid="registration-cost-details"`);
+    mock.quote = { ...(source === "shielded" ? SHIELDED : PLATFORM), contested: false };
+    expect(confirm({ kind: "core", identityOnly: true }, source)).toContain(`data-testid="registration-cost-details"`);
+  });
+
+  it("an identity without a username from the Dash wallet never has Details", () => {
+    expect(confirm({ kind: "core", identityOnly: true })).not.toContain("registration-cost-details");
+    mock.quote = { ...QUOTE, contested: false };
+    expect(confirm({ kind: "core", identityOnly: true })).not.toContain("registration-cost-details");
+  });
+
   it("an ordinary name says nothing of a vote", () => {
     mock.contested = false;
     mock.quote = { ...QUOTE, contested: false };
@@ -123,7 +142,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
   it("an invitation: it pays, and a lost vote costs its voting fee", () => {
     mock.quote = QUOTE;
     const html = confirm({ kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null });
-    expect(html).toContain("@alice</p>");
+    expect(html).toContain(`<bdi dir="ltr">@alice</bdi>`);
     expect(html).toContain("nothing is paid from this wallet.");
     expect(html).toContain(`>${LOST_FEE}<`);
     expect(html).not.toContain("can&#x27;t be changed");

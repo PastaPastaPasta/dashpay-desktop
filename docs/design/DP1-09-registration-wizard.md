@@ -85,7 +85,8 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
    Continue follows D3.
 2. **Confirm** (`registration-confirm`): the username, the total from `registration_quote` for that label (D2), "From"
    and the balance that pays, and for a contested label one highlighted line, never behind the ⓘ: "Goes to a vote for
-   {duration}. If someone else gets it or it's blocked, the payment isn't returned." ({duration} is the
+   {duration}. If someone else gets it or it's blocked, the payment isn't returned." (on a phone it comes before the
+   total, so the action bar does not cover it at 360x640 and up in any language; {duration} is the
    vote period for a name nobody asked for yet, else the open contest's time left, `voteLeft`; when that is not known,
    "This username goes to a vote." stands in its place here, on step 1 and, in the voting card's words, on the offer). From the DashPay balance or an invitation it is "the voting
    fee isn't returned": the vote's fund is spent whatever the result, but nothing else was paid for an identity. The

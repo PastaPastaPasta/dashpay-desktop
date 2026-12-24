@@ -138,14 +138,16 @@ export function useNameCredits(walletId: string, identity: string | null, label:
 }
 
 /** About what the voted name `label` costs, for the name step: the engine's own figure for the way
- * it is paid, in duffs; `null` until it answers. Its own read: Confirm still quotes what it asks
- * the user to approve. */
-export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: boolean): number | null {
+ * it is paid, in duffs; `undefined` until it answers, `null` where the wallet pays nothing (an
+ * invitation) or what pays is not chosen yet. Its own read: Confirm still quotes what it asks the
+ * user to approve. */
+export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: boolean): number | null | undefined {
   const b = useBackend();
   const { walletId, mode } = wiz;
   const identity = mode.kind === "credits" ? mode.identity : null;
+  const asks = enabled && (identity !== null || (mode.kind === "core" && wiz.source !== null));
   const read = useQuery({
-    queryKey: [...dashpayKeys.quote(walletId), label, { votePrice: identity ?? wiz.source ?? "core" }],
+    queryKey: [...dashpayKeys.quote(walletId), label, { votePrice: identity ?? wiz.source }],
     queryFn: async () => {
       if (identity !== null) return creditsToDuffsUp((await b.grantRequest(walletId, identity, { kind: "registerName", label })).maxCredits);
       const quote = await b.registrationQuote(walletId, { ...wiz.request(), label });
@@ -153,10 +155,10 @@ export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: bo
       if (quote.readiness) return quote.readiness.denomination === null ? null : creditsToDuffs(quote.readiness.denomination);
       return quote.lockDuffs;
     },
-    enabled: enabled && mode.kind !== "invitation",
+    enabled: asks,
     retry: false,
   });
-  return read.data ?? null;
+  return asks ? (read.data ?? undefined) : null;
 }
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the

@@ -962,6 +962,19 @@
   box-shadow: none;
 }
 
+/* The smallest phones: a voted name's line shows whole above the actions in more languages. */
+@media (max-height: 600px) {
+  [data-layout="compact"] .page-joinDashPay .registration:has(.registration-vote) {
+    gap: var(--dw-space-s);
+    padding-top: 0;
+  }
+
+  [data-layout="compact"] .page-joinDashPay .registration-cost:has(.registration-vote),
+  [data-layout="compact"] .page-joinDashPay .registration-vote {
+    padding: var(--dw-space-s);
+  }
+}
+
 /* A screen with nothing to press draws no action bar (its hairline would cut the page). */
 [data-layout="compact"] .registration-actions:empty {
   display: none;
@@ -1096,6 +1109,10 @@
   mask: var(--rc-glyph-cross) center / 14px no-repeat;
 }
 
+[data-layout="compact"] .registration-availability[data-tone="vote"] {
+  display: block;
+}
+
 [data-layout="compact"] .registration-availability[data-tone="vote"]::before {
   display: none;
 }
@@ -1225,7 +1242,7 @@
 }
 
 [data-layout="compact"] .registration-offer > .registration-vote {
-  margin-top: var(--dw-space-l);
+  margin-bottom: var(--dw-space-l);
 }
 
 [data-layout="compact"] .registration-accept {

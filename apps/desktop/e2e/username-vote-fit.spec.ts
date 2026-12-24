@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet } from "./dashpay";
 import { fixtureUrl, trackPageErrors } from "./helpers";
-import { walkVote } from "./usernameVoteFit";
+import { holdsWhilePriced, walkVote } from "./usernameVoteFit";
 
 // The vote, its fee and the money at risk fit in every shipped language in the window, however the name is paid.
 
@@ -45,6 +45,15 @@ for (const [way, { scenario, extra, name }] of Object.entries(WAYS))
       await page.goto(fixtureUrl(scenario, "light", extra ?? ""));
       await page.getByTestId("toolbar").waitFor();
       await name(page);
-      await walkVote(page, (testId) => page.getByTestId(testId).click());
+      await walkVote(page, (testId) => page.getByTestId(testId).click(), size.width === 1280);
       expect(errors).toEqual([]);
     });
+
+for (const source of ["core", "shielded", "platform"] as const)
+  test(`a voted username's fee from ${source} arrives on the name step and nothing moves, in every language`, async ({ page }) => {
+    test.slow();
+    await page.goto(fixtureUrl("dashpay-no-identity", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await join(page, source === "core" ? payFromDashWallet : (p) => payFrom(p, source), "");
+    await holdsWhilePriced(page, ["alice", "carol"]);
+  });

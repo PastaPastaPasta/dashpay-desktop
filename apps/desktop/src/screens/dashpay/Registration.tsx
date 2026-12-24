@@ -42,6 +42,7 @@ import {
   REG_COPY,
   RULE_TEXT,
   startErrorText,
+  voteFeeText,
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
@@ -76,7 +77,7 @@ export function StepHeader({ n, title, id, titleRef }: { n: 1 | 2; title: string
 export function ChosenName({ label, ...mark }: { label: string } & Partial<ReturnType<typeof summaryMark>>) {
   return (
     <p className="registration-chosen verbatim" data-testid="registration-chosen" {...mark}>
-      @{label}
+      <bdi dir="ltr">@{label}</bdi>
     </p>
   );
 }
@@ -195,6 +196,9 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
   );
 }
 
+/** Figures as wide as a voted name's fee, in duffs: they hold its room on the name step, never shown. */
+const FEE_ROOM = { platform: 22_481_500, other: 25_000_000 };
+
 /** Step 1 (IOS-066, F4): the checklist as the user types, then the network's answer. */
 function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
   useT();
@@ -224,7 +228,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   const voted = ok && check?.contested === true;
   const voteFor = voteLeft(network, availability);
   const price = useVotePrice(wiz, label, voted);
-  const line = availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price === null ? null : inputs.amount(price) } : null);
+  const line = availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price == null ? null : inputs.amount(price) } : null);
   const passed = (rule: keyof typeof RULE_TEXT) => check?.rules.find((r) => r.rule === rule)?.passed;
   const stepTitle = instant ? REG_COPY.name.instantTitle : extra ? REG_COPY.name.addTitle : REG_COPY.name.title;
   const cancel = () => {
@@ -271,7 +275,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
               ))}
         </ul>
         <div className="registration-status" data-testid={voted ? "registration-contested" : undefined}>
-          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone}>
+          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone} data-fee-room={voted && price === undefined ? ` ${voteFeeText(inputs.amount(wiz.fromPlatform ? FEE_ROOM.platform : FEE_ROOM.other))}` : undefined}>
             {line?.text}
           </p>
           {voted && (
@@ -490,8 +494,9 @@ function CostLines({
         from={PAY_WITH_COPY[wiz.source ?? "core"]}
         vote={contested ? REG_COPY.confirm.vote(voteFor) : null}
         details={
-          wiz.identityOnly && !model?.lines.length ? null : (
+          wiz.identityOnly && (model ? model.lines.length === 0 : !wiz.fromShielded && !wiz.fromPlatform) ? null : (
             <>
+              {wiz.identityOnly && !model && <p className="registration-line">{REG_COPY.confirm.quoting}</p>}
               {parts && <CostParts parts={parts} inputs={inputs} />}
               {model?.lines.map((line) => (
                 <p key={line} className="registration-line">
@@ -519,8 +524,8 @@ function CostLines({
 }
 
 /** Confirm's cost, one shape for every way of paying, kept while the figure is read (`duffs` is
- * `null`): the total, what pays in a window (a phone's From row says it), a voted name's one line,
- * and the rest behind Details. */
+ * `null`): the total, what pays in a window (a phone's From row says it), a voted name's one line
+ * (first on a phone, where the actions could cover it), and the rest behind Details. */
 function CostSummary({ label, duffs, from, vote, details, inputs }: { label: string; duffs: number | null; from: string; vote: string | null; details: ReactNode; inputs: StatusInputs }) {
   useT();
   const compact = useCompact();
@@ -531,6 +536,7 @@ function CostSummary({ label, duffs, from, vote, details, inputs }: { label: str
   if (compact)
     return (
       <div className="registration-offer" data-testid="registration-offer">
+        {voteLine}
         <dl className="registration-offer-price">
           <div className="registration-offer-line">
             <dt className="registration-offer-label detail-label">{label}</dt>
@@ -542,7 +548,6 @@ function CostSummary({ label, duffs, from, vote, details, inputs }: { label: str
             </dd>
           </div>
         </dl>
-        {voteLine}
         {body && (
           <FoldOnPhone title={t("common.details")} testId="registration-cost-details">
             {body}

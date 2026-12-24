@@ -172,6 +172,16 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
       shortfall: null,
     });
   });
+
+  it("a voted name from the Platform balance: Details says what the username takes from the DashPay balance and what stays", () => {
+    const platform = { fundingCredits: "23000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "23481500000" };
+    const lines = (remainingCredits: string) => confirmModel(quote({ contested: true, totalDuffs: 0, availableDuffs: 0, remainingCredits, platform }), amount).lines;
+    expect(lines("500000000")).toEqual([
+      "Up to 0.234815 tDASH leaves your Platform balance, including a fee of up to 0.004815 tDASH. Your DashPay balance starts at 0.23 tDASH.",
+      "The username and profile are paid from 0.23 tDASH. About 0.005 tDASH stays in your DashPay balance for contacts and profile changes.",
+    ]);
+    expect(lines("0")[1]).toBe("The username and profile are paid from 0.23 tDASH.");
+  });
 });
 
 describe("C-funding F20: Confirm from the Shielded balance", () => {

@@ -136,9 +136,11 @@ export interface VoteTerms {
   fee: string | null;
 }
 
+export const voteFeeText = (amount: string) => t("dashpay.registration.availability.voteFee", { amount });
+
 function voteText({ duration, fee }: VoteTerms): string {
   const vote = duration === null ? REG_COPY.name.contested : t("dashpay.registration.availability.vote", { duration });
-  return fee === null ? vote : `${vote} ${t("dashpay.registration.availability.voteFee", { amount: fee })}`;
+  return fee === null ? vote : `${vote} ${voteFeeText(fee)}`;
 }
 
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
@@ -266,7 +268,9 @@ export function confirmModel(
   }
   const p = quote.platform;
   const cost = amount(p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs);
-  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
+  const funding = p && amount(creditsToDuffsUp(p.fundingCredits));
+  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, funding!, amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
+  if (p && quote.contested) lines.push(REG_COPY.confirm.shielded.starts(funding!, BigInt(quote.remainingCredits) > 0n ? amount(creditsToDuffs(quote.remainingCredits)) : null));
   return {
     cost,
     ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : { label: REG_COPY.confirm.offer.total }),

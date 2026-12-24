@@ -161,6 +161,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   useModel(wiz);
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
+  const compact = useCompact();
   useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
@@ -172,11 +173,14 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
+  // First on a phone, where the actions could cover it.
+  const vote = contested && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
       <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
       <InstantConfirmation label={wiz.temporaryLabel} />
+      {compact && vote}
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
         <InfoTip label={tr("common.details")} title={tr("common.details")} testId="registration-cost-details">
@@ -188,7 +192,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
       )}
-      {contested && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />}
+      {!compact && vote}
       {recipient && (
         <div className="claim-recipient" data-testid="claim-recipient">
           <label className="registration-accept">
