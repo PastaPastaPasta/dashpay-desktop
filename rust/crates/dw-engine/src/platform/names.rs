@@ -158,12 +158,13 @@ pub enum NameAvailability {
         owner: Option<String>,
     },
     /// `joinable`: a new contender may still pay to join ([`contest_entry`]),
-    /// or one of the wallet's identities contends already. `false` while
-    /// `ends_at` is unknown.
+    /// or one of the wallet's identities contends already; `false` once the
+    /// vote is closed to others or over, `None` while its end could not be
+    /// read.
     ContestOpen {
         ends_at: Option<u64>,
         contenders: u32,
-        joinable: bool,
+        joinable: Option<bool>,
     },
     Locked,
     Unknown,
@@ -496,6 +497,9 @@ pub(crate) struct Lookup {
     /// A running contest's contenders, as far as one page of the vote state
     /// lists them.
     pub(crate) contenders: Vec<Identifier>,
+    /// The contest is over and not settled yet: Platform's list of running
+    /// votes was read, and no longer has it.
+    pub(crate) over: bool,
 }
 
 impl Lookup {
@@ -503,6 +507,7 @@ impl Lookup {
         Self {
             availability,
             contenders: Vec::new(),
+            over: false,
         }
     }
 
@@ -541,9 +546,10 @@ pub(crate) fn vote_verdict(
         availability: NameAvailability::ContestOpen {
             ends_at: None,
             contenders: u32::try_from(contenders.len()).unwrap_or(u32::MAX),
-            joinable: false,
+            joinable: None,
         },
         contenders,
+        over: false,
     }
 }
 
@@ -579,26 +585,37 @@ pub(super) async fn lookup(
     let winner = state.winner.map(|(winner, _)| winner);
     let mut found = vote_verdict(winner, state.contenders.into_keys().collect());
     if let NameAvailability::ContestOpen { ends_at, .. } = &mut found.availability {
-        *ends_at = contest_end(sdk, normalized).await;
+        match running_until(sdk, normalized).await {
+            Ok(Some(end)) => *ends_at = Some(end),
+            Ok(None) => found.over = true,
+            Err(e) => {
+                tracing::info!(label = %normalized, "contest end unavailable: {e}");
+            }
+        }
     }
     Ok(found)
 }
 
-/// When the running contest for `normalized` ends, UNIX seconds. The vote
-/// state carries no deadline; the list of current contests does. Best
-/// effort: `None` when that query fails or does not list the label.
-async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
+/// When the running contest for `normalized` ends, UNIX seconds; `None` when
+/// none is running, so one whose vote state still has contenders is over.
+/// The vote state carries no deadline; the list of current contests does.
+async fn running_until(
+    sdk: &dash_sdk::Sdk,
+    normalized: &str,
+) -> Result<Option<u64>, dash_sdk::Error> {
     let now_ms = crate::events::unix_now().saturating_mul(1000);
-    match sdk
+    let contests = sdk
         .get_current_dpns_contests(Some(now_ms), None, None)
-        .await
-    {
-        Ok(contests) => contests.get(normalized).map(|ms| ms / 1000),
-        Err(e) => {
-            tracing::info!(label = %normalized, "contest end unavailable: {e}");
-            None
-        }
-    }
+        .await?;
+    Ok(contests.get(normalized).map(|ms| ms / 1000))
+}
+
+/// [`running_until`], best effort: `None` when the read fails too.
+async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
+    (running_until(sdk, normalized).await)
+        .inspect_err(|e| tracing::info!(label = %normalized, "contest end unavailable: {e}"))
+        .ok()
+        .flatten()
 }
 
 /// The contested-name vote poll duration on `network` at `version`, in ms.
@@ -680,8 +697,9 @@ pub(crate) fn registration_step(
 /// Whether a contested name may be paid for at `now`, for `identity` or, with
 /// none, for one the payment is to create: [`registration_step`]'s refusals,
 /// the contest's join deadline taken as [`JOIN_MARGIN_MAINNET`] (or the test
-/// networks' margin) earlier. For a payment that has not begun only: a name
-/// already paid for has until the deadline itself ([`DashPay::register_name`]).
+/// networks' margin) earlier, and a contest that is over closed. For a
+/// payment that has not begun only: a name already paid for has until the
+/// deadline itself ([`DashPay::register_name`]).
 pub(crate) fn contest_entry(
     found: &Lookup,
     identity: Option<&Identifier>,
@@ -696,7 +714,7 @@ pub(crate) fn contest_entry(
         NameAvailability::ContestOpen {
             ends_at: Some(end), ..
         } => Some(join_deadline(end, network, version).saturating_sub(margin)),
-        _ => None,
+        _ => found.over.then_some(0),
     };
     registration_step(found, identity, pay_until, now).map(drop)
 }
@@ -710,8 +728,13 @@ fn shown_availability(
     (network, version): (&DashNetwork, &PlatformVersion),
     now: u64,
 ) -> NameAvailability {
-    let may = |identity| contest_entry(&found, identity, (network, version), now).is_ok();
-    let open = may(None) || own.iter().any(|id| may(Some(id)));
+    let may = |identity| contest_entry(&found, identity, (network, version), now);
+    let open = match may(None) {
+        Err(_) if own.iter().any(|id| may(Some(id)).is_ok()) => Some(true),
+        Ok(()) => Some(true),
+        Err(NameError::Platform(_)) => None,
+        Err(_) => Some(false),
+    };
     let mut availability = found.availability;
     if let NameAvailability::ContestOpen { joinable, .. } = &mut availability {
         *joinable = open;

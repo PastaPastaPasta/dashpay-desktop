@@ -1342,6 +1342,7 @@ impl RegistrationLib for Fake {
                     vote_poll_ms: None,
                 },
                 contenders: Vec::new(),
+                over: false,
             })
         })
     }

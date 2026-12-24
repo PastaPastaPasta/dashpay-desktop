@@ -62,9 +62,10 @@ pub enum NameAvailability {
     Invalid { rules: Vec<UsernameRuleName> },
     Available { contested: bool, vote_poll_ms: Option<u64> },
     Taken { owner: Option<String> },
-    /// `joinable`: a registration for the name would still be started. `false`
-    /// once the vote takes no new contenders, or while its end is unknown.
-    ContestOpen { ends_at: Option<u64>, contenders: u32, joinable: bool },
+    /// `joinable`: a registration for the name would still be started; `false`
+    /// once the vote takes no new contenders, `None` while its end could not
+    /// be read.
+    ContestOpen { ends_at: Option<u64>, contenders: u32, joinable: Option<bool> },
     Locked,
     Unknown,
 }
@@ -241,7 +242,7 @@ mod tests {
         let a = NameAvailability::from(engine::NameAvailability::ContestOpen {
             ends_at: Some(5),
             contenders: 2,
-            joinable: true,
+            joinable: Some(true),
         });
         assert_eq!(
             serde_json::to_value(a).unwrap(),

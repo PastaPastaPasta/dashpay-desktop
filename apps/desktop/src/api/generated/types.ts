@@ -3099,7 +3099,7 @@ lastError: string | null, };
  */
 export type MyProposalState = { "kind": "feeUnsent" } | { "kind": "feePaid", confirmations: number, } | { "kind": "readyToSubmit", reason: SubmitWaitName, } | { "kind": "confirming", confirmations: number, } | { "kind": "public", status: ProposalStatusName | null, } | { "kind": "feeFailed" } | { "kind": "expired" };
 
-export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, joinable: boolean, } | { "kind": "locked" } | { "kind": "unknown" };
+export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, joinable: boolean | null, } | { "kind": "locked" } | { "kind": "unknown" };
 
 /**
  * A masternode's choice in a contested DPNS name's poll (MG-07 §1): the

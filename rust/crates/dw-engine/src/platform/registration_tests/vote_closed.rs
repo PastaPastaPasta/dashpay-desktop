@@ -40,9 +40,10 @@ fn contest(contenders: Vec<Identifier>, ends_at: Option<u64>) -> Lookup {
         availability: NameAvailability::ContestOpen {
             ends_at,
             contenders: contenders.len() as u32,
-            joinable: false,
+            joinable: None,
         },
         contenders,
+        over: false,
     }
 }
 
@@ -50,6 +51,7 @@ fn verdict(availability: NameAvailability) -> Lookup {
     Lookup {
         availability,
         contenders: Vec::new(),
+        over: false,
     }
 }
 
@@ -195,6 +197,14 @@ fn refusals(lib: &Fake) -> Vec<(&'static str, Result<Lookup, PlatformError>, &'s
         (
             "past its end",
             Ok(contest(other.clone(), Some(in_secs(-HOUR)))),
+            CLOSED,
+        ),
+        (
+            "over",
+            Ok(Lookup {
+                over: true,
+                ..contest(other.clone(), None)
+            }),
             CLOSED,
         ),
         ("no known end", Ok(contest(other, None)), read),
