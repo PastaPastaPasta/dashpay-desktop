@@ -13,8 +13,61 @@ import { STATES as SWEPT, type State } from "./sweepStates";
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
 
 const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+/** The Trezor step on a custom path, with the device's refusal of it. */
+const trezorPath = async (page: Page) => {
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-advanced").locator("summary").click();
+  await page.getByTestId("hardware-by-path").click();
+  await page.getByTestId("hardware-account").fill("0h/7");
+  await page.getByTestId("hardware-connect").click();
+  await page.getByTestId("hardware-failure").waitFor();
+};
+/** A Trezor wallet on account 3 and one on a custom path, in Settings. */
+const trezorWallets = async (page: Page) => {
+  for (const custom of [false, true]) {
+    await page.evaluate((prompts) => void (window.__dwFixture!.world.settings.trezor = { prompts }), custom);
+    await navigate(page, "settings");
+    await page.getByTestId("settings-tabs-wallets").click();
+    await page.getByTestId("settings-add-wallet").click();
+    await page.getByTestId("onboarding-trezor").click();
+    await page.getByTestId("hardware-advanced").locator("summary").click();
+    if (custom) await page.getByTestId("hardware-by-path").click();
+    await page.getByTestId("hardware-account").fill(custom ? "0h/7" : "3");
+    await page.getByTestId("hardware-connect").click();
+    await page.getByTestId("onboarding-open").click();
+  }
+  await navigate(page, "settings");
+};
+const removeTrezor = (index: number) => async (page: Page) => {
+  await trezorWallets(page);
+  await page.getByTestId("settings-tabs-wallets").click();
+  await page.locator(".settings-wallet").nth(index).getByRole("button", { name: /remove/i }).click();
+  await page.getByTestId("settings-remove-trezor-path").waitFor();
+};
 const STATES: Record<string, State> = {
   ...SWEPT,
+  "trezor-account-number": {
+    scenario: "no-wallet",
+    go: async (page) => {
+      await page.getByTestId("onboarding-trezor").click();
+      await page.getByTestId("hardware-advanced").locator("summary").click();
+      await page.getByTestId("hardware-account").fill("0");
+      await page.getByTestId("hardware-connect").click();
+      await page.getByTestId("hardware-account-problem").waitFor();
+    },
+  },
+  "trezor-account-path": { scenario: "no-wallet", go: trezorPath },
+  "sheet-remove-trezor-account": { scenario: "trezor", go: removeTrezor(1) },
+  "sheet-remove-trezor-path": { scenario: "trezor", go: removeTrezor(2) },
+  "sheet-wipe-trezors": {
+    scenario: "trezor",
+    go: async (page) => {
+      await trezorWallets(page);
+      await page.getByTestId("settings-tabs-security").click();
+      await page.getByTestId("settings-wipe").click();
+      await page.getByTestId("settings-wipe-trezors").waitFor();
+    },
+  },
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
   "import-refused": {
     scenario: "funded",
