@@ -8,7 +8,19 @@ import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
+import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
+
+/** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (state: "recorded" | "stopped", then?: (page: Page) => Promise<void>): State => ({
+  scenario: "coinjoin-move",
+  go: async (page) => {
+    await page.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
+    await page.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(page);
+  },
+});
 
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
@@ -31,6 +43,9 @@ const STATES: Record<string, State> = {
       await page.getByTestId("settings-import-error").waitFor();
     },
   },
+  "repair-own-payment": stuckAdd("recorded"),
+  "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
+  "repair-payment-stopped": stuckAdd("stopped"),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   // The status bar's title, DashPay's card and each reason in Sync progress.
@@ -45,6 +60,7 @@ const STATES: Record<string, State> = {
   "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
   "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,
@@ -55,6 +71,7 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
 };
 
 const SIZES = [

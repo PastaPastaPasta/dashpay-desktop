@@ -51,7 +51,7 @@ EOF
 cat >"$bt/aapt2" <<EOF
 #!/usr/bin/env bash
 echo "package: name='org.dash.wallet.mobile' versionCode='$("$here/mobile-version.sh" code "$version")' versionName='$version' platformBuildVersionName='16'"
-echo "minSdkVersion:'24'"
+echo "minSdkVersion:'29'"
 echo "targetSdkVersion:'36'"
 echo "native-code: 'arm64-v8a'"
 EOF

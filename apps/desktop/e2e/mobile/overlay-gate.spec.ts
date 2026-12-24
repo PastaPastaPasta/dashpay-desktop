@@ -260,7 +260,7 @@ const FORM_SCREENS: Screen[] = [
   { name: "Security (device)", scenario: "funded", extra: "&unlock=device", open: viaMore("settings-security", "page-settings"), root: "page-settings" },
   { name: "General", scenario: "fiat-contacts", open: viaMore("settings-general", "page-settings"), root: "page-settings" },
   { name: "Advanced", scenario: "fiat-contacts", open: viaMore("settings-advanced", "page-settings"), root: "page-settings" },
-  { name: "Backups", scenario: "fiat-contacts", extra: "&filePicker=1", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
+  { name: "Backups", scenario: "fiat-contacts", open: viaMore("settings-backups", "page-settings"), root: "page-settings" },
   { name: "Wallets", scenario: "fiat-contacts", open: viaMore("settings-wallets", "page-settings"), root: "page-settings" },
   { name: "Address book", scenario: "fiat-contacts", open: viaMore("tools-addressBook", "page-tools"), root: "page-tools" },
   // The masternode sheets pin a footer (`.mg-sheet-footer`) over their foot: every one these pages open is walked.

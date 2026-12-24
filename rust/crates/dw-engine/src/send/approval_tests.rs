@@ -273,7 +273,8 @@ fn a_transaction_is_signed_only_under_its_own_approval() {
 }
 
 /// What a data output takes along leaves the wallet too: it is in the amount,
-/// though it pays nobody.
+/// and counts as one more beside the payee, so the amount is not said to be
+/// the payee's alone. One that takes nothing doesn't.
 #[test]
 fn a_transactions_amount_holds_what_a_data_output_takes() {
     let f = fixture(false);
@@ -296,9 +297,27 @@ fn a_transactions_amount_holds_what_a_data_output_takes() {
     });
     psbt.outputs.push(Default::default());
     let said = of(&psbt);
-    assert_eq!(said.payees, before.payees);
+    assert_eq!(said.payees[..1], before.payees);
+    assert_eq!(said.payees.len(), 2);
     assert_eq!(said.amount, AMOUNT + 30_000_000);
     assert_eq!(said.most, before.most.map(|most| most + 30_000_000));
+    // First in the transaction, it is still not whom the payment names.
+    psbt.unsigned_tx.output.reverse();
+    psbt.outputs.reverse();
+    assert_eq!(of(&psbt).payees, said.payees);
+    // With no payee beside it, it is nobody to name.
+    let mut only_data = psbt.clone();
+    for o in &mut only_data.unsigned_tx.output {
+        if o.value == AMOUNT {
+            o.script_pubkey = dashcore::ScriptBuf::new_op_return(&[8]);
+        }
+    }
+    let nobody = of(&only_data);
+    assert!(nobody.payees.is_empty(), "{nobody:?}");
+    assert_eq!((nobody.amount, nobody.most), (said.amount, said.most));
+    let data = psbt.unsigned_tx.output.first_mut().unwrap();
+    data.value = 0;
+    assert_eq!(of(&psbt).payees, before.payees);
 }
 
 /// What an approval says: the payees in order, what they get, and the most
@@ -361,10 +380,30 @@ fn the_amount_said_is_of_the_payment_the_approval_names() {
     assert_ne!(terms(&f, &d), approved);
 }
 
+/// With the fee taken out of it, what the payee gets is not known until the
+/// payment can be planned: there is nothing to approve, for the same reason
+/// the payment itself is refused.
+#[test]
+fn a_payment_whose_fee_is_not_known_has_no_terms() {
+    let f = fixture(false);
+    let d = f.draft(vec![Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, AMOUNT)
+    }]);
+    assert!(matches!(
+        send_failure(f.engine.block_on(d.terms())),
+        SendFailure::AmountExceedsBalance { .. }
+    ));
+    f.credit(1, COIN);
+    assert!(terms(&f, &d).amount < AMOUNT);
+}
+
 /// A payment named by its address before its draft exists is the draft's.
+/// Only what the payee gets, with the fee taken out, is not known yet.
 #[test]
 fn an_address_payments_terms_are_its_drafts() {
     let f = fixture(false);
+    f.credit(1, COIN);
     for subtract_fee_from_amount in [false, true] {
         let d = f.draft(vec![Recipient {
             subtract_fee_from_amount,
@@ -373,7 +412,10 @@ fn an_address_payments_terms_are_its_drafts() {
         let named = (f.session)
             .address_terms(f.wallet, FOREIGN, AMOUNT, subtract_fee_from_amount)
             .unwrap();
-        assert_eq!(named, terms(&f, &d));
+        let mut of_draft = terms(&f, &d);
+        assert_eq!(of_draft.amount < AMOUNT, subtract_fee_from_amount);
+        of_draft.amount = AMOUNT;
+        assert_eq!(named, of_draft);
     }
     assert!(matches!(
         send_failure(f.session.address_terms(f.wallet, "nope", AMOUNT, false)),

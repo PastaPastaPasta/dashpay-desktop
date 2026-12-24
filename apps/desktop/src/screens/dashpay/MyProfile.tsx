@@ -299,6 +299,9 @@ function Credits({
   const [tipDismissed, setTipDismissed] = useState(false);
   const C = PROFILE_COPY.credits;
   const result = flow.rowResult;
+  const rowText = result && (result.error ? topUpErrorText(result.error, inputs.amount, inputs.discreet) : result.outcome && outcomeText(result.outcome, () => "", inputs.amount).title);
+  // Why Top up is off, already said beside the row's Finish: not said twice.
+  const saidInRow = !!rowText && rowText === model.topUp.reason && model.pending.some((p) => p.txid === result?.txid);
   return (
     <section className="card-l1 profile-credits" data-testid="profile-credits" data-level={model.level} aria-labelledby={`${id}-title`}>
       <div className="profile-credits-head">
@@ -354,8 +357,8 @@ function Credits({
             <p className="profile-row-title">{p.title}</p>
             <p className="profile-credits-line">{p.line}</p>
             {result?.txid === p.txid && (
-              <p className={result.error ? "form-problem" : "form-ok"} role={result.error ? "alert" : "status"} data-testid="profile-pending-result">
-                {result.error ? topUpErrorText(result.error, inputs.amount, inputs.discreet) : result.outcome && outcomeText(result.outcome, () => "", inputs.amount).title}
+              <p className={result.error ? "form-problem" : "form-ok"} role={result.error ? "alert" : "status"} id={`${id}-result`} data-testid="profile-pending-result">
+                {rowText}
               </p>
             )}
           </div>
@@ -407,13 +410,13 @@ function Credits({
           variant={model.topUp.primary ? "filledBlue" : "tintedBlue"}
           data-testid="profile-top-up"
           disabled={model.topUp.disabled}
-          aria-describedby={model.topUp.reason ? `${id}-reason` : undefined}
+          aria-describedby={model.topUp.reason ? `${id}-${saidInRow ? "result" : "reason"}` : undefined}
           onClick={onTopUp}
         >
           {C.topUp}
         </DashButton>
         {withdraw.button}
-        {model.topUp.reason && (
+        {model.topUp.reason && !saidInRow && (
           <span className="field-hint" id={`${id}-reason`} data-testid="profile-top-up-reason">
             {model.topUp.reason}
           </span>

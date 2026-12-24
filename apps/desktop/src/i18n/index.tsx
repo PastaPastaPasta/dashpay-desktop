@@ -139,7 +139,7 @@ export function systemLanguages(): readonly string[] {
   return navigator.languages?.length ? navigator.languages : navigator.language ? [navigator.language] : [];
 }
 
-/** The system's locale for its region: its first language that names a region, else the runtime's
+/** The web view's locale for the system's region: its first language that names a region, else the runtime's
  * default locale. Independent of the language chosen in Settings. */
 export function systemRegionLocale(system: readonly string[] = systemLanguages()): string | undefined {
   const withRegion = system.find((s) => {
@@ -151,6 +151,9 @@ export function systemRegionLocale(system: readonly string[] = systemLanguages()
   });
   return withRegion ?? new Intl.DateTimeFormat().resolvedOptions().locale;
 }
+
+/** The system's locale for its region: the region the shell read (macOS, iOS), else the web view's. */
+export const regionLocale = (): string | undefined => (device.info.region ? `und-${device.info.region}` : systemRegionLocale());
 
 /** The system's first language that is wholly translated, by tag and then by
  * language alone in a script that does not conflict ("pt-PT" takes "pt", "zh-Hant-TW" never takes

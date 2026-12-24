@@ -60,7 +60,7 @@ pub const EXTENSION: &str = "dwbackup";
 /// The tag of a user's backup's staging file.
 const MANUAL_STAGING_TAG: &str = "dash-wallet-backup";
 /// Largest backup file read back.
-const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 /// dw-appdb setting holding the automatic backup count.
 const KEEP_SETTING: &str = "backup.keep";
 /// dw-appdb setting, in a wallet's `local:` scope, holding when its latest
@@ -1672,10 +1672,13 @@ impl OwnBackup {
         if !std::fs::symlink_metadata(path)?.is_file() {
             return Ok(None);
         }
+        let file = dw_fs::open_regular_read(path)?;
+        if file.metadata()?.len() > MAX_FILE_BYTES {
+            return Ok(None);
+        }
         let mut bytes = Vec::new();
-        dw_fs::open_regular_read(path)?
-            .take(MAX_FILE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
+        // It may grow meanwhile.
+        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Ok(None);
         }

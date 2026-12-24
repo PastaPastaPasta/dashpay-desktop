@@ -4,6 +4,7 @@
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { guardWhileLocked, resetWalletGate } from "../api/lockGate";
 import { IpcBackend } from "../api/tauri";
 import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { installFixture, type FixtureHandle } from "../fixture";
@@ -12,7 +13,7 @@ import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fi
 import { WRONG_PASSPHRASE } from "../onboarding/model";
 import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
-import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
+import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial, saysHowToCopy } from "./files";
 
 const AT = new Date(2026, 9, 6, 9, 5);
 
@@ -29,6 +30,20 @@ beforeEach(() => {
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+});
+
+describe("a picked wallet.dat", () => {
+  it("comes with how to copy it on a phone, where Dash Core's journal beside it can't be seen", () => {
+    const kinds = ["walletDatSqlite", "walletDatBdb", "dumpWallet", "dwBackup"] as const;
+    expect(kinds.map(saysHowToCopy)).toEqual([false, false, false, false]);
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    try {
+      expect(kinds.map(saysHowToCopy)).toEqual([true, true, false, false]);
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
+  });
 });
 
 describe("file names (D19)", () => {
@@ -97,6 +112,76 @@ describe("import a wallet file (D21)", () => {
     await model.run(PASS, "");
     expect(model.step).toBe("done");
     expect(model.done).toEqual({ walletIds: [A], lines: [FilesText.restored(1)], report: null });
+  });
+
+  it("a phone's copy of the picked file goes once it is imported, and when it is given up", async () => {
+    const path = `/${FIXTURE_FILES.dumpwallet.replace(/^\//, "")}`;
+    const forgotten = () => fixture.calls.filter((c) => c === "forget_picked_file").length;
+    const pick = async () => {
+      fixture.world.tools.files.open = { name: path, data: "" };
+      const chosen = (await b.chooseFilePath("walletFile", false, null))!;
+      const model = new ImportFileModel(b, "testnet");
+      model.noteChosen(chosen);
+      await model.inspect(chosen);
+      return model;
+    };
+    const given = await pick();
+    given.back();
+    expect(forgotten()).toBe(0);
+    given.reset();
+    expect(forgotten()).toBe(1);
+    given.reset();
+    expect(forgotten()).toBe(1);
+
+    const imported = await pick();
+    await imported.run(null, "From Core");
+    expect(imported.step).toBe("done");
+    expect(forgotten()).toBe(2);
+    imported.reset();
+    expect(forgotten()).toBe(2);
+
+    // Another pick in its place: the first copy goes, the new one stays.
+    const again = await pick();
+    again.back();
+    again.noteChosen(path);
+    expect(forgotten()).toBe(2);
+    again.noteChosen("/other.dat");
+    expect(forgotten()).toBe(3);
+  });
+
+  it("a lock ends an import and its copy goes, also one given up while it ran", async () => {
+    const path = `/${FIXTURE_FILES.dumpwallet.replace(/^\//, "")}`;
+    const forgotten = () => fixture.calls.filter((c) => c === "forget_picked_file").length;
+    const guarded = guardWhileLocked(b);
+    const inspected = async () => {
+      fixture.world.tools.files.open = { name: path, data: "" };
+      const chosen = (await b.chooseFilePath("walletFile", false, null))!;
+      const model = new ImportFileModel(guarded, "testnet");
+      model.noteChosen(chosen);
+      await model.inspect(chosen);
+      expect(model.step).toBe("details");
+      return model;
+    };
+    try {
+      resetWalletGate(false);
+      const waiting = await inspected();
+      const running = await inspected();
+      let fail = (_: unknown) => {};
+      const importing = vi.spyOn(b, "importDumpWallet").mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      const run = running.run(null, "From Core");
+      resetWalletGate(true);
+      waiting.reset();
+      expect(forgotten()).toBe(1);
+      running.reset();
+      expect(forgotten()).toBe(1);
+      fail(new Error("locked"));
+      await run;
+      importing.mockRestore();
+      expect(forgotten()).toBe(2);
+      expect([running.step, running.error]).toEqual(["path", null]);
+    } finally {
+      resetWalletGate(false);
+    }
   });
 
   it("choosing another file clears the last path's problem", async () => {
