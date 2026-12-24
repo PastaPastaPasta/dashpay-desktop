@@ -159,7 +159,8 @@ fn a_username_moves_with_a_raw_key_of_an_identity_the_wallet_does_not_hold() {
 
     let transfer = || {
         let key = BearerSecret::new(raw_key(&owner_phrase, index, HIGH));
-        let moved = (recipient.dashpay).old_identity_transfer(mine.clone(), name.clone(), key);
+        let (to, from, name) = (mine.clone(), old.clone(), name.clone());
+        let moved = (recipient.dashpay).old_identity_transfer(to, from, name, key);
         recipient.engine.block_on(moved)
     };
     transfer().unwrap();

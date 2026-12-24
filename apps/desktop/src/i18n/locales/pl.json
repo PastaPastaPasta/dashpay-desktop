@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "Możesz nim przenieść tutaj jej nazwę użytkownika. Stary portfel nie jest potrzebny.",
   "dashpay.oldIdentity.offer.title": "Masz klucz prywatny starej tożsamości?",
   "dashpay.oldIdentity.only": "Przenoszona jest tylko nazwa użytkownika. Saldo, kontakty i profil zostają przy starej tożsamości.",
-  "dashpay.oldIdentity.problem.credits": "Saldo starej tożsamości nie wystarcza na opłatę sieciową. Nic nie przeniesiono.",
+  "dashpay.oldIdentity.problem.credits": "Saldo starej tożsamości nie wystarcza na opłatę sieciową.",
   "dashpay.oldIdentity.problem.failed": "Nie przeniesiono nazwy użytkownika. Wróć i wpisz klucz ponownie.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Ten klucz należy do starej tożsamości, ale nie może przenosić nazw użytkownika. Użyj jej klucza uwierzytelniania High lub Critical.",
   "dashpay.oldIdentity.problem.masterKey": "To klucz Master starej tożsamości, który nie może przenosić nazw użytkownika. Użyj jej klucza High lub Critical.",

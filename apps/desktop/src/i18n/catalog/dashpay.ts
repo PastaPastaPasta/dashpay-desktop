@@ -251,7 +251,7 @@ export const dashpay = {
       another: "Move another",
       done: "Done",
     },
-    /** Under the key's field, or over Move. After `unsure` the move may have happened: never say that it failed. */
+    /** Under the key's field, or over Move. After `unsure` the move may have happened: never say that it failed. `credits` may follow it, so it says only why this try was refused, not that nothing moved. */
     problem: {
       notAKey: "That isn’t a private key. Check that you copied all of it.",
       wrongNetwork: "This key is for a different network than this wallet.",
@@ -260,7 +260,7 @@ export const dashpay = {
       masterKey: "This is the old identity’s Master key, which can’t move usernames. Use its High or Critical key.",
       keyCannotSign: "This key belongs to the old identity but can’t move usernames. Use its High or Critical authentication key.",
       noUsernames: "The old identity doesn’t own a username.",
-      credits: "The old identity’s balance is too low for the network fee. Nothing moved.",
+      credits: "The old identity’s balance is too low for the network fee.",
       unsure: "The move isn’t confirmed yet and may still go through. Wait a minute, then try again. It won’t move twice.",
       unavailable: "Couldn’t reach Dash Platform. Try again.",
       failed: "The username didn’t move. Go back and enter the key again.",

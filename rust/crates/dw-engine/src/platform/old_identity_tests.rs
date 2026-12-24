@@ -212,7 +212,7 @@ async fn a_key_that_cannot_move_a_name_says_why_and_signs_nothing() {
             checked(&net).await,
             OldIdentityCheck::KeyCannotSign { .. }
         ));
-        let refused = transfer(&net, NET, MINE, "alice", &text()).await;
+        let refused = transfer(&net, NET, (OLD, MINE), "alice", &text()).await;
         assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         assert!(net.sent().is_empty());
     }
@@ -259,7 +259,9 @@ async fn a_shared_hash_key_signs_for_the_identity_that_lets_it() {
         executes: true,
         ..Script::default()
     };
-    transfer(&net, NET, MINE, "alice", &text()).await.unwrap();
+    transfer(&net, NET, (OLD, MINE), "alice", &text())
+        .await
+        .unwrap();
     assert_eq!(net.sent(), [(OLD, MINE)]);
 
     let both = Script {
@@ -276,8 +278,22 @@ async fn a_shared_hash_key_signs_for_the_identity_that_lets_it() {
         names: vec!["alice".into()],
     };
     assert_eq!(checked(&both).await, ready, "the one that owns a name");
-    transfer(&both, NET, MINE, "alice", &text()).await.unwrap();
+    transfer(&both, NET, (OLD, MINE), "alice", &text())
+        .await
+        .unwrap();
     assert_eq!(both.sent(), [(OLD, MINE)]);
+
+    let sold = Script {
+        names: Mutex::new(vec![name("alice", OTHER)]),
+        ..both
+    };
+    let refused = transfer(&sold, NET, (OLD, MINE), "alice", &text()).await;
+    assert_eq!(refused.unwrap_err().code(), "invalid_argument");
+    assert_eq!(
+        sold.sent(),
+        [(OLD, MINE)],
+        "not from the one that was not shown"
+    );
 }
 
 #[tokio::test]
@@ -286,11 +302,13 @@ async fn a_name_of_another_identity_is_refused_and_one_already_here_is_done() {
         SecurityLevel::HIGH,
         vec![name("theirs", OTHER), name("mine", MINE)],
     );
-    let refused = transfer(&net, NET, MINE, "theirs", &text()).await;
+    let refused = transfer(&net, NET, (OLD, MINE), "theirs", &text()).await;
     assert_eq!(refused.unwrap_err().code(), "invalid_argument");
-    let missing = transfer(&net, NET, MINE, "nobody", &text()).await;
+    let missing = transfer(&net, NET, (OLD, MINE), "nobody", &text()).await;
     assert_eq!(missing.unwrap_err().code(), "invalid_argument");
-    transfer(&net, NET, MINE, "mine", &text()).await.unwrap();
+    transfer(&net, NET, (OLD, MINE), "mine", &text())
+        .await
+        .unwrap();
     assert!(net.sent().is_empty());
 }
 
@@ -305,7 +323,7 @@ async fn a_lost_answer_is_settled_by_who_owns_the_name_now() {
             executes,
             ..Script::new(SecurityLevel::HIGH, vec![name("alice", OLD)])
         };
-        let moved = transfer(&net, NET, MINE, "alice", &text()).await;
+        let moved = transfer(&net, NET, (OLD, MINE), "alice", &text()).await;
         assert_eq!(moved, if executes { Ok(()) } else { Err(lost.clone()) });
         assert_eq!(net.sent(), [(OLD, MINE)], "sent once");
     }
@@ -330,7 +348,7 @@ async fn a_refusal_is_one_only_when_the_owner_was_read_after_it() {
             executes: false,
             ..Script::new(SecurityLevel::HIGH, vec![name("alice", OLD)])
         };
-        let failed = transfer(&net, NET, MINE, "alice", &text()).await;
+        let failed = transfer(&net, NET, (OLD, MINE), "alice", &text()).await;
         assert_eq!(failed.unwrap_err().code(), code);
     }
 }

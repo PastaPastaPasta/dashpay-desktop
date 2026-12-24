@@ -2623,11 +2623,11 @@ export function oldIdentityCheck(walletId: string, identity: string, key: string
 }
 
 /**
- * Moves a username to this wallet's `identity`, signed with a private
- * key of the identity that owns it.
+ * Moves a username to this wallet's `identity` from `from`, the identity
+ * the check named, signed with a private key of it.
  */
-export function oldIdentityTransfer(walletId: string, identity: string, name: string, key: string): Promise<null> {
-  return invoke<null>("old_identity_transfer", { walletId, identity, name, key });
+export function oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null> {
+  return invoke<null>("old_identity_transfer", { walletId, identity, from, name, key });
 }
 
 /**
@@ -5913,7 +5913,7 @@ export type CommandArgs = {
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
   marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
   old_identity_check: { walletId: string; identity: string; key: string };
-  old_identity_transfer: { walletId: string; identity: string; name: string; key: string };
+  old_identity_transfer: { walletId: string; identity: string; from: string; name: string; key: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };

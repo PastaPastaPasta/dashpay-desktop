@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "С ним можно перенести сюда его имя пользователя. Старый кошелёк не нужен.",
   "dashpay.oldIdentity.offer.title": "Есть приватный ключ старого идентификатора?",
   "dashpay.oldIdentity.only": "Переносится только имя пользователя. Баланс, контакты и профиль остаются у старого идентификатора.",
-  "dashpay.oldIdentity.problem.credits": "Баланса старого идентификатора не хватает на комиссию сети. Ничего не перенесено.",
+  "dashpay.oldIdentity.problem.credits": "Баланса старого идентификатора не хватает на комиссию сети.",
   "dashpay.oldIdentity.problem.failed": "Имя пользователя не перенесено. Вернитесь назад и введите ключ ещё раз.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Это ключ старого идентификатора, но он не может переносить имена. Используйте ключ аутентификации High или Critical.",
   "dashpay.oldIdentity.problem.masterKey": "Это ключ Master старого идентификатора, он не может переносить имена. Используйте ключ High или Critical.",

@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "Damit kannst du ihren Benutzernamen hierher übertragen. Die alte Wallet brauchst du nicht.",
   "dashpay.oldIdentity.offer.title": "Hast du einen privaten Schlüssel einer alten Identität?",
   "dashpay.oldIdentity.only": "Nur der Benutzername wird übertragen. Guthaben, Kontakte und Profil bleiben bei der alten Identität.",
-  "dashpay.oldIdentity.problem.credits": "Das Guthaben der alten Identität reicht nicht für die Netzwerkgebühr. Es wurde nichts übertragen.",
+  "dashpay.oldIdentity.problem.credits": "Das Guthaben der alten Identität reicht nicht für die Netzwerkgebühr.",
   "dashpay.oldIdentity.problem.failed": "Der Benutzername wurde nicht übertragen. Geh zurück und gib den Schlüssel erneut ein.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Dieser Schlüssel gehört zur alten Identität, kann aber keine Benutzernamen übertragen. Verwende ihren Authentifizierungsschlüssel der Stufe High oder Critical.",
   "dashpay.oldIdentity.problem.masterKey": "Das ist der Master-Schlüssel der alten Identität. Er kann keine Benutzernamen übertragen. Verwende ihren High- oder Critical-Schlüssel.",

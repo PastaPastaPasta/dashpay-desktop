@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "Úsala para mover aquí su nombre de usuario. No necesitas la billetera antigua.",
   "dashpay.oldIdentity.offer.title": "¿Tienes una clave privada de una identidad antigua?",
   "dashpay.oldIdentity.only": "Solo se mueve el nombre de usuario. La identidad antigua conserva su saldo, sus contactos y su perfil.",
-  "dashpay.oldIdentity.problem.credits": "El saldo de la identidad antigua no alcanza para la comisión de red. No se movió nada.",
+  "dashpay.oldIdentity.problem.credits": "El saldo de la identidad antigua no alcanza para la comisión de red.",
   "dashpay.oldIdentity.problem.failed": "El nombre de usuario no se movió. Vuelve atrás e introduce la clave de nuevo.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Esta clave es de la identidad antigua, pero no puede mover nombres de usuario. Usa su clave de autenticación High o Critical.",
   "dashpay.oldIdentity.problem.masterKey": "Esta es la clave Master de la identidad antigua y no puede mover nombres de usuario. Usa su clave High o Critical.",

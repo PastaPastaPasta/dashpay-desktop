@@ -670,7 +670,12 @@ fn a_session_reads_the_status_from_what_is_on_file() {
     let key = || super::dashpay::BearerSecret::new("07".repeat(32));
     let checked = engine.block_on(seedless.old_identity_check(alice.clone(), key()));
     assert_eq!(checked.unwrap_err().code(), "platform.signer_unavailable");
-    let moved = engine.block_on(seedless.old_identity_transfer(alice.clone(), "bob".into(), key()));
+    let moved = engine.block_on(seedless.old_identity_transfer(
+        alice.clone(),
+        alice.clone(),
+        "bob".into(),
+        key(),
+    ));
     assert_eq!(moved.unwrap_err().code(), "platform.signer_unavailable");
 
     // An unknown wallet.

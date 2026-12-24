@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "Utilisez-la pour transférer ici son nom d’utilisateur. L’ancien portefeuille n’est pas nécessaire.",
   "dashpay.oldIdentity.offer.title": "Vous avez une clé privée d’une ancienne identité ?",
   "dashpay.oldIdentity.only": "Seul le nom d’utilisateur est transféré. L’ancienne identité garde son solde, ses contacts et son profil.",
-  "dashpay.oldIdentity.problem.credits": "Le solde de l’ancienne identité est trop bas pour les frais de réseau. Rien n’a été transféré.",
+  "dashpay.oldIdentity.problem.credits": "Le solde de l’ancienne identité est trop bas pour les frais de réseau.",
   "dashpay.oldIdentity.problem.failed": "Le nom d’utilisateur n’a pas été transféré. Revenez en arrière et saisissez de nouveau la clé.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Cette clé est bien celle de l’ancienne identité, mais elle ne peut pas transférer de nom d’utilisateur. Utilisez sa clé d’authentification High ou Critical.",
   "dashpay.oldIdentity.problem.masterKey": "C’est la clé Master de l’ancienne identité. Elle ne peut pas transférer de nom d’utilisateur. Utilisez sa clé High ou Critical.",

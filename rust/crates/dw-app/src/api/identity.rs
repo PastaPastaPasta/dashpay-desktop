@@ -583,19 +583,22 @@ commands! {
         Ok(dashpay.old_identity_check(identity, key).await?.into())
     }
 
-    /// Moves a username to this wallet's `identity`, signed with a private
-    /// key of the identity that owns it.
+    /// Moves a username to this wallet's `identity` from `from`, the identity
+    /// the check named, signed with a private key of it.
     #[facade("DashPay::old_identity_transfer")]
     fn old_identity_transfer(
         state,
         wallet_id: String,
         identity: String,
+        from: String,
         name: String,
         key: String,
     ) -> () {
         let key = BearerSecret::new(key);
         let dashpay = state.dashpay(&wallet_id).await?;
-        Ok(dashpay.old_identity_transfer(identity, name, key).await?)
+        Ok(dashpay
+            .old_identity_transfer(identity, from, name, key)
+            .await?)
     }
 
     // Credits.

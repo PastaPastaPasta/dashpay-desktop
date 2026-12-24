@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "用它可以把旧身份的用户名转移到这里，不需要旧钱包。",
   "dashpay.oldIdentity.offer.title": "有旧身份的私钥吗？",
   "dashpay.oldIdentity.only": "只会转移用户名。余额、联系人和个人资料仍留在旧身份中。",
-  "dashpay.oldIdentity.problem.credits": "旧身份的余额不足以支付网络手续费。未转移任何内容。",
+  "dashpay.oldIdentity.problem.credits": "旧身份的余额不足以支付网络手续费。",
   "dashpay.oldIdentity.problem.failed": "用户名未转移。请返回并重新输入密钥。",
   "dashpay.oldIdentity.problem.keyCannotSign": "此密钥属于旧身份，但无法转移用户名。请使用它的 High 或 Critical 身份验证密钥。",
   "dashpay.oldIdentity.problem.masterKey": "这是旧身份的 Master 密钥，无法转移用户名。请使用它的 High 或 Critical 密钥。",

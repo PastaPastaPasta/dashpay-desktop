@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "Onunla o kimliğin kullanıcı adını buraya taşıyabilirsiniz. Eski cüzdan gerekmez.",
   "dashpay.oldIdentity.offer.title": "Eski bir kimliğin özel anahtarı var mı?",
   "dashpay.oldIdentity.only": "Yalnızca kullanıcı adı taşınır. Bakiye, kişiler ve profil eski kimlikte kalır.",
-  "dashpay.oldIdentity.problem.credits": "Eski kimliğin bakiyesi ağ ücretine yetmiyor. Hiçbir şey taşınmadı.",
+  "dashpay.oldIdentity.problem.credits": "Eski kimliğin bakiyesi ağ ücretine yetmiyor.",
   "dashpay.oldIdentity.problem.failed": "Kullanıcı adı taşınmadı. Geri dönüp anahtarı yeniden girin.",
   "dashpay.oldIdentity.problem.keyCannotSign": "Bu anahtar eski kimliğe ait ama kullanıcı adı taşıyamaz. High veya Critical kimlik doğrulama anahtarını kullanın.",
   "dashpay.oldIdentity.problem.masterKey": "Bu, eski kimliğin Master anahtarı ve kullanıcı adı taşıyamaz. High veya Critical anahtarını kullanın.",

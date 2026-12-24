@@ -1513,7 +1513,7 @@
   "dashpay.oldIdentity.offer.text": "استخدمه لنقل اسم المستخدم الخاص بها إلى هنا. لا تحتاج إلى المحفظة القديمة.",
   "dashpay.oldIdentity.offer.title": "هل لديك مفتاح خاص لهوية قديمة؟",
   "dashpay.oldIdentity.only": "يُنقل اسم المستخدم فقط. يبقى الرصيد وجهات الاتصال والملف الشخصي مع الهوية القديمة.",
-  "dashpay.oldIdentity.problem.credits": "رصيد الهوية القديمة لا يكفي لرسوم الشبكة. لم يُنقل شيء.",
+  "dashpay.oldIdentity.problem.credits": "رصيد الهوية القديمة لا يكفي لرسوم الشبكة.",
   "dashpay.oldIdentity.problem.failed": "لم يُنقل اسم المستخدم. ارجع وأدخل المفتاح مرة أخرى.",
   "dashpay.oldIdentity.problem.keyCannotSign": "هذا المفتاح للهوية القديمة لكنه لا يستطيع نقل أسماء المستخدم. استخدم مفتاح المصادقة الخاص بها بمستوى High أو Critical.",
   "dashpay.oldIdentity.problem.masterKey": "هذا مفتاح Master للهوية القديمة ولا يمكنه نقل أسماء المستخدم. استخدم مفتاحها بمستوى High أو Critical.",

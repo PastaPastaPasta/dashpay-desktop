@@ -87,9 +87,9 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
       .refreshUsernames(walletId, identity)
       .catch(() => undefined)
       .then(() => settleTrade(queries, walletId, null));
-  const move = (label: string) =>
+  const move = (from: string, label: string) =>
     void run(async () => {
-      await b.oldIdentityTransfer(walletId, identity, label, key.trim());
+      await b.oldIdentityTransfer(walletId, identity, from, label, key.trim());
       readNames();
       return () => {
         setMoved(label);
@@ -150,7 +150,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
           className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            if (name !== null) move(name);
+            if (name !== null) move(found.identity, name);
           }}
         >
           {found.names.length > 1 && (

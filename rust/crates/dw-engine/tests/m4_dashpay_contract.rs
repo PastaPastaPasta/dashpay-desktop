@@ -1753,7 +1753,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.old_identity_check(s(), BearerSecret::new(s()))
                 .await
                 .map(drop),
-            dp.old_identity_transfer(s(), s(), BearerSecret::new(s()))
+            dp.old_identity_transfer(s(), s(), s(), BearerSecret::new(s()))
                 .await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");

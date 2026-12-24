@@ -540,7 +540,7 @@ export interface Backend {
   /** What a private key of another identity can do for its usernames, before one moves to `identity`. */
   oldIdentityCheck(walletId: string, identity: string, key: string): Promise<OldIdentityCheck>;
   /** Moves a username to this wallet's `identity`, signed with a private key of the identity that owns it. */
-  oldIdentityTransfer(walletId: string, identity: string, name: string, key: string): Promise<null>;
+  oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null>;
   // Platform tokens in the wallet's Shielded account and on identities.
   /** Each token on the wallet's list with `identity`'s proved balance (`null` when unproved). */
   tokenBalances(walletId: string, identity: string | null): Promise<TokenBalance[]>;

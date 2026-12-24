@@ -244,14 +244,15 @@ export function marketplaceHandlers(d: Deps): Handlers {
       const names = market(world).names.filter((n) => n.ownerId === known.identity).map((n) => n.label);
       return names.length === 0 ? { kind: "noUsernames", identity: known.identity } : { kind: "ready", identity: known.identity, names };
     },
-    old_identity_transfer: ({ walletId, identity, name, key }, { world }) => {
+    old_identity_transfer: ({ walletId, identity, from, name, key }, { world }) => {
       d.identityOf(world, walletId, identity);
       const known = OLD_KEYS[key.trim()];
       const n = find(world, name);
       if (n.ownerId === identity) return null;
       if (known?.kind !== "ready") throw d.fail("invalid_argument", "the key cannot sign for a username");
-      owned(n, known.identity);
-      record(world, n, event("transferred", 0, { from: known.identity, to: identity }));
+      if (known.identity !== from) throw d.fail("invalid_argument", "the key is not of the identity shown");
+      owned(n, from);
+      record(world, n, event("transferred", 0, { from, to: identity }));
       update(world, n, { ownerId: identity, price: null, transferredAtMs: NOW_MS });
       return null;
     },

@@ -385,7 +385,7 @@ async fn check(
 async fn transfer(
     net: &impl OldIdentityNet,
     network: Network,
-    recipient: Identifier,
+    (from, recipient): (Identifier, Identifier),
     name: &str,
     key: &BearerSecret,
 ) -> Result<(), PlatformError> {
@@ -398,13 +398,17 @@ async fn transfer(
     if domain.owner_id == recipient {
         return Ok(());
     }
+    // Another identity sharing the key may own it by now: not the one shown.
+    if domain.owner_id != from {
+        return Err(refused("the username changed hands"));
+    }
     let holders = net.holders(key.hash).await?;
     let signing = signing_identities(&key, holders, recipient, now_ms())
         .map_err(|_| refused("the key cannot sign for a username"))?;
-    let (old, public) = (signing.into_iter())
-        .find(|(old, _)| *old == domain.owner_id)
-        .ok_or_else(|| refused("the key's identity does not own this username"))?;
-    let ends = (old, recipient);
+    let (_, public) = (signing.into_iter())
+        .find(|(old, _)| *old == from)
+        .ok_or_else(|| refused("the key is not of the identity that owns this username"))?;
+    let ends = (from, recipient);
     let Err(failed) = net.transfer(domain.document_id, ends, &public, &key).await else {
         return Ok(());
     };
@@ -460,18 +464,21 @@ impl DashPay {
     }
 
     /// Moves the username `name` to `identity`, one of this wallet's, from
-    /// the identity `key` is a private key of, which signs and pays the fee.
+    /// `from`, the identity `old_identity_check` named, which signs with `key`
+    /// and pays the fee. `invalid_argument` when `from` no longer owns it.
     /// No grant: the wallet signs and spends nothing. A name `identity`
     /// already owns is a success, so an unknown outcome can be tried again.
     /// `platform.signer_unavailable` for a wallet without its seed.
     pub async fn old_identity_transfer(
         &self,
         identity: String,
+        from: String,
         name: String,
         key: BearerSecret,
     ) -> Result<(), NameError> {
         self.session.refuse_platform_funds(self.wallet_id)?;
         let recipient = parse_identity(&identity)?;
+        let from = parse_identity(&from)?;
         self.holds_recipient_seed()?;
         self.on_wallet(move |session, manager, wallet| async move {
             super::withdrawal::own(&wallet, recipient).await?;
@@ -480,7 +487,7 @@ impl DashPay {
                 sdk: manager.sdk_arc(),
                 wallet,
             };
-            Ok(transfer(&net, network, recipient, &name, &key).await?)
+            Ok(transfer(&net, network, (from, recipient), &name, &key).await?)
         })
         .await
     }
