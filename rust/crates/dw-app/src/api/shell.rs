@@ -9,10 +9,16 @@ use crate::ipc::commands;
 use crate::shell::ShellSync;
 use crate::shell::links::{self, LinkRoute, Routed, StashedLinkInfo};
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
-    "NetworkSession::stash_link",
-    "internal: links reach the stash through `take_links` and `route_link` (shell::links::Inbox::intake), so a link's text never comes from the renderer as its own command",
-)];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::keep_rescan_progress",
+        "internal: a phone's pause stores it (shell::mobile::suspended)",
+    ),
+    (
+        "NetworkSession::stash_link",
+        "internal: links reach the stash through `take_links` and `route_link` (shell::links::Inbox::intake), so a link's text never comes from the renderer as its own command",
+    ),
+];
 
 commands! {
     /// Takes the queued deep links (after `linksPending`, and once at
