@@ -6252,6 +6252,7 @@
   "settings.wallets.account": "Аккаунт",
   "settings.wallets.addWallet": "Добавить кошелёк",
   "settings.wallets.addWatchOnly": "Добавить кошелёк только для просмотра",
+  "settings.wallets.backupsMayStay": "Могут остаться файлы резервных копий.",
   "settings.wallets.closeWallet": "Закрыть",
   "settings.wallets.closed": "Закрыт",
   "settings.wallets.copyXpub": "Скопировать расширенный публичный ключ",

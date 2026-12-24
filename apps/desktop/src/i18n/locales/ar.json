@@ -6252,6 +6252,7 @@
   "settings.wallets.account": "الحساب",
   "settings.wallets.addWallet": "إضافة محفظة",
   "settings.wallets.addWatchOnly": "إضافة محفظة للمراقبة فقط",
+  "settings.wallets.backupsMayStay": "قد تبقى ملفات النسخ الاحتياطي.",
   "settings.wallets.closeWallet": "إغلاق",
   "settings.wallets.closed": "مغلقة",
   "settings.wallets.copyXpub": "نسخ المفتاح العام الموسّع",

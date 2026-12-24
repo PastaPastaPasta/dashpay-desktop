@@ -6252,6 +6252,7 @@
   "settings.wallets.account": "アカウント",
   "settings.wallets.addWallet": "ウォレットを追加",
   "settings.wallets.addWatchOnly": "閲覧専用ウォレットを追加",
+  "settings.wallets.backupsMayStay": "バックアップファイルが残る可能性があります。",
   "settings.wallets.closeWallet": "閉じる",
   "settings.wallets.closed": "閉じています",
   "settings.wallets.copyXpub": "拡張公開鍵をコピー",

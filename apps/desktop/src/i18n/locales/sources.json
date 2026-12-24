@@ -6252,6 +6252,7 @@
   "settings.wallets.account": "8a10a02380",
   "settings.wallets.addWallet": "eabc336aea",
   "settings.wallets.addWatchOnly": "ce883835e6",
+  "settings.wallets.backupsMayStay": "76108138b3",
   "settings.wallets.closeWallet": "d7cf5045c0",
   "settings.wallets.closed": "f2966b9efc",
   "settings.wallets.copyXpub": "f59467886a",
