@@ -20,8 +20,8 @@ use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::Ordering;
 
+use dw_fs::held_dir::{EntryKind, HeldDir};
 use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
-
 use tokio::sync::watch;
 
 use crate::chain_files::{SetAside, exists, sync_dir, unless_held};
@@ -68,9 +68,19 @@ struct Gap {
     last: u32,
 }
 
-/// What the look found in one store, the lowest gap first.
-#[derive(Debug, Default, PartialEq, Eq)]
+/// A stored file of a kind.
+#[derive(Debug)]
+struct Segment {
+    number: u32,
+    name: String,
+    /// Whether it holds an item.
+    filled: bool,
+}
+
+/// What the look found in one store, the lowest file and gap first.
+#[derive(Debug, Default)]
 struct Found {
+    files: Vec<Segment>,
     gaps: Vec<Gap>,
     /// A file has a form the look does not know: it counts as whole, but the
     /// look not as done.
@@ -114,45 +124,36 @@ fn filter_header_places(data: &[u8]) -> Option<Places<'_>> {
     Some((hashes.map(|h| *h != [0; 32]).collect(), rest))
 }
 
-/// The stored files of `store` by number, the lowest first. A folder that is
-/// a link to one elsewhere (another drive) is dash-spv's all the same; one
+/// The folder at `path`, held open, or `None` without one. One that is a link
+/// to a folder elsewhere (another drive) is dash-spv's all the same; a link
 /// that leads nowhere just now is an error.
-fn files(data_dir: &Path, store: &Store) -> io::Result<Vec<(u32, PathBuf)>> {
-    let spv = data_dir.join(SPV_DIR);
-    let folder = spv.join(store.folder);
-    let leads_nowhere = |path: &Path| exists(path) && !path.exists();
-    let entries = match std::fs::read_dir(&folder) {
-        Err(e)
-            if e.kind() == io::ErrorKind::NotFound
-                && !leads_nowhere(&spv)
-                && !leads_nowhere(&folder) =>
-        {
-            return Ok(Vec::new());
-        }
-        entries => entries?,
-    };
-    let mut files = Vec::new();
-    for entry in entries {
-        let entry = entry?;
-        let name = entry.file_name();
-        let number = (name.to_str()).and_then(|n| {
-            n.strip_prefix("segment_")?
-                .strip_suffix(".dat")?
-                .parse()
-                .ok()
-        });
-        files.extend(number.map(|n| (n, entry.path())));
+fn hold(path: &Path) -> io::Result<Option<HeldDir>> {
+    match unless_held(|| HeldDir::open(path)) {
+        Err(e) if e.kind() == io::ErrorKind::NotFound && !exists(path) => Ok(None),
+        held => held.map(Some),
     }
-    files.sort_unstable_by_key(|(n, _)| *n);
+}
+
+/// The files in `folder` by number, the lowest first.
+fn files(folder: &HeldDir) -> io::Result<Vec<(u32, String)>> {
+    let number = |name: &str| {
+        (name.strip_prefix("segment_")?.strip_suffix(".dat")?)
+            .parse()
+            .ok()
+    };
+    let mut files: Vec<(u32, String)> = (folder.names()?.into_iter())
+        .filter_map(|name| Some((number(&name)?, name)))
+        .collect();
+    files.sort_unstable();
     Ok(files)
 }
 
 /// The bytes of a stored file, or `None` for what is no regular file: a
 /// link's target is never read, and nothing here waits for a pipe.
-fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
+fn read_file(folder: &HeldDir, name: &str) -> io::Result<Option<Vec<u8>>> {
     let bytes = unless_held(|| {
         let mut bytes = Vec::new();
-        dw_fs::open_regular_read(path)?.read_to_end(&mut bytes)?;
+        folder.open_regular(name)?.read_to_end(&mut bytes)?;
         Ok(bytes)
     });
     match bytes {
@@ -161,7 +162,7 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
         Err(e)
             if e.kind() == io::ErrorKind::PermissionDenied
                 && e.raw_os_error().is_none()
-                && !path.symlink_metadata()?.is_dir() =>
+                && folder.entry(name)?.0 != EntryKind::Dir =>
         {
             Ok(None)
         }
@@ -175,13 +176,20 @@ fn read_file(path: &Path) -> io::Result<Option<Vec<u8>>> {
 /// dash-spv stores its files every few seconds, a wallet's checkpoint at once,
 /// and the app can be ended in between. What is no regular file holds nothing.
 /// `read` hears the size of each file read; an error of its ends the look.
-fn find(data_dir: &Path, store: &Store, read: &dyn Fn(u64) -> io::Result<()>) -> io::Result<Found> {
+fn find(
+    folder: Option<&HeldDir>,
+    store: &Store,
+    read: &dyn Fn(u64) -> io::Result<()>,
+) -> io::Result<Found> {
     let mut found = Found::default();
+    let Some(folder) = folder else {
+        return Ok(found);
+    };
     // The first of the empty places not yet followed by an item.
     let mut empty: Option<u32> = None;
     // Where the next file starts, once an item was seen.
     let mut next: Option<u32> = None;
-    for (number, path) in files(data_dir, store)? {
+    for (number, name) in files(folder)? {
         let heights = (number.checked_mul(store.per_file))
             .and_then(|start| Some((start, start.checked_add(store.per_file - 1)?)));
         // Past the last height there can be, as every file after it.
@@ -190,13 +198,18 @@ fn find(data_dir: &Path, store: &Store, read: &dyn Fn(u64) -> io::Result<()>) ->
             empty.get_or_insert(missing);
         }
         #[cfg(test)]
-        tests::wait_at(&path);
-        let bytes = read_file(&path)?;
+        tests::wait_at(folder, &name);
+        let bytes = read_file(folder, &name)?;
         read(bytes.as_ref().map_or(0, |bytes| bytes.len() as u64))?;
         let Some(bytes) = bytes else {
             let first = empty.take().unwrap_or(start);
             found.gaps.push(Gap { first, last });
             next = Some(last.saturating_add(1));
+            found.files.push(Segment {
+                number,
+                name,
+                filled: false,
+            });
             continue;
         };
         let places = (store.places)(&bytes)
@@ -204,6 +217,11 @@ fn find(data_dir: &Path, store: &Store, read: &dyn Fn(u64) -> io::Result<()>) ->
             .map(|(places, _)| places);
         found.unknown |= places.is_none();
         let places = places.unwrap_or_else(|| vec![true; store.per_file as usize]);
+        found.files.push(Segment {
+            number,
+            name,
+            filled: places.contains(&true),
+        });
         let mut seen = next.is_some();
         for (height, stored) in (start..=last).zip(places) {
             if !stored {
@@ -223,14 +241,19 @@ fn find(data_dir: &Path, store: &Store, read: &dyn Fn(u64) -> io::Result<()>) ->
     Ok(found)
 }
 
-/// Deletes the filters from the file that holds `height`, the first missing
-/// one, up. The lowest goes first: whatever ends it halfway, the next look
-/// finds a gap below the others, or dash-spv nothing below them.
-fn cut(data_dir: &Path, height: u32) -> io::Result<()> {
+/// Deletes the filters `found` in `folder` from the file that holds `height`,
+/// the first missing one, up. Those without a filter go first, which leaves
+/// every gap as it is, then the highest. So whatever ends it halfway, the
+/// next look finds what is left of the same gaps, or none and a filter in the
+/// highest file: dash-spv goes on above that one, and would start over from
+/// an empty file.
+fn cut(data_dir: &Path, folder: &HeldDir, found: &Found, height: u32) -> io::Result<()> {
     let from = height / FILTERS.per_file;
-    for (_, path) in (files(data_dir, &FILTERS)?.into_iter()).skip_while(|(n, _)| *n < from) {
+    let above = found.files.iter().filter(|file| file.number >= from);
+    let (filled, empty): (Vec<_>, Vec<_>) = above.partition(|file| file.filled);
+    for file in empty.into_iter().chain(filled.into_iter().rev()) {
+        unless_held(|| folder.remove(&file.name))?;
         crate::chain_files::cut(data_dir, "chain_gaps.cut")?;
-        unless_held(|| std::fs::remove_file(&path))?;
     }
     Ok(())
 }
@@ -253,11 +276,87 @@ fn over_a_fork(synced: u32, birth: u32) -> Option<u32> {
     (checkpoint < synced).then_some(checkpoint)
 }
 
-/// What the look found.
+/// What the look found, and the folders it looked at: `spv`, then the one of
+/// each store.
 struct Look {
+    folders: [(PathBuf, Option<HeldDir>); 4],
     filters: Found,
     headers: Found,
     filter_headers: Found,
+}
+
+impl Look {
+    /// Looks through `spv` in `data_dir`. `read` hears how many bytes of how
+    /// many it has read, and can end it with an error.
+    fn through(data_dir: &Path, read: &dyn Fn(u64, u64) -> io::Result<()>) -> io::Result<Self> {
+        let spv = data_dir.join(SPV_DIR);
+        let folder = |path: PathBuf| io::Result::Ok((path.clone(), hold(&path)?));
+        let folders = [
+            folder(spv.clone())?,
+            folder(spv.join(FILTERS.folder))?,
+            folder(spv.join(HEADERS.folder))?,
+            folder(spv.join(FILTER_HEADERS.folder))?,
+        ];
+        let mut size = 0;
+        for folder in folders[1..]
+            .iter()
+            .filter_map(|(_, folder)| folder.as_ref())
+        {
+            for (_, name) in files(folder)? {
+                size += folder.entry(&name)?.1;
+            }
+        }
+        let done = Cell::new(0);
+        let read = |bytes| {
+            done.set(done.get() + bytes);
+            read(done.get(), size)
+        };
+        let [_, filters, headers, filter_headers] = &folders;
+        Ok(Self {
+            filters: find(filters.1.as_ref(), &FILTERS, &read)?,
+            headers: find(headers.1.as_ref(), &HEADERS, &read)?,
+            filter_headers: find(filter_headers.1.as_ref(), &FILTER_HEADERS, &read)?,
+            folders,
+        })
+    }
+
+    /// An error if a folder is another one by now: only what was looked at is
+    /// deleted, and noted as looked at.
+    fn unchanged(&self) -> io::Result<()> {
+        for (path, looked_at) in &self.folders {
+            let same = match (looked_at, hold(path)?) {
+                (Some(looked_at), Some(now)) => looked_at.same(&now)?,
+                (looked_at, now) => looked_at.is_none() && now.is_none(),
+            };
+            if !same {
+                return Err(io::Error::other("the chain data was replaced meanwhile"));
+            }
+        }
+        Ok(())
+    }
+
+    /// Deletes what a scan could pass over again: everything with a gap among
+    /// the headers, or the filters from the lowest gap up.
+    fn repair(self, data_dir: &Path) -> io::Result<()> {
+        if self.every_file() {
+            let ready = move || {
+                self.unchanged()?;
+                // Windows moves no folder that is held open.
+                drop(self);
+                Ok(())
+            };
+            return SetAside::take(data_dir, ready)?.map_or(Ok(()), SetAside::delete);
+        }
+        self.unchanged()?;
+        match (&self.folders[1].1, self.filters.gaps.first()) {
+            (Some(folder), Some(gap)) => cut(data_dir, folder, &self.filters, gap.first),
+            _ => Ok(()),
+        }
+    }
+
+    fn every_file(&self) -> bool {
+        !(self.headers.gaps.is_empty() && self.filter_headers.gaps.is_empty())
+    }
 }
 
 impl NetworkSession {
@@ -280,31 +379,21 @@ impl NetworkSession {
         }
         let (dir, hub) = (self.data_dir().to_path_buf(), Arc::clone(&self.hub));
         let cancel = cancel.cloned();
-        let find = move || {
-            let mut size = 0;
-            for store in [&FILTERS, &HEADERS, &FILTER_HEADERS] {
-                for (_, path) in files(&dir, store)? {
-                    size += path.symlink_metadata()?.len();
-                }
-            }
-            let done = Cell::new(0);
+        let look = move || {
             // A stop of SPV, a quit too, waits for this: it ends at the next
             // file, and the next start looks again.
-            let read = |bytes| {
+            let read = |done, size| {
                 if cancel.as_ref().is_some_and(|cancel| *cancel.borrow()) {
                     return Err(io::ErrorKind::Interrupted.into());
                 }
-                done.set(done.get() + bytes);
-                hub.data_checked(done.get(), size);
+                hub.data_checked(done, size);
                 Ok(())
             };
-            io::Result::Ok(Look {
-                filters: find(&dir, &FILTERS, &read)?,
-                headers: find(&dir, &HEADERS, &read)?,
-                filter_headers: find(&dir, &FILTER_HEADERS, &read)?,
-            })
+            let look = Look::through(&dir, &read)?;
+            look.unchanged()?;
+            io::Result::Ok(look)
         };
-        let look = blocking_io(&self.rt, self.data_dir(), "chain data", find).await??;
+        let look = blocking_io(&self.rt, self.data_dir(), "chain data", look).await??;
         let stores = [&look.filters, &look.headers, &look.filter_headers];
         let unknown = stores.iter().any(|found| found.unknown);
         if stores.iter().any(|found| !found.gaps.is_empty()) {
@@ -346,9 +435,13 @@ impl NetworkSession {
     async fn repair_gaps(&self, manager: &Manager, look: Look) -> Result<(), EngineError> {
         // No wallet opens or closes between the lists below.
         let _wallets = self.wallet_lifecycle.hold().await;
-        let (headers, filter_headers) = (&look.headers.gaps, &look.filter_headers.gaps);
-        let every_file = !(headers.is_empty() && filter_headers.is_empty());
-        let gaps: Vec<Gap> = (look.filters.gaps.iter().chain(headers)).copied().collect();
+        let every_file = look.every_file();
+        let gaps = [&look.filters.gaps[..], &look.headers.gaps].concat();
+        let (filters, headers, filter_headers) = (
+            look.filters.gaps.len(),
+            look.headers.gaps.len(),
+            look.filter_headers.gaps.len(),
+        );
         // From how far a wallet was ever scanned, its place in a replay below
         // that: a look repeated after an error leads no further back.
         let goes_back = |scanned, birth| {
@@ -371,7 +464,7 @@ impl NetworkSession {
         for (wallet, synced, birth) in wallets {
             let target = replay.get(wallet).await?.map_or(0, |record| record.target);
             let scanned = synced.max(target);
-            missed |= back_to(&gaps, scanned, birth).is_some();
+            missed |= back_to(&gaps, synced, birth).is_some();
             let checkpoint = goes_back(scanned, birth).filter(|checkpoint| *checkpoint < synced);
             open.extend(checkpoint.map(|checkpoint| (wallet, checkpoint)));
         }
@@ -386,23 +479,9 @@ impl NetworkSession {
             self.rewind_recorded(manager, *wallet, *checkpoint).await?;
             self.refresh_wallet_state(manager, *wallet).await;
         }
-        let dir = self.data_dir().to_path_buf();
-        let lowest = look.filters.gaps.first().map(|gap| gap.first);
-        let delete = move || {
-            if every_file {
-                return SetAside::take(&dir)?.map_or(Ok(()), SetAside::delete);
-            }
-            lowest.map_or(Ok(()), |height| cut(&dir, height))
-        };
-        blocking_io(&self.rt, self.data_dir(), "chain data", delete).await??;
-        tracing::warn!(
-            filters = lowest.is_some(),
-            headers = !headers.is_empty(),
-            filter_headers = !filter_headers.is_empty(),
-            wallets = open.len() + closed,
-            "the stored chain data had empty places: wallets go back to scan again"
-        );
-        // A closed wallet goes back when it is opened, and nothing waits now.
+        // Not of a closed wallet: it goes back when it is opened, and nothing
+        // waits now. Before the deletion, as the next start finds the open ones
+        // back already, whatever becomes of it.
         if missed {
             self.sink.emit(EngineEvent::Notice {
                 network: Some(self.network.clone()),
@@ -410,6 +489,16 @@ impl NetworkSession {
                 detail: String::new(),
             });
         }
+        let dir = self.data_dir().to_path_buf();
+        let delete = move || look.repair(&dir);
+        blocking_io(&self.rt, self.data_dir(), "chain data", delete).await??;
+        tracing::warn!(
+            filters,
+            headers,
+            filter_headers,
+            wallets = open.len() + closed,
+            "the stored chain data had empty places: wallets go back to scan again"
+        );
         Ok(())
     }
 }
@@ -451,9 +540,13 @@ pub(crate) mod tests {
         }
     }
 
-    pub(super) fn wait_at(file: &Path) {
+    pub(super) fn wait_at(folder: &HeldDir, name: &str) {
+        let here = |file: &Path| {
+            let same = |held: HeldDir| held.same(folder).unwrap();
+            file.ends_with(name) && HeldDir::open(file.parent().unwrap()).is_ok_and(same)
+        };
         let there = |held: &mut Vec<(PathBuf, bool)>| {
-            let held = held.iter_mut().find(|(held, _)| held == file);
+            let held = held.iter_mut().find(|(held, _)| here(held));
             held.map(|(_, reached)| std::mem::replace(reached, true))
         };
         let mut held = HELD.lock().unwrap_or_else(|e| e.into_inner());
@@ -513,14 +606,26 @@ pub(crate) mod tests {
     }
 
     pub(crate) fn numbers(data_dir: &Path) -> Vec<u32> {
-        (files(data_dir, &FILTERS).unwrap().iter())
-            .map(|(n, _)| *n)
+        hold(&data_dir.join(SPV_DIR).join(FILTERS.folder))
+            .unwrap()
+            .map_or(Vec::new(), |folder| files(&folder).unwrap())
+            .into_iter()
+            .map(|(number, _)| number)
             .collect()
+    }
+
+    fn look(data_dir: &Path) -> io::Result<Look> {
+        Look::through(data_dir, &|_, _| Ok(()))
+    }
+
+    fn find(data_dir: &Path, store: &Store) -> Found {
+        let folder = hold(&data_dir.join(SPV_DIR).join(store.folder)).unwrap();
+        super::find(folder.as_ref(), store, &|_| Ok(())).unwrap()
     }
 
     /// The first and last heights of the gaps, all files of a known form.
     fn gaps(data_dir: &Path, store: &Store) -> Vec<(u32, u32)> {
-        let found = find(data_dir, store, &|_| Ok(())).unwrap();
+        let found = find(data_dir, store);
         assert!(!found.unknown);
         ends(&found)
     }
@@ -632,11 +737,11 @@ pub(crate) mod tests {
                     "filters" => write(dir.path(), number, stored),
                     _ => write_headers(dir.path(), number, stored),
                 };
-                let find = || find(dir.path(), kind, &|_| Ok(())).unwrap();
+                let find = || find(dir.path(), kind);
                 put(0, |_| true);
                 put(1, |_| true);
                 put(2, |_| true);
-                assert_eq!(find(), Found::default());
+                assert!(!find().unknown && find().gaps.is_empty());
                 std::fs::write(path(dir.path(), kind, 1), bytes).unwrap();
                 assert!(find().unknown && find().gaps.is_empty());
                 put(0, |place| place < 5);
@@ -687,46 +792,126 @@ pub(crate) mod tests {
         assert_eq!(gaps(dir.path(), &FILTERS), expected);
 
         let whole = std::fs::read(&elsewhere).unwrap();
-        cut(dir.path(), 2_100).unwrap();
+        look(dir.path()).unwrap().repair(dir.path()).unwrap();
         assert_eq!(numbers(dir.path()), [0]);
         assert_eq!(std::fs::read(&elsewhere).unwrap(), whole);
         assert_eq!(std::fs::read(there.join("notes.txt")).unwrap(), b"mine");
         assert_eq!(std::fs::read_link(&folder).unwrap(), there);
 
         std::fs::rename(&there, drive.path().join("unplugged")).unwrap();
-        find(dir.path(), &FILTERS, &|_| Ok(())).unwrap_err();
+        assert!(look(dir.path()).is_err());
         std::fs::remove_dir_all(dir.path().join(SPV_DIR)).unwrap();
         assert_eq!(gaps(dir.path(), &FILTERS), []);
         symlink(drive.path().join("gone"), dir.path().join(SPV_DIR)).unwrap();
-        find(dir.path(), &FILTERS, &|_| Ok(())).unwrap_err();
+        assert!(look(dir.path()).is_err());
     }
 
-    /// The files from the gap's up go; a cut that ends halfway leaves a gap
-    /// for the next look, also where the gap's file was empty.
+    /// The chain folder, or the link to it, leads elsewhere between the look
+    /// and the deletion: neither place loses anything.
     #[test]
-    fn a_cut_that_ends_halfway_leaves_a_gap_to_find() {
+    fn only_the_folder_that_was_looked_at_is_cut() {
+        #[cfg(windows)]
+        use std::fs::remove_dir as unlink;
+        #[cfg(unix)]
+        use std::{fs::remove_file as unlink, os::unix::fs::symlink as link};
+        #[cfg(windows)]
+        fn link(to: PathBuf, at: &Path) -> io::Result<()> {
+            // Needs no rights, unlike a symlink.
+            let mut mklink = std::process::Command::new("cmd");
+            let made = mklink
+                .args(["/c", "mklink", "/J"])
+                .args([at, &to])
+                .status()?;
+            made.success()
+                .then_some(())
+                .ok_or(io::ErrorKind::Other.into())
+        }
+        for (linked, headers) in [
+            (&["spv"][..], false),
+            (&["spv"], true),
+            (&["spv", "filters"], false),
+            (&["spv", "filters"], true),
+        ] {
+            let (dir, drive) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            for place in ["one", "other"] {
+                let place = drive.path().join(place);
+                for number in 0..3 {
+                    write(&place, number, |_| number != 1);
+                }
+                write_headers(&place, 0, |place| !headers || place != 7);
+            }
+            let linked = |place: &Path| linked.iter().fold(place.to_path_buf(), |p, n| p.join(n));
+            let at = linked(dir.path());
+            let lead_to = |place: &str| link(linked(&drive.path().join(place)), &at).unwrap();
+            if !at.ends_with("spv") {
+                write_headers(dir.path(), 0, |place| !headers || place != 7);
+            }
+            lead_to("one");
+            let look = look(dir.path()).unwrap();
+            unlink(&at).unwrap();
+            lead_to("other");
+            look.repair(dir.path()).unwrap_err();
+            assert_eq!(numbers(dir.path()), [0, 1, 2], "{at:?} {headers}");
+            for place in ["one", "other"] {
+                assert_eq!(numbers(&drive.path().join(place)), [0, 1, 2]);
+            }
+        }
+    }
+
+    /// Even if it leads elsewhere only once the first file is gone.
+    #[cfg(unix)]
+    #[test]
+    fn a_cut_goes_on_in_the_folder_it_began_in() {
+        let (dir, moved) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+        for place in [dir.path(), moved.path()] {
+            for number in 0..4 {
+                write(place, number, |_| number != 1);
+            }
+        }
+        let look = look(dir.path()).unwrap();
+        let (spv, away) = (dir.path().join(SPV_DIR), dir.path().join("away"));
+        std::fs::rename(&spv, &away).unwrap();
+        std::fs::rename(moved.path().join(SPV_DIR), &spv).unwrap();
+        let folder = look.folders[1].1.as_ref().unwrap();
+        cut(dir.path(), folder, &look.filters, 2_000).unwrap();
+        assert_eq!(numbers(dir.path()), [0, 1, 2, 3]);
+        assert_eq!(std::fs::read_dir(away.join("filters")).unwrap().count(), 1);
+    }
+
+    /// The files from the gap's up go. After each of them the look finds what
+    /// is left of the same gaps, never a wider one, or none and a filter in
+    /// the highest file.
+    #[test]
+    fn a_cut_that_ends_halfway_widens_no_gap() {
         use dw_appdb::fault::{Stage, arm};
-        let dir = tempfile::tempdir().unwrap();
-        let gaps = || gaps(dir.path(), &FILTERS);
-        let store = || {
-            for number in 0..5 {
-                write(dir.path(), number, |_| number != 2);
-            }
+        // Whole, only the first half, only the second, empty.
+        let stored = |file: char, place: u32| match file {
+            'w' => true,
+            'f' => place < 1_000,
+            's' => place >= 1_000,
+            _ => false,
         };
-        store();
-        assert_eq!(gaps(), [(4_000, 5_999)]);
-        for left in [&[0, 1, 2, 3, 4][..], &[0, 1, 3, 4], &[0, 1, 4]] {
-            store();
-            for number in (0..5).filter(|n| !left.contains(n)) {
-                std::fs::remove_file(path(dir.path(), &FILTERS, number)).unwrap();
+        for case in ["wfwwsww", "weweesf", "wsewffe", "efefswe"] {
+            let dir = tempfile::tempdir().unwrap();
+            for (number, file) in (0..).zip(case.chars()) {
+                write(dir.path(), number, |place| stored(file, place));
             }
-            assert_eq!(gaps()[0].0, 4_000, "{left:?}");
-            arm(dir.path(), "chain_gaps.cut", Stage::After);
-            cut(dir.path(), 4_000).unwrap_err();
-            assert_eq!(numbers(dir.path()), left);
-            cut(dir.path(), 4_000).unwrap();
-            assert_eq!(numbers(dir.path()), [0, 1]);
-            assert_eq!(gaps(), []);
+            let all = gaps(dir.path(), &FILTERS);
+            let mut left = numbers(dir.path()).len();
+            loop {
+                arm(dir.path(), "chain_gaps.cut", Stage::After);
+                look(dir.path()).unwrap().repair(dir.path()).unwrap_err();
+                assert_eq!(numbers(dir.path()).len(), left - 1, "one more each time");
+                left -= 1;
+                let now = gaps(dir.path(), &FILTERS);
+                assert!(now.iter().all(|gap| all.contains(gap)), "{now:?} {all:?}");
+                if now.is_empty() {
+                    break;
+                }
+            }
+            let top = *numbers(dir.path()).last().unwrap();
+            assert!(find(dir.path(), &FILTERS).files.last().unwrap().filled);
+            assert!(top * ALL <= all[0].0, "{top} {all:?}");
         }
     }
 

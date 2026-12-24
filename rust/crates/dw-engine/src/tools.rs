@@ -1163,7 +1163,7 @@ impl NetworkSession {
             let dir = this.data_dir().to_path_buf();
             let aside = tokio::task::spawn_blocking({
                 let dir = dir.clone();
-                move || SetAside::take(&dir)
+                move || SetAside::take(&dir, || Ok(()))
             })
             .await??;
             crate::chain_files::cut(&dir, "chain_reset.aside")?;

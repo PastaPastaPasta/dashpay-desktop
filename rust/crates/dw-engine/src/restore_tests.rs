@@ -5745,12 +5745,14 @@ fn a_wallet_scanned_past_missing_chain_data_goes_back_to_it() {
 }
 
 /// The app ends while missing filters are repaired: before any is deleted,
-/// the wallet's way back is stored. The next start ends it, with one scan.
+/// the wallet's way back is stored. What is left has no gap: the highest file
+/// ends just where the scan starts again. The user hears of it once.
 #[test]
 fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     use crate::chain_gaps::tests::{numbers, write};
     let dir = tempfile::tempdir().unwrap();
-    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    let told = Arc::new(Told::default());
+    let (engine, session) = open_engine_heard(dir.path().join("data"), offline(), told.clone());
     create_vault(&engine, &session);
     let id = import_from_genesis(&engine, &session);
     store_checkpoint(&engine, &session, id, 7_000);
@@ -5762,7 +5764,7 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     let manager = session.manager().unwrap();
     (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap_err();
     drop(manager);
-    assert_eq!(numbers(&data), [0, 1, 2, 3]);
+    assert_eq!(numbers(&data), [0, 1, 2]);
     let back = Some((4_099, 7_000));
     assert_eq!(replay_record(&engine, &session, id), back);
     assert_eq!(
@@ -5777,9 +5779,10 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     engine
         .block_on(session.repair_chain_gaps(&manager, None))
         .unwrap();
-    assert_eq!(numbers(&data), [0, 1]);
+    assert_eq!(numbers(&data), [0, 1, 2]);
     assert_eq!(replay_record(&engine, &session, id), back);
     assert_eq!(synced_height(&engine, &session, id), 4_099);
+    assert_eq!(told.0.load(std::sync::atomic::Ordering::SeqCst), 1);
 }
 
 /// How often the engine said that blocks were missed.
@@ -5903,6 +5906,33 @@ fn a_wallet_goes_back_to_the_missing_blocks_it_was_scanned_past_only() {
         let at = back_to.unwrap_or(synced);
         assert_eq!(synced_height(&engine, &session, id), at);
     }
+}
+
+/// The repair ends after each file it deletes, start after start: a wallet
+/// that was scanned only between two gaps stays all the time.
+#[test]
+fn a_deletion_cut_short_leads_no_further_wallet_back() {
+    use crate::chain_gaps::tests::{numbers, write};
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, mut session) = open_spv_engine(dir.path().join("data"));
+    create_vault(&engine, &session);
+    let between = import_narrow(&engine, &session, PHRASE, 3_000);
+    store_checkpoint(&engine, &session, between, 7_000);
+    let data = session.data_dir().to_path_buf();
+    for number in 0..6 {
+        write(&data, number, |place| number % 3 != 1 || place >= 1_000);
+    }
+    for left in [5, 4, 3, 2, 1] {
+        dw_appdb::fault::arm(&data, "chain_gaps.cut", dw_appdb::fault::Stage::After);
+        let manager = session.manager().unwrap();
+        (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap_err();
+        drop(manager);
+        assert_eq!(numbers(&data).len(), left);
+        session = reopen(&engine, session);
+        assert_eq!(replay_record(&engine, &session, between), None);
+        assert_eq!(synced_height(&engine, &session, between), 7_000);
+    }
+    assert_eq!(numbers(&data), [0]);
 }
 
 /// The filters release 0.3.0 stored, up to block 105, and the next file but

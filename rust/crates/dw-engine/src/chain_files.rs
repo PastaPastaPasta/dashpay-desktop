@@ -27,11 +27,16 @@ pub(crate) struct SetAside {
 
 impl SetAside {
     /// `None` without a chain folder. An error (a dash-spv client still at
-    /// it, Windows with a file in it open, a mount point) leaves it as it was.
-    pub(crate) fn take(data_dir: &Path) -> io::Result<Option<Self>> {
+    /// it, Windows with a file in it open, a mount point) leaves it as it was,
+    /// as does one of `ready`, which comes last.
+    pub(crate) fn take(
+        data_dir: &Path,
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Option<Self>> {
         refuse_in_use(data_dir)?;
         recover(data_dir)?;
         cut(data_dir, "chain_reset.refused")?;
+        ready()?;
         match rename(&data_dir.join(SPV_DIR), &data_dir.join(RESETTING)) {
             Ok(()) => Ok(Some(Self {
                 data_dir: data_dir.to_path_buf(),
@@ -216,16 +221,23 @@ mod tests {
         let dir = dir.path();
         folder(dir, SPV_DIR, "a");
         std::fs::write(dir.join("spv.lock"), b"1").unwrap();
-        let aside = SetAside::take(dir).unwrap().unwrap();
+        let aside = SetAside::take(dir, || Ok(())).unwrap().unwrap();
         assert_eq!(names(dir), [RESETTING, "spv.lock"]);
         recover(dir).unwrap();
         assert_eq!(names(dir), [SPV_DIR, "spv.lock"]);
         assert!(dir.join("spv/filters/a").exists());
         drop(aside);
 
-        SetAside::take(dir).unwrap().unwrap().delete().unwrap();
+        SetAside::take(dir, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .delete()
+            .unwrap();
         assert_eq!(names(dir), ["spv.lock"]);
-        assert!(SetAside::take(dir).unwrap().is_none(), "nothing to delete");
+        assert!(
+            SetAside::take(dir, || Ok(())).unwrap().is_none(),
+            "nothing to delete"
+        );
     }
 
     #[test]
@@ -235,10 +247,10 @@ mod tests {
         folder(dir, SPV_DIR, "a");
         let client = std::fs::File::create(dir.join("spv.lock")).unwrap();
         client.lock().unwrap();
-        assert!(SetAside::take(dir).is_err());
+        assert!(SetAside::take(dir, || Ok(())).is_err());
         assert!(dir.join("spv/filters/a").exists());
         drop(client);
-        assert!(SetAside::take(dir).unwrap().is_some());
+        assert!(SetAside::take(dir, || Ok(())).unwrap().is_some());
     }
 
     #[test]
@@ -272,7 +284,11 @@ mod tests {
         // `remove_dir_all` deletes no file.
         std::fs::write(dir.join("spv-deleted-0"), b"stuck").unwrap();
         folder(dir, SPV_DIR, "a");
-        SetAside::take(dir).unwrap().unwrap().delete().unwrap();
+        SetAside::take(dir, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .delete()
+            .unwrap();
         assert_eq!(names(dir), ["spv-deleted-0"]);
     }
 }
