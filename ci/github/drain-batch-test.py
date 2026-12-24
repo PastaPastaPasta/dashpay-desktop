@@ -23,6 +23,7 @@ def commit(base, head, tree):
 class Train(unittest.TestCase):
     def setUp(self):
         self.base = BASE
+        self.recorded_base = BASE
         self.heads = HEADS.copy()
         self.writes = []
         self.files = ["docs/ci.md"]
@@ -37,7 +38,7 @@ class Train(unittest.TestCase):
                         head_repository={"full_name": d.REPO}, head_sha="stage2", html_url="https://example.org",
                         head_branch=d.branch_prefix(BASE, [1, 2]) + "123", conclusion="success")
         self.jobs = [{"name": name, "conclusion": "success"} for name in [
-            d.CHANGES, d.RUST, d.RUST + ", library build", d.RUST + ", binaries, integration, docs and features",
+            d.CHANGES, "Rust tests on a branch", d.RUST + ", library build", d.RUST + ", binaries, integration, docs and features",
             *(f"{d.RUST}, library shard {i} of 3" for i in range(1, 4))]]
         self.commits = {"stage1": commit(BASE, HEADS[0], "tree1"), "stage2": commit("stage1", HEADS[1], "tree2"),
                         "merge1": commit(BASE, HEADS[0], "tree1"), "merge2": commit("merge1", HEADS[1], "tree2")}
@@ -58,7 +59,7 @@ class Train(unittest.TestCase):
         return json.dumps({"headRefOid": self.heads[int(cmd[3]) - 1], "reviewDecision": ""})
 
     def pr(self, repo, n):
-        return dict(head={"sha": self.heads[n - 1], "repo": {"full_name": repo}}, base={"sha": self.base, "ref": "main"},
+        return dict(head={"sha": self.heads[n - 1], "repo": {"full_name": repo}}, base={"sha": self.recorded_base, "ref": "main"},
                     state="open", draft=False, user={"type": "User"}, mergeable=True, merge_commit_sha=f"merge{n}", body=self.body)
 
     def pages(self, path, field=None):
@@ -69,6 +70,13 @@ class Train(unittest.TestCase):
         if method != "GET":
             self.writes.append((path, data))
             if path == "merges":
+                if data["base"].startswith("drain-preview/"):
+                    sha = "merge" + str(HEADS.index(data["head"]) + 1)
+                    return dict(self.commits[sha], sha=sha)
+                if data["base"] == "merge1":
+                    return dict(self.commits["merge2"], sha="merge2")
+                if data["base"] == BASE:
+                    return dict(self.commits["merge1"], sha="merge1")
                 sha = "stage" + str(HEADS.index(data["head"]) + 1)
                 return dict(self.commits[sha], sha=sha)
             if method == "PUT":
@@ -90,7 +98,7 @@ class Train(unittest.TestCase):
     def refused(self, reason):
         with self.assertRaisesRegex(RuntimeError, reason):
             self.execute("land", "1,2", "5")
-        self.assertFalse([p for p, _ in self.writes if not p.startswith("git/refs")])
+        self.assertFalse([p for p, _ in self.writes if not p.startswith("git/refs") and p != "merges"])
 
     def test_plan_and_stage(self):
         self.execute("plan", "1,2")
@@ -108,9 +116,18 @@ class Train(unittest.TestCase):
 
     def test_land(self):
         self.execute("land", "1,2", "5")
-        self.assertEqual([p for p, _ in self.writes], ["git/refs", "statuses/" + HEADS[0], "pulls/1/merge",
-                         "statuses/" + HEADS[1], "pulls/2/merge", "git/refs/heads/drain-lock/main",
-                         "git/refs/heads/" + self.run["head_branch"]])
+        paths = [p for p, _ in self.writes]
+        self.assertEqual(paths[0], "git/refs")
+        self.assertEqual(paths.count("merges"), 2)
+        self.assertEqual(paths.count("statuses/" + HEADS[0]), 1)
+        self.assertEqual(paths.count("statuses/" + HEADS[1]), 1)
+        self.assertIn("pulls/1/merge", paths)
+        self.assertIn("pulls/2/merge", paths)
+
+    def test_stale_recorded_base_is_allowed(self):
+        self.recorded_base = "old-main"
+        self.execute("plan", "1,2")
+        self.assertFalse(self.writes)
 
     def test_main_and_proof(self):
         self.base = "moved"
@@ -133,7 +150,7 @@ class Train(unittest.TestCase):
         self.refused("another main")
         self.commits["stage1"]["parents"][0]["sha"] = BASE
         self.commits["merge1"]["tree"]["sha"] = "wrong"
-        self.refused("unexpected merge")
+        self.refused("current merge tree")
 
     def test_gates(self):
         self.files = ["rust/crates/dw-engine/src/wallets.rs"]

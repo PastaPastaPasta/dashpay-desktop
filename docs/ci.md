@@ -9,12 +9,12 @@ failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `
 
 | Workflow | Triggers | What it runs |
 |---|---|---|
-| [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
+| [`ci.yml`](../.github/workflows/ci.yml) | pull requests: opened, pushed, reopened, marked ready for review (fast Linux checks only, and none on a draft: see "Pull request checks" and "Drafts"); push to `main` (a small suite, or the full one: see "Main"), a schedule, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
 | [`drain-batch.yml`](../.github/workflows/drain-batch.yml) | manual on `main` | read-only readiness check for a proposed batch (see “Merging to `main`”) |
 | [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
-| [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
+| [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is reported") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
 | [`phone-ui.yml`](../.github/workflows/phone-ui.yml) | called by `ci.yml` (`main` and dispatches) and `nightly.yml`; manual | the phone layout's Playwright suite, in shards (see "The phone app") |
 | [`phone-candidate.yml`](../.github/workflows/phone-candidate.yml) | a release candidate's `release.yml` run finishing | opens, updates or closes the issue for a candidate that lost a phone app |
@@ -42,27 +42,28 @@ it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, an
 merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --ref <branch>`, and `gh workflow run release.yml --ref <branch>`.
 
 With `DW_DRAIN_BATCH=on`, in-repository non-bot PRs into `main` defer workspace Rust tests to
-[the merge train](#merging-to-main). The path table below describes the default with the switch off.
-Lint, renderer, phone, Playwright and fee checks retain their path filters. The Rust aggregate is skipped
-unless it needs to enforce fee bounds. `FUNDS_FULL_SUITE=true` restores the ordinary per-PR Rust selection
+[the merge train](#merging-to-main). Lint, renderer, phone, Playwright and fee checks retain their path filters.
+The `Rust tests (Linux)` aggregate remains required and reports the selected jobs, while deferred workspace tests
+are run by the staged batch. Fee bounds stay per PR. `FUNDS_FULL_SUITE=true` restores the ordinary per-PR Rust selection
 including its full funds checks. Forks, bots, other bases and changes to CI controls
 (`.github/`, `ci/`, `scripts/`, `rust/.cargo/`, `rust/.config/` or `rust/rust-toolchain.toml`) retain the original
 selection. The train refuses these PRs. Use the standalone maintainer drain after checking the individual results.
 A staged dispatch reads its workflow from the staged branch, so the train cannot accept changes to its own test machinery.
+The old drain/status publisher must not publish `drain-batch` for a deferred head. Disable it before enabling the switch.
 
 **Main.** Pull requests skip most Playwright runs and often test only the packages they change, so `main` needs the
 full suite, but not on every merge: 31 merges a day used to replace each other's pending runs, and `main` once went
 seven hours without a result (2026-12-21). So `ci/github/main-suite.sh` picks, in the `changes` job:
 
 - **full** (all of `rust-linux` on the whole workspace, `lint`, `desktop-renderer`, 4-shard Chromium Playwright and
-  `e2e-tauri-linux`): the first merge at least four hours after the last full run on `main` started, and a dispatch
+  `e2e-tauri-linux`): the first merge at least eight hours after the last full run on `main` started, and a dispatch
   (`gh workflow run ci.yml --ref <branch or tag>`), always;
 - **small** (`lint`, whose clippy compiles every package with its tests, and `desktop-renderer`): every other merge.
 
 Merges set the pace because GitHub starts this repository's scheduled runs 4 to 15 hours late. The four-hourly
-schedule covers a commit that no merge follows: it runs the full suite unless one started in the last four hours or
+schedule covers a commit that no merge follows: it runs the full suite unless one started in the last eight hours or
 the commit already passed it, and then it runs nothing. If the runs cannot be read, the full suite runs. A dispatched
-run does not reset the four hours, because `main-result.yml` does not report it, and neither does a full run that
+run does not reset the eight hours, because `main-result.yml` does not report it, and neither does a full run that
 failed: the merge that fixes `main` runs the full suite again. Stable signing accepts only a full run of the
 candidate's commit (`ci/release/stable-gate.sh`).
 
@@ -95,9 +96,7 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 `dash-x64-build`, the organization's pool of single-use VMs, while that is the shorter wait, and on `ubuntu-24.04`
 otherwise:
 
-- With the train enabled, eligible PRs use `dash-x64-build` for Android, renderer and lint unless
-  `DW_BUILD_POOL=off`. The existing fork and bot exclusions still apply.
-- Otherwise `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
+- `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
   way. The library build asks again for the shards, which start when it is done, often much later. The answer is the pool
   when three runners are idle beyond the jobs already waiting. It is also the pool when that is full, if at least six
   runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of which the
@@ -120,14 +119,14 @@ otherwise:
 - `gh variable set DW_BUILD_POOL --repo dashpay/dashpay-desktop --body off` keeps every new run on hosted runners. A run
   that already chose the pool stays there: if the pool goes down, cancel it and re-run all of its jobs.
 
-**Pull request checks.** Pull requests run the fast checks selected by their changed files, plus
+**Pull request checks.** Pull requests that are ready for review run the fast checks selected by their changed files, plus
 Playwright in the cases listed below. The tauri-driver E2E, Windows engine tests and the rest of the
 platform matrix run on `main` and nightly. `ci.yml`'s `changes` job diffs the pull request's merge commit
 against its base:
 
 | Changed files | Runs |
 |---|---|
-| only `docs/`, or `*.md` outside `rust/`, except the documents the Rust tests read (below) and code and config files under `docs/` (`.rs`, `.ts`, `.json`, `.toml`, `.yml`, `.sh`, `.py` and the like) | `changes` only |
+| only `docs/`, or `*.md` outside `rust/`, except the documents the Rust tests read (below) and code and config files under `docs/` (`.rs`, `.ts`, `.json`, `.toml`, `.yml`, `.sh`, `.py` and the like) | `changes` only, and the result job |
 | only `apps/desktop/` (and docs), except the renderer files the Rust tests read (below) | `changes` and `desktop-renderer` (tokens, tsc, vitest, bundle checks, and dw-protx's `no_operator_signing`) |
 | only CI files that no Rust job and no Rust test reads (`ci_only` in `pr-jobs.sh`: the workflows but `ci.yml`, `ci/release/`, the release, signing, phone, funds gate and `main` scripts in `ci/github/`), and the rows above | `changes`, `lint` (which runs the gate's and `main`'s script tests) and `desktop-renderer`; the other scripts' tests run in `release.yml` and `settings-drift.yml`, as before |
 | anything else, unknown paths included | `changes`, `lint`, `rust-linux` and `desktop-renderer` |
@@ -182,17 +181,21 @@ workspace configuration (unless the app's version is all that changed in `packag
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
-When `rust-linux` doesn't run, `changes` runs `windows-paths.py`, as `lint` would. An ordinary dispatch, or any failure of `changes`, runs
+The result job, "Rust tests (Linux)", runs on every pull request, last and on a light runner. It fails unless each of
+the other required `ci.yml` jobs that the change needs passed. When the Rust jobs don't run, `changes` runs
+`windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
 every job; a push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
 cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `changes` ("What this pull request
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
-finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
-on a draft as usual. GitHub counts a skipped required check as passed, so on a draft that needs the UI tests the required
-check "UI tests (Playwright, axe)" is missing, not skipped, and "UI tests wait for Ready for review" stands in its place.
-A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch, whose job is
-called "Playwright on a branch".
+finished. On a draft `ci.yml` runs only `changes` and `ui.yml` runs no UI tests. No Rust, renderer, Android, iOS or phone
+job starts. Marking it ready runs everything the change needs, and so does every later push. To test a draft, run the
+checks locally or dispatch them with `gh workflow run ci.yml --ref <branch>`.
+
+GitHub counts a skipped required check as passed, so a draft must leave the required names missing. The aggregate is named
+"Rust tests wait for Ready for review" and UI uses "UI tests wait for Ready for review" when applicable. A draft's result
+cannot count for a merge. A dispatch uses the branch names "Rust tests on a branch" and "Playwright on a branch".
 
 **Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
 only the new one needs. So `base-change.yml` puts a failed commit status called "What this pull request changes" on the
@@ -207,8 +210,10 @@ branch through the API closes the stacked pull request instead.)
 - `ci.yml` itself does not run on `edited`: a changed title starts that event too, and the required jobs such a run skips
   would count as passed.
 
-**A red main is a stop.** The full Linux suite runs on `main` about every four hours and a small one on the other
-merges (see "Main"). Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.
+**A red main is reported.** The full Linux suite runs on `main` about every eight hours and a small one on the other
+merges (see "Main"). `main-result.yml` opens and updates the failure issue, and maintainers still investigate red or
+unfinished runs. A red or unfinished historical main run does not freeze the drain train. The staged batch CI result,
+review gates, funds records and code-owner approvals remain required before a batch can land. Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.
 The release bundles build on tags, at 02:47 UTC and on a dispatch, not per merge, so a green merge does not
 mean Release packaged that commit. `main-result.yml` (`ci/github/main-result.sh`) runs when a `ci.yml` push or scheduled run on `main`
 finishes, and when a scheduled `release.yml` run or a green release tag's run does (a dispatched run is not reported). A green
@@ -217,9 +222,8 @@ tag run is never reported here. Each red run since a workflow's last green one g
 labelled `nightly-failure` ("Nightly failure: CI on main" or "Nightly failure: Release on main") with its
 failed jobs and the pull requests merged since that green run (the batch that broke it); the
 next green run closes it. For CI, that is a full run: a small one closes the issue only when nothing but small runs was
-red. Main is fixed before anything else merges; the issue says so, and the required
-pull request checks do not enforce it. A forward fix on top is fine; a revert is
-not required. The issue stays open while a red run is being re-run, or when
+red. Main is fixed promptly, and the issue says so. The required pull request checks and the drain train do not use a
+historical green-main result as a merge prerequisite. A forward fix on top is fine; a revert is not required. The issue stays open while a red run is being re-run, or when
 that re-run is cancelled. A
 cancelled run reports nothing, unless one of its jobs, or a step of one, had already failed or a job ran out of time, which GitHub
 also ends as cancelled.
@@ -377,15 +381,17 @@ A green PR can still show **Blocked**. Ruleset `drain-batch-only` (28329959) req
 
 - Mark the PR ready for review. The five required checks above must pass at the head, with only deliberate
   path or train skips allowed. Pending, cancelled or failed checks block the drain even if the same test
-  fails on `main`. The train also checks the phone jobs and requires a successful PastaClaw review.
+  fails on `main`. The train also checks the phone jobs and requires a successful PastaClaw review. A member may have an older recorded
+base SHA. The train previews its merge against the current `main` and requires that preview tree to equal the staged tree,
+so bringing `main` into every branch is unnecessary.
 - The reviewed head must merge cleanly. **It can be behind main.** Bring in `main` only to resolve a conflict
   or pick up a dependency. A push needs fresh CI and new reviews, including any funds records and code-owner approval.
 - Get an approving review from the code owner for paths covered by [CODEOWNERS](../.github/CODEOWNERS).
   A later push dismisses it. The train checks GitHub's review decision and the current owner's approval.
 - For funds and keys, obtain both records described under “Funds review gate” at the exact head.
   The train requires the green status and independently checks the records against the policy on `main`.
-- While CI or Release on `main` is red, only a fix or revert may land. The train stops even for a fix.
-  Use the existing maintainer recovery procedure with full checks, then restart from green `main`.
+- While CI or Release on `main` is red, maintainers investigate and prioritize a fix or revert. The drain train still
+  evaluates each batch on its own staged CI and review gates, so a historical red or unfinished run does not freeze it.
 - For `apps/desktop/src/` or `apps/desktop/e2e/`, run
   `DW_VISUAL=1 scripts/e2e-docker.sh --project=chromium e2e/visual.spec.ts` from `apps/desktop`.
   Run every edited spec and the specs for every affected screen on Chromium and WebKit with
@@ -431,7 +437,8 @@ python3 -I ci/github/drain-batch.py land "$prs" 123456789
    shards, selftest, bindings, binaries, integration, doc and feature tests. A test never posts a PR status.
 3. `land` verifies the successful CI run and its jobs, the staged parent chain, the base and every member.
    It checks each PR again immediately before merging, including its expected merge tree, the live funds
-   records, and CI and Release via `main-result.sh --check`. It posts `drain-batch` for that head alone
+   records, and the current head and merge preview. It does not require a historical green CI or Release run on `main`, because
+`main-result.yml` reports those runs without freezing the train. It posts `drain-batch` for that head alone
    and calls GitHub's normal PR merge endpoint with the expected SHA. It checks the resulting parents
    and tree against the staged prefix before continuing. A completed batch deletes its staging branch.
 

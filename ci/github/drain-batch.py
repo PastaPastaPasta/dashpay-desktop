@@ -51,10 +51,9 @@ def main_sha():
 
 
 def green_main(base):
+    # Main reporting remains in main-result.yml. A historical green run is not a
+    # drain prerequisite, but the current tip must stay fixed while a batch runs.
     require(main_sha() == base, "main moved, plan a new batch")
-    for name in ("CI", "Release"):
-        env = dict(os.environ, GH_REPO=REPO, NAME=name, WORKFLOW=name.lower() + ".yml")
-        subprocess.run([HERE / "main-result.sh", "--check"], env=env, check=True)
 
 
 def checks(head):
@@ -101,7 +100,7 @@ def ready(number, base, expected=None):
     head = info["head"]["sha"]
     print(f"#{number} at {head}", flush=True)
     require(info["state"] == "open" and info["draft"] is False and info["base"]["ref"] == "main"
-            and info["base"]["sha"] == base and info["head"]["repo"]["full_name"] == REPO
+            and info["head"]["repo"]["full_name"] == REPO
             and info["user"]["type"] != "Bot", "expected a ready, in-repository PR to main")
     require(expected is None or head == expected, "reviewed head moved")
     require(info["mergeable"] is True, "merge conflict or mergeability still being computed")
@@ -121,13 +120,28 @@ def ready(number, base, expected=None):
         require(any(not code and (m := VISUAL.fullmatch(line)) and head.startswith(m[1])
                     for code, line in funds.record_lines((info["body"] or "").replace("\r", ""))),
                 "missing passing Visual and e2e line at this head")
-    return head, info["merge_commit_sha"]
+    return head
 
+
+def preview_merge(base, head, tree):
+    # GitHub's merge endpoint updates its base ref, so preview on a disposable
+    # ref rooted at the current main tip and remove it in every outcome.
+    branch = f"drain-preview/{base[:12]}-{head[:12]}-{time.time_ns()}"
+    api("git/refs", "POST", ref="refs/heads/" + branch, sha=base)
+    try:
+        merged = api("merges", "POST", base=branch, head=head)
+        require(merged and [p["sha"] for p in merged["parents"]] == [base, head],
+                "PR no longer merges cleanly with current main")
+        require(merged["tree"]["sha"] == tree,
+                "current merge tree differs from the tested batch")
+        return merged["sha"]
+    finally:
+        api("git/refs/heads/" + branch, "DELETE")
 
 def members(numbers, base):
     heads = []
     for number in numbers:
-        head, _ = ready(number, base)
+        head = ready(number, base)
         require(head not in heads, "duplicate PR head")
         heads.append(head)
     return heads
@@ -163,7 +177,8 @@ def proof(run_id, base, numbers, heads):
             and run["status"] == "completed" and re.fullmatch(branch_prefix(base, numbers) + r"[0-9]+", run["head_branch"]),
             "expected successful staged CI")
     jobs = pages(f"actions/runs/{run_id}/jobs", "jobs")
-    needed = {CHANGES, RUST, RUST + ", library build", RUST + ", binaries, integration, docs and features",
+    result_name = "Rust tests on a branch" if run["head_branch"].startswith("drain-batch/") else RUST
+    needed = {CHANGES, result_name, RUST + ", library build", RUST + ", binaries, integration, docs and features",
               *(f"{RUST}, library shard {n} of 3" for n in range(1, 4))}
     require(needed <= {j["name"] for j in jobs if j["conclusion"] == "success"}, "incomplete Rust suite")
     tip = run["head_sha"]
@@ -200,7 +215,8 @@ def land(numbers, base, heads, run_id):
 def merge_members(numbers, base, heads, trees, run_id, run):
     for number, head, tree in zip(numbers, heads, trees):
         green_main(base)
-        _, preview = ready(number, base, head)
+        ready(number, base, head)
+        preview = preview_merge(base, head, tree)
         verify_merge(preview, base, head, tree)
         require(api("actions/variables/DW_DRAIN_BATCH")["value"] == "on", "train disabled")
         latest = api(f"actions/runs/{run_id}")
