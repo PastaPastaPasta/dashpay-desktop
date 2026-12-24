@@ -503,6 +503,18 @@ test("another country's list says when its sellers couldn't be read, and reads t
   const failed = page.getByTestId("explore-sellers-failed");
   await expect(failed.getByRole("heading")).toHaveCount(2);
   await expect(page.getByTestId("explore-empty")).toHaveCount(0);
+  // A list no seller's cards join keeps its own reason.
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("explore-filter-region").click();
+  await page.getByRole("option", { name: "New York" }).first().click();
+  await page.getByTestId("explore-filter-apply").click();
+  await expect(page.getByTestId("explore-empty").getByRole("button", { name: "Clear filters" })).toBeVisible();
+  await expect(failed).toHaveCount(0);
+  await page.getByTestId("explore-filters").click();
+  await page.getByTestId("explore-filter-region").click();
+  await page.getByRole("option", { name: "Anywhere" }).first().click();
+  await page.getByTestId("explore-filter-apply").click();
+  await expect(failed).toBeVisible();
   await page.evaluate(() => ["bitrefill_gift_card_merchants", "cardsrelay_gift_card_merchants"].forEach((c) => window.__dwFixture!.fail(c as never, null)));
   await failed.getByRole("button", { name: "Try again" }).click();
   await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "REWE" })).toHaveCount(1);
