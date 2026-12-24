@@ -72,24 +72,24 @@ for (const bar of BARS)
         expect(found).toEqual([]);
       });
 
-for (const width of [320, 390])
-  for (const scale of [1, 1.5])
-    test(`the editor's row of shortcuts has whole names too, ${width} wide, text ×${scale}`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 640 });
-      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
-      await setBar(page, BARS[1]);
-      await page.getByTestId("shortcut-edit").focus();
-      await page.keyboard.press("Enter");
-      await expect(page.getByTestId("shortcut-slots")).toBeVisible();
-      const found: string[] = [];
-      for (const lang of ["en", ...LANGS]) {
-        await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
-        await expect(page.locator("html")).toHaveAttribute("lang", lang);
-        await settle(page);
-        found.push(...(await read(page, "shortcut-slots")).wrong.map((what) => `${lang}: ${what}`));
-      }
-      expect(found).toEqual([]);
-    });
+// The second row is the editor's tightest: Russian's “Активность” has less than 1 px to spare at 320.
+for (const [width, scale, bar] of [320, 390].flatMap((w) => [1, 1.5].flatMap((s) => [BARS[1], BARS[3]].map((b) => [w, s, b] as const))))
+  test(`the editor's row of ${bar.join(", ")} has whole names too, ${width} wide, text ×${scale}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+    await setBar(page, bar);
+    await page.getByTestId("shortcut-edit").focus();
+    await page.keyboard.press("Enter");
+    await expect(page.getByTestId("shortcut-slots")).toBeVisible();
+    const found: string[] = [];
+    for (const lang of ["en", ...LANGS]) {
+      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await settle(page);
+      found.push(...(await read(page, "shortcut-slots")).wrong.map((what) => `${lang}: ${what}`));
+    }
+    expect(found).toEqual([]);
+  });
 
 // An iPhone's own font sets Cyrillic wider than the one here: “Відправити” by 4 %.
 for (const bar of BARS)
