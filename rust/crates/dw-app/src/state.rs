@@ -949,7 +949,7 @@ impl AppState {
     /// the slot abandoned so late completion drops the result without releasing
     /// queued commands, and returns without waiting on the build.
     ///
-    /// The open wallet locks before the close, which may hang, and stays locked; the close then has
+    /// The open wallet locks before the close, which may hang, and stays locked; both together have
     /// [`QUIT_LIMIT`]. A close cut short is no error: the process ends either way.
     pub(crate) async fn shutdown_engine(&self) -> Result<(), AppError> {
         // Within the limit too: the lock waits for a vault write under way.
