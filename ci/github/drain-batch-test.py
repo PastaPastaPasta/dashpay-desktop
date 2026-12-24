@@ -201,7 +201,7 @@ class Train(unittest.TestCase):
         with patch.object(d, "api", reject), self.assertRaisesRegex(RuntimeError, "refused"):
             self.execute("land", "1,2", "5")
         self.assertEqual([data["state"] for _, data in self.writes if "state" in data], ["success", "failure"])
-        self.assertEqual(self.writes[-1][0], "git/refs/heads/drain-lock/main")
+        self.assertIsNotNone(self.lock)
 
     def test_revoked_after_first_merge(self):
         def withdraw(repo, n):
@@ -212,6 +212,35 @@ class Train(unittest.TestCase):
             self.execute("land", "1,2", "5")
         self.assertEqual(self.base, "merge1")
         self.assertNotIn("statuses/" + HEADS[1], [path for path, _ in self.writes])
+        self.assertIsNotNone(self.lock)
+
+    def test_main_moves_after_status_keeps_lock(self):
+        original = self.api
+
+        def race(path, method="GET", **data):
+            result = original(path, method, **data)
+            if path == "statuses/" + HEADS[0] and data.get("state") == "success":
+                self.base = "other-main"
+            return result
+
+        with patch.object(d, "api", race), self.assertRaisesRegex(RuntimeError, "main or drain lock moved"):
+            self.execute("land", "1,2", "5")
+        self.assertNotIn("pulls/1/merge", [path for path, _ in self.writes])
+        self.assertIsNotNone(self.lock)
+
+    def test_lock_moves_after_status_keeps_lock(self):
+        original = self.api
+
+        def race(path, method="GET", **data):
+            result = original(path, method, **data)
+            if path == "statuses/" + HEADS[0] and data.get("state") == "success":
+                self.lock = "other-lock"
+            return result
+
+        with patch.object(d, "api", race), self.assertRaisesRegex(RuntimeError, "main or drain lock moved"):
+            self.execute("land", "1,2", "5")
+        self.assertNotIn("pulls/1/merge", [path for path, _ in self.writes])
+        self.assertIsNotNone(self.lock)
 
     def test_lock_held(self):
         def locked(path, method="GET", **data):

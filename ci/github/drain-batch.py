@@ -203,13 +203,18 @@ def verify_merge(sha, base, head, tree):
 def land(numbers, base, heads, run_id):
     run, trees = proof(run_id, base, numbers, heads)
     require(api("actions/variables/DW_DRAIN_BATCH")["value"] == "on", "train disabled")
-    # The lock ref is the maintainer drain's lease. Other merge writers must
-    # honor the same ref before landing, while batch testing stays unlocked.
+    # The lock ref is the maintainer drain's lease. Every merge writer must
+    # create and hold the same ref through its final base check and merge.
     api("git/refs", "POST", ref="refs/heads/drain-lock/main", sha=base)
+    completed = False
     try:
         merge_members(numbers, base, heads, trees, run_id, run)
+        completed = True
     finally:
-        api("git/refs/heads/drain-lock/main", "DELETE")
+        # Keep the lease after any failure so a maintainer can inspect the
+        # landing outcome before allowing another writer to merge.
+        if completed:
+            api("git/refs/heads/drain-lock/main", "DELETE")
     if api("git/ref/heads/" + run["head_branch"])["object"]["sha"] == run["head_sha"]:
         api("git/refs/heads/" + run["head_branch"], "DELETE")
 

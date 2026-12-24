@@ -187,9 +187,10 @@ name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
 The result job, "Rust tests (Linux)", runs on every pull request, last and on a light runner. It fails unless each of
-the other required `ci.yml` jobs that the change needs passed. When the Rust jobs don't run, `changes` runs
-`windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
-every job; a push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
+the other required `ci.yml` jobs that the change needs passed, including `changes`, lint and the renderer. When the
+Rust jobs don't run, `changes` runs `windows-paths.py`, as `lint` would. A normal dispatch, or any failure of `changes`,
+runs every job; a staged drain dispatch intentionally defers the workspace jobs while retaining the aggregate, changes,
+lint and renderer checks. A push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
 cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `changes` ("What this pull request
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
@@ -477,8 +478,11 @@ for a subset or a new base. Remove an abandoned staging branch with
    [#2707](https://github.com/dashpay/dashpay-desktop/pull/2707), which can close after this lands.
 2. Run `plan` and `test` on two ready PRs with the switch off. Verify the staged SHA, the successful Rust
    aggregate and all three shards. Configure the maintainer drain to call these steps and `land` on success.
-   Disable automatic legacy status publication before enabling the switch. Reserve the standalone drain
-   for excluded PRs and recovery, with no other writer running.
+   Disable automatic legacy status publication before enabling the switch. Update the legacy `drain.sh --single`
+   process and manual merge procedure to create `refs/heads/drain-lock/main` at the current `main` tip, fail if
+   that ref already exists, hold it through the final base check and merge, and delete only the lock they created.
+   Verify that behavior with a dry run. Reserve the standalone drain for excluded PRs and recovery, with no other
+   writer running.
 3. Run `gh variable set DW_DRAIN_BATCH --repo dashpay/dashpay-desktop --body on`. Land the canary if the
    base and heads still match. Check the next PR's skipped workspace jobs, applicable fee checks and build
    pool routing, the status link, and the usual main push results. Keep nightly and release checks enabled.

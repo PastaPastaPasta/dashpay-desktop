@@ -61,8 +61,9 @@ on:
       - "docs/**/*.py"
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
-  # For a commit that no merge follows (docs/ci.md, "Main"; ci/github/main-suite.sh). Away from the minutes of
-  # release.yml (02:47 UTC) and nightly.yml (05:17 UTC).
+  # For a commit that no merge follows (docs/ci.md, "Main"; ci/github/main-suite.sh). It looks twice as often as
+  # the full suite is due, because GitHub starts it hours late. Away from the minutes of release.yml (02:47 UTC)
+  # and nightly.yml (05:17 UTC).
   schedule:
     - cron: "53 3-23/4 * * *"
   workflow_dispatch:
@@ -512,6 +513,7 @@ jobs:
             exit
           fi
           failed=0
+          # expect <job> <its result> <did `changes` ask for it>: without an answer, it had to run.
           expect() {
             local want=success
             [[ "$3" != false ]] || want=skipped
