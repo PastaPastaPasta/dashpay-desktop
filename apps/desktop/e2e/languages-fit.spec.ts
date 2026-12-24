@@ -55,6 +55,7 @@ const removeTrezor = (index: number) => async (page: Page) => {
   await page.locator(".settings-wallet").nth(index).getByRole("button", { name: /remove/i }).click();
   await page.getByTestId("settings-remove-trezor-path").waitFor();
 };
+const openSync = async (page: Page) => (await page.getByTestId("status-sync").click(), page.getByTestId("sync-sheet").waitFor());
 const STATES: Record<string, State> = {
   ...SWEPT,
   "trezor-account-number": {
@@ -112,6 +113,13 @@ const STATES: Record<string, State> = {
   },
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
+  // The status bar's title, DashPay's card and each reason in Sync progress.
+  "home-platform-not-synced": { scenario: "dashpay-look-failed", go: (page) => page.getByTestId("dashpay-card").waitFor() },
+  "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
+  "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
+  "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
+  "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
+  "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
