@@ -145,6 +145,7 @@ jobs:
       - name: Testnet flow on the installed app (Accessibility API)
         timeout-minutes: 100
         env:
+          GH_TOKEN: ${{ github.token }}
           DW_QA_THEME: ${{ inputs.theme }}
           DW_QA_ONLY: ${{ inputs.only }}
           DW_QA_UPDATE_TO: ${{ inputs.update_to }}

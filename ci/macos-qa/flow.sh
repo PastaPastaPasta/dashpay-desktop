@@ -213,7 +213,7 @@ updates() {
     local err rc=0
     err=$(mktemp)
     gh api "repos/$REPO/releases/latest" >/dev/null 2>"$err" || rc=$?
-    if ((rc)) && grep -q 'HTTP 404' "$err" && [[ "$r" == "No update information has been published." ]]; then
+    if ((rc)) && grep -q 'HTTP 404' "$err" && [[ "$r" == "No update information has been published"* ]]; then
       echo "update check has the expected no-Latest result: $r"
     else
       echo "update check result: $r"
