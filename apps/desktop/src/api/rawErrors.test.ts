@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 // them to tell one refusal from another is fine, and named here with how many times the file does it.
 const READS: Record<string, [number, string]> = {
   "api/backend.ts": [1, "tells an AppError by its shape"],
-  "api/errorText.ts": [4, "the lookup itself"],
+  "api/errorText.ts": [5, "the lookup itself"],
   "app/selftest.ts": [1, "the self-test's report"],
   "contacts/add.ts": [1, "Refused is the app's own (Said)"],
   "dashpay/connectEntry.ts": [1, "TooLarge is the app's own (Said)"],

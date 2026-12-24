@@ -1212,8 +1212,8 @@ fn company_words(raw: &str) -> Option<String> {
     let host = |w: &str| {
         let labels: Vec<&str> = w.split(['/', ':', '?', '#']).next().unwrap_or_default().split('.').collect();
         labels.len() > 1
-            && labels.iter().all(|label| !label.is_empty() && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
-            && labels.last().is_some_and(|top| top.len() > 1 && top.bytes().all(|b| b.is_ascii_alphabetic()))
+            && labels.iter().all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'))
+            && labels.last().is_some_and(|top| top.chars().count() > 1 && top.chars().all(char::is_alphabetic))
     };
     // Each run of ASCII by itself: text in another script may touch it.
     let runs = plain
@@ -1223,6 +1223,7 @@ fn company_words(raw: &str) -> Option<String> {
         || plain.contains("://")
         || plain.contains(['{', '}', '|', '\\', '`'])
         || plain.starts_with('[')
+        || words.iter().any(|w| w.to_lowercase().starts_with("www.") || host(w))
         || runs.clone().any(|run| coded(run) || host(run));
 
     let lower = plain.to_lowercase();

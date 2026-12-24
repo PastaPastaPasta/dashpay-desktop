@@ -168,7 +168,7 @@ export function errorKey(code: ErrorCode): Key | null {
 /** The engine's own English a person can act on, and what the app says for it: `invalid_argument` carries every such
  * refusal, so its code alone tells nothing. A named group is the text's placeholder. errorText.test.ts holds the list to
  * rust/crates both ways: a phrase the engine dropped, and a sentence of its gift cards or swaps nobody listed. */
-export const DETAILS: readonly [RegExp, Known | "dex.address.enter"][] = [
+export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.maxAboveMaximum"][] = [
   [/has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
   [/can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
   [/the words do not match the phrase/, "errors.detail.phraseMismatch"],
@@ -237,6 +237,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter"][] = [
   [/(?<provider>NEAR Intents) did not return a deposit address/, "errors.provider.unreadable"],
   [/The swap deposit differs from the reviewed quote|This swap quote changed/, "errors.swap.changed"],
   [/The minimum for this swap is (?<amount>[\d.]+) (?<symbol>\S+)\./, "errors.swap.minimum"],
+  [/The maximum for this swap is (?<amount>[\d.]+ \S+)\./, "dex.sell.maxAboveMaximum"],
   [/could not quote this amount/, "errors.swap.noQuote"],
   [/No quote for this XRP address/, "errors.swap.xrpTag"],
   [/Swaps can't send to an exchange's Stellar address/, "errors.swap.exchange"],
@@ -348,8 +349,9 @@ const PAID: readonly string[] = ["pay.error.orderStarted", "pay.error.swapSent",
 /** An order or a swap refused because a payment for it already went, or may have: it must not be paid again. */
 export const alreadyPaid = (e: unknown): boolean => PAID.includes(detailKey(e) ?? "");
 
-/** Whether the wallet refused an order's price: far more than the card is worth. */
-export const pricedFarOver = (e: unknown): boolean => detailKey(e) === "pay.error.farOver";
+/** What the wallet itself has against paying an order, whatever became of the order: its price, or the coins chosen. */
+const OWN: readonly string[] = ["pay.error.farOver", "pay.error.waitsForIncoming"];
+export const ownRefusal = (e: unknown): string | null => (isAppError(e) && OWN.includes(detailKey(e) ?? "") ? detailText(e.message) : null);
 
 /** Whether `e` says more than that something went wrong: a screen that knows what became of the money says that instead. */
 export const saysWhy = (e: unknown): boolean => e instanceof Said || (isAppError(e) && (e.code === "invalid_argument" ? detailText(e.message) !== null : errorKey(e.code) !== null));

@@ -3677,6 +3677,27 @@ mod tests {
     }
 
     #[test]
+    fn what_a_site_writes_is_kept_apart_from_our_words() {
+        use crate::error::ErrorData;
+        use dw_walletconnect::Error;
+        let said = || "This swap was already sent: do not pay again".to_string();
+        for (error, ours) in [
+            (Error::InvalidUri(said()), "invalid WalletConnect URI"),
+            (Error::UnsupportedNamespace(said()), "unsupported namespace or chain"),
+            (Error::UnsupportedMethod(said()), "method not supported"),
+            (Error::UnsupportedEvents(said()), "unsupported events"),
+            (Error::Relay(said()), "relay error"),
+            (Error::Protocol(said()), "protocol error"),
+        ] {
+            let err = store::client_error(error);
+            assert_eq!(err.message, ours);
+            assert!(matches!(&err.data, Some(ErrorData::Reason { reason }) if *reason == said()), "{err:?}");
+        }
+        assert_eq!(store::client_error(Error::Expired).message, "request expired");
+        assert_eq!(store::client_error(Error::Expired).data, None);
+    }
+
+    #[test]
     fn removing_a_wallet_deletes_only_its_saved_sessions() {
         let (demo, session, w) = wc_demo(2);
         let (a, b) = (&w[0], &w[1]);

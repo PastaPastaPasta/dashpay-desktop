@@ -605,7 +605,6 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         preview={preview}
         assets={assets}
         catalogPending={catalog.isLoading}
-        nearError={nearError}
         onRetryCatalog={() => void catalog.refetch()}
         step={mode.step}
         setStep={(step) => setMode({ kind: "buy", step })}
@@ -1689,7 +1688,6 @@ export function BuyFlow({
   amountMask,
   assets,
   catalogPending,
-  nearError,
   onRetryCatalog,
   step,
   setStep,
@@ -1713,7 +1711,6 @@ export function BuyFlow({
   preview?: boolean;
   assets: DexAsset[];
   catalogPending: boolean;
-  nearError: string | null;
   onRetryCatalog: () => void;
   step: "amount" | "refund" | "deposit";
   setStep: (s: "amount" | "refund" | "deposit") => void;
@@ -1838,7 +1835,7 @@ export function BuyFlow({
       {step === "amount" && !catalogPending && buyAssets.length === 0 && (
         <section className="card-l1 dex-panel" data-testid="dex-buy-unavailable">
           <h2>{t("dex.buy.title")}</h2>
-          <p className="form-problem" role="alert">{nearError ?? t("dex.buy.unavailable")}</p>
+          <p className="form-problem" role="alert">{t("dex.buy.unavailable")}</p>
           <div className="dex-actions">
             <DashButton variant="tintedGray" onClick={onBackToPortal}>{t("dex.sell.back")}</DashButton>
             <DashButton variant="filledBlue" onClick={onRetryCatalog}>{t("dex.portal.retry")}</DashButton>

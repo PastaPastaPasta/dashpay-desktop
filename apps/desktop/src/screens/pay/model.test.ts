@@ -973,10 +973,15 @@ describe("a payment refused after its Dash moved", () => {
       expect([`${text}${movedNote(err(code), moved, text)}`, error]).toEqual([orderNotSent(), code]);
       expect(notSentOutcome(err(code)).text).not.toBe(orderNotSent());
     }
-    // The wallet's own refusal of the price is said too, and still nothing of what was paid.
-    const over = { ...err("invalid_argument"), message: "CTX asks for far more DASH than this card is worth. Get a new price." };
-    const { text: dear } = orderNotSentOutcome(over, "main");
-    expect(`${dear}${movedNote(over, moved, dear)}`).toBe(`This price is far more than the card is worth. Get a new price. ${orderNotSent()}`);
+    // What the wallet itself has against the payment is said too, and still nothing of what was paid.
+    for (const [message, own] of [
+      ["CTX asks for far more DASH than this card is worth. Get a new price.", "This price is far more than the card is worth. Get a new price."],
+      ["this payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm", "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm."],
+    ]) {
+      const refused = { ...err("invalid_argument"), message };
+      const { text: said } = orderNotSentOutcome(refused, "main");
+      expect(`${said}${movedNote(refused, moved, said)}`).toBe(`${own} ${orderNotSent()}`);
+    }
     expect(orderNotSentOutcome(err("uri.payment_request_paid"), "main").text).toBe(notSentOutcome(err("uri.payment_request_paid")).text);
     const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
     const { text } = orderNotSentOutcome(started, "main");

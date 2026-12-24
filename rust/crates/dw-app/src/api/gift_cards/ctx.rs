@@ -759,7 +759,7 @@ mod tests {
             "Card code ABCD-1234-EFGH already used", "No account for someone@example.com",
             "Pay at https://pay.example/dash", "Pay at pay.example/dash", "See www.shop.example for help",
             "Pay at pay.example", "Pay at pay.example/.", "Go to shop.pay.example:8080 to pay",
-            "お問い合わせはsomeone@example.comまで", "カードABCD-1234-EFGHは使用済みです", "支払いはpay.exampleで",
+            "お問い合わせはsomeone@example.comまで", "カードABCD-1234-EFGHは使用済みです", "支払いはpay.exampleで", "Pay at 支払い.example/x", "Оплатите на pay.рф/1", "Оплатите на pay.рф",
             "Код ABCD1234EFGH5678 уже использован",
         ] {
             assert_eq!(company_words(nothing), None, "{nothing}");

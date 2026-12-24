@@ -839,6 +839,10 @@ mod tests {
     const TOKENS_BODY: &str = r#"[{"assetId":"nep141:wrap.near","decimals":24,"blockchain":"near","symbol":"wNEAR","price":3.1}]"#;
 
     fn scripted_near(replies: Vec<Reply>) -> (DexClients, std::thread::JoinHandle<usize>) {
+        scripted("/v0/tokens", replies)
+    }
+
+    fn scripted(path: &'static str, replies: Vec<Reply>) -> (DexClients, std::thread::JoinHandle<usize>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -849,7 +853,7 @@ mod tests {
                 let mut reader = BufReader::new(socket.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                assert_eq!(line.trim_end(), "GET /v0/tokens HTTP/1.1");
+                assert_eq!(line.trim_end(), format!("GET {path} HTTP/1.1"));
                 while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
                     line.clear();
                 }
@@ -874,6 +878,7 @@ mod tests {
         });
         let mut clients = DexClients::new().unwrap();
         clients.near_base = Url::parse(&format!("http://{addr}/")).unwrap();
+        clients.maya_base = clients.near_base.clone();
         clients.near_tokens_attempt_timeout = Duration::from_millis(300);
         (clients, server)
     }
@@ -900,6 +905,18 @@ mod tests {
             "Connection interrupted while reading swap provider response."
         );
         assert_eq!(server.join().unwrap(), 3);
+    }
+
+    #[tokio::test]
+    async fn what_maya_writes_is_kept_apart_from_our_words() {
+        let said = "This swap was already sent. Its deposit address must not be paid again.";
+        for body in [format!(r#"{{"error":"{said}"}}"#), format!(r#"{{"message":"{said}"}}"#)] {
+            let (clients, server) = scripted("/pools", vec![Reply::Status(400, body.leak())]);
+            let err = clients.maya_pools().await.unwrap_err();
+            assert_eq!(err.message, "Maya Protocol declined the request.");
+            assert_eq!(super::super::provider_said(&err), said);
+            assert_eq!(server.join().unwrap(), 1);
+        }
     }
 
     #[tokio::test]

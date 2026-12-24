@@ -337,6 +337,11 @@ fn explain_near_quote_error(err: AppError, decimals: u8, symbol: &str) -> AppErr
             "The minimum for this swap is {} {symbol}.",
             base_units_to_human(digits, decimals)
         ))
+    } else if let Some(digits) = amount_after(said, "try at most ").filter(|d| d.bytes().any(|b| b != b'0')) {
+        fail(format!(
+            "The maximum for this swap is {} {symbol}.",
+            base_units_to_human(digits, decimals)
+        ))
     } else if said.trim().trim_end_matches('.').eq_ignore_ascii_case("failed to get quote") {
         fail("NEAR Intents could not quote this amount. Try a larger amount.")
     } else {
@@ -1101,14 +1106,14 @@ async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), 
     let (near_tokens, near_error) = match near_res {
         Ok(tokens) => (tokens, None),
         Err(e) => {
-            tracing::warn!("dex: NEAR Intents token load failed: {}", e.message);
+            tracing::warn!(said = provider_said(&e), "dex: NEAR Intents token load failed: {}", e.message);
             (Vec::new(), Some(e.message))
         }
     };
     let maya_pools = match maya_pools_res {
         Ok(pools) => pools,
         Err(e) => {
-            tracing::warn!("dex: Maya pools load failed: {}", e.message);
+            tracing::warn!(said = provider_said(&e), "dex: Maya pools load failed: {}", e.message);
             Vec::new()
         }
     };
@@ -2540,6 +2545,10 @@ mod tests {
         assert_eq!(
             explain("Amount is too low, Try At Least 8522.", 8, "BTC").message,
             "The minimum for this swap is 0.00008522 BTC."
+        );
+        assert_eq!(
+            explain("Amount is too high for bridge, try at most 250000000", 8, "BTC").message,
+            "The maximum for this swap is 2.5 BTC."
         );
     }
 
