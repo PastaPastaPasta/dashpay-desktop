@@ -31,7 +31,7 @@ const READS_AT_ONCE = 4;
  * one confirmation live two minutes, so a long list is not sent one by one. */
 const SENDS_AT_ONCE = 3;
 /** The reasons an evonode is left out that a later read may lift. */
-const WAITING: readonly SkipReason[] = ["checking", "unverified", "failed"];
+const WAITING: readonly SkipReason[] = ["checking", "unverified", "update", "failed"];
 
 type Choice = "payout" | "wallet" | "other";
 interface Reviewed {

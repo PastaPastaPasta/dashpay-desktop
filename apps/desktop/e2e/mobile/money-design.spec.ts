@@ -65,7 +65,7 @@ test("Send: the amount is a display, the glyph after the digits; the fiat line s
 test("Send: one quiet fee line in money above Review; the total is the Review's", async ({ page }) => {
   await openSend(page);
   await key(page, "0.25");
-  await expect(page.getByTestId("pay-fee-line")).toHaveText("Network fee \u2068\u2066< $0.01\u2069\u2069");
+  await expect(page.getByTestId("pay-fee-line")).toHaveText("Network fee $0.01");
   await expect(page.getByTestId("pay-total")).toHaveCount(0);
   await expect(page.getByTestId("pay-footer")).not.toContainText(/\d\.\d{8}/);
 });

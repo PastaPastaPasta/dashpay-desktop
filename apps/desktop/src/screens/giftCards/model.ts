@@ -3,6 +3,7 @@ import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, Bitre
 import { isAppError } from "../../api/backend";
 import { formatMinor, minorToDuffs, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
+import { typedAmount } from "../../format/typedAmount";
 
 export type ProviderId = "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 
@@ -841,7 +842,7 @@ export function chipDollars(cents: number): string {
 const CURRENCY_PREFIX_RE = /^[$€£¥₹₱₩₪฿₫₺₴₦₲₵₡\s]+/;
 
 export function parseCents(text: string): number | null {
-  const trimmed = text.trim().replace(CURRENCY_PREFIX_RE, "");
+  const trimmed = typedAmount(text.trim().replace(CURRENCY_PREFIX_RE, "")) ?? "";
   return /^\d{1,7}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
 }
 
@@ -853,7 +854,7 @@ export function amountProblem(
   range: { min: number; max: number; wholeDollarsOnly: boolean },
   currency = "USD",
 ): AmountProblem | null {
-  const typed = /^(\d+)(?:\.(\d+))?$/.exec(text.trim().replace(CURRENCY_PREFIX_RE, ""));
+  const typed = /^(\d+)(?:\.(\d+))?$/.exec(typedAmount(text.trim().replace(CURRENCY_PREFIX_RE, "")) ?? "");
   if (!typed) return "invalid";
   const fraction = typed[2] ?? "";
   const wholeOnly = range.wholeDollarsOnly || minorUnits(currency.trim().toUpperCase() || "USD") === 0;

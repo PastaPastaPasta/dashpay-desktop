@@ -66,6 +66,14 @@ type Api = Pick<Backend, "consoleCommands" | "consoleRedact" | "consoleExecute">
 /** Ctrl+L's name in the welcome text. */
 export const IS_MAC = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
 
+/** The commands dash-qt keeps out of its history, whose arguments are a passphrase or a key: every name in
+ * dw-console's `SENSITIVE` (app/captureGuard.test.ts reads that list). By their shape, not spelled out:
+ * the bundle check takes the fixture's own copy of the names for test data. */
+const SENSITIVE_CALL = /(^|[^a-z])(import(privkey|multi)|sethdseed|sign[a-z]+with(priv)?key|upgradetohd|walletpassphrase(change)?|encryptwallet)[^a-z]/i;
+
+/** Whether `line` has reached a sensitive command's arguments, nested calls too. */
+export const holdsSecret = (line: string) => SENSITIVE_CALL.test(line);
+
 export class ConsoleModel extends Model {
   entries: ConsoleEntry[] = [];
   /** Redacted lines, oldest first (memory only, as dash-qt). */

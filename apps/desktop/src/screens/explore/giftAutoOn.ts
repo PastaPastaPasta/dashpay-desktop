@@ -1,4 +1,5 @@
-// Gift cards are simply available: the first time Stores opens on a network, every provider that
+// Gift cards are simply available: once the user agreed to their sellers (services/agreed.ts) and
+// Stores is open on a network, every provider that
 // works there turns on by itself (the same per-network settings Settings holds: CTX everywhere;
 // PiggyCards, Bitrefill and CardsRelay's production server on mainnet, where CardsRelay's staging
 // server is on for testnet already), so no company is contacted before then. A network whose
@@ -18,7 +19,7 @@ type GiftPrefs = { giftCardsNetworks: string[]; ctxGiftCardsNetworks: string[]; 
 /** Whether any gift card provider is on for the network `dir`. */
 export const giftCardsOn = (p: GiftPrefs, dir: string) => p.giftCardsNetworks.includes(dir) || p.ctxGiftCardsNetworks.includes(dir) || p.bitrefillGiftCardsNetworks.includes(dir);
 
-/** While `active` (Stores is shown), turns the providers on once for an undecided network. A save
+/** While `active` (Stores is shown, the sellers agreed to), turns the providers on once for an undecided network. A save
  * that fails leaves the network undecided, so the next visit tries again. */
 export function useGiftCardsAutoOn(network: NetworkInfo, active: boolean) {
   const backend = useBackend();
