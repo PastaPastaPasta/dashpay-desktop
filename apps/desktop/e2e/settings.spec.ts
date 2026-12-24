@@ -656,6 +656,38 @@ test.describe("Backups", () => {
     await release();
   });
 
+  test("from Off, a number of backups asks first where the list could not be read again, whatever it said before", async ({ page }) => {
+    await settings(page, "backups");
+    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
+    await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    await expect(page.getByTestId("settings-backup-list-error")).toBeVisible();
+    // By the old list, two backups, keeping 3 deletes none.
+    await page.getByTestId("settings-backup-keep").selectOption("3");
+    const sheet = page.getByTestId("settings-backup-keep-sheet");
+    await expect(sheet).toContainText("each wallet's newest 3 automatic backups");
+    await expect(sheet).not.toContainText("The list shown counts");
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep-confirm").click();
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
+  });
+
+  test("an old empty list of backups doesn't say there are none once a read failed", async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+    await command(page, { kind: "navigate", route: "settings" });
+    await page.getByTestId("settings-tabs-backups").click();
+    const none = page.getByTestId("settings-automatic-backups").getByText("No automatic backup yet.");
+    await expect(none).toBeVisible();
+    await page.getByTestId("settings-tabs-general").click();
+    await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+    await page.getByTestId("settings-tabs-backups").click();
+    await expect(page.getByTestId("settings-backup-list-error")).toBeVisible();
+    await expect(none).toHaveCount(0);
+  });
+
   test("Show Folder opens the backup folder in the file manager, and says why when it can't", async ({ page }) => {
     await settings(page, "backups");
     await page.getByTestId("settings-show-folder").click();
