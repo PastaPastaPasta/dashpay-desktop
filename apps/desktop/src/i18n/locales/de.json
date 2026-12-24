@@ -6381,7 +6381,7 @@
   "shell.status.showSync": "Synchronisierungsfortschritt anzeigen",
   "shell.status.showSyncPercent": "{state} {percent} – Synchronisierungsfortschritt anzeigen",
   "shell.status.showSyncState": "{state} – Synchronisierungsfortschritt anzeigen",
-  "shell.status.syncProgress": "Synchronisierungsfortschritt",
+  "shell.status.syncProgress": "Fortschritt der Synchronisierung",
   "shell.status.synced": "Synchronisiert",
   "shell.status.synchronizing": "Synchronisierung mit dem Netzwerk läuft…",
   "shell.status.syncing": "Synchronisierung",
