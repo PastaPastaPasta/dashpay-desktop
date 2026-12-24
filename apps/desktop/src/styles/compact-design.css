@@ -2433,9 +2433,11 @@
   }
 
   /* Each cell takes its share and gives some back when the line is full (a large text size): a long
-     caption wraps under its amount, so every balance stays on screen. */
+     caption wraps under its amount, so every balance stays on screen. None gives up room its amount
+     needs: that would draw it over the next balance's glyph. */
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot) {
     flex: 1 1 auto;
+    min-width: min-content;
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
@@ -2484,6 +2486,14 @@
     grid-column: 1;
     width: 18px;
     height: 18px;
+  }
+
+  /* On the narrowest phones the cells close up, so three amounts fit side by side at the largest text size. */
+  @media (max-width: 339px) {
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
+      column-gap: 2px;
+      padding-inline: 3px;
+    }
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-amounts, .breakdown-cell > .breakdown-amount) {
