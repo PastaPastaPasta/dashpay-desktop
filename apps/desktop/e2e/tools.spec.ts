@@ -525,7 +525,7 @@ test.describe("PSBT", () => {
     await createUnsignedFromDetails(page);
     await expect(page.getByTestId("tools-tabs-psbt")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("psbt-message")).toHaveText("The PSBT has been copied to the clipboard. You can also save it.");
-    await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50000000 tDASH to ${PAYEE}`);
+    await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50 tDASH to ${PAYEE}`);
     expect(await copied(page)).toMatch(/^[A-Za-z0-9+/]+=*$/);
     // Nothing was signed or sent.
     expect(await world(page, (w) => w.tools.broadcasts.length)).toBe(0);

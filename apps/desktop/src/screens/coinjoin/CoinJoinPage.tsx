@@ -18,7 +18,7 @@ import { DataList } from "../../components/DataList";
 import { Sheet } from "../../components/sheet";
 import { DetailRow } from "../../components/detail";
 import { CoinJoinText, LEVELS, lockLine, levelOf, pageFacts, poolMessageText, POOL_STATE_TEXT, settingsFailureText } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinBalance, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useCoinJoinExact, useCoinJoinSettings, useCoinJoinView, useMaskedAmount, useOneMixButton, useSaveCoinJoinSettings } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff } from "../../shielded/spends";
@@ -47,7 +47,7 @@ function PhoneCoinJoinPage({ walletId, network }: { walletId: string; network: N
   const id = useId();
   const [explainer, setExplainer] = useState(false);
   const explainerOpener = useRef<HTMLButtonElement>(null);
-  const amount = useCoinJoinBalance(network);
+  const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const running = status !== undefined && status.state !== "idle";
   // A phone is off whenever nothing runs: its guard turns CoinJoin off too (`coinjoin/phoneGuard`).
@@ -214,7 +214,7 @@ function WindowCoinJoinPage({ walletId, network }: { walletId: string; network: 
     closeExplainer();
     act.press("start");
   };
-  const amount = useCoinJoinBalance(network);
+  const amount = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const facts = pageFacts(view, status ? (masked ?? amount(status.balances.fullyMixed)) : null);
   const caveat = lockNote && (
@@ -335,7 +335,7 @@ function MoveMixedCard({ walletId, network, status }: { walletId: string; networ
   const returnFlow = returnToCoreFor(b, walletId);
   useModel(flow);
   useModel(returnFlow);
-  const plain = useCoinJoinBalance(network);
+  const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
   const shownAmount = (duffs: number) => masked ?? plain(duffs);
   const id = useId();
@@ -487,7 +487,7 @@ function SessionDetails({ status, network }: { status: CoinJoinStatus; network: 
 
 function SessionDetailsBody({ status, network }: { status: CoinJoinStatus; network: NetworkInfo }) {
   const t = useT();
-  const amount = useCoinJoinAmount(network);
+  const amount = useCoinJoinExact(network);
   const masked = useMaskedAmount(network);
   const shown = (duffs: number) => masked ?? amount(duffs);
   const { progress, amountAndRounds: ar } = status;

@@ -70,12 +70,12 @@ function useStacked(open: RefObject<HTMLDivElement | null>, on: boolean): boolea
   return on && stacked;
 }
 
-/** An amount in a notice's title, as the balances write it: its figure (in the caller's `style`) and
+/** An amount in a notice's title, as the balances write it: its figure, short, and
  * the Dash mark, or the unit's name for a unit smaller than a Dash. */
-export function useNoticeAmount(network: NetworkInfo, style: "compact" | "brief"): (duffs: number) => ReactNode {
+export function useNoticeAmount(network: NetworkInfo): (duffs: number) => ReactNode {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs) => (discreet ? shown.masked() : <AmountText text={shown[style](duffs, false)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />);
+  return (duffs) => (discreet ? shown.masked() : <AmountText text={shown.brief(duffs)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />);
 }
 
 export type NoticeRowProps = {

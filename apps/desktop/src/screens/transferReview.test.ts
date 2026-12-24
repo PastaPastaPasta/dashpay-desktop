@@ -9,7 +9,7 @@ import * as copyModule from "../components/copy";
 import { payoutFeeCredits, reviewDuffs, takenDuffs } from "../components/ReviewSummary";
 import { copyWithToast } from "../components/toast";
 import { MoveMixedFlow, planFee, planReceives, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
-import { full } from "../format/amount";
+import { exact } from "../format/amount";
 import { PlatformFundFlow } from "../platform/fund";
 import { PlatformMoveFlow } from "../platform/move";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
@@ -28,7 +28,7 @@ const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as co
 const to = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 const never = () => new Promise<never>(() => undefined);
 const b = new Proxy({}, { get: () => never }) as Backend;
-const duffs = (value: number) => `${full(value, false)} tDASH`;
+const duffs = (value: number) => `${exact(value, false)} tDASH`;
 const credits = (value: string) => duffs(creditsToDuffs(value));
 const fmt = { duffs, credits };
 

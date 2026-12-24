@@ -499,7 +499,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await navigate(page, "coinJoin");
     await expect(page.getByTestId("coinjoin-mix-amount")).toBeVisible();
     await page.getByTestId("mix-amount-amount").fill("3");
-    await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 3.00000000 tDASH is fully mixed.");
+    await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 3.00 tDASH is fully mixed.");
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing may use up to");
     await page.getByTestId("mix-amount-start").click();
     await expect(page.getByTestId("mix-amount-line")).toContainText("Mixing started");
@@ -535,10 +535,10 @@ test("the first mix-an-amount start explains CoinJoin, then starts from the expl
 test("mix an amount says plainly what the mixer cannot take, and starts nothing", async ({ page }) => {
   const errors = await openPage(page, "coinjoin-enabled");
   await page.getByTestId("mix-amount-amount").fill("0.001");
-  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mix whole Dash, such as 2.00000000 tDASH.");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("Mix whole Dash, such as 2.00 tDASH.");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
   await page.getByTestId("mix-amount-amount").fill("1");
-  await expect(page.getByTestId("mix-amount-line")).toHaveText("You need at least 2.00000000 tDASH to mix.");
+  await expect(page.getByTestId("mix-amount-line")).toHaveText("You need at least 2.00 tDASH to mix.");
   await expect(page.getByTestId("mix-amount-start")).toBeDisabled();
   await page.getByTestId("mix-amount-amount").fill("100000");
   await expect(page.getByTestId("mix-amount-line")).toContainText("available to mix");
@@ -602,7 +602,7 @@ test("with no amount typed, the page says which target Start mixes toward, and n
   const errors = await openPage(page, "coinjoin-enabled");
   const line = page.getByTestId("coinjoin-start-toward");
   // The settings' 1,000 DASH target, capped at what this wallet can mix.
-  await expect(line).toHaveText(/^Mixes up to 30\.19698287 tDASH\.$/);
+  await expect(line).toHaveText(/^Mixes up to 30\.19 tDASH\.$/);
   await page.getByTestId("mix-amount-amount").fill("3");
   await expect(line).toHaveCount(0);
   expect(errors).toEqual([]);

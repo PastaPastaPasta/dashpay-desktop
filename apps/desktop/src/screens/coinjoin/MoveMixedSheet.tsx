@@ -24,7 +24,7 @@ import {
   shieldResultText,
   type MoveMixedFlow,
 } from "../../coinjoin/move";
-import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useMaskedAmount } from "../../coinjoin/queries";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useShieldedStatus } from "../../api/queries";
@@ -49,12 +49,10 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
   const phone = usePhoneAmount();
   useModel(flow);
   const shieldedStatus = useShieldedStatus(flow.walletId).data;
-  const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
-  const amount = (duffs: number) => masked ?? plain(duffs);
   const display = useDisplay(network);
   const exact = (duffs: number) => masked ?? display.withUnit(duffs);
-  const credits = (c: string) => amount(creditsToDuffs(c));
+  const credits = (c: string) => exact(creditsToDuffs(c));
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result, shieldQuote: quote, consolidation } = flow;
@@ -64,9 +62,9 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
       : flow.shielded
         ? { kind: "shielded" as const, ...shieldResultText(flow.shielded) }
         : result && flow.combined
-          ? { ...combineResultText(result, amount), combined: true }
+          ? { ...combineResultText(result, exact), combined: true }
           : result
-            ? resultText(result, amount)
+            ? resultText(result, exact)
             : null;
   const shield = flow.shielded;
   const shieldApplied = shield?.state.kind === "applied" ? shield.state : null;
@@ -77,7 +75,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
       {MOVE_COPY.planChanged}
     </p>
   );
-  const mixedRows = (fully: number, partly: number, figure = amount) => (
+  const mixedRows = (fully: number, partly: number, figure = exact) => (
     <>
       <Row label={MOVE_COPY.confirm.fullyMixed} value={figure(fully)} testId="move-mixed-fully" />
       <Row label={MOVE_COPY.confirm.notFullyMixed} value={figure(partly)} testId="move-mixed-partly" />
@@ -197,10 +195,10 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
               <dl
                 className="detail-list topup-quote"
                 data-testid="move-mixed-plan"
-                {...summaryMark(t("components.pinStep.combine", { coins: String(consolidation.chunks.reduce((n, c) => n + c.inputs, 0)), amount: amount(planFee(consolidation)) }))}
+                {...summaryMark(t("components.pinStep.combine", { coins: String(consolidation.chunks.reduce((n, c) => n + c.inputs, 0)), amount: exact(planFee(consolidation)) }))}
               >
                 {mixedRows(consolidation.fullyMixed, consolidation.notFullyMixed)}
-                <Row label={MOVE_COPY.confirm.fee} value={amount(planFee(consolidation))} testId="move-mixed-fee" />
+                <Row label={MOVE_COPY.confirm.fee} value={exact(planFee(consolidation))} testId="move-mixed-fee" />
                 <Row label={MOVE_COPY.combine.after} value={String(consolidation.coinsAfter)} testId="move-mixed-coins-after" total />
               </dl>
               <p className="sheet-text" data-testid="move-mixed-transactions">
@@ -264,7 +262,7 @@ export function MoveMixedSheet({ flow, network }: { flow: MoveMixedFlow; network
           {step === "refused" && (
             <>
               <p className="form-problem" role="alert" data-testid="move-mixed-refusal">
-                {refusalText(flow, amount, shieldedWait(shieldedStatus))}
+                {refusalText(flow, exact, shieldedWait(shieldedStatus))}
               </p>
               <div className="sheet-actions">
                 {canRetry(flow.error) && (
