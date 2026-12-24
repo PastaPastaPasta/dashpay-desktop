@@ -578,9 +578,10 @@ export interface PayFunding {
   run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
 }
 
-/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
+/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is.
+ * `moved`: Dash moved for the payment, or may have. */
 export class PayFundingRefused extends Said {
-  constructor(readonly text: string) {
+  constructor(readonly text: string, readonly moved = false) {
     super(text);
   }
 }
@@ -739,8 +740,8 @@ export type Outcome =
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
   /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate.
-   * `error`: the engine's refusal, shown under Details (B-29). */
-  | { kind: "failed"; text: string; review?: true; error?: string };
+   * `error`: the engine's refusal, shown under Details (B-29). `moved`: Dash moved for it from another balance. */
+  | { kind: "failed"; text: string; review?: true; error?: string; moved?: true };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
   Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });

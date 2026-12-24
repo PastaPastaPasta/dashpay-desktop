@@ -12,7 +12,7 @@ import { InfoTip } from "../../components/InfoTip";
 import { ui, useUi, type ExploreTabId } from "../../app/ui";
 import { useExploreConsent, useExploreStatus, useExploreSync } from "../../explore/queries";
 import { checkedThisRun, exploreRemoved, setExploreRemoved } from "../../explore/removed";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { MyGiftCards } from "../giftCards/GiftCards";
 import { CARDSRELAY_NETWORKS } from "../giftCards/model";
 import { Page, Tabs } from "../Routes";
@@ -253,7 +253,7 @@ function DirectoryFooter({ net }: { net: string }) {
   const status = useExploreStatus(net);
   const s = status.data;
   if (!s?.installed) return null;
-  const date = new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(new Date(s.installed.timestamp));
+  const date = new Intl.DateTimeFormat(formatLocale(undefined), { dateStyle: "medium" }).format(new Date(s.installed.timestamp));
   const count = t("explore.footer.places", { count: s.installed.merchants + s.installed.atms });
   return (
     <footer className="explore-footer" data-testid="explore-footer">

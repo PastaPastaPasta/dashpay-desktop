@@ -39,7 +39,7 @@ import { useFiat, useRates } from "../../fiat/rates";
 import { duffsToMinor, formatMinor } from "../../format/fiat";
 import { display, useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
-import { useT, type Translate } from "../../i18n";
+import { t as tNow, useT, type Translate } from "../../i18n";
 import { Page } from "../Routes";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { ExternalAmountFields, useDenominationSwitch, useExternalUnits } from "../pay/ExternalAmountFields";
@@ -98,9 +98,9 @@ function fmtUsd(price: number): string {
 
 function fmtDuration(seconds: number | null): string {
   if (!seconds || seconds <= 0) return "—";
-  if (seconds < 60) return `~${seconds}s`;
+  if (seconds < 60) return tNow("dex.time.seconds", { count: seconds });
   const mins = Math.max(1, Math.round(seconds / 60));
-  return `~${mins} min`;
+  return tNow("dex.time.minutes", { count: mins });
 }
 
 function fmtCountdown(expiresAt: number | null, nowSec: number): string | null {
@@ -286,9 +286,10 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       });
       return true;
     },
+    ended: () => !attempt?.deposit.active || lockedForPayment(),
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, walletId]);
+  }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, lockedForPayment, walletId]);
 }
 
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */

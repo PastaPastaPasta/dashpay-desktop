@@ -10,7 +10,7 @@ const SWAPS = [
   { direction: "buy", fromAmount: "48211.123456", toAmount: "1234.56789012", symbol: "USDC", status: "incomplete" },
 ] as const;
 
-const LANGUAGES = ["en", "de", "es", "fr", "it", "pt-BR", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGUAGES = ["en", "de", "es", "fr", "it", "pl", "pt-BR", "ru", "tr", "uk", "zh-Hans", "ja", "ko", "ar"];
 
 async function openSwap(page: Page, swap: (typeof SWAPS)[number]) {
   await openPhone(page, "funded", "light", "&network=mainnet");
@@ -70,7 +70,7 @@ const problemsOf = (page: Page) =>
     return [...found];
   });
 
-for (const swap of SWAPS) for (const scale of [1, 1.3, 1.5]) {
+for (const swap of SWAPS) for (const scale of [1, 1.15, 1.3, 1.5]) {
   const text = swap.direction === "sell"
     ? `${swap.fromAmount} DASH → ${swap.toAmount} ${swap.symbol}`
     : `${swap.fromAmount} ${swap.symbol} → ${swap.toAmount} DASH`;

@@ -7,7 +7,7 @@ import { openPhone, settle } from "./phone";
 
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
 
 async function openFrom(page: Page, project: string, source: "shielded" | "platform", lang: string) {
   await page.setViewportSize({ width: 360, height: 740 });
