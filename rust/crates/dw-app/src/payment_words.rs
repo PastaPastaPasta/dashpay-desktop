@@ -2,7 +2,7 @@
 //! and whom it pays, from the terms the approval binds
 //! (`dw_engine::PaymentTerms`), never from the window's words. The phrases
 //! are the PIN step's (`components.pinStep` of the renderer's catalog;
-//! `the_phrases_are_the_pin_steps` compares them).
+//! its `promptWords.test.ts` compares them).
 
 use std::collections::VecDeque;
 use std::sync::Mutex;
