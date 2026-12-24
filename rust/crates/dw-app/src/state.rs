@@ -974,6 +974,7 @@ impl AppState {
     }
 
     /// Locks the open wallet for the rest of the process.
+    #[cfg(desktop)]
     pub(crate) fn lock_for_quit(&self) {
         (self.quit_lock())();
     }
