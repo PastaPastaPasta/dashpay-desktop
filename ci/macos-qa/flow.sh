@@ -220,7 +220,7 @@ updates() {
     elif ((rc == 0)) && ! jq -e '(.assets | map(.name)) as $names | ($names | index("stable-update.json")) != null and ($names | index("stable-update.json.asc")) != null' "$latest" >/dev/null; then
       no_feed=1
     fi
-    if ((no_feed)) && [[ "$r" == "No update information has been published." ]]; then
+    if ((no_feed)) && [[ "$r" == "No update information has been published"* ]]; then
       echo "update check has the expected no-Latest result: $r"
     else
       echo "update check result: $r"
