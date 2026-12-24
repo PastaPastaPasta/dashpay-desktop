@@ -136,6 +136,20 @@ for (const theme of THEMES) {
     await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
     expect(errors).toEqual([]);
   });
+
+  test(`a newer Platform leaves out the owner-key evonode only ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme, "mn-evonodes-keys");
+    await page.evaluate(() => { window.__dwFixture!.world.masternodes.newerPlatform = true; });
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    const all = page.getByTestId("mn-withdraw-all");
+    const guildRow = all.getByTestId(`mn-withdraw-all-node-${GUILD}`);
+    await expect(guildRow).toContainText("Update DashPay Desktop to use the owner key");
+    await expect(guildRow.getByRole("checkbox")).toBeDisabled();
+    await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2 evonodes");
+    await shot(page, "newer-platform", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 }
 
 test("a key file the app reads itself imports the same keys, and the summary offers the withdrawal", async ({ page }) => {

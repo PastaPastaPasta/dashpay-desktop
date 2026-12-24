@@ -1,6 +1,6 @@
 // Tools ▸ PSBT (QT-076…079): the Swift `PSBTViewModel`, ported. Load a PSBT from a file (binary
 // or base64, under 100 MiB) or a pasted base64 text (U-05 D16), or take the one Pay's Create
-// Unsigned made (D18); dash-qt's PSBT Operations lines and status; Sign under a spend grant that
+// Unsigned made (D18); dash-qt's PSBT Operations lines and status; Sign under a payment grant that
 // covers what leaves the wallet (D17); Broadcast; Copy; Save as a binary `.psbt` (D2).
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
@@ -317,7 +317,7 @@ export class PsbtModel extends Model {
       }
       const said = namedElsewhere({ head: t("components.pinStep.signTotal", { amount: this.#amount(a.total) }), tail: "" });
       const signed = await grants.withGrant(
-        { kind: "spend", maxDuffs: a.total },
+        { kind: "payment", maxDuffs: a.total, to: { kind: "psbt", psbt } },
         walletId,
         (grant) => (device ? this.api.trezorSignPsbt(walletId, psbt, grant.id) : this.api.signPsbt(walletId, psbt, grant.id)),
         since,

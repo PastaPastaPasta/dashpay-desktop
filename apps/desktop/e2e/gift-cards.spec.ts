@@ -54,10 +54,6 @@ async function pickCountry(page: Page, code: string) {
 
 /** PiggyCards' sign-up in its account panel. */
 async function piggySignUp(page: Page, email = "fixture@example.invalid", checkDisabled = false) {
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").click();
-  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   if (checkDisabled) await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -380,10 +376,10 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
-  // The fixture quote, 0.12345678 DASH, and its 226-duff network fee.
-  await expect(short).toContainText("0.12345904 DASH needed with the network fee; you have 0.05 DASH");
+  // The fixture quote, 0.12345678 DASH, and its 22,600-duff network fee.
+  await expect(short).toContainText("0.12368278 DASH needed with the network fee; you have 0.05 DASH");
   await expect(short).toContainText("Nothing was paid");
-  await expect(short).toContainText("Add 0.07345904 DASH");
+  await expect(short).toContainText("Add 0.07368278 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await expect(page.getByText("PiggyCards hasn't confirmed this price", { exact: false })).toHaveCount(0);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
@@ -524,10 +520,6 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await openAccounts(page);
   const terms = page.getByLabel("I accept the PiggyCards terms and conditions");
   const signUp = async (email: string) => {
-    await page.getByLabel("First name").fill("Fixture");
-    await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").click();
-    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();

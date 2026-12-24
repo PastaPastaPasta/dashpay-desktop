@@ -42,7 +42,7 @@ async function openTopUp(page: Page) {
 /** Every new grant's cap since `from`, in duffs: a credits cap rounded up. */
 const capsSince = (page: Page, from: number) =>
   page.evaluate((n) => {
-    const moving = window.__dwFixture!.world.grants.slice(n).map((g) => g.grant.purpose as { kind: string; maxDuffs?: number; maxCredits?: string }).filter((p) => ["spend", "platformOp", "shieldPayment"].includes(p.kind));
+    const moving = window.__dwFixture!.world.grants.slice(n).map((g) => g.grant.purpose as { kind: string; maxDuffs?: number; maxCredits?: string }).filter((p) => ["spend", "payment", "platformOp", "shieldPayment"].includes(p.kind));
     return moving.map((p) => (p.maxDuffs ?? 0) + Math.ceil(Number(p.maxCredits ?? "0") / 1000));
   }, from);
 

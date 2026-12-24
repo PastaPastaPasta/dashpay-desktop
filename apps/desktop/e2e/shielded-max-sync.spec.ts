@@ -150,7 +150,7 @@ test.describe("Pay from Shielded: Max", () => {
     await openPay(page, "funded");
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-max").click();
-    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24684808");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     expect(await callsOf(page, "shielded_send_quote")).toBe(0);
     expect(await callsOf(page, "unshield_quote")).toBe(0);
@@ -169,7 +169,7 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
     await recordFooter(page);
     await release(page);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24684808");
     await expect(page.getByTestId("pay-max").locator(".spinner")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     expect(await footerTexts(page)).not.toContain("Enter an address and an amount first.");

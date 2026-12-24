@@ -60,8 +60,31 @@ are version 2 (§2), and version 1 bundles are still read (§5).
 Every bundle has a **backup key** of its own: 32 random bytes drawn when the bundle is written.
 It seals the records and the payload; the slot wraps only it. Nothing in a bundle unwraps the
 source vault's data key (DEK) (review H2): a backup's passphrase opens that backup only — not
-`vault.dwv`, not the vault's other wallets, not wallets added later, and a later passphrase change
-or `encrypt` is not undone by an old backup.
+`vault.dwv`, not the vault's other wallets, not wallets added later.
+
+A file the user saved keeps the passphrase it was written under. The app's automatic backups follow
+the vault's when it is changed to one the user types: once the wallets' backups under it are written, the
+slot of each older automatic one this vault wrote is rewritten for it (`reseal_backup_bundle`); the records,
+payload and header line stay byte for byte. Nothing is deleted. Rewritten is only a regular file, in a
+`backups` folder that is not a link, that is on the bytes read a whole backup with `automatic: true` of the
+wallet its name names and of this network. The new file is synced, read back and its folder synced before it
+takes the old one's place, and only while that still holds the bytes read, so a failure or a stop at any step
+leaves the one or the other, whole. What can't be told stays as it is; what could not be read or written is
+tried again after the next start. A version 1 bundle, which has no key of its own, stays as it is.
+
+After a recovery with a recovery phrase the replaced vault's automatic backups and its file
+(`vault.dwv.replaced-*`) stay and open with its passphrase. Rotation (QT-116) counts and deletes the backups
+like any other; the file has no count and stays.
+
+The vault says that copies are to follow in the write that sets the passphrase (`slot_p.copies_follow`);
+`backup.copies_followed` in `settings_kv` holds the slot's salt once they have. While the vault counts as
+opened by a device's secret (`set_device_bound`: a phone that has not yet forgotten its old one) no backup is
+written, so nothing follows until it has. A slot an earlier version wrote does not say; it counts as marked
+where the host knows that no device secret opens the vault, so copies left from before the update follow at
+the first unlock after it that brings the backup key: with the passphrase, or with Touch ID or Windows Hello on a
+computer. A phone's biometric unlock brings none, and the passphrase given later goes on. A secret nobody types
+(a PIN's or the device lock's) never has the mark, so a move to one, or a move away from one that did not finish,
+leaves the older copies as they are.
 
 The DEK is not rotated on `encrypt` or `change_passphrase`: slot B (quick unlock) wraps it under a
 key only the OS biometric store holds, automatic `vault_key` bundles and version 1 bundles are

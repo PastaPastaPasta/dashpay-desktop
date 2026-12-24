@@ -22,6 +22,7 @@ import { t as translate, useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
 import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, ShieldedMoveStopped, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
+import { shieldedAddressLength } from "../shielded/addressLength";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
 import { coreMaxNotes } from "../transfer/model";
@@ -506,6 +507,23 @@ export function useShieldedReceiveContent(walletId: string, network: NetworkInfo
     /** The address on show, for a screen that draws it its own way (a phone's Receive). */
     address: shown ? address.data.address : null,
     ready: !!shown,
+    /** The address is being read, with no other wait (a bind, a sync, a refusal) before it. */
+    loading: !spendsOff && gate === "address" && !address.isError && !address.data,
+    loadingLabel: C.receive.loading,
+    /** While it is read: the address line and scan lines to come, with filler of the address's length in its place. */
+    addressRoom: (
+      <>
+        <p className="withdraw-to">
+          <CopyValue value={"0".repeat(shieldedAddressLength(network.kind))} action={tr("transfer.shielded.receive.copyAddress")} mono line />
+        </p>
+        {scanning && (
+          <div className="shielded-receive-scan">
+            <p className="field-hint">{SHIELDED_SYNC_COPY.progress(percent === null ? null : percentText(percent))}</p>
+            <p className="field-hint">{C.receive.early}</p>
+          </div>
+        )}
+      </>
+    ),
     text: <p className="sheet-text">{C.receive.text}</p>,
     before,
     after: shown ? (

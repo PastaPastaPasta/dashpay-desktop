@@ -4,7 +4,8 @@ Stable builds of DashPay Desktop update themselves from one signed file on the L
 update manifest. Only two OpenPGP keys can sign it, and both are pinned into the app at build time: the stable release key, which CI
 holds in the locked `stable-signing` environment ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)), and the owner's own key as
 the offline backup. No minisign key signs the stable track, and the candidate track's CI keys are refused on it. Stable updates are on from
-1.0. The release-candidate track keeps its own CI key and feed ([`updater.md`](updater.md)).
+1.0. Release candidates after 1.0.1-rc.2 read this manifest too, with the same keys and checks, so they are offered the
+stable release. The release-candidate track keeps its own CI key and feed ([`updater.md`](updater.md)).
 
 ## The keys
 
@@ -24,7 +25,8 @@ refreshed export. Copies on an older build after that date accept only the relea
 
 ## The manifest
 
-A stable build (`DW_ENABLE_UPDATER=1`) reads two assets of the Latest release:
+A stable build (`DW_ENABLE_UPDATER=1`) and a release candidate (`DW_RC_UPDATER=1`) read two assets of the Latest
+release:
 
 - `https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json`
 - `https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json.asc`, an

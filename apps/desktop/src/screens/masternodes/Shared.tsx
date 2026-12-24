@@ -19,7 +19,7 @@ import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { chainOf, useDisplay } from "../../format/display";
 import { shortDate } from "../../governance/model";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { useMasternodeOperations, useMasternodes, useMasternodesRefresh, useSharedCapability, useSharedSession, useSharedSessions, useSharedUnreadable } from "../../masternodes/queries";
 import { rowName } from "../../masternodes/model";
 import { handoffRefusedText, togetherOperation } from "../../masternodes/operations";
@@ -1441,7 +1441,7 @@ function FeeSheet({ wallet, network, session, onDone }: { wallet: WalletSummary;
           <label htmlFor={id}>{t(`${P}.feeSheet.label`)}</label>
           <input id={id} inputMode="numeric" data-testid="sh-fee-input" value={fee} onChange={(e) => setFee(e.target.value)} />
           {typed !== null && <span className="mg-field-help" data-testid="sh-fee-dash">{dash(typed)}</span>}
-          {duffs === null && <span className="mg-field-help">{t(`${P}.feeSheet.range`, { max: MAX_SHARED_FEE.toLocaleString(), maxDash: dash(MAX_SHARED_FEE) })}</span>}
+          {duffs === null && <span className="mg-field-help">{t(`${P}.feeSheet.range`, { max: MAX_SHARED_FEE.toLocaleString(formatLocale(undefined)), maxDash: dash(MAX_SHARED_FEE) })}</span>}
         </div>
         <p className="form-problem" role="alert">
           {error}

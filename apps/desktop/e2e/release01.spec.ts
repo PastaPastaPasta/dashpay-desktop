@@ -291,10 +291,16 @@ test.describe("network choice", () => {
   type Knobs = NonNullable<NonNullable<Window["__dwFixture"]>["world"]["networkSwitch"]>;
   const setKnobs = (page: Page, knobs: Knobs) => page.evaluate((k) => void (window.__dwFixture!.world.networkSwitch = k), knobs);
 
+  const openAdvanced = async (page: Page) => {
+    const details = page.getByTestId("onboarding-advanced");
+    if ((await details.getAttribute("open")) === null) await details.locator("summary").click();
+  };
+
   for (const theme of FUNCTIONAL_THEMES) {
     test(`a damaged switch target offers recovery for that network (${theme})`, async ({ page }) => {
       const errors = await open(page, "no-wallet-mainnet", theme);
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
+      await openAdvanced(page);
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
       await setKnobs(page, { damaged: "testnet" });
       const testnet = page.getByTestId("onboarding-network-testnet");
       await testnet.click();
@@ -305,9 +311,11 @@ test.describe("network choice", () => {
       await shot(page, `${theme}-damaged-switch`);
 
       await refusal.getByRole("button", { name: "Back", exact: true }).click();
-      // Still a first run: nothing was chosen, so no network is pressed or open.
-      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
-      await expect(page.getByTestId("onboarding-create")).toBeDisabled();
+      // Still a first run: no network is open, Mainnet is the default, actions stay ready.
+      await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+      expect(await world(page, (w) => w.pending.networkChoice?.saved)).toBe(false);
+      await openAdvanced(page);
+      await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
       await testnet.click();
       await refusal.getByRole("button", { name: "Set up from recovery phrase" }).click();
       await expect(page.getByTestId("recover-confirm")).toContainText("/home/user/.local/share/dashwallet/testnet");
@@ -321,16 +329,19 @@ test.describe("network choice", () => {
     });
   }
 
-  test("Welcome offers the choice, mainnet or testnet", async ({ page }) => {
+  test("Welcome offers the choice under Advanced options, mainnet or testnet", async ({ page }) => {
     await open(page, "no-wallet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("onboarding-network")).toBeHidden();
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await shot(page, "light-onboarding-welcome");
   });
 
   test("a testnet launch selects the network in use and explains the next start", async ({ page }) => {
     await page.goto(fixtureUrl("no-wallet", "light", "&network=testnet"));
     await page.getByTestId("onboarding-welcome").waitFor();
+    await openAdvanced(page);
     await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
     await expect(page.getByTestId("onboarding-network-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
@@ -343,18 +354,27 @@ test.describe("network choice", () => {
     await expect(page.getByTestId("settings-network-choice-pinned")).toHaveText("Testnet is in use now. Mainnet is used from the next start.");
   });
 
-  test("Welcome on a first run: no network opens before the choice; choosing Testnet opens it at once, and Create goes on", async ({ page }, info) => {
+  test("Welcome on a first run: no network opens before acting; Advanced switches to Testnet and back to Mainnet", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    // #1867: nothing is open, so nothing syncs, until a network is chosen; no segment is pressed and
-    // neither way to add a wallet goes on.
+    // #1867: nothing is open until the user acts; Mainnet is the default under closed Advanced
+    // options and every action button works at once.
     await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "false");
-    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
-    await expect(page.getByTestId("onboarding-restore")).toBeDisabled();
+    await expect(page.getByTestId("onboarding-network-capsule")).toHaveCount(0);
+    await expect(page.getByTestId("onboarding-network")).toBeHidden();
+    for (const id of ["onboarding-create", "onboarding-restore", "onboarding-restore-file", "onboarding-trezor"]) {
+      await expect(page.getByTestId(id)).toBeEnabled();
+    }
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
+    expect(await world(page, (w) => w.pending.networkChoice?.saved)).toBe(false);
     await shot(page, "light-onboarding-first-run");
-    // The switch is held: the blocking card is up and neither action may go on.
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "false");
+    // Mainnet is already the default: clicking it opens nothing.
+    await page.getByTestId("onboarding-network-mainnet").click();
+    await expect(page.getByTestId("network-switching")).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
+    // The switch is held: the blocking card is up and no action may go on.
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("switch_network"));
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
@@ -366,13 +386,136 @@ test.describe("network choice", () => {
     await shot(page, "light-onboarding-network-switching");
     await release.evaluate((r) => (r as () => void)());
     await expect.poll(() => activeNetwork(page)).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+    await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+    await expect(page.getByTestId("onboarding-network")).toBeHidden();
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled, held reply included)", description: String(Date.now() - started) });
     await expect(page.getByTestId("onboarding-restore")).toBeEnabled();
     await expect(page.getByTestId("network-switching")).toHaveCount(0);
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+    // A user on Testnet can go back to Mainnet before any wallet exists.
+    await page.getByTestId("onboarding-network-mainnet").click();
+    await expect.poll(() => activeNetwork(page)).toBe("mainnet");
+    await expect(page.getByTestId("onboarding-network-capsule")).toHaveCount(0);
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await page.getByTestId("onboarding-create").click();
     await expect(page.getByTestId("onboarding-passphrase-new")).toBeVisible();
+  });
+
+  for (const [button, step] of [
+    ["onboarding-create", "onboarding-choosePassphrase"],
+    ["onboarding-restore", "onboarding-restorePhrase"],
+    ["onboarding-restore-file", "onboarding-restoreFile"],
+    ["onboarding-trezor", "onboarding-hardware"],
+  ] as const) {
+    test(`first run: ${button} chooses and saves Mainnet then continues to ${step}`, async ({ page }) => {
+      const errors = await open(page, "no-wallet-mainnet");
+      await expect(page.getByTestId(button)).toBeEnabled();
+      expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "open_network").length)).toBe(0);
+      expect(await world(page, (w) => w.pending.networkChoice?.saved)).toBe(false);
+      await page.getByTestId(button).click();
+      await expect(page.getByTestId(step)).toBeVisible();
+      expect(await activeNetwork(page)).toBe("mainnet");
+      expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("first run: a fast second click does not start twice", async ({ page }) => {
+    const errors = await open(page, "no-wallet-mainnet");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("switch_network"));
+    await page.evaluate(() => {
+      (document.querySelector('[data-testid="onboarding-create"]') as HTMLButtonElement).click();
+      (document.querySelector('[data-testid="onboarding-restore"]') as HTMLButtonElement).click();
+    });
+    await expect(page.getByTestId("network-switching")).toContainText("Opening Mainnet…");
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "switch_network").length)).toBe(1);
+    await release.evaluate((r) => (r as () => void)());
+    await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+    await expect(page.getByTestId("onboarding-restorePhrase")).toHaveCount(0);
+    expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
+    expect(errors).toEqual([]);
+  });
+
+  test("first run: a failed network choice shows the error and lets the user retry or pick Testnet", async ({ page }) => {
+    const errors = await open(page, "no-wallet-mainnet");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await page.evaluate(() => window.__dwFixture!.fail("switch_network", "none"));
+    await page.getByTestId("onboarding-create").click();
+    await expect(page.getByTestId("onboarding-network-problem")).toBeVisible();
+    await expect(page.getByTestId("onboarding-network-problem")).toContainText("could not switch networks");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    expect(await page.evaluate(() => sessionStorage.getItem("dw-onboarding-intent"))).toBeNull();
+    // Retrying Create succeeds once the failure clears.
+    await page.evaluate(() => window.__dwFixture!.fail("switch_network", null));
+    await page.getByTestId("onboarding-create").click();
+    await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+    expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
+    expect(errors).toEqual([]);
+  });
+
+  test("first run: after a failed action, picking Testnet stays on Welcome", async ({ page }) => {
+    const errors = await open(page, "no-wallet-mainnet");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await page.evaluate(() => window.__dwFixture!.fail("switch_network", "none"));
+    await page.getByTestId("onboarding-create").click();
+    await expect(page.getByTestId("onboarding-network-problem")).toBeVisible();
+    await page.evaluate(() => window.__dwFixture!.fail("switch_network", null));
+    await openAdvanced(page);
+    await page.getByTestId("onboarding-network-testnet").click();
+    await expect.poll(() => activeNetwork(page)).toBe("testnet");
+    await expect(page.getByTestId("onboarding-welcome")).toBeVisible();
+    await expect(page.getByTestId("onboarding-choosePassphrase")).toHaveCount(0);
+    expect(errors).toEqual([]);
+  });
+
+  for (const [button, step] of [
+    ["onboarding-create", "onboarding-choosePassphrase"],
+    ["onboarding-restore", "onboarding-restorePhrase"],
+    ["onboarding-restore-file", "onboarding-restoreFile"],
+    ["onboarding-trezor", "onboarding-hardware"],
+  ] as const) {
+    test(`first run: Testnet whose choice could not be saved stays Testnet for ${button}`, async ({ page }) => {
+      const errors = await open(page, "no-wallet-mainnet");
+      await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+      await setKnobs(page, { saveFails: true });
+      await openAdvanced(page);
+      await page.getByTestId("onboarding-network-testnet").click();
+      await expect.poll(() => activeNetwork(page)).toBe("testnet");
+      await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+      await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+      await openAdvanced(page);
+      await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+      await setKnobs(page, {});
+      await page.getByTestId(button).click();
+      await expect(page.getByTestId(step)).toBeVisible();
+      expect(await activeNetwork(page)).toBe("testnet");
+      expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+      expect(errors).toEqual([]);
+    });
+  }
+
+  test("first run: an action whose Mainnet choice could not be saved says so", async ({ page }) => {
+    const errors = await open(page, "no-wallet-mainnet");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await setKnobs(page, { saveFails: true });
+    await page.getByTestId("onboarding-create").click();
+    await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+    await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    expect(await activeNetwork(page)).toBe("mainnet");
+    expect(errors).toEqual([]);
+  });
+
+  test("a Welcome action left over by a first run is dropped once a wallet shows", async ({ page }) => {
+    await open(page, "returning-no-choice-mainnet");
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await page.evaluate(() => sessionStorage.setItem("dw-onboarding-intent", "mainnet:create"));
+    await page.reload();
+    await expect(page.getByTestId("lock-screen").or(page.getByTestId("hero"))).toBeVisible();
+    await expect.poll(() => page.evaluate(() => sessionStorage.getItem("dw-onboarding-intent"))).toBeNull();
   });
 
   test("a returning user whose build saved no choice opens the network as before (#1867)", async ({ page }) => {
@@ -385,12 +528,13 @@ test.describe("network choice", () => {
 
   test("measures a switch from the choice to Create enabled", async ({ page }, info) => {
     await open(page, "no-wallet-mainnet");
-    await expect(page.getByTestId("onboarding-create")).toBeDisabled();
+    await openAdvanced(page);
     const started = Date.now();
     await page.getByTestId("onboarding-network-testnet").click();
     await expect.poll(() => activeNetwork(page), { intervals: [20] }).toBe("testnet");
-    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
     const ms = Date.now() - started;
     info.annotations.push({ type: "switch-ms (fixture, choice to Create enabled)", description: String(ms) });
     console.log(`row74 switch-ms ${info.project.name} ${ms}`);
@@ -414,8 +558,9 @@ test.describe("network choice", () => {
     await page.getByTestId("network-switch-confirm").click();
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     // This data directory has no mainnet wallet: Welcome, on Mainnet, and Create goes on.
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await openAdvanced(page);
+    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
     // Back to Testnet (no wallet here, so no confirmation): its wallet is there, locked.
     await page.getByTestId("onboarding-network-testnet").click();
@@ -648,6 +793,7 @@ test.describe("network choice", () => {
     await open(page, "no-wallet");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
     await setKnobs(page, { saveFails: true });
+    await openAdvanced(page);
     await page.getByTestId("onboarding-network-mainnet").click();
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
@@ -671,6 +817,7 @@ test.describe("network choice", () => {
 
   test("a late event of the network the window left paints nothing", async ({ page }) => {
     await open(page, "no-wallet");
+    await openAdvanced(page);
     await page.getByTestId("onboarding-network-mainnet").click();
     await expect.poll(() => activeNetwork(page)).toBe("mainnet");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
@@ -694,6 +841,7 @@ test.describe("network choice", () => {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "addWallet" }));
     await expect(page.getByTestId("onboarding-create")).toBeVisible();
     await expect(page.getByTestId("onboarding-network")).toHaveCount(0);
+    await expect(page.getByTestId("onboarding-advanced")).toHaveCount(0);
   });
 });
 

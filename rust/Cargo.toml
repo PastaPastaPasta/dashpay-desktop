@@ -21,39 +21,39 @@ publish = false
 # `shielded`: the Orchard pool (halo2, orchard, the commitment tree), on since
 # 0.1 ships shielded funds (RELEASE-PLAN §1; cost in docs/research/shielded-cost.md).
 # It turns on `dash-sdk/shielded` and `dpp/shielded-client` too.
-platform-wallet = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", features = ["bls", "eddsa", "shielded"] }
+platform-wallet = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", features = ["bls", "eddsa", "shielded"] }
 # `sqlite` = SqlitePersister, `secrets` = vault/keyring primitives (WS-03),
 # `shielded` = the persister's shielded tables.
-platform-wallet-storage = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", default-features = false, features = ["sqlite", "secrets", "shielded"] }
+platform-wallet-storage = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", default-features = false, features = ["sqlite", "secrets", "shielded"] }
 # Default features kept, as platform-wallet-ffi (the iOS build) does.
-dash-sdk = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", features = ["wallet", "dashpay-contract", "dpns-contract"] }
+dash-sdk = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", features = ["wallet", "dashpay-contract", "dpns-contract"] }
 # `ed25519-dalek`: platform-wallet's masternode locator imports `dpp::ed25519_dalek`
 # but its manifest does not enable the feature (the platform workspace gets it by
 # feature unification).
-dpp = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", features = ["ed25519-dalek"] }
-dash-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26" }
+dpp = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", features = ["ed25519-dalek"] }
+dash-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1" }
 # Drive's document cost estimator (`drive::drive::document::cost`, the one
 # wasm-sdk exposes), for the credits cost table (DP1-06). `verify` is the
 # feature dash-sdk already builds it with.
-drive = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", default-features = false, features = ["verify"] }
+drive = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", default-features = false, features = ["verify"] }
 # `dpns-contract`: the provider serves the DPNS contract that the contested-name
 # vote-state proofs need (DP1-03), as rs-sdk-ffi (the iOS build) enables it;
 # `dashpay-contract`: the DashPay contract that a broadcast contactRequest's
 # proof is verified against (DP2-02); `withdrawals-contract`: the withdrawals
 # contract a Shielded withdrawal's execution proof is checked against (#1715).
-rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26", features = ["dpns-contract", "dashpay-contract", "withdrawals-contract"] }
+rs-sdk-trusted-context-provider = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1", features = ["dpns-contract", "dashpay-contract", "withdrawals-contract"] }
 # DIP-15 DashPay crypto (ECDH, account reference, contactInfo AES) for the
 # vault's Platform signers; the same functions platform-wallet calls.
-platform-encryption = { git = "https://github.com/PastaPastaPasta/platform", rev = "f78c46554c646f7368c9b83a28d288f403ab9e26" }
+platform-encryption = { git = "https://github.com/PastaPastaPasta/platform", rev = "5e4fde868b485adb7300d66708326a295b2716d1" }
 
 # ---- rust-dashcore: EXACTLY the revision platform pins (platform Cargo.toml) ----
 # A different revision would duplicate every dashcore type in the graph.
 # The integration branch carries wallet patches on upstream dev.
-dashcore = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "e54c11e3083cfe9edaaf8c1d5b9d0bc3d3ab01a2" }
-key-wallet = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "e54c11e3083cfe9edaaf8c1d5b9d0bc3d3ab01a2" }
-key-wallet-manager = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "e54c11e3083cfe9edaaf8c1d5b9d0bc3d3ab01a2" }
-dash-spv = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "e54c11e3083cfe9edaaf8c1d5b9d0bc3d3ab01a2" }
-dashcore-rpc = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "e54c11e3083cfe9edaaf8c1d5b9d0bc3d3ab01a2" }
+dashcore = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "edb93599519c2a254c776af722c060f5a6c91a14" }
+key-wallet = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "edb93599519c2a254c776af722c060f5a6c91a14" }
+key-wallet-manager = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "edb93599519c2a254c776af722c060f5a6c91a14" }
+dash-spv = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "edb93599519c2a254c776af722c060f5a6c91a14" }
+dashcore-rpc = { git = "https://github.com/PastaPastaPasta/rust-dashcore", rev = "edb93599519c2a254c776af722c060f5a6c91a14" }
 # ---- dashpay/base-sdk: EXACTLY the version that rust-dashcore pins ----
 dash-pkc = { version = "0.3.0-beta", default-features = false }
 
@@ -93,11 +93,13 @@ x25519-dalek = "2"
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 futures-util = "0.3"
 
-# rqrr 0.11.0 with one change in `find_alignment_pattern` (identify/grid.rs): its spiral
-# search for the alignment pattern ran about 100 x its size estimate in steps, almost all
-# off the image, and capstones a crafted 260 x 260 image places give an estimate that kept
-# a QR scan busy for 50 s (the nightly H-02 finding). The vendored copy skips the steps that
-# cannot match and finds the same patterns. Drop it when a release bounds that search.
+# rqrr 0.11.0 with two changes, each for an image that kept a QR scan busy for half a minute or
+# more in a release build:
+# - `find_alignment_pattern` (identify/grid.rs) skips the steps of its spiral search that cannot
+#   match, almost all of them off the image, and finds the same patterns;
+# - `pop_small_region` (prepare.rs): a full region cache passes over the large regions, which rqrr
+#   dropped and repainted again and again in a grainy photo.
+# Drop the copy only when a release has both.
 [patch.crates-io]
 rqrr = { path = "vendor/rqrr" }
 

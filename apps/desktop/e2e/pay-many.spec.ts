@@ -92,7 +92,7 @@ for (const theme of FUNCTIONAL_THEMES)
       [PAYEE, 30_000_000, false],
       [SECOND, 20_000_000, true],
     ]);
-    expect(await world(page, (w) => w.grants.at(-1)?.grant.purpose)).toEqual({ kind: "spend", maxDuffs: 50_000_000 });
+    expect(await world(page, (w) => w.grants.at(-1)?.grant.purpose)).toMatchObject({ kind: "payment", maxDuffs: 50_000_000, to: { kind: "draft" } });
     expect(errors).toEqual([]);
   });
 

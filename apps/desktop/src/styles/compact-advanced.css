@@ -394,12 +394,6 @@
 
 /* ------------------------------------------------------------------ Swap */
 
-/* The coin is one row (FoldOnPhone) that opens the list in a sheet; the label and chosen pill above
-   the list in a window would say it twice. */
-[data-layout="compact"] .page-swap .dex-picker-wrap > .dex-panel-head {
-  display: none;
-}
-
 /* The coin row is a row of the card, not a card inside it. */
 [data-layout="compact"] .page-swap .dex-picker-wrap .fold-row {
   min-height: var(--ph-row-min);
@@ -433,9 +427,8 @@
 
 /* In its sheet the list is the sheet's own scroll, not a box scrolling inside the page. */
 [data-layout="compact"] .fold-sheet .dex-asset-list {
-  max-height: none;
-  overflow: visible;
-  border: 0;
+  border-radius: var(--dw-radius-standard);
+  background: var(--dw-role-card-raised);
 }
 
 [data-layout="compact"] .fold-sheet .search-field {
@@ -676,9 +669,10 @@
 [data-layout="compact"] .page-masternodes .mg-list [data-testid^="proposal-row-"]:has(.mg-votebar) .mg-row-meta {
   grid-column: 1 / -1;
   grid-row: 3;
+  align-self: center;
   justify-self: end;
   max-width: 7rem;
-  white-space: nowrap;
+  text-align: end;
 }
 
 /* ------------------------------------------------------------------ a masternode's details (audit C-32) */

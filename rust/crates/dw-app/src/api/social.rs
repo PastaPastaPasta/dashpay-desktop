@@ -348,7 +348,12 @@ commands! {
     /// Read the live profile, checking the name against the expected owner.
     #[facade("DashPay::tip_addresses")]
     fn dashpay_tip_addresses(state, wallet_id: String, identity: String, username: Option<String>) -> TipAddresses {
-        Ok(state.dashpay(&wallet_id).await?.tip_addresses(identity, username).await?.into())
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let tips: TipAddresses = dashpay.tip_addresses(identity, username.clone()).await?.into();
+        if let (Some(address), Some(username)) = (&tips.core, username) {
+            state.proved_names.note_address(address, &username);
+        }
+        Ok(tips)
     }
 
     /// Preview a dedicated tip address without reserving it.

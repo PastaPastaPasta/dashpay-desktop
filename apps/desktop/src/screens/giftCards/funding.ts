@@ -28,15 +28,18 @@ import { shortfall, type Shortfall } from "./model";
 
 /** What the move brings on top of what the payment lacks, in duffs: the payment's fee grows with the
  * coin the move adds, and a refusal that names no fee leaves it out. All of it goes to the fee. */
-export const FEE_ROOM = 2_000;
+export const FEE_ROOM = 200_000;
 
 /** The most change, in duffs, a gift card payment gives to its fee (dw-engine `SMALL_CHANGE`). */
-export const SMALL_CHANGE = 10_000;
+export const SMALL_CHANGE = 200_000;
 
-/** A payment's fee at the engine's rate, in duffs: a P2PKH input, an output, and the rest with a swap's memo. */
-const INPUT_FEE = 148;
-const OUTPUT_FEE = 34;
-const BASE_FEE = 110;
+/** The engine's rate, in duffs (dw-engine `RECOMMENDED_FEE_PER_KB`; feeRate.test.ts holds the two together). */
+export const FEE_PER_BYTE = 100;
+
+/** A payment's fee at that rate, in duffs: a P2PKH input, an output, and the rest with a swap's memo. */
+const INPUT_FEE = 148 * FEE_PER_BYTE;
+const OUTPUT_FEE = 34 * FEE_PER_BYTE;
+const BASE_FEE = 110 * FEE_PER_BYTE;
 
 /** What a payment of `inputs` coins to `outputs` recipients costs beyond `FEE_ROOM`, in duffs, its change included. */
 export const feeBeyondRoom = (inputs: number, outputs = 1): number =>
@@ -279,7 +282,7 @@ export async function runFunding(
       const went = e instanceof ShieldedMoveStopped ? creditsToDuffs(e.moved) : hasCode(e, "platform.broadcast_unknown") ? plan.arrives : 0;
       if (went === 0) throw new PayFundingRefused(said(e));
       sent(walletId, went, first.short.available);
-      throw new PayFundingRefused(`${said(e)} ${moved}`);
+      throw new PayFundingRefused(`${said(e)} ${moved}`, true);
     } finally {
       shieldedSettled();
     }
@@ -289,12 +292,13 @@ export async function runFunding(
   const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
   for (;;) {
     const now = await ask().catch((e: unknown) => {
-      throw new PayFundingRefused(`${said(e, true)}${movedNote(e, moved)}`);
+      const note = movedNote(e, moved);
+      throw new PayFundingRefused(`${said(e, true)}${note}`, note !== "");
     });
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
-    if (onTheWay.has(walletId) && arriving(walletId, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
-    if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`);
+    if (onTheWay.has(walletId) && arriving(walletId, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"), true);
+    if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
     await wait(ARRIVAL_POLL_MS);
   }
 }
