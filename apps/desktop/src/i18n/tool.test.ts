@@ -143,7 +143,7 @@ it("reads a checkout with Windows line endings, and exports it whole", () => {
 it("writes nothing over a file whose texts it can't read", () => {
   const de = "src/i18n/locales/de.json";
   const whole = JSON.parse(read(de));
-  for (const text of [JSON.stringify(whole, null, 4), JSON.stringify(whole), read(de).replace(/^ {2}"common\.save"/m, '    "common.save"')]) {
+  for (const text of [JSON.stringify(whole, null, 4), JSON.stringify(whole), read(de).replace(/^ {2}"common\.save"/m, '    "common.save"'), read(de).replace('  "common.save"', '  "common.save'), read(de).replace(/^\{\n {2}/, '{ ').replace(/\n}\n$/, "\n"), [...read(de)].join("\0")]) {
     write(de, text);
     const { status, said } = i18n("export");
     expect(status).not.toBe(0);
