@@ -9,6 +9,7 @@ import type { AppEvent, ShellEvent } from "./generated/commands";
 import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
 import { device } from "../app/device";
 import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
+import { typedAmount } from "../format/typedAmount";
 
 /** A vault is about to be sealed under `passphrase` by dw-app, which refuses one of the app's own
  * credential markers (`\0dw:…`): a routing slip fails here, before any call is made. */
@@ -282,7 +283,10 @@ export class IpcBackend implements Backend {
   buildPaymentUri = cmd.buildPaymentUri;
   qrMatrix = cmd.qrMatrix;
   classifyAddress = cmd.classifyAddress;
-  parseAmount = (text: string, unit: DisplayUnit) => cmd.parseAmount(text, unit);
+  parseAmount = async (text: string, unit: DisplayUnit) => {
+    const typed = typedAmount(text);
+    return typed === null ? null : cmd.parseAmount(typed, unit);
+  };
   newTxDraft = cmd.newTxDraft;
   closeDraft = cmd.closeDraft;
   draftSetRecipients = cmd.draftSetRecipients;

@@ -800,7 +800,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sellNextTop = (await sellNext.boundingBox())!.y;
     const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
 
-    await sellAmount.fill("1,5");
+    await sellAmount.fill("1,000");
     await expect(sellError).toHaveText("Use a dot (.) for decimals.");
     await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();

@@ -118,7 +118,7 @@ export function keyed(text: string, key: string, selected: boolean): string {
   if (key === "delete") return selected ? "" : text.slice(0, -1);
   const base = selected ? "" : text;
   if (key === ".") {
-    if (base.includes(".")) return base;
+    if (/[.,]/.test(base)) return base;
     return base === "" ? "0." : `${base}.`;
   }
   // No leading zeros: "0" then "5" is "5", not "05".

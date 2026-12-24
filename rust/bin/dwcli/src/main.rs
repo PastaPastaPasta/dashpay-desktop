@@ -544,6 +544,7 @@ fn open_failure(e: &EngineError, opts: &SessionOptions) -> &'static str {
             "invalid or missing --dapi value"
         }
         EngineError::StorageInUse { .. } => "--datadir is in use by another process",
+        EngineError::StorageTooNew(_) => "--datadir was written by a newer version",
         EngineError::Storage(_)
         | EngineError::DataFolderNotPrivate { .. }
         | EngineError::Io(_)

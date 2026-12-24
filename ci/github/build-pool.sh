@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
-# ci.yml, `changes`: prints `short=true` when this run's renderer and Android jobs should take the organization's build
-# pool, else `short=false`, and they run on GitHub-hosted runners (docs/ci.md, "Runners"). GitHub has no fallback between
-# runner labels, so the choice is made once, before the jobs start.
+# ci.yml, `changes` and `rust-linux-build`: prints `short=true` when the short jobs that wait for this one should take the
+# organization's build pool, else `short=false`, and they run on GitHub-hosted runners (docs/ci.md, "Runners"). GitHub has
+# no fallback between runner labels, so the choice is made before the jobs start.
 #
 # The pool, when three runners are idle beyond the jobs already waiting. Also when it is full but still the shorter wait:
 # no more jobs wait for it than it has runners, of which at least six are up, and more than 40 wait for the 20 hosted
