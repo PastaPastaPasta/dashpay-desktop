@@ -30,6 +30,11 @@ on:
 permissions:
   contents: read
 
+# Deduplicate concurrent dispatches for the same ref, tag, commit and theme; light and dark stay distinct.
+concurrency:
+  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.theme }}
+  cancel-in-progress: true
+
 defaults:
   run:
     shell: bash

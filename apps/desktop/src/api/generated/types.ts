@@ -441,7 +441,12 @@ export type BitrefillOrder = { id: string, merchantId: string, merchantName: str
 /**
  * True when the wallet could not read whether this order already has a recorded payment.
  */
-paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+paymentUnknown: boolean,
+/**
+ * The country the card works in; `None` when Bitrefill didn't say, or
+ * for an order an earlier version kept.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type BitrefillOrderDetails = { order: BitrefillOrder,
 /**
@@ -513,7 +518,12 @@ export type CardsRelayMerchant = { id: string, name: string, values: Array<numbe
 /**
  * The card is issued a little after payment, not at once.
  */
-delayed: boolean, range: boolean, };
+delayed: boolean, range: boolean,
+/**
+ * The countries the card works in, as two-letter codes; `GLOBAL` for
+ * any. Empty when CardsRelay doesn't say.
+ */
+countries: Array<string>, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -527,7 +537,12 @@ paymentCents: number | null, discountBps: number | null, status: CardsRelayOrder
 /**
  * Where CardsRelay sends any refund of this order.
  */
-refundAddress: string | null, createdAt: number, expiresAt: number, };
+refundAddress: string | null,
+/**
+ * The country the card works in, or `GLOBAL` for any; `None` when
+ * CardsRelay didn't say.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
@@ -5790,6 +5805,15 @@ state: DispatchStateName, };
  * Why a proposal whose fee confirmed is not submitted (yet).
  */
 export type SubmitWaitName = "noPeerAccepted" | "syncDisabled" | "notSynced";
+
+/**
+ * A recipient of the payment coin control sums up, as far as it is entered.
+ */
+export type SummaryRecipient = {
+/**
+ * `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+ */
+address: string | null, amount: number, subtractFee: boolean, };
 
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**

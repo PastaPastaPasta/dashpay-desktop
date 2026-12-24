@@ -244,7 +244,7 @@ Documented English changes (copy fixes made on purpose, not by a conversion):
 
 - Text from the network or a company: a node's reject reason, peer and governance text, a proposal's name and URL, a gift
   card company's own reason (quoted beside the app's sentence). An `AppError`'s `message` is shown only for an internal error, in Details beside its code: `api/errorText.ts`
-  has the app's words for every code and for the sentences the engine writes, and `errorText.test.ts` finds new ones.
+  has the app's words for every code and for the sentences the engine writes, and `errorWords.test.ts` finds new ones.
 - Log text, `debug.log`, and the console under Tools.
 - Data: names, usernames, addresses, transaction ids, paths, currency codes, units, and each language's
   own name in the picker.

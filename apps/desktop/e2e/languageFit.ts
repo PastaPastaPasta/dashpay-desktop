@@ -121,11 +121,13 @@ const settled = (page: Page) =>
   page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    // A language drawn for the first time asks for its script's font only now.
+    await document.fonts.ready;
   });
 
 /** Measures the screen now open, in each language: nothing its text does that its English does not. `shot` is asked to
- * keep a picture of each; a fault `known` matches is let pass. */
-export async function expectLanguagesFit(page: Page, shot?: (lang: string) => Promise<unknown>, known?: RegExp) {
+ * keep a picture of each. */
+export async function expectLanguagesFit(page: Page, shot?: (lang: string) => Promise<unknown>) {
   await settled(page);
   const english = new Set((await textFaults(page)).map((f) => f.at));
   await shot?.("en");
@@ -134,7 +136,7 @@ export async function expectLanguagesFit(page: Page, shot?: (lang: string) => Pr
     await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
     await expect(page.locator("html")).toHaveAttribute("lang", lang);
     await settled(page);
-    for (const f of await textFaults(page)) if (!english.has(f.at) && !known?.test(f.says)) found.push(`${lang} ${f.says}`);
+    for (const f of await textFaults(page)) if (!english.has(f.at)) found.push(`${lang} ${f.says}`);
     await shot?.(lang);
   }
   expect([...new Set(found)]).toEqual([]);

@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -338,7 +338,7 @@ export interface Backend {
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
   feePolicy(): Promise<FeePolicy>;
   utxos(walletId: string, filter: UtxoFilter): Promise<Utxo[]>;
-  coinSelectionSummary(walletId: string, outpoints: OutPoint[], payAmounts: number[], fee: FeeMode): Promise<CoinSelectionSummary>;
+  coinSelectionSummary(walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode): Promise<CoinSelectionSummary>;
   /** Whether this phone can protect a wallet with its lock, and whether the open wallet is so
    * protected (docs/design/MOBILE-UNLOCK.md); `null` where the engine has no such command. */
   deviceUnlockStatus?(): Promise<DeviceUnlockStatus | null>;

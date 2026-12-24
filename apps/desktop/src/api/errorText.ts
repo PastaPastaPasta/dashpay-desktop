@@ -12,7 +12,7 @@ export class Said extends Error {}
 type Known = Key & (`errors.${string}` | `pay.error.${string}` | "masternodes.shared.error.mainnet_send_off" | "dashpay.sign.err.feeTooHigh" | `dashpay.registration.startError.${string}`);
 
 /** Codes that say what another code says, and those with nothing for a person to act on (`null`: the general
- * sentence, with the code). Every other code has a text of its own; errorText.test.ts holds the list whole. */
+ * sentence, with the code). Every other code has a text of its own; errorWords.test.ts holds the list whole. */
 export const SAME_AS: Partial<Record<ErrorCode, Known | null>> = {
   // The app's own mistakes, tests and developer builds.
   "app.not_selftest": null,
@@ -166,12 +166,16 @@ export function errorKey(code: ErrorCode): Key | null {
 }
 
 /** The engine's own English a person can act on, and what the app says for it: `invalid_argument` carries every such
- * refusal, so its code alone tells nothing. A named group is the text's placeholder. errorText.test.ts holds the list to
+ * refusal, so its code alone tells nothing. A named group is the text's placeholder. errorWords.test.ts holds the list to
  * rust/crates both ways: a phrase the engine dropped, and a sentence of its gift cards or swaps nobody listed.
  *
  * A phrase is known only at the start of a message (`detail`), so nothing an address, a page or a node adds after the
  * engine's own words is read as one. The same test lists the messages that don't start with words of the engine. */
 export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.maxAboveMaximum"][] = [
+  // What was already sent comes first.
+  [/A payment was already started for this|The recorded transaction ID is invalid|Check the gift card order in Spend & buy before paying it again/, "pay.error.orderStarted"],
+  [/This swap was already sent\. Its deposit address must not be paid again/, "pay.error.swapSent"],
+  [/\S+ asks for far more DASH than this card is worth/, "pay.error.farOver"],
   [/This payment has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
   [/this payment would use (more than )?\d+ coins and at most \d+ can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
   [/the words do not match the phrase/, "errors.detail.phraseMismatch"],
@@ -215,8 +219,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/Unlock the wallet to use WalletConnect/, "errors.walletconnect.unlock"],
   [/A watch-only wallet cannot connect to apps/, "errors.walletconnect.watchOnly"],
   [/Session has no approved wallet/, "errors.walletconnect.reconnect"],
-  // Swaps. What was already sent comes first.
-  [/This swap was already sent\. Its deposit address must not be paid again/, "pay.error.swapSent"],
+  // Swaps.
   [/Could not reach NEAR Intents to check swap status|Could not read NEAR Intents status|Unexpected status payload/, "errors.swap.statusUnread"],
   [/The swap deposit pays more fee than expected|The swap route changed while|The quote (does not guarantee|has no valid DASH deposit|requires an unsupported DASH deposit)/, "errors.swap.changed"],
   [/This quote (may pay much less than it shows|asks for far more DASH than the amount is worth)/, "errors.swap.poorQuote"],
@@ -255,8 +258,6 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/Enter an address\./, "dex.address.enter"],
   [/Could not read or save Dash DEX orders/, "errors.swap.notSaved"],
   [/(Bitrefill did not confirm payment instructions for this order|The Bitrefill invoice changed)\. Create a new order before paying/, "errors.giftCards.invoiceReplaced"],
-  [/(CTX|Bitrefill|PiggyCards|CardsRelay) asks for far more DASH than this card is worth/, "pay.error.farOver"],
-  [/A payment was already started for this|The recorded transaction ID is invalid|Check the gift card order in Spend & buy before paying it again/, "pay.error.orderStarted"],
   [/The gift card quote expired/, "errors.giftCards.quoteExpired"],
   [/PiggyCards returned an order that already exists/, "errors.giftCards.orderExists"],
   [/(Finish or cancel the active payment before|A payment was recorded for this gift card order|CardsRelay (received a payment for|still accepts a late payment for|updated|reports a status this wallet doesn't know for) this order)/, "errors.giftCards.keepOrder"],

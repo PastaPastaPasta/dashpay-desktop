@@ -22,9 +22,9 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
-  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true },
-  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, hasLogo: false, delayed: false, range: false },
-  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, hasLogo: false, delayed: true, range: false },
+  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true, countries: ["US"] },
+  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, hasLogo: false, delayed: false, range: false, countries: ["GLOBAL"] },
+  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, hasLogo: false, delayed: true, range: false, countries: ["US"] },
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
@@ -35,6 +35,7 @@ const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
     { id: "amazon_de-germany", name: "Amazon.de Germany", country: "DE", currency: "EUR", inStock: true },
     { id: "rewe-germany", name: "REWE Germany", country: "DE", currency: "EUR", inStock: true },
   ],
+  FR: [{ id: "rewe-france", name: "REWE France", country: "FR", currency: "EUR", inStock: true }],
   GB: [
     { id: "amazon_co_uk-uk", name: "Amazon.co.uk UK", country: "GB", currency: "GBP", inStock: true },
   ],
@@ -109,6 +110,19 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Show the voucher code at any REWE checkout in Germany.",
+  },
+  "rewe-france": {
+    id: "rewe-france",
+    name: "REWE France",
+    country: "FR",
+    currency: "EUR",
+    inStock: true,
+    supportsDash: true,
+    packages: [{ packageValue: "30", faceMinor: 3000, paymentMinor: 3000 }],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: null,
   },
   "amazon_co_uk-uk": {
     id: "amazon_co_uk-uk",
@@ -632,6 +646,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         invoice: { address: mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
+        country: m.countries[0] ?? null,
         refundAddress: mainnet ? "XpESxaUmonkq8RaLLp46Brx2K39ggQe226" : "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV",
         createdAt,
         expiresAt: createdAt + 1740,
@@ -763,6 +778,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         invoice: { address: ADDRESS, duffs: 12_345_678 },
         txid: null,
+        country: d.country,
         paymentUnknown: false,
         createdAt,
         expiresAt: createdAt + 900,

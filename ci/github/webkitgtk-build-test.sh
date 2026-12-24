@@ -76,7 +76,51 @@ printf 'Version: %s\n' "$version" > "$lib/pkgconfig/webkit2gtk-4.1.pc"
 printf '\177ELFjunk' > "$lib/junk.so"
 if "$script" check-stage "$work/stage" > /dev/null 2>&1; then fail "check-stage passed with an unreadable ELF file"; fi
 rm "$lib/junk.so"
-tar -cf "$work/pinned.tar" -C "$work/stage" .
+tar -cf "$work/pinned.tar" -C "$work/stage" usr
+
+# cache-key: deterministic and sensitive to pin, script, and patch changes.
+key1=$("$script" cache-key) || fail "cache-key failed"
+key2=$("$script" cache-key) || fail "second cache-key failed"
+[[ "$key1" == "$key2" ]] || fail "cache-key is not deterministic: $key1 vs $key2"
+[[ "$key1" =~ ^webkitgtk-jammy-${version//./\\.}-[0-9a-f]{16}$ ]] || fail "bad cache-key format: $key1"
+cp "$here/webkitgtk-gcc12-angle.patch" "$work/alt.patch"
+printf '\n# change\n' >> "$work/alt.patch"
+key_patch=$(DW_WEBKIT_PATCH="$work/alt.patch" "$script" cache-key) || fail "cache-key with alt patch failed"
+[[ "$key_patch" != "$key1" ]] || fail "cache-key ignored a patch change"
+cp "$script" "$work/alt-build.sh"
+printf '\n# change\n' >> "$work/alt-build.sh"
+key_script=$(DW_WEBKIT_BUILD_SCRIPT="$work/alt-build.sh" "$script" cache-key) || fail "cache-key with alt script failed"
+[[ "$key_script" != "$key1" ]] || fail "cache-key ignored a script change"
+
+# verify-tar: accepts the packed /usr tree and rejects traversal, paths outside usr/, and escaping symlinks.
+"$script" verify-tar "$work/pinned.tar" > /dev/null || fail "verify-tar failed on valid tar"
+python3 -I - "$work/traversal.tar" <<'PY'
+import io, sys, tarfile
+with tarfile.open(sys.argv[1], "w") as tf:
+    ti = tarfile.TarInfo("../escape")
+    data = b"x"
+    ti.size = len(data)
+    tf.addfile(ti, io.BytesIO(data))
+PY
+if "$script" verify-tar "$work/traversal.tar" > /dev/null 2>&1; then fail "verify-tar accepted path traversal"; fi
+python3 -I - "$work/outside.tar" <<'PY'
+import io, sys, tarfile
+with tarfile.open(sys.argv[1], "w") as tf:
+    ti = tarfile.TarInfo("etc/evil")
+    data = b"x"
+    ti.size = len(data)
+    tf.addfile(ti, io.BytesIO(data))
+PY
+if "$script" verify-tar "$work/outside.tar" > /dev/null 2>&1; then fail "verify-tar accepted path outside usr/"; fi
+python3 -I - "$work/symlink-escape.tar" <<'PY'
+import sys, tarfile
+with tarfile.open(sys.argv[1], "w") as tf:
+    ti = tarfile.TarInfo("usr/lib/bad")
+    ti.type = tarfile.SYMTYPE
+    ti.linkname = "../../../etc/passwd"
+    tf.addfile(ti)
+PY
+if "$script" verify-tar "$work/symlink-escape.tar" > /dev/null 2>&1; then fail "verify-tar accepted symlink escaping /usr"; fi
 
 # check-appimage: a stand-in AppImage (an ELF file whose --appimage-extract copies the tree at
 # $DW_FAKE_TREE into squashfs-root, following symlinks as a bundler does).

@@ -292,6 +292,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
   }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, lockedForPayment, walletId]);
 }
 
+const sayNotOpened = () => showToast(tNow("activity.detail.explorerFailed"));
+
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
 function DexAddress({ value, testId }: { value: string | null | undefined; testId?: string }) {
   const compact = useCompact();
@@ -2245,7 +2247,7 @@ function BuyProgressCard({
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
         <div className="dex-actions-end">
           {order?.explorerUrl && (
-            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!)}>
+            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!).catch(sayNotOpened)}>
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
@@ -2569,7 +2571,7 @@ function SellProgressCard({
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
         <div className="dex-actions-end">
           {order.explorerUrl && (
-            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!)}>
+            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!).catch(sayNotOpened)}>
               {t("dex.order.openExplorer")}
             </DashButton>
           )}

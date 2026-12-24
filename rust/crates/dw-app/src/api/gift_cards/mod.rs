@@ -92,6 +92,8 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
+    /// Where each listing of a network's last CardsRelay catalogue works.
+    pub(super) cardsrelay_countries: Mutex<HashMap<DashNetwork, HashMap<String, Vec<String>>>>,
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
@@ -146,6 +148,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
+            cardsrelay_countries: Mutex::default(),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
             #[cfg(test)]
@@ -993,6 +996,10 @@ pub struct BitrefillOrder {
     /// True when the wallet could not read whether this order already has a recorded payment.
     #[serde(default)]
     pub payment_unknown: bool,
+    /// The country the card works in; `None` when Bitrefill didn't say, or
+    /// for an order an earlier version kept.
+    #[serde(default)]
+    pub country: Option<String>,
     pub created_at: u64,
     #[serde(default)]
     pub expires_at: u64,
@@ -1077,6 +1084,9 @@ pub struct CardsRelayMerchant {
     /// The card is issued a little after payment, not at once.
     pub delayed: bool,
     pub range: bool,
+    /// The countries the card works in, as two-letter codes; `GLOBAL` for
+    /// any. Empty when CardsRelay doesn't say.
+    pub countries: Vec<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1119,6 +1129,10 @@ pub struct CardsRelayOrder {
     pub(crate) payment_unknown: bool,
     /// Where CardsRelay sends any refund of this order.
     pub(crate) refund_address: Option<String>,
+    /// The country the card works in, or `GLOBAL` for any; `None` when
+    /// CardsRelay didn't say.
+    #[serde(default)]
+    pub(crate) country: Option<String>,
     pub(crate) created_at: u64,
     #[serde(default)]
     pub(crate) expires_at: u64,

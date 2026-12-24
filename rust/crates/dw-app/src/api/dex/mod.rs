@@ -725,9 +725,7 @@ async fn quote_swap(
                     deposit_memo: resp.quote.deposit_memo.clone().filter(|m| !m.is_empty()),
                     dash_txid: None,
                     outbound_tx_hash: None,
-                    explorer_url: Some(format!(
-                        "https://explorer.near-intents.org/transactions/{deposit_address}"
-                    )),
+                    explorer_url: Some(near_page(&deposit_address)),
                     refund_reason: None,
                     status: DexOrderStatus::AwaitingDeposit,
                     created_at: now,
@@ -1560,9 +1558,6 @@ fn apply_near_status(order: &mut DexOrder, env: NearStatusEnvelope) {
                     order.dash_txid = Some(norm);
                 }
             }
-            if let Some(url) = &dest_tx.explorer_url {
-                order.explorer_url = Some(url.clone());
-            }
         }
     }
 }
@@ -1600,6 +1595,21 @@ fn without_unlocks(records: Vec<TxRecord>, unlocks: &HashSet<String>) -> Vec<TxR
     (records.into_iter())
         .filter(|r| !unlocks.contains(&normalize_txid(&r.txid)))
         .collect()
+}
+
+/// A NEAR Intents swap's own page: both sides of it, on one host the app opens.
+fn near_page(deposit_address: &str) -> String {
+    format!("https://explorer.near-intents.org/transactions/{deposit_address}")
+}
+
+/// An earlier version put the other chain's explorer on a completed swap,
+/// which the app refuses to open: such a swap gets its own page back.
+fn restore_page(order: &mut DexOrder) {
+    if order.provider == DexProvider::Near
+        && order.explorer_url.as_deref().is_some_and(|url| allowed_explorer_url(url).is_err())
+    {
+        order.explorer_url = Some(near_page(&order.deposit_address));
+    }
 }
 
 fn allowed_explorer_url(raw: &str) -> Result<reqwest::Url, AppError> {
@@ -1809,7 +1819,7 @@ async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>
 /// its deposit until the network took it.
 fn sell_order(quote: &SellQuote, terms: SellTerms, deposit: &PreparedSummary, now: u64) -> DexOrder {
     let explorer_url = match terms.provider {
-        DexProvider::Near => format!("https://explorer.near-intents.org/transactions/{}", quote.deposit_address),
+        DexProvider::Near => near_page(&quote.deposit_address),
         DexProvider::Maya => format!("https://www.mayascan.org/tx/{}", deposit.txid.to_ascii_uppercase()),
     };
     let first_coin = || deposit.inputs.first().and_then(|i| i.address.clone());
@@ -2976,10 +2986,7 @@ mod tests {
                 swap_details: Some(NearSwapDetails {
                     amount_out_formatted: Some("0.58".into()),
                     refund_reason: None,
-                    destination_chain_tx_hashes: vec![NearTxDetail {
-                        hash: "aa11".into(),
-                        explorer_url: None,
-                    }],
+                    destination_chain_tx_hashes: vec![NearTxDetail { hash: "aa11".into() }],
                 }),
             },
         );
@@ -3044,6 +3051,26 @@ mod tests {
         // Even if a persisted order somehow held "0", expected_duffs still falls back.
         order.actual_to_amount = Some("0.0".into());
         assert_eq!(expected_duffs(&order), Some(58_540_811));
+    }
+
+    /// NEAR Intents names the other chain's explorer, which this app refuses
+    /// to open: the swap keeps its own page, whose button works.
+    #[test]
+    fn a_completed_near_swap_keeps_a_page_the_app_opens() {
+        let mut order = buy_order("ord-1", DexOrderStatus::Swapping, 10_000, "0.5");
+        let page = order.explorer_url.clone();
+        let status = serde_json::json!({
+            "status": "SUCCESS",
+            "swapDetails": {
+                "amountOutFormatted": "0.5",
+                "destinationChainTxHashes": [{ "hash": PAID_TXID, "explorerUrl": format!("https://arbiscan.io/tx/{PAID_TXID}") }],
+            },
+        });
+        apply_near_status(&mut order, serde_json::from_value(status).unwrap());
+        assert_eq!(order.status, DexOrderStatus::Completed);
+        assert_eq!(order.outbound_tx_hash.as_deref(), Some(PAID_TXID));
+        assert_eq!(order.explorer_url, page);
+        assert!(allowed_explorer_url(order.explorer_url.as_deref().unwrap()).is_ok());
     }
 
     #[test]

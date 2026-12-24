@@ -442,7 +442,8 @@ frame fails), and a page load stops a scanner the page before it left open.
 
 Desktops, simulators without a camera, the web fixture build, and image/screen
 scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
-ZXing-C++'s detector for dense codes photographed off a screen.
+ZXing-C++'s detector for dense codes photographed off a screen and pictures
+full of codes.
 
 To try it on the emulator, start it with `-camera-back virtualscene`, put a QR
 code on the wall with `adb emu virtualscene-image wall <png>` and walk there

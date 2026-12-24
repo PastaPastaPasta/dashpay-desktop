@@ -15,13 +15,15 @@ import { MINUS } from "../../format/amount";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
+import { useGiftCountry } from "./country";
 import { FavoriteStar } from "./FavoriteStar";
 import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
-import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName } from "./ProviderIdentity";
+import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName, WorksIn } from "./ProviderIdentity";
 import {
   amountProblem,
+  cardCountry,
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
@@ -157,6 +159,7 @@ export function PurchasePane({
   const cardsrelaySignedIn = cardsrelayAccount?.kind === "signedIn";
   const signedIn = { ctx: ctxSignedIn, piggy: piggySignedIn, bitrefill: bitrefillSignedIn, cardsrelay: cardsrelaySignedIn };
   const currency = merchant.currency || "USD";
+  const country = useGiftCountry();
 
   const defaultGuestEmail = bitrefillAccount?.guestEmail ?? "";
   const [guestEmail, setGuestEmail] = useState(defaultGuestEmail);
@@ -234,7 +237,7 @@ export function PurchasePane({
       merchant.cardsrelayOffers.flatMap((listing, idx) => {
         const q = cardsrelayDetailQueries[idx];
         if (q?.isError) return [];
-        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed } : listing];
+        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries } : listing];
       }),
     [merchant.cardsrelayOffers, cardsrelayDetailQueries],
   );
@@ -369,6 +372,13 @@ export function PurchasePane({
   const chosen = chooseOffer(offers, preferredProvider);
   const pickedProvider =
     chosen?.provider ?? catalogs.find((c) => c.provider === preferredProvider)?.provider ?? catalogs[0]?.provider ?? null;
+  // Bitrefill's product says where it works; the catalogue may only repeat the country it was asked for.
+  const worksIn =
+    pickedProvider === null
+      ? null
+      : pickedProvider === "bitrefill" && effectiveBitrefill
+        ? effectiveBitrefill.country || null
+        : cardCountry(merchant, pickedProvider, country, chosen?.provider === "cardsrelay" ? chosen.merchantId : null);
   const providerName = useProviderName();
   const pickProvider = (provider: ProviderId | null) => {
     setPreferredChoice(provider === null ? null : { key: merchant.key, provider });
@@ -523,9 +533,10 @@ export function PurchasePane({
           {pickedProvider !== null ? (
             <span className="gift-provider-list" data-testid="gift-merchant-providers">
               <ProviderIdentity provider={pickedProvider} context="soldBy" />
+              <WorksIn country={worksIn} />
             </span>
           ) : (
-            <MerchantProviders merchant={merchant} context="soldBy" />
+            <MerchantProviders merchant={merchant} context="soldBy" country={country} />
           )}
           {headerDiscountBps > 0 && (
             <span className="gift-discount-pill" data-testid="gift-detail-discount">
