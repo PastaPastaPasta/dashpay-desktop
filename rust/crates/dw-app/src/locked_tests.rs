@@ -69,6 +69,8 @@ fn the_lock_screens_own_reads_are_answered_and_an_unlock_gives_the_rest_back() {
     );
     let address = demo.ok("current_receive_address", json!({ "walletId": id }));
     demo.ok("lock", json!({}));
+    // A phrase's sheet closes with the lock: its check goes from memory.
+    demo.ok("drop_phrase_check", json!({ "ticket": "gone" }));
     assert!(refused(&demo.call("list_wallets", json!({}))));
     assert!(refused(&demo.call("balance", json!({ "walletId": id }))));
     let names = demo.ok("wallet_names", json!({}));

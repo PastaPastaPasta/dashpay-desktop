@@ -262,6 +262,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "bitrefillGiftCardCancelSignIn",
   // A phone's copy of a file it picked may hold keys: a lock ends its import, and the copy goes.
   "forgetPickedFile",
+  // The sheet that showed a recovery phrase closes with the lock: dw-app forgets its unanswered check too.
+  "dropPhraseCheck",
   "quitApp",
   "restartApp",
   "openProjectLink",

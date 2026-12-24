@@ -80,9 +80,10 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "what the lock cut short: the lock's report, and the calls that end a flow, a grant, a draft, a Trezor's prompt or an import, whose copy of the picked file goes",
+        "what the lock cut short: the lock's report, and the calls that end a flow, a grant, a draft, a Trezor's prompt, a recovery phrase's check or an import, whose copy of the picked file goes",
         &[
             "forget_picked_file",
+            "drop_phrase_check",
             "last_lock_report",
             "leases",
             "dispatch_status",
