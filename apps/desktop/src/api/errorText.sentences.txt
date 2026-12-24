@@ -69,6 +69,8 @@ The quote requires an unsupported DASH deposit.
     This swap changed since you reviewed it. Review it again.
 Fixed receive amounts require a NEAR Intents route. Enter a DASH amount instead.
     Enter an amount in Dash for this coin.
+Maya Protocol declined the request.
+    Maya Protocol declined the request. Check the details and try again.
 The amount is below the Maya swap minimum.
     The amount is below the swap minimum.
 No swap route is currently available for this amount.
@@ -105,6 +107,8 @@ Swap provider response was unexpectedly large.
     —
 Could not reach NEAR Intents. Check your connection and try again.
     Could not reach NEAR Intents. Check your connection and try again.
+NEAR Intents declined the request.
+    NEAR Intents declined the request. Check the details and try again.
 NEAR Intents declined the request (HTTP {}).
     NEAR Intents declined the request. Check the details and try again.
 Unexpected response format from NEAR Intents.

@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::fail;
+use super::{declined, fail};
 use crate::error::AppError;
 
 const NEAR_BASE: &str = "https://1click.chaindefuser.com/";
@@ -115,12 +115,14 @@ impl DexClients {
 
     fn near_decode<T: DeserializeOwned>(status: StatusCode, bytes: &[u8]) -> Result<T, AppError> {
         if !status.is_success() {
-            let msg = serde_json::from_slice::<NearErrorBody>(bytes)
+            let said = serde_json::from_slice::<NearErrorBody>(bytes)
                 .ok()
                 .and_then(|e| e.message)
-                .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| format!("NEAR Intents declined the request (HTTP {}).", status.as_u16()));
-            return Err(fail(msg));
+                .filter(|m| !m.trim().is_empty());
+            return Err(match said {
+                Some(said) => declined("NEAR Intents declined the request.", said),
+                None => fail(format!("NEAR Intents declined the request (HTTP {}).", status.as_u16())),
+            });
         }
         serde_json::from_slice(bytes)
             .map_err(|_| fail("Unexpected response format from NEAR Intents."))
@@ -153,7 +155,7 @@ impl DexClients {
                 && let Some(err) = parsed.error.or(parsed.message)
                 && !err.trim().is_empty()
             {
-                return Err(fail(err));
+                return Err(declined("Maya Protocol declined the request.", err));
             }
             return Err(fail(format!(
                 "Maya Protocol declined the request (HTTP {}).",
@@ -905,7 +907,8 @@ mod tests {
         let (clients, server) =
             scripted_near(vec![Reply::Status(400, r#"{"message":"bad request"}"#)]);
         let err = clients.near_tokens().await.unwrap_err();
-        assert_eq!(err.message, "bad request");
+        assert_eq!(err.message, "NEAR Intents declined the request.");
+        assert_eq!(super::super::provider_said(&err), "bad request");
         assert_eq!(server.join().unwrap(), 1);
     }
 

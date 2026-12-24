@@ -614,7 +614,7 @@ impl WalletConnectHost {
         }
 
         let (client, mut events) = WalletConnectClient::new_for_network(config, None, wc_net)
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
 
         let changed = Arc::new(ChangedCoalescer::new(
             Arc::clone(&self.emit_shell),
@@ -720,7 +720,7 @@ impl WalletConnectHost {
                 dw_walletconnect::Error::Storage(message) => AppError::invalid_argument(format!(
                     "the app was not disconnected, because the change could not be saved: {message}"
                 )),
-                e => AppError::invalid_argument(e.to_string()),
+                e => store::client_error(e),
             })
     }
 
@@ -1375,7 +1375,7 @@ commands! {
         let pairing = client
             .pair(&uri)
             .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
         let _ = state.walletconnect.persist(&session).await;
         Ok(WalletConnectPairing {
             topic: pairing.topic,
@@ -1393,7 +1393,7 @@ commands! {
         let proposals = client
             .pending_proposals()
             .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
         Ok(proposals
             .iter()
             .filter_map(|p| proposal_dto(p, wc_net))
@@ -1431,7 +1431,7 @@ commands! {
                 &[],
             )
             .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
         let _ = state.walletconnect.persist(&session).await;
         Ok(session_dto(&settled))
     }
@@ -1445,7 +1445,7 @@ commands! {
         client
             .reject_proposal(handle)
             .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
         Ok(())
     }
 
@@ -1458,7 +1458,7 @@ commands! {
         let sessions = client
             .sessions()
             .await
-            .map_err(|e| AppError::invalid_argument(e.to_string()))?;
+            .map_err(store::client_error)?;
         if !sessions.is_empty() {
             let _ = client.connect().await;
         }
@@ -3671,7 +3671,8 @@ mod tests {
             assert!(!host.save_failed());
 
             let err = host.disconnect(&session, &client, &topic(9)).await.unwrap_err();
-            assert!(err.message.contains("unknown session"), "{}", err.message);
+            assert_eq!(err.message, "protocol error");
+            assert!(matches!(&err.data, Some(crate::error::ErrorData::Reason { reason }) if reason.contains("unknown session")), "{err:?}");
         });
     }
 
