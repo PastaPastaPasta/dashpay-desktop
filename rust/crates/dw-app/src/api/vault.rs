@@ -1557,9 +1557,10 @@ async fn device_unlock_status_of(
     let cap = pin_cap(session);
     if device.pin
         && cap != told_pin_cap(session)
-        && let Some(pin) = pin_slot(state, session).await?
+        && let Ok(Some(pin)) = pin_slot(state, session).await
+        && let Ok(pin) = state.device.pin_state(&pin, cap).await
     {
-        device.pin_attempts_left = state.device.pin_state(&pin, cap).await?.attempts_left;
+        device.pin_attempts_left = pin.attempts_left;
     }
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
     let asks = device.key_lost || state.device.settled(session).is_err();
