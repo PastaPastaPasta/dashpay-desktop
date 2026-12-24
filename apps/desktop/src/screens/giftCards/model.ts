@@ -61,12 +61,13 @@ export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: s
 }
 
 /** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the
- * card's own; or `ANYWHERE`. `null` when CardsRelay doesn't say.
+ * card's own; or `ANYWHERE`. `null` when CardsRelay doesn't say. Of CardsRelay's listings only `listing`, once one is
+ * chosen.
  * CTX and PiggyCards sell US cards only. */
-export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string): string | null {
+export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string, listing: string | null = null): string | null {
   if (provider === "bitrefill") return merchant.bitrefill?.country || country;
   if (provider === "cardsrelay") {
-    const listed = merchant.cardsrelayOffers;
+    const listed = merchant.cardsrelayOffers.filter((l) => listing === null || l.id === listing);
     if (listed.some((l) => l.countries.length === 0)) return null;
     if (listed.every((l) => l.countries.includes(ANYWHERE))) return ANYWHERE;
     if (listed.some((l) => l.countries.includes(country))) return country;

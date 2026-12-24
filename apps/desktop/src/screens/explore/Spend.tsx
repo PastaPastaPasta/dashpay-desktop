@@ -349,6 +349,18 @@ export function SpendTab({
       </div>
     );
   else if (list.isPending || catalogWait || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
+  else if (rows.length === 0 && catalog.failed.length > 0)
+    // Without a seller's list, "no matches" would not be known.
+    body = (
+      <div className="explore-empty card-l1" role="alert" data-testid="explore-sellers-failed">
+        {catalog.failed.map((f) => (
+          <h3 key={f.provider}>{f.message}</h3>
+        ))}
+        <DashButton variant="tintedBlue" onClick={() => catalog.failed.forEach((f) => void f.retry())}>
+          {t("explore.setup.retry")}
+        </DashButton>
+      </div>
+    );
   else if (rows.length === 0)
     body = (
       <div className="explore-empty card-l1" data-testid="explore-empty">

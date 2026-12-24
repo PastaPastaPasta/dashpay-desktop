@@ -495,6 +495,20 @@ test("another country lists its own cards and the ones that work anywhere, each 
   await expect(page.getByTestId("gift-order-pane").getByTestId("gift-works-in")).toHaveText("Works in: Germany");
 });
 
+test("another country's list says when its sellers couldn't be read, and reads them again", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet&fail=bitrefill_gift_card_merchants:none&fail=cardsrelay_gift_card_merchants:none"));
+  await page.getByTestId("sidebar-explore").click();
+  await pickCountry(page, "DE", "Gift card");
+  await page.getByTestId("explore-scope-all").click();
+  const failed = page.getByTestId("explore-sellers-failed");
+  await expect(failed.getByRole("heading")).toHaveCount(2);
+  await expect(page.getByTestId("explore-empty")).toHaveCount(0);
+  await page.evaluate(() => ["bitrefill_gift_card_merchants", "cardsrelay_gift_card_merchants"].forEach((c) => window.__dwFixture!.fail(c as never, null)));
+  await failed.getByRole("button", { name: "Try again" }).click();
+  await expect(page.getByTestId("explore-merchant-row").filter({ hasText: "REWE" })).toHaveCount(1);
+  await expect(failed).toHaveCount(0);
+});
+
 test("outside the US the store page offers no PiggyCards sign-in, and in it the sign-in is on PiggyCards' own row", async ({ page }) => {
   await openExplore(page);
   await download(page);
