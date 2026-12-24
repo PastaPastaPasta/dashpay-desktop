@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "Favoriler",
   "giftCards.feeRow": "Sağlayıcı ücreti (+{percent})",
   "giftCards.fixedAmount": "Sabit tutar",
+  "giftCards.funding.arrived": "Bu kart için taşınan DASH tutarı Dash cüzdanınıza aktarıldı.",
+  "giftCards.funding.coming": "Bu kart için taşınan DASH tutarı Dash cüzdanınıza doğru yolda.",
   "giftCards.funding.late": "Ödeme zamanında gönderilemedi.",
   "giftCards.funding.moved": "Hiçbir ödeme yapılmadı. Bu kartın DASH tutarı artık Dash cüzdanınızda veya oraya doğru yolda. Kartı almak için tekrar ödeyin.",
   "giftCards.gettingQuote": "Fiyat teklifi alınıyor…",

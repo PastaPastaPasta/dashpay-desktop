@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "お気に入り",
   "giftCards.feeRow": "提供元の手数料（+{percent}）",
   "giftCards.fixedAmount": "固定額",
+  "giftCards.funding.arrived": "このカード用に移動したDASHは、Dashウォレットに入りました。",
+  "giftCards.funding.coming": "このカード用に移動したDASHは、Dashウォレットへ移動中です。",
   "giftCards.funding.late": "支払いを時間内に送金できませんでした。",
   "giftCards.funding.moved": "何も支払われていません。このカード用のDASHはDashウォレットにあるか、移動中です。カードを購入するには、もう一度支払ってください。",
   "giftCards.gettingQuote": "見積もりを取得中…",

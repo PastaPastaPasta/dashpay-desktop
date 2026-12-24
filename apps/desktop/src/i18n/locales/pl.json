@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "Ulubione",
   "giftCards.feeRow": "Opłata dostawcy (+{percent})",
   "giftCards.fixedAmount": "Stała kwota",
+  "giftCards.funding.arrived": "Środki w DASH przeniesione na zakup tej karty trafiły do Twojego portfela Dash.",
+  "giftCards.funding.coming": "Środki w DASH przeniesione na zakup tej karty są w drodze do Twojego portfela Dash.",
   "giftCards.funding.late": "Nie udało się wysłać płatności na czas.",
   "giftCards.funding.moved": "Nic nie zapłacono. Środki w DASH na tę kartę są teraz w Twoim portfelu Dash albo w drodze do niego. Zapłać ponownie, aby kupić kartę.",
   "giftCards.gettingQuote": "Pobieranie wyceny…",

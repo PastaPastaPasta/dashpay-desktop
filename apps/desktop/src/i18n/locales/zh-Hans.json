@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "收藏",
   "giftCards.feeRow": "服务商手续费（+{percent}）",
   "giftCards.fixedAmount": "固定金额",
+  "giftCards.funding.arrived": "为此卡划转的 DASH 已转入您的 Dash 钱包。",
+  "giftCards.funding.coming": "为此卡划转的 DASH 正在转入您的 Dash 钱包。",
   "giftCards.funding.late": "无法及时发送付款。",
   "giftCards.funding.moved": "没有支付任何款项。购买此卡所需的 DASH 现已在您的 Dash 钱包中，或正在途中。请重新付款以购买此卡。",
   "giftCards.gettingQuote": "正在获取报价…",

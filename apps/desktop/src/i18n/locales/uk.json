@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "Обрані",
   "giftCards.feeRow": "Комісія постачальника (+{percent})",
   "giftCards.fixedAmount": "Фіксована сума",
+  "giftCards.funding.arrived": "DASH, переміщені для цієї картки, надійшли у ваш гаманець Dash.",
+  "giftCards.funding.coming": "DASH, переміщені для цієї картки, прямують у ваш гаманець Dash.",
   "giftCards.funding.late": "Платіж не вдалося відправити вчасно.",
   "giftCards.funding.moved": "Нічого не сплачено. DASH для цієї картки вже у вашому гаманці Dash або прямують туди. Заплатіть ще раз, щоб купити картку.",
   "giftCards.gettingQuote": "Отримання котирування…",

@@ -2431,6 +2431,8 @@
   "giftCards.favorites": "Favoriten",
   "giftCards.feeRow": "Anbietergebühr (+{percent})",
   "giftCards.fixedAmount": "Fester Betrag",
+  "giftCards.funding.arrived": "Die für diese Karte verschobenen DASH sind in deine Dash-Wallet gegangen.",
+  "giftCards.funding.coming": "Die für diese Karte verschobenen DASH sind unterwegs zu deiner Dash-Wallet.",
   "giftCards.funding.late": "Die Zahlung konnte nicht rechtzeitig gesendet werden.",
   "giftCards.funding.moved": "Es wurde nichts bezahlt. Die DASH für diese Karte sind jetzt in deiner Dash-Wallet oder unterwegs dorthin. Bezahle erneut, um die Karte zu kaufen.",
   "giftCards.gettingQuote": "Angebot wird geholt…",

@@ -2,6 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { expectLanguagesFit } from "./languageFit";
 
 // A gift card bought by a wallet whose Dash wallet can't pay for it and whose Shielded balance can.
 // To the buyer it is the same purchase: the same quote, the same review, one Send. Underneath, what
@@ -387,10 +388,13 @@ for (const theme of FUNCTIONAL_THEMES) {
     const note = page.getByTestId("gift-moved-note");
     await expect(note).toHaveText("The DASH moved for this card is on its way to your Dash wallet.");
     expect(await seriousAxeViolations(page)).toEqual([]);
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
     await reaches(page, 12_545_678);
     await expect(note).toHaveText("The DASH moved for this card went to your Dash wallet.");
     expect(await calls(page)).not.toContain("ctx_gift_card_broadcast");
     expect(await movesMade(page)).toBe(1);
+    await expectLanguagesFit(page);
   });
 }
 
