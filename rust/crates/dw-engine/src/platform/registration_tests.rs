@@ -25,7 +25,7 @@ use super::errors::{NameError, PlatformError, RegistrationError};
 use super::flows::{BudgetPurpose, FlowKind};
 use super::lease::mode_b::{TrackedRow, TrackedStatus, index_trusted};
 use super::lease::{CallPermit, FundingKey, Lease, StoredLock};
-use super::names::NameOutcome;
+use super::names::{self, Lookup, NameAvailability, NameOutcome, UsernameCheck};
 use super::recovery::{BoxedFuture, MockPlatform};
 use super::registration::{
     self, InitialProfile, RegistrationFunding, RegistrationPhase, RegistrationRequest,
@@ -574,6 +574,10 @@ struct World {
     mainnet: bool,
     /// Settings turned the registration from the Shielded balance off.
     shielded_registration_off: bool,
+    /// What Platform says of a contested name; `None`: free, with no vote.
+    lookup: Option<Result<Lookup, PlatformError>>,
+    /// How often a registration asked, apart from its name step.
+    lookups: u32,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
     /// Each write charges the run's lease what it costs, as the library's
@@ -1229,6 +1233,21 @@ impl RegistrationLib for Fake {
             return Err(e);
         }
         let contested = self.w().contested.contains(label);
+        let found = self.w().lookup.clone().filter(|_| contested);
+        if let Some(found) = found {
+            // As the engine's own: the contest's deadline itself, no margin.
+            let found = found?;
+            let version = self.platform_version().await;
+            let until = match found.availability {
+                NameAvailability::ContestOpen { ends_at, .. } => {
+                    ends_at.map(|end| names::join_deadline(end, &self.network(), version))
+                }
+                _ => None,
+            };
+            let me = flow::parse_identity(identity).ok();
+            let now = crate::events::unix_now();
+            names::registration_step(&found, me.as_ref(), until, now)?;
+        }
         {
             let mut w = self.w();
             let name = (identity.to_owned(), label.to_owned());
@@ -1311,6 +1330,20 @@ impl RegistrationLib for Fake {
         }
         w.profile_updates += 1;
         Ok(())
+    }
+
+    async fn name_lookup(&self, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
+        let mut w = self.w();
+        w.lookups += 1;
+        w.lookup.clone().unwrap_or_else(|| {
+            Ok(Lookup {
+                availability: NameAvailability::Available {
+                    contested: check.contested,
+                    vote_poll_ms: None,
+                },
+                contenders: Vec::new(),
+            })
+        })
     }
 
     async fn name_credits(&self, _: &str) -> Result<u64, NameError> {
@@ -5184,6 +5217,7 @@ mod platform;
 mod rules;
 mod shielded;
 mod step2;
+mod vote_closed;
 
 /// Review r2 R2-m3: the funding of a registration or top-up (one
 /// `PwLib::fund_lock`, `topup.rs`'s `fund` too) spends at most 50 coins. A
