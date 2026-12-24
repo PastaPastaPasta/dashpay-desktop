@@ -6265,6 +6265,7 @@
   "settings.wallets.account": "账户",
   "settings.wallets.addWallet": "添加钱包",
   "settings.wallets.addWatchOnly": "添加观察钱包",
+  "settings.wallets.backupsMayStay": "备份文件可能仍会保留。",
   "settings.wallets.closeWallet": "关闭",
   "settings.wallets.closed": "已关闭",
   "settings.wallets.copyXpub": "复制扩展公钥",

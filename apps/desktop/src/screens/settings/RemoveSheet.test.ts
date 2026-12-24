@@ -23,7 +23,7 @@ const ID = "a".repeat(64);
 const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, hasMnemonic: true, legacyIssued: false };
 const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
-type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number; keepsBackups?: boolean };
+type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number; keepsBackups?: boolean | null };
 
 function render({ row = ROW, balances, shielded = null, platform = null, incoming, keepsBackups }: Render): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
@@ -70,6 +70,13 @@ describe("Remove wallet on a funded wallet", () => {
     const line = "Its automatic backups stay on this computer.";
     expect(render({ balances: EMPTY, keepsBackups: true })).toContain(line);
     expect(render({ balances: EMPTY })).not.toContain(line);
+  });
+
+  it("says backups may stay while their list isn't known", () => {
+    const html = render({ balances: EMPTY, keepsBackups: null });
+    expect(html).toContain("Backup files may stay behind.");
+    expect(html).not.toContain("Its automatic backups stay");
+    expect(render({ balances: EMPTY })).not.toContain("may stay behind");
   });
 
   it("masks the amount in discreet mode", () => {

@@ -6265,6 +6265,7 @@
   "settings.wallets.account": "계정",
   "settings.wallets.addWallet": "지갑 추가",
   "settings.wallets.addWatchOnly": "조회 전용 지갑 추가",
+  "settings.wallets.backupsMayStay": "백업 파일이 남을 수 있습니다.",
   "settings.wallets.closeWallet": "닫기",
   "settings.wallets.closed": "닫힘",
   "settings.wallets.copyXpub": "확장 공개 키 복사",

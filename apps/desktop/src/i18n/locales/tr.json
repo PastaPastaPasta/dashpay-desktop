@@ -6265,6 +6265,7 @@
   "settings.wallets.account": "Hesap",
   "settings.wallets.addWallet": "Cüzdan ekle",
   "settings.wallets.addWatchOnly": "Yalnızca izleme cüzdanı ekle",
+  "settings.wallets.backupsMayStay": "Geride yedek dosyaları kalabilir.",
   "settings.wallets.closeWallet": "Kapat",
   "settings.wallets.closed": "Kapalı",
   "settings.wallets.copyXpub": "Genişletilmiş açık anahtarı kopyala",

@@ -6265,6 +6265,7 @@
   "settings.wallets.account": "Konto",
   "settings.wallets.addWallet": "Wallet hinzufügen",
   "settings.wallets.addWatchOnly": "Nur-Lese-Wallet hinzufügen",
+  "settings.wallets.backupsMayStay": "Möglicherweise bleiben Backup-Dateien zurück.",
   "settings.wallets.closeWallet": "Schließen",
   "settings.wallets.closed": "Geschlossen",
   "settings.wallets.copyXpub": "Erweiterten öffentlichen Schlüssel kopieren",

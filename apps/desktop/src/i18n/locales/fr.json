@@ -6265,6 +6265,7 @@
   "settings.wallets.account": "Compte",
   "settings.wallets.addWallet": "Ajouter un portefeuille",
   "settings.wallets.addWatchOnly": "Ajouter un portefeuille en lecture seule",
+  "settings.wallets.backupsMayStay": "Des fichiers de sauvegarde peuvent rester.",
   "settings.wallets.closeWallet": "Fermer",
   "settings.wallets.closed": "Fermé",
   "settings.wallets.copyXpub": "Copier la clé publique étendue",
