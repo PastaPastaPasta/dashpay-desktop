@@ -273,7 +273,8 @@ fn a_transaction_is_signed_only_under_its_own_approval() {
 }
 
 /// What a data output takes along leaves the wallet too: it is in the amount,
-/// though it pays nobody.
+/// and counts as one more beside the payee, so the amount is not said to be
+/// the payee's alone. One that takes nothing doesn't.
 #[test]
 fn a_transactions_amount_holds_what_a_data_output_takes() {
     let f = fixture(false);
@@ -296,9 +297,17 @@ fn a_transactions_amount_holds_what_a_data_output_takes() {
     });
     psbt.outputs.push(Default::default());
     let said = of(&psbt);
-    assert_eq!(said.payees, before.payees);
+    assert_eq!(said.payees[..1], before.payees);
+    assert_eq!(said.payees.len(), 2);
     assert_eq!(said.amount, AMOUNT + 30_000_000);
     assert_eq!(said.most, before.most.map(|most| most + 30_000_000));
+    // First in the transaction, it is still not whom the payment names.
+    psbt.unsigned_tx.output.reverse();
+    psbt.outputs.reverse();
+    assert_eq!(of(&psbt).payees, said.payees);
+    let data = psbt.unsigned_tx.output.first_mut().unwrap();
+    data.value = 0;
+    assert_eq!(of(&psbt).payees, before.payees);
 }
 
 /// What an approval says: the payees in order, what they get, and the most

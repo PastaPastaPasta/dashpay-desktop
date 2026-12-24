@@ -304,11 +304,16 @@ impl NetworkSession {
                 0 => outflow,
                 paid => paid.min(outflow),
             };
+            let (data, others): (Vec<_>, Vec<_>) = (paid.iter())
+                .filter(|o| o.value > 0 || !o.script_pubkey.is_op_return())
+                .partition(|o| o.script_pubkey.is_op_return());
+            // A data output that takes Dash is one more to share the amount
+            // with, after those it pays; on its own it is nobody to name.
+            let data = data.into_iter().filter(|_| !others.is_empty());
             Ok(PaymentTerms {
                 id: psbt_id(network, &wallet, &psbt),
                 wallet,
-                payees: (paid.iter())
-                    .filter(|o| !o.script_pubkey.is_op_return())
+                payees: (others.iter().copied().chain(data))
                     .map(|o| {
                         PaymentPayee::Address(
                             Address::from_script(&o.script_pubkey, network)
