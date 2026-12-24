@@ -71,6 +71,8 @@ import { TransferSheet } from "../TransferSheet";
 import { shieldedMostShort, useSendRouteQuote, useShieldedMost } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
 import { SelectMenu } from "../../components/SelectMenu";
+import { useServiceAgreed } from "../../services/agreed";
+import { SwapServicesSheet } from "../services/ServicesSheet";
 
 type PickedPayee = { payee: Payee };
 
@@ -932,6 +934,10 @@ export function Pay({
   const [externalPick, setExternalFunds] = useState<FundsChoice>("auto");
   const externalFunds = usePayFunds(walletId, externalPick, externalOwn ?? undefined, external !== null && network.kind === "mainnet" && !watchOnly && !trezor, externalMaxBudget === null);
   const externalAvailable = externalFunds.available;
+  // Another coin's address reads prices from the swap services: Continue asks for them first, and until
+  // then its prices are still to come.
+  const swapAgreed = useServiceAgreed("swap");
+  const asksForSwap = external !== null && network.kind === "mainnet" && !trezor && !watchOnly && !swapAgreed;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -939,7 +945,7 @@ export function Pay({
     carryDashText: amount.text.trim(),
     shown,
     catalog: dexCatalog.data,
-    catalogPending: dexCatalog.isLoading,
+    catalogPending: dexCatalog.isLoading || asksForSwap,
     asset: externalCatalogAsset,
     assetId: externalChoice?.assetId ?? "",
     assetSymbol: externalChoice?.symbol ?? "",
@@ -978,6 +984,8 @@ export function Pay({
       detail: undefined,
     }),
   };
+  const [askingSwap, setAskingSwap] = useState(false);
+  const externalReason = asksForSwap ? null : externalBlocked;
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
     navigate("swap", {
@@ -1056,7 +1064,8 @@ export function Pay({
         e.preventDefault();
         if (sheets.held) return;
         if (external) {
-          continueInDex();
+          if (asksForSwap) setAskingSwap(true);
+          else continueInDex();
         } else if (moveFirst) {
           return;
         } else if (routed) {
@@ -1354,9 +1363,9 @@ export function Pay({
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
                 <div className="pay-footer-text" aria-live="polite">
-                  {externalBlocked && (
+                  {externalReason && (
                     <span className={externalQuiet ? "sr-only" : "field-hint"} id="pay-external-reason" role="status">
-                      {externalBlocked}
+                      {externalReason}
                     </span>
                   )}
                 </div>
@@ -1365,8 +1374,8 @@ export function Pay({
                   variant="filledBlue"
                   size="large"
                   data-testid="pay-continue-dex"
-                  disabled={externalBlocked !== null}
-                  why={externalBlocked ?? undefined}
+                  disabled={externalReason !== null}
+                  why={externalReason ?? undefined}
                   whyId="pay-external-reason"
                 >
                   {t("pay.external.continueInDex")}
@@ -1504,6 +1513,15 @@ export function Pay({
           setContactOffer(null);
           leaveFinishedFlow();
         }} />
+      )}
+      {askingSwap && (
+        <SwapServicesSheet
+          onAgreed={() => {
+            setAskingSwap(false);
+            continueInDex();
+          }}
+          onClose={() => setAskingSwap(false)}
+        />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet

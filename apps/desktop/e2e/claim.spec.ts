@@ -320,6 +320,101 @@ test("D14: Join's paste stashes an invitation and opens it; other text is refuse
   expect(await linkId(page)).toMatch(/^[0-9a-f]{32}$/);
 });
 
+const INVITE = "dashpay://invite?du=bob&assetlocktx=00ff&pk=cMadeUpKey&islock=00";
+
+async function openPasteSheet(page: Page, theme: (typeof THEMES)[number] = "light") {
+  const errors = await open(page, "dashpay-no-identity", theme);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await page.getByTestId("join-invitation").click();
+  await page.getByTestId("claim-paste-field").waitFor();
+  return errors;
+}
+
+test("Open an invitation: Paste fills the field, and an empty clipboard says so", async ({ page }) => {
+  await openPasteSheet(page);
+  const clipboard = (text: string) =>
+    page.evaluate((value) => Object.defineProperty(navigator, "clipboard", { configurable: true, value: { readText: async () => value } }), text);
+  await clipboard("");
+  await page.getByTestId("claim-paste-button").click();
+  await expect(page.getByTestId("claim-paste-error")).toHaveText("There is no text on the clipboard.");
+  await clipboard(INVITE.replace("&pk", "\n&pk"));
+  await page.getByTestId("claim-paste-button").click();
+  await expect(page.getByTestId("claim-paste-field")).toHaveValue(INVITE);
+  await expect(page.getByTestId("claim-paste-field")).toBeFocused();
+  await expect(page.getByTestId("claim-paste-error")).toHaveCount(0);
+  await page.keyboard.press("Enter");
+  await expect(claim(page)).toHaveAttribute("data-state", "invited");
+});
+
+test("Open an invitation: the window is kept out of captures while the field holds a link", async ({ page }) => {
+  await openPasteSheet(page);
+  const secure = () => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown === true);
+  expect(await secure()).toBe(false);
+  await page.getByTestId("claim-paste-field").fill(INVITE);
+  await expect.poll(secure).toBe(true);
+  await page.getByTestId("claim-paste-field").fill("");
+  await expect.poll(secure).toBe(false);
+});
+
+test("Open an invitation: closed while the link is being read, it opens nothing", async ({ page }) => {
+  await openPasteSheet(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("stash_invitation"));
+  await page.getByTestId("claim-paste-field").fill(INVITE);
+  await page.getByTestId("claim-paste-ok").click();
+  await expect(page.getByTestId("claim-paste-ok")).toBeDisabled();
+  await page.getByTestId("claim-paste").getByRole("button", { name: "Cancel" }).click();
+  await release.evaluate((f) => f());
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.stash.length)).toBe(1);
+  await page.waitForTimeout(200);
+  await expect(claim(page)).toHaveCount(0);
+  await expect(page.getByTestId("join-invitation")).toBeVisible();
+});
+
+for (const way of ["paste", "drop"] as const)
+  test(`Open an invitation: a QR image by ${way} opens the claim; one without an invitation is refused`, async ({ page }) => {
+    await openPasteSheet(page);
+    const giveImage = (code: string) =>
+      page.getByTestId("claim-paste-field").evaluate((el, [text, type]) => {
+        const data = new DataTransfer();
+        data.items.add(new File([`fixture-qr:\n${text}`], "qr.png", { type: "image/png" }));
+        const e = new Event(type, { bubbles: true, cancelable: true });
+        Object.defineProperty(e, type === "paste" ? "clipboardData" : "dataTransfer", { value: data });
+        el.dispatchEvent(e);
+      }, [code, way]);
+    await giveImage("https://example.com/");
+    await expect(page.getByTestId("claim-paste-error")).toHaveText("The QR code does not contain a valid DashPay invitation.");
+    await giveImage(INVITE);
+    await expect(claim(page)).toHaveAttribute("data-state", "invited");
+  });
+
+test("Open an invitation: a refusal moves nothing, and the actions fit one line", async ({ page }) => {
+  await openPasteSheet(page);
+  const boxes = () =>
+    page.getByTestId("claim-paste").evaluate((el) => [el, ...el.querySelectorAll("input, button")].map((x) => x.getBoundingClientRect()).map((r) => [r.x, r.y, r.width, r.height].map(Math.round)));
+  await page.getByTestId("claim-paste").evaluate((el) => Promise.all(el.getAnimations({ subtree: true }).map((a) => a.finished)));
+  await expect(page.getByTestId("claim-qr-screen")).toBeVisible();
+  const before = await boxes();
+  await page.getByTestId("claim-paste-field").fill("https://example.com/not-an-invitation");
+  await page.getByTestId("claim-paste-ok").click();
+  await expect(page.getByTestId("claim-paste-error")).toBeVisible();
+  expect(await boxes()).toEqual(before);
+  const lines = await page.getByTestId("claim-paste-ok").evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return range.getClientRects().length;
+  });
+  expect(lines).toBe(1);
+});
+
+for (const theme of THEMES) {
+  test(`Open an invitation ${theme}: 0 serious axe issues`, async ({ page }) => {
+    const errors = await openPasteSheet(page, theme);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+}
+
 for (const theme of THEMES) {
   test(`DP5-03 claim screen ${theme}: 0 serious axe issues`, async ({ page }) => {
     const errors = await open(page, "invitation-valid", theme);

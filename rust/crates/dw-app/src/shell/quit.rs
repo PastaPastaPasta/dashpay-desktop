@@ -2,9 +2,13 @@
 //! the event loop's thread, which can take a while (a Shielded pass being
 //! drained). Nothing is drawn meanwhile, so a window still shown there stays
 //! on screen, frozen, until the process ends. [`hide_for_exit`] takes every
-//! window and the tray icon off the screen first, and [`close_engine`] bounds
-//! the wait: a shutdown that hangs would otherwise leave a process nobody can
-//! see, which holds the data root's lock against every relaunch (issue 426).
+//! window and the tray icon off the screen first.
+//!
+//! What is gone from the screen may not live on (issue 426): the open wallet
+//! locks next, [`close_engine`] bounds the wait, and [`end_if_stuck`] ends the
+//! process when even that does not come to its end. A process left behind,
+//! which nobody can see, would hold the data root's lock against every
+//! relaunch.
 
 use std::sync::mpsc;
 use std::time::Duration;
@@ -13,26 +17,37 @@ use tauri::{AppHandle, Manager, Runtime};
 
 use crate::state::AppState;
 
-/// How long a quit waits for the engine: the library's shutdown budgets
-/// together (about 86 s), which also gives a payment being broadcast (up to
-/// about a minute) its time. The engine's own waits (a Shielded pass, an
-/// operation in flight) have no limit; past this one they are cut, as a
-/// crash would cut them.
-pub const ENGINE_LIMIT: Duration = Duration::from_secs(90);
+/// How long a quit waits for the engine.
+pub const ENGINE_LIMIT: Duration = crate::state::QUIT_LIMIT;
 
-/// Flushes and releases every wallet database, for up to `limit`; whether
-/// the engine's shutdown ended. After `false` the caller ends the process
-/// with the shutdown still running, which the stores survive as they do a
-/// crash. The shutdown has its own thread, so no busy runtime worker can
-/// hold up the limit.
+/// How much longer than the engine's close the rest of the exit may take.
+#[cfg(desktop)]
+const EXIT_GRACE: Duration = Duration::from_secs(5);
+
+/// From the exit's start: the process ends by itself, or it is ended.
+/// Not for the Windows updater's shutdown (`updates::before_exit`): the app goes on when the installer
+/// does not start.
+#[cfg(desktop)]
+pub fn end_if_stuck() {
+    dw_desktop::process::end_within(ENGINE_LIMIT + EXIT_GRACE);
+}
+
+/// Locks the open wallet, then flushes and releases every wallet database,
+/// for up to `limit`; whether the engine's shutdown ended. After `false` the
+/// caller ends the process with the shutdown still running, which the stores
+/// survive as they do a crash. The shutdown has its own thread, so no busy
+/// runtime worker can hold up the limit.
 pub fn close_engine<R: Runtime>(app: &AppHandle<R>, limit: Duration) -> bool {
+    if let Some(state) = app.try_state::<AppState>() {
+        state.lock_for_quit();
+    }
     let (ended_tx, ended_rx) = mpsc::channel();
     let handle = app.clone();
     let spawned = std::thread::Builder::new()
         .name("dw-quit".into())
         .spawn(move || {
             if let Some(state) = handle.try_state::<AppState>()
-                && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.shutdown_engine()))
+                && let Err(e) = tauri::async_runtime::block_on(Box::pin(state.close_engine()))
             {
                 eprintln!("dashpay-desktop: engine shutdown: {e}");
             }

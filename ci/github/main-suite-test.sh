@@ -15,7 +15,7 @@ set -euo pipefail
 case $2 in
   */jobs\?*) id=${2#*/runs/}; file=$FAKE/jobs-${id%%/*} ;;
   *status=success*) file=$FAKE/tested ;;
-  *created=*) file=$FAKE/recent ;;
+  *created=*) file=$FAKE/recent; echo "$2" > "$FAKE/asked" ;;
   *) exit 1 ;;
 esac
 jq -r "$4" "$file"
@@ -34,7 +34,7 @@ echo '{"jobs":[{"name":"Rust tests (Linux), library shard 1 of 3","conclusion":n
 for id in 1 2 3; do cp "$work/full" "$work/jobs-$id"; done
 for id in 11 12; do cp "$work/small" "$work/jobs-$id"; done
 
-suite() { # suite <name> <want> <event> "<runs of the last four hours>" "<green runs of this commit>"
+suite() { # suite <name> <want> <event> "<runs of the last eight hours>" "<green runs of this commit>"
   local got
   # shellcheck disable=SC2086
   runs $4 > "$work/recent"
@@ -43,8 +43,11 @@ suite() { # suite <name> <want> <event> "<runs of the last four hours>" "<green 
   got=$(GITHUB_EVENT_NAME=$3 "$here/main-suite.sh" 2> /dev/null)
   if [[ $got == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: expected $2, got $got"; fail=1; fi
 }
-suite "a push after four hours without a full run" full push "" ""
-suite "only small runs in the last four hours" full push "11:push:success 12:push:failure" ""
+suite "a push after eight hours without a full run" full push "" ""
+asked=$(sed -E 's/.*created=%3E%3D([^&]*).*/\1/' "$work/asked")
+hours=$(jq -rn --arg t "$asked" '(now - ($t | fromdate)) / 3600 * 10 | round / 10')
+if [[ $hours == 8 ]]; then echo "ok: it reads eight hours of runs"; else echo "FAIL: it reads $hours hours of runs, not 8"; fail=1; fi
+suite "only small runs in the last eight hours" full push "11:push:success 12:push:failure" ""
 suite "a full run is under way" small push "11:push:success 2:push:null" ""
 suite "the last full run passed" small push "2:schedule:success" ""
 suite "the last full run failed" full push "2:push:failure" ""
@@ -65,8 +68,14 @@ suite "a failed lookup on a push" full push "2:push:success" ""
 suite "a failed lookup on the schedule" full schedule "" "2:push:success"
 
 ok() { printf 'test platform::%s ... ok\n' "$@"; }
-four=(credit_costs::fee_bound_tests::fee_bound_covers_a_transfer credit_costs::fee_bound_tests::fee_bound_covers_a_top_up
-  credit_costs::fee_bound_tests::fee_bound_covers_an_identity_create platform_fund_tests::single_output_asset_lock_funding_fee)
+drive=(credit_costs::fee_bound_tests::fee_bound_covers_a_transfer credit_costs::fee_bound_tests::fee_bound_covers_a_top_up
+  credit_costs::fee_bound_tests::fee_bound_covers_an_identity_create platform_fund_tests::single_output_asset_lock_funding_fee
+  withdrawal::tests::drive_answers::drive_pays_an_owner_key_withdrawal_as_recorded
+  credit_costs::fee_bound_tests::fee_bound_covers_a_shield_into_a_new_pool_with_16_inputs
+  credit_costs::fee_bound_tests::fee_bound_covers_dashpay_to_core
+  credit_costs::fee_bound_tests::fee_bound_covers_a_move_to_dash_wallet_with_1_input
+  credit_costs::fee_bound_tests::fee_bound_covers_a_move_to_dash_wallet_with_16_inputs
+  credit_costs::fee_bound_tests::fee_bound_covers_dashpay_to_a_new_platform_address)
 fees() { # fees <name> <pass|fail> <cargo's exit status> <cargo's output>
   local got=pass
   echo "$4" > "$work/cargo"
@@ -74,15 +83,15 @@ fees() { # fees <name> <pass|fail> <cargo's exit status> <cargo's output>
   "$here/fee-bounds.sh" > /dev/null 2>&1 || got=fail
   if [[ $got == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: expected $2, got $got"; fail=1; fi
 }
-fees "the four fee tests passed" pass 0 "$(ok "${four[@]}")"
-fees "cargo failed" fail 101 "$(ok "${four[@]}")"
+fees "the ten Drive tests passed" pass 0 "$(ok "${drive[@]}")"
+fees "cargo failed" fail 101 "$(ok "${drive[@]}")"
 fees "no test ran" fail 0 "test result: ok. 0 passed"
-for i in 0 1 2 3; do
-  fees "without ${four[i]##*::}" fail 0 "$(ok "${four[@]:0:i}" "${four[@]:i+1}")"
+for i in "${!drive[@]}"; do
+  fees "without ${drive[i]##*::}" fail 0 "$(ok "${drive[@]:0:i}" "${drive[@]:i+1}")"
 done
-fees "five tests, one of the four missing" fail 0 "$(ok "${four[@]:0:3}" \
+fees "as many tests, two of the ten missing" fail 0 "$(ok "${drive[@]:0:8}" \
   app_connect_tests::disconnect_fee_bound_covers_drives_metered_disable_charge \
   fees::tests::the_asset_lock_fee_bound_covers_every_input_at_its_largest)"
-fees "one ignored" fail 0 "$(ok "${four[@]:0:3}")
-test platform::${four[3]} ... ignored"
+fees "one ignored" fail 0 "$(ok "${drive[@]:0:9}")
+test platform::${drive[9]} ... ignored"
 exit "$fail"

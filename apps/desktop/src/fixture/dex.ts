@@ -1,4 +1,5 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
+import { SMALL_CHANGE } from "./send";
 import type { AppError, DexAsset, DexCatalog, DexOrder, DexQuote, DexQuoteRequest } from "../api/generated/types";
 import { detectExternalCrypto, EVM_CHOICES, LINK_TOKENS, validateDexAddress } from "../dex/address";
 import type { Handlers } from "./handlers";
@@ -512,7 +513,7 @@ export function dexHandlers(send: Handlers): Handlers {
       const extra = moved ?? 0;
       if (gross === 0 && extra === 0) return null;
       const capacity = (depositAddress: string, memo: string | null) => {
-        const counted = gross > 10_000 ? gross : 0;
+        const counted = gross > SMALL_CHANGE ? gross : 0;
         if (extra === 0) return ownCapacity(depositAddress, memo);
         // Too little for a deposit of its own (dust): Shielded pays alone, as dw-app's `holds_too_little`.
         if (counted === 0) return extra;

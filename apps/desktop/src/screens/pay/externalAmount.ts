@@ -3,6 +3,7 @@ import type { Fiat } from "../../fiat/rates";
 import { unitDecimals } from "../../format/amount";
 import { UNIT_OF, type Display } from "../../format/display";
 import { duffsToMinor, fiatText, formatMinor, minorToDuffs, minorToPlain, minorUnits, parseFiat, parsePrice } from "../../format/fiat";
+import { typedAmount } from "../../format/typedAmount";
 
 export type ExternalUnit = "dash" | "fiat" | "asset";
 
@@ -13,7 +14,9 @@ export type ParsedDuffs =
   | { kind: "ok"; duffs: number };
 
 export function parseDisplayUnitAmount(text: string, unit: DisplayUnit): ParsedDuffs {
-  const clean = text.replace(/[\s\u2009]/g, "");
+  const typed = typedAmount(text);
+  if (typed === null) return { kind: "invalid" };
+  const clean = typed.replace(/[\s\u2009]/g, "");
   if (clean === "") return { kind: "empty" };
   const maxFrac = unitDecimals(UNIT_OF[unit]);
   const m = maxFrac === 0 ? /^([0-9]+)$/.exec(clean) : /^([0-9]*)(?:\.([0-9]*))?$/.exec(clean);
@@ -103,7 +106,9 @@ export type ParsedAsset =
   | { kind: "invalid" };
 
 export function parseAssetAmount(text: string, assetDecimals: number): ParsedAsset {
-  const clean = text.replace(/[\s\u2009]/g, "");
+  const typed = typedAmount(text);
+  if (typed === null) return { kind: "invalid" };
+  const clean = typed.replace(/[\s\u2009]/g, "");
   if (clean === "") return { kind: "empty" };
   const m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(clean);
   if (!m || clean === "." || m[1].length > 15) return { kind: "invalid" };

@@ -250,6 +250,7 @@ export function restarted(world: World): World {
   world.grants = [];
   world.leases = [];
   world.flowLeases = {};
+  world.leasePays = {};
   if (world.lock.encrypted && world.lock.state !== "noVault") world.lock = { ...world.lock, state: "locked" };
   for (const dp of [world.dashpay, ...Object.values(world.dashpayOf ?? {})]) dp.runs = [];
   // Mixing is memory too: nothing resumes it (U-06 D5).

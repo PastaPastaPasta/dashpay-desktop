@@ -4,6 +4,7 @@ import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Ctx, Handlers } from "./handlers";
 import { isProviderRequest, openProviderRequest, paymentRequestHandlers, providerOrderOfDraft } from "./paymentRequests";
 import type { World } from "./scenarios";
+import { SMALL_CHANGE } from "./send";
 import { SHIELDED_HANDLERS } from "./shielded";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
@@ -161,7 +162,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
 /** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
-const PAY_FEE = 226;
+const PAY_FEE = 22_600;
 
 /** What a move from Shielded brings to the Dash wallet at most, in duffs (dw-app reads the engine's `shielded_most`). */
 function shieldedReach(ctx: Ctx, walletId: string): number {
@@ -174,11 +175,13 @@ function shieldedReach(ctx: Ctx, walletId: string): number {
 }
 
 /** dw-app's refusal of a quote the wallet can't pay with its fee, from the Dash wallet or with what the
- * Shielded balance brings on top (the payment's fee room, 2,000 duffs, with it): the order is not kept. */
+ * Shielded balance brings on top (the payment's fee room, 200,000 duffs, with it): the order is not kept.
+ * A move leaves a small Dash balance (`SMALL_CHANGE`) out, as funding.ts `counted` does. */
 function checkAffordable(ctx: Ctx, walletId: string, duffs: number): void {
   const coins = ctx.world.wallets.find((w) => w.summary.walletId === walletId)?.coins ?? [];
   const available = coins.filter((c) => c.spendable && !c.reserved && !c.userLocked).reduce((n, c) => n + c.amount, 0);
-  if (available >= duffs + PAY_FEE || shieldedReach(ctx, walletId) >= duffs + PAY_FEE - available + 2_000) return;
+  const counted = available > SMALL_CHANGE ? available : 0;
+  if (available >= duffs + PAY_FEE || shieldedReach(ctx, walletId) >= duffs + PAY_FEE - counted + 200_000) return;
   throw { code: "send.amount_exceeds_balance", message: "fixture: amount exceeds balance", data: { kind: "duffs", needed: duffs + PAY_FEE, available } } satisfies AppError;
 }
 const PAID_DELETE = "A payment was recorded for this gift card order. Delete it once it is complete or cancelled.";
@@ -235,9 +238,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
   return {
     gift_card_account: ({ walletId }, { world }) => walletOf(world, walletId).account,
     gift_card_accounts: ({ walletId }, { world }) => walletOf(world, walletId).accounts,
-    gift_card_signup: ({ walletId, info, termsAccepted }, { world }) => {
+    gift_card_signup: ({ walletId, email, termsAccepted }, { world }) => {
       if (!termsAccepted) throw fail("Accept the PiggyCards terms and conditions first.");
-      return (walletOf(world, walletId).account = { kind: "codeSent", email: info.email });
+      return (walletOf(world, walletId).account = { kind: "codeSent", email });
     },
     gift_card_open_terms: () => null,
     gift_card_verify_email: ({ walletId, code }, { world }) => {
