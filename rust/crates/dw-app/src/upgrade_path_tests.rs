@@ -1187,7 +1187,12 @@ fn contains(cmd: &str, want: &Value, got: &Value, path: &str, diffs: &mut Vec<St
     match (want, got) {
         (Value::Array(w), Value::Array(g)) if cmd == "addresses" => {
             let at = |v: &Value| (v["chain"].to_string(), v["index"].to_string());
-            let mut rest: std::collections::HashMap<_, _> = g.iter().map(|v| (at(v), v)).collect();
+            let mut rest = std::collections::HashMap::new();
+            for gv in g {
+                if rest.insert(at(gv), gv).is_some() {
+                    diffs.push(format!("{path}: this build lists {gv} twice"));
+                }
+            }
             for wv in w {
                 let row = format!("{path}[{} {}]", wv["chain"], wv["index"]);
                 match rest.remove(&at(wv)) {
@@ -1476,7 +1481,7 @@ fn spend_every_recorded_coin(
         let grant = ok(
             "authorize",
             json!({
-                "purpose": { "kind": "spend", "maxDuffs": total },
+                "purpose": { "kind": "payment", "maxDuffs": total, "to": { "kind": "draft", "draft": draft } },
                 "walletId": wallet_id,
                 "credential": { "kind": "passphrase", "passphrase": passphrase },
             }),
@@ -1720,6 +1725,29 @@ fn a_recorded_show_masternodes_compares_as_masternodes_item() {
         .len(),
         1
     );
+}
+
+#[test]
+fn an_address_list_may_grow_by_unused_rows_but_repeats_none() {
+    let row =
+        |index: u32, used: bool| json!({ "chain": "receiving", "index": index, "used": used });
+    let diffs = |got: Value| {
+        let want = json!({ "result": [row(0, true), row(1, false)] });
+        answer_diffs("addresses", &want, &json!({ "result": got }), "calls[0]")
+    };
+    let (used, unused) = (row(0, true), row(1, false));
+    assert_eq!(
+        diffs(json!([used, unused, row(2, false)])),
+        Vec::<String>::new()
+    );
+    assert_eq!(diffs(json!([used, unused, row(2, true)])).len(), 1);
+    assert_eq!(diffs(json!([used])).len(), 1);
+    // The last copy matches the release's row: the first one is caught too.
+    for first in [&unused, &row(1, true)] {
+        let twice = diffs(json!([used, first, unused]));
+        assert_eq!(twice.len(), 1, "{twice:?}");
+        assert!(twice[0].contains("twice"), "{twice:?}");
+    }
 }
 
 #[test]

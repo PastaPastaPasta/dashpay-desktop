@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ru: Record<string, Message> = {
+  "services.continue": "Продолжить", "services.swap.title": "Кто видит ваш обмен", "services.swap.detailsTitle": "Монеты, сумма и адреса", "services.swap.details": "Их видит NEAR Intents. При продаже их может увидеть и Maya.", "services.swap.ipTitle": "Ваш IP-адрес", "services.swap.ip": "Оба увидят его, как только вы продолжите.", "services.swap.publicTitle": "Обмен виден всем", "services.swap.public": "Любой может связать ваш Dash с другим адресом.", "services.giftCards.title": "Кто видит ваш заказ", "services.giftCards.emailTitle": "Ваш email", "services.giftCards.email": "Передаётся продавцу, у которого вы покупаете.", "services.giftCards.orderTitle": "Ваш заказ и платёж", "services.giftCards.order": "Тот же продавец. Некоторые получают и адрес для возврата.", "services.giftCards.ipTitle": "Ваш IP-адрес", "services.giftCards.ip": "Его видят все продавцы, даже при простом просмотре.", "services.giftCards.ipBitrefill": "Его видят все продавцы, даже при простом просмотре. Bitrefill видит и вашу страну.", "services.giftCards.choose": "Выбрать продавцов",
   "shell.sidebar.updateAvailable": "Доступно обновление", "shell.sidebar.restartToUpdate": "Перезапустить для обновления",
   "components.date.at": "{date} в {time}",
   "common.cancel": "Отмена", "common.save": "Сохранить", "common.listSeparator": ", ",
@@ -326,6 +327,7 @@ export const ru: Record<string, Message> = {
   "contacts.pane.moreActions": "Другие действия",
   "activity.list.taxCategory": "Налоговая категория", "activity.list.allCategories": "Все категории", "activity.tax.title": "Налоговая категория", "activity.tax.automatic": "Авто ({category})", "activity.tax.income": "Доход", "activity.tax.expense": "Расход", "activity.tax.transferIn": "Вх. перевод", "activity.tax.transferOut": "Исх. перевод", "activity.tax.internal": "Внутренняя", "activity.tax.failed": "Не удалось сохранить налоговую категорию. Попробуйте ещё раз.",
   "settings.about.license.thirdPartyOpen": "Лицензии сторонних компонентов",
+  "settings.about.support.introLog": "Содержит журнал работы приложения. Суммы, адреса, имена и ключи в него не входят. Однако по нему видно, когда приложением пользовались.",
   "pay.request.fundedMoved": "Ничего не оплачено. Всё, что переведено с вашего баланса Shielded, уже в вашем кошельке Dash или в пути. Проверьте платёж ещё раз, чтобы отправить его.",
   "dex.sell.fundedMoved": "Обмен не выполнен. Всё, что переведено с вашего баланса Shielded, уже в вашем кошельке Dash или в пути. Проверьте обмен ещё раз, чтобы отправить его.",
   "pay.funds.any": "Любой баланс",

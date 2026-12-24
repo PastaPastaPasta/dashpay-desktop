@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const zh: Record<string, Message> = {
+  "services.continue": "继续", "services.swap.title": "谁能看到您的兑换", "services.swap.detailsTitle": "币种、金额和地址", "services.swap.details": "NEAR Intents 能看到这些信息。卖出时，Maya 也可能看到。", "services.swap.ipTitle": "您的 IP 地址", "services.swap.ip": "继续后，两家都能看到。", "services.swap.publicTitle": "兑换记录是公开的", "services.swap.public": "任何人都能把您的 Dash 与另一个地址关联起来。", "services.giftCards.title": "谁能看到您的订单", "services.giftCards.emailTitle": "您的邮箱", "services.giftCards.email": "发送给您购买时选择的商家。", "services.giftCards.orderTitle": "您的订单和付款", "services.giftCards.order": "发送给同一商家。部分商家还会收到退款地址。", "services.giftCards.ipTitle": "您的 IP 地址", "services.giftCards.ip": "仅浏览时，所有商家也能看到。", "services.giftCards.ipBitrefill": "仅浏览时，所有商家也能看到。Bitrefill 还能看到您所在的国家/地区。", "services.giftCards.choose": "选择商家",
   "shell.sidebar.updateAvailable": "有可用更新", "shell.sidebar.restartToUpdate": "重启以更新",
   "common.cancel": "取消", "common.save": "保存", "common.listSeparator": "、",
   "routes.home": "主页", "routes.pay": "发送", "routes.receive": "接收", "routes.contacts": "联系人", "routes.activity": "活动", "routes.settings": "设置", "routes.tools": "工具",
@@ -325,6 +326,7 @@ export const zh: Record<string, Message> = {
   "contacts.pane.moreActions": "更多操作",
   "activity.list.taxCategory": "税务类别", "activity.list.allCategories": "所有类别", "activity.tax.title": "税务类别", "activity.tax.automatic": "自动（{category}）", "activity.tax.income": "收入", "activity.tax.expense": "支出", "activity.tax.transferIn": "转入", "activity.tax.transferOut": "转出", "activity.tax.internal": "内部", "activity.tax.failed": "无法保存税务类别。请重试。",
   "settings.about.license.thirdPartyOpen": "第三方许可证",
+  "settings.about.support.introLog": "包含应用操作的日志。不含金额、地址、名称和密钥。但会显示应用是在何时使用的。",
   "pay.request.fundedMoved": "未支付任何款项。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对付款后发送。",
   "dex.sell.fundedMoved": "未进行任何兑换。从您的 Shielded 余额转出的金额已在您的 Dash 钱包中，或正在转入。请重新核对兑换后发送。",
   "pay.funds.any": "任意余额",

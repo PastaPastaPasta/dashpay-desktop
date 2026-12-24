@@ -11,14 +11,16 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui } from "../../app/ui";
+import { CAPTURE_MASK, navigate, ui, useClearTextGuard } from "../../app/ui";
+import { device } from "../../app/device";
+import { bytesToBase64 } from "../../app/files";
 import { useCompact } from "../../app/layout";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
-import { cameraSupported } from "../../components/cameraScan";
+import { PasteButton } from "../../components/PasteButton";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
-import { CredentialPlace, Sheet } from "../../components/sheet";
+import { CredentialPlace, focusIsLost, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
@@ -26,11 +28,13 @@ import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { SAVED_LINKS_KEY } from "../SavedLinks";
+import { AddText, imageError, MAX_IMAGE_BYTES } from "../../contacts/add";
 import { initials } from "../../contacts/model";
 import { GrantSheet } from "../tools/common";
 import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
+import { holdsImage, imageOf } from "./ConnectAppSheet";
 import { ErrorLine, InstantConfirmation, StepHeader, useFocusFallback } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
@@ -227,139 +231,158 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   );
 }
 
-/** D14: Join's "Have an invitation?": the pasted link goes into the stash at once, and the claim
- * screen opens on its id; the field is cleared. */
+type InvitationSource = "link" | "image" | "screen" | "camera";
+
+/** D14: Join's "Have an invitation?": the link, pasted or read from its QR code, goes into the stash at once,
+ * and the claim screen opens on its id. */
 export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const tr = useT();
   const b = useBackend();
   const client = useQueryClient();
+  const id = useId();
+  const field = useRef<HTMLInputElement>(null);
+  const compact = useCompact();
+  const scanMode = useScreenScanMode();
   const [text, setText] = useState("");
-  const [busy, setBusy] = useState(false);
+  const [busy, setBusy] = useState<InvitationSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
-  const [scanning, setScanning] = useState(false);
-  const paste = async () => {
-    setBusy(true);
+  // The link carries the invitation's key.
+  useClearTextGuard(text !== "");
+  // Bumped by each read, by a cancelled one and as the sheet goes: a read that is no longer the latest changes nothing.
+  const latest = useRef(0);
+  useEffect(() => () => void latest.current++, []);
+  useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
+  useEffect(() => {
+    if (busy === null && problem && focusIsLost(field.current)) field.current?.focus();
+  }, [busy, problem]);
+
+  const open = async (source: InvitationSource, read: () => Promise<string[] | null>) => {
+    const mine = ++latest.current;
+    const current = () => mine === latest.current;
+    const fail = (why: string) => {
+      setBusy(null);
+      setProblem(why);
+    };
+    setBusy(source);
     setProblem(null);
+    let texts: string[] | null;
     try {
-      const linkId = await b.stashInvitation(text.trim());
-      setText("");
-      void client.invalidateQueries({ queryKey: dashpayKeys.invitation(linkId) });
-      onClose();
-      ui.set({ invitation: { linkId, entry: "join" } });
+      texts = await read();
     } catch (e) {
-      setProblem(hasCode(e, "invitation.invalid") ? CLAIM_COPY.paste.refused : errorMessage(e));
-    } finally {
-      setBusy(false);
+      if (current()) fail(imageError(e));
+      return;
     }
+    if (!current()) return;
+    if (texts === null) return setBusy(null);
+    const refused = source === "link" ? CLAIM_COPY.paste.refused : tr("dashpay.claim.paste.qr.invalid");
+    for (const link of texts.map((x) => x.trim()).filter(Boolean)) {
+      try {
+        const linkId = await b.stashInvitation(link);
+        void client.invalidateQueries({ queryKey: SAVED_LINKS_KEY });
+        if (!current()) return;
+        void client.invalidateQueries({ queryKey: dashpayKeys.invitation(linkId) });
+        onClose();
+        ui.set({ invitation: { linkId, entry: "join" } });
+        return;
+      } catch (e) {
+        if (!current()) return;
+        if (!hasCode(e, "invitation.invalid")) return fail(errorMessage(e));
+      }
+    }
+    fail(refused);
+  };
+  const image = (file: File) => {
+    if (file.size > MAX_IMAGE_BYTES) return setProblem(AddText.imageTooLarge);
+    void open("image", async () => b.scanQrImage(bytesToBase64(new Uint8Array(await file.arrayBuffer()))));
+  };
+  const pasted = (value: string | null) => {
+    if (busy !== null) return;
+    if (!value) return setProblem(tr(value === null ? "dashpay.connect.entry.clipboardFailed" : "components.scanner.nothingToPaste"));
+    setText(value.replace(/[\r\n]+/g, ""));
+    setProblem(null);
+    // A phone raises no keyboard over Open invitation after a paste.
+    if (!device.info.mobile) field.current?.focus();
   };
   return (
     <Sheet title={CLAIM_COPY.paste.title} width="small" testId="claim-paste" onClose={onClose}>
-      {scanning ? <InvitationQrScan onClose={() => setScanning(false)} onInvitation={(linkId) => { setScanning(false); onClose(); ui.set({ invitation: { linkId, entry: "join" } }); }} /> : (
       <form
-        className="registration-form"
+        className="form-stack connect-entry-form"
         onSubmit={(e) => {
           e.preventDefault();
-          if (text.trim() !== "") void paste();
+          if (busy === null && text.trim() !== "") void open("link", () => Promise.resolve([text]));
+        }}
+        onDragOver={(e) => {
+          if (holdsImage(e.dataTransfer)) e.preventDefault();
+        }}
+        onDrop={(e) => {
+          const file = imageOf(e.dataTransfer);
+          if (!file) return;
+          e.preventDefault();
+          if (busy === null) image(file);
         }}
       >
-        <label className="form-field">
-          {CLAIM_COPY.paste.field}
-          <textarea
-            rows={3}
-            data-testid="claim-paste-field"
-            value={text}
-            autoFocus
-            autoComplete="off"
-            spellCheck={false}
-            onChange={(e) => setText(e.target.value)}
+        <div className="form-field">
+          <label htmlFor={id}>{CLAIM_COPY.paste.field}</label>
+          <div className="connect-entry-row">
+            <input
+              id={id}
+              ref={field}
+              type="text"
+              className={`mono ${CAPTURE_MASK}`}
+              data-testid="claim-paste-field"
+              data-autofocus
+              value={text}
+              autoComplete="off"
+              autoCapitalize="off"
+              spellCheck={false}
+              aria-describedby={`${id}-line`}
+              aria-invalid={problem ? true : undefined}
+              onChange={(e) => {
+                if (busy !== null) return;
+                setText(e.target.value);
+                setProblem(null);
+              }}
+              onPaste={(e) => {
+                const file = imageOf(e.clipboardData);
+                if (!file) return;
+                e.preventDefault();
+                if (busy === null) image(file);
+              }}
+            />
+            <PasteButton className="dash-button dash-button-tintedBlue dash-button-small" data-testid="claim-paste-button" disabled={busy !== null} label={tr("components.scanner.paste")} onText={pasted} />
+          </div>
+          {problem ? (
+            <p key="problem" id={`${id}-line`} className="form-problem" role="alert" data-testid="claim-paste-error">
+              {problem}
+            </p>
+          ) : (
+            <p key="hint" id={`${id}-line`} className="field-hint">
+              {CLAIM_COPY.paste.hint}
+            </p>
+          )}
+        </div>
+        <div className="connect-entry-scan" data-testid="claim-qr-scan">
+          {!compact && <p className="field-hint">{tr("dashpay.claim.paste.qr.scan")}</p>}
+          <QrSources
+            testIds={{ camera: "claim-qr-camera", screen: "claim-qr-screen", screenCancel: "claim-qr-screen-cancel", image: "claim-qr-file" }}
+            fill
+            disabled={busy !== null}
+            onCodes={(texts) => void open("camera", () => Promise.resolve(texts))}
+            onImage={() => void open("image", () => b.scanQrFile())}
+            screen={scanMode.data === "picker" ? { capturing: busy === "screen", onScan: () => void open("screen", () => b.scanQrScreen()), onCancel: () => { latest.current++; setBusy(null); } } : null}
+            screenPending={scanMode.isPending}
           />
-        </label>
-        {problem && (
-          <p className="form-problem" role="alert" data-testid="claim-paste-error">
-            {problem}
-          </p>
-        )}
+          {scanMode.data === "copyShortcut" && <p className="field-hint" data-testid="claim-qr-screen-shortcut">{AddText.screenShortcut}</p>}
+        </div>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" size="large" type="button" onClick={onClose}>
             {CLAIM_COPY.paste.cancel}
           </DashButton>
-          <DashButton variant="tintedGray" size="large" type="button" data-testid="claim-paste-scan" onClick={() => setScanning(true)}>
-            {tr("dashpay.claim.paste.qr.scan")}
-          </DashButton>
-          <DashButton variant="filledBlue" size="large" type="submit" data-testid="claim-paste-ok" disabled={busy || text.trim() === ""}>
+          <DashButton variant="filledBlue" size="large" type="submit" data-testid="claim-paste-ok" disabled={busy !== null || text.trim() === ""}>
             {CLAIM_COPY.paste.ok}
           </DashButton>
         </div>
       </form>
-      )}
     </Sheet>
-  );
-}
-
-type QrSource = "file" | "screen" | "camera";
-
-function InvitationQrScan({ onClose, onInvitation }: { onClose: () => void; onInvitation: (linkId: string) => void }) {
-  const tr = useT();
-  const b = useBackend();
-  const scanMode = useScreenScanMode();
-  const [busy, setBusy] = useState<QrSource | null>(null);
-  const [problem, setProblem] = useState<string | null>(null);
-  // Bumped by each read and by Cancel: a read that is no longer the latest changes nothing.
-  const latest = useRef(0);
-  const read = async (source: QrSource, get: () => Promise<string[] | null>) => {
-    const mine = ++latest.current;
-    setBusy(source);
-    setProblem(null);
-    try {
-      const texts = await get();
-      if (texts === null || mine !== latest.current) return;
-      for (const text of texts) {
-        if (!text.trim()) continue;
-        try {
-          const linkId = await b.stashInvitation(text.trim());
-          onInvitation(linkId);
-          return;
-        } catch {
-          // Try the next decoded QR value. The sheet reports one refusal only after all values fail.
-        }
-      }
-      setProblem(tr("dashpay.claim.paste.qr.invalid"));
-    } catch {
-      if (mine === latest.current) setProblem(tr("dashpay.claim.paste.qr.unreadable"));
-    } finally {
-      if (mine === latest.current) setBusy(null);
-    }
-  };
-  const cancelScreen = () => {
-    latest.current++;
-    setBusy(null);
-    void b.cancelScreenScan().catch(() => undefined);
-  };
-  useEffect(() => () => { if (busy === "screen") void b.cancelScreenScan().catch(() => undefined); }, [b, busy]);
-  const picker = scanMode.data === "picker";
-  const camera = cameraSupported();
-  const description = camera
-    ? picker ? "dashpay.claim.paste.qr.description" : "dashpay.claim.paste.qr.descriptionCameraImage"
-    : picker ? "dashpay.claim.paste.qr.descriptionScreenImage" : "dashpay.claim.paste.qr.descriptionImage";
-  return (
-    <div className="registration-form" data-testid="claim-qr-scan">
-      <p className="sheet-text">{tr(description)}</p>
-      <QrSources
-        testIds={{ camera: "claim-qr-camera", screen: "claim-qr-screen", screenCancel: "claim-qr-screen-cancel", image: "claim-qr-file" }}
-        primary
-        fill
-        size="medium"
-        disabled={busy !== null}
-        onCodes={(texts) => void read("camera", () => Promise.resolve(texts))}
-        onImage={() => void read("file", () => b.scanQrFile())}
-        screen={picker ? { capturing: busy === "screen", onScan: () => void read("screen", () => b.scanQrScreen()), onCancel: cancelScreen } : null}
-        screenPending={scanMode.isPending}
-      />
-      {scanMode.data === "copyShortcut" && <p className="placeholder-note" data-testid="claim-qr-screen-shortcut">{tr("dashpay.claim.paste.qr.screenShortcut")}</p>}
-      {problem && <p className="form-problem" role="alert" data-testid="claim-qr-error">{problem}</p>}
-      <div className="sheet-actions claim-qr-footer">
-        <DashButton variant="tintedGray" size="large" data-testid="claim-qr-back" onClick={onClose}>{tr("dashpay.claim.paste.qr.back")}</DashButton>
-      </div>
-    </div>
   );
 }

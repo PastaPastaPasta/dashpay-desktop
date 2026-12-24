@@ -177,7 +177,7 @@ Desktop. The 0.x installers in later sections are still named Dash Wallet, and t
       Expected: Welcome. Quit the app fully.
 - [ ] Second launch, timed: start the app from Applications (macOS) or the Start menu (Windows) and time, with a
       stopwatch, from the click to the first window. Note it. The 1.0 target is two seconds (P5 in PLAN-1.0).
-- [ ] Choose **Testnet** in the network picker on Welcome. If the app says the choice applies after a restart,
+- [ ] Open **Advanced options** on Welcome and choose **Testnet** in the network picker. If the app says the choice applies after a restart,
       quit and open it again. Expected: Testnet is active.
 - [ ] Create a wallet with a passphrase. Write the recovery phrase on paper only. Expected: Home with a zero
       balance, syncing.
@@ -608,8 +608,8 @@ root again when you finish (section 5).
 
 - [ ] The notice "Dash Wallet is an early release": announced as a dialog with its title; **I understand** closes
       it and the focus moves to Welcome.
-- [ ] Welcome: "Welcome to Dash Wallet" as a heading; the "Network" group with **Mainnet** and **Testnet**, the
-      chosen one announced as pressed or selected; **Create a new wallet** and **Restore from recovery phrase**.
+- [ ] Welcome: "Welcome to Dash Wallet" as a heading; **Create a new wallet** and **Restore from recovery phrase**;
+      expand **Advanced options** for the "Network" group with **Mainnet** (selected by default) and **Testnet**.
       Choose **Testnet**, then **Create a new wallet**.
 - [ ] "Choose a passphrase": **New passphrase** and **Repeat the passphrase** (secure fields), "Strength: <Weak,
       Fair, Good or Strong>" announced as you type, and **Continue**. Expand **Advanced options** (announced as

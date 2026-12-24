@@ -250,6 +250,7 @@ export function restarted(world: World): World {
   world.grants = [];
   world.leases = [];
   world.flowLeases = {};
+  world.leasePays = {};
   if (world.lock.encrypted && world.lock.state !== "noVault") world.lock = { ...world.lock, state: "locked" };
   for (const dp of [world.dashpay, ...Object.values(world.dashpayOf ?? {})]) dp.runs = [];
   // Mixing is memory too: nothing resumes it (U-06 D5).
@@ -572,6 +573,20 @@ function settleStatus(dp: DashPayWorld) {
   else if (dp.identities.length === 0) dp.status = { kind: "noIdentity", reason: null };
 }
 
+/** registration_look.rs: an identity of the phrase the wallet did not know is stored and shown
+ * instead of a second one being paid for. */
+function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
+  const found = dp.elsewhere;
+  if (found === undefined) return;
+  if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  dp.elsewhere = undefined;
+  if (found === "outOfReach") throw fail("registration.identity_out_of_reach", "the wallet's phrase has an identity this wallet cannot find");
+  dp.identities = [found];
+  dp.status = { kind: "ready", main: found.identity };
+  ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+  throw fail("registration.identity_found", "the wallet already has an identity");
+}
+
 export function registrationHandlers(d: RegistrationDeps): Handlers {
   /** Starts a funded run of `request` under `grant` (registration.rs `start`), skipping the
    * wedged blockers in `past`. */
@@ -597,6 +612,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     }
     const blocker = dp.registrations.find((r) => blocks(r) && !(past.includes(r.draft) && reported(world, walletId, dp, r).waiting === "fundingUnknown"));
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     if (plan) return startFromPlatform(ctx, walletId, request, grantId, plan);
     const { totalDuffs, credits: names } = costs(request.label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;
@@ -672,6 +688,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(credits), remaining: g.grant.purpose.maxCredits });
     const blocker = dp.registrations.find(blocks);
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     d.newLease(ctx, walletId, "registration", [g]);
     const draft = `reg-${dp.assetLocks + dp.registrations.length + 1}`;
     const now = secs(FIXTURE_NOW);

@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ko: Record<string, Message> = {
+  "services.continue": "계속", "services.swap.title": "내 스왑을 보는 곳", "services.swap.detailsTitle": "코인, 금액, 주소", "services.swap.details": "NEAR Intents가 봅니다. 판매할 때는 Maya도 볼 수 있습니다.", "services.swap.ipTitle": "내 IP 주소", "services.swap.ip": "계속하면 두 서비스 모두 볼 수 있습니다.", "services.swap.publicTitle": "스왑은 공개됩니다", "services.swap.public": "누구나 내 Dash를 상대편 주소와 연결할 수 있습니다.", "services.giftCards.title": "내 주문을 보는 곳", "services.giftCards.emailTitle": "내 이메일", "services.giftCards.email": "구매하는 판매처에 전달됩니다.", "services.giftCards.orderTitle": "주문 및 결제", "services.giftCards.order": "같은 판매처에 전달됩니다. 일부는 환불 주소도 받습니다.", "services.giftCards.ipTitle": "내 IP 주소", "services.giftCards.ip": "둘러보기만 해도 모든 판매처에서 볼 수 있습니다.", "services.giftCards.ipBitrefill": "둘러보기만 해도 모든 판매처에서 볼 수 있습니다. Bitrefill은 국가도 봅니다.", "services.giftCards.choose": "판매처 선택",
   "shell.sidebar.updateAvailable": "업데이트 가능", "shell.sidebar.restartToUpdate": "다시 시작하여 업데이트",
   "components.date.at": "{date} {time}",
   "common.cancel": "취소", "common.save": "저장", "common.listSeparator": ", ",
@@ -326,6 +327,7 @@ export const ko: Record<string, Message> = {
   "contacts.pane.moreActions": "추가 작업",
   "activity.list.taxCategory": "세금 분류", "activity.list.allCategories": "모든 분류", "activity.tax.title": "세금 분류", "activity.tax.automatic": "자동({category})", "activity.tax.income": "소득", "activity.tax.expense": "지출", "activity.tax.transferIn": "이체 입금", "activity.tax.transferOut": "이체 출금", "activity.tax.internal": "내부", "activity.tax.failed": "세금 분류를 저장할 수 없습니다. 다시 시도하세요.",
   "settings.about.license.thirdPartyOpen": "타사 라이선스",
+  "settings.about.support.introLog": "앱이 수행한 작업의 로그가 포함됩니다. 금액, 주소, 이름, 키는 제외됩니다. 단, 앱을 언제 사용했는지는 나타납니다.",
   "pay.request.fundedMoved": "결제된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 결제를 다시 검토하세요.",
   "dex.sell.fundedMoved": "스왑된 금액이 없습니다. Shielded 잔액에서 옮긴 금액은 Dash 지갑에 있거나 지갑으로 오는 중입니다. 보내려면 스왑을 다시 검토하세요.",
   "pay.funds.any": "모든 잔액",

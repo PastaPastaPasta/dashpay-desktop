@@ -19,13 +19,14 @@ export function withdrawDestinationText(d: WithdrawDestination): string {
 
 /** What the sheet says under a destination that still checks; `null` for one that is fixed or
  * checks for a reason other than unverified data, an unconfirmed payout change, an abandoned one
- * that may still confirm, or a P2SH payout. */
+ * that may still confirm, a P2SH payout, or a Platform newer than this app. */
 export function destinationNote(d: WithdrawDestination | null | undefined): string | null {
   if (d?.kind !== "checking") return null;
   if (d.reason === "unverified") return t("masternodes.withdraw.unverified");
   if (d.reason === "payout_change_unconfirmed") return t("masternodes.withdraw.payoutUnconfirmed");
   if (d.reason === "payout_change_abandoned") return t("masternodes.withdraw.heldAbandonedChange");
   if (d.reason === "owner_payout_p2sh") return t("masternodes.withdraw.ownerPayoutP2sh");
+  if (d.reason === "unknown_protocol") return t("masternodes.withdraw.unknownProtocol");
   return null;
 }
 

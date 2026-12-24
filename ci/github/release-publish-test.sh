@@ -1190,7 +1190,7 @@ check "tauri-build: plain build without DW_ENABLE_UPDATER adds no updater config
 tb 0 local-key
 check "tauri-build: TAURI_SIGNING_PRIVATE_KEY is refused (no build makes minisign updater artifacts)" \
   '[[ $tbs -ne 0 && "$TB" == *"TAURI_SIGNING_PRIVATE_KEY"* && "$TB" != *"pnpm tauri build"* ]]'
-# DW_RC_UPDATER=1: the candidate feed URL only, no key, the pinned candidate key checked against the stable one.
+# DW_RC_UPDATER=1: the candidate overlay (both feed URLs), no key, the pinned candidate key checked against the stable one.
 tbrc() { # tbrc RC ENABLE_UPDATER TAURI_CONF: runs tauri-build.sh with DW_RC_UPDATER; sets $tbs, $TB
   : > "$work/tb-env"
   tbs=0
@@ -1205,13 +1205,13 @@ jq -r .plugins.updater.pubkey "$work/tb-ok/tauri.conf.json" > "$work/tb-rc-same/
 cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-retired/"
 jq -r .plugins.updater.pubkey "$work/tb-retired/tauri.conf.json" > "$work/tb-rc-retired/dashpay-desktop-rc-updater.pub"
 tbrc 1 0 "$work/tb-rc/tauri.conf.json"
-check "tauri-build: DW_RC_UPDATER=1 merges the candidate feed URL with createUpdaterArtifacts=false, no secret, no stable feed" \
+check "tauri-build: DW_RC_UPDATER=1 merges the candidate overlay alone with createUpdaterArtifacts=false, no secret" \
   '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"204CD5E2247145F9"* && ! -s "$work/tb-env" ]]'
 tbrc 1 0 "$work/tb-rc-empty/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 builds when tauri.conf.json has no minisign key (the stable track has none)" \
   '[[ $tbs -eq 0 && "$TB" == *"tauri.candidate.conf.json"* && "$TB" == *"204CD5E2247145F9"* ]]'
 tbrc 1 1 "$work/tb-rc/tauri.conf.json"
-check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (one feed per build)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
+check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (a candidate or a stable release)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
 tbrc 1 0 "$work/tb-rc-same/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 refuses a candidate key that is the stable key" \
   '[[ $tbs -ne 0 && "$TB" == *"the candidate feed needs a key of its own"* && "$TB" != *"pnpm tauri build"* ]]'
@@ -1244,12 +1244,15 @@ import json, sys
 from pathlib import Path
 d = Path(sys.argv[1])
 cand = json.loads((d / "tauri.candidate.conf.json").read_text())
-assert cand == {"plugins": {"updater": {"endpoints": [
-    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"]}}}, cand
+feeds = [
+    "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json",
+    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"]
+assert cand == {"plugins": {"updater": {"endpoints": feeds}}}, cand
 src = (d / "src/updates.rs").read_text()
-assert '"https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"' in src
+for url in feeds:
+    assert f'"{url}"' in src, url
 PY
-check "the candidate overlay carries only the pinned candidate feed URL of updates.rs" '[[ $rc_conf -eq 0 ]]'
+check "the candidate overlay carries only the two pinned feed URLs of updates.rs" '[[ $rc_conf -eq 0 ]]'
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
 
@@ -2502,22 +2505,23 @@ PY
   check "windows_signer: nothing is left attached from the refused signature" \
     '[[ ! -e "$e2e/attached-signer-planted/signed-manifest.json" ]]'
 
-  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job
+  # unpack-signatures.py: what release-sign.yml's signing job hands to the publish job. Without COPYFILE_DISABLE, macOS
+  # tar adds a `._` member for each file with extended attributes.
   up=$e2e/unpack
   mkdir -p "$up/src/sigs/osx/DashPay Desktop.app" "$up/src/sigs/win" "$up/out-ok" "$up/out-link" "$up/out-outside" "$up/out-dotdot" "$up/src-outside/other"
   echo sums > "$up/src/sigs/unsigned.SHA256SUMS"
   echo m > "$up/src/sigs/osx/DashPay Desktop.app/manifest.json"
   echo p > "$up/src/sigs/win/setup.exe.pem"
-  tar -cf "$up/ok.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/ok.tar" -C "$up/src" sigs
   up_rc=0
   python3 "$here/unpack-signatures.py" "$up/ok.tar" "$up/out-ok" > "$up/ok.out" 2>&1 || up_rc=$?
   check "unpack-signatures: unpacks the signature tree as packed" \
     '[[ $up_rc -eq 0 ]] && diff -r "$up/src/sigs" "$up/out-ok/sigs" >/dev/null'
   ln -s /etc/hosts "$up/src/sigs/win/link"
-  tar -cf "$up/link.tar" -C "$up/src" sigs
+  COPYFILE_DISABLE=1 tar -cf "$up/link.tar" -C "$up/src" sigs
   rm "$up/src/sigs/win/link"
   echo x > "$up/src-outside/other/file"
-  tar -cf "$up/outside.tar" -C "$up/src-outside" other
+  COPYFILE_DISABLE=1 tar -cf "$up/outside.tar" -C "$up/src-outside" other
   python3 - "$up/dotdot.tar" <<'PY'
 import io, sys, tarfile
 with tarfile.open(sys.argv[1], "w") as tar:

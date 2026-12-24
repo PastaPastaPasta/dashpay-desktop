@@ -24,6 +24,7 @@ pub mod backup;
 #[cfg(test)]
 mod blocking_io_tests;
 mod bounded_read;
+mod chain_files;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
@@ -66,6 +67,8 @@ pub mod network_choice;
 mod network_folders;
 pub mod platform;
 mod pump;
+#[cfg(test)]
+mod quit_lock_tests;
 pub mod rates;
 mod receive;
 mod replay_record;
@@ -162,8 +165,8 @@ pub use send::route::{
 };
 pub use send::{
     BroadcastOutcome, ChangePolicy, CoinSource, ContactRecipient, FeeMode, MAX_TX_FEE,
-    PreparedInput, PreparedOutput, PreparedSummary, PreparedTx, Recipient, SMALL_CHANGE,
-    SendFailure, TxDraft, TxEstimate,
+    PaymentPayee, PaymentTerms, PreparedInput, PreparedOutput, PreparedSummary, PreparedTx,
+    RECOMMENDED_FEE_PER_KB, Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
 pub use sync::{PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot};

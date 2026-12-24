@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const fr: Record<string, Message> = {
+  "services.continue": "Continuer", "services.swap.title": "Qui voit votre échange", "services.swap.detailsTitle": "Cryptos, montant et adresses", "services.swap.details": "NEAR Intents les voit. Quand vous vendez, Maya le peut aussi.", "services.swap.ipTitle": "Votre adresse IP", "services.swap.ip": "Les deux la voient dès que vous continuez.", "services.swap.publicTitle": "L’échange est public", "services.swap.public": "Chacun peut relier votre Dash à l’autre adresse.", "services.giftCards.title": "Qui voit votre commande", "services.giftCards.emailTitle": "Votre adresse e-mail", "services.giftCards.email": "Transmise au vendeur chez qui vous achetez.", "services.giftCards.orderTitle": "Votre commande et paiement", "services.giftCards.order": "Le même vendeur. Certains reçoivent aussi une adresse de remboursement.", "services.giftCards.ipTitle": "Votre adresse IP", "services.giftCards.ip": "Chaque vendeur la voit, même quand vous parcourez.", "services.giftCards.ipBitrefill": "Chaque vendeur la voit, même quand vous parcourez. Bitrefill voit aussi votre pays.", "services.giftCards.choose": "Choisir les vendeurs",
   "shell.sidebar.updateAvailable": "Mise à jour disponible", "shell.sidebar.restartToUpdate": "Redémarrer pour mettre à jour",
   "components.date.at": "{date} à {time}",
   "common.cancel": "Annuler", "common.save": "Enregistrer", "common.listSeparator": ", ",
@@ -326,6 +327,7 @@ export const fr: Record<string, Message> = {
   "contacts.pane.moreActions": "Plus d’actions",
   "activity.list.taxCategory": "Catégorie fiscale", "activity.list.allCategories": "Toutes les catégories", "activity.tax.title": "Catégorie fiscale", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Revenu", "activity.tax.expense": "Dépense", "activity.tax.transferIn": "Transfert entrant", "activity.tax.transferOut": "Transfert sortant", "activity.tax.internal": "Interne", "activity.tax.failed": "La catégorie fiscale n’a pas pu être enregistrée. Réessayez.",
   "settings.about.license.thirdPartyOpen": "Licences tierces",
+  "settings.about.support.introLog": "Contient un journal de ce que l’application a fait. Les montants, adresses, noms et clés en sont exclus. Il montre toutefois quand l’application a été utilisée.",
   "pay.request.fundedMoved": "Rien n'a été payé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau le paiement pour l'envoyer.",
   "dex.sell.fundedMoved": "Rien n'a été échangé. Ce qui a quitté votre solde Shielded est maintenant dans votre portefeuille Dash, ou en route. Vérifiez à nouveau l'échange pour l'envoyer.",
   "pay.funds.any": "N'importe quel solde",

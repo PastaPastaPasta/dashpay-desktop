@@ -519,7 +519,7 @@ pub(crate) async fn start(
     view_of(session, dashpay, wallet, &id).await
 }
 
-/// `sendRouteFinish`: step 2 under `grant` (a `spend` grant).
+/// `sendRouteFinish`: step 2 under `grant` (a `payment` grant for the route's payment).
 pub(crate) async fn finish(
     session: &Arc<NetworkSession>,
     dashpay: &DashPay,
@@ -588,8 +588,8 @@ pub(crate) fn wakes_auto_finish(event: &crate::bridge::AppEvent) -> bool {
 pub(crate) async fn auto_finish(session: Arc<NetworkSession>) {
     for (_, id, outcome) in session.route_auto_finish().await {
         match outcome {
-            Ok(_) => tracing::info!(route = %id, "a two-step payment's step 2 ran on its own"),
-            Err(e) => tracing::info!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
+            Ok(_) => tracing::debug!(route = %id, "a two-step payment's step 2 ran on its own"),
+            Err(e) => tracing::warn!(route = %id, error = %e, "a two-step payment's automatic step 2 was refused"),
         }
     }
 }

@@ -2,6 +2,7 @@
   "plugins": {
     "updater": {
       "endpoints": [
+        "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json",
         "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"
       ]
     }

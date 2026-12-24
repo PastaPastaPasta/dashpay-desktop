@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const es: Record<string, Message> = {
+  "services.continue": "Continuar", "services.swap.title": "Quién ve tu intercambio", "services.swap.detailsTitle": "Monedas, importe y direcciones", "services.swap.details": "NEAR Intents los ve. Cuando vendes, Maya también puede verlos.", "services.swap.ipTitle": "Tu dirección IP", "services.swap.ip": "Ambos la ven en cuanto continúas.", "services.swap.publicTitle": "El intercambio es público", "services.swap.public": "Cualquiera puede vincular tu Dash con la otra dirección.", "services.giftCards.title": "Quién ve tu pedido", "services.giftCards.emailTitle": "Tu correo electrónico", "services.giftCards.email": "Va al vendedor al que le compras.", "services.giftCards.orderTitle": "Tu pedido y tu pago", "services.giftCards.order": "El mismo vendedor. Algunos reciben además una dirección de reembolso.", "services.giftCards.ipTitle": "Tu dirección IP", "services.giftCards.ip": "Todos los vendedores la ven, incluso mientras exploras.", "services.giftCards.ipBitrefill": "Todos los vendedores la ven, incluso mientras exploras. Bitrefill también ve tu país.", "services.giftCards.choose": "Elegir vendedores",
   "shell.sidebar.updateAvailable": "Actualización disponible", "shell.sidebar.restartToUpdate": "Reiniciar para actualizar",
   "components.date.at": "{date} a las {time}",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",
@@ -326,6 +327,7 @@ export const es: Record<string, Message> = {
   "contacts.pane.moreActions": "Más acciones",
   "activity.list.taxCategory": "Categoría fiscal", "activity.list.allCategories": "Todas las categorías", "activity.tax.title": "Categoría fiscal", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Ingreso", "activity.tax.expense": "Gasto", "activity.tax.transferIn": "Transf. entrante", "activity.tax.transferOut": "Transf. saliente", "activity.tax.internal": "Interna", "activity.tax.failed": "No se pudo guardar la categoría fiscal. Inténtalo de nuevo.",
   "settings.about.license.thirdPartyOpen": "Licencias de terceros",
+  "settings.about.support.introLog": "Incluye un registro de lo que hizo la aplicación. Se omiten importes, direcciones, nombres y claves. Sí muestra cuándo se usó la aplicación.",
   "pay.request.fundedMoved": "No se pagó nada. Lo que salió de tu saldo Shielded ya está en tu billetera Dash o va en camino. Revisa el pago de nuevo para enviarlo.",
   "dex.sell.fundedMoved": "No se intercambió nada. Lo que salió de tu saldo Shielded ya está en tu billetera Dash o va en camino. Revisa el intercambio de nuevo para enviarlo.",
   "pay.funds.any": "Cualquier saldo",

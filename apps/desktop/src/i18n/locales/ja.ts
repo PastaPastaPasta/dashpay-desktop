@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ja: Record<string, Message> = {
+  "services.continue": "続ける", "services.swap.title": "交換の情報を見られる相手", "services.swap.detailsTitle": "コイン、金額、アドレス", "services.swap.details": "NEAR Intents が確認します。売るときは Maya も確認できる場合があります。", "services.swap.ipTitle": "IP アドレス", "services.swap.ip": "続けると、両社に知られます。", "services.swap.publicTitle": "交換は公開されます", "services.swap.public": "誰でも、あなたの Dash と相手側のアドレスを結び付けられます。", "services.giftCards.title": "注文の情報を見られる相手", "services.giftCards.emailTitle": "メールアドレス", "services.giftCards.email": "購入先の販売業者に送られます。", "services.giftCards.orderTitle": "注文と支払い", "services.giftCards.order": "同じ販売業者に送られます。返金用アドレスも受け取る業者もあります。", "services.giftCards.ipTitle": "IP アドレス", "services.giftCards.ip": "閲覧中でも、すべての販売業者に知られます。", "services.giftCards.ipBitrefill": "閲覧中でも、すべての販売業者に知られます。Bitrefill には国もわかります。", "services.giftCards.choose": "販売業者を選ぶ",
   "shell.sidebar.updateAvailable": "アップデートがあります", "shell.sidebar.restartToUpdate": "再起動して更新",
   "components.date.at": "{date} {time}",
   "common.cancel": "キャンセル", "common.save": "保存", "common.listSeparator": "、",
@@ -326,6 +327,7 @@ export const ja: Record<string, Message> = {
   "contacts.pane.moreActions": "その他の操作",
   "activity.list.taxCategory": "税区分", "activity.list.allCategories": "すべての区分", "activity.tax.title": "税区分", "activity.tax.automatic": "自動（{category}）", "activity.tax.income": "収入", "activity.tax.expense": "支出", "activity.tax.transferIn": "振替入金", "activity.tax.transferOut": "振替出金", "activity.tax.internal": "内部", "activity.tax.failed": "税区分を保存できませんでした。もう一度お試しください。",
   "settings.about.license.thirdPartyOpen": "サードパーティのライセンス",
+  "settings.about.support.introLog": "アプリの動作ログが含まれます。金額、アドレス、名前、鍵は含まれません。ただし、アプリを使用した日時はわかります。",
   "pay.request.fundedMoved": "支払いは行われていません。Shielded の残高から移動した分は、Dashウォレットに入っているか、移動中です。送金するには、もう一度支払いを確認してください。",
   "dex.sell.fundedMoved": "スワップは行われていません。Shielded の残高から移動した分は、Dashウォレットに入っているか、移動中です。送金するには、もう一度スワップを確認してください。",
   "pay.funds.any": "いずれかの残高",

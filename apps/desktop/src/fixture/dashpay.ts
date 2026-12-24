@@ -20,6 +20,8 @@ export interface DashPayWorld {
   registrations: RegistrationStatus[];
   /** The main identity's contacts, every relation but `stranger` and `isSelf`. */
   contacts: ContactDetailInfo[];
+  /** The owner each username last looked up was found with (`payment_words.rs` `ProvedNames`). */
+  provedNames?: Record<string, string>;
   /** What `search_users` / `resolve_user` find: the contacts plus a stranger and the wallet's own name. */
   directory: UserHit[];
   /** Each contact's requests by contact id: their Platform `$createdAt` in ms, theirs to the
@@ -52,6 +54,9 @@ export interface DashPayWorld {
   /** DP1-09 D4 reversed: the next registration's temporary name is refused (registration_flow.rs
    * logs the failure and goes on to the contest). */
   temporaryRefused?: boolean;
+  /** An identity made elsewhere from this phrase, which the next start finds; `unreachable`: it
+   * cannot tell; `outOfReach`: it exists and is not found, said once (registration_look.rs). */
+  elsewhere?: IdentitySummary | "unreachable" | "outOfReach";
   /** C-funding F3: each Platform-funded row's stored funding and plan, by draft. */
   platformPlans?: Record<string, PlatformRegisterPlan>;
   /** C-funding F10: what each next identity create from the Platform balance comes to, first

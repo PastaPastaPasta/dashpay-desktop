@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const de: Record<string, Message> = {
+  "services.continue": "Weiter", "services.swap.title": "Wer deinen Tausch sieht", "services.swap.detailsTitle": "Coins, Betrag und Adressen", "services.swap.details": "NEAR Intents sieht sie. Beim Verkaufen kann auch Maya sie sehen.", "services.swap.ipTitle": "Deine IP-Adresse", "services.swap.ip": "Beide sehen sie, sobald du fortfährst.", "services.swap.publicTitle": "Der Tausch ist öffentlich", "services.swap.public": "Jeder kann dein Dash mit der anderen Adresse verknüpfen.", "services.giftCards.title": "Wer deine Bestellung sieht", "services.giftCards.emailTitle": "Deine E-Mail-Adresse", "services.giftCards.email": "Geht an den Anbieter, bei dem du kaufst.", "services.giftCards.orderTitle": "Deine Bestellung und Zahlung", "services.giftCards.order": "Derselbe Anbieter. Manche erhalten auch eine Rückerstattungsadresse.", "services.giftCards.ipTitle": "Deine IP-Adresse", "services.giftCards.ip": "Jeder Anbieter sieht sie, schon beim Stöbern.", "services.giftCards.ipBitrefill": "Jeder Anbieter sieht sie, schon beim Stöbern. Bitrefill sieht auch dein Land.", "services.giftCards.choose": "Anbieter auswählen",
   "shell.sidebar.updateAvailable": "Update verfügbar", "shell.sidebar.restartToUpdate": "Zum Aktualisieren neu starten",
   "components.date.at": "{date} um {time}",
   "common.cancel": "Abbrechen", "common.save": "Speichern", "common.listSeparator": ", ",
@@ -326,6 +327,7 @@ export const de: Record<string, Message> = {
   "contacts.pane.moreActions": "Weitere Aktionen",
   "activity.list.taxCategory": "Steuerkategorie", "activity.list.allCategories": "Alle Kategorien", "activity.tax.title": "Steuerkategorie", "activity.tax.automatic": "Auto ({category})", "activity.tax.income": "Einnahme", "activity.tax.expense": "Ausgabe", "activity.tax.transferIn": "Übertragung ein", "activity.tax.transferOut": "Übertragung aus", "activity.tax.internal": "Intern", "activity.tax.failed": "Die Steuerkategorie konnte nicht gespeichert werden. Versuche es erneut.",
   "settings.about.license.thirdPartyOpen": "Lizenzen von Drittanbietern",
+  "settings.about.support.introLog": "Enthält ein Protokoll dessen, was die App getan hat. Beträge, Adressen, Namen und Schlüssel sind nicht enthalten. Es zeigt aber, wann die App benutzt wurde.",
   "pay.request.fundedMoved": "Es wurde nichts gezahlt. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe die Zahlung erneut, um sie zu senden.",
   "dex.sell.fundedMoved": "Es wurde nichts getauscht. Was aus deinem Shielded-Guthaben verschoben wurde, ist jetzt in deinem Dash-Wallet oder auf dem Weg dorthin. Prüfe den Tausch erneut, um ihn zu senden.",
   "pay.funds.any": "Beliebiges Guthaben",

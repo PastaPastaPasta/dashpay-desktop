@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const ar: Record<string, Message> = {
+  "services.continue": "متابعة", "services.swap.title": "من يرى مبادلتك", "services.swap.detailsTitle": "العملات والمبلغ والعناوين", "services.swap.details": "تراها NEAR Intents. وعند البيع، قد تراها Maya أيضًا.", "services.swap.ipTitle": "عنوان IP الخاص بك", "services.swap.ip": "تراه الخدمتان بمجرد أن تتابع.", "services.swap.publicTitle": "المبادلة علنية", "services.swap.public": "يمكن لأي شخص ربط Dash الخاص بك بالعنوان الآخر.", "services.giftCards.title": "من يرى طلبك", "services.giftCards.emailTitle": "بريدك الإلكتروني", "services.giftCards.email": "يُرسل إلى البائع الذي تشتري منه.", "services.giftCards.orderTitle": "طلبك ودفعتك", "services.giftCards.order": "البائع نفسه. ويحصل بعض البائعين أيضًا على عنوان استرداد.", "services.giftCards.ipTitle": "عنوان IP الخاص بك", "services.giftCards.ip": "يراه كل بائع، حتى أثناء التصفح.", "services.giftCards.ipBitrefill": "يراه كل بائع، حتى أثناء التصفح. ويرى Bitrefill بلدك أيضًا.", "services.giftCards.choose": "اختيار البائعين",
   "shell.sidebar.updateAvailable": "يتوفر تحديث", "shell.sidebar.restartToUpdate": "أعد التشغيل للتحديث",
   "components.date.at": "{date} في {time}",
   "common.cancel": "إلغاء", "common.save": "حفظ", "common.listSeparator": "، ",
@@ -326,6 +327,7 @@ export const ar: Record<string, Message> = {
   "contacts.pane.moreActions": "إجراءات أخرى",
   "activity.list.taxCategory": "الفئة الضريبية", "activity.list.allCategories": "كل الفئات", "activity.tax.title": "الفئة الضريبية", "activity.tax.automatic": "تلقائي ({category})", "activity.tax.income": "دخل", "activity.tax.expense": "مصروف", "activity.tax.transferIn": "تحويل وارد", "activity.tax.transferOut": "تحويل صادر", "activity.tax.internal": "داخلي", "activity.tax.failed": "تعذر حفظ الفئة الضريبية. حاول مرة أخرى.",
   "settings.about.license.thirdPartyOpen": "تراخيص الجهات الخارجية",
+  "settings.about.support.introLog": "يتضمن سجلاً بما قام به التطبيق. لا يشمل المبالغ أو العناوين أو الأسماء أو المفاتيح، لكنه يُظهر أوقات استخدام التطبيق.",
   "pay.request.fundedMoved": "لم يُدفع أي شيء. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع الدفعة مرة أخرى لإرسالها.",
   "dex.sell.fundedMoved": "لم تتم أي مبادلة. ما نُقل من رصيد Shielded موجود الآن في محفظة Dash أو في طريقه إليها. راجع المبادلة مرة أخرى لإرسالها.",
   "pay.funds.any": "أي رصيد",

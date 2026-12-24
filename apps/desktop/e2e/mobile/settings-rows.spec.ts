@@ -197,7 +197,7 @@ test("a few values open in a dropdown over the sheet: Report a problem's kind", 
   await expect(page.getByTestId("contact-support-diagnostics")).toContainText(/feature/i);
 });
 
-test("the gift-card sign-up names a missing state at its menu, and goes on once one is picked", async ({ page }) => {
+test("the gift-card sign-up asks for an email and nothing else", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");
   await page.getByTestId("settings-gift-cards-piggycards").check();
@@ -205,71 +205,48 @@ test("the gift-card sign-up names a missing state at its menu, and goes on once 
   await fromMore(page, "explore-spend");
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-accounts-toggle").tap();
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
-  await page.getByLabel("I accept the PiggyCards terms and conditions").check();
-  await page.getByRole("button", { name: "Send email code" }).tap();
-  const state = page.getByTestId("gift-state");
-  await expect(state).toBeFocused();
-  await expect(state).toHaveAttribute("aria-invalid", "true");
-  await expect(state).toHaveAccessibleDescription("Select a state");
-  await expect(page.locator(".form-field .field-error")).toHaveText("Select a state");
-  await state.tap();
-  await page.getByTestId("gift-state-CA").tap();
-  await expect(state).not.toHaveAttribute("aria-invalid", "true");
-  await page.getByRole("button", { name: "Send email code" }).tap();
-  await expect(page.getByLabel("Email code", { exact: true })).toBeVisible();
+  const panel = page.getByTestId("piggy-account-panel");
+  await expect(panel.locator("input:not([type=checkbox]), select, .select-trigger")).toHaveCount(1);
+  await panel.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
+  await panel.getByLabel("I accept the PiggyCards terms and conditions").check();
+  await panel.getByRole("button", { name: "Send email code" }).tap();
+  await expect(panel.getByLabel("Email code", { exact: true })).toBeVisible();
 });
 
-test("the gift-card sign-up state sheet scrolls to states at the bottom and picks one", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-advanced");
-  const toggle = page.getByTestId("settings-gift-cards-piggycards");
-  await toggle.scrollIntoViewIfNeeded();
-  await toggle.check();
-  await page.getByTestId("compact-back").tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-my-cards").tap();
-  await page.getByTestId("gift-accounts-toggle").tap();
-  const state = page.getByTestId("gift-state");
-  await state.scrollIntoViewIfNeeded();
-  await state.tap();
-  const sheet = page.getByTestId("gift-state-sheet");
+test("a long list's sheet scrolls to the values at the bottom, picks one and opens again at it", async ({ page }) => {
+  await page.setViewportSize({ width: 390, height: 600 });
+  await openPhone(page, "governance");
+  await fromMore(page, "masternodes");
+  await page.getByTestId("masternodes-tabs-governance").tap();
+  await page.getByTestId("governance-create").tap();
+  await page.getByTestId("create-name").fill("desktop-translations");
+  await page.getByTestId("create-url").fill("https://www.dashcentral.org/p/desktop-translations");
+  await page.getByTestId("create-continue").tap();
+  const count = page.getByTestId("create-count");
+  await count.scrollIntoViewIfNeeded();
+  await count.tap();
+  const sheet = page.getByTestId("create-count-sheet");
   await sheet.waitFor();
   await settle(page);
   const body = sheet.locator(":scope > .sheet-body");
+  const last = sheet.getByTestId("create-count-12");
+  const lastInView = async () => {
+    const [b, l] = [(await body.boundingBox())!, (await last.boundingBox())!];
+    return l.y >= b.y - 1 && l.y + l.height <= b.y + b.height + 1;
+  };
   const sizes = await body.evaluate((el) => ({ client: el.clientHeight, scroll: el.scrollHeight }));
   expect(sizes.scroll).toBeGreaterThan(sizes.client);
+  expect(await lastInView()).toBe(false);
   await body.evaluate((el) => el.scrollTo(0, el.scrollHeight));
-  const afterScroll = await sheet.evaluate((s) => {
-    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
-    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
-    const br = b.getBoundingClientRect();
-    const wyr = wy.getBoundingClientRect();
-    return { scrollTop: b.scrollTop, inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1 };
-  });
-  expect(afterScroll.scrollTop).toBeGreaterThan(0);
-  expect(afterScroll.inView).toBe(true);
-  await sheet.getByTestId("gift-state-WY").tap();
+  expect(await lastInView()).toBe(true);
+  await last.tap();
   await expect(sheet).toHaveCount(0);
-  await expect(state).toHaveAttribute("data-value", "WY");
-  await expect(state).toContainText("WY");
-  await state.tap();
+  await expect(count).toHaveAttribute("data-value", "12");
+  await count.tap();
   await sheet.waitFor();
   await settle(page);
-  const reopened = await sheet.evaluate((s) => {
-    const b = s.querySelector<HTMLElement>(":scope > .sheet-body")!;
-    const wy = s.querySelector<HTMLElement>('[data-testid="gift-state-WY"]')!;
-    const br = b.getBoundingClientRect();
-    const wyr = wy.getBoundingClientRect();
-    return {
-      checked: wy.getAttribute("aria-checked"),
-      inView: wyr.top >= br.top - 1 && wyr.bottom <= br.bottom + 1,
-    };
-  });
-  expect(reopened.checked).toBe("true");
-  expect(reopened.inView).toBe(true);
+  await expect(last).toHaveAttribute("aria-checked", "true");
+  expect(await lastInView()).toBe(true);
 });
 
 test("a date opens a calendar over the page: days after the last allowed are off, arrows move a day, the title jumps to a year", async ({ page }) => {
@@ -439,8 +416,36 @@ test("More's search leaves the masternode keys out while Show Masternodes is Off
   await expect(page.getByTestId("more-find-mn-keys")).toHaveCount(0);
 });
 
-test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+test("Advanced lists no experimental features on a release phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-reset").waitFor();
+  await expect(page.getByTestId("settings-experimental")).toHaveCount(0);
+});
+
+for (const [feature, on] of [["protxSending", true], ["shieldedSpends", false]] as const)
+  test(`Advanced shows them on a release phone whose ${feature} was turned ${on ? "on" : "off"}, and turns it back`, async ({ page }) => {
+    await page.addInitScript(
+      ([feature, on]) => {
+        Object.defineProperty(window, "__dwFixture", {
+          configurable: true,
+          set(fixture: NonNullable<typeof window.__dwFixture>) {
+            fixture.world.settings.ui = { ...fixture.world.settings.ui, experimentalOverrides: { mainnet: { [feature]: on } } };
+            Object.defineProperty(window, "__dwFixture", { value: fixture, writable: true });
+          },
+        });
+      },
+      [feature, on] as const,
+    );
+    await openPhone(page, "funded", "light", "&network=mainnet");
+    await fromMore(page, "settings-advanced");
+    await page.getByTestId("settings-experimental-reset").tap();
+    await expect(page.getByTestId(`settings-experimental-${feature}`)).toBeChecked({ checked: !on });
+    await expect(page.getByTestId("settings-experimental")).toBeVisible();
+  });
+
+test("Advanced exposes experimental feature overrides and Restore defaults without sideways overflow", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&experiments=1");
   await fromMore(page, "settings-advanced");
   const card = page.getByTestId("settings-experimental");
   await expect(card).toBeVisible();

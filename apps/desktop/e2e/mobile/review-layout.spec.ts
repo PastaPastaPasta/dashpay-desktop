@@ -161,7 +161,7 @@ for (const r of ROUTES)
     // The grant this confirmation asked for: one that moves money (a quiet resume's grant is not it).
     const caps = () =>
       page.evaluate((from) => {
-        const moving = window.__dwFixture!.world.grants.slice(from).map((g) => g.grant.purpose as { kind: string; maxDuffs?: number; maxCredits?: string }).filter((p) => ["spend", "platformOp", "shieldPayment"].includes(p.kind));
+        const moving = window.__dwFixture!.world.grants.slice(from).map((g) => g.grant.purpose as { kind: string; maxDuffs?: number; maxCredits?: string }).filter((p) => ["spend", "payment", "platformOp", "shieldPayment"].includes(p.kind));
         // A credits cap shown in duffs rounds up: a limit never reads below what it binds.
         return moving.map((p) => (p.maxDuffs ?? 0) + Math.ceil(Number(p.maxCredits ?? "0") / 1000));
       }, before);
