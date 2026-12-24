@@ -29,7 +29,7 @@ name: CI
 
 # A branch is checked through its pull request only: a push trigger for it as well ran every
 # job twice. Pull requests run the fast Linux checks their changes need (the `changes` job), and a
-# draft none of them until it is marked ready for review (docs/ci.md, "Drafts").
+# draft runs none of them until it is marked ready for review (docs/ci.md, "Drafts").
 # A push to main runs lint and desktop-renderer; the full suite, with Chromium Playwright and
 # e2e-tauri-linux, runs on main about every eight hours (ci/github/main-suite.sh) and
 # on a dispatch (`gh workflow run ci.yml --ref <branch>` runs them all for a branch);
@@ -62,11 +62,16 @@ on:
   pull_request:
     types: [opened, synchronize, reopened, ready_for_review]
   # For a commit that no merge follows (docs/ci.md, "Main"; ci/github/main-suite.sh). It looks twice as often as
-  # the full suite is due, because GitHub starts it hours late. Away from the minutes of
-  # release.yml (02:47 UTC) and nightly.yml (05:17 UTC).
+  # the full suite is due, because GitHub starts it hours late. Away from the minutes of release.yml (02:47 UTC)
+  # and nightly.yml (05:17 UTC).
   schedule:
     - cron: "53 3-23/4 * * *"
   workflow_dispatch:
+    inputs:
+      drain:
+        description: Run the full workspace Rust tests on a staged drain branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -103,9 +108,9 @@ jobs:
   #   readers pr-jobs.sh knows, and then those too.
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
   # Rust file, or a path naming a funds word) runs every required job.
-  # - a draft: nothing, whatever it changes; every job below says so itself.
-  # Skipped required jobs report success, so on every pull request `rust-linux` waits for them all. A push to main
-  # runs the small or the full suite (ci/github/main-suite.sh); a dispatch, and any failure here, runs them all.
+  # DW_DRAIN_BATCH defers workspace tests for main PRs to a drain dispatch. Fee bounds stay per PR.
+  # Skipped required jobs report success. A push to main runs the small or the full suite (ci/github/main-suite.sh);
+  # a dispatch, and any failure here, runs them all.
   # This job is a required check too: a run cancelled while it is pending skips the other jobs,
   # and its own cancelled check then blocks the merge.
   changes:
@@ -116,6 +121,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      staged: ${{ steps.diff.outputs.staged }}
       lint: ${{ steps.diff.outputs.lint }}
       rust: ${{ steps.diff.outputs.rust }}
       renderer: ${{ steps.diff.outputs.renderer }}
@@ -149,12 +155,20 @@ jobs:
         env:
           # For ci/github/main-suite.sh, which a pull request does not run.
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          DRAIN_BATCH: >-
+            ${{ github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+            && github.event.pull_request.user.type != 'Bot' && vars.DW_DRAIN_BATCH || 'off' }}
+          STAGED: ${{ inputs.drain && startsWith(github.ref, 'refs/heads/drain-batch/') }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             jobs=$(ci/github/pr-jobs.sh)
             echo "$jobs" | tee -a "$GITHUB_OUTPUT"
             # lint checks this when the Rust jobs run.
             [[ $jobs == *rust=true* ]] || ci/github/windows-paths.py
+            exit
+          fi
+          if [[ "$STAGED" == true ]]; then
+            printf '%s\n' lint=false rust=true renderer=false ui=false guard=false crates= fees=false staged=true >> "$GITHUB_OUTPUT"
             exit
           fi
           lint=true rust=true renderer=true ui=true guard=true
@@ -174,6 +188,7 @@ jobs:
       - id: pool
         if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.renderer == 'true' }}
         continue-on-error: true
+        # Always ask the board. It selects hosted Ubuntu when the self-hosted pool is down or too busy.
         run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
 
   lint:
@@ -202,7 +217,7 @@ jobs:
         run: python3 -I ci/github/windows-paths-test.py
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
-        run: python3 ci/github/funds-gate-test.py
+        run: python3 ci/github/funds-gate-test.py && python3 -I ci/github/drain-batch-test.py
       - name: Which jobs main and a pull request run, how a red main is reported, the fee test check and the build pool's room (docs/ci.md, "Main", "Runners")
         working-directory: .
         run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/nightly-result-test.sh && ci/github/build-pool-test.sh && ci/github/pr-jobs-test.sh
@@ -465,12 +480,12 @@ jobs:
           RUSTC_WRAPPER: ${{ github.workspace }}/ci/github/rustc-one-large.sh
         run: ../ci/github/fee-bounds.sh
 
-  # On a light runner: this job runs even in a cancelled run, and a superseded run that waits for a
-  # hosted runner here keeps its replacement from starting.
   # On a pull request it always runs, last, and wants every required job that the change needs, because GitHub counts a
   # skipped one as passed: a draft's skipped lint would stand in for one that is still to start, or that failed. On a
   # draft it goes by another name, so the required check is missing until the run that "Ready for review" starts ends.
   # So it does on a dispatch of a branch, which would stand in for that run, as `ui-playwright` below.
+  # On a light runner: this job runs even in a cancelled run, and a superseded run that waits for a
+  # hosted runner here keeps its replacement from starting.
   rust-linux:
     name: ${{ github.event.pull_request.draft && 'Rust tests wait for Ready for review' || (github.event_name == 'pull_request' || github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/')) && 'Rust tests (Linux)' || 'Rust tests on a branch' }}
     needs: [changes, lint, rust-linux-build, rust-linux-shard, rust-linux-integration, fee-bounds, desktop-renderer]
@@ -609,7 +624,7 @@ jobs:
   e2e-tauri-linux:
     name: Tauri E2E (tauri-driver, Linux)
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -671,7 +686,7 @@ jobs:
   android-check:
     name: Android compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
     runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     # Nine minutes on a hosted runner; the pool stops a job after 90.
     timeout-minutes: 85
@@ -713,7 +728,7 @@ jobs:
   ios-check:
     name: iOS compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
+    if: ${{ !cancelled() && !github.event.pull_request.draft && needs.changes.outputs.staged != 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -745,7 +760,7 @@ jobs:
     needs: changes
     if: >-
       ${{ !cancelled() && !github.event.pull_request.draft && (github.event_name == 'pull_request' && needs.changes.outputs.phone-suite == 'true'
-      || github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
+      || github.event_name != 'pull_request' && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
     uses: ./.github/workflows/phone-ui.yml
     with:
       projects: android-chromium

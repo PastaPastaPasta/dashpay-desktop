@@ -4,6 +4,8 @@
 #   main-result.sh    reads GH_REPO, NAME (CI or Release), WORKFLOW (its id or file) and GITHUB_SERVER_URL; needs gh,
 #                     jq and a full-history checkout of main
 #
+#   --check           read only, fail unless this workflow has a green result and no outstanding red or re-run
+#
 # It reads the finished runs on main from the newest back to the last green one that proves main, whichever completion
 # started it, so a rerun, a replayed report or a report that replaced a pending one all reconcile the issue with the
 # current result. Each red run in between goes on the issue once; without one, the issue is closed. Not a result:
@@ -83,6 +85,10 @@ while read -r run attempt sha conclusion url; do
   reds=("$run $attempt $sha $url" ${reds[@]+"${reds[@]}"})
 done < <(jq -r 'sort_by(.created_at) | reverse | .[:90][] | "\(.id) \(.run_attempt) \(.head_sha) \(.conclusion) \(.html_url)"' <<<"$finished")
 
+if [[ ${1:-} == --check ]]; then
+  [[ ${#reds[@]} -eq 0 && -z $rerunning && -n $green ]] || { echo "$source has no current green result" >&2; exit 1; }
+  exit 0
+fi
 if [[ ${#reds[@]} -eq 0 && -n $rerunning ]]; then
   echo "$rerunning was re-run and has no new result: the issue is left as it is"
   exit 0
