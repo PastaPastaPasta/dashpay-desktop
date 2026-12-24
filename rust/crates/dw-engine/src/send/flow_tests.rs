@@ -7931,6 +7931,36 @@ fn a_wallet_stored_with_its_processed_height_behind_keeps_its_replay_target_at_o
     assert_eq!(heights.2, 1_100);
 }
 
+/// The library stores a fork on its own, apart from the event the hub hears.
+/// Even after the new chain's progress that store does no more than lower the
+/// start to the fork: a few blocks are read again, and none is passed over.
+#[test]
+fn the_store_of_a_fork_only_lowers_the_start_to_it() {
+    use platform_wallet::changeset::CoreChangeSet;
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    f.rescan(400).unwrap();
+    // The first commit after a rewind may have been under way at it.
+    for height in [904, 905] {
+        f.advance(height);
+        f.commit(height).unwrap();
+    }
+    let (before, heights) = (f.record().unwrap(), f.hub_heights());
+    assert_eq!(before.reached, 905);
+    f.store_core(CoreChangeSet {
+        block_spends_truncated_above: Some(900),
+        ..Default::default()
+    });
+    let lowered = crate::replay_record::ReplayRecord {
+        reached: 900,
+        ..before
+    };
+    assert_eq!((f.record(), f.hub_heights()), (Some(lowered), heights));
+    assert_eq!(f.relaunch_after_a_crash().1, 900);
+}
+
 /// A truncation the hub found is not applied again when its event comes
 /// late, after the new chain's progress: nothing is lowered further.
 #[test]
@@ -7945,8 +7975,8 @@ fn a_truncation_heard_after_it_was_found_lowers_nothing_further() {
         }
         f.truncate_silently(900);
         let _ = f.guard();
-        f.advance(905);
-        f.commit(905).unwrap();
+        // After the library's own store of the fork, as every batch is.
+        f.scan_to(905);
         let before = (f.hub_heights(), f.record());
         f.hear_truncation(900);
         let after = (f.hub_heights(), f.record());
@@ -7997,8 +8027,8 @@ fn a_truncation_found_after_its_event_was_heard_is_not_applied_again() {
     let heard = (f.hub_heights(), f.record());
     let _ = f.guard();
     let found = (f.hub_heights(), f.record());
-    f.advance(905);
-    f.commit(905).unwrap();
+    // After the library's own store of the fork, as every batch is.
+    f.scan_to(905);
     let progressed = (f.hub_heights(), f.record());
     let _ = f.guard();
     let after = (f.hub_heights(), f.record());
