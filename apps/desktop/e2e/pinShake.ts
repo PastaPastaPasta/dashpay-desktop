@@ -14,14 +14,16 @@ export type Frame = { at: number; t: number; filled: number; count: string | nul
  * first frame (the entry empty and a shake running; -1 before it), `at` the page's clock, `title` the
  * pad's or its sheet's heading, `ended` that the browser has told of the shake's end (a busy WebKit does so a
  * frame or two after the shake has stopped) or, should it never, that the app's own limit of 400 ms (PinPad.tsx) is
- * past: by a timer that starts where the app's ends, so that a busy page is behind with both. */
+ * past: by a timer that starts where the app's ends, so that a busy page is behind with both, and two frames later, by
+ * when what the app's timer changed is drawn. */
 export async function startFrames(page: Page, pad: string, status: string) {
   await page.evaluate(
     ({ pad, status }) => {
       const w = window as unknown as { __f: unknown[]; __on: boolean; __t0: number | null };
       let ended = false;
+      let shaken: Element | null = null;
       const end = (e: AnimationEvent) => {
-        if (e.animationName === "pin-shake" && w.__t0 !== null) ended = true;
+        if (e.animationName === "pin-shake" && e.target === shaken) ended = true;
       };
       window.addEventListener("animationend", end, true);
       w.__f = [];
@@ -42,7 +44,8 @@ export async function startFrames(page: Page, pad: string, status: string) {
         const at = performance.now();
         if (shaking && dots.getAttribute("data-count") === "0" && w.__t0 === null) {
           w.__t0 = at;
-          setTimeout(() => setTimeout(() => (ended = true), 100), 400);
+          shaken = dots;
+          setTimeout(() => setTimeout(() => requestAnimationFrame(() => requestAnimationFrame(() => (ended = true))), 100), 400);
         }
         w.__f.push({
           at,
