@@ -9,7 +9,7 @@ import { LONG_WALLET, lineFits, settled } from "./sheetFits";
 // service is never broken. The window and phone specs run these in every language.
 
 export const IPV6 = "[2001:db8:85a3::8a2e:370:7334]:19999";
-export const LANGS = ["en", "ar", "de", "es", "fr", "it", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
+export const LANGS = ["en", "ar", "de", "es", "fr", "it", "pl", "uk", "ja", "ko", "pt-BR", "ru", "tr", "zh-Hans"];
 
 export type Pane = "proposal" | "name";
 export type Where = { page: Page; phone: boolean; lang: string; extra?: string; theme?: "light" | "dark" };
@@ -114,7 +114,11 @@ function rowFaults([rows, service]: readonly [string, string | null]): string[] 
         range.setStart(t, k);
         range.setEnd(t, k + 1);
         const r = [...range.getClientRects()].find((q) => q.width > 0);
-        if (!r) continue;
+        if (!r) {
+          // The space a line breaks at is drawn with no width.
+          if (last && /\s/.test(ch)) last.ch = ch;
+          continue;
+        }
         if (last && Math.abs(r.top - last.top) > 2 && !/\s/.test(last.ch) && !/\s/.test(ch)) out.push(`row ${i}: the status broken inside a word ("${last.ch}|${ch}")`);
         last = { top: r.top, ch };
       }

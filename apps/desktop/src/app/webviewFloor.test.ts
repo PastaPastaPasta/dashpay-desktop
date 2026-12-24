@@ -44,7 +44,7 @@ const text = (e: FakeElement): string => e.children.map((c) => (typeof c === "st
 
 /** Runs the script in a fresh context: `ua`, and what the engine lacks. `frame()` draws the next
  * animation frame; `timers` holds the fallback callbacks and delays. */
-function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false, frames = true }: { ua: string; syntax?: boolean; toSorted?: boolean; colorMix?: boolean; dark?: boolean; frames?: boolean }) {
+function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false, frames = true, languages = ["en-US"] }: { ua: string; languages?: string[]; syntax?: boolean; toSorted?: boolean; colorMix?: boolean; dark?: boolean; frames?: boolean }) {
   const body = element("body");
   const invoked: [string, unknown][] = [];
   let queued: (() => void)[] = [];
@@ -64,7 +64,7 @@ function run({ ua, syntax = true, toSorted = true, colorMix = true, dark = false
   const context = createContext(
     {
       window,
-      navigator: { userAgent: ua },
+      navigator: { userAgent: ua, languages },
       document: { body, createElement: element, createTextNode: (s: string) => s, addEventListener: () => {} },
     },
     { codeGeneration: { strings: false } },
@@ -110,6 +110,16 @@ describe("public/webview-floor.js", () => {
       expect(r.page!.style.position).toBe("fixed");
     });
   }
+
+  it("speaks the phone's first language it has, English where it has none", () => {
+    const shown = (...languages: string[]) => run({ ua: IPHONE, toSorted: false, languages }).page!;
+    expect(shown("de-AT", "en").attributes.lang).toBe("de");
+    expect(shown("pt-PT").attributes.lang).toBe("pt-BR");
+    expect(shown("zh-CN").attributes.lang).toBe("zh-Hans");
+    expect(shown("zh-TW", "ja-JP").attributes.lang).toBe("ja");
+    expect(shown("ar-EG").attributes).toMatchObject({ lang: "ar", dir: "rtl" });
+    expect(text(shown("sw"))).toBe("Update iOS");
+  });
 
   it("the button opens the WebView's Play Store page through dw-app", () => {
     const r = run({ ua: ANDROID, toSorted: false });
