@@ -145,6 +145,9 @@ jobs:
         env:
           # For ci/github/main-suite.sh, which a pull request does not run.
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
+          # When enabled, Rust tests are supplied by the drain's merged-batch run. The per-PR
+          # lint, renderer, Android and UI checks remain individual checks.
+          DRAIN_BATCH: ${{ vars.DW_DRAIN_BATCH || 'off' }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             jobs=$(ci/github/pr-jobs.sh)
@@ -168,7 +171,7 @@ jobs:
       # The repository variable DW_BUILD_POOL=off keeps these jobs on hosted runners. A dispatch has no checkout. Whatever
       # runs the lint or Android job runs the renderer job too.
       - id: pool
-        if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.renderer == 'true' }}
+        if: ${{ vars.DW_BUILD_POOL != 'off' && steps.diff.outputs.renderer == 'true' }}
         continue-on-error: true
         run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
 

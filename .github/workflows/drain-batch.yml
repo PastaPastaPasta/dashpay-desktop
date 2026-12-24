@@ -1,0 +1,64 @@
+# Merge reviewed pull requests in one tested batch. The repository variable DW_DRAIN_BATCH is an
+# explicit rollout switch. A dry run is safe while the switch is off.
+name: Drain batch
+
+on:
+  schedule:
+    - cron: "*/15 * * * *"
+  workflow_dispatch:
+    inputs:
+      prs:
+        description: Optional comma-separated pull request numbers. Empty selects eligible PRs.
+        required: false
+        type: string
+      max:
+        description: Maximum pull requests in this batch
+        required: false
+        default: "8"
+        type: string
+      dry_run:
+        description: Print the plan without creating a branch, running CI or merging
+        required: false
+        default: false
+        type: boolean
+
+permissions:
+  contents: write
+  pull-requests: read
+  actions: write
+  statuses: write
+
+concurrency:
+  group: drain-batch-main
+  cancel-in-progress: false
+
+defaults:
+  run:
+    shell: bash
+
+jobs:
+  drain:
+    name: Select, test and merge one batch
+    if: ${{ github.event_name == 'workflow_dispatch' || vars.DW_DRAIN_BATCH == 'on' }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 190
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: main
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Drain reviewed pull requests
+        env:
+          GH_REPO: ${{ github.repository }}
+          GH_TOKEN: ${{ github.token }}
+          DRAIN_BATCH_PRS: ${{ inputs.prs || '' }}
+          DRAIN_BATCH_MAX: ${{ inputs.max || '8' }}
+          DRAIN_BATCH_DRY_RUN: ${{ inputs.dry_run || 'false' }}
+          DW_DRAIN_BATCH: ${{ vars.DW_DRAIN_BATCH || 'off' }}
+        run: |
+          if [[ "$DW_DRAIN_BATCH" != on && "$DRAIN_BATCH_DRY_RUN" != true ]]; then
+            echo 'Drain batch is disabled. Set DW_DRAIN_BATCH=on after the rollout checks.'
+            exit 0
+          fi
+          ci/github/drain-batch.sh

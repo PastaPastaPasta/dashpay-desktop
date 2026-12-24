@@ -4,14 +4,16 @@ DEC-13 and roadmap task T-03. `main` is pushed to
 [`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
 public, so the hosted Linux, macOS and Windows runners cost nothing, but the whole organization shares 20 hosted jobs
 at a time (5 on macOS); the small jobs run on our own runners instead (see "Runners"). No workflow needs a secret, and every
-job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
-failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `phone-candidate.yml`).
+job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing, the drain's merge/status publisher,
+and the jobs that open the failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and
+`phone-candidate.yml`).
 
 | Workflow | Triggers | What it runs |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
 | [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
+| [`drain-batch.yml`](../.github/workflows/drain-batch.yml) | every 15 minutes when `DW_DRAIN_BATCH=on`; manual dry-run or dispatch | selects reviewed pull requests, tests their merged batch with the full Rust suite once, posts `drain-batch`, and merges them |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
@@ -39,6 +41,10 @@ dispatch, not on each merge. A release tag's run never waits for the macOS runne
 it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, and a scheduled run (or dispatch on
 `main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --ref <branch>`, and `gh workflow run release.yml --ref <branch>`.
+
+When the drain rollout switch is on, `rust-linux` is intentionally skipped on pull requests. The drain's temporary
+batch branch runs the full Rust suite once before any member is merged. `lint`, the Tauri renderer, Android compile,
+iOS compile and the applicable Playwright checks still run per pull request.
 
 **Main.** Pull requests skip most Playwright runs and often test only the packages they change, so `main` needs the
 full suite, but not on every merge: 31 merges a day used to replace each other's pending runs, and `main` once went
@@ -91,8 +97,8 @@ otherwise:
   runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of which the
   organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A board that
   is down or over ten minutes old means hosted.
-- A pull request from a fork or a GitHub App's bot account, and a dispatch, always take hosted runners. So does the lint
-  on `main`, which saves the cache it restores elsewhere.
+- A pull request from a fork or a GitHub App's bot account always takes hosted runners. The renderer and Android compile
+  keep using the build pool on dispatches as well. Lint on `main` stays hosted because it saves the cache it restores elsewhere.
 - The VMs have Docker and Node but no compiler. `.github/actions/pool-runner` adds one, clang, CMake, rustup (pinned by
   SHA-256) and 8 GB of swap. It also mounts the workspace at the hosted runners' path, so that the Rust cache matches,
   and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17. Ubuntu
@@ -170,10 +176,49 @@ workspace configuration (unless the app's version is all that changed in `packag
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
-When `rust-linux` doesn't run, `changes` runs `windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
+When `DW_DRAIN_BATCH=on`, `rust-linux` is skipped for every pull request and the merged batch supplies its full result.
+The skip is deliberate and counts as passed under GitHub's required-check rules. When `rust-linux` doesn't run, `changes`
+runs `windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
 every job; a push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
 cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `changes` ("What this pull request
 changes") is itself a required check: cancelled or failed, it blocks the merge.
+
+## Merging to `main`
+
+The ruleset `drain-batch-only` requires a `drain-batch` status on every pull request into `main`. The
+`drain-batch.yml` workflow is the only supported publisher. It creates a temporary branch from the current `main`,
+merges up to eight eligible pull requests, dispatches `ci.yml` on that branch, and requires a successful
+`Rust tests (Linux)` result before it posts the status and merges each unchanged head. It never merges a draft,
+conflicted batch, red main, or pull request whose required checks or `Funds review gate` are pending or red.
+
+A pull request is eligible when:
+
+- all five required checks, the funds status, and any applicable Android, iOS or phone checks are green or skipped;
+- it merges cleanly with `main`. The branch does not have to contain the latest `main`. Merge `main` in only to resolve
+  a conflict or pick up a dependency. That push needs new CI, new review records and a new code-owner approval;
+- `main` is green under **A red main is a stop**;
+- a funds path has its exact-head funds-reviewer and Opus records;
+- a path matched by `.github/CODEOWNERS` has an approving code-owner review. A later push dismisses that approval;
+- renderer or e2e changes include a `Visual:` line naming the exact head and every edited e2e spec was run, together with
+  the specs for each screen the change touches.
+
+Run a safe plan first with `gh workflow run drain-batch.yml -f dry_run=true`. To test a selected set, add
+`-f prs=2707,2708 -f max=2`. The workflow's schedule is inert until `DW_DRAIN_BATCH=on`.
+
+The exact rollout is:
+
+1. Land this workflow, script and documentation while `DW_DRAIN_BATCH` remains unset or `off`.
+2. Run the manual dry-run and inspect the proposed pull requests. Confirm the temporary branch dispatch produces the
+   full Rust result and that Android and renderer jobs still select `dash-x64-build` when the pool is available.
+3. Set `gh variable set DW_DRAIN_BATCH --repo dashpay/dashpay-desktop --body on` and monitor one manually selected batch.
+4. Keep the `drain-batch` ruleset requirement from ruleset `28329959`. If it is absent in another repository, add the
+   required status context `drain-batch` to the `main` ruleset. Do not make that settings change from this pull request.
+5. Align or close [PR #2707](https://github.com/dashpay/dashpay-desktop/pull/2707). Its contributor guidance remains
+   valid, while this workflow makes the documented drain concrete and supplies the required status itself.
+
+Funds and key safety remain independent gates. The drain requires the exact-head `Funds review gate` status and never
+replaces the two Opus/funds-reviewer records. Renderer and Android checks remain per pull request, and the full Rust
+suite runs on the exact merged batch before any status is posted.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
 finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
