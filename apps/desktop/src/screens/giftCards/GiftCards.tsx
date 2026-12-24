@@ -390,9 +390,11 @@ export function GiftBuyPane({
 }) {
   const catalog = useGiftCatalog(wallet, network);
   const { active, setActive, created } = useActiveOrder(catalog, wallet.walletId);
-  // The catalog may re-read while buying: the newest copy of this merchant, else the one chosen. A card in
-  // another currency that took its name's key meanwhile is a different card.
-  const current = catalog.merchants.find((m) => m.key === merchant.key && m.currency === merchant.currency) ?? merchant;
+  const country = useGiftCountry();
+  const [openedIn] = useState(country);
+  // The catalog may re-read while buying: the newest copy of this merchant, else the one chosen. Another
+  // country's card, or one in another currency that took its name's key meanwhile, is a different card.
+  const current = (country === openedIn && catalog.merchants.find((m) => m.key === merchant.key && m.currency === merchant.currency)) || merchant;
   if (active)
     return (
       <OrderPane

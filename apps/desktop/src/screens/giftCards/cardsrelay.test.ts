@@ -79,7 +79,8 @@ describe("CardsRelay outside the US", () => {
   it("never says a card works in the country chosen when it doesn't", () => {
     const card = (...countries: string[][]) => mergeMerchants([], [], [], [], countries.map((c, i) => listing({ id: `${i}`, countries: c })))[0];
     expect(cardCountry(card(["US"]), "cardsrelay", "DE")).toBe("US");
-    expect(cardCountry(card([]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card([]), "cardsrelay", "US")).toBeNull();
+    expect(cardCountry(card(["US"], []), "cardsrelay", "US")).toBeNull();
     expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE")).toBe("US");
     expect(cardCountry(card(["ES", "PT"]), "cardsrelay", "PT")).toBe("PT");
   });

@@ -54,21 +54,22 @@ export const BESIDE = "#cardsrelay";
 /** The country CardsRelay gives a card that works anywhere. */
 export const ANYWHERE = "GLOBAL";
 
-/** The CardsRelay listings that work in `country`; one that names no country is a US card. */
+/** The CardsRelay listings that work in `country`; one that names no country is listed with the US ones. */
 export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: string): CardsRelayMerchant[] {
   return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
 }
 
 /** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the
- * card's own; or `ANYWHERE`.
+ * card's own; or `ANYWHERE`. `null` when CardsRelay doesn't say.
  * CTX and PiggyCards sell US cards only. */
-export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string): string {
+export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string): string | null {
   if (provider === "bitrefill") return merchant.bitrefill?.country || country;
   if (provider === "cardsrelay") {
     const listed = merchant.cardsrelayOffers;
+    if (listed.some((l) => l.countries.length === 0)) return null;
     if (listed.every((l) => l.countries.includes(ANYWHERE))) return ANYWHERE;
     if (listed.some((l) => l.countries.includes(country))) return country;
-    return listed.flatMap((l) => l.countries).find((c) => c !== ANYWHERE) ?? "US";
+    return listed.flatMap((l) => l.countries).find((c) => c !== ANYWHERE) ?? null;
   }
   return "US";
 }

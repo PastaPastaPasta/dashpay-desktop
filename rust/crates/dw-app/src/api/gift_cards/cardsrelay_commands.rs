@@ -605,15 +605,16 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
-    *state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner()) = countries;
+    let mut known = state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner());
+    known.insert(session.network().clone(), countries);
     Ok(merchants)
 }
 
 /// The one country a listing works in, or `GLOBAL`; `None` when the
 /// catalogue wasn't read or names no single one.
-fn country_of(state: &AppState, merchant_id: &str) -> Option<String> {
+fn country_of(state: &AppState, network: &DashNetwork, merchant_id: &str) -> Option<String> {
     let known = state.gift_cards.cardsrelay_countries.lock().unwrap_or_else(|p| p.into_inner());
-    let countries = known.get(merchant_id)?;
+    let countries = known.get(network)?.get(merchant_id)?;
     if countries.iter().any(|c| c == cardsrelay::GLOBAL) {
         return Some(cardsrelay::GLOBAL.to_owned());
     }
@@ -817,7 +818,7 @@ pub(super) async fn cardsrelay_purchase(
         txid: None,
         payment_unknown: false,
         refund_address: Some(refund_address),
-        country: country_of(state, &merchant_id),
+        country: country_of(state, context.session.network(), &merchant_id),
         created_at,
         expires_at: created_at.saturating_add(window),
     };

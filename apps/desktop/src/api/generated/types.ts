@@ -443,7 +443,8 @@ export type BitrefillOrder = { id: string, merchantId: string, merchantName: str
  */
 paymentUnknown: boolean,
 /**
- * The country the card works in; `None` for an order an earlier version kept.
+ * The country the card works in; `None` when Bitrefill didn't say, or
+ * for an order an earlier version kept.
  */
 country: string | null, createdAt: number, expiresAt: number, };
 
@@ -463,11 +464,7 @@ export type BitrefillOrderStatus = "unpaid" | "processing" | "complete" | "faile
 
 export type BitrefillPackage = { packageValue: string, faceMinor: number, paymentMinor: number | null, };
 
-export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean,
-/**
- * The country the card was listed for, kept with the order.
- */
-country: string | null, };
+export type BitrefillPurchase = { merchantId: string, merchantName: string, currency: string, packageValue: string, faceMinor: number, paymentMinor: number | null, email: string | null, guest: boolean, };
 
 /**
  * A geographic box on the map (degrees). `west > east` crosses the antimeridian.

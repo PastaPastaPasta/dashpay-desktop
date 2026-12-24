@@ -93,8 +93,8 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
-    /// Where each listing of the last CardsRelay catalogue works.
-    pub(super) cardsrelay_countries: Mutex<HashMap<String, Vec<String>>>,
+    /// Where each listing of a network's last CardsRelay catalogue works.
+    pub(super) cardsrelay_countries: Mutex<HashMap<DashNetwork, HashMap<String, Vec<String>>>>,
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
@@ -1012,7 +1012,8 @@ pub struct BitrefillOrder {
     /// True when the wallet could not read whether this order already has a recorded payment.
     #[serde(default)]
     pub payment_unknown: bool,
-    /// The country the card works in; `None` for an order an earlier version kept.
+    /// The country the card works in; `None` when Bitrefill didn't say, or
+    /// for an order an earlier version kept.
     #[serde(default)]
     pub country: Option<String>,
     pub created_at: u64,
@@ -1070,9 +1071,6 @@ pub struct BitrefillPurchase {
     pub email: Option<String>,
     #[serde(default)]
     pub guest: bool,
-    /// The country the card was listed for, kept with the order.
-    #[serde(default)]
-    pub country: Option<String>,
 }
 
 // --- CardsRelay types ---

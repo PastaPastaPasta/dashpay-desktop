@@ -194,11 +194,14 @@ impl CatalogEntry {
 
     /// The countries the card works in: two-letter codes, or `GLOBAL`.
     pub fn countries(&self) -> Vec<String> {
-        (self.countries.as_array().into_iter().flatten())
+        let mut countries: Vec<String> = (self.countries.as_array().into_iter().flatten())
             .filter_map(Value::as_str)
             .map(|c| c.trim().to_ascii_uppercase())
             .filter(|c| c == GLOBAL || (c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())))
-            .collect()
+            .collect();
+        countries.sort_unstable();
+        countries.dedup();
+        countries
     }
 
     pub fn orderable(&self) -> bool {

@@ -73,7 +73,6 @@ export async function placeGiftOrder(
   cents: number,
   merchantName: string,
   guestEmail: string,
-  country: string | null = null,
 ): Promise<CreatedOrder> {
   if (chosen.provider === "ctx") {
     const order = await b.ctxGiftCardPurchase(walletId, chosen.merchantId, cents);
@@ -94,7 +93,6 @@ export async function placeGiftOrder(
       paymentMinor: chosen.paymentCents,
       email: isGuest ? guestEmail.trim() : null,
       guest: isGuest,
-      country,
     });
     return {
       provider: "bitrefill",
@@ -433,7 +431,7 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, merchant.bitrefill?.country));
+      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       const lacking = quotedShortfall(err);

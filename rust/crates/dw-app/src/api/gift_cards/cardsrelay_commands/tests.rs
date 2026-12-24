@@ -664,7 +664,7 @@ fn a_listing_says_where_it_works_and_its_order_keeps_it() {
     };
     let catalog = json!([
         entry(MERCHANT, json!(["global"])),
-        entry("us-fixed", json!(["US"])),
+        entry("us-fixed", json!(["US", "us"])),
         entry("two-fixed", json!(["ES", "PT", "nowhere"])),
         entry("unsaid-fixed", json!(null)),
         entry("odd-fixed", json!("US")),
@@ -679,8 +679,10 @@ fn a_listing_says_where_it_works_and_its_order_keeps_it() {
     let merchants = block(cardsrelay_merchants(&state)).unwrap();
     let countries: Vec<Vec<String>> = merchants.into_iter().map(|m| m.countries).collect();
     assert_eq!(countries, vec![vec!["GLOBAL"], vec!["US"], vec!["ES", "PT"], vec![], vec![]]);
-    assert_eq!(country_of(&state, "us-fixed").as_deref(), Some("US"));
-    assert_eq!(country_of(&state, "two-fixed"), None, "no single country to name");
+    let here = block(state.session_and_epoch()).unwrap().0.network().clone();
+    assert_eq!(country_of(&state, &here, "us-fixed").as_deref(), Some("US"));
+    assert_eq!(country_of(&state, &here, "two-fixed"), None, "no single country to name");
+    assert_eq!(country_of(&state, &DashNetwork::Mainnet, "us-fixed"), None, "another network's catalogue says nothing here");
     let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
     assert_eq!(order.country.as_deref(), Some("GLOBAL"));
     server.join().unwrap();

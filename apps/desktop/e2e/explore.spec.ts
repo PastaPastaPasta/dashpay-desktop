@@ -484,6 +484,11 @@ test("another country lists its own cards and the ones that work anywhere, each 
   // The purchase says it, and so does the order before it is paid.
   await row("REWE").click();
   await expect(page.getByTestId("gift-works-in")).toHaveText("Works in: Germany");
+  // France sells a card of the same name and currency: the purchase stays with Germany's.
+  await pickCountry(page, "FR");
+  await expect(row("REWE")).toContainText("Online · France");
+  await expect(page.getByTestId("gift-works-in")).toHaveText("Works in: Germany");
+  await expect(page.getByTestId("gift-amount-3000")).toHaveCount(0);
   await page.getByTestId("gift-amount-2500").click();
   await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
   await page.getByTestId("gift-quote-submit").click();
