@@ -22,6 +22,7 @@ import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
 import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
+import { unsentKeeper, type Unsent } from "./unsent";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
 /** How long a field stays unchanged before it is checked and the draft estimated (U-03 D5). */
@@ -76,6 +77,8 @@ export const payFormKey = (walletId: string, contact?: string) => (contact === u
 
 /** What an outcome says once its draft closed: it has no retry. */
 export const outliving = (o: Outcome): Outcome => (o.kind === "unknown" && o.retry ? { ...o, retry: false } : o);
+
+const movedUnsent = (o: Outcome): o is Unsent => o.kind === "failed" && o.moved === true;
 
 /** A payment's own way to report, ignored once another payment took its form's place. */
 export type PayAttempt = {
@@ -157,12 +160,15 @@ export function acknowledge(key: string, attempt: number): Outcome | null {
  * that went, or may have, ends the form at once (`clear`); its draft stays open until the result
  * sheet closes, as unknown's Try again rebroadcasts through it. A failed one leaves the form as it was.
  * From Send the payment is kept under `key` (`payFormKey`), so a remounted form shows it.
- * A visit-scoped key is discarded on retirement; Swap tracks deposits separately.
+ * A visit-scoped key is discarded on retirement; Swap tracks deposits separately. A payment request's (`opened`)
+ * lasts as long as the request fetched: a lock drops it, and the next fetch has another. A payment of either that
+ * was not sent after Dash moved for it, with its page gone, is the window's to say (`unsent.ts`).
  * `filledBy: "link"`, the form Pay's prefill and coins fill, which the broadcast spends. */
-export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null, retention: "remount" | "visit" = "remount") {
+export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null, retention: "remount" | "opened" | "visit" = "remount") {
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Extract<Phase, { kind: "confirm" }> | null>(null);
   const stored = useSyncExternalStore(subscribeKept, () => kept.get(key) ?? null);
+  const keepUnsent = useRef<((o: Unsent) => void) | null>(null);
   const clearRef = useRef(clear);
   clearRef.current = clear;
   const scope = useRef(0);
@@ -178,8 +184,12 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     return () => {
       mounted.current = false;
       scope.current += 1;
-      if (retention === "remount") draftClosed(key);
-      else if (kept.has(key)) keep(key, null);
+      const k = kept.get(key);
+      if (k?.kind === "result" && movedUnsent(k.outcome) && keepUnsent.current) {
+        keep(key, null);
+        keepUnsent.current(k.outcome);
+      } else if (retention !== "visit") draftClosed(key);
+      else if (k) keep(key, null);
     };
   }, [key, retention]);
   const scoped = () => {
@@ -222,9 +232,16 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     begin: (sending: Sending): PayAttempt | null => {
       if (paymentInProgress(kept.get(key))) return null;
       const { live, settled } = scoped();
-      const attempt = payAttempt(key, beginPayment(key, sending), live, settled);
+      const id = beginPayment(key, sending);
+      const attempt = payAttempt(key, id, live, settled);
+      const leave = (keepUnsent.current = retention === "remount" ? null : unsentKeeper(walletId));
       return {
         ...attempt,
+        outcome: (o) => {
+          if (!leave || live() || !movedUnsent(o)) return attempt.outcome(o);
+          if (kept.get(key)?.attempt === id) keep(key, null);
+          leave(o);
+        },
         // From here the payment may reach the network: the link or the coins that filled the form
         // are spent on it, so a form mounted again (after a lock) starts empty rather than offering it again.
         broadcasting: (s) => {

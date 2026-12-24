@@ -1,0 +1,75 @@
+import { FIXTURE_FILES } from "../src/fixture/settings";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { test, type Page } from "@playwright/test";
+import type { Route } from "../src/api/generated/types";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
+import { seedExplainerDismissed } from "./coinjoin";
+import { fixtureUrl } from "./helpers";
+import { JOIN_STATES } from "./joinStates";
+import { expectLanguagesFit } from "./languageFit";
+import { STATES as SWEPT, type State } from "./sweepStates";
+
+// Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
+// smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
+
+const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+const openSync = async (page: Page) => (await page.getByTestId("status-sync").click(), page.getByTestId("sync-sheet").waitFor());
+const STATES: Record<string, State> = {
+  ...SWEPT,
+  ...JOIN_STATES,
+  "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  "import-refused": {
+    scenario: "funded",
+    go: async (page) => {
+      await navigate(page, "settings");
+      await page.getByTestId("settings-tabs-backups").click();
+      await page.getByTestId("settings-import-file").click();
+      await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-inspect").click();
+      await page.getByTestId("settings-import-error").waitFor();
+    },
+  },
+  "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
+  "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
+  // The status bar's title, DashPay's card and each reason in Sync progress.
+  "home-platform-not-synced": { scenario: "dashpay-look-failed", go: (page) => page.getByTestId("dashpay-card").waitFor() },
+  "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
+  "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
+  "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
+  "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
+  "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
+  "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "sheet-withdraw-all-newer-platform": {
+    scenario: "mn-evonodes-keys",
+    clock: true,
+    go: async (page) => {
+      await page.getByTestId("sidebar-masternodes").click();
+      await page.evaluate(() => void (window.__dwFixture!.world.masternodes.newerPlatform = true));
+      await page.getByTestId("mn-summary-withdraw-all").click();
+      await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
+    },
+  },
+};
+
+const SIZES = [
+  { width: 1280, height: 820 },
+  { width: 920, height: 600 },
+];
+
+for (const [name, state] of Object.entries(STATES))
+  for (const size of SIZES)
+    test(`${name} holds every language's text at ${size.width}`, async ({ page }, info) => {
+      test.slow();
+      await seedExplainerDismissed(page);
+      if (state.clock) await page.clock.setFixedTime(FIXTURE_NOW);
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl(state.scenario, "light", state.extra ?? ""));
+      await page.locator("[data-testid=toolbar], [data-testid=lock-screen], [data-testid=onboarding-welcome]").first().waitFor();
+      await state.go(page);
+      await page.mouse.move(0, 0);
+      const dir = process.env.DW_LANG_SHOTS && info.project.name === "webkit" ? join(process.env.DW_LANG_SHOTS, "window", name) : null;
+      if (dir) mkdirSync(dir, { recursive: true });
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined);
+    });

@@ -46,6 +46,9 @@ where
                 None => continue,
             };
 
+            if img.gave_up() {
+                return res;
+            }
             if !is_capstone(img, &linepos, y) {
                 continue;
             }
@@ -61,6 +64,9 @@ where
         // Insert a virtual white pixel at the end to trigger a re-check. Necessary when
         // the capstone lies right on the corner of an image
         if let Some(linepos) = finder.advance(PixelColor::White) {
+            if img.gave_up() {
+                return res;
+            }
             if !is_capstone(img, &linepos, y) {
                 continue;
             }
