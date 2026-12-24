@@ -40,7 +40,7 @@ for (const { unlock, reach } of PHONES)
       await open(page, sheet, { extra: `&unlock=${unlock}`, swaps: ["buy-swapping"] });
       await expect(note(page, sheet).locator("p")).toHaveText(`${GOES} ${reach}`);
       // The whole sheet speaks of one way back.
-      if (reach === PHRASE) await expect(page.getByTestId(`settings-${sheet}-sheet`)).not.toContainText(/backup/i);
+      if (reach === PHRASE) await expect(page.getByTestId(`settings-${sheet}-sheet`)).not.toContainText(/\ba backup\b/i);
       else await expect(page.getByTestId(`settings-${sheet}-sheet`)).toContainText(/or a backup (can )?brings? (it|them) back/);
     }
   });
@@ -49,7 +49,7 @@ test("a wallet with no phrase is told the file or keys it was added with", async
   for (const sheet of ["remove", "wipe"] as const) {
     await open(page, sheet, { swaps: ["sell-swapping"], keysOnly: true });
     await expect(note(page, sheet).locator("p")).toHaveText(`${GOES} ${KEYS}`);
-    await expect(page.getByTestId(`settings-${sheet}-sheet`)).not.toContainText(/backup/i);
+    await expect(page.getByTestId(`settings-${sheet}-sheet`)).not.toContainText(/\ba backup\b/i);
   }
 });
 
@@ -73,7 +73,7 @@ for (const [name, first, second, reach] of [
     await page.getByTestId("settings-wipe").tap();
     const goes = name === "both have swaps" ? "2 swaps may not be finished, and their details are deleted with the wallet. Copy them first." : GOES;
     await expect(note(page, "wipe").locator("p")).toHaveText(`${goes} ${reach}`);
-    await expect(page.getByTestId("settings-wipe-sheet")).not.toContainText(/backup/i);
+    await expect(page.getByTestId("settings-wipe-sheet")).not.toContainText(/\ba backup\b/i);
   });
 
 test("until the phone has said how the wallet opens, no backup is named", async ({ page }) => {

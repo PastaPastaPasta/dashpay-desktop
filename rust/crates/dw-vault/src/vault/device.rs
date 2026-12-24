@@ -369,6 +369,7 @@ impl Vault {
             inner.device_unlocked = true;
             inner.backup_kek = Some(backup);
             super::clear_signing_window(&mut inner);
+            inner.keep_ended(&ops);
             (dek, vault_id)
         };
         self.sync_links_after_key(&link_dek, &vault_id);

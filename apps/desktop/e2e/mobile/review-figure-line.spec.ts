@@ -21,6 +21,16 @@ const keys = async (page: Page, s: string) => {
   for (const k of s) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
 };
 
+/** One coin that pays 0.25 with nothing left worth keeping as change: its fee, 0.00019512, has all eight decimals. */
+const longFee = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const wallet = f.world.wallets[0];
+    const c0 = wallet.coins[0];
+    wallet.coins = [{ ...c0, outpoint: { ...c0.outpoint, vout: 900 }, amount: 25_019_512, spendable: true, confirmations: 10, coinjoinDenominated: false, coinjoinRounds: null }];
+    f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: wallet.summary.walletId } as never);
+  });
+
 /** Every figure in the open review: its text, its lines, and whether it runs past its cell. */
 const figures = (page: Page) =>
   page.evaluate(() =>
@@ -50,6 +60,7 @@ for (const [width, height, scale] of SIZES) {
   test(`on a ${width} × ${height} phone at text size ${scale}: Send's review keeps each figure and its unit on one line`, async ({ page }, info) => {
     await page.setViewportSize({ width, height });
     await openPhone(page, "funded", "light", `&textScale=${scale}`, os(info.project.name));
+    await longFee(page);
     await page.getByTestId("tab-money").tap();
     await page.getByTestId("money-send").tap();
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -147,6 +158,7 @@ function asSettled({ frames, settled }: { frames: string[]; settled: string }, w
 test("opening Send's review on a 360 × 740 phone at text size 1.3: no painted frame shows a figure but as it settles", async ({ page }, info) => {
   await page.setViewportSize({ width: 360, height: 740 });
   await openPhone(page, "funded", "light", "&textScale=1.3", os(info.project.name));
+  await longFee(page);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
@@ -167,6 +179,7 @@ test("opening Send's review on a 360 × 740 phone at text size 1.3: no painted f
 test("Send's review narrowed from 412 to 360 at text size 1.3: the figures step down before the narrow frame is painted", async ({ page }, info) => {
   await page.setViewportSize({ width: 412, height: 800 });
   await openPhone(page, "funded", "light", "&textScale=1.3", os(info.project.name));
+  await longFee(page);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");

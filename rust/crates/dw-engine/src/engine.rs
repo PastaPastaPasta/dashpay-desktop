@@ -574,9 +574,7 @@ impl Engine {
             .spawn(async move {
                 let mut sessions = shared.sessions.lock().await;
                 let drained: Vec<_> = sessions.drain().collect();
-                for (_, session) in &drained {
-                    session.platform.hook_fence.close();
-                }
+                lock_all(&drained);
                 for (network, session) in drained {
                     if shows_prices(&network) {
                         shared.rates.priced_closed();
@@ -615,6 +613,14 @@ impl Engine {
     }
 }
 
+/// The start of every session's end: each is locked before the first close, whose drains may take long
+/// or hang.
+fn lock_all(sessions: &[(DashNetwork, Arc<NetworkSession>)]) {
+    for (_, session) in sessions {
+        session.lock_for_quit();
+    }
+}
+
 impl Drop for Engine {
     /// Hosts should call [`Engine::shutdown`] first. Otherwise the open
     /// sessions are closed (databases flushed and released) on a background
@@ -634,9 +640,7 @@ impl Drop for Engine {
                 rt.block_on(async move {
                     let mut sessions = shared.sessions.lock().await;
                     let drained: Vec<_> = sessions.drain().collect();
-                    for (_, session) in &drained {
-                        session.platform.hook_fence.close();
-                    }
+                    lock_all(&drained);
                     for (_, session) in drained {
                         session.close().await;
                     }
