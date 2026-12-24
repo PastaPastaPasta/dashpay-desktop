@@ -22,6 +22,9 @@ use crate::DesktopError;
 pub const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 /// Largest decoded image accepted, in pixels (about 40 MP).
 pub const MAX_PIXELS: u64 = 40_000_000;
+/// Widest image `rxing` reads in one piece, in pixels, unless it is under four times as wide as it
+/// is tall.
+const MAX_SLICE_WIDTH: u32 = 8192;
 
 /// Every QR code in `image`, in reading order (top to bottom, then left to
 /// right by each code's top-left corner). Codes that are found but do not
@@ -130,7 +133,51 @@ pub fn decode(image: &[u8]) -> Result<Vec<String>, DesktopError> {
 /// `rxing`'s port of ZXing-C++'s detector, which follows the code's shape with
 /// every alignment pattern; its classic `QRCodeReader` uses one, and fails on
 /// the slight curve a phone's lens gives the code.
+///
+/// Its search for finder patterns adds up a row's bars again for every candidate on the row, so
+/// the time grows with the square of the width: a very wide image is read in `slices`.
 fn decode_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
+    let (width, height) = luma.dimensions();
+    let slices = slices(width, height);
+    if slices.len() == 1 {
+        return decode_slice_with_rxing(luma);
+    }
+    let mut found: Vec<((i32, i32), String)> = Vec::new();
+    for (left, width) in slices {
+        let slice = image::imageops::crop_imm(&luma, left, 0, width, height).to_image();
+        for ((y, x), text) in decode_slice_with_rxing(slice) {
+            let x = x + left as i32;
+            // Two slices read a code in their overlap at the same place, give or take a pixel; two
+            // codes are at least 21 pixels apart.
+            let known = found.iter().any(|((y0, x0), text0)| {
+                *text0 == text && y0.abs_diff(y) < 10 && x0.abs_diff(x) < 10
+            });
+            if !known {
+                found.push(((y, x), text));
+            }
+        }
+    }
+    found
+}
+
+/// The left edge and width of each part of a `width` × `height` image that `rxing` reads: the
+/// whole image, unless it is over `MAX_SLICE_WIDTH` and four times as wide as it is tall. Slices
+/// overlap by at least twice the height, more than a readable code is wide, so each code is whole
+/// in one of them.
+fn slices(width: u32, height: u32) -> Vec<(u32, u32)> {
+    let slice = height.saturating_mul(4).max(MAX_SLICE_WIDTH);
+    if width <= slice {
+        return vec![(0, width)];
+    }
+    // On the binarizer's 8 px blocks, for the thresholds of the whole image.
+    let step = (slice - 2 * height) / 8 * 8;
+    (0..width - 2 * height)
+        .step_by(step as usize)
+        .map(|left| (left, slice.min(width - left)))
+        .collect()
+}
+
+fn decode_slice_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
     let (w, h) = (luma.width(), luma.height());
     let raw = luma.into_raw();
     let Ok(src) = Luma8LuminanceSource::new(raw, w, h) else {
@@ -337,6 +384,67 @@ mod tests {
         });
         rx.recv_timeout(std::time::Duration::from_secs(10))
             .expect("the scan ends within 10 s")
+    }
+
+    /// A 65366 × 116 JPEG the nightly fuzzer found (H-02): for each of its many finder candidates,
+    /// `rxing` added up all the bars before it on the row. In slices those sums stay short.
+    #[test]
+    fn a_very_wide_image_is_read_in_slices() {
+        let jpg = include_bytes!("../../../../testdata/qr/rxing_wide_image_timeout.jpg");
+        let (width, height) = image::load_from_memory(jpg)
+            .unwrap()
+            .into_luma8()
+            .dimensions();
+        assert_eq!((width, height), (65366, 116));
+        assert!(slices(width, height).iter().all(|(_, w)| *w <= 8192));
+        assert_eq!(decode(jpg), Err(DesktopError::NoQrCode));
+    }
+
+    #[test]
+    fn slices_overlap_by_more_than_a_code_and_leave_photos_whole() {
+        for (w, h) in [(4032, 3024), (8192, 100), (12_000, 3000), (3000, 13_000)] {
+            assert_eq!(slices(w, h), [(0, w)], "{w}x{h}");
+        }
+        for (w, h) in [
+            (8193, 1),
+            (8200, 2049),
+            (12_001, 3000),
+            (12_649, 3162),
+            (65_366, 244),
+            (13_333_333, 3),
+        ] {
+            let slices = slices(w, h);
+            assert!(slices.len() > 1, "{w}x{h}");
+            assert_eq!(slices[0].0, 0);
+            for pair in slices.windows(2) {
+                assert!(pair[0].0 + pair[0].1 >= pair[1].0 + 2 * h, "{w}x{h}");
+            }
+            let (left, width) = slices[slices.len() - 1];
+            assert_eq!(left + width, w);
+            assert!(slices.iter().all(|(_, s)| *s <= (4 * h).max(8192)));
+        }
+    }
+
+    /// Codes in a very wide image: at its left edge, across the first slice's end, in an overlap
+    /// (read once), and past column 65535, where `rxing` alone loses count.
+    #[test]
+    fn codes_in_a_very_wide_image_are_each_read_once() {
+        let code = |text: &str| render_codes(&[text]);
+        let height = code("dash:1").height();
+        let mut img = GrayImage::from_pixel(70_000, height, Luma([255]));
+        let step = i64::from(slices(70_000, height)[1].0);
+        for (text, left) in [
+            ("dash:1", 0),
+            ("dash:2", step + 40),
+            ("dash:3", 8192 - 100),
+            ("dash:4", 67_000),
+        ] {
+            image::imageops::overlay(&mut img, &code(text), left, 0);
+        }
+        let mut found = decode_with_rxing(img);
+        found.sort_by_key(|((_, x), _)| *x);
+        let texts: Vec<_> = found.iter().map(|(_, text)| text.as_str()).collect();
+        assert_eq!(texts, ["dash:1", "dash:2", "dash:3", "dash:4"]);
     }
 
     /// A payment QR in a 12 MP phone photo (4032 × 3024, JPEG) still decodes.
