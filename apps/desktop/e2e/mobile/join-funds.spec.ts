@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
+import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -124,8 +124,8 @@ test("a move into Shielded that falls short: Receive Dash stays while it runs, l
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
   await page.waitForTimeout(500);
   await shieldedPassEnds(page);
-  // The status is read again after the pass, on its own, with no new quote.
-  await page.waitForTimeout(6_000);
+  await page.waitForTimeout(500);
+  await shieldedStatusRead(page);
   await expect(page.getByTestId("join-receive")).toBeEnabled();
   const buttons = await seen();
   expect(buttons).toHaveLength(1);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { LANGUAGES } from "../src/i18n";
 import { seriousAxeViolations } from "./axe";
-import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
+import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
 import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { overflow } from "./pseudo";
 
@@ -246,8 +246,8 @@ for (const amount of ["0.02", "0.03"])
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
     await page.waitForTimeout(500);
     await shieldedPassEnds(page);
-    // The status is read again after the pass, on its own, with no new quote.
-    await page.waitForTimeout(6_000);
+    await page.waitForTimeout(500);
+    await shieldedStatusRead(page);
     await expect(receive(page)).toBeEnabled();
     await expect(shortfall(page)).toHaveText("Add about 0.029 tDASH more to create a username.");
     const buttons = await seen();

@@ -160,6 +160,18 @@ export async function shieldedPassEnds(page: Page) {
   });
 }
 
+/** Reads the Shielded status again, and no quote. */
+export async function shieldedStatusRead(page: Page) {
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
+  const before = await reads();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "unlocked" });
+  });
+  await expect.poll(reads).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+}
+
 /** Runs `check` while every registration quote is asked again, as each pass over the Platform addresses
  * asks them, and none has answered. */
 export async function whileQuotesAreRead(page: Page, check: () => Promise<void>) {

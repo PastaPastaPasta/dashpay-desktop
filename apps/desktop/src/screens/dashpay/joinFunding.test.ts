@@ -406,6 +406,29 @@ describe("a move into Shielded that landed counts until it is found, and never a
     expect(waits(app.page())).toBe(true);
   });
 
+  it("a quote asked for before the pass ended does not end the wait, though it answers after", async () => {
+    const app = start("empty-activity");
+    await app.settled();
+    let answer = () => {};
+    const out = new Promise<void>((r) => (answer = r));
+    const quote = app.backend.registrationQuote.bind(app.backend);
+    await landed(app, 4_990_000);
+    app.backend.registrationQuote = async (...args) => {
+      const early = await quote(...args);
+      await out;
+      return early;
+    };
+    shieldSending(walletId, 4_990_000)({ txid: TXID, state: { kind: "applied", balance: "0" } });
+    Object.assign(app.world.pending.shielded!, { unseenCredits: "4990000000", refreshUntil: Date.now() + 3_600_000 });
+    await app.reread('"shielded","status"');
+    const early = app.quotes().filter((q) => JSON.stringify(q.queryKey).includes('"shielded"')).map((q) => q.fetch());
+    app.world.pending.shielded!.refreshUntil = undefined;
+    await app.reread('"shielded","syncInfo"');
+    answer();
+    await Promise.all(early);
+    expect(waits(app.page())).toBe(true);
+  });
+
   it("a finish whose lock leaves the list before it returns", async () => {
     const app = start("empty-activity");
     app.shields({});
