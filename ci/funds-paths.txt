@@ -98,6 +98,8 @@ rust/crates/dw-appdb/**
 rust/crates/dw-app/src/api/send.rs
 rust/crates/dw-app/src/api/send/**
 rust/crates/dw-app/src/api/vault.rs
+rust/crates/dw-app/src/payment_words.rs
+rust/crates/dw-app/src/device_unlock.rs
 rust/crates/dw-app/src/api/backup.rs
 rust/crates/dw-app/src/api/coinjoin.rs
 rust/crates/dw-app/src/api/wallets.rs
@@ -168,6 +170,7 @@ apps/desktop/src/masternodes/withdraw*
 apps/desktop/src/masternodes/keys*
 apps/desktop/src/payments/hold*
 apps/desktop/src/components/coins.tsx
+apps/desktop/src/components/sendWords.ts
 apps/desktop/src/components/phrase.tsx
 apps/desktop/src/components/PasteButton.tsx
 apps/desktop/src/app/rescan*

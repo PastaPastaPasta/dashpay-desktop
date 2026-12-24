@@ -6269,6 +6269,7 @@
   "settings.wallets.account": "Conta",
   "settings.wallets.addWallet": "Adicionar carteira",
   "settings.wallets.addWatchOnly": "Adicionar carteira somente leitura",
+  "settings.wallets.backupsMayStay": "Arquivos de backup podem continuar aqui.",
   "settings.wallets.closeWallet": "Fechar",
   "settings.wallets.closed": "Fechada",
   "settings.wallets.copyXpub": "Copiar chave pública estendida",

@@ -1370,8 +1370,8 @@ export const HANDLERS: Handlers = {
   },
   // NetworkSession::begin_flow: every grant checked before any is redeemed (lease/session.rs
   // `issue`): unused, the wallet's, usable by a key, one per kind, of a kind the flow allows (a
-  // `platformOp`, and for "Accept and pay" a `spend` too; a contact payment's only a `spend`; the
-  // masternode flows' one `governance` or `masternodeOp`, MG-05).
+  // `platformOp`, and for "Accept and pay" a `payment` or a `spend` too; a contact payment's only one of
+  // those two; the masternode flows' one `governance` or `masternodeOp`, MG-05).
   begin_flow: ({ walletId, flow, grants, source }, ctx) => {
     const { world } = ctx;
     wallet(world, walletId);

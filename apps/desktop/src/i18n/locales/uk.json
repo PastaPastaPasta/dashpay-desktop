@@ -6269,6 +6269,7 @@
   "settings.wallets.account": "Обліковий запис",
   "settings.wallets.addWallet": "Додати гаманець",
   "settings.wallets.addWatchOnly": "Додати гаманець лише для перегляду",
+  "settings.wallets.backupsMayStay": "Можуть залишитися файли резервних копій.",
   "settings.wallets.closeWallet": "Закрити",
   "settings.wallets.closed": "Закритий",
   "settings.wallets.copyXpub": "Копіювати розширений публічний ключ",

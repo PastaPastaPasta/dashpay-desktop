@@ -6269,6 +6269,7 @@
   "settings.wallets.account": "Cuenta",
   "settings.wallets.addWallet": "Añadir billetera",
   "settings.wallets.addWatchOnly": "Añadir billetera de solo lectura",
+  "settings.wallets.backupsMayStay": "Puede que se conserven copias de seguridad.",
   "settings.wallets.closeWallet": "Cerrar",
   "settings.wallets.closed": "Cerrada",
   "settings.wallets.copyXpub": "Copiar clave pública extendida",
