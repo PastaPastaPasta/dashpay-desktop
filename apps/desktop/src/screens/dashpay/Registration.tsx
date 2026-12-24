@@ -101,7 +101,7 @@ export function ErrorLine({ wiz, inputs, claim = false, fromPlatform = wiz.fromP
 
 /** The instant username's offer (D4 reversed; iOS `CreateInstantUsernameSheet`), over step 1 once
  * a contested name is chosen: Create instant username is the default, focused, so Enter takes it. */
-export function InstantOfferSheet({ wiz, voteFor }: { wiz: RegistrationWizard; voteFor: string }) {
+export function InstantOfferSheet({ wiz, voteFor }: { wiz: RegistrationWizard; voteFor: string | null }) {
   useT();
   const create = () => wiz.createInstant(suggest(wiz.label));
   return (
@@ -113,7 +113,7 @@ export function InstantOfferSheet({ wiz, voteFor }: { wiz: RegistrationWizard; v
           create();
         }}
       >
-        {INSTANT_COPY.offer(voteFor).map((text) => (
+        {INSTANT_COPY.offer(wiz.label, voteFor).map((text) => (
           <p key={text} className="sheet-text">
             {text}
           </p>
@@ -440,7 +440,7 @@ function CostLines({
   identity: string | null;
   contested: boolean;
   /** How long the network votes on a contested name (`voteLeft`). */
-  voteFor: string;
+  voteFor: string | null;
   inputs: StatusInputs;
 }) {
   useT();

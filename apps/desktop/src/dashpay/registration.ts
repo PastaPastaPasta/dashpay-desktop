@@ -53,13 +53,15 @@ const finishedText = (r: FinishReport): string => {
 const reg = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(`dashpay.registration.${prefix}`, keys);
 const username = (label: string) => ({ username: `@${label}` });
 
+const goesToVote = (duration: string | null) => (duration === null ? t("dashpay.registration.name.contested") : t("dashpay.registration.confirm.vote", { duration }));
+
 export const REG_COPY = {
   header: (n: 1 | 2) => t("dashpay.registration.header", { n }),
-  name: reg("name", ["title", "addTitle", "field", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
+  name: reg("name", ["title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
   confirm: withTable(reg("confirm", ["title", "addTitle", "message", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
     offer: reg("confirm.offer", ["networkFee", "total"]),
-    vote: (duration: string) => t("dashpay.registration.confirm.vote", { duration }),
-    voteFee: (duration: string) => t("dashpay.registration.confirm.voteFee", { duration }),
+    vote: (duration: string | null) => `${goesToVote(duration)} ${t("dashpay.registration.confirm.voteLost")}`,
+    voteFee: (duration: string | null) => `${goesToVote(duration)} ${t("dashpay.registration.confirm.voteLostFee")}`,
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
     fromPlatform: (total: string, funding: string, fee: string) => t("dashpay.registration.confirm.fromPlatform", { total, funding, fee }),
     shielded: {
@@ -127,15 +129,17 @@ export interface AvailabilityLine {
   tone: AvailabilityTone;
 }
 
-/** What the name step says of a name the network votes on: how long, and about how much (`null`
- * while unknown, or when an invitation pays). */
+/** What the name step says of a name the network votes on: how long (`null` while unknown), and
+ * about how much (`null` while unknown, or when an invitation pays). */
 export interface VoteTerms {
-  duration: string;
+  duration: string | null;
   fee: string | null;
 }
 
-const voteText = ({ duration, fee }: VoteTerms) =>
-  fee === null ? t("dashpay.registration.availability.vote", { duration }) : t("dashpay.registration.availability.voteFee", { duration, amount: fee });
+function voteText({ duration, fee }: VoteTerms): string {
+  const vote = duration === null ? REG_COPY.name.contested : t("dashpay.registration.availability.vote", { duration });
+  return fee === null ? vote : `${vote} ${t("dashpay.registration.availability.voteFee", { amount: fee })}`;
+}
 
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and

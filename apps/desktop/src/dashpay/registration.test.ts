@@ -109,7 +109,9 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), free, false, undefined, vote)).toEqual({ text: "Needs a vote (2 weeks). Fee: about 0.25 tDASH.", tone: "vote" });
     expect(availabilityLine(check(true), free, false, undefined, { ...vote, fee: null })).toEqual({ text: "Needs a vote (2 weeks).", tone: "vote" });
     expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
-    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, vote)?.text).toBe("Could not check availability. You can still continue. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
+    const untimed = { ...vote, duration: null };
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, untimed)?.text).toBe("Someone else asked for this username. This username goes to a vote. Fee: about 0.25 tDASH.");
+    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, { duration: null, fee: null })?.text).toBe("Could not check availability. You can still continue. This username goes to a vote.");
     expect(availabilityLine(check(true), { kind: "taken", owner: null }, false, undefined, vote)).toMatchObject({ text: "Username taken", tone: "problem" });
     expect(availabilityLine(check(true), free, true, undefined, vote)).toMatchObject({ tone: "pending" });
   });
@@ -135,6 +137,8 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
   it("a voted name's one line: the vote and what a lost one costs, a new identity's payment or the voting fee alone", () => {
     expect(REG_COPY.confirm.vote(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the payment isn't returned.");
     expect(REG_COPY.confirm.voteFee(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the voting fee isn't returned.");
+    expect(REG_COPY.confirm.vote(null)).toBe("This username goes to a vote. If someone else gets it or it's blocked, the payment isn't returned.");
+    expect(REG_COPY.confirm.voteFee(null)).toBe("This username goes to a vote. If someone else gets it or it's blocked, the voting fee isn't returned.");
   });
 
   it("a phone's card: the name's price, the network fee and the total, and the contact requests its credit pays for", () => {

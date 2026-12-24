@@ -11,8 +11,8 @@ import { messageTable, t } from "../i18n";
 const withTable = <A extends object, B extends object>(table: A, rest: B): A & B => Object.defineProperties(rest, Object.getOwnPropertyDescriptors(table)) as A & B;
 
 export const INSTANT_COPY = withTable(messageTable("dashpay.instant", ["title", "create", "decline", "contested", "same", "retry"]), {
-  /** The offer's body, a paragraph each; `duration` how long the vote runs. */
-  offer: (duration: string) => [t("dashpay.instant.offer", { duration }), t("dashpay.instant.offerMore")],
+  /** The offer's body, a paragraph each; `duration` how long the vote runs, `null` while unknown. */
+  offer: (requested: string, duration: string | null) => [duration === null ? VOTE_COPY.instantHint(requested) : t("dashpay.instant.offer", { duration }), t("dashpay.instant.offerMore")],
   explainer: (requested: string) => t("dashpay.instant.explainer", { username: requested }),
   confirm: (instant: string) => t("dashpay.instant.confirm", { username: `@${instant}` }),
   success: (instant: string, requested: string) => t("dashpay.instant.success", { instant, requested }),
@@ -54,10 +54,12 @@ export function voteDuration(network: NetworkKind, ms?: number | null): string {
   return spanLong(secs);
 }
 
-/** How long the vote on a name runs from now: an open contest's time left, else a whole vote. */
-export function voteLeft(network: NetworkKind, availability: NameAvailability | undefined, now = Date.now() / 1000): string {
+/** How long the vote on a name runs from now: a whole vote for one nobody asked for yet, an open
+ * contest's time left; `null` when that is not known. */
+export function voteLeft(network: NetworkKind, availability: NameAvailability | undefined, now = Date.now() / 1000): string | null {
+  if (availability?.kind === "available") return voteDuration(network, availability.votePollMs);
   if (availability?.kind === "contestOpen" && availability.endsAt !== null && availability.endsAt > now) return spanLong(availability.endsAt - now);
-  return voteDuration(network, availability?.kind === "available" ? availability.votePollMs : undefined);
+  return null;
 }
 
 // ---------------------------------------------------------------------------------------------

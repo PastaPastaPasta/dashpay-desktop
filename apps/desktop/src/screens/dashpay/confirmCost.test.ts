@@ -31,7 +31,7 @@ const PLATFORM: RegistrationQuote = {
   platform: { fundingCredits: "22000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "22481500000" },
 };
 
-const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown }));
+const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null }));
 
 vi.mock("../../app/layout", async (original) => ({ ...(await original<object>()), useCompact: () => mock.compact }));
 vi.mock("../../api/queries", async (original) => ({
@@ -53,7 +53,7 @@ vi.mock("../../dashpay/queries", async (original) => {
     useShieldedReadiness: () => null,
     usePlatformSource: () => undefined,
     useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
-    useVoteFor: () => "2 weeks",
+    useVoteFor: () => mock.voteFor,
   };
 });
 
@@ -84,7 +84,7 @@ const CASES = [
 ] as const;
 
 describe.each([{ layout: "window", compact: false }, { layout: "phone", compact: true }])("Confirm on a $layout", ({ compact }) => {
-  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined }));
+  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks" }));
 
   it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
     mock.quote = quote;
@@ -106,6 +106,12 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     expect(html).toContain(`>${lost}<`);
     expect(html).toContain(`data-testid="registration-cost-details"`);
     expect(html).not.toContain(`data-testid="registration-fee"`);
+  });
+
+  it.each(CASES)("$who: the no-refund line stays, with no length, when the vote's end is not known", ({ mode, source, quote, lost }) => {
+    mock.quote = quote;
+    mock.voteFor = null;
+    expect(confirm(mode, source)).toContain(`>${lost.replace("Goes to a vote for 2 weeks.", "This username goes to a vote.")}<`);
   });
 
   it("an ordinary name says nothing of a vote", () => {

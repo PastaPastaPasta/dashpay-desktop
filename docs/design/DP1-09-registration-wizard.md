@@ -85,8 +85,9 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
    Continue follows D3.
 2. **Confirm** (`registration-confirm`): the username, the total from `registration_quote` for that label (D2), "From"
    and the balance that pays, and for a contested label one highlighted line, never behind the ⓘ: "Goes to a vote for
-   {duration}. If someone else gets it or it's blocked, the payment isn't returned." ({duration} is an open contest's time left, else the vote
-   period the instant-username offer gives, `voteLeft`). From the DashPay balance or an invitation it is "the voting
+   {duration}. If someone else gets it or it's blocked, the payment isn't returned." ({duration} is the
+   vote period for a name nobody asked for yet, else the open contest's time left, `voteLeft`; when that is not known,
+   "This username goes to a vote." stands in its place here, on step 1 and, in the voting card's words, on the offer). From the DashPay balance or an invitation it is "the voting
    fee isn't returned": the vote's fund is spent whatever the result, but nothing else was paid for an identity. The
    price and network fee, what stays in the DashPay balance, what returns to Shielded, and "A username can't be
    changed once it's registered." are behind Details (an ⓘ in a window, a row on a phone). The rows keep their place

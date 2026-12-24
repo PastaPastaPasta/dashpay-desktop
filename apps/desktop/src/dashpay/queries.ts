@@ -93,9 +93,9 @@ export function useNameChecks(walletId: string, label: string) {
 }
 
 /** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
- * availability answer. It only subscribes
- * to that answer (no read of its own), which keeps it in the cache while Confirm shows. */
-export function useVoteFor(walletId: string, label: string, network: NetworkKind): string {
+ * availability answer. It only subscribes to that answer (no read of its own), which keeps it in
+ * the cache while Confirm shows. */
+export function useVoteFor(walletId: string, label: string, network: NetworkKind): string | null {
   const b = useBackend();
   const availability = useQuery<NameAvailability>({
     queryKey: dashpayKeys.availability(walletId, label),

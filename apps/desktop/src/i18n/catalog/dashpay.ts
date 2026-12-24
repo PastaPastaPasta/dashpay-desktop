@@ -335,6 +335,8 @@ export const dashpay = {
       title: "Choose your Dash username",
       addTitle: "Add a Dash username",
       field: "Username",
+      /** A voted name whose vote's time left is not known: in place of `availability.vote` and `confirm.vote`. */
+      contested: "This username goes to a vote.",
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
       instantOnly: "An instant username needs a number 2–9 or 20 characters or more.",
@@ -410,9 +412,10 @@ export const dashpay = {
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
       /** A name the network votes on, beside an ⓘ that explains voting. `duration` is how long the
-       * vote runs, e.g. "2 weeks" or "1 hour 30 minutes"; `amount` has its unit. */
+       * vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
       vote: "Needs a vote ({duration}).",
-      voteFee: "Needs a vote ({duration}). Fee: about {amount}.",
+      /** Follows `vote` or `name.contested`. `amount` has its unit. */
+      voteFee: "Fee: about {amount}.",
     },
     confirm: {
       title: "Confirm your username",
@@ -425,9 +428,11 @@ export const dashpay = {
       },
       fee: "Username fee",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
-      vote: "Goes to a vote for {duration}. If someone else gets it or it's blocked, the payment isn't returned.",
+      vote: "Goes to a vote for {duration}.",
+      /** Follows `vote` or `name.contested`; "it" is the username. */
+      voteLost: "If someone else gets it or it's blocked, the payment isn't returned.",
       /** The same where the vote takes its fee alone: from the DashPay balance, or an invitation. */
-      voteFee: "Goes to a vote for {duration}. If someone else gets it or it's blocked, the voting fee isn't returned.",
+      voteLostFee: "If someone else gets it or it's blocked, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
       sourceEstimate: "Estimated fee. The final amount is confirmed after you choose a username.",
