@@ -5,7 +5,8 @@ import { test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
-import { fixtureUrl } from "./helpers";
+import { payFromDashWallet, shieldedRunFails } from "./dashpay";
+import { authorize, fixtureUrl } from "./helpers";
 import { expectLanguagesFit } from "./languageFit";
 import { STATES as SWEPT, type State } from "./sweepStates";
 
@@ -31,6 +32,20 @@ const STATES: Record<string, State> = {
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "registration-not-found": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await shieldedRunFails(page, "alice-77", "notFound")) },
+  "registration-start-refused": {
+    scenario: "dashpay-no-identity",
+    go: async (page) => {
+      await navigate(page, "joinDashPay");
+      await page.evaluate(() => (window.__dwFixture!.world.dashpay.elsewhere = "notFound"));
+      await page.getByTestId("join-create").click();
+      await payFromDashWallet(page);
+      await page.getByTestId("registration-name-field").fill("alice-77");
+      await page.getByTestId("registration-next").click();
+      await authorize(page, page.getByTestId("registration-pay"));
+      await page.getByTestId("registration-error").waitFor();
+    },
+  },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,
