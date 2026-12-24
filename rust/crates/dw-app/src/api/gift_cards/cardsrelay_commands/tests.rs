@@ -901,6 +901,18 @@ fn a_purchase_dearer_than_the_price_shown_is_refused_and_not_kept() {
     }
 }
 
+/// An amount CardsRelay stopped selling is said so, not called a new price,
+/// and no order is asked for.
+#[test]
+fn an_amount_no_longer_sold_is_not_called_a_new_price() {
+    let (base, server) = mock(vec![listing(500)]);
+    let (demo, wallet, _) = wallet(base, false);
+    let state = demo.state();
+    let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 3000, 600));
+    assert_eq!(bought.unwrap_err().message, NOT_OFFERED);
+    assert_eq!(server.join().unwrap().len(), 1);
+}
+
 /// The amount bought sets the limit, not the listing's best or worst one, and
 /// a listing that now saves less than the user was shown places no order.
 #[test]

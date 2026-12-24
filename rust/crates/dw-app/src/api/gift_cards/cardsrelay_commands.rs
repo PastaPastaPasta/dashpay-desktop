@@ -10,7 +10,7 @@ use dw_engine::{DashNetwork, NetworkSession, WalletId};
 use dw_vault::LockState;
 use zeroize::Zeroizing;
 
-use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, OrderResponse, TokenPair};
+use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, NOT_OFFERED, OrderResponse, TokenPair};
 use super::store::{AccessToken, WalletStore};
 use super::{
     CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CardsRelayOrderDetails,
@@ -799,7 +799,9 @@ pub(super) async fn cardsrelay_purchase(
     let listing = context.client.merchant(&merchant_id).await.map_err(CrError::into_app)?;
     let listed = merchant_of(&listing, merchant_name.clone());
     let saving = listed.savings.iter().find(|s| (s.min..=s.max).contains(&cents));
-    let saving = saving.map_or(listed.discount_bps, |s| s.discount_bps);
+    let Some(saving) = saving.map(|s| s.discount_bps) else {
+        return Err(fail(NOT_OFFERED));
+    };
     if saving < discount_bps {
         return Err(fail(CARD_PRICE_CHANGED));
     }

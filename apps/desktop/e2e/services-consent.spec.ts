@@ -174,14 +174,19 @@ test("CardsRelay, beside sellers agreed to before it, is asked about and not cal
   await settle(page);
   expect(await contacts(page)).toContain("ctx_gift_card_merchants");
   expect(await cardsrelay()).toEqual([]);
-  // A no turns nothing on.
+  // A no stands: My gift cards doesn't ask about a seller that isn't on, and nothing turns on.
+  await page.getByTestId("explore-my-cards").click();
+  await expect(page.getByTestId("gift-cards")).toBeVisible();
+  await settle(page);
+  await expect(sheet).toHaveCount(0);
+  await page.getByTestId("explore-my-cards-back").click();
   await page.getByTestId("sidebar-settings").click();
   await expect(page.getByTestId("settings-gift-cards-cardsrelay")).not.toBeChecked();
+  expect(await cardsrelay()).toEqual([]);
 
+  await page.getByTestId("settings-gift-cards-cardsrelay").check();
   await page.getByTestId("sidebar-explore").click();
-  await page.getByTestId("explore-my-cards").click();
   await page.getByTestId("services-continue").click();
-  await page.getByTestId("explore-my-cards-back").click();
   await expect.poll(cardsrelay).toContain("cardsrelay_gift_card_merchants");
   await expect(sheet).toHaveCount(0);
 });
@@ -205,4 +210,24 @@ test("one yes covers CardsRelay too, and after a no another country lists no US 
   await page.getByTestId("explore-my-cards-back").click();
   await expect.poll(() => contacts(page)).toContain("cardsrelay_gift_card_merchants");
   await expect(page.getByTestId("gift-services")).toHaveCount(0);
+});
+
+test.describe("on a new wallet whose system is set to Germany", () => {
+  test.use({ locale: "en-DE" });
+  test("a no lists no US gift card store, and the filters still offer every country", async ({ page }) => {
+    await open(page);
+    await page.getByTestId("sidebar-explore").click();
+    await close(page, "gift-services");
+    await page.getByTestId("explore-scope-all").click();
+    const rows = page.getByTestId("explore-merchant-row");
+    await expect(rows.filter({ hasText: "Cloudline VPN" })).toHaveCount(1);
+    await expect(rows.filter({ hasText: "Hudson Market" })).toHaveCount(0);
+    await page.getByTestId("explore-filters").click();
+    await expect(page.getByTestId("gift-country-select")).toContainText("Germany");
+    await page.getByTestId("gift-country-select").click();
+    await page.getByTestId("gift-country-select-US").click();
+    await page.getByTestId("explore-filter-apply").click();
+    await expect(rows.filter({ hasText: "Hudson Market" })).toHaveCount(1);
+    expect(await contacts(page)).toEqual([]);
+  });
 });
