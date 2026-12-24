@@ -16,14 +16,15 @@ const WAYS: Record<string, { scenario: string; extra?: string; name: (page: Page
     scenario: "dashpay-one-username",
     name: async (page) => {
       await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
-      await page.getByTestId("profile-add-username").tap();
+      await page.getByTestId("profile-usernames-row").tap();
+      await page.getByTestId("profile-usernames-row-sheet").getByTestId("profile-add-username").tap();
       await page.getByTestId("registration-name-field").fill("diana");
     },
   },
   "from an invitation": {
     scenario: "invitation-contested",
     name: async (page) => {
-      await page.getByTestId("saved-links").getByTestId("saved-link-open").first().tap();
+      await page.getByTestId("home-invitation-card").locator("button, a").first().tap();
       await page.getByTestId("claim-accept").tap();
       await page.getByTestId("registration-name-field").fill("diana");
     },
