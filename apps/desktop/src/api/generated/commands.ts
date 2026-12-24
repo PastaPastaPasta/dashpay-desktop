@@ -753,7 +753,9 @@ export function changePassphrase(oldPassphrase: string, newPassphrase: string): 
 }
 
 /**
- * Checks `credential` and issues a single-use grant for `purpose`.
+ * Checks `credential` and issues a single-use grant for `purpose`. A
+ * `payment` is bound to whom its target pays and how much, read here,
+ * and a phone's own prompt says that, not the words `credential` brings.
  *
  * `walletId` binds the grant to its wallet: required for every purpose
  * except `changeCredential`, which must pass `null`. A passphrase
@@ -784,7 +786,7 @@ export function authorizePlatformSend(walletId: string, operation: string, crede
 /**
  * One credential check for several grants (E0-04 §3.3), one Argon2id
  * run and one throttle count: "Accept and pay" asks for a `platformOp`
- * and a `spend` together. Grants come back in the order of `purposes`;
+ * and a `payment` together. Grants come back in the order of `purposes`;
  * every purpose must be allowed or none is issued; `authorize`'s
  * payment rule applies to the set.
  */
@@ -1976,9 +1978,10 @@ export function draftEstimate(draft: number): Promise<TxEstimate> {
 }
 
 /**
- * Selects coins, builds, signs through the vault with a `Spend` grant
- * (or a lease) that caps what leaves the wallet, and reserves the
- * inputs. Never broadcasts. Returns the prepared transaction's handle
+ * Selects coins, builds, signs through the vault with a `payment` grant
+ * for this draft (or a lease made from one) that caps what leaves the
+ * wallet, and reserves the inputs. A grant for another payment, or for
+ * none, is `send.grant_invalid` and stays unused. Never broadcasts. Returns the prepared transaction's handle
  * and its summary. When the draft was closed (or the network switched)
  * meanwhile, the transaction is dropped, its inputs are released, and
  * the call fails with `app.unknown_handle`. The handle is reserved
@@ -2040,7 +2043,8 @@ export function analyzePsbt(walletId: string | null, psbt: string): Promise<Psbt
 
 /**
  * "Sign Tx": signs every input the wallet owns and returns the new
- * base64 PSBT. Needs a `Spend` grant covering the analysis' `total`.
+ * base64 PSBT. Needs a `payment` grant for this PSBT covering the
+ * analysis' `total`.
  */
 export function signPsbt(walletId: string, psbt: string, grantId: string): Promise<string> {
   return invoke<string>("sign_psbt", { walletId, psbt, grantId });
@@ -2816,8 +2820,8 @@ export function sendRoutes(walletId: string): Promise<Array<SendRouteView>> {
 
 /**
  * Step 2 of a ready two-step payment: pays the recipient the route's
- * amount from the Dash wallet under `grant` (a `spend` grant), at most
- * once.
+ * amount from the Dash wallet under `grant` (a `payment` grant for
+ * the route's payment), at most once.
  */
 export function sendRouteFinish(walletId: string, id: string, grant: string): Promise<SendRouteView> {
   return invoke<SendRouteView>("send_route_finish", { walletId, id, grant });
@@ -2928,8 +2932,8 @@ export function dispatchStatus(walletId: string, artifact: string): Promise<Disp
  * Repair's self-payment for a wallet's funding step `step`
  * (`registration/<draft>/funding` or
  * `topup/<id>/funding`, as `dispatchStatus` names it; E0-04 §6.5).
- * `grant` is a `spend` grant or a lease with a Spend budget, as for
- * `draftPrepare`: the self-spend's outflow is its fee. Refused
+ * `grant` is a `spend` grant or a lease with a Spend budget: the
+ * self-spend's outflow is its fee. Refused
  * `stuck_funding` with the refusal and whether the same Repair may
  * succeed later (`retryLater`); on success the step keeps reading
  * `maybeSent` (or `willBeSent`) until the wallet sees the self-spend
@@ -5317,10 +5321,11 @@ export function exploreTerritories(): Promise<Array<string>> {
 }
 
 /**
- * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+ * card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
  */
-export function exploreLogo(merchantId: string): Promise<string | null> {
-  return invoke<string | null>("explore_logo", { merchantId });
+export function exploreLogo(merchantId: string, ctx: boolean, piggy: boolean): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId, ctx, piggy });
 }
 
 /**
@@ -6248,7 +6253,7 @@ export type CommandArgs = {
   explore_atms: { query: AtmQuery };
   explore_places: { text: string };
   explore_territories: {  };
-  explore_logo: { merchantId: string };
+  explore_logo: { merchantId: string; ctx: boolean; piggy: boolean };
   explore_open: { kind: RowKind; id: number; action: ExploreAction };
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
@@ -7631,6 +7636,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.pin_invalidated",
   "app.new_pin_needed",
   "app.restore_needed",
+  "app.new_pin_unsaved",
   "invalid_config",
   "invalid_argument",
   "network_not_open",

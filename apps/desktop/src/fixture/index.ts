@@ -8,6 +8,7 @@
 // scripts/check-bundle.mjs fails the build if `FIXTURE_SENTINEL` shows up in `dist/`.
 
 import { mockIPC } from "@tauri-apps/api/mocks";
+import { agreeToServices } from "../services/agreed";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
 import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
@@ -65,6 +66,9 @@ export interface FixtureOptions {
   spendUnconfirmedOff?: boolean;
   /** `unit=milliDash|microDash|duffs`: Settings ▸ Unit starts there. */
   unit?: "milliDash" | "microDash" | "duffs";
+  /** `services=ask`: the swap services and the gift card sellers are not agreed to yet (services/agreed.ts);
+   * every other fixture starts agreed. */
+  servicesUnasked?: boolean;
   /** `giftCards=on`: the CTX gift cards already turned on for the scenario's network. */
   giftCards?: boolean;
   /** `offline=1`: SPV runs with no peers and has made no progress for a while (airplane mode). */
@@ -323,6 +327,7 @@ function applyMainnetLook(world: World) {
 export function installFixture(opts: FixtureOptions): FixtureHandle {
   const carried = relaunchedWorld() ?? switchedWorld();
   const world = carried ?? buildWorld(opts.scenario, opts.theme ?? null);
+  if (!opts.servicesUnasked) agreeToServices(["swap", "ctx", "piggy", "bitrefill", "cardsrelay"]);
   // A new world is a fresh install: prices' once-per-install default (fiat/consent.tsx) is due again.
   if (!carried) forgetPricesDefault();
   if (!carried && opts.mainnetLook) applyMainnetLook(world);
@@ -581,6 +586,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
   const savedLanguage = saved ?? undefined;
   const language = p.get("lang") ?? undefined;
   if (language !== undefined && !isLanguage(language)) throw new Error(`unknown language ${language}`);
+  const servicesUnasked = oneOf(p, "services", ["ask"] as const) === "ask" || undefined;
   const updates = oneOf(p, "updates", UPDATE_AVAILABILITIES);
   const updateServes = p.get("update") ?? undefined;
   const updateCandidate = p.get("updateCandidate") ?? undefined;
@@ -663,6 +669,7 @@ export function fixtureOptionsFromUrl(search: string): FixtureOptions {
     coinjoin: oneOf(p, "coinjoin", ["on", "off"] as const),
     spendUnconfirmedOff: p.get("spendUnconfirmed") === "off" || undefined,
     unit: oneOf(p, "unit", ["milliDash", "microDash", "duffs"] as const),
+    servicesUnasked,
     giftCards: p.get("giftCards") === "on" || undefined,
     offline: p.get("offline") === "1" || undefined,
     replacedVault: p.has("replacedVault") ? Math.max(0, Math.min(9, Math.trunc(Number(p.get("replacedVault"))) || 0)) || undefined : undefined,

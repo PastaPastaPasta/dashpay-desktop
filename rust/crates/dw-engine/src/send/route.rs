@@ -65,7 +65,7 @@
 //! restart nothing is armed until that unlock. [`NetworkSession::
 //! route_auto_finish`] runs one pass: it signs only while the vault is fully
 //! unlocked (or unencrypted) and the wallet does not ask for the passphrase
-//! for every payment, under a credential-free `Spend` grant the vault issues
+//! for every payment, under a credential-free `Payment` grant the vault issues
 //! by its own rules. Each armed route gets one attempt per arming; a refused
 //! one is kept for the card, which offers Finish.
 
@@ -89,18 +89,15 @@ use dw_vault::{Credential, GrantPurpose, LockState, VaultError};
 /// Settings key prefix of a route record in its wallet's scope.
 pub(crate) const ROUTE_PREFIX: &str = "send-route:";
 
-/// The fee policy of step 2: on SPV every target pays the minimum relay fee.
-pub const ROUTE_FEE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
+/// What step 2's fee is quoted at before its coins exist: a payment of two
+/// inputs, where step 1 pays one coin.
+pub const ROUTE_STEP2_FEE_BYTES: u64 = 400;
 
-/// What step 2's fee is quoted at before its coins exist: one kilobyte at
-/// the policy's rate covers a payment of several inputs.
-pub const ROUTE_STEP2_FEE_BYTES: u64 = 1000;
-
-/// Step 2's quoted fee: [`ROUTE_STEP2_FEE_BYTES`] at the policy's rate.
+/// Step 2's quoted fee: [`ROUTE_STEP2_FEE_BYTES`] at the recommended rate.
 /// Step 1 moves it on top of the amount, and step 2 pays all of it when it
 /// spends step 1's coin whole.
 pub fn route_step2_fee() -> u64 {
-    super::MIN_FEE_PER_KB * ROUTE_STEP2_FEE_BYTES / 1000
+    super::RECOMMENDED_FEE_PER_KB * ROUTE_STEP2_FEE_BYTES / 1000
 }
 
 /// Which balance step 1 moves from.
@@ -381,7 +378,7 @@ fn waits(e: &EngineError) -> bool {
     )
 }
 
-/// The `Spend` cap of step 2: the route's amount and room for its network
+/// The `Payment` cap of step 2: the route's amount and room for its network
 /// fee (the renderer's Finish asks for the same).
 pub fn route_finish_cap(record: &RouteRecord) -> u64 {
     record.amount_duffs + (record.step2_fee_duffs * 10).max(FINISH_FEE_ROOM)
@@ -671,7 +668,7 @@ impl NetworkSession {
     }
 
     /// Replaces the record, only if it still reads as `before`.
-    async fn route_replace(
+    pub(super) async fn route_replace(
         &self,
         wallet: WalletId,
         before: &RouteRecord,
@@ -811,7 +808,7 @@ impl NetworkSession {
     fn route_needed(&self, record: &RouteRecord, inputs: usize) -> Option<u64> {
         let recipient = super::l1_address(&record.recipient, self.network.core_network()).ok()?;
         let fee = super::plan::whole_fee(
-            ROUTE_FEE.rate().ok()?,
+            FeeMode::PerKb(record.fee_per_kb).rate().ok()?,
             &[recipient.script_pubkey().len()],
             inputs,
         )?;
@@ -1104,6 +1101,17 @@ impl NetworkSession {
         Ok(())
     }
 
+    /// The terms of a route's step 2, whose approval its Start and its
+    /// Finish take.
+    pub(crate) fn route_terms(
+        &self,
+        wallet: WalletId,
+        recipient: &str,
+        amount_duffs: u64,
+    ) -> Result<super::PaymentTerms, EngineError> {
+        self.address_terms(wallet, recipient.trim(), amount_duffs, false)
+    }
+
     /// Records a new route before step 1 is handed off; refused while
     /// another route of the wallet is open, for an invalid recipient or
     /// amount, and unless `own_address` is one of the wallet's own
@@ -1124,16 +1132,18 @@ impl NetworkSession {
         if plan.step1_expected_duffs == 0 {
             return Err(refused("notReady"));
         }
-        let fee_per_kb = super::MIN_FEE_PER_KB;
+        let fee_per_kb = super::RECOMMENDED_FEE_PER_KB;
         let payment = if let Some(grant) = plan.spend_grant {
             let lease = self
                 .begin_lease(wallet, FlowKind::ContactPayment, &[grant])
                 .await
                 .map_err(|error| super::lease_failure(error, 0))?;
-            if lease
-                .available(BudgetPurpose::Spend)
-                .map_err(|error| super::lease_failure(error, 0))?
-                != plan.amount_duffs.saturating_add(route_step2_fee())
+            let terms = self.route_terms(wallet, &plan.recipient, plan.amount_duffs)?;
+            if lease.payment() != Some(terms.id)
+                || lease
+                    .available(BudgetPurpose::Spend)
+                    .map_err(|error| super::lease_failure(error, 0))?
+                    != plan.amount_duffs.saturating_add(route_step2_fee())
             {
                 return Err(SendFailure::GrantInvalid.into());
             }
@@ -1337,7 +1347,9 @@ impl NetworkSession {
             label: None,
             message: None,
         }])?;
-        draft.set_fee(ROUTE_FEE)?;
+        // The rate step 1 moved the fee for: a route begun before an update
+        // finishes at its own.
+        draft.set_fee(FeeMode::PerKb(record.fee_per_kb))?;
         Ok(draft)
     }
 
@@ -1361,7 +1373,7 @@ impl NetworkSession {
             return Err(refused(view.state.reason()));
         }
         let record = view.record;
-        let prepared = draft.prepare(grant).await?;
+        let prepared = draft.prepare_approved(grant, None).await?;
         let paid: u64 = (prepared.summary().outputs.iter())
             .filter(|o| o.address.as_deref() == Some(record.recipient.as_str()))
             .map(|o| o.amount)
@@ -1380,8 +1392,8 @@ impl NetworkSession {
             .await
     }
 
-    /// Finish: step 2 of a ready route under `grant` (a `Spend` grant of at
-    /// least [`route_finish_cap`]), as [`Self::route_draft`] then
+    /// Finish: step 2 of a ready route under `grant` (a `Payment` grant for
+    /// [`Self::route_terms`] of at least [`route_finish_cap`]), as [`Self::route_draft`] then
     /// [`Self::route_send`]. The user's Finish and the automatic step 2 both
     /// go through here.
     pub async fn route_finish(
@@ -1416,7 +1428,7 @@ impl NetworkSession {
     /// the vault is fully unlocked (or unencrypted) and the wallet does not
     /// ask for the passphrase for every payment. Each ready route gets one
     /// attempt per arming, through [`Self::route_finish`] under a
-    /// credential-free `Spend` grant the vault issues by its own rules
+    /// credential-free `Payment` grant the vault issues by its own rules
     /// (never while locked or unlocked for mixing only). A route still
     /// moving stays armed. Returns each attempt's outcome. A pass asked for
     /// while one runs makes that one run again.
@@ -1604,15 +1616,23 @@ impl NetworkSession {
         // One attempt per arming: a refusal waits for Finish or the next unlock.
         self.route_auto.armed.lock().unwrap().remove(key);
         let wallet_key = wallet.0;
-        let grant = self
-            .vault_op(move |v| {
-                v.authorize(
-                    GrantPurpose::Spend { max_duffs: cap },
-                    Some(&wallet_key),
-                    Credential::None,
-                )
-            })
-            .await;
+        let terms = self.route_terms(wallet, &view.record.recipient, view.record.amount_duffs);
+        let grant = match terms {
+            Ok(terms) => {
+                self.vault_op(move |v| {
+                    v.authorize(
+                        GrantPurpose::Payment {
+                            max_duffs: cap,
+                            payment: terms.id,
+                        },
+                        Some(&wallet_key),
+                        Credential::None,
+                    )
+                })
+                .await
+            }
+            Err(e) => Err(e),
+        };
         let outcome = match grant {
             Ok(grant) => {
                 #[cfg(test)]

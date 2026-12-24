@@ -93,7 +93,7 @@ pub enum DashPayCommand {
         cmd: ContactCmd,
     },
     /// Pay a contact (DP3-01): a `TxDraft` whose recipient is the
-    /// contact, prepared under a `Spend` grant of the amount and fee, and
+    /// contact, prepared under a `Payment` grant of the amount and fee, and
     /// broadcast. `--accept`: "Accept and pay" a pending request, both
     /// under one credential and one `AcceptAndPay` lease.
     PayContact {
@@ -2268,15 +2268,16 @@ fn pay_contact(
     let draft = ctx.session.new_tx_draft(dp.wallet_id())?;
     draft.set_contact_recipient(recipient)?;
     let estimate = ctx.block_on(draft.estimate())?;
-    let spend = GrantPurpose::Spend {
+    let payment = GrantPurpose::Payment {
         max_duffs: if subtract_fee {
             amount
         } else {
             amount + estimate.fee
         },
+        payment: ctx.block_on(draft.terms())?.id,
     };
     if !accept {
-        let grant = ctx.grant(dp, spend)?;
+        let grant = ctx.grant(dp, payment)?;
         let prepared = ctx.block_on(draft.prepare(grant))?;
         if cancel {
             ctx.block_on(draft.abandon(Arc::clone(&prepared)))?;
@@ -2300,7 +2301,7 @@ fn pay_contact(
         max_credits: request.max_credits,
     };
     let grants = ctx.session.vault().authorize_set(
-        &[platform, spend],
+        &[platform, payment],
         Some(&dp.wallet_id().0),
         credential(ctx.session, ctx.passphrase),
     )?;
@@ -2362,7 +2363,7 @@ fn after_accept(grant: Value, payment: Result<Value, PaymentFailed>) -> Value {
          `contact resolve-lock` settles it"
     } else {
         "accepted, payment cancelled: pay now with `pay-contact` without \
-         --accept (a new Spend grant)"
+         --accept (a new approval)"
     };
     let e = CliError::from(e);
     json!({

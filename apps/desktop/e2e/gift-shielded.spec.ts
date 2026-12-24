@@ -146,10 +146,10 @@ for (const theme of FUNCTIONAL_THEMES) {
     await go.click();
 
     // The review is the usual one: the invoice's amount, and a fee that holds what the move costs
-    // (the fixture's 0.00275192) and the 2,000 duffs moved for the payment's own fee.
+    // (the fixture's 0.00275192) and the 200,000 duffs moved for the payment's own fee.
     await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00277192");
-    await expect(page.getByTestId("pay-confirm-total")).toContainText("0.1262287");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00475192");
+    await expect(page.getByTestId("pay-confirm-total")).toContainText("0.1282087");
     await noMoveSheet(page);
     expect(await made(page, ["unshield_to_core", ...AUTH])).toEqual([]);
     await confirm(page);
@@ -161,7 +161,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(await calls(page)).not.toContain("cardsrelay_gift_card_broadcast");
 
     // The Dash is in the Dash wallet: the card is paid at once, with nothing more asked.
-    await reaches(page, 12_347_678);
+    await reaches(page, 12_545_678);
     await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
     await noMoveSheet(page);
     expect(await made(page, ["cardsrelay_gift_card_purchase", ...AUTH, "unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual([
@@ -178,10 +178,10 @@ for (const theme of FUNCTIONAL_THEMES) {
 test("a small coin an earlier purchase left is not spent with what the move brings", async ({ page }) => {
   await cardsrelayOrder(page, "light", 1_774);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00277192");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00475192");
   await confirm(page);
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "12347678000" });
-  await reaches(page, 12_347_678);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "12545678000" });
+  await reaches(page, 12_545_678);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await changeMade(page)).toEqual([]);
   expect(await page.evaluate(() => window.__dwFixture!.world.wallets[0].coins.filter((c) => c.amount === 1_774).length)).toBe(1);
@@ -199,7 +199,7 @@ test("a PiggyCards card is quoted and paid from a Shielded-only wallet, with no 
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
   await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
-  await reaches(page, 12_347_678);
+  await reaches(page, 12_545_678);
   await expect.poll(async () => (await made(page, ["gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
   expect(await made(page, ["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"])).toEqual(["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"]);
   expect(await changeMade(page)).toEqual([]);
@@ -210,9 +210,9 @@ test("a Dash wallet that holds part of the price takes only the rest from Shield
   await cardsrelayOrder(page, "light", 5_000_000);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
-  // 0.12345678 less the 0.05 held, and the 2,000 duffs moved for the payment's fee.
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "7347678000" });
-  await reaches(page, 7_347_678);
+  // 0.12345678 less the 0.05 held, and the 200,000 duffs moved for the payment's fee.
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity[0])).toMatchObject({ kind: "withdrawal", credits: "7545678000" });
+  await reaches(page, 7_545_678);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await changeMade(page)).toEqual([]);
 });
@@ -220,7 +220,7 @@ test("a Dash wallet that holds part of the price takes only the rest from Shield
 test("a Dash wallet that can pay alone pays as before, and nothing leaves Shielded", async ({ page }) => {
   await cardsrelayOrder(page, "light", 50_000_000);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible();
   expect(await made(page, ["unshield_to_core", "shielded_move_quote", ...AUTH])).toEqual(["authorize"]);
@@ -255,10 +255,10 @@ test("a payment whose Dash came too late is not sent, and the next one waits for
   // Paying again is the usual review, now without the move's cost, and one authorization of a payment alone.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
   await confirm(page);
   await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
-  await reaches(page, 12_347_678);
+  await reaches(page, 12_545_678);
   await page.clock.fastForward(3_000);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, [...AUTH, "unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual(["authorize_set", "unshield_to_core", "authorize", "cardsrelay_gift_card_broadcast"]);
@@ -275,7 +275,7 @@ test("a payment whose Dash took longer than its authorization lasts is confirmed
   // The Dash is in after 110 s: the payment's two-minute authorization is taken as used up. The vault of
   // this wallet gives none without its passphrase, and the passphrase of the press was not kept.
   await page.clock.fastForward(110_000);
-  await reaches(page, 12_347_678);
+  await reaches(page, 12_545_678);
   await page.clock.fastForward(3_000);
   const result = page.getByTestId("pay-result");
   await expect(result).toContainText("The DASH for this payment is in your Dash wallet now, and the payment needs to be confirmed again.");
@@ -286,7 +286,7 @@ test("a payment whose Dash took longer than its authorization lasts is confirmed
   // that was moved for it.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual(["unshield_to_core", "cardsrelay_gift_card_broadcast"]);
@@ -362,10 +362,10 @@ for (const theme of FUNCTIONAL_THEMES) {
     await reopenOrder(page);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     // The payment's own fee alone: the move is made and paid for.
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002000");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
     await confirm(page);
     await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
-    await reaches(page, 12_347_678);
+    await reaches(page, 12_545_678);
     await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
     expect(await movesMade(page)).toBe(1);
     expect(await made(page, [...AUTH, "shielded_move", "ctx_gift_card_broadcast"])).toEqual(["authorize", "ctx_gift_card_broadcast"]);
@@ -387,7 +387,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const note = page.getByTestId("gift-moved-note");
     await expect(note).toHaveText("The DASH moved for this card is on its way to your Dash wallet.");
     expect(await seriousAxeViolations(page)).toEqual([]);
-    await reaches(page, 12_347_678);
+    await reaches(page, 12_545_678);
     await expect(note).toHaveText("The DASH moved for this card went to your Dash wallet.");
     expect(await calls(page)).not.toContain("ctx_gift_card_broadcast");
     expect(await movesMade(page)).toBe(1);
@@ -400,7 +400,7 @@ test("the app closed after the Dash arrived: the order is paid from the Dash wal
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
   await expect.poll(() => movesMade(page)).toBe(1);
-  await reaches(page, 12_347_678);
+  await reaches(page, 12_545_678);
   await reopenOrder(page);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await confirm(page);
@@ -410,7 +410,7 @@ test("the app closed after the Dash arrived: the order is paid from the Dash wal
 });
 
 test("the app closed between the parts of a move: the payment moves the rest, and the cut off move is given up", async ({ page }) => {
-  // Notes of 0.02: the 0.12347678 moved takes two transitions, and the app closes after the first.
+  // Notes of 0.02: the 0.12545678 moved takes two transitions, and the app closes after the first.
   await ctxOrder(page, "light", 0, Array.from({ length: 9 }, () => "2000000000"));
   await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.moveStopsAt = 1));
   await page.getByRole("button", { name: "Continue to Pay" }).click();
@@ -426,7 +426,7 @@ test("the app closed between the parts of a move: the payment moves the rest, an
     return { duffs: Math.floor(credits / 1000), givenUp: s.moves!.map((m) => m.dismissed) };
   });
   expect(moved.givenUp).toEqual([true]);
-  expect(moved.duffs).toBe(12_347_678);
+  expect(moved.duffs).toBe(12_545_678);
 });
 
 /** A card an earlier version funded with too little for the fee: its Dash is in the Dash wallet, 100 duffs above
@@ -436,7 +436,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await ctxOrder(page, theme, 12_345_778);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     // The second move's cost, the payment's fee and the room for it.
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00277384");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00494392");
     expect(await movesMade(page)).toBe(0);
     await confirm(page);
     await expect.poll(() => movesMade(page)).toBe(1);
@@ -445,7 +445,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 
     await reopenOrder(page);
     await page.getByRole("button", { name: "Continue to Pay" }).click();
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00002192");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00219200");
     await confirm(page);
     await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
     expect(await movesMade(page)).toBe(1);

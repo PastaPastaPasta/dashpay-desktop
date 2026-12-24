@@ -23,9 +23,9 @@ const ID = "a".repeat(64);
 const ROW: WalletRow = { walletId: ID, name: "Wallet 1", customName: null, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, hasMnemonic: true, legacyIssued: false };
 const EMPTY: Balances = { confirmed: 0, unconfirmed: 0, restoreHeld: 0, immature: 0, locked: 0, total: 0, coinjoin: 0, withheld: 0, catchingUp: false, heldUnfinished: 0, heldUnvalued: 0, heldAwaiting: false };
 
-type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number };
+type Render = { row?: WalletRow; balances?: Balances; shielded?: ShieldedStatus | null | "unread"; platform?: number | null | "unread"; incoming?: number; keepsBackups?: boolean };
 
-function render({ row = ROW, balances, shielded = null, platform = null, incoming }: Render): string {
+function render({ row = ROW, balances, shielded = null, platform = null, incoming, keepsBackups }: Render): string {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   if (balances) client.setQueryData(keys.balance(ID), balances);
   if (shielded !== "unread") client.setQueryData(keys.shieldedStatus(ID), shielded);
@@ -33,7 +33,7 @@ function render({ row = ROW, balances, shielded = null, platform = null, incomin
     client.setQueryData(keys.platformAddresses(ID), platform === null ? null : ({ credits: String(platform * 1000), movableCredits: String(platform * 1000), duffs: platform } as PlatformAddressBalance));
   if (incoming !== undefined) client.setQueryData([...keys.balance(ID), "incoming"], [{ id: "pm-1", from: "platform", to: "core", credits: String(incoming * 1000), duffs: incoming, since: 1 }]);
   const backend = { kind: "fixture", locale: "en-US" } as unknown as Backend;
-  const sheet = createElement(RemoveSheet, { row, displayName: row.name, network: TESTNET, onClose: () => {} });
+  const sheet = createElement(RemoveSheet, { row, displayName: row.name, network: TESTNET, keepsBackups, onClose: () => {} });
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, sheet)));
 }
 
@@ -64,6 +64,12 @@ describe("Remove wallet on a funded wallet", () => {
     expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup or export made beforehand can bring these funds back\.$/);
     const watch = funded(render({ row: { ...ROW, watchOnly: true, hasMnemonic: false }, balances }));
     expect(watch).toBe("Wallet 1 watches 1.00 tDASH. Removing it does not move these funds: their keys are not on this computer.");
+  });
+
+  it("says its automatic backups stay, only when it has some", () => {
+    const line = "Its automatic backups stay on this computer.";
+    expect(render({ balances: EMPTY, keepsBackups: true })).toContain(line);
+    expect(render({ balances: EMPTY })).not.toContain(line);
   });
 
   it("masks the amount in discreet mode", () => {

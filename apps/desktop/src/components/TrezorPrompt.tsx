@@ -1,6 +1,6 @@
 import { useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent } from "react";
 import { answerTrezorPrompt, closeTrezorPrompts, useTrezorPrompt, type ShownTrezorPrompt } from "../api/trezorPrompt";
-import { useUi } from "../app/ui";
+import { CaptureGuard, useUi } from "../app/ui";
 import { useT } from "../i18n";
 import { DashButton, VisuallyHidden } from "./basics";
 import { Sheet } from "./sheet";
@@ -149,6 +149,7 @@ function HiddenWalletForm({ prompt }: { prompt: ShownTrezorPrompt }) {
   const blocked = !filled || (problem !== null && LIVE_PROBLEMS.has(problem));
   return (
     <form className="secret-form" data-testid="trezor-passphrase" data-kind={prompt.kind} onSubmit={submit} autoComplete="off">
+      <CaptureGuard />
       <p className="sheet-text">{t(pair ? "onboarding.hardware.prompt.pairText" : "onboarding.hardware.prompt.passphraseText")}</p>
       <p className="sheet-warning" role="note" data-testid="trezor-passphrase-trust">
         {t("onboarding.hardware.prompt.trust")}

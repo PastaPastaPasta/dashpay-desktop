@@ -559,7 +559,9 @@ pub fn run(
                 refuse_typed_passphrase: false,
             };
             let mut outcome = engine.block_on(ctx.run(&line));
-            if let Err(ConsoleFailure::AuthorizationRequired { purpose, wallet }) = &outcome
+            if let Err(ConsoleFailure::AuthorizationRequired {
+                purpose, wallet, ..
+            }) = &outcome
                 && !no_grant
             {
                 let grant = session
@@ -588,7 +590,7 @@ pub fn run(
                 Err(ConsoleFailure::NotAvailable(c)) => println!("not_available {c}"),
                 Err(ConsoleFailure::AuthorizationRequired { purpose, .. }) => {
                     let kind = match purpose {
-                        GrantPurpose::Spend { .. } => "spend",
+                        GrantPurpose::Spend { .. } | GrantPurpose::Payment { .. } => "spend",
                         GrantPurpose::SignMessage => "sign_message",
                         _ => "other",
                     };

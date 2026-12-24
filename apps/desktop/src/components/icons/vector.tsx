@@ -300,6 +300,7 @@ export const GLYPHS = {
       <path d="M5.5 5.5l2.9 2.9m7.2 7.2 2.9 2.9M18.5 5.5l-2.9 2.9m-7.2 7.2-2.9 2.9" />
     </>
   ),
+  mail: <path d="M5.5 5.5h13a2 2 0 0 1 2 2v9a2 2 0 0 1-2 2h-13a2 2 0 0 1-2-2v-9a2 2 0 0 1 2-2ZM4 7l8 6 8-6" />,
   /** An adhesive bandage: Tools ▸ Repair, apart from Tools' wrench. */
   bandage: (
     <>
