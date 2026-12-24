@@ -167,20 +167,23 @@ export function errorKey(code: ErrorCode): Key | null {
 
 /** The engine's own English a person can act on, and what the app says for it: `invalid_argument` carries every such
  * refusal, so its code alone tells nothing. A named group is the text's placeholder. errorText.test.ts holds the list to
- * rust/crates both ways: a phrase the engine dropped, and a sentence of its gift cards or swaps nobody listed. */
+ * rust/crates both ways: a phrase the engine dropped, and a sentence of its gift cards or swaps nobody listed.
+ *
+ * A phrase is known only at the start of a message (`detail`), so nothing an address, a page or a node adds after the
+ * engine's own words is read as one. The same test lists the messages that don't start with words of the engine. */
 export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.maxAboveMaximum"][] = [
-  [/has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
-  [/can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
+  [/This payment has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
+  [/this payment would use \d+ coins and at most \d+ can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
   [/the words do not match the phrase/, "errors.detail.phraseMismatch"],
   [/looks like a secret key, not a public key/, "errors.detail.secretKey"],
   [/not an operator BLS public key/, "errors.detail.operatorKey"],
   [/not a platform node id/, "errors.detail.nodeId"],
-  [/pays the payout address: it takes no destination/, "errors.detail.ownerPays"],
+  [/an owner-key withdrawal pays the payout address: it takes no destination/, "errors.detail.ownerPays"],
   [/the voting key is not a P2PKH address/, "errors.detail.votingKey"],
   [/not a ProTx hash or a service address/, "errors.detail.proTx"],
   [/not a WIF or 64-hex private key/, "errors.detail.privateKey"],
   [/an uncompressed WIF is not accepted/, "errors.detail.privateKey"],
-  [/, not this network/, "errors.detail.keyNetwork"],
+  [/the key is for \w+, not this network/, "errors.detail.keyNetwork"],
   [/the wallet holds only mixed coins here/, "errors.detail.onlyMixed"],
   [/the wallet holds no coin to spend to itself/, "errors.detail.noCoin"],
   [/not a username|invalid username/, "errors.detail.notUsername"],
@@ -188,24 +191,24 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/not a payment, contact or invitation link/, "errors.detail.notLink"],
   [/the contact's address went to another payment; pay again/, "errors.detail.addressTaken"],
   [/receive address changed|username changed owner/, "errors.detail.receiveChanged"],
-  [/is above Platform's largest/, "errors.detail.aboveLargest"],
+  [/the amount is above Platform's largest/, "errors.detail.aboveLargest"],
   [/another rescan is running/, "errors.detail.rescanRunning"],
   [/not an e-mail address/, "errors.giftCards.email"],
   [/the wallet only watches this identity/, "errors.detail.watchedIdentity"],
-  [/is above the maximum supply/, "errors.detail.supply"],
+  [/amount \d+ is above the maximum supply/, "errors.detail.supply"],
   [/this network has no block explorer/, "errors.detail.noExplorer"],
   [/a note is at most/, "errors.detail.noteTooLong"],
   [/a masternode label has at most/, "errors.detail.labelTooLong"],
   [/one import takes at most/, "errors.detail.tooManyKeys"],
   [/no key to import/, "errors.detail.noKeys"],
-  [/are set by launch flags only/, "errors.detail.flagsOnly"],
+  [/on mainnet and testnet, .+ are set by launch flags only/, "errors.detail.flagsOnly"],
   [/The faucet gives test Dash on testnet only/, "errors.detail.faucet"],
   // Explore's directory.
   [/No such place in the directory|The directory lists no such detail/, "errors.explore.gone"],
   [/The directory download was not agreed to|The merchant directory is not downloaded/, "errors.explore.download"],
   [/The merchant directory could not be read|Could not start the directory's network client/, "errors.explore.unreadable"],
   [/the app was not disconnected, because the change could not be saved|could not remove saved WalletConnect state/, "errors.walletconnect.notDisconnected"],
-  [/this app could not be read yet; try again/, "errors.walletconnect.notReadYet"],
+  [/the saved sessions of the wallet that approved this app could not be read yet; try again/, "errors.walletconnect.notReadYet"],
   [/WalletConnect is not (available right now|configured)/, "errors.walletconnect.unavailable"],
   [/WalletConnect is available on mainnet and testnet only/, "errors.walletconnect.mainnetAndTestnet"],
   [/Enable experimental WalletConnect/, "errors.walletconnect.enableFirst"],
@@ -214,7 +217,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/Session has no approved wallet/, "errors.walletconnect.reconnect"],
   // Swaps. What was already sent comes first.
   [/This swap was already sent\. Its deposit address must not be paid again/, "pay.error.swapSent"],
-  [/to check swap status|Could not read NEAR Intents status|Unexpected status payload/, "errors.swap.statusUnread"],
+  [/Could not reach NEAR Intents to check swap status|Could not read NEAR Intents status|Unexpected status payload/, "errors.swap.statusUnread"],
   [/The swap deposit pays more fee than expected|The swap route changed while|The quote (does not guarantee|has no valid DASH deposit|requires an unsupported DASH deposit)/, "errors.swap.changed"],
   [/This quote (may pay much less than it shows|asks for far more DASH than the amount is worth)/, "errors.swap.poorQuote"],
   [/This swap quote has expired/, "errors.swap.expired"],
@@ -238,7 +241,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/The swap deposit differs from the reviewed quote|This swap quote changed/, "errors.swap.changed"],
   [/The minimum for this swap is (?<amount>[\d.]+) (?<symbol>\S+)\./, "errors.swap.minimum"],
   [/The maximum for this swap is (?<amount>[\d.]+ \S+)\./, "dex.sell.maxAboveMaximum"],
-  [/could not quote this amount/, "errors.swap.noQuote"],
+  [/NEAR Intents could not quote this amount/, "errors.swap.noQuote"],
   [/No quote for this XRP address/, "errors.swap.xrpTag"],
   [/Swaps can't send to an exchange's Stellar address/, "errors.swap.exchange"],
   [/This Stellar address can't receive (?<symbol>\S+) yet/, "errors.swap.trustline"],
@@ -251,17 +254,17 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/That doesn't look like a valid (?<chain>.+) address/, "errors.swap.enterAddress"],
   [/Enter an address\./, "dex.address.enter"],
   [/Could not read or save Dash DEX orders/, "errors.swap.notSaved"],
-  [/Create a new order before paying/, "errors.giftCards.invoiceReplaced"],
-  [/asks for far more DASH than this card is worth/, "pay.error.farOver"],
+  [/(Bitrefill did not confirm payment instructions for this order|The Bitrefill invoice changed)\. Create a new order before paying/, "errors.giftCards.invoiceReplaced"],
+  [/(CTX|Bitrefill|PiggyCards|CardsRelay) asks for far more DASH than this card is worth/, "pay.error.farOver"],
   [/A payment was already started for this|Check the gift card order in Spend & buy before paying it again/, "pay.error.orderStarted"],
   [/The gift card quote expired/, "errors.giftCards.quoteExpired"],
-  [/returned an order that already exists/, "errors.giftCards.orderExists"],
+  [/PiggyCards returned an order that already exists/, "errors.giftCards.orderExists"],
   [/(Finish or cancel the active payment before|A payment was recorded for this gift card order|CardsRelay (received a payment for|still accepts a late payment for|updated|reports a status this wallet doesn't know for) this order)/, "errors.giftCards.keepOrder"],
-  [/Get a new quote before paying|did not return a valid DASH payment invoice|The payment differs from the gift card invoice/, "errors.giftCards.invoiceReplaced"],
-  [/Refresh the .+ before paying|Refresh the gift card quote and confirm/, "errors.giftCards.refreshFirst"],
+  [/(CardsRelay changed this order's refund address|The (CTX|CardsRelay|gift card) invoice changed)\. Get a new quote before paying|The provider did not return a valid DASH payment invoice|The payment differs from the gift card invoice/, "errors.giftCards.invoiceReplaced"],
+  [/((CTX|CardsRelay) has not returned a payable invoice\. )?Refresh the .+ before paying|Refresh the gift card quote and confirm/, "errors.giftCards.refreshFirst"],
   [/This order belongs to the CardsRelay account (?<account>.+)\. Sign in with it/, "errors.giftCards.otherAccount"],
-  [/is not ready to redeem yet|has not completed this gift card/, "errors.giftCards.notReady"],
-  [/(redemption link|Bitrefill redemption link)/, "errors.giftCards.redeemPage"],
+  [/This Bitrefill gift card is not ready to redeem yet|(CTX|PiggyCards) has not completed this gift card/, "errors.giftCards.notReady"],
+  [/The redemption link changed or is unavailable|Could not open the (Bitrefill|gift card) redemption link/, "errors.giftCards.redeemPage"],
   [/No payment was recorded for this order|The recorded transaction ID is invalid/, "errors.giftCards.noPayment"],
   [/Could not open the PiggyCards terms/, "errors.app.browser_open"],
   [/The wallet network changed|This draft belongs to a different payment flow/, "errors.changed"],
@@ -298,22 +301,22 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/The amount is below this card's minimum/, "errors.giftCards.minimum"],
   [/The amount is above this card's maximum/, "errors.giftCards.maximum"],
   [/This merchant doesn't sell that amount|Choose an available gift card amount|This gift card value is unavailable/, "errors.giftCards.otherAmount"],
-  [/This card is sold out|gift card is currently out of stock/, "errors.giftCards.soldOut"],
+  [/This card is sold out|This Bitrefill gift card is currently out of stock/, "errors.giftCards.soldOut"],
   [/The daily CardsRelay spending limit/, "errors.giftCards.dailyLimit"],
-  [/guest purchase limit reached/, "errors.giftCards.guestLimit"],
+  [/Bitrefill guest purchase limit reached/, "errors.giftCards.guestLimit"],
   [/This (CardsRelay|CTX) merchant is currently unavailable|CTX merchant details are unavailable/, "errors.giftCards.merchantOff"],
-  [/refused this wallet's refund address/, "errors.giftCards.refundAddress"],
+  [/CardsRelay refused this wallet's refund address/, "errors.giftCards.refundAddress"],
   [/This .+ order is no longer awaiting payment/, "errors.giftCards.orderClosed"],
-  [/This order is being deleted|This .*order is unavailable|account of this order is unavailable|has no such order/, "errors.giftCards.orderGone"],
-  [/is still creating the order/, "errors.giftCards.orderPending"],
+  [/This order is being deleted|This .*order is unavailable|The PiggyCards account of this order is unavailable|CardsRelay has no such order/, "errors.giftCards.orderGone"],
+  [/CardsRelay is still creating the order/, "errors.giftCards.orderPending"],
   [/CTX has not returned a payable invoice/, "errors.giftCards.invoiceNotReady"],
   [/The .+ invoice is unavailable/, "errors.giftCards.invoiceExpired"],
-  [/changed this order's payment request/, "errors.giftCards.invoiceChanged"],
-  [/changed this order's price/, "errors.giftCards.priceChanged"],
-  [/Enter an email address for your Bitrefill receipt|check out as guest with a receipt email/, "errors.giftCards.receiptEmail"],
+  [/CTX changed this order's payment request/, "errors.giftCards.invoiceChanged"],
+  [/(CTX|PiggyCards|CardsRelay) changed this order's price/, "errors.giftCards.priceChanged"],
+  [/Enter an email address for your Bitrefill receipt|Sign in with Bitrefill or check out as guest with a receipt email/, "errors.giftCards.receiptEmail"],
   [/Choose a valid 2-letter country code/, "errors.giftCards.country"],
   [/Choose a valid gift card amount/, "errors.giftCards.amount"],
-  [/gift card is not currently available for Dash payment/, "errors.giftCards.noDash"],
+  [/This Bitrefill gift card is not currently available for Dash payment/, "errors.giftCards.noDash"],
   [/Choose a wallet that can send DASH/, "errors.giftCards.wallet"],
   [/This wallet is no longer available/, "errors.network_not_open"],
   [/Could not (open|determine) local sign-in|Could not open Bitrefill sign-in/, "errors.giftCards.browser"],
@@ -327,22 +330,30 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/(?<provider>Bitrefill|PiggyCards|CardsRelay|CTX) (returned|did not return)/, "errors.provider.unreadable"],
 ];
 
-/** The words for an engine's refusal, or `null` when it says nothing a person can act on. `companySays`: a gift card
- * company's own words for it, which the engine passes only where a person can use them. */
-export function detailText(detail: string, companySays: string | null = null): string | null {
+/** Which of DETAILS a message is. */
+function detailOf(message: string): { key: (typeof DETAILS)[number][1]; found: RegExpExecArray } | null {
+  const detail = message.replace(/^(invalid argument: )+/, "");
   for (const [said, key] of DETAILS) {
     const found = said.exec(detail);
-    if (!found) continue;
-    const { other, ...named } = found.groups ?? {};
-    const provider = named.provider ?? other;
-    if (key === "errors.provider.declined" && companySays) return t("errors.provider.declinedSaying", { provider, said: companySays });
-    return t(key as "errors.provider.busy", { ...named, provider, ...(named.count && { count: Number(named.count) }) } as never);
+    if (found?.index === 0) return { key, found };
   }
   return null;
 }
 
+/** The words for an engine's refusal, or `null` when it says nothing a person can act on. `companySays`: a gift card
+ * company's own words for it, which the engine passes only where a person can use them. */
+export function detailText(detail: string, companySays: string | null = null): string | null {
+  const known = detailOf(detail);
+  if (!known) return null;
+  const { key, found } = known;
+  const { other, ...named } = found.groups ?? {};
+  const provider = named.provider ?? other;
+  if (key === "errors.provider.declined" && companySays) return t("errors.provider.declinedSaying", { provider, said: companySays });
+  return t(key as "errors.provider.busy", { ...named, provider, ...(named.count && { count: Number(named.count) }) } as never);
+}
+
 /** Which of DETAILS a refused argument is. */
-const detailKey = (e: unknown) => (isAppError(e) && e.code === "invalid_argument" ? DETAILS.find(([words]) => words.test(e.message))?.[1] : undefined);
+const detailKey = (e: unknown) => (isAppError(e) && e.code === "invalid_argument" ? detailOf(e.message)?.key : undefined);
 
 const PAID: readonly string[] = ["pay.error.orderStarted", "pay.error.swapSent", "errors.mayBeSent"];
 

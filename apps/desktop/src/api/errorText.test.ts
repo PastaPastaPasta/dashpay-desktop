@@ -90,12 +90,44 @@ describe("the details of a refused argument", () => {
       .join("\n");
   const literals = (source: string) => [...source.matchAll(/"((?:[^"\\]|\\.)*)"/g)].map((m) => m[1]);
   /** A Rust format string as it could read. */
-  const filled = (text: string, role = "refund") => text.replace(/\\"/g, '"').replaceAll("{role}", role).replace(/\{[^}\n]*\}/g, "12");
+  const filled = (text: string, role = "refund") => text.replace(/\\"/g, '"').replaceAll("{role}", role).replaceAll("{seller}", "CTX").replace(/\{[^}\n]*\}/g, "12");
 
   it("are words the engine still says", () => {
     const lines = (rust("dw-engine/src") + rust("dw-app/src") + rust("dw-explore/src")).split("\n").filter((line) => line.includes('"')).join("\n");
     const said = `${filled(lines)}\n${filled(lines.replaceAll("{role}", "destination"))}`;
     expect(DETAILS.map(([phrase]) => phrase).filter((phrase) => !phrase.test(said)).map(String)).toEqual([]);
+  });
+
+  // A company, a swap service, a site, a payment page or a node could write any of them: only the start of the wallet's own
+  // message counts, and what came from outside travels in `data`, which is never searched.
+  it("are never found in what comes from outside", () => {
+    const said = readFileSync(join(import.meta.dirname, "errorText.sentences.txt"), "utf8").split("\n").filter((line) => /^[A-Z{]/.test(line)).map((line) => filled(line)).filter((line) => detailText(line) !== null);
+    expect(said.length).toBeGreaterThan(100);
+    for (const text of said) {
+      for (const own of ["address: ", "could not list the wallets: ", "invalid argument: data: ", "txid ", "\n", " "]) expect(detailText(own + text), own + text).toBeNull();
+      const outside = { kind: "reason", reason: text } as const;
+      for (const [code, message] of [["invalid_argument", "WalletConnect protocol error"], ["invalid_argument", "NEAR Intents declined the request. Check the details and try again."], ["send.broadcast_rejected", `rejected: ${text}`], ["psbt.broadcast_rejected", text], ["uri.payment_request_changed", text], ["internal", text]] as const) {
+        const e: AppError = { code, message, data: outside };
+        expect(alreadyPaid(e), text).toBe(false);
+        expect(errorMessage(e), text).toBe(errorMessage({ ...e, message: code === "invalid_argument" ? message : "x", data: null }));
+      }
+    }
+  });
+
+  // The arguments of the engine's refusals that don't start with words written in the source. For each new one: no text from
+  // outside the wallet may come first in it, nor come alone (put it into `ErrorData::Reason`), or it could speak for the wallet.
+  it("follow words of the engine in every message it puts together", async () => {
+    const found: string[] = [];
+    for (const dir of ["dw-app/src", "dw-engine/src"])
+      for (const f of readdirSync(join(crates, dir), { recursive: true, encoding: "utf8" }).sort()) {
+        const file = `${dir}/${f}`.replaceAll("\\", "/");
+        if (!file.endsWith(".rs") || /test/.test(file)) continue;
+        for (const [, argument] of rustFile(file).matchAll(/(?:invalid_argument|InvalidArgument)\(\s*((?:format!\(\s*)?(?:"[^"\n]*"?|[^\s")]+\)?))/g)) {
+          const text = argument.replace(/\s+/g, "");
+          if (!/^(format!\()?"[A-Za-z]/.test(text) && !/^(_|s\(|message:|String\))/.test(text)) found.push(`${file}: ${argument.replace(/\s+/g, " ")}`);
+        }
+      }
+    await expect(`${found.join("\n")}\n`).toMatchFileSnapshot("./errorText.messages.txt");
   });
 
   // Every finished sentence in the engine, beside what the app says for it ("—": the general sentence, or no error at all).

@@ -283,8 +283,8 @@ export type MoveStep = "confirm" | "running" | "done" | "refused";
 
 /** An `invalid_argument` refusal says what is wrong in words a person can act on (for example
  * "combine coins first"): show that, not the code. */
-export function invalidArgumentText(e: { message: string; data: { kind: string; reason?: string } | null }): string {
-  return detailText(e.data?.kind === "reason" && e.data.reason ? e.data.reason : e.message) ?? t("transfer.move.notAccepted");
+export function invalidArgumentText(e: { message: string }): string {
+  return detailText(e.message) ?? t("transfer.move.notAccepted");
 }
 
 /** Platform's structure pre-check refused a move, a send or a top-up before signing. Its consensus
