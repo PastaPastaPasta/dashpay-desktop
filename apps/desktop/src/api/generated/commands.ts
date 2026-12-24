@@ -302,6 +302,7 @@ import type {
   StashedLinkInfo,
   StuckShieldFunding,
   StuckTopUpFunding,
+  SummaryRecipient,
   SuperblockDate,
   SyncLoopStatus,
   SyncPassReport,
@@ -2125,11 +2126,12 @@ export function feePolicy(): Promise<FeePolicy> {
 
 /**
  * dash-qt's coin-control panel values for `outpoints` paying
- * `payAmounts` at `fee` (QT-072/074). `allChangeToFee` is the CoinJoin
- * page rule. Signs and reserves nothing.
+ * `recipients` at `fee`, with change to `changeAddress` or the wallet's
+ * own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+ * and reserves nothing.
  */
-export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, payAmounts: Array<number>, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
-  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, payAmounts, fee, allChangeToFee });
+export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
+  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, recipients, changeAddress, fee, allChangeToFee });
 }
 
 /**
@@ -5832,7 +5834,7 @@ export type CommandArgs = {
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
-  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; payAmounts: Array<number>; fee: FeeMode; allChangeToFee: boolean };
+  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
   parse_payment_uri: { network: string; text: string };
   build_payment_uri: { address: string; amount: number | null; label: string | null; message: string | null; user: string | null };
   classify_address: { network: string; text: string };

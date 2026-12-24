@@ -6,7 +6,7 @@ import { runTrezorOperation, type TrezorPromptApi } from "./trezorPrompt";
 import { formatLocale, systemRegionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
-import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
+import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue, SummaryRecipient } from "./generated/types";
 import { device } from "../app/device";
 import { asks } from "../services/agreed";
 import { devicePrompt, engineCredential, isBiometricCredential, isDeviceCredential, isPinCredential, pinOf } from "../app/deviceUnlock";
@@ -384,8 +384,8 @@ export class IpcBackend implements Backend {
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();
   utxos = cmd.utxos;
-  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], payAmounts: number[], fee: FeeMode) =>
-    cmd.coinSelectionSummary(walletId, outpoints, payAmounts, fee, false);
+  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode) =>
+    cmd.coinSelectionSummary(walletId, outpoints, recipients, changeAddress, fee, false);
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   quickUnlockProvider = cmd.quickUnlockProvider;
