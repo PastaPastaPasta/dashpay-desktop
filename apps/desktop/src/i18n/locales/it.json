@@ -6404,7 +6404,7 @@
   "shell.sync.items.title": "Sincronizzazioni",
   "shell.sync.items.unlock": "Sblocca per sincronizzare",
   "shell.sync.items.unlockFully": "Sblocca del tutto per sincronizzare",
-  "shell.sync.items.unread": "Impossibile verificare questa sincronizzazione. Riprova a breve.",
+  "shell.sync.items.unread": "Impossibile verificare questa sincronizzazione. Nuovo tentativo a breve.",
   "shell.sync.items.watchOnly": "Non disponibile in un portafoglio in sola lettura",
   "shell.sync.latestBlock": "Ultimo blocco",
   "shell.sync.latestBlockValue": "{height} · {time}",
