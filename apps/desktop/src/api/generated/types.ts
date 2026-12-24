@@ -2083,8 +2083,6 @@ export type GiftOrderDetails = { order: GiftOrder, invoiceVerifiable: boolean, s
 
 export type GiftOrderStatus = "awaitingPayment" | "processing" | "complete" | "cancelled" | "unknown";
 
-export type GiftSignup = { firstName: string, lastName: string, email: string, state: string, };
-
 /**
  * A PiggyCards account stored for the wallet; `id` names it for
  * `giftCardSignIn`.

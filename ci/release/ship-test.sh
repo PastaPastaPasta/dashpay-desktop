@@ -30,12 +30,13 @@ git config user.email t@example.invalid
 git config gpg.format ssh
 git config user.signingkey "$base/key"
 git remote add origin "$base/origin"
-mkdir -p ci docs/release rust/crates/dw-app
+mkdir -p ci docs/release rust/crates/dw-app .github/workflows
 cp -R "$root/ci/release" "$root/ci/github" ci/
+cp "$root/.github/workflows/release-publish-signed.yml" .github/workflows/
 echo 'rust/crates/dw-app/format.rs FORMAT' > ci/release/stored-formats.txt
 echo 'const FORMAT: u32 = 1;' > rust/crates/dw-app/format.rs
 echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
-git add ci docs rust && git commit -q -m one && git tag v1.0.0
+git add .github ci docs rust && git commit -q -m one && git tag v1.0.0
 echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
 git add rust && git commit -q -m "no notes"
 bare=$(git rev-parse HEAD)
@@ -171,6 +172,15 @@ before_release() {
   check "a publication that stopped is started again" 'says 10 "starts again where it stopped" && [[ $(count release-publish-signed.yml) == 2 ]]'
   ended release-publish-signed.yml failure; ship; ended release-publish-signed.yml failure; ship
   check "but not for ever" 'says 1 "publishing failed 3 times" && [[ $(count release-publish-signed.yml) == 3 ]]'
+  fresh
+  sed -i.bak "s/^run-name:.*/run-name: Publish signed release \${{ inputs.tag }}/" .github/workflows/release-publish-signed.yml
+  rm -f .github/workflows/release-publish-signed.yml.bak
+  git add .github/workflows/release-publish-signed.yml && git commit -q -m old-publish-workflow && old_workflow=$(git rev-parse HEAD)
+  git push -q origin main
+  set_state --arg sha "$old_workflow" '.heads.main = $sha | .heads["v1.0.1"] = $sha'
+  ship --commit "$old_workflow"
+  check "a final tag whose commit has an old publication workflow is refused before tagging" \
+    'says 1 "publication workflow does not name runs" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
 }
 
 after_publishing() {

@@ -15,7 +15,8 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { PasteButton } from "../../components/PasteButton";
 
-const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
+export const imageOf = (data: DataTransfer | null) => [...(data?.files ?? [])].find((f) => f.type.startsWith("image/"));
+export const holdsImage = (data: DataTransfer) => [...data.items].some((i) => i.kind === "file" && i.type.startsWith("image/"));
 
 export function ConnectAppSheet({
   network,
@@ -72,7 +73,7 @@ export function ConnectAppSheet({
         className="pay-form connect-entry-form"
         onSubmit={submit}
         onDragOver={(e) => {
-          if ([...e.dataTransfer.items].some((i) => i.kind === "file" && i.type.startsWith("image/"))) e.preventDefault();
+          if (holdsImage(e.dataTransfer)) e.preventDefault();
         }}
         onDrop={onDrop}
       >

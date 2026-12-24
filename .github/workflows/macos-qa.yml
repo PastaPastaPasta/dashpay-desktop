@@ -12,8 +12,8 @@
 #
 #   gh workflow run macos-qa.yml --ref <branch> -f tag=v1.0.0-rc.N -f sha=<commit the tag points at>
 name: macOS release QA
-# promotion-gate.sh and ship.sh find the run by this title. A run of only some steps gets another one.
-run-name: ${{ inputs.sums && format('macOS app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || inputs.update_to && format('macOS update test{0} from {1} to v{2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.update_to) || format('macOS release QA of {0}', inputs.tag) }}
+# promotion-gate.sh finds the run by this title. A run of only some steps gets another one.
+run-name: ${{ inputs.sums && inputs.update_to == '' && format('macOS app test{0} of {1}, SHA256SUMS {2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.sums) || inputs.update_to && format('macOS update test{0} from {1} to v{2}', inputs.only && ' (some steps)' || '', inputs.tag, inputs.update_to) || format('macOS release QA of {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -48,12 +48,10 @@ permissions:
   contents: read
   attestations: read
 
-# Every run spends from the one testnet fixture wallet: one run at a time, never cancelled midway. All
-# wait their turn: without `queue: max` a third run would cancel the second.
+# Every run spends from the one testnet fixture wallet: one run at a time, never cancelled midway.
 concurrency:
   group: macos-qa-testnet-fixture
   cancel-in-progress: false
-  queue: max
 
 defaults:
   run:

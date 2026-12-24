@@ -200,16 +200,36 @@ auto_lock() {
 updates() {
   settings_tab About || return 1
   "$ax" wait "$pid" '^Updates$' 30 || return 1
-  local r
-  if r=$("$ax" wait "$pid" '^This release candidate does not update itself' 5 2>/dev/null); then
-    echo "before opting in: $r"
+  # Only a release candidate has the checkbox, off in this fresh data folder.
+  local r track=off
+  if "$ax" wait "$pid" '^Get release candidates$' 5 >/dev/null 2>&1; then
     "$ax" press "$pid" '^Get release candidates$' 30 AXCheckBox || return 1
+    track=on
     sleep 2
   fi
   "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
   r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|This build doesn.t update itself|This copy can.t update itself|Couldn.t reach the update server|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
-  [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
-  echo "update check with release candidates on: $r"
+  if [[ "$r" != "DashPay Desktop is up to date." && "$r" != *"is available."* ]]; then
+    local err rc=0
+    err=$(mktemp)
+    latest=$(mktemp)
+    gh api "repos/$REPO/releases/latest" >"$latest" 2>"$err" || rc=$?
+    no_feed=0
+    if ((rc)) && grep -q 'HTTP 404' "$err"; then
+      no_feed=1
+    elif ((rc == 0)) && ! jq -e '(.assets | map(.name)) as $names | ($names | index("stable-update.json")) != null and ($names | index("stable-update.json.asc")) != null' "$latest" >/dev/null; then
+      no_feed=1
+    fi
+    if ((no_feed)) && [[ "$r" == "No update information has been published." ]]; then
+      echo "update check has the expected no-Latest result: $r"
+    else
+      echo "update check result: $r"
+      rm -f "$err" "$latest"
+      return 1
+    fi
+    rm -f "$err" "$latest"
+  fi
+  echo "update check with release candidates $track: $r"
 }
 # Opt-in (DW_QA_UPDATE_INSTALL=1, on an older release): download the update the check found,
 # install it and restart into it; the relaunched app must be the newer build.

@@ -90,7 +90,7 @@
 #
 # Those candidates also get the candidate update feed (decide: rc_feed; DW_RC_UPDATER=0 turns it off;
 # docs/release/updater.md): the build jobs pass DW_RC_UPDATER=1 to ci/github/tauri-build.sh, which embeds the
-# candidate feed URL (the app pins the candidate public key); macos-sign packs the notarized app into
+# candidate feed URL and the stable manifest URL (the app pins the keys of both); macos-sign packs the notarized app into
 # dashpay-desktop-<version>-macos-universal.app.tar.gz; and dashpay-desktop-rc-feed, in `release-signing`, signs it,
 # the AppImage and the NSIS installer with CI's candidate updater key into latest.json. The candidate's release
 # then carries those two files as well (10 assets), and latest.json also becomes candidate/latest.json on the branch

@@ -80,15 +80,18 @@ api() {
 newest() {
   api "repos/$repo/actions/workflows/$1/runs?per_page=100&$2" \
     --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt) \(.display_title)\"" ||
-    { [[ $? -eq 44 ]] || exit 1; }
+    { rc=$?; [[ $rc -eq 44 ]] && die "cannot list the runs of $1"; return "$rc"; }
 }
 waiting=()
 # start WHAT WORKFLOW REF QUERY JQ-CONDITION [-f k=v ...]: dispatches the workflow and waits until the run is listed, so that
 # the next call sees it and does not start a second one.
 start() {
-  local what=$1 workflow=$2 ref=$3 query=$4 condition=$5 before run n
+  local what=$1 workflow=$2 ref=$3 query=$4 condition=$5 before current run n
   shift 5
   before=$(newest "$workflow" "$query" "$condition")
+  current=$(newest "$workflow" "$query" "$condition")
+  [[ "$current" == "$before" ]] ||
+    die "$what appeared while it was being started; inspect the run and call ship again"
   gh workflow run "$workflow" -R "$repo" --ref "$ref" "$@" > /dev/null || die "cannot start $what"
   for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
     run=$(newest "$workflow" "$query" "$condition")
@@ -107,9 +110,17 @@ git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status -
 
 # --- tag
 there=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags of the remote"
+check_publish_workflow() {
+  local target=$1 workflow
+  workflow=$(git show "$target:.github/workflows/release-publish-signed.yml") ||
+    die "$tag's commit has no release-publish-signed.yml"
+  grep -Eq "^run-name: .*inputs\.sign_run_id.*from signing run" <<<"$workflow" ||
+    die "$tag's publication workflow does not name runs as 'Publish $tag from signing run <id>'; ship the current workflow commit"
+}
 if [[ -z "$there" ]]; then
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || stop 11 "$tag does not exist yet. Choose a commit of main and name it: --commit <full SHA>"
   git merge-base --is-ancestor "$commit" refs/remotes/origin/main || die "$commit is not on main"
+  check_publish_workflow "$commit"
   require_newer "$tag"
   require_no_hold
   [[ "$(git show "$commit:rust/crates/dw-app/tauri.conf.json" | jq -r .version)" == "$version" ]] || die "the app's version at $commit is not $version"
@@ -124,6 +135,7 @@ fi
 git fetch --quiet origin "+refs/tags/$tag:refs/tags/$tag"
 sha=$(git rev-parse "refs/tags/$tag^{commit}")
 [[ -z "$commit" || "$commit" == "$sha" ]] || die "$tag names $sha already, not $commit"
+check_publish_workflow "$sha"
 
 release=$(api "repos/$repo/releases/tags/$tag") || { [[ $? -eq 44 ]] || exit 1; release=; }
 page=$(jq -r '.body // ""' <<< "${release:-null}" | python3 -I "$here/release-page.py" state)

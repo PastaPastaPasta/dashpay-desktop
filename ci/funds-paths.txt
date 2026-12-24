@@ -17,6 +17,7 @@ ci/github/funds-gate-test.py
 .github/workflows/release*.yml
 ci/release/**
 ci/github/release-*
+ci/github/retry.sh
 scripts/sign-stable-release*.sh
 
 # The installed-app tests a release must pass to become Latest.
@@ -42,6 +43,7 @@ ci/github/workflow-lint*
 .github/actions/pool-runner/**
 .github/workflows/playwright.yml
 .github/workflows/ui.yml
+.github/workflows/base-change.yml
 
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).

@@ -211,7 +211,7 @@ class Flow:
         self.args, self.out, self.results = args, args.out, {}
         self.fixture = json.loads((HERE.parent / "rc-smoke" / "testnet-restore.json").read_text())
 
-    def step(self, name, needs, app, body, shot=True):
+    def step(self, name, needs, app, body, shot=True, secret=False):
         """Runs `body` unless a step it needs did not pass. What it returns is the step's detail."""
         if self.args.only and not re.fullmatch(self.args.only, name):
             return
@@ -223,8 +223,10 @@ class Flow:
             try:
                 result, detail = "PASS", body() or ""
             except Exception as error:  # noqa: BLE001 - every kind of failure is a failed step
-                result, detail = "FAIL", f"{type(error).__name__}: {error}" if not isinstance(error, Failed) else str(error)
-            if shot and app():
+                result = "FAIL"
+                detail = "step failed while recovery data was visible" if secret else (
+                    f"{type(error).__name__}: {error}" if not isinstance(error, Failed) else str(error))
+            if shot and app() and (result == "PASS" or not secret):
                 app().shot(name)
         detail = re.sub(r"\s+", " ", detail).replace("|", "/")
         for word in (self.fixture["phrase"], PASS):
@@ -339,7 +341,7 @@ class Flow:
 
         self.step("deb-install", [], lambda: None, install)
         self.step("deb-first-start", ["deb-install"], lambda: app, start)
-        self.step("deb-create", ["deb-first-start"], lambda: app, lambda: self.create(app))
+        self.step("deb-create", ["deb-first-start"], lambda: app, lambda: self.create(app), secret=True)
         self.step("deb-lock", ["deb-create"], lambda: app, lock)
         self.step("deb-about", ["deb-create"], lambda: app, lambda: self.about(app))
         self.step("deb-updates", ["deb-about"], lambda: app, updates)
@@ -429,7 +431,7 @@ class Flow:
             until("an answer of the update check", 60, lambda: re.search(r"is up to date\.|is available\.", app.text("settings-updates"))
                   or "update server" in app.text("settings-updates"))
             answer = app.text("settings-updates")
-            if "update server" in answer:
+            if ("update server" in answer or "No update information" in answer) and not self.stable_feed_missing():
                 raise Failed(answer)
             found = re.search(r"DashPay Desktop (\S+) is available", answer)
             if found and age(found.group(1)) <= age(self.args.version):
@@ -446,7 +448,7 @@ class Flow:
             return f"ended {app.quit():.1f} s after Ctrl+Q"
 
         self.step("appimage-first-start", [], lambda: app, start)
-        self.step("appimage-restore", ["appimage-first-start"], lambda: app, restore)
+        self.step("appimage-restore", ["appimage-first-start"], lambda: app, restore, secret=True)
         self.step("appimage-sync", ["appimage-restore"], lambda: app, sync)
         self.step("appimage-receive", ["appimage-restore"], lambda: app, receive)
         self.step("appimage-send", ["appimage-sync", "appimage-receive"], lambda: app, send)
@@ -454,6 +456,20 @@ class Flow:
         self.step("appimage-updates", ["appimage-restore"], lambda: app, updates)
         self.step("appimage-restart", ["appimage-restore"], lambda: app, again)
         self.step("appimage-quit", ["appimage-first-start"], lambda: app, leave, shot=False)
+
+    @staticmethod
+    def stable_feed_missing():
+        repo = os.environ.get("REPO")
+        if not repo:
+            return False
+        result = subprocess.run(["gh", "api", f"repos/{repo}/releases/latest"], capture_output=True, text=True, check=False)
+        if result.returncode:
+            return "HTTP 404" in result.stderr
+        try:
+            names = {asset.get("name") for asset in json.loads(result.stdout).get("assets", [])}
+        except (ValueError, AttributeError, TypeError):
+            return False
+        return not {"stable-update.json", "stable-update.json.asc"} <= names
 
     # --- the update of an older AppImage
     def update(self):
@@ -503,7 +519,7 @@ class Flow:
             return f"ended {app.quit():.1f} s after Ctrl+Q"
 
         self.step("update-first-start", [], lambda: app, start)
-        self.step("update-create", ["update-first-start"], lambda: app, lambda: self.create(app))
+        self.step("update-create", ["update-first-start"], lambda: app, lambda: self.create(app), secret=True)
         self.step("update-offer", ["update-create"], lambda: app, offer)
         self.step("update-install", ["update-offer"], lambda: app, install)
         self.step("update-restart", ["update-install"], lambda: app, restart)

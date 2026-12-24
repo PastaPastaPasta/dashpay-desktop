@@ -45,7 +45,25 @@ edit() {
   local id=$1
   shift
   jq -n "$@" > "$work/edit.json"
-  gh api -X PATCH "repos/$repo/releases/$id" --input "$work/edit.json" --silent
+  local -a headers=()
+  [[ -z "${edit_etag:-}" ]] || headers=(-H "If-Match: $edit_etag")
+  gh api -X PATCH "repos/$repo/releases/$id" "${headers[@]}" --input "$work/edit.json" --silent
+}
+release_with_etag() { # release_with_etag TAG FILE: fetch a release and its ETag for an optimistic conditional write
+  local response=$work/release-with-headers
+  gh api --include "repos/$repo/releases/tags/$1" > "$response" || return
+  etag=$(sed -n 's/^[Ee][Tt][Aa][Gg]:[[:space:]]*//p' "$response" | tail -1 | tr -d '\r')
+  [[ -n "$etag" ]] || die "cannot read the ETag of the release $1"
+  awk 'BEGIN { body=0 } body { print; next } /^\r?$/ { body=1; next }' "$response" > "$2"
+}
+baseline_now() {
+  local all
+  read_latest
+  all=$(gh api "repos/$repo/releases" --paginate \
+    --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$")) and ((.body // "") | test("(^|\\n)<!-- taken-back -->"))) | .tag_name') || die "cannot list the versions that were taken back"
+  back_now=$(printf '%s\n' "$latest" "$all" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
+    awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
+  printf 'latest=%s\ntaken-back=%s\n' "$latest" "$back_now"
 }
 latest_is() { # GitHub can answer from before the change for a moment
   local n
@@ -59,6 +77,7 @@ latest_is() { # GitHub can answer from before the change for a moment
 state_of() { # state_of FILE: what the page of the release in FILE says
   jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state
 }
+newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]; }
 # is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
 # taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
 # (release-publish.sh, DW_ALLOW_UNSIGNED_STABLE) would leave installed copies without updates.
@@ -77,7 +96,6 @@ is_out() {
 # What this script has just done itself. GitHub can answer from before a write for a moment, so these win over what it says.
 is_known_out=
 is_known_gone=
-has_made_latest=0
 # newest_released [BEFORE]: the newest version that is out, older than BEFORE if that is given, goes to `newest`, and its
 # release to newest.json.
 newest_released() {
@@ -98,7 +116,7 @@ newest_released() {
     [[ -n "$is_known_out" && "$newest" != "$is_known_out" ]] || return 0
     [[ -z "$newest" ]] || ! newer "$newest" "$is_known_out" || return 0
   done
-  die "$is_known_out is released, but GitHub's list does not show it yet, or somebody took it back just now; look at its page, and run this again in a minute"
+  die "$is_known_out is released, but GitHub's list does not show it yet; run this again in a minute"
 }
 # settle: Latest is the newest version that is out. Two people can work at the same time, and the last write wins, also when
 # it is the older version; and when a version is taken back, GitHub falls back to any other full release. So every change
@@ -107,8 +125,6 @@ settle() {
   local n
   newest_released
   read_latest
-  # The last write of Latest was this script's own, whatever GitHub still answers.
-  ((!has_made_latest)) || [[ "$newest" == "$is_known_out" ]] || latest=$is_known_out
   for n in 1 2 3 4; do
     if [[ "$latest" == "$newest" ]]; then
       echo "promote: ${newest:-nothing} is Latest"
@@ -116,13 +132,8 @@ settle() {
       return
     fi
     if [[ -z "$newest" ]]; then
-      latest_is "" || die "no version is released, but GitHub names $latest as Latest; check the releases page and run this again, or take $latest back too"
+      latest_is "" || die "no version is released, but GitHub names $latest as Latest; take it back too, or check the releases page and run this again"
       continue
-    fi
-    if [[ "$latest" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$latest" != "$is_known_gone" ]] && newer "$latest" "$newest"; then
-      # Out since a moment, and not on the list yet?
-      release "$latest" > "$work/latest.json" || die "cannot read the release $latest"
-      if is_out "$work/latest.json"; then echo "promote: $latest is Latest"; return; fi
     fi
     edit "$(jq .id "$work/newest.json")" '{make_latest: "true"}'
     latest_is "$newest" || true
@@ -133,34 +144,17 @@ settle() {
 
 if ((back)); then
   ((${#reason} >= 20)) || die "--reason must tell users what is wrong (20 characters or more)"
-  is_taken_back() { # reads the release again
-    release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
-    [[ "$(state_of "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]]
-  }
-  # A promotion that read the page before this write can still write over it. So this ends only when the warning stayed.
-  for try in 1 2 3; do
-    if ! is_taken_back; then
-      newest_released "$tag"
-      jq -r '.body // ""' "$work/release.json" |
-        python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${newest:+--use "$newest"} > "$work/page.md"
-      edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
-      echo "promote: $tag is a pre-release again, with a warning on its page"
-    fi
-    is_known_gone=$tag
-    settle
-    # One yes can be an answer from before such a write, so it takes three in a row.
-    yes=0 no=0
-    while ((no < 5)); do
-      if is_taken_back; then
-        ((++yes < 3)) || exit 0
-      else
-        yes=0 no=$((no + 1))
-      fi
-      sleep "${DW_RETRY_SECONDS:-3}"
-    done
-    echo "::warning::promote: $tag does not stay taken back (try $try of 3): is somebody promoting it?" >&2
-  done
-  die "$tag does not stay taken back: is somebody else changing it? Run this again"
+  release "$tag" > "$work/release.json" || die "$tag has no published release"
+  if [[ "$(state_of "$work/release.json")" != taken-back || "$(jq .prerelease "$work/release.json")" != true ]]; then
+    newest_released "$tag"
+    jq -r '.body // ""' "$work/release.json" |
+      python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${newest:+--use "$newest"} > "$work/page.md"
+    edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
+    echo "promote: $tag is a pre-release again, with a warning on its page"
+  fi
+  is_known_gone=$tag
+  settle
+  exit 0
 fi
 
 [[ -z "$reason" ]] || die "--reason belongs to --take-back"
@@ -179,16 +173,19 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   settle
   exit 0
 fi
-"$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
-# The gate takes a while. What can change by a click is asked once more, right before the write, and the page last of all.
+"$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" --baseline "$work/baseline" || die "$tag stays a pre-release"
+# The format comparison is tied to the Latest and taken-back versions observed by the gate.
 require_no_hold
 require_newer "$tag"
-release "$tag" > "$work/release.json" || die "cannot read the release $tag"
-state=$(state_of "$work/release.json") || die "cannot tell what the page of $tag says"
-[[ "$state" == under-test && "$(jq .prerelease "$work/release.json")" == true ]] ||
-  die "somebody changed the release $tag while its gate ran, and its page is '$state' now; look at it before you run this again"
+[[ "$(baseline_now)" == "$(cat "$work/baseline")" ]] ||
+  die "the Latest or taken-back release set changed while the gate ran; run the gate again"
+release_with_etag "$tag" "$work/release.json" || die "cannot read the release $tag"
+[[ "$(jq .prerelease "$work/release.json")" == true ]] || die "somebody changed the release $tag while its gate ran; run this again"
 jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
-edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}'
+# If take-back changed this release after the read, GitHub rejects the conditional write.
+edit_etag=$etag
+edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' ||
+  die "the release $tag changed while it was being promoted; run the gate again"
+unset edit_etag
 is_known_out=$tag
-has_made_latest=1
 settle

@@ -23,11 +23,13 @@ set -euo pipefail
 tag=
 repo=
 record=
+baseline=
 while (($#)); do
   case "$1" in
     --tag) tag=${2:?}; shift 2 ;;
     --repo) repo=${2:?}; shift 2 ;;
     --record) record=${2:?}; shift 2 ;;
+    --baseline) baseline=${2:?}; shift 2 ;;
     *) echo "promotion-gate: unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -111,6 +113,12 @@ back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not
 # Those between Latest and this version, in order.
 back=$(printf '%s\n' "$latest" "$back" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
   awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
+if [[ -n "$baseline" ]]; then
+  {
+    printf 'latest=%s\n' "$latest"
+    printf 'taken-back=%s\n' "$back"
+  } > "$baseline"
+fi
 compared=
 formats=
 for old in $latest $back; do

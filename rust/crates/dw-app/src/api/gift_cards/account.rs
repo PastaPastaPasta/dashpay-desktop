@@ -45,13 +45,13 @@ impl Context<'_> {
 
     pub async fn signup(
         &self,
-        info: GiftSignup,
+        email: &str,
         terms_accepted: bool,
     ) -> Result<GiftAccount, AppError> {
         if !terms_accepted {
             return Err(fail("Accept the PiggyCards terms and conditions first."));
         }
-        let info = info.checked()?;
+        let signup = GiftSignup::new(email)?;
         let book = self.store.read().await?;
         if book
             .session
@@ -61,16 +61,16 @@ impl Context<'_> {
         {
             return Err(fail("Sign out of PiggyCards before changing accounts."));
         }
-        self.request_code(info).await
+        self.request_code(signup).await
     }
 
-    async fn request_code(&self, info: GiftSignup) -> Result<GiftAccount, AppError> {
-        let created = self.piggy.signup(&info).await?;
+    async fn request_code(&self, signup: GiftSignup) -> Result<GiftAccount, AppError> {
+        let created = self.piggy.signup(&signup.email).await?;
         if created.user_id.trim().is_empty() || created.user_id.len() > 128 {
             return Err(fail("PiggyCards did not return a user ID."));
         }
         let account = Account {
-            signup: info,
+            signup,
             user_id: created.user_id,
             password: created.generated_password,
         };
