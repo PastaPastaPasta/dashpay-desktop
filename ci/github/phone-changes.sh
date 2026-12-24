@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # ci.yml (changes), on a pull request: do the changed files need android-check, ios-check and phone-ui? Prints android=,
 # ios= and suite= (docs/ci.md, "The phone app"). Compares HEAD, the merge commit, with its first parent.
+# With DRAFT=true, a draft, none of them is.
 set -euo pipefail
 
 # What the phone builds compile. Tests, the CLI and the fuzz targets are not in the phone app.
@@ -27,4 +28,5 @@ while IFS= read -r -d '' f; do
   if [[ $f =~ $suite_itself ]]; then suite=true; fi
 done < "$list"
 [[ $any == true ]] || android=true ios=true suite=true
+[[ ${DRAFT:-false} != true ]] || android=false ios=false suite=false
 printf 'android=%s\nios=%s\nsuite=%s\n' "$android" "$ios" "$suite"

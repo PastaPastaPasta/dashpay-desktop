@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests ci/github/pr-jobs.sh on merge commits in a throwaway repository. No network.
+# Tests ci/github/pr-jobs.sh, and phone-changes.sh on a draft, on merge commits in a throwaway repository, and the check
+# in ci.yml that wants every job a pull request needs. No network.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
@@ -99,6 +100,42 @@ expect "the rest of that manifest does not" "fees=false" $engine/Cargo.toml 's/f
 expect "a new Platform revision does" "fees=true crates=" rust/Cargo.toml 's/rev = "1"/rev = "2"/'
 expect "another dependency does not" "fees=false crates=" rust/Cargo.toml 's/serde = "1"/serde = "2"/'
 FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" "rust=true ui=true crates=" rust/crates/dw-units/src/lib.rs 's/x/y/'
+
+none="lint=false rust=false renderer=false ui=false guard=false crates= fees=false"
+DRAFT=true expect "a draft runs nothing" "$none" $engine/src/platform/credit_costs.rs 's/x/y/'
+DRAFT=true expect "nor for the renderer and its UI tests" "$none" "$css" 's/x/y/'
+DRAFT=false expect "a pull request that is ready does" "rust=true lint=true renderer=true" $engine/src/platform/credit_costs.rs 's/x/y/'
+phone() { DRAFT=$1 "$here/phone-changes.sh" | paste -sd' '; }
+if [[ $(phone false) == "android=true "* && $(phone true) == "android=false ios=false suite=false" ]]; then
+  echo "ok: a draft compiles no phone app"
+else echo "FAIL: the phone checks of a draft: $(phone true); once ready: $(phone false)"; fail=1; fi
+
+# The step of ci.yml's required "Rust tests (Linux)" that stands for every job. GitHub counts a skipped one as passed.
+awk '/^      - name: Require every job this run needs$/ { step = 1 } step && /^        run: \|$/ { run = 1; next }
+  run && /^ {0,9}[^ ]/ { exit } run' "$here/../../.github/workflows/ci.yml" | sed 's/^ \{10\}//' > "$work/gate.sh"
+grep -q expect "$work/gate.sh" || { echo "FAIL: no such step in ci.yml"; fail=1; }
+gate() { # gate <name> <pass|fail> <VAR=value...>: over a green run of a pull request that needs all but the fee bounds
+  local got=pass name=$1 want=$2
+  shift 2
+  env GITHUB_EVENT_NAME=pull_request DRAFT=false RUST_NEEDED=true BUILD=success LIBRARY=success INTEGRATION=success \
+    FEES=skipped FEES_NEEDED=false LINT=success LINT_NEEDED=true RENDERER=success RENDERER_NEEDED=true "$@" \
+    bash -eo pipefail "$work/gate.sh" > /dev/null || got=fail
+  if [[ $got == "$want" ]]; then echo "ok: $name"; else echo "FAIL: $name: expected $want, got $got"; fail=1; fi
+}
+no_rust=(RUST_NEEDED=false BUILD=skipped LIBRARY=skipped INTEGRATION=skipped)
+gate "every job passed" pass
+gate "a renderer change needs no Rust job" pass "${no_rust[@]}" LINT=skipped LINT_NEEDED=false
+gate "a document needs no job" pass "${no_rust[@]}" LINT=skipped LINT_NEEDED=false RENDERER=skipped RENDERER_NEEDED=false
+for job in BUILD LIBRARY INTEGRATION LINT RENDERER; do
+  for result in failure cancelled skipped; do gate "$job needed, $result" fail "$job=$result"; done
+done
+gate "the fee bounds needed and passed" pass FEES=success FEES_NEEDED=true
+gate "the fee bounds needed, skipped" fail FEES_NEEDED=true
+unknown=(RUST_NEEDED= FEES_NEEDED= LINT_NEEDED= RENDERER_NEEDED=)
+gate "without an answer every job runs" pass "${unknown[@]}"
+gate "without an answer a skipped one fails" fail "${unknown[@]}" LINT=skipped
+gate "main reports a red lint once" pass GITHUB_EVENT_NAME=push DRAFT= LINT=failure
+gate "a draft's own job passes, under another name" pass DRAFT=true "${no_rust[@]}"
 
 # Every file outside its package that Rust code names runs the tests of the package that names it. Left out: testdata/
 # but for its documents, which runs the whole workspace, and the scans that the Rust jobs run whichever packages changed

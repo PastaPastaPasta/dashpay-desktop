@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # What a pull request runs, by its changed files (docs/ci.md, "Pull request checks"): ci.yml's and ui.yml's `changes`
 # jobs. Run it on the pull request's merge commit, with its first parent. It prints the jobs' outputs as key=value lines,
-# and each file's kind on stderr.
+# and each file's kind on stderr. With DRAFT=true, as ci.yml sets it on a draft, no job is to run (docs/ci.md, "Drafts").
 set -euo pipefail
 # Restore full per-PR CI on funds paths before RC (11-30) / 1.0: set this to "true".
 FUNDS_FULL_SUITE=${FUNDS_FULL_SUITE:-false}
@@ -97,5 +97,6 @@ done < "$changed"
 # A new Platform revision can change what Platform charges (#2687).
 pin=$(git diff -U0 HEAD^1 HEAD -- rust/Cargo.toml rust/Cargo.lock)
 if grep -qE '^[-+].*github\.com/[^/"]+/platform["?]' <<< "$pin"; then fees=true; fi
+[[ ${DRAFT:-false} != true ]] || lint=false rust=false renderer=false ui=false guard=false fees=false crates=""
 printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
   "$lint" "$rust" "$renderer" "$ui" "$guard" "${crates# }" "$fees"
