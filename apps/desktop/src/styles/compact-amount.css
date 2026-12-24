@@ -284,11 +284,7 @@
 /* ------------------------------------------------------------------ longer languages, a narrow phone, large text */
 
 /* One-line labels whose words are longer than English's: at most the share of the screen's width at which the longest
-   still fits, so only a large text size on a narrow phone reaches it (the shortcuts, 390 wide: from 14 px). */
-[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .shortcut-title {
-  font-size: min(var(--ph-footnote-size), 3.62vw);
-}
-
+   still fits, so only a large text size on a narrow phone reaches it. */
 [data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.ph-group-title, .page-settings .settings-card-title) {
   font-size: min(var(--dw-type-footnote-medium-size), 3.75vw);
 }

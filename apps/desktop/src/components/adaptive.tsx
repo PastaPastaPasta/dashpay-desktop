@@ -92,6 +92,52 @@ export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean
   });
 }
 
+/** The smallest a shortcut's name is drawn on a phone, in px. */
+const TITLE_SMALLEST = 11;
+
+/** A phone's row of shortcuts, each name on one line under its glyph: where one is wider than its tile, the row's names
+ * step down together until all are whole (`--title-fit`). Where even the smallest is too wide they take a second line at a
+ * space (`data-wraps="words"`), and only a single word too long for that is broken (`"anywhere"`). */
+export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
+  const fitted = useRef("");
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || !drawn || typeof ResizeObserver === "undefined") return;
+    const titles = [...el.querySelectorAll<HTMLElement>(".shortcut-title")];
+    // Offsets, not client rects: a slot being dragged is drawn larger.
+    const fits = () =>
+      titles.every((title) => {
+        const tile = title.parentElement!;
+        const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(tile);
+        const room = Math.ceil(tile.clientWidth - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd));
+        return Math.max(title.offsetWidth, title.scrollWidth) <= room && title.offsetHeight < 2.5 * parseFloat(getComputedStyle(title).lineHeight);
+      });
+    const fit = () => {
+      const now = [el.clientWidth, getComputedStyle(document.documentElement).fontSize, ...titles.map((title) => title.textContent)].join("|");
+      if (titles.length === 0 || (now === fitted.current && fits())) return;
+      fitted.current = now;
+      el.style.removeProperty("--title-fit");
+      delete el.dataset.wraps;
+      const most = parseFloat(getComputedStyle(titles[0]).fontSize);
+      const stepDown = () => {
+        for (let size = most; size > TITLE_SMALLEST && !fits(); ) {
+          size = Math.max(size - 1, TITLE_SMALLEST);
+          el.style.setProperty("--title-fit", String(size / most));
+        }
+        return fits();
+      };
+      if (stepDown()) return;
+      el.style.removeProperty("--title-fit");
+      el.dataset.wraps = "words";
+      if (!stepDown()) el.dataset.wraps = "anywhere";
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    for (const box of [el, ...titles]) seen.observe(box);
+    return () => seen.disconnect();
+  });
+}
+
 /** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
  * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
  * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row

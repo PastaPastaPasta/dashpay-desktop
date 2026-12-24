@@ -182,7 +182,7 @@
   "activity.sourceRow.registrationRefund": "Возврат оплаты имени пользователя",
   "activity.sourceRow.replaced": "Заменено повторной попыткой",
   "activity.sourceRow.shieldedChange": "Сдача на экранированном балансе",
-  "activity.sourceRow.shieldedPaid": "Оплачено с экранированного баланса",
+  "activity.sourceRow.shieldedPaid": "Оплачено с экраниро­ванного баланса",
   "activity.sourceRow.shieldedReceived": "Получено на экраниро­ванный",
   "activity.sourceRow.shieldedSent": "Отправлено с экраниро­ванного",
   "activity.sourceRow.shieldedSentToPlatform": "Отправлено в Platform",

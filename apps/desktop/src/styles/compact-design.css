@@ -756,10 +756,28 @@
   transition: none;
 }
 
+/* Whole names: components/adaptive.tsx's useTitleFit steps a row's down together, or lets them take a second line. */
 [data-layout="compact"] .shortcut-title {
-  font-size: var(--ph-footnote-size);
+  max-width: none;
+  overflow: visible;
+  font-size: calc(var(--title-fit, 1) * var(--ph-footnote-size));
   font-weight: var(--ph-weight-medium);
   line-height: var(--ph-footnote-line);
+}
+
+[data-layout="compact"] [data-wraps] .shortcut-title {
+  max-width: 100%;
+  text-wrap: balance;
+  white-space: normal;
+}
+
+[data-layout="compact"] [data-wraps="anywhere"] .shortcut-title {
+  overflow-wrap: anywhere;
+  hyphens: auto;
+}
+
+[data-layout="compact"] .shortcut-item {
+  justify-content: flex-start;
 }
 
 /* The user's shortcut back where the Back up tile was, once the backup is made: it fades in,
@@ -2521,7 +2539,7 @@
     grid-row: 2;
     grid-column: 2 / span 2;
     max-width: 14ch;
-    font-size: max(min(10px, 10rem / 16), var(--strip-fit, 1) * 10rem / 16);
+    font-size: max(11px, var(--strip-fit, 1) * 10rem / 16);
     line-height: calc(13rem / 16);
     text-wrap: balance;
   }

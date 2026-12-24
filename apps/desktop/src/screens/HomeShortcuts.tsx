@@ -15,6 +15,7 @@ import { navigate, openActivity, openExplore, openPayForm, openScanner, ui, useU
 import { available, backupTileSlot, keepsTile, moveShortcut, moveShortcutTo, placeShortcut, selectedSlot, shownShortcuts, withShortcuts, type ShortcutContext, type ShortcutId } from "../app/shortcuts";
 import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { useVaultLockGuard } from "../app/vaultLockGuard";
+import { useTitleFit } from "../components/adaptive";
 import { DashButton, GlyphIcon, Icon, VisuallyHidden } from "../components/basics";
 import { VectorIcon, type VectorName } from "../components/icons/vector";
 import type { UsedIcon } from "../components/icons";
@@ -262,10 +263,13 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
   const [returning, returned] = useReturning(walletId, tile, tileSlot);
   const [editing, setEditing] = useState<number | null>(null);
   const press = useLongPress(setEditing);
+  const card = useRef<HTMLElement>(null);
+  useTitleFit(card, compact);
   return (
     <>
       <div className="shortcut-anchor">
       <nav
+        ref={card}
         className="shortcut-card is-editable"
         aria-label={t("home.shortcuts.label")}
         data-testid="shortcut-card"
@@ -395,6 +399,8 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   };
   const isDefault = bar.join() === shownShortcuts(undefined, ctx).join();
   const compact = useCompact();
+  const slots = useRef<HTMLDivElement>(null);
+  useTitleFit(slots, compact);
   const { dragging, props: drag } = useSlotDrag(bar.length, (from, over) => {
     const to = over;
     if (to === from || !allowed(moveShortcutTo(bar, from, to))) return;
@@ -404,7 +410,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
   });
   return (
     <Sheet title={t("home.shortcuts.editor.title")} width="small" testId="shortcut-editor" onClose={onClose}>
-      <div className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from}>
+      <div ref={slots} className="shortcut-slots" role="radiogroup" aria-label={t("home.shortcuts.editor.slots")} data-testid="shortcut-slots" data-dragging={dragging?.from}>
         {bar.map((id, i) =>
           tile && i === held ? (
             <button

@@ -1,0 +1,90 @@
+import { expect, test, type Page } from "./base";
+import { LANGS } from "../languageFit";
+import { openPhone, settle } from "./phone";
+
+// Home's four shortcuts name where they lead. Each name is whole, at 11 px or more and clear of the next, at every text
+// size, in every language, whatever the user put there; and a tile is never a smaller target for it.
+
+/** Every destination a phone's bar can hold, in bars of four. */
+const BARS = [
+  ["receive", "send", "scan", "transfer"],
+  ["payContact", "requestAmount", "swap", "stores"],
+  ["atms", "buyDash", "shielded", "backup"],
+  ["activity", "lock", "coinJoin", "receive"],
+];
+
+/** Opens Home again with the bar as the user arranged it. */
+async function setBar(page: Page, bar: string[]) {
+  await page.evaluate((ids) => {
+    const { world } = window.__dwFixture!;
+    world.settings.ui = { ...world.settings.ui, homeShortcuts: { [world.wallets[0].summary.walletId]: ids } };
+    (window as unknown as { before?: true }).before = true;
+    window.__dwFixture!.relaunch();
+  }, bar);
+  await page.waitForFunction(() => !(window as unknown as { before?: true }).before);
+  await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item')).toHaveCount(4);
+}
+
+/** What is wrong with the names in `row`, and each tile's smallest side. */
+const read = (page: Page, row: string) =>
+  page.getByTestId(row).evaluate((el) => {
+    const wrong: string[] = [];
+    const drawn = [...el.querySelectorAll<HTMLElement>(".shortcut-title")].map((title) => {
+      const range = document.createRange();
+      range.selectNodeContents(title);
+      const text = range.getBoundingClientRect();
+      const tile = title.parentElement!.getBoundingClientRect();
+      const says = `“${title.textContent}”`;
+      const size = parseFloat(getComputedStyle(title).fontSize);
+      if (text.left < tile.left - 0.5 || text.right > tile.right + 0.5) wrong.push(`${says} is ${Math.round(text.width)} px wide in a tile of ${Math.round(tile.width)}`);
+      if (text.bottom > tile.bottom + 0.5) wrong.push(`${says} leaves its tile at the bottom`);
+      if (getComputedStyle(title).overflowX !== "visible" && title.scrollWidth > title.clientWidth) wrong.push(`${says} is cut`);
+      if (size < 10.99) wrong.push(`${says} is ${size} px high`);
+      if (Math.min(tile.width, tile.height) < 44) wrong.push(`the tile of ${says} is ${Math.round(tile.width)} × ${Math.round(tile.height)}`);
+      return { says, text, size, lines: Math.round(text.height / parseFloat(getComputedStyle(title).lineHeight)) };
+    });
+    drawn.forEach((a, i) => drawn.slice(i + 1).forEach((b) => {
+      const gap = Math.max(a.text.left, b.text.left) - Math.min(a.text.right, b.text.right);
+      if (gap < 4) wrong.push(`${a.says} is ${Math.round(gap)} px from ${b.says}`);
+    }));
+    if (new Set(drawn.map((d) => d.size)).size > 1) wrong.push("the names have different sizes");
+    return { wrong, lines: Math.max(...drawn.map((d) => d.lines)), size: drawn[0].size };
+  });
+
+for (const bar of BARS)
+  for (const width of [320, 360, 390])
+    for (const scale of [1, 1.3, 1.5])
+      test(`the names of ${bar.join(", ")} are whole in every language, ${width} wide, text ×${scale}`, async ({ page }) => {
+        await page.setViewportSize({ width, height: 640 });
+        await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+        await setBar(page, bar);
+        const found: string[] = [];
+        for (const lang of ["en", ...LANGS]) {
+          await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+          await expect(page.locator("html")).toHaveAttribute("lang", lang);
+          await settle(page);
+          const { wrong, lines } = await read(page, "shortcut-card");
+          found.push(...wrong.map((what) => `${lang}: ${what}`));
+          if (bar === BARS[0] && lang === "en" && lines > 1) found.push("en: a name takes two lines");
+        }
+        expect(found).toEqual([]);
+      });
+
+for (const width of [320, 390])
+  for (const scale of [1, 1.5])
+    test(`the editor's row of shortcuts has whole names too, ${width} wide, text ×${scale}`, async ({ page }) => {
+      await page.setViewportSize({ width, height: 640 });
+      await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+      await setBar(page, BARS[1]);
+      await page.getByTestId("shortcut-edit").focus();
+      await page.keyboard.press("Enter");
+      await expect(page.getByTestId("shortcut-slots")).toBeVisible();
+      const found: string[] = [];
+      for (const lang of ["en", ...LANGS]) {
+        await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
+        await settle(page);
+        found.push(...(await read(page, "shortcut-slots")).wrong.map((what) => `${lang}: ${what}`));
+      }
+      expect(found).toEqual([]);
+    });
