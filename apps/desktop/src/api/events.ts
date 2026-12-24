@@ -15,6 +15,7 @@ import { mnKeys } from "../masternodes/queries";
 import { onTopUpSettled } from "../dashpay/topup";
 import { onWithdrawSettled } from "../dashpay/withdraw";
 import { HeldNews } from "../payments/heldNews";
+import { forgetUnsent } from "../screens/pay/unsent";
 import { announceReceived, forgetReceived, LOOKUP_TIMEOUT_MS, sealReceived } from "../payments/received";
 import { recordPlatformFundProgress } from "../platform/fund";
 import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
@@ -267,6 +268,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "walletRemoved") {
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
+      forgetUnsent(event.walletId);
       // A wallet added again with the same id is a restore, not the one created here.
       forgetCreatedWallet(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
@@ -277,6 +279,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "sessionOpened" || event.kind === "sessionClosed" || (event.kind === "vaultLockState" && event.state === "noVault")) {
       heldNews.clear();
       forgetReceived();
+      forgetUnsent();
     }
     // A notice's detail can name a wallet or an asset lock: not while locked.
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
@@ -331,7 +334,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         predicate: (query) => {
           const quote = query.state.data as MnWithdrawalQuote | undefined;
           return [quote?.ownerDestination, quote?.payoutDestination].some((destination) =>
-            destination?.kind === "checking" && (destination.reason === "platform_behind" || destination.reason === "unverified"));
+            destination?.kind === "checking" && ["platform_behind", "unverified", "unknown_protocol"].includes(destination.reason));
         },
       }, { cancelRefetch: false });
     }
@@ -356,7 +359,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
           queryKey[0] === keys.shieldLocks("")[0]
         )
           void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
-        else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
+        else if (queryKey === keys.dashpayAll) {
+          void client.invalidateQueries({ queryKey });
+          void client.invalidateQueries({ queryKey: keys.ownTipsAll, predicate: (q) => q.state.status === "error" }, { cancelRefetch: false });
+        } else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
         else {
           const now = Date.now();
           if (reconcile === undefined) reconcileBy = now + RECONCILE_MAX_WAIT_MS;

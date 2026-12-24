@@ -1273,18 +1273,19 @@ impl DeviceUnlock {
         {
             availability.reason = Some(r);
         }
-        // Whether the slot's key is there; `unknown` answers a state that
-        // can't be read, other than a key the store says is lost.
-        let present = |slot: Option<&Slot>, unknown: bool| {
+        // Whether the slot's key is there; `None` for a state that can't be
+        // read, other than a key the store says is lost.
+        let present = |slot: Option<&Slot>| {
             let store = Arc::clone(&store);
             let label = slot.map(|s| s.label.clone());
             async move {
                 let Some(label) = label else {
-                    return false;
+                    return Some(false);
                 };
                 match blocking(move || store.key_state(&label)).await {
-                    Ok(state) => state == DeviceKeyState::Present,
-                    Err(e) => unknown && e.code_str() != AppCode::DeviceUnlockKeyLost.as_str(),
+                    Ok(state) => Some(state == DeviceKeyState::Present),
+                    Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(false),
+                    Err(_) => None,
                 }
             }
         };
@@ -1304,13 +1305,13 @@ impl DeviceUnlock {
                         ..PinState::default()
                     },
                 };
-                let biometric = self
-                    .slot(dir, SlotKind::PinBiometric, vault_id)
-                    .await
-                    .ok()
-                    .flatten();
-                let biometric_present =
-                    !state.destroyed && present(biometric.as_ref(), false).await;
+                let biometric = self.slot(dir, SlotKind::PinBiometric, vault_id).await;
+                let biometric_present = match biometric {
+                    _ if state.destroyed => Some(false),
+                    Ok(slot) => present(slot.as_ref()).await,
+                    Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(false),
+                    Err(_) => None,
+                };
                 return Ok(DeviceUnlockStatus {
                     available: availability.available(),
                     reason: availability.reason,
@@ -1318,9 +1319,10 @@ impl DeviceUnlock {
                     protected: true,
                     // A PIN that can't open the wallet (invalidated, or gone on a
                     // wallet never backed up), while the biometric item still
-                    // opens it, is not a lost wallet.
-                    key_lost: (state.destroyed || state.invalidated) && !biometric_present,
-                    biometric_unlock: biometric_present,
+                    // opens it, is not a lost wallet; nor while that item can't be read.
+                    key_lost: (state.destroyed || state.invalidated)
+                        && biometric_present == Some(false),
+                    biometric_unlock: biometric_present == Some(true),
                     pin: true,
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
@@ -1335,7 +1337,7 @@ impl DeviceUnlock {
         // passphrase vault.
         let (protected, key_lost) = if encrypted {
             match self.slot(dir, SlotKind::Device, vault_id.clone()).await {
-                Ok(Some(slot)) => (true, !present(Some(&slot), true).await),
+                Ok(Some(slot)) => (true, present(Some(&slot)).await == Some(false)),
                 Ok(None) => (false, false),
                 Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => (true, true),
                 Err(e) => return Err(e),
@@ -1351,7 +1353,7 @@ impl DeviceUnlock {
         } else {
             None
         };
-        let biometric_unlock = present(biometric.as_ref(), false).await;
+        let biometric_unlock = present(biometric.as_ref()).await == Some(true);
         Ok(DeviceUnlockStatus {
             available: availability.available(),
             reason: availability.reason,
@@ -2581,6 +2583,7 @@ pub(crate) mod fake {
     pub struct FakeStore {
         pub entries: Mutex<HashMap<String, Zeroizing<Vec<u8>>>>,
         pub invalidated: Mutex<Vec<String>>,
+        pub unreadable: Mutex<Vec<String>>,
         pub script: Mutex<VecDeque<Outcome>>,
         pub prompts: Mutex<Vec<String>>,
         pub last_prompt: Mutex<Option<DevicePrompt>>,
@@ -2870,6 +2873,9 @@ pub(crate) mod fake {
             let _main = self.on_main();
             if let Some(e) = self.state_error.lock().unwrap().clone() {
                 return Err(e);
+            }
+            if self.unreadable.lock().unwrap().iter().any(|l| l == label) {
+                return Err(DeviceStoreError::Failed("the store does not answer".into()));
             }
             if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
                 return Ok(DeviceKeyState::Invalidated);

@@ -4443,7 +4443,20 @@ fn backup_and_import_commands_open_only_dialog_chosen_or_listed_paths() {
     );
     // An automatic backup in the backup directory becomes accepted once listed by automatic_backups.
     let auto_file = backup_dir.join(format!("{w_restored}.2026-01-01-00-00.dwbackup"));
-    std::fs::copy(&unchosen_backup, &auto_file).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let written = loop {
+        let made = std::fs::read_dir(&backup_dir).unwrap().find_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            (name.starts_with(&format!("{w_restored}.")) && name.ends_with(".dwbackup"))
+                .then(|| backup_dir.join(name))
+        });
+        if let Some(path) = made {
+            break path;
+        }
+        assert!(until > std::time::Instant::now(), "no automatic backup");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    std::fs::copy(written, &auto_file).unwrap();
     demo.err(
         "restore_backup",
         json!({ "path": path_str(&auto_file), "passphrase": "pw" }),
@@ -4617,6 +4630,7 @@ fn a_forms_refusals_are_not_logged() {
         "open_network",
         "check_for_update",
         "create_wallet",
+        "dex_order_save",
     ] {
         assert!(!is_a_forms_answer(sent, "internal"), "{sent}");
     }

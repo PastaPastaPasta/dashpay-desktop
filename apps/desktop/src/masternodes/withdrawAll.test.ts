@@ -75,6 +75,7 @@ describe("an evonode's part in Withdraw all rewards", () => {
     expect(reason(quote("b1", { payoutDestination: { kind: "checking", reason: "platform_behind" } }))).toBe("checking");
     expect(reason(quote("b1", { payoutDestination: { kind: "checking", reason: "unverified" } }))).toBe("unverified");
     expect(reason(ownerOnly("b1", { ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } }))).toBe("p2sh");
+    expect(reason(ownerOnly("b1", { ownerDestination: { kind: "checking", reason: "unknown_protocol" } }))).toBe("update");
     expect(reason(ownerOnly("b1", { ownerDestination: null }))).toBe("checking");
   });
 

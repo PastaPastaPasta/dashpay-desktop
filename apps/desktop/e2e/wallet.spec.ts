@@ -535,6 +535,21 @@ test.describe("Pay", () => {
     expect(cap).toMatchObject({ kind: "payment", maxDuffs: debit });
   });
 
+  test("coin control: Max of a chosen coin covers its fee, and the list says so", async ({ page }) => {
+    await open(page);
+    await fillPayment(page, PAYEE, "0.01");
+    await openPaySection(page, "pay-more-options");
+    await page.getByTestId("coin-choice-selected").check();
+    await page.getByTestId("coin-table").locator("tbody tr").filter({ hasText: "0.19698287" }).locator("input").check();
+    await page.getByTestId("coins-done").click();
+    await page.getByTestId("pay-max").click();
+    await expect(page.getByTestId("pay-amount")).toHaveValue("0.19698287");
+    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000192");
+    await page.getByTestId("coin-choose").click();
+    await expect(page.getByTestId("coin-summary")).toContainText("0.000192");
+    await expect(page.getByTestId("coin-insufficient")).toBeHidden();
+  });
+
   test("a fully mixed payment refused as an absurd fee offers Subtract fee (MX-FEE)", async ({ page }) => {
     await open(page);
     // Re-smoke 2 §3c: two fully mixed 0.100001 coins; 0.1 without Subtract fee leaves 0.100002 as fee.
@@ -1095,7 +1110,7 @@ test.describe("Activity", () => {
     await page.getByTestId("tx-abandon").click();
     await page.getByTestId("tx-abandon-confirm").click();
     await expect(page.getByTestId("tx-action-note")).toHaveText(
-      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in Main, so Abandon and Remove unconfirmed transactions are unavailable in every wallet until it's fixed. To fix it, you'll remove Main and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Main and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove unconfirmed transactions in any wallet.",
     );
     await expect(page.getByTestId("tx-detail")).not.toContainText("Abandoned");
     expect(errors).toEqual([]);

@@ -260,6 +260,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "draftAbandon",
   "closeDraft",
   "bitrefillGiftCardCancelSignIn",
+  // A phone's copy of a file it picked may hold keys: a lock ends its import, and the copy goes.
+  "forgetPickedFile",
   "quitApp",
   "restartApp",
   "openProjectLink",

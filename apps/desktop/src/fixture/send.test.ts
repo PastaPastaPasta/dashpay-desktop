@@ -271,6 +271,32 @@ describe("fixture send engine", () => {
     });
   });
 
+  it("says of chosen coins what the payment then does with them: short, without change, with change", async () => {
+    const coin = fixture.world.wallets[0].coins.find((u) => u.amount === 19_698_287)!;
+    const said = async (left: number, subtractFee = false) => {
+      const amount = coin.amount - left;
+      const to = { ...pay(amount), subtractFeeFromAmount: subtractFee };
+      const s = await cmd.coinSelectionSummary(W, [coin.outpoint], [{ address: to.address, amount, subtractFee }], null, { kind: "recommended", targetBlocks: 6 }, false);
+      const d = await draftFor(to);
+      await cmd.draftSetSource(d, { kind: "outpoints", outpoints: [coin.outpoint] });
+      const paid = await cmd.draftEstimate(d).then((e) => ({ fee: e.fee, change: e.change ?? 0 }), () => null);
+      return { short: s.insufficientFunds, said: { fee: s.fee, change: s.change }, paid };
+    };
+    const before = await cmd.coinSelectionSummary(W, [coin.outpoint], [], null, { kind: "recommended", targetBlocks: 6 }, false);
+    expect(before).toMatchObject({ bytes: 226, fee: 22_600, afterFee: coin.amount - 22_600, change: 0, changeToFee: false, insufficientFunds: false });
+    expect(await said(19_199)).toEqual({ short: true, said: { fee: 19_200, change: 0 }, paid: null });
+    for (const left of [19_200, 20_000, 22_600, 23_146, 1_000_000]) {
+      const { short, said: s, paid } = await said(left);
+      expect(short, `${left} left`).toBe(false);
+      expect(s, `${left} left`).toEqual(paid);
+    }
+    for (const left of [0, 546, 547, 19_199, 19_200, 1_000_000]) {
+      const { short, said: s, paid } = await said(left, true);
+      expect(short, `${left} left, the recipient pays the fee`).toBe(false);
+      expect(s, `${left} left, the recipient pays the fee`).toEqual(paid);
+    }
+  });
+
   it("requires a passphrase for a spend grant while every payment needs authentication", async () => {
     await expect(cmd.authorize({ kind: "spend", maxDuffs: 1 }, W, { kind: "unencrypted" })).rejects.toMatchObject({ code: "vault.credential_required" });
     await expect(cmd.authorize({ kind: "platformOp", maxDuffs: 1, maxCredits: "1" }, W, { kind: "unencrypted" })).rejects.toMatchObject({

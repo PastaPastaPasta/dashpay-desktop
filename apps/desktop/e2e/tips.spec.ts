@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { sendTerms } from "../src/fixture/pending";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { armed, authorize, createUnsignedFromDetails, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 async function open(page: Page, route: "contacts" | "profile" | "pay", theme: Theme) {
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -94,6 +94,63 @@ for (const theme of FUNCTIONAL_THEMES) {
     await authorize(page, page.getByTestId("tip-confirm"));
     await expect(shielded.getByRole("button", { name: "Publish" })).toBeVisible();
     await shot(page, theme, "removed");
+  });
+
+  test(`the wallet's own news leaves the published addresses' buttons usable · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    const publish = (kind: Kind) => page.getByTestId("tip-" + kind).getByRole("button", { name: "Publish" });
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses").length);
+    const hold = () => page.evaluate(() => { (window as unknown as { answerTips: () => void }).answerTips = window.__dwFixture!.hold("dashpay_tip_addresses", undefined, true); });
+    const answer = () => page.evaluate(() => (window as unknown as { answerTips: () => void }).answerTips());
+    /** Resolves once the renderer has answered the news: the balance under the sheet is read again. */
+    const news = async () => {
+      const seen = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_addresses").length);
+      const before = await seen();
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+      });
+      await expect.poll(seen).toBeGreaterThan(before);
+    };
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    const opened = await reads();
+    await hold();
+    await news();
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    expect(await reads()).toBe(opened);
+    await publish("core").click();
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Checking published addresses…");
+    await expect(publish("platform")).toBeDisabled();
+    await shot(page, theme, "checking");
+    await news();
+    expect(await reads()).toBe(opened + 1);
+    await answer();
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(publish("platform")).toBeEnabled();
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
+    await shot(page, theme, "updated");
+  });
+
+  test(`a published address a lagging node leaves out is read again until it shows · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).click();
+    await page.evaluate(id => {
+      const f = window.__dwFixture!;
+      const tips = f.world.dashpay.tips!;
+      const before = tips[id] ?? { revision: "", core: null, platform: null, shielded: null };
+      const reads = () => f.calls.filter(c => c === "dashpay_tip_addresses").length;
+      let now = before;
+      let lagging = 0;
+      Object.defineProperty(tips, id, { configurable: true, enumerable: true, get: () => (reads() <= lagging ? before : now), set: v => { now = v; lagging = reads() + 1; } });
+    }, IDENTITY.alice);
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
   });
 
   for (const kind of ["core", "platform", "shielded"] as const) {
@@ -266,7 +323,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect.poll(reads).toBeGreaterThan(before);
       await expect(page.getByTestId("pay-found-line")).toBeAttached();
       await expect(page.getByTestId("pay-confirm-user")).toContainText("@mallory");
-      await page.getByTestId(action).click();
+      await (action === "pay-confirm-unsigned" ? createUnsignedFromDetails(page) : page.getByTestId(action).click());
       await expect(page.getByText(/Could not confirm where this username receives payments/)).toBeVisible();
       const calls = await page.evaluate(() => window.__dwFixture!.calls);
       expect(calls.filter(c => ["draft_broadcast", "draft_create_unsigned", "create_unsigned"].includes(c))).toEqual([]);

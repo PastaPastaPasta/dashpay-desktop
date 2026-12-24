@@ -3,14 +3,19 @@
 //!
 //! SPV has no fee estimator: every confirmation target pays one fixed rate,
 //! [`RECOMMENDED_FEE_PER_KB`], well above the minimum relay fee. The policy
-//! says so (`FeeSource::MinimumRelay`) instead of inventing per-target rates.
+//! says so (`FeeSource::Recommended`) instead of inventing per-target rates.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
 
-use dashcore::OutPoint;
+use dashcore::{OutPoint, ScriptBuf};
+use key_wallet::Utxo;
+use key_wallet::wallet::managed_wallet_info::fee::FeeRate;
 
-use crate::send::plan::{dust_threshold, fee_for};
+use crate::send::l1_address;
+use crate::send::plan::{
+    ChangeRule, InputChoice, PlanError, PlanOutput, dust_threshold, fee_for, plan_with, shapes,
+};
 use crate::send::{FeeMode, MAX_FEE_PER_KB, MAX_TX_FEE, MIN_FEE_PER_KB, RECOMMENDED_FEE_PER_KB};
 use crate::{EngineError, NetworkSession, WalletId};
 
@@ -25,7 +30,7 @@ pub const MAX_BROADCAST_RATE_PER_KB: u64 = 10_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeeSource {
     /// Every target pays the same fixed rate (SPV).
-    MinimumRelay,
+    Recommended,
     /// A dashd `estimatesmartfee` data source (not available in M2).
     NodeEstimate,
 }
@@ -49,7 +54,7 @@ pub struct FeePolicy {
 /// The SPV fee policy: every dash-qt target at the recommended rate.
 pub fn fee_policy() -> FeePolicy {
     FeePolicy {
-        source: FeeSource::MinimumRelay,
+        source: FeeSource::Recommended,
         min_relay_per_kb: MIN_FEE_PER_KB,
         max_custom_per_kb: MAX_FEE_PER_KB,
         max_tx_fee: MAX_TX_FEE,
@@ -79,72 +84,87 @@ pub struct CoinSelectionSummary {
     pub unavailable: Vec<OutPoint>,
 }
 
-/// Size of a P2PKH input in dash-qt's estimate.
-const INPUT_BYTES: u64 = 148;
-/// Size of a P2PKH output in dash-qt's estimate.
-const OUTPUT_BYTES: u64 = 34;
-/// Version, locktime and counts in dash-qt's estimate.
-const OVERHEAD_BYTES: u64 = 10;
-/// Script length dash-qt's dust check assumes for change (a 24-byte push).
+/// A P2PKH script: the automatic change's, and a recipient's whose address is
+/// not known.
 const CHANGE_SCRIPT_LEN: usize = 25;
 
-/// `CoinControlDialog::updateLabels` over the values of the selected coins
-/// that are still unspent. `fee_rate_per_kb` is the rate the payment pays.
-/// dash-qt's subtract-fee-from-amount adjustment is not applied: the summary
-/// describes the plain payment.
-pub(crate) fn summarize(
-    values: &[u64],
-    pay_amounts: &[u64],
-    fee_rate_per_kb: u64,
+/// A recipient of the payment coin control sums up, as far as it is entered.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct SummaryRecipient {
+    /// One that is missing, or no Dash address yet, counts as an ordinary
+    /// (P2PKH) one.
+    pub address: Option<String>,
+    pub amount: u64,
+    pub subtract_fee: bool,
+}
+
+/// `CoinControlDialog::updateLabels` over the selected coins that are still
+/// unspent. The size, the fee, the change and whether the coins pay are those
+/// of the plan of a payment from them ([`plan_with`]), not dash-qt's estimate.
+/// Before an amount is entered, a payment with change is assumed.
+fn summarize(
+    coins: &[Utxo],
+    outputs: &[PlanOutput],
+    change_len: usize,
+    rate: FeeRate,
     all_change_to_fee: bool,
 ) -> CoinSelectionSummary {
-    let quantity = values.len() as u64;
-    let amount: u64 = values.iter().copied().fold(0u64, u64::saturating_add);
-    let pay: u64 = pay_amounts.iter().copied().fold(0u64, u64::saturating_add);
+    let amount = (coins.iter().map(Utxo::value)).fold(0u64, u64::saturating_add);
+    let pays = outputs.iter().any(|o| o.amount > 0);
     let mut s = CoinSelectionSummary {
-        quantity: u32::try_from(quantity).unwrap_or(u32::MAX),
+        quantity: u32::try_from(coins.len()).unwrap_or(u32::MAX),
         amount,
         ..Default::default()
     };
-    if quantity == 0 {
-        s.insufficient_funds = pay > 0;
+    if coins.is_empty() {
+        s.insufficient_funds = pays;
         return s;
     }
-    // Always assume one change output; with no recipients, two outputs.
-    let outputs = if pay_amounts.is_empty() {
-        2
-    } else {
-        pay_amounts.len() as u64 + 1
+    let sizes = || {
+        let mut lens: Vec<usize> = outputs.iter().map(|o| o.script.len()).collect();
+        if lens.is_empty() {
+            lens.push(CHANGE_SCRIPT_LEN);
+        }
+        shapes(&lens, change_len, coins.len())
     };
-    let mut bytes = INPUT_BYTES * quantity + OUTPUT_BYTES * outputs + OVERHEAD_BYTES;
-    let rate = key_wallet::wallet::managed_wallet_info::fee::FeeRate::new(fee_rate_per_kb);
-    let mut fee = fee_for(rate, bytes as usize).unwrap_or(u64::MAX);
-    let mut change: i128 = 0;
-    if pay > 0 {
-        change = i128::from(amount) - i128::from(pay);
-        s.insufficient_funds = change < i128::from(fee);
-        if all_change_to_fee && change > 0 {
+    let sized = |size: usize| (size, fee_for(rate, size).unwrap_or(u64::MAX));
+    let (size, fee) = if pays {
+        let rule = match all_change_to_fee {
             // CoinJoin page: every bit of change is paid as fee.
-            fee = fee.max(u64::try_from(change).unwrap_or(u64::MAX));
-            change = 0;
-            s.change_to_fee = true;
-        } else {
-            change -= i128::from(fee);
+            true => ChangeRule::Never,
+            false => ChangeRule::Above(0),
+        };
+        match plan_with(
+            InputChoice::UseAll(coins),
+            outputs,
+            rate,
+            change_len,
+            0,
+            rule,
+        ) {
+            Ok(plan) => {
+                s.change = plan.change.unwrap_or(0);
+                s.change_to_fee = plan.change.is_none() && plan.left_over(rate) > 0;
+                (plan.estimated_size, plan.fee)
+            }
+            Err(e) => {
+                s.insufficient_funds = matches!(
+                    e,
+                    PlanError::AmountExceedsBalance { .. }
+                        | PlanError::AmountWithFeeExceedsBalance { .. }
+                );
+                sized(sizes().without_change)
+            }
         }
-        if change > 0 && (change as u64) < dust_threshold(CHANGE_SCRIPT_LEN) {
-            fee = fee.saturating_add(change as u64);
-            change = 0;
-            s.change_to_fee = true;
-        }
-        if change <= 0 {
-            bytes -= OUTPUT_BYTES;
-        }
-    }
-    s.bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
+    } else {
+        sized(sizes().with_change)
+    };
+    s.bytes = u32::try_from(size).unwrap_or(u32::MAX);
     s.fee = fee;
-    s.change = u64::try_from(change.max(0)).unwrap_or(u64::MAX);
     s.after_fee = amount.saturating_sub(fee);
-    s.fee_tolerance_per_input = (fee + bytes / 2).checked_div(bytes).unwrap_or(0);
+    s.fee_tolerance_per_input = (fee.saturating_add(size as u64 / 2))
+        .checked_div(size as u64)
+        .unwrap_or(0);
     s
 }
 
@@ -184,18 +204,36 @@ pub(crate) fn asset_lock_fee_bound(inputs: usize) -> u64 {
 }
 
 impl NetworkSession {
-    /// The coin-control summary for `outpoints` paying `pay_amounts` at
-    /// `fee` (QT-072/074). Selected coins that are no longer unspent coins of
-    /// the wallet are listed in `unavailable` and left out of the sums.
+    /// The coin-control summary for `outpoints` paying `recipients` at `fee`,
+    /// with change to `change_address` or the wallet's own (QT-072/074). An
+    /// address that is no Dash address counts as an ordinary (P2PKH) one.
+    /// Selected coins that are no longer unspent coins of the wallet are
+    /// listed in `unavailable` and left out of the sums.
     pub async fn coin_selection_summary(
         self: &Arc<Self>,
         wallet_id: WalletId,
         outpoints: Vec<OutPoint>,
-        pay_amounts: Vec<u64>,
+        recipients: Vec<SummaryRecipient>,
+        change_address: Option<String>,
         fee: FeeMode,
         all_change_to_fee: bool,
     ) -> Result<CoinSelectionSummary, EngineError> {
-        let rate = fee.rate()?.as_sat_per_kb();
+        let rate = fee.rate()?;
+        let network = self.network.core_network();
+        let script = |address: Option<String>| {
+            address
+                .and_then(|a| l1_address(&a, network).ok())
+                .map(|a| a.script_pubkey())
+        };
+        let change_len = script(change_address).map_or(CHANGE_SCRIPT_LEN, |s| s.len());
+        let outputs: Vec<PlanOutput> = (recipients.into_iter())
+            .map(|r| PlanOutput {
+                script: script(r.address)
+                    .unwrap_or_else(|| ScriptBuf::from(vec![0; CHANGE_SCRIPT_LEN])),
+                amount: r.amount,
+                subtract_fee: r.subtract_fee,
+            })
+            .collect();
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -204,24 +242,22 @@ impl NetworkSession {
                 let fence = this.coin_fence(wallet_id).await?;
                 this.coin_snapshot(&fence, &wallet).await?
             };
-            let unspent: HashMap<OutPoint, u64> = snapshot
-                .coins
-                .iter()
-                .map(|c| (c.utxo.outpoint, c.utxo.value()))
+            let unspent: HashMap<OutPoint, &Utxo> = (snapshot.coins.iter())
+                .map(|c| (c.utxo.outpoint, &c.utxo))
                 .collect();
             let mut seen = HashSet::new();
-            let mut values = Vec::new();
+            let mut coins = Vec::new();
             let mut unavailable = Vec::new();
             for outpoint in outpoints {
                 if !seen.insert(outpoint) {
                     continue;
                 }
                 match unspent.get(&outpoint) {
-                    Some(v) => values.push(*v),
+                    Some(utxo) => coins.push((*utxo).clone()),
                     None => unavailable.push(outpoint),
                 }
             }
-            let mut summary = summarize(&values, &pay_amounts, rate, all_change_to_fee);
+            let mut summary = summarize(&coins, &outputs, change_len, rate, all_change_to_fee);
             summary.unavailable = unavailable;
             Ok(summary)
         })
@@ -233,10 +269,52 @@ impl NetworkSession {
 mod tests {
     use super::*;
 
+    /// The summary of coins of `values` that pay `amounts` to P2PKH addresses.
+    fn summary(
+        values: &[u64],
+        amounts: &[u64],
+        per_kb: u64,
+        all_change_to_fee: bool,
+    ) -> CoinSelectionSummary {
+        let (coins, outputs) = (coins(values), outputs(amounts, false));
+        let rate = FeeRate::new(per_kb);
+        summarize(&coins, &outputs, CHANGE_SCRIPT_LEN, rate, all_change_to_fee)
+    }
+
+    fn coins(values: &[u64]) -> Vec<Utxo> {
+        let to = crate::send::test_support::FOREIGN;
+        let address = l1_address(to, dashcore::Network::Regtest).unwrap();
+        (0u32..)
+            .zip(values)
+            .map(|(vout, &value)| {
+                let script_pubkey = address.script_pubkey();
+                let out = dashcore::TxOut {
+                    value,
+                    script_pubkey,
+                };
+                let outpoint = OutPoint {
+                    vout,
+                    ..OutPoint::null()
+                };
+                Utxo::new(outpoint, out, address.clone(), 100, false)
+            })
+            .collect()
+    }
+
+    fn outputs(amounts: &[u64], subtract_fee: bool) -> Vec<PlanOutput> {
+        (amounts.iter())
+            .map(|&amount| PlanOutput {
+                script: ScriptBuf::from(vec![0; CHANGE_SCRIPT_LEN]),
+                amount,
+                subtract_fee,
+            })
+            .collect()
+    }
+
     #[test]
     fn test_qt_057_policy_lists_dash_qt_targets_at_the_recommended_rate() {
         let p = fee_policy();
-        assert_eq!(p.source, FeeSource::MinimumRelay);
+        assert_eq!(p.source, FeeSource::Recommended);
         assert_eq!(
             p.targets
                 .iter()
@@ -253,7 +331,7 @@ mod tests {
     #[test]
     fn test_qt_072_bytes_and_fee_follow_dash_qt() {
         // 2 inputs, 1 recipient, change: 148·2 + 34·2 + 10 = 374 bytes.
-        let s = summarize(&[100_000_000, 50_000_000], &[120_000_000], 1000, false);
+        let s = summary(&[100_000_000, 50_000_000], &[120_000_000], 1000, false);
         assert_eq!(s.quantity, 2);
         assert_eq!(s.amount, 150_000_000);
         assert_eq!(s.bytes, 374);
@@ -264,7 +342,7 @@ mod tests {
         assert_eq!(s.fee_tolerance_per_input, 1);
 
         // No recipients yet: two outputs assumed.
-        let s = summarize(&[1_000], &[], 1000, false);
+        let s = summary(&[1_000], &[], 1000, false);
         assert_eq!(s.bytes, 148 + 68 + 10);
         assert_eq!(s.change, 0);
     }
@@ -273,7 +351,7 @@ mod tests {
     fn test_qt_072_dust_change_goes_to_fee_and_drops_the_output() {
         // Change of 500 after the fee is dust (< 546).
         let fee = (148 + 68 + 10) as u64;
-        let s = summarize(&[100_000 + fee + 500], &[100_000], 1000, false);
+        let s = summary(&[100_000 + fee + 500], &[100_000], 1000, false);
         assert_eq!(s.change, 0);
         assert!(s.change_to_fee);
         assert_eq!(s.fee, fee + 500);
@@ -282,10 +360,35 @@ mod tests {
 
     #[test]
     fn test_qt_072_coinjoin_page_pays_all_change_as_fee() {
-        let s = summarize(&[1_000_010, 1_000_010], &[1_500_000], 1000, true);
+        let s = summary(&[1_000_010, 1_000_010], &[1_500_000], 1000, true);
         assert_eq!(s.change, 0);
         assert_eq!(s.fee, 500_020);
         assert!(s.change_to_fee);
+    }
+
+    /// With all change going to the fee, the summary is the plan's too: just
+    /// short, no change at all, and what would be dust or a change output. The
+    /// recipient that pays the fee pays only what the rest leaves of it.
+    #[test]
+    fn with_all_change_to_the_fee_the_summary_says_what_the_plan_does() {
+        let (pay, rate) = (50_000_000, FeeRate::new(100_000));
+        for subtract in [false, true] {
+            for left in [0, 19_199, 19_200, 19_201, 22_599, 22_600, 23_147, 1_000_000] {
+                let (coins, outputs) = (coins(&[pay + left]), outputs(&[pay], subtract));
+                let said = summarize(&coins, &outputs, CHANGE_SCRIPT_LEN, rate, true);
+                let choice = InputChoice::UseAll(&coins);
+                let planned = plan_with(choice, &outputs, rate, 25, 0, ChangeRule::Never);
+                let case = format!("{left} left, subtract {subtract}");
+                assert_eq!(said.insufficient_funds, planned.is_err(), "{case}");
+                assert_eq!(planned.is_err(), !subtract && left < 19_200, "{case}");
+                assert_eq!((said.bytes, said.change), (192, 0), "{case}");
+                assert_eq!(said.fee, left.max(19_200), "{case}");
+                assert_eq!(said.change_to_fee, left > 19_200, "{case}");
+                if let Ok(plan) = planned {
+                    assert_eq!((plan.fee, plan.change), (said.fee, None), "{case}");
+                }
+            }
+        }
     }
 
     #[test]
@@ -304,9 +407,9 @@ mod tests {
 
     #[test]
     fn test_qt_072_insufficient_funds() {
-        let s = summarize(&[100_000], &[100_000], 1000, false);
+        let s = summary(&[100_000], &[100_000], 1000, false);
         assert!(s.insufficient_funds);
-        let s = summarize(&[], &[1], 1000, false);
+        let s = summary(&[], &[1], 1000, false);
         assert!(s.insufficient_funds);
         assert_eq!(s.bytes, 0);
     }

@@ -90,6 +90,12 @@ export function merchantQuery(
   };
 }
 
+/** What to ask the directory when its gift card stores sell nothing for the country chosen: the ones that
+ * take Dash, or nothing (`null`) when only gift cards are wanted. */
+export function withoutGiftCardStores(q: MerchantQuery): MerchantQuery | null {
+  return q.payment === "giftCard" ? null : { ...q, payment: "dash" };
+}
+
 /** ATMs near the chosen place, within `radiusKm` of it (`null`: anywhere, nearest first), or
  * within the map's viewport (`bounds`). */
 export function atmQuery(

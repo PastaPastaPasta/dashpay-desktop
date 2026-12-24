@@ -178,13 +178,17 @@ export const settings = {
     noAutomaticYet: "No automatic backup yet.",
     /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
     phraseOnly: "Your recovery phrase is this wallet's backup.",
-    keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
+    keysOnly: "Its backup is the file or keys you added it with. Keep them.",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
     writeBackup: "Write backup",
     importFileTitle: "Import a wallet file",
     filePathLabel: "The file's full path",
+    enterFilePath: "Enter the file's full path.",
+    enterBackupPassphrase: "Enter the backup passphrase.",
+    /** For a Dash Core wallet.dat file. */
+    enterWalletDatPassphrase: "Enter the wallet.dat passphrase.",
     continue: "Continue",
     confirmingFile: "Confirm in file dialog…",
     confirmInDialog: "Confirm this file in the file dialog to continue.",
@@ -225,6 +229,8 @@ export const settings = {
       },
       summaryDumpWallet: "A Dash Core dumpwallet file.",
       summaryWalletDatEncrypted: "An encrypted Dash Core wallet.dat.",
+      /** A phone gets only a copy of the file: Dash Core's unwritten changes beside it, which stop a computer's import, can't be seen. */
+      walletDatCopy: "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.",
       summaryWalletDat: "A Dash Core wallet.dat.",
       summaryPsbt: "A partially signed transaction.",
       summaryUnknown: "An unknown file.",
@@ -245,8 +251,8 @@ export const settings = {
         other: "{count} address-book labels were not imported.",
       },
       scriptsNotImported: {
-        one: "{count} script was not imported.",
-        other: "{count} scripts were not imported.",
+        one: "{count} script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+        other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
       },
       invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
       invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",

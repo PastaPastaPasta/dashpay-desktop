@@ -1867,6 +1867,7 @@ export const masternodes = {
       refused: "Its last withdrawal was refused. Open its Withdraw rewards to try again.",
       checking: "Waiting for a verified payout address",
       p2sh: "Owner key · registered payout address is P2SH",
+      update: "Update DashPay Desktop to use the owner key",
       unverified: "Can't check this evonode yet",
       failed: "Couldn't read Platform",
     },
@@ -1983,8 +1984,10 @@ export const masternodes = {
     ownerPayoutP2shTitle: "Withdrawal blocked: P2SH payout address",
     ownerPayoutP2sh:
       "This evonode's registered payout address is a P2SH address. Owner-key withdrawals always pay the registered payout address, and Platform can't pay a P2SH address with an owner key—it would send the rewards to a different, unspendable address. Your rewards are safe on Platform. Change the registered payout address to a regular Dash address first, then withdraw again.",
+    /** The owner key's destination while Platform runs, or is about to run, a version newer than this app. */
+    unknownProtocol: "Update DashPay Desktop to withdraw with the owner key. This version can't tell which address Platform will pay.",
     /** Then when abandoning it is safe, and when it is not. */
     payoutUnconfirmedAbandon:
-      "If the change will never confirm, abandon it in History and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
+      "If the change will never confirm, abandon it in Activity and withdraw then. Don't abandon one that may still confirm, or rewards can go to the old address.",
   },
 } as const satisfies Tree;

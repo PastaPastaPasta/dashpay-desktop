@@ -17,6 +17,8 @@ use crate::error::AppError;
 
 pub(super) const STAGING: &str = "https://api-staging1.cardsrelay.com/";
 pub(super) const PRODUCTION: &str = "https://api.cardsrelay.com/";
+/// The country of a card that works anywhere.
+pub(super) const GLOBAL: &str = "GLOBAL";
 const CLIENT_ID: &str = "dcg_desktop";
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const MAX_ERROR_RESPONSE: usize = 64 * 1024;
@@ -173,6 +175,8 @@ pub(super) struct CatalogEntry {
     pub logo_url: Option<String>,
     #[serde(default)]
     pub currency: Option<String>,
+    #[serde(default)]
+    pub countries: Value,
     #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
@@ -186,6 +190,18 @@ impl CatalogEntry {
         self.logo_url.as_deref().and_then(|raw| {
             logo::CARDSRELAY.parse(raw)
         })
+    }
+
+    /// The countries the card works in: two-letter codes, or `GLOBAL`.
+    pub fn countries(&self) -> Vec<String> {
+        let mut countries: Vec<String> = (self.countries.as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| c == GLOBAL || (c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())))
+            .collect();
+        countries.sort_unstable();
+        countries.dedup();
+        countries
     }
 
     pub fn orderable(&self) -> bool {
@@ -546,6 +562,7 @@ mod tests {
             mode: None,
             logo_url: Some(url.into()),
             currency: Some("USD".into()),
+            countries: Value::Null,
             enabled: true,
             savings_percentage: None,
             delivery: None,

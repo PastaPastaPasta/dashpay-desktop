@@ -1,3 +1,4 @@
+import { unsentKeeper, unsentOf } from "../screens/pay/unsent";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
@@ -248,6 +249,7 @@ describe("event bridge", () => {
     const stops = [
       observe(mnKeys.quote("w", "behind"), waiting),
       observe(mnKeys.quote("w", "unverified"), { payoutDestination: { kind: "checking", reason: "unverified" } }),
+      observe(mnKeys.quote("w", "newer"), { ownerDestination: { kind: "checking", reason: "unknown_protocol" } }),
       observe(mnKeys.quote("w", "ready"), { ownerDestination: { kind: "fixed", address: "fixed" } }),
       observe(mnKeys.quote("w", "held"), { ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } }),
       observe(mnKeys.credits("behind"), { credits: "0" }),
@@ -256,8 +258,9 @@ describe("event bridge", () => {
     await vi.waitFor(() => {
       expect(client.getQueryData(mnKeys.quote("w", "behind"))).toEqual({});
       expect(client.getQueryData(mnKeys.quote("w", "unverified"))).toEqual({});
+      expect(client.getQueryData(mnKeys.quote("w", "newer"))).toEqual({});
     });
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     stops.forEach((stop) => stop());
   });
 
@@ -302,6 +305,35 @@ describe("event bridge", () => {
     emit({ kind: "walletCreated", network: "testnet", walletId: "a" });
     expect(client.getQueryState(keys.dashpayStatus("a"))?.isInvalidated).toBe(true);
     expect(client.getQueryState(keys.dashpayStatus("b"))?.isInvalidated).toBe(false);
+  });
+
+  it("a Platform change re-reads the wallet's own published addresses only after a failed read", async () => {
+    const client = new QueryClient();
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    const published = vi.fn(async () => ({ revision: "1" }));
+    const shielded = vi.fn<() => Promise<string>>().mockRejectedValueOnce(new Error("not synced")).mockResolvedValue("address");
+    const stops = [
+      new QueryObserver(client, { queryKey: keys.ownTipAddresses("a", "i"), queryFn: published, staleTime: Infinity, retry: false }).subscribe(() => undefined),
+      new QueryObserver<string>(client, { queryKey: keys.ownShieldedTipAddress("a", "i"), queryFn: shielded, staleTime: Infinity, retry: false }).subscribe(() => undefined),
+    ];
+    await vi.waitFor(() => expect(client.getQueryState(keys.ownShieldedTipAddress("a", "i"))?.status).toBe("error"));
+    for (const domain of ["shielded", "platformAddresses", "identities"] as const) emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain } });
+    await vi.waitFor(() => expect(client.getQueryData(keys.ownShieldedTipAddress("a", "i"))).toBe("address"));
+    emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain: "shielded" } });
+    expect(published).toHaveBeenCalledTimes(1);
+    expect(shielded).toHaveBeenCalledTimes(2);
+    // A failed re-read that still holds an older answer: the retry under way is not started over.
+    shielded.mockRejectedValueOnce(new Error("offline"));
+    await client.refetchQueries({ queryKey: keys.ownShieldedTipAddress("a", "i") });
+    let answer: (address: string) => void = () => undefined;
+    shielded.mockImplementationOnce(() => new Promise((r) => (answer = r)));
+    for (let i = 0; i < 3; i++) emit({ kind: "platform", network: "testnet", walletId: "a", change: { domain: "shielded" } });
+    answer("newer");
+    await vi.waitFor(() => expect(client.getQueryData(keys.ownShieldedTipAddress("a", "i"))).toBe("newer"));
+    expect(shielded).toHaveBeenCalledTimes(4);
+    stops.forEach((stop) => stop());
   });
 
   it("a names or identities change rereads the wallet list, whose DPNS username names the wallet", async () => {
@@ -358,6 +390,18 @@ describe("event bridge", () => {
     emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
     expect(isCreatedWallet("a")).toBe(false);
     expect(isCreatedWallet("b")).toBe(true);
+  });
+
+  it("a removed wallet's unsent payment goes with it, and every one with the network", async () => {
+    for (const w of ["a", "b"]) unsentKeeper(w)({ kind: "failed", text: "Nothing was paid.", moved: true });
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, new QueryClient(), "testnet");
+    emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
+    expect(unsentOf("a")).toBeNull();
+    expect(unsentOf("b")).not.toBeNull();
+    emit({ kind: "sessionClosed", network: "testnet" });
+    expect(unsentOf("b")).toBeNull();
   });
 
   it("a wallet that comes or goes drops its cached receive reads (DP3-03b D17)", async () => {

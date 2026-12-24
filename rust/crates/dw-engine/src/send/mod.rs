@@ -1733,6 +1733,15 @@ impl TxDraft {
     /// `fence` (the draft's wallet's).
     async fn resolve(&self, fence: &CoinFence) -> Result<Resolved, EngineError> {
         let state = self.state().clone();
+        self.resolve_state(state, fence).await
+    }
+
+    /// [`Self::resolve`] of the draft as `state` read it.
+    async fn resolve_state(
+        &self,
+        state: DraftState,
+        fence: &CoinFence,
+    ) -> Result<Resolved, EngineError> {
         if state.recipients.is_empty() && state.data.is_none() {
             return Err(SendFailure::NoRecipients.into());
         }
@@ -1934,12 +1943,22 @@ impl TxDraft {
     /// Coin selection and fee for the current draft. Nothing is signed or
     /// reserved.
     pub async fn estimate(self: &Arc<Self>) -> Result<TxEstimate, EngineError> {
+        self.estimate_as(None).await
+    }
+
+    /// [`Self::estimate`] of the draft as `state` read it; `None`: as it
+    /// stands once the plan is made.
+    async fn estimate_as(
+        self: &Arc<Self>,
+        state: Option<DraftState>,
+    ) -> Result<TxEstimate, EngineError> {
         let this = Arc::clone(self);
         self.session
             .on_runtime(async move {
                 let _op = this.session.enter().await?;
                 let fence = this.session.coin_fence(this.wallet_id).await?;
-                let r = this.resolve(&fence).await?;
+                let state = state.unwrap_or_else(|| this.state().clone());
+                let r = this.resolve_state(state, &fence).await?;
                 Ok(TxEstimate {
                     fee: r.plan.fee,
                     size_bytes: r.plan.estimated_size as u32,

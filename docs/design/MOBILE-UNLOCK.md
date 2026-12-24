@@ -57,7 +57,9 @@ from its first step. A changed PIN starts at the length the old one had. Nothing
   PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
   three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
   your phrase"); before a try the line says only the last three; beside a wait only the count; a
-  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left, and under it
+  "No recovery phrase?": what a wallet that came from a file or keys comes back from, and how. It
+  shows on every lock screen of a wallet whose key the phone lost, and changes nothing by itself.
 - **How many dots.** A pad that asks for the wallet's own PIN draws `DeviceUnlockStatus.pinLength`
   dots from its first frame, and its last digit submits. A change of credential drops what earlier
   reads said (`credentialChanged`), so no lock screen draws the old PIN's dots first.
@@ -1050,8 +1052,7 @@ Two limits are disclosed:
   outside it (`KeyInfo.isInsideSecureHardware`), never exportable, usable only
   while the device is unlocked, and the same attempt record, written before
   each try. No fingerprint on top there. Proven on an API 29 emulator (its
-  Keystore is software, below); not tried in a work profile, on 10 or 11. Below API 29 onboarding offers a
-  passphrase. The app's `minSdk` stays 24.
+  Keystore is software, below); not tried in a work profile, on 10 or 11. The app's `minSdk` is 29 too.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
   `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen

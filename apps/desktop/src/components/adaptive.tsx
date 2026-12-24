@@ -12,7 +12,7 @@
 import { useId, useLayoutEffect, useRef, useState, type ComponentProps, type ReactNode, type RefObject } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
-import { useT } from "../i18n";
+import { formatLocale, useT } from "../i18n";
 import { DashButton } from "./button";
 import { VectorIcon, type VectorName } from "./icons/vector";
 import { SearchField } from "./SearchField";
@@ -57,6 +57,41 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
   return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
 }
 
+/** The smallest a balance is drawn in Home's one-line strip, in px. */
+const STRIP_SMALLEST = 11;
+
+/** Home's balances side by side on a short phone (compact-design.css, "a short phone's Home"): where their amounts are
+ * wider than the line, all step down together until they fit (`--strip-fit`), so none is cut or drawn over its
+ * neighbour; where they would get too small to read, the last one takes a line of its own (`data-wraps`). */
+export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean) {
+  // What the last fit was for: with the same words in the same room it still holds, and measuring again would unwrap the
+  // strip for a moment, which can move a page scrolled to its end.
+  const fitted = useRef("");
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !drawn || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const now = [el.clientWidth, getComputedStyle(el).fontSize, getComputedStyle(el).flexDirection, el.childElementCount, el.textContent].join("|");
+      if (now === fitted.current && el.scrollWidth <= el.clientWidth) return;
+      fitted.current = now;
+      el.style.removeProperty("--strip-fit");
+      delete el.dataset.wraps;
+      if (getComputedStyle(el).flexDirection !== "row") return;
+      const full = el.querySelector(".breakdown-amount");
+      const most = full ? parseFloat(getComputedStyle(full).fontSize) : 0;
+      const fits = () => el.scrollWidth <= el.clientWidth;
+      for (let size = most - 1; !fits() && size >= STRIP_SMALLEST; size--) el.style.setProperty("--strip-fit", String(size / most));
+      if (fits()) return;
+      el.style.removeProperty("--strip-fit");
+      el.dataset.wraps = "";
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    for (const box of [el, ...el.children]) seen.observe(box);
+    return () => seen.disconnect();
+  });
+}
+
 /** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
  * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
  * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row
@@ -64,7 +99,7 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
 /** The share of a row's width a value beside its title may take: compact-list.css's `max-width: 55%`. */
 const VALUE_BESIDE = 0.55;
 
-function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
+export function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   useLayoutEffect(() => {
     const el = row.current;
     if (!el || typeof ResizeObserver === "undefined") return;
@@ -384,7 +419,7 @@ export function StepperOnPhone({
           </svg>
         </button>
         <output className="stepper-value" data-testid={`${testId}-value`} aria-live="polite">
-          {shown.toLocaleString()}
+          {shown.toLocaleString(formatLocale(undefined))}
         </output>
         <button type="button" className="stepper-button" data-testid={`${testId}-more`} aria-label={t("components.stepper.more", { name: title })} disabled={disabled || shown >= max} onClick={() => move(1)}>
           <svg viewBox="0 0 20 20" aria-hidden="true">

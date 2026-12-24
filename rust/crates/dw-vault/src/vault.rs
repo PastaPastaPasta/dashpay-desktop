@@ -3843,35 +3843,6 @@ impl Vault {
         bip39_passphrase: &[u8],
         new_passphrase_bytes: &[u8],
     ) -> Result<Vec<WalletId>, VaultError> {
-        self.recover(
-            wallet,
-            phrase,
-            bip39_passphrase,
-            new_passphrase_bytes,
-            false,
-        )
-    }
-
-    /// [`Self::recover_with_mnemonic`] to a passphrase the user types: what
-    /// the replaced vault left follows it ([`Self::old_copies_follow`]).
-    pub fn recover_to_typed_passphrase(
-        &self,
-        wallet: &WalletId,
-        phrase: &[u8],
-        bip39_passphrase: &[u8],
-        new_passphrase_bytes: &[u8],
-    ) -> Result<Vec<WalletId>, VaultError> {
-        self.recover(wallet, phrase, bip39_passphrase, new_passphrase_bytes, true)
-    }
-
-    fn recover(
-        &self,
-        wallet: &WalletId,
-        phrase: &[u8],
-        bip39_passphrase: &[u8],
-        new_passphrase_bytes: &[u8],
-        copies_follow: bool,
-    ) -> Result<Vec<WalletId>, VaultError> {
         let pw = new_passphrase(new_passphrase_bytes)?;
         let secret = [false, true]
             .into_iter()
@@ -3917,7 +3888,7 @@ impl Vault {
             )?,
             kdf,
             salt: salt.to_vec(),
-            copies_follow: Some(copies_follow),
+            copies_follow: Some(false),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
         let seed = encode_seed(&secret);

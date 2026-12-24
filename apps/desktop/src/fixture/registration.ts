@@ -306,11 +306,13 @@ export function shieldedReadiness(
   const resting = s?.restingUntil !== undefined && s.restingUntil > secs(FIXTURE_NOW) ? s.restingUntil : null;
   const poolNotes = s?.poolNotes ?? (s?.poolTooSmall ? 120 : null);
   const change = active ? changeOf(s, denomination) : null;
+  // A landed move's note, until the refresh after it finds it (shielded.ts `ledgerBalance`).
+  const unseen = s?.refreshUntil !== undefined && Date.now() < s.refreshUntil ? BigInt(s.unseenCredits ?? "0") : 0n;
   const checks: [ShieldedCheckName, boolean][] = [
     ["poolActive", active],
     ["featureOn", true],
     ["denomination", active],
-    ["balance", active && BigInt(s.balance) >= denomination],
+    ["balance", active && BigInt(s.balance) - unseen >= denomination],
     ["noUnsettledSpend", active && s.unresolved.length === 0 && s.unrecorded.length === 0 && (s.held ?? []).length === 0],
     ["synced", synced],
     ["rested", synced && resting === null],
@@ -490,6 +492,7 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
+  if (p.quoteFails) throw fail("platform.unavailable", "DAPI did not answer");
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
   return registerPlan(p.addresses, costs(label).credits);
@@ -573,6 +576,20 @@ function settleStatus(dp: DashPayWorld) {
   else if (dp.identities.length === 0) dp.status = { kind: "noIdentity", reason: null };
 }
 
+/** registration_look.rs: an identity of the phrase the wallet did not know is stored and shown
+ * instead of a second one being paid for. */
+function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
+  const found = dp.elsewhere;
+  if (found === undefined) return;
+  if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  dp.elsewhere = undefined;
+  if (found === "outOfReach") throw fail("registration.identity_out_of_reach", "the wallet's phrase has an identity this wallet cannot find");
+  dp.identities = [found];
+  dp.status = { kind: "ready", main: found.identity };
+  ctx.emit({ kind: "platform", network: ctx.world.launch.network.dirName, walletId, change: { domain: "identities" } });
+  throw fail("registration.identity_found", "the wallet already has an identity");
+}
+
 export function registrationHandlers(d: RegistrationDeps): Handlers {
   /** Starts a funded run of `request` under `grant` (registration.rs `start`), skipping the
    * wedged blockers in `past`. */
@@ -598,6 +615,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     }
     const blocker = dp.registrations.find((r) => blocks(r) && !(past.includes(r.draft) && reported(world, walletId, dp, r).waiting === "fundingUnknown"));
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     if (plan) return startFromPlatform(ctx, walletId, request, grantId, plan);
     const { totalDuffs, credits: names } = costs(request.label, request.temporaryLabel);
     const credits = request.identityOnly ? CREATE_CREDITS : names;
@@ -673,6 +691,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: String(credits), remaining: g.grant.purpose.maxCredits });
     const blocker = dp.registrations.find(blocks);
     if (blocker) throw fail("registration.in_progress", "a registration is in progress", { kind: "draft", draft: blocker.draft });
+    lookElsewhere(ctx, walletId, dp);
     d.newLease(ctx, walletId, "registration", [g]);
     const draft = `reg-${dp.assetLocks + dp.registrations.length + 1}`;
     const now = secs(FIXTURE_NOW);
