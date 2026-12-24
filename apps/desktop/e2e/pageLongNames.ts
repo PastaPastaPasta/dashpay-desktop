@@ -3,6 +3,7 @@ import { authorize, fixtureUrl } from "./helpers";
 import { fromMore } from "./mobile/phone";
 import { CONNECT_LINKS } from "../src/fixture/connect";
 import { CLUB } from "../src/fixture/masternodes";
+import { said } from "../src/i18n/testing";
 import { ellipsisFits, LONG_NAME, LONG_WALLET, lineFits, sheetOverruns } from "./sheetFits";
 
 // The pages and remaining sheets that name something, each driven to where it draws a 63-character username, a
@@ -234,7 +235,7 @@ export const CASES: Record<string, (w: Where) => Promise<void>> = {
     await w.page.getByTestId("mn-add-key-sheet").waitFor();
     await lineFits(w.page, "add key", '[data-testid="mn-add-key-sheet"] .mg-sheet-body > p.mg-flush:first-child', LONG_WALLET);
     await sheetFits(w.page, "add key");
-    await w.page.getByTestId("mn-add-key-sheet").getByRole("button", { name: "Cancel" }).click();
+    await w.page.getByTestId("mn-add-key-sheet").getByRole("button", { name: said(w.lang, "common.cancel") }).click();
     await press(w, "mn-more");
     await press(w, "mn-more-untrack");
     await w.page.getByTestId("mn-untrack-sheet").waitFor();
