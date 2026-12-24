@@ -85,8 +85,8 @@ pub fn parse(data: &[u8]) -> Result<PartiallySignedTransaction, PsbtError> {
 }
 
 /// Dash Core refuses a PSBT whose `non_witness_utxo` is not the transaction
-/// the input spends. One that does not read back from its own bytes is refused
-/// too: the PSBT could be opened here and not again once saved.
+/// the input spends. One that does not read back the same from its own bytes is
+/// refused too: the PSBT saved here would not be the one opened.
 fn check_utxos(psbt: &PartiallySignedTransaction) -> Result<(), PsbtError> {
     for (index, (txin, input)) in psbt.unsigned_tx.input.iter().zip(&psbt.inputs).enumerate() {
         if let Some(prev) = &input.non_witness_utxo {
@@ -98,7 +98,7 @@ fn check_utxos(psbt: &PartiallySignedTransaction) -> Result<(), PsbtError> {
             }
             if deserialize::<Transaction>(&serialize(prev)).ok().as_ref() != Some(prev) {
                 return Err(PsbtError::Invalid(format!(
-                    "input {index}: previous transaction {txid} does not read back from its bytes"
+                    "input {index}: previous transaction {txid} does not read back the same from its bytes"
                 )));
             }
         }
