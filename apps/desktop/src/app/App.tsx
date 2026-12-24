@@ -91,6 +91,7 @@ import { t, useLanguageAttributes, useT } from "../i18n";
 import { savePrefs } from "../settings/prefs";
 import { updatesModel, useAutomaticUpdateCheck } from "../settings/updates";
 import { useModel } from "../onboarding/model";
+import { clearWelcomeIntent } from "../onboarding/welcomeIntent";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, switchWallet, ui, useUi, type Route } from "./ui";
@@ -650,6 +651,11 @@ function Shell() {
     if (noWallet) ui.set({ onboarding: true });
     else if (locked && addWallet) ui.set({ onboarding: false });
   }, [noWallet, locked, addWallet]);
+  // A first run's Welcome action goes on only at Welcome: a network that has a wallet drops it.
+  const walletListed = (wallets.data?.length ?? 0) > 0;
+  useEffect(() => {
+    if (walletListed) clearWelcomeIntent();
+  }, [walletListed]);
   // The new wallet is listed before onboarding closes: a list still empty would open it again
   // (review r1 #5). A failed read that only still has the empty list from before the save stays
   // on the ready step; the screen reports it and tries the read again.

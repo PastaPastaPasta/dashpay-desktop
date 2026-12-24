@@ -145,9 +145,14 @@ export const keys = {
   ratesCurrencies: ["rates", "currencies"] as const,
   /** Every DashPay read below: a `platform` or `dashPayNews` signal makes them all stale. */
   dashpayAll: ["dashpay"] as const,
-  tipAddresses: (walletId: string, identity: string, username?: string | null) => ["dashpay", "tipAddresses", walletId, identity, username ?? null, username === undefined] as const,
+  /** What another user publishes, which Send pays. */
+  tipAddresses: (walletId: string, identity: string, username: string | null) => ["dashpay", "tipAddresses", walletId, identity, username] as const,
   unownedAddresses: (walletId: string, identities: string) => ["dashpay", "unownedAddresses", walletId, identities] as const,
-  shieldedTipAddress: (walletId: string, identity: string) => ["dashpay", "shieldedTipAddress", walletId, identity] as const,
+  // Not under "dashpay": Public payment addresses waits on these proven reads, which a signal must not restart
+  // while its sheet is open. A signal makes a failed one again (events.ts).
+  ownTipsAll: ["ownTips"] as const,
+  ownTipAddresses: (walletId: string, identity: string) => ["ownTips", "published", walletId, identity] as const,
+  ownShieldedTipAddress: (walletId: string, identity: string) => ["ownTips", "shielded", walletId, identity] as const,
   protocolCompatibility: ["dashpay", "protocolCompatibility"] as const,
   /** Every wallet's DashPay status: sync moves `noIdentity`'s `waitingForSync` (BL-153 D9). */
   dashpayStatusAll: ["dashpay", "status"] as const,
