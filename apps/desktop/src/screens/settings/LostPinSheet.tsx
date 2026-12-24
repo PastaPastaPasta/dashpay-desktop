@@ -35,6 +35,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   // A wallet no phrase brings back whole (settings/wallets.ts): its file or keys are what to keep.
   const keysOnly = wallets?.some((w) => backups?.get(w.walletId) === "pending" && needsItsKeys(w)) === true;
   const why = unwritten || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
+  const failed = unwritten ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -59,10 +60,10 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
       {/* As tall as the taller of its two texts, so the pad stays where it is. */}
       <div className="lost-pin-why">
         <p key={failures} className="sheet-text" role={unsaved ? "alert" : undefined} data-testid="lost-pin-why">
-          {t(unsaved ? "lock.pin.unsaved" : why)}
+          {t(unsaved ? failed : why)}
         </p>
         <p className="sheet-text" aria-hidden="true">
-          {t(unsaved ? why : "lock.pin.unsaved")}
+          {t(unsaved ? why : failed)}
         </p>
       </div>
       <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} />

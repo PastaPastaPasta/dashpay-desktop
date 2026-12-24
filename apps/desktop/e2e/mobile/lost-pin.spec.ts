@@ -60,8 +60,9 @@ test("a new PIN that could not be saved says so, sends nobody to a restart, and 
   await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = true));
   await setNewPin(page);
   const error = sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" });
-  await expect(error).toHaveText("The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.");
-  await expect(sheet(page)).not.toContainText(/reopen|restart/i);
+  await expect(error).toHaveText("The new PIN wasn't saved. Stay in the app and try again, or write down your recovery phrase before the wallet locks.");
+  // Nothing sends the user away: the wallet could lock meanwhile, and nothing would open it.
+  await expect(sheet(page)).not.toContainText(/reopen|restart|space|storage/i);
   expect(await seriousAxeViolations(page)).toEqual([]);
   // The pad starts over on the same sheet, with nothing of it off the screen.
   await expect(page.getByRole("heading", { name: "New PIN", exact: true })).toBeVisible();
@@ -189,6 +190,10 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await page.getByTestId("recovery-done").tap();
   await expect(phraseSheet(page)).toHaveCount(0);
   await expect(sheet(page)).toBeVisible();
+  await setNewPin(page);
+  await expect(sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" })).toHaveText(
+    "The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one.",
+  );
   await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = false));
   await setNewPin(page);
   await expect(sheet(page)).toHaveCount(0);
