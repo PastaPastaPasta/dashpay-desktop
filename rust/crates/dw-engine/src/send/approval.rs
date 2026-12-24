@@ -294,7 +294,7 @@ impl NetworkSession {
             let outflow = owned
                 .outflow(&psbt)
                 .ok_or(super::psbt::PsbtFailure::FeeUnknown)?;
-            let paid: Vec<_> = (psbt.unsigned_tx.output.iter())
+            let paid: Vec<&dashcore::TxOut> = (psbt.unsigned_tx.output.iter())
                 .zip(&owned.outputs_mine)
                 .filter(|(_, mine)| !**mine)
                 .map(|(o, _)| o)
@@ -304,16 +304,18 @@ impl NetworkSession {
                 0 => outflow,
                 paid => paid.min(outflow),
             };
-            let (data, others): (Vec<_>, Vec<_>) = (paid.iter())
-                .filter(|o| o.value > 0 || !o.script_pubkey.is_op_return())
-                .partition(|o| o.script_pubkey.is_op_return());
             // A data output that takes Dash is one more to share the amount
             // with, after those it pays; on its own it is nobody to name.
-            let data = data.into_iter().filter(|_| !others.is_empty());
+            let mut named = paid;
+            named.retain(|o| o.value > 0 || !o.script_pubkey.is_op_return());
+            named.sort_by_key(|o| o.script_pubkey.is_op_return());
+            if named.iter().all(|o| o.script_pubkey.is_op_return()) {
+                named.clear();
+            }
             Ok(PaymentTerms {
                 id: psbt_id(network, &wallet, &psbt),
                 wallet,
-                payees: (others.iter().copied().chain(data))
+                payees: (named.iter())
                     .map(|o| {
                         PaymentPayee::Address(
                             Address::from_script(&o.script_pubkey, network)
