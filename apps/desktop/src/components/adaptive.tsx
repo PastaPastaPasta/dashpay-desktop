@@ -57,6 +57,35 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
   return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
 }
 
+/** The smallest a balance is drawn in Home's one-line strip, in px. */
+const STRIP_SMALLEST = 11;
+
+/** Home's balances side by side on a short phone (compact-design.css, "a short phone's Home"): where their amounts are
+ * wider than the line, all step down together until they fit (`--strip-fit`), so none is cut or drawn over its
+ * neighbour; where they would get too small to read, the last one takes a line of its own (`data-wraps`). */
+export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean) {
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !drawn || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      el.style.removeProperty("--strip-fit");
+      delete el.dataset.wraps;
+      if (getComputedStyle(el).flexDirection !== "row") return;
+      const full = el.querySelector(".breakdown-amount");
+      const most = full ? parseFloat(getComputedStyle(full).fontSize) : 0;
+      const fits = () => el.scrollWidth <= el.clientWidth;
+      for (let size = most - 1; !fits() && size >= STRIP_SMALLEST; size--) el.style.setProperty("--strip-fit", String(size / most));
+      if (fits()) return;
+      el.style.removeProperty("--strip-fit");
+      el.dataset.wraps = "";
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    for (const box of [el, ...el.children]) seen.observe(box);
+    return () => seen.disconnect();
+  });
+}
+
 /** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
  * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
  * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row

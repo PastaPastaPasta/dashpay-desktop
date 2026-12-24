@@ -9,6 +9,7 @@ import { useLateSyncing } from "../app/lateSyncing";
 import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
 import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
+import { useStripFit } from "../components/adaptive";
 import { errorMessage } from "../api/backend";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { usePhraseOnly } from "../app/useDeviceUnlock";
@@ -307,6 +308,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const shieldedReadable = account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
+  const strip = useRef<HTMLDivElement>(null);
+  useStripFit(strip, shown.phone);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const captionedFor = (masked: boolean) => markAmounts(shown.phone, fmtFor(masked));
   const captioned = captionedFor(discreet);
@@ -528,7 +531,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         {fades ? <HideSwap hidden={discreet} layer="hero-sub-layer" shown={heroSub(false)} masked={heroSub(true)} /> : heroSub(discreet)}
       </div>
       {home && balances && slots.length > 0 && (
-        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
+        <div className="hero-breakdown" ref={strip} data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
             if (slot.kind === "room")
