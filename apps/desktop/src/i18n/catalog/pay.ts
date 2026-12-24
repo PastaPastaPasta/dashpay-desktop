@@ -574,6 +574,8 @@ export const pay = {
     checkAgain: "Check again",
     unlock: "Unlock",
     pay: "Send to {name}",
+    /** The title of the sheet that confirms a payment to a contact and gives its result: one line, "To {name}" is enough. */
+    payTitle: "Send to {name}",
     acceptAndPay: "Accept and pay",
     /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {

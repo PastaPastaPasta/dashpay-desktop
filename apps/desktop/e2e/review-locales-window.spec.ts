@@ -7,7 +7,7 @@ import { PAYEE } from "./wallet";
 // window size: no row label, title or sentence takes more lines, no row or sheet grows, and the buttons stand no
 // lower. A window's label column widens to the locale's longest label, so a phone passing says nothing here.
 
-const LANGS = ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGS = ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
 const SIZES = [
   [920, 600],
   [1280, 820],
@@ -91,6 +91,9 @@ const STATES: Record<string, (page: Page, lang: string, width: number, height: n
     const panel = await measure(page, "pay-request");
     await page.getByTestId("pay-request-review").click();
     await page.getByTestId("pay-confirm-request-merchant").waitFor({ timeout: 20_000 });
+    // The sheet is taller than a small window, and the passphrase's focus scrolls it sooner or later: to its end, always.
+    await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+    await page.getByTestId("pay-confirm-send").evaluate((el) => el.scrollIntoView({ block: "end", behavior: "instant" }));
     await settled(page);
     return { panel, review: await measure(page, "pay-confirm") };
   },

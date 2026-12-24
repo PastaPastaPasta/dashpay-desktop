@@ -13,7 +13,7 @@ import { DashButton } from "../components/basics";
 import { Leaving, markRemoved, unmarkRemoved, useLeavingRows } from "../components/leavingRows";
 import { Sheet } from "../components/sheet";
 import { showToast } from "../components/toast";
-import { useT } from "../i18n";
+import { t, useT } from "../i18n";
 
 /** The list a saved link the user removed is marked in, for its row to collapse (components/leavingRows.tsx). */
 const REMOVED_LINKS = "saved-links";
@@ -84,7 +84,7 @@ export function SavedLinksSheet({ onClose }: { onClose: () => void }) {
                   variant="tintedGray"
                   size="small"
                   data-testid="saved-link-remove"
-                  aria-label={`${SavedLinksText.remove}: ${row.title}`}
+                  aria-label={t("common.labelled", { label: SavedLinksText.remove, value: row.title })}
                   disabled={busy !== null}
                   onClick={() => void remove(row.id)}
                 >

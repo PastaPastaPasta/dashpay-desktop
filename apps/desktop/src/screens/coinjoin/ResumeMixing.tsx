@@ -116,7 +116,7 @@ export function ResumeSheetPart({ r }: { r: ResumeMixing }) {
   if (!title) return null;
   // The reason, where there is one, says what the view's line says, and more.
   const line = resume?.reason ? null : view.line;
-  const state = r.stopped && line ? line : line ? `${title}: ${line}` : title;
+  const state = r.stopped && line ? line : line ? t("common.labelled", { label: title, value: line }) : title;
   const label = resume && buttonLabel(resume, t, compact);
   return (
     <div className="balance-info-mixing" data-testid="balance-info-mixing">
