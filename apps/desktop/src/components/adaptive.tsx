@@ -64,10 +64,16 @@ const STRIP_SMALLEST = 11;
  * wider than the line, all step down together until they fit (`--strip-fit`), so none is cut or drawn over its
  * neighbour; where they would get too small to read, the last one takes a line of its own (`data-wraps`). */
 export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean) {
+  // What the last fit was for: with the same words in the same room it still holds, and measuring again would unwrap the
+  // strip for a moment, which can move a page scrolled to its end.
+  const fitted = useRef("");
   useLayoutEffect(() => {
     const el = strip.current;
     if (!el || !drawn || typeof ResizeObserver === "undefined") return;
     const fit = () => {
+      const now = [el.clientWidth, getComputedStyle(el).fontSize, getComputedStyle(el).flexDirection, el.childElementCount, el.textContent].join("|");
+      if (now === fitted.current && el.scrollWidth <= el.clientWidth) return;
+      fitted.current = now;
       el.style.removeProperty("--strip-fit");
       delete el.dataset.wraps;
       if (getComputedStyle(el).flexDirection !== "row") return;

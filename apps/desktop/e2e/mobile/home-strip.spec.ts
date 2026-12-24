@@ -66,8 +66,10 @@ for (const width of [320, 360])
 
     test(`long amounts step down or take a second line, never too small, ${width} wide, text ×${scale}`, async ({ page }) => {
       const found: string[] = [];
-      for (const unit of ["dash", "milliDash", "duffs"]) {
-        await open(page, width, scale, unit === "dash" ? "" : `&unit=${unit}`);
+      for (const [unit, extra] of [["dash", ""], ["dash in Arabic", "&lang=ar"], ["milliDash", "&unit=milliDash"], ["duffs", "&unit=duffs"]]) {
+        await open(page, width, scale, extra);
+        const amount = page.getByTestId("breakdown-core").locator(".breakdown-amounts .amount-number");
+        let before = await amount.innerText();
         for (const confirmed of [3_019_698_287, 123_456_789_012, 12_345_678_901_234]) {
           await page.evaluate((duffs) => {
             const f = window.__dwFixture!;
@@ -75,11 +77,22 @@ for (const width of [320, 360])
             summary.balances = { ...summary.balances!, confirmed: duffs };
             f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: summary.walletId, balances: summary.balances });
           }, confirmed);
+          if (confirmed !== 3_019_698_287) await expect(amount).not.toHaveText(before);
+          before = await amount.innerText();
           await settle(page);
           const { wrong, smallest } = await read(page);
           found.push(...wrong.map((what) => `${confirmed} in ${unit}: ${what}`));
           if (smallest < 11) found.push(`${confirmed} in ${unit}: an amount is ${smallest} px high`);
         }
+        // Hidden and shown again: the balances have the room they had.
+        const shown = await page.getByTestId("hero-breakdown").innerText();
+        for (const hidden of [true, false]) {
+          await page.getByTestId("compact-discreet").tap();
+          await expect(page.getByTestId("hide-leaving")).toHaveCount(0);
+          await settle(page);
+          found.push(...(await read(page)).wrong.map((what) => `${hidden ? "hidden" : "shown again"} in ${unit}: ${what}`));
+        }
+        expect(await page.getByTestId("hero-breakdown").innerText()).toBe(shown);
       }
       expect(found).toEqual([]);
     });
