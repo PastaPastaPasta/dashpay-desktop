@@ -777,7 +777,8 @@ impl NetworkSession {
     /// end: a change of the setting lands before the read, or after the
     /// write, where its grant (the old vault's) is refused. The choice is
     /// written only for a new vault id; a failed write leaves the new vault
-    /// asking every payment. Returns the wallets left without secrets.
+    /// asking every payment. Returns the wallets left without secrets. The
+    /// replaced vault's file and its automatic backups stay as they are.
     pub async fn recover_vault(
         self: &Arc<Self>,
         wallet: dw_vault::WalletId,
@@ -786,7 +787,7 @@ impl NetworkSession {
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
         let this = Arc::clone(self);
-        self.on_runtime(async move {
+        let recovery = self.on_runtime(async move {
             let _auth = this.payment_auth.lock().await;
             let old_id = this.vault().vault_id();
             let asks = match &old_id {
@@ -808,8 +809,8 @@ impl NetworkSession {
                 tracing::warn!(error = %e, "the recovered vault's payment setting was not stored; every payment asks");
             }
             Ok(lost)
-        })
-        .await
+        });
+        self.changing_passphrase(recovery).await
     }
 
     /// dash-qt "Encrypt Wallet" (QT-111) and the payment choice it leaves.

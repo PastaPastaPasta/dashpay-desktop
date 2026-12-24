@@ -303,8 +303,8 @@ test.describe("Pay's confirm sheet warns about fees", () => {
   });
 
   test("22% of a small payment says so", async ({ page }) => {
-    await review(page, "0.00001");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00000226");
+    await review(page, "0.001");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
     await expect(page.getByTestId("pay-confirm-fee-warning")).toHaveText("Fees are 22% of this amount.");
   });
 
@@ -315,9 +315,9 @@ test.describe("Pay's confirm sheet warns about fees", () => {
   });
 
   test("with the fee subtracted it counts against what the payee receives", async ({ page }) => {
-    await review(page, "0.00001", true);
-    // The payee gets 1000 - 226 duffs: the fee is 29% of that.
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.00000774");
+    await review(page, "0.001", true);
+    // The payee gets 100,000 - 22,600 duffs: the fee is 29% of that.
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.00077400");
     await expect(page.getByTestId("pay-confirm-fee-warning")).toHaveText("Fees are 29% of this amount.");
   });
 });

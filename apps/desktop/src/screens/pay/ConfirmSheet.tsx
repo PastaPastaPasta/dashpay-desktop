@@ -1,6 +1,6 @@
 // The confirm sheet (UX-SPEC §4.7 C23, iOS ConfirmPaymentSheet): what leaves the wallet, to
 // whom, the fee and the coins used; the passphrase when the payment policy asks (U-03 D3).
-// Send: a `spend` grant capped at the confirmed total, the signature, the check that the signed
+// Send: a `payment` grant for this payment, capped at the confirmed total, the signature, the check that the signed
 // transaction keeps the sheet's promise, then the broadcast (U-03 D2). Create Unsigned makes the
 // draft a PSBT instead, copies it and opens Tools ▸ PSBT with it; a paired Trezor signs directly
 // in this sheet. Advanced can still open an export-only review.
@@ -21,10 +21,10 @@ import { useQuery } from "@tanstack/react-query";
 import { useContext, useEffect, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { hasCode, isAppError } from "../../api/backend";
 import { refusedWhileLocked } from "../../api/lockGate";
-import type { AuthGrant, CredentialSpec, NetworkInfo } from "../../api/generated/types";
+import type { AuthGrant, CredentialSpec, NetworkInfo, PaymentTarget } from "../../api/generated/types";
 import { keys, useBackend, useDeviceApproval, useLockStatus, usePaymentAuthentication, useQuickUnlockPolicy, useUtxos, useWallets } from "../../api/queries";
 import { shownSync } from "../../api/syncDisplay";
-import { navigate, useUi } from "../../app/ui";
+import { CaptureGuard, navigate, useUi } from "../../app/ui";
 import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -42,7 +42,7 @@ import { Avatar } from "../contacts/Avatar";
 import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
-import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText } from "./contact";
+import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, reviewNames } from "./contact";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -82,7 +82,8 @@ import {
 } from "./model";
 import { sendOnTrezor, watchPayment, type TrezorStage } from "./trezor";
 import type { PayAttempt } from "./form";
-import type { DraftApi, DraftSpec } from "./useDraft";
+import type { DraftApi, DraftSpec, UnsignedPayment } from "./useDraft";
+import { psbtErrorText } from "../../tools/psbt";
 import "./paymentRequest.css";
 import { monotonicMs } from "../../app/monotonic";
 
@@ -697,6 +698,33 @@ export function ConfirmSheet({
     let accepted: string | null = null;
     /** The grant, or the lease, the prepare takes. */
     let authId: string;
+    /** The payment the approval names: this one, as the engine holds it now. A Trezor's is the very
+     * transaction the device then signs. */
+    let pays: PaymentTarget;
+    let unsigned: UnsignedPayment | null = null;
+    // The name line may change while the review is open, the payee may not.
+    if (!reviewNames(spec.recipient, contact)) {
+      attempt.outcome({ kind: "failed", text: t("pay.result.changed"), review: true });
+      return;
+    }
+    try {
+      if (signal) {
+        unsigned = await draft.createUnsigned(spec);
+        pays = { kind: "psbt", psbt: unsigned.psbt };
+      } else pays = { kind: "draft", draft: await draft.open(spec) };
+    } catch (e) {
+      // Nothing was asked for or accepted yet.
+      if (signal) {
+        attempt.release();
+        setBusy(false);
+        setError(signal.aborted ? t("onboarding.hardware.errors.cancelled") : psbtErrorText(e));
+        return;
+      }
+      const toContact = isContact(spec.recipient);
+      const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
+      attempt.outcome(o);
+      return;
+    }
     if (contact?.acceptsToo) {
       try {
         lease = await acceptUnderLease(b, {
@@ -704,6 +732,7 @@ export function ConfirmSheet({
           identity: contact.identity,
           from: contact.payee.contact,
           spendCap: total,
+          pays,
           credential,
           windowed: credential.kind === "unencrypted" && lock.data?.encrypted === true,
         });
@@ -768,8 +797,8 @@ export function ConfirmSheet({
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
-        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }], walletId, credential);
-        else grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, credential);
+        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "payment", maxDuffs: payTotal, to: pays }], walletId, credential);
+        else grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, credential);
         authId = grant.id;
         authorizedAt = Date.now();
       } catch (e) {
@@ -792,11 +821,12 @@ export function ConfirmSheet({
         return;
       }
     }
-    if (signal) {
+    if (signal && unsigned) {
+      const made = unsigned;
       if (moveGrant) void b.revokeGrant(moveGrant.id).catch(() => null);
       const result = await sendOnTrezor({
         api: b, walletId, grantId: authId, confirmed, signal,
-        create: () => draft.createUnsigned(spec),
+        create: () => Promise.resolve(made),
         stage: setStage,
         broadcasting: (sent) => {
           setStage(null);
@@ -831,7 +861,7 @@ export function ConfirmSheet({
         // is confirmed again, from the Dash wallet.
         if (Date.now() - authorizedAt > GRANT_LIFE_MS - GRANT_MARGIN_MS) {
           void b.revokeGrant(grant.id).catch(() => null);
-          grant = await b.authorize({ kind: "spend", maxDuffs: payTotal }, walletId, { kind: "unencrypted" }).catch(() => null);
+          grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, { kind: "unencrypted" }).catch(() => null);
           if (!grant) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
           authId = grant.id;
         }
@@ -1168,6 +1198,7 @@ export function ConfirmSheet({
           // A device-protected wallet: no field; Send names the phone's prompt it raises.
           fieldShown && (
             <div className="form-field">
+              <CaptureGuard />
               <label htmlFor={fieldId}>{t(hardware ? "pay.confirm.trezor.passphrase" : "pay.confirm.passphrase")}</label>
               <input
                 ref={field}

@@ -36,7 +36,7 @@ const PHRASE: &str =
 const COIN: u64 = 100_000_000;
 const AMOUNT: u64 = 10_000_000;
 /// Room for the fee of a one-input payment.
-const FEE_ROOM: u64 = 10_000;
+const FEE_ROOM: u64 = 1_000_000;
 const PASS: &[u8] = b"pass phrase";
 /// Our identity, an established contact, one whose request waits, and a
 /// stranger.
@@ -481,6 +481,12 @@ impl Fixture {
         self.grant(GrantPurpose::Spend { max_duffs })
     }
 
+    /// An approval of the payment `d` makes.
+    fn approve(&self, d: &Arc<TxDraft>, max_duffs: u64) -> String {
+        let payment = self.engine.block_on(d.terms()).unwrap().id;
+        self.grant(GrantPurpose::Payment { max_duffs, payment })
+    }
+
     fn pay(&self, to: u8, amount: u64) -> ContactRecipient {
         ContactRecipient {
             identity: b58(ME),
@@ -541,6 +547,137 @@ impl Fixture {
             )
             .unwrap()
     }
+}
+
+/// An approval of one contact's payment pays no other contact, no other
+/// amount and no address, and the address it takes is not one before that.
+#[test]
+fn a_contacts_approval_pays_only_that_contact() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    assert_eq!(
+        terms.payees,
+        [crate::PaymentPayee::Contact {
+            identity: b58(ME),
+            contact: b58(BOB),
+        }]
+    );
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    d.set_contact_recipient(f.pay(CAROL, AMOUNT)).unwrap();
+    assert_ne!(f.engine.block_on(d.terms()).unwrap().id, terms.id);
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT + 1)).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    let elsewhere = super::test_support::pay(super::test_support::FOREIGN, AMOUNT);
+    d.set_recipients(vec![elsewhere]).unwrap();
+    assert_eq!(send_failure(prepare(&grant)), SendFailure::GrantInvalid);
+    d.set_contact_recipient(f.pay(BOB, AMOUNT)).unwrap();
+    assert_eq!(
+        send_failure(prepare(&f.spend(COIN))),
+        SendFailure::GrantInvalid
+    );
+    assert!(f.reserved(BOB).is_none() && f.reserved(CAROL).is_none());
+    let paid_to = paid(&prepare(&grant).unwrap());
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid_to);
+}
+
+/// A grant that names no payment pays no contact, also where the app's own
+/// check is not on the way, and neither does a lease made from one. Nothing
+/// is taken, and the grant is still there.
+#[test]
+fn a_grant_that_names_no_payment_pays_no_contact() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let grant = f.spend(COIN);
+    let lease = |grant: String, flow, purposes: &[String]| {
+        let grants = [purposes, &[grant]].concat();
+        (f.engine)
+            .block_on(f.session.begin_lease(f.wallet, flow, &grants))
+            .unwrap()
+    };
+    let pay = lease(f.spend(COIN), FlowKind::ContactPayment, &[]);
+    let platform = f.grant(GrantPurpose::PlatformOp {
+        max_duffs: 0,
+        max_credits: 1_000,
+    });
+    let accept = lease(f.spend(COIN), FlowKind::AcceptAndPay, &[platform]);
+    for unnamed in [grant.clone(), pay.id_string(), accept.id_string()] {
+        assert_eq!(
+            send_failure(f.engine.block_on(d.prepare(unnamed.clone()))),
+            SendFailure::GrantInvalid
+        );
+        assert_eq!(
+            send_failure(f.engine.block_on(d.prepare_checked(unnamed, None))),
+            SendFailure::GrantInvalid
+        );
+    }
+    assert!(f.reserved(BOB).is_none());
+    (f.session.vault())
+        .check_grant(&grant, dw_vault::GrantKind::Spend, Some(&f.wallet.0))
+        .unwrap();
+    (f.engine).block_on(d.prepare(f.approve(&d, COIN))).unwrap();
+    assert!(f.reserved(BOB).is_some());
+}
+
+/// The prompt says that someone else's change address gets a share too.
+#[test]
+fn a_contact_payments_terms_name_a_foreign_change_address() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let bob = f.engine.block_on(d.terms()).unwrap().payees;
+    let foreign = super::test_support::FOREIGN.to_owned();
+    d.set_change(super::ChangePolicy::Address(foreign.clone()))
+        .unwrap();
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    assert_eq!(terms.most, None);
+    assert_eq!(
+        terms.payees,
+        [&bob[..], &[crate::PaymentPayee::Address(foreign)]].concat()
+    );
+}
+
+/// An approval names the contact's identity, not the name shown for it: the
+/// contact loses the name to another after the approval, and it pays the
+/// contact all the same, never the one who goes by that name now.
+#[test]
+fn an_approval_pays_the_contact_it_named_whatever_name_they_go_by() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    show_username(&f.session, id(BOB), "bob");
+    let d = f.draft(BOB);
+    let terms = f.engine.block_on(d.terms()).unwrap();
+    let grant = f.grant(GrantPurpose::Payment {
+        max_duffs: COIN,
+        payment: terms.id,
+    });
+    hide_username(&f.session, id(BOB));
+    show_username(&f.session, id(CAROL), "bob");
+    assert_eq!(f.engine.block_on(d.terms()).unwrap(), terms);
+
+    // Carol can be paid, only not under this approval.
+    f.establish(CAROL, false);
+    f.verify_contacts();
+    let to_carol = f.draft(CAROL);
+    let carols = f.engine.block_on(to_carol.terms()).unwrap();
+    assert_ne!(carols.id, terms.id);
+    let other = (f.engine).block_on(to_carol.prepare_approved(grant.clone(), None));
+    assert_eq!(send_failure(other), SendFailure::GrantInvalid);
+    assert!(f.reserved(CAROL).is_none());
+
+    let sent = (f.engine)
+        .block_on(d.prepare_approved(grant, None))
+        .unwrap();
+    assert_eq!(f.reserved(BOB).unwrap().to_string(), paid(&sent));
 }
 
 /// The output paying the contact.
@@ -662,12 +799,16 @@ fn the_estimate_is_the_payment() {
     let d = f.draft(BOB);
     let estimate = f.engine.block_on(d.estimate()).unwrap();
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let s = p.summary();
     // The planned size, so the fee; the signed size varies with the
     // signatures' encodings.
     assert_eq!(s.fee, estimate.fee);
+    assert_eq!(
+        s.fee, 22_600,
+        "one coin in, change out, at the recommended rate"
+    );
     assert_eq!(paid(&p), f.contact_address(BOB, 0).to_string());
     let out = s.outputs.iter().find(|o| !o.is_change).unwrap();
     assert!(!out.is_mine, "a contact payment leaves the wallet");
@@ -691,7 +832,7 @@ fn the_estimate_is_the_payment() {
     assert!(book.is_none(), "no address-book entry for a DIP-15 address");
     // Sent: the next payment pays the next address.
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     assert_eq!(paid(&p), f.contact_address(BOB, 1).to_string());
 }
@@ -703,7 +844,7 @@ fn a_refusal_before_the_reservation_takes_no_address() {
     let f = fixture(false);
     let d = f.draft(BOB);
     assert!(matches!(
-        send_failure(f.engine.block_on(d.prepare(f.spend(AMOUNT)))),
+        send_failure(f.engine.block_on(d.prepare(f.approve(&d, AMOUNT)))),
         SendFailure::GrantExceeded { .. }
     ));
     let platform = f.grant(GrantPurpose::PlatformOp {
@@ -716,7 +857,7 @@ fn a_refusal_before_the_reservation_takes_no_address() {
     );
     let carol = f.draft(CAROL);
     assert!(matches!(
-        contact_error(f.engine.block_on(carol.prepare(f.spend(COIN)))),
+        contact_error(f.engine.block_on(carol.prepare(f.approve(&carol, COIN)))),
         ContactError::Ineligible {
             reason: Eligibility::PendingIncoming
         }
@@ -724,7 +865,10 @@ fn a_refusal_before_the_reservation_takes_no_address() {
     assert!(f.reserved(BOB).is_none());
     // A new draft gets the first address: none was taken.
     let p = (f.engine)
-        .block_on(f.draft(BOB).prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(
+            f.draft(BOB)
+                .prepare(f.approve(&f.draft(BOB), AMOUNT + FEE_ROOM)),
+        )
         .unwrap();
     assert_eq!(paid(&p), f.contact_address(BOB, 0).to_string());
 }
@@ -738,21 +882,21 @@ fn a_no_peers_re_prepare_reuses_the_address() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::NoPeers);
     let first = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     assert_eq!(
         send_failure(f.engine.block_on(d.broadcast(Arc::clone(&first)))),
         SendFailure::NoPeers
     );
     let again = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     assert_eq!(paid(&again), paid(&first));
     assert_eq!(paid(&again), f.contact_address(BOB, 0).to_string());
 
     f.credit(2, COIN);
     let twin = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     assert_eq!(paid(&twin), paid(&again));
     seam.set(Net::Accept);
@@ -772,9 +916,9 @@ fn a_grown_fee_is_grant_exceeded() {
     let d = f.draft(BOB);
     let estimate = f.engine.block_on(d.estimate()).unwrap();
     let cap = AMOUNT + estimate.fee;
-    d.set_fee(FeeMode::PerKb(5_000)).unwrap();
+    d.set_fee(FeeMode::PerKb(500_000)).unwrap();
     assert!(matches!(
-        send_failure(f.engine.block_on(d.prepare(f.spend(cap)))),
+        send_failure(f.engine.block_on(d.prepare(f.approve(&d, cap)))),
         SendFailure::GrantExceeded { max_duffs, .. } if max_duffs == cap
     ));
     assert!(f.reserved(BOB).is_none());
@@ -789,7 +933,7 @@ fn an_unknown_outcome_locks_the_contact() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let txid = p.summary().txid.clone();
     assert!(matches!(
@@ -809,7 +953,7 @@ fn an_unknown_outcome_locks_the_contact() {
     assert!(locked(f.engine.block_on(d.estimate()).map(|_| ())));
     assert!(locked(
         f.engine
-            .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+            .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
             .map(|_| ())
     ));
     // Other contacts are not locked.
@@ -837,7 +981,7 @@ fn resolve_reads_the_fence() {
     let d = f.draft(BOB);
     Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let txid = p.summary().txid.clone();
     let _ = f.engine.block_on(d.broadcast(p));
@@ -870,14 +1014,14 @@ fn a_payment_under_way_holds_the_contact() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Hold);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let txid = p.summary().txid.clone();
     f.credit(2, COIN);
     let other = f.draft(BOB);
     let twin_seam = Seam::install(&other, Net::Accept);
     let twin = (f.engine)
-        .block_on(other.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(other.prepare(f.approve(&other, AMOUNT + FEE_ROOM)))
         .unwrap();
     assert_eq!(paid(&twin), paid(&p), "one reserved address per contact");
 
@@ -926,7 +1070,7 @@ fn a_conflict_proves_a_lock_unsent_after_a_restart() {
     let d = f.draft(BOB);
     Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let coin = p.summary().inputs[0].outpoint;
     let _ = f.engine.block_on(d.broadcast(Arc::clone(&p)));
@@ -976,7 +1120,7 @@ fn a_restart_after_the_hand_off_finds_the_contact_locked() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Hold);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let txid = p.summary().txid.clone();
     let broadcast = f.session.rt.spawn({
@@ -1014,7 +1158,7 @@ fn a_failed_record_refuses_the_hand_off() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let sqlite = f.sqlite();
     sqlite.execute_batch(FAIL_LOCK_WRITES).unwrap();
@@ -1044,7 +1188,7 @@ fn a_row_on_disk_holds_the_contact_at_the_hand_off() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let held = "11".repeat(32);
     let (w, row) = (
@@ -1087,7 +1231,7 @@ fn a_held_record_holds_the_hand_off() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let pause = Arc::new(crate::coins::TestPause::default());
     let broadcast = f
@@ -1120,7 +1264,7 @@ fn a_load_settles_a_lock_on_the_evidence() {
     let d = f.draft(BOB);
     Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let txid = p.summary().txid.clone();
     let _ = f.engine.block_on(d.broadcast(p));
@@ -1143,7 +1287,7 @@ fn a_repeat_waits_for_the_settlement_before_it() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let pause = Arc::new(crate::coins::TestPause::default());
     (f.session.platform.payments).pause_settle(Arc::clone(&pause));
@@ -1181,7 +1325,7 @@ fn a_failed_sync_refuses_the_hand_off() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let sqlite = f.sqlite();
     sqlite
@@ -1244,7 +1388,7 @@ fn coin_sources_and_subtract_fee_apply() {
         ..f.pay(BOB, AMOUNT)
     })
     .unwrap();
-    let p = f.engine.block_on(d.prepare(f.spend(AMOUNT))).unwrap();
+    let p = f.engine.block_on(d.prepare(f.approve(&d, AMOUNT))).unwrap();
     assert_eq!(p.summary().total_debit, AMOUNT);
     assert_eq!(p.summary().total_sent, AMOUNT - p.summary().fee);
 }
@@ -1255,6 +1399,7 @@ fn coin_sources_and_subtract_fee_apply() {
 #[test]
 fn accept_and_pay_spends_only_after_the_accept() {
     let f = fixture(false);
+    let d = f.draft(CAROL);
     let lease = (f.engine)
         .block_on(f.session.begin_lease(
             f.wallet,
@@ -1264,11 +1409,10 @@ fn accept_and_pay_spends_only_after_the_accept() {
                     max_duffs: 0,
                     max_credits: 1_000,
                 }),
-                f.spend(AMOUNT + FEE_ROOM),
+                f.approve(&d, AMOUNT + FEE_ROOM),
             ],
         ))
         .unwrap();
-    let d = f.draft(CAROL);
     assert!(matches!(
         contact_error(f.engine.block_on(d.prepare(lease.id_string()))),
         ContactError::Ineligible {
@@ -1310,7 +1454,7 @@ fn a_lock_before_the_hand_off_cancels() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let address = paid(&p);
     f.session.lock_vault_sync().unwrap();
@@ -1420,10 +1564,11 @@ fn t2_testnet_pays_a_contact() {
         let page = engine.block_on(s.history_page(w, q)).unwrap();
         page.records.into_iter().find(|r| r.txid == txid)
     };
-    let grant = |max_duffs: u64| {
+    let grant = |draft: &Arc<TxDraft>, max_duffs: u64| {
+        let payment = engine.block_on(draft.terms()).unwrap().id;
         (s.vault())
             .authorize(
-                GrantPurpose::Spend { max_duffs },
+                GrantPurpose::Payment { max_duffs, payment },
                 Some(&a.0),
                 Credential::None,
             )
@@ -1456,11 +1601,11 @@ fn t2_testnet_pays_a_contact() {
                 .unwrap();
             let estimate = engine.block_on(draft.estimate()).unwrap();
             let cap = PAY + estimate.fee;
-            let first = engine.block_on(draft.prepare(grant(cap))).unwrap();
+            let first = engine.block_on(draft.prepare(grant(&draft, cap))).unwrap();
             assert_eq!(first.summary().fee, estimate.fee, "same-size estimate");
             let address = paid(&first);
             engine.block_on(draft.abandon(first)).unwrap();
-            let prepared = engine.block_on(draft.prepare(grant(cap))).unwrap();
+            let prepared = engine.block_on(draft.prepare(grant(&draft, cap))).unwrap();
             assert_eq!(paid(&prepared), address, "a re-prepare reuses the address");
             let txid = prepared.summary().txid.clone();
             eprintln!("A pays B's DashPay address {address} in {txid}");
@@ -1571,12 +1716,12 @@ impl Fixture {
 
     /// `prepare` of `d` under a fresh grant for it.
     fn prepare(&self, d: &Arc<TxDraft>) -> Result<Arc<PreparedTx>, EngineError> {
-        (self.engine).block_on(d.prepare(self.spend(AMOUNT + FEE_ROOM)))
+        (self.engine).block_on(d.prepare(self.approve(d, AMOUNT + FEE_ROOM)))
     }
 
     /// [`Self::prepare`] on the runtime, to race it.
     fn spawn_prepare(&self, d: &Arc<TxDraft>) -> tokio::task::JoinHandle<Result<(), EngineError>> {
-        let (d, grant) = (Arc::clone(d), self.spend(AMOUNT + FEE_ROOM));
+        let (d, grant) = (Arc::clone(d), self.approve(d, AMOUNT + FEE_ROOM));
         self.session
             .rt
             .spawn(async move { d.prepare(grant).await.map(|_| ()) })
@@ -1736,7 +1881,7 @@ fn an_unverified_payee_moves_nothing() {
     let platform = f.gated(TrustMode::Enforcing, Proof::Unverified);
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Accept);
-    let grant = f.spend(AMOUNT + FEE_ROOM);
+    let grant = f.approve(&d, AMOUNT + FEE_ROOM);
     assert_eq!(
         platform_error(f.engine.block_on(d.prepare(grant.clone()))),
         "platform.context_unavailable"
@@ -3129,8 +3274,9 @@ fn t2_testnet_the_money_gate_verifies_a_contact() {
     let estimate = engine.block_on(draft.estimate()).unwrap();
     let grant = (s.vault())
         .authorize(
-            GrantPurpose::Spend {
+            GrantPurpose::Payment {
                 max_duffs: PAY + estimate.fee,
+                payment: engine.block_on(draft.terms()).unwrap().id,
             },
             Some(&a.0),
             Credential::None,
@@ -3233,7 +3379,7 @@ fn abandoning_a_contact_payment_of_unknown_outcome_keeps_the_contact_locked() {
     let d = f.draft(BOB);
     Seam::install(&d, Net::Unconfirmed);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let tx = p.transaction().unwrap();
     let txid = p.summary().txid.clone();
@@ -3266,13 +3412,13 @@ fn a_refused_second_contact_payment_leaves_nothing_to_resend() {
     let d = f.draft(BOB);
     let seam = Seam::install(&d, Net::Hold);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     f.credit(2, COIN);
     let other = f.draft(BOB);
     Seam::install(&other, Net::Accept);
     let twin = (f.engine)
-        .block_on(other.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(other.prepare(f.approve(&other, AMOUNT + FEE_ROOM)))
         .unwrap();
     let twin_txid: Txid = twin.summary().txid.parse().unwrap();
     let broadcast = f.session.rt.spawn({
@@ -3308,7 +3454,7 @@ fn a_contact_payment_whose_mark_fails_keeps_its_address() {
     let d = f.draft(BOB);
     Seam::install(&d, Net::Accept);
     let p = (f.engine)
-        .block_on(d.prepare(f.spend(AMOUNT + FEE_ROOM)))
+        .block_on(d.prepare(f.approve(&d, AMOUNT + FEE_ROOM)))
         .unwrap();
     let address = paid(&p);
     let path = f.session.data_dir().join(dw_appdb::APP_DB_FILE);
