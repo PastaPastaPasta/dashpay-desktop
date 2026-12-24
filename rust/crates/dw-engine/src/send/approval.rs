@@ -317,7 +317,7 @@ impl NetworkSession {
     /// Refuses a live grant or lease that names no payment, and so would
     /// sign whichever it is handed; it is left unused. One that is gone is
     /// left for the call to refuse, after its other checks.
-    fn require_named(&self, wallet: &WalletId, grant: &str) -> Result<(), SendFailure> {
+    pub(super) fn require_named(&self, wallet: &WalletId, grant: &str) -> Result<(), SendFailure> {
         let unnamed = match self.lease_for(wallet, grant) {
             Some(lease) => lease.is_ok_and(|lease| lease.payment().is_none()),
             None => (self.vault)
