@@ -318,14 +318,25 @@ mod tests {
     #[test]
     fn an_image_that_stalls_the_alignment_search_returns_quickly() {
         let bmp = include_bytes!("../../../../testdata/qr/rqrr_alignment_search_timeout.bmp");
+        assert_eq!(decode_within_10_s(bmp), Err(DesktopError::NoQrCode));
+    }
+
+    /// One dark region over most of the picture beside thousands of small ones, as in a grainy
+    /// photo: rqrr 0.11.0 forgot and repainted the large one hundreds of times, 16 s in a release
+    /// build. The vendored rqrr keeps it.
+    #[test]
+    fn a_large_region_among_many_small_ones_is_not_repainted_each_time() {
+        let png = include_bytes!("../../../../testdata/qr/rqrr_region_repaint_timeout.png");
+        assert_eq!(decode_within_10_s(png), Err(DesktopError::NoQrCode));
+    }
+
+    fn decode_within_10_s(image: &'static [u8]) -> Result<Vec<String>, DesktopError> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let _ = tx.send(decode(bmp));
+            let _ = tx.send(decode(image));
         });
-        let decoded = rx
-            .recv_timeout(std::time::Duration::from_secs(10))
-            .expect("the scan ends within 10 s");
-        assert_eq!(decoded, Err(DesktopError::NoQrCode));
+        rx.recv_timeout(std::time::Duration::from_secs(10))
+            .expect("the scan ends within 10 s")
     }
 
     /// A payment QR in a 12 MP phone photo (4032 × 3024, JPEG) still decodes.
