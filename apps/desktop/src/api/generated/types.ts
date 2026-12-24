@@ -6835,8 +6835,8 @@ watchOnly: boolean, trezor: boolean,
  */
 hasMnemonic: boolean,
 /**
- * Imported from a Dash Core wallet.dat with legacy issued address
- * ranges, which a recovery phrase doesn't restore.
+ * Imported from a Dash Core wallet that had gone further than a restore
+ * of the recovery phrase scans.
  */
 legacyIssued: boolean,
 /**
