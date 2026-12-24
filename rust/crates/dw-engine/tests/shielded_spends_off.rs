@@ -96,13 +96,17 @@ fn shielded_spends_are_on_for_mainnet_and_testnet() {
                 "{network:?}: Shielded to Platform reaches the pool"
             );
             let quote = engine.block_on(dp.registration_quote(req())).unwrap();
+            // Unsynced here, so the checks that read the scanned notes say nothing.
             let unready = (quote.readiness.unwrap().checks.into_iter())
-                .filter(|c| !c.ready)
+                .filter(|c| {
+                    !c.ready && !matches!(c.check, ShieldedCheck::Synced | ShieldedCheck::Rested)
+                })
                 .map(|c| c.check)
                 .collect::<Vec<_>>();
-            assert!(
-                unready.contains(&ShieldedCheck::Balance),
-                "{network:?}: only this empty wallet holds a registration back: {unready:?}"
+            assert_eq!(
+                unready,
+                [ShieldedCheck::Balance],
+                "{network:?}: only this empty, unsynced wallet holds a registration back"
             );
             let start = engine.block_on(dp.start_registration(req(), "no-grant".into()));
             assert_eq!(

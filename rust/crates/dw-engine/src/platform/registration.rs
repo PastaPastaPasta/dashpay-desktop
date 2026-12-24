@@ -1373,10 +1373,11 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         };
         match found {
             Look::Clear => {}
-            Look::Found if matches!(plan.funding, Funding::Invitation { .. }) => {
+            Look::Found | Look::Elsewhere if matches!(plan.funding, Funding::Invitation { .. }) => {
                 return Err(InvitationError::AlreadyHasIdentity.into());
             }
             Look::Found => return Err(RegistrationError::IdentityFound),
+            Look::Elsewhere => return Err(RegistrationError::RegisteredElsewhere),
             Look::OutOfReach => return Err(RegistrationError::IdentityOutOfReach),
         }
     }
@@ -2138,8 +2139,6 @@ async fn drop_row<L: RegistrationLib>(
             return Ok(false);
         };
         let outpoint = row.asset_lock_outpoint.as_deref();
-        super::registration_shielded::keep_published(db, &w, &row.funding)
-            .map_err(flow::db_error)?;
         let deleted = db
             .delete_registration(&w, id, owner, &row.phase, outpoint)
             .map_err(flow::db_error)?;

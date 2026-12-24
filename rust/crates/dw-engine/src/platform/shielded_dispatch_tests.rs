@@ -60,7 +60,10 @@ struct Hooked {
 
 impl Hooked {
     fn new() -> Self {
-        let f = topup_tests::fixture(true);
+        Self::over(topup_tests::fixture(true))
+    }
+
+    fn over(f: topup_tests::Fixture) -> Self {
         assert!(bound_address(&f.engine, &f.session, f.wallet).0.is_bound());
         let manager = f.session.manager().unwrap();
         let coordinator = (f.engine.block_on(manager.shielded_coordinator())).unwrap();
@@ -2706,7 +2709,19 @@ struct Evidence {
     /// Whether Platform holds the fallback address, and the read's height.
     fallback: std::sync::Mutex<(bool, u64)>,
     unverified: std::sync::Mutex<bool>,
+    /// The read that never answers: `identity`, or `index` (whose keys it
+    /// holds).
+    hangs: std::sync::Mutex<Option<&'static str>>,
     reads: std::sync::Mutex<Vec<&'static str>>,
+}
+
+impl Evidence {
+    async fn hang_at(&self, read: &str) {
+        let hangs = *self.hangs.lock().unwrap() == Some(read);
+        if hangs {
+            std::future::pending::<()>().await;
+        }
+    }
 }
 
 impl super::super::registration_shielded::CreateEvidence for Evidence {
@@ -2772,6 +2787,7 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
         _: dpp::prelude::Identifier,
     ) -> Result<(bool, u64), crate::platform::PlatformError> {
         self.reads.lock().unwrap().push("identity");
+        self.hang_at("identity").await;
         super::super::trust::note_lookup(!*self.unverified.lock().unwrap());
         if *self.identity_fails.lock().unwrap() {
             return Err(crate::platform::PlatformError::Unavailable);
@@ -2786,6 +2802,7 @@ impl super::super::registration_shielded::CreateEvidence for Evidence {
         _: &str,
         _: Option<&crate::platform::lease::Lease>,
     ) -> Result<IndexMatch, crate::platform::PlatformError> {
+        self.hang_at("index").await;
         Ok(if *self.unproved_index.lock().unwrap() {
             IndexMatch::Unproved
         } else if *self.wrong_index.lock().unwrap() {
@@ -2885,6 +2902,30 @@ impl Hooked {
                     .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value))),
             )
             .unwrap();
+    }
+
+    /// The process killed during an evidence pass, as `ev` never answers its
+    /// next read: the wallet as another process finds it.
+    fn killed_in_evidence(&self, draft: i64, identity: &str, ev: &Evidence) -> Self {
+        let ask = ShieldedAsk {
+            named_by: NAMED_BY,
+            draft,
+            owner: 0,
+            index: 0,
+            denomination: DENOMINATION,
+            fallback: own_platform().to_bech32m_string(dashcore::Network::Testnet),
+            identity: Some(identity.to_owned()),
+        };
+        let version = dpp::version::PlatformVersion::latest();
+        let (s, wallet) = (Arc::clone(&self.f.session), self.f.wallet);
+        let lib = super::FakeShielded::default();
+        let pass =
+            super::super::registration_shielded::fund(&s, wallet, (&lib, ev, version), ask, None);
+        let ended = self.f.engine.block_on(async {
+            tokio::time::timeout(std::time::Duration::from_secs(2), pass).await
+        });
+        assert!(ended.is_err(), "the pass was still waiting");
+        Self::over(self.f.crashed())
     }
 
     /// Drops what earlier passes proved for good of the create naming
@@ -3586,6 +3627,7 @@ fn an_unpadded_create_spent_elsewhere_reads_its_identity() {
         ShieldedOutcome::Unknown,
         "read failed"
     );
+    h.forget_reads(&id);
     *ev.identity_fails.lock().unwrap() = false;
     *ev.identity.lock().unwrap() = (false, 100);
     assert_eq!(
@@ -3602,6 +3644,7 @@ fn an_unpadded_create_spent_elsewhere_reads_its_identity() {
     );
     *ev.identity.lock().unwrap() = (false, 100);
     assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unsent);
+    h.forget_reads(&id);
     *ev.spent.lock().unwrap() = None;
     *ev.unspent_at.lock().unwrap() = 90;
     *ev.identity.lock().unwrap() = (false, 99);
@@ -3877,6 +3920,95 @@ fn a_node_behind_never_releases_an_unresolved_create_whose_notes_were_read_spent
     assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Consumed(id));
 }
 
+/// The process killed right after a pass kept what it read, before it acted
+/// on it: the next start still holds it, so a node behind that answers then,
+/// with the identity absent and the notes unspent at a height below, frees
+/// nothing, though the create is proved never to execute. A read at the kept
+/// height settles the row. Mutant: keep it in memory only.
+#[test]
+fn a_kill_after_a_read_was_kept_leaves_it_kept() {
+    let unresolved = ArtifactStatus::Unresolved { unrecorded: false };
+    for (status, hangs) in [
+        ("unresolved", "identity"),
+        ("unresolved", "index"),
+        ("not_executed", "index"),
+    ] {
+        let what = format!("{status}, killed at {hangs}");
+        let h = Hooked::new();
+        let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+        h.rewrite(12, &format!("status = '{status}'"));
+        if status == "not_executed" {
+            let hash = h.artifact(12).unwrap().st_hash.unwrap();
+            h.set(
+                dw_appdb::dp_registration_proved(&hex::encode(hash)),
+                "failed",
+            );
+        }
+        let ev = Evidence::default();
+        *ev.hangs.lock().unwrap() = Some(hangs);
+        *ev.identity.lock().unwrap() = (true, 210);
+        if hangs == "identity" {
+            *ev.spent.lock().unwrap() = Some(210);
+        }
+        let h = h.killed_in_evidence(draft, &id, &ev);
+
+        let behind = Evidence::default();
+        *behind.unspent_at.lock().unwrap() = 200;
+        *behind.pruned.lock().unwrap() = Some(200);
+        *behind.identity.lock().unwrap() = (false, 200);
+        let before = h.artifact(12).unwrap().status;
+        for _ in 0..2 {
+            assert_eq!(
+                h.evidence(draft, &id, &behind),
+                ShieldedOutcome::Unknown,
+                "{what}"
+            );
+        }
+        assert_eq!(h.artifact(12).unwrap().status, before, "{what}");
+
+        let now = Evidence::default();
+        *now.spent.lock().unwrap() = Some(210);
+        *now.identity.lock().unwrap() = (hangs == "index", 210);
+        let settled = h.evidence(draft, &id, &now);
+        match hangs {
+            "index" => assert_eq!(settled, ShieldedOutcome::Registered(id), "{what}"),
+            _ => {
+                assert_eq!(before, unresolved);
+                assert_eq!(settled, ShieldedOutcome::Consumed(id), "{what}");
+            }
+        }
+    }
+}
+
+/// A row an earlier build named, with nothing kept of its passes' reads,
+/// opened by this one: it keeps them from its first pass on, and settles on
+/// the same proofs as before.
+#[test]
+fn a_row_of_an_earlier_build_is_kept_to_what_its_next_reads_prove() {
+    let h = Hooked::new();
+    let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
+    h.rewrite(12, "status = 'unresolved'");
+    let kept = |h: &Hooked, fact: &str| h.setting(format!("dp_registration_{fact}/{id}"));
+    let h = Hooked::over(h.f.crashed());
+    assert_eq!(kept(&h, "notes_spent"), None);
+    assert_eq!(kept(&h, "identity_present"), None);
+    let ev = Evidence::default();
+    *ev.unspent_at.lock().unwrap() = 100;
+    *ev.identity.lock().unwrap() = (false, 100);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    assert_eq!(kept(&h, "notes_spent"), None, "nothing lasting was read");
+    *ev.spent.lock().unwrap() = Some(210);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    assert_eq!(kept(&h, "notes_spent").as_deref(), Some("210"));
+    *ev.spent.lock().unwrap() = None;
+    *ev.pruned.lock().unwrap() = Some(200);
+    *ev.unspent_at.lock().unwrap() = 200;
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Unknown);
+    *ev.spent.lock().unwrap() = Some(210);
+    *ev.identity.lock().unwrap() = (false, 210);
+    assert_eq!(h.evidence(draft, &id, &ev), ShieldedOutcome::Consumed(id));
+}
+
 /// An identity once proved present stays so. While the row's keys cannot be
 /// derived nothing says whose it is, so the row waits; a node behind that then
 /// reads it absent, its notes unspent and its anchor gone, does not free the
@@ -3920,16 +4052,26 @@ fn a_node_behind_never_undoes_an_identity_read_present() {
     }
 }
 
-/// F12: a wallet removed and restored here keeps the artifact of its create
-/// in the archive, where nothing settles it any more, so the restored row
-/// ends as one with no artifact does. F13: its fallback, whose mark went with
-/// the wallet, is marked published again before the row can lose its name.
-/// Mutants: read the archived artifact; mark nothing.
+/// F12: a wallet removed and restored here leaves the artifact of its create
+/// behind: archived, or as it was settled, though the proof it was settled by
+/// went with the wallet. Nothing settles either any more, so the restored row
+/// ends as one with no artifact does. F13: its fallback, whose mark went too,
+/// is marked published again before the row can lose its name. Mutants: read
+/// the artifact left behind; mark nothing.
 #[test]
-fn a_restored_row_whose_create_is_archived_still_ends() {
+fn a_restored_row_whose_create_was_left_behind_still_ends() {
+    for status in ["archived", "not_executed"] {
+        a_restored_row_ends(status);
+    }
+}
+
+fn a_restored_row_ends(status: &str) {
     let h = Hooked::new();
     let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
-    h.rewrite(12, "status = 'archived'");
+    h.rewrite(
+        12,
+        &format!("status = '{status}', disposition_kind = NULL, disposition_reason = NULL"),
+    );
     let published = dw_appdb::dp_registration_published(
         &own_platform().to_bech32m_string(dashcore::Network::Testnet),
     );
@@ -3955,9 +4097,32 @@ fn a_restored_row_whose_create_is_archived_still_ends() {
         *ev.fallback.lock().unwrap() = (false, height);
         h.evidence(draft, &id, &ev)
     };
-    assert_eq!(look(1, 100), ShieldedOutcome::Unknown);
+    *ev.pruned.lock().unwrap() = Some(100);
+    *ev.unspent_at.lock().unwrap() = 110;
+    assert_eq!(look(1, 100), ShieldedOutcome::Unknown, "{status}");
     assert!(h.setting(published).is_some(), "marked by the first pass");
-    assert_eq!(look(2, 110), ShieldedOutcome::Unsent);
+    assert_eq!(look(2, 110), ShieldedOutcome::Unsent, "{status}");
+}
+
+/// A create named here and never sent clears its row, unless its identity was
+/// once proved present: another install's create of the same notes made it, so
+/// no second one is paid for, whatever a later read says.
+#[test]
+fn a_create_never_sent_does_not_clear_a_row_whose_identity_was_read_present() {
+    let h = Hooked::new();
+    let draft = h.shielded_row();
+    let name = super::super::registration_flow::b58(&dpp::prelude::Identifier::new([0x44; 32]));
+    h.set(dw_appdb::dp_registration_named(&name), "0");
+    let ev = Evidence::default();
+    assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Cleared);
+    h.set(format!("dp_registration_identity_present/{name}"), "7");
+    assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Unknown);
+    *ev.identity.lock().unwrap() = (true, 8);
+    *ev.wrong_index.lock().unwrap() = true;
+    assert_eq!(
+        h.evidence(draft, &name, &ev),
+        ShieldedOutcome::Elsewhere(name)
+    );
 }
 
 /// F12: a row restored from a backup, or whose journal is lost, has no

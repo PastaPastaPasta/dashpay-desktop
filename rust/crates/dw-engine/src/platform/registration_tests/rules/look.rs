@@ -129,6 +129,61 @@ fn an_identity_out_of_reach_is_said_once_before_paying() {
     }
 }
 
+/// C-funding F12: Platform proved that another device registered with this
+/// wallet's notes, and an hour of searches did not find that identity. It
+/// leaves no lock to go by, so what was missed is kept: every start, and a
+/// registration already started, is refused before it pays, in this session
+/// and the next, until a search finds the identity. A search that cannot run
+/// pays nothing either. Mutants: say it once a session; forget it.
+#[test]
+fn an_identity_registered_elsewhere_and_not_found_lets_nothing_pay() {
+    let mut f = fixture(false);
+    let made = "made-with-the-same-notes".to_owned();
+    let missed = registration_look::missed(&f.session, f.wallet, &made, 5);
+    assert_eq!(f.engine.block_on(missed), Ok((5, 1)));
+    let missed = registration_look::missed(&f.session, f.wallet, &made, 9);
+    assert_eq!(f.engine.block_on(missed), Ok((5, 2)), "since the first");
+    let code = "registration.registered_elsewhere";
+    for restarted in [false, true] {
+        if restarted {
+            reopen_with(&mut f, None);
+        }
+        let lib = Arc::new(f.over_the_library());
+        lib.fake.w().elsewhere = vec![(FAR, made.clone())];
+        for _ in 0..2 {
+            let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+            assert_eq!(refused.code(), code, "{restarted}");
+        }
+        let draft = f.insert(core_row(PLAIN));
+        f.resumes(&lib, draft);
+        f.settle(draft);
+        let row = f.row(draft);
+        assert_eq!((row.error.as_deref(), row.retryable), (Some(code), false));
+        f.appdb()
+            .delete_registration(&f.wallet.to_string(), draft, row.owner, &row.phase, None)
+            .unwrap();
+        assert!(f.rows().is_empty());
+        assert_eq!(lib.fake.counts(), (0, 0));
+
+        lib.fake.w().unsearchable = Some(PlatformError::Unavailable);
+        let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+        assert_eq!(refused.code(), "registration.identity_unchecked");
+    }
+    let lib = Arc::new(f.over_the_library());
+    lib.fake.w().elsewhere = vec![(7, made.clone())];
+    let found = f.starts(&lib, &f.whole_grant()).unwrap_err();
+    assert_eq!(found.code(), "registration.identity_found");
+    assert_eq!(lib.fake.w().identities, [(7, made)]);
+    assert_eq!(lib.fake.counts(), (0, 0));
+    // One the wallet holds stops one start a session, then a further identity
+    // is the user's choice.
+    let _ = f.starts(&lib, &f.whole_grant());
+    let searches = lib.fake.w().searches;
+    let refused = f.starts(&lib, &f.whole_grant()).err().map(|e| e.code());
+    assert_ne!(refused, Some(code));
+    assert_eq!(lib.fake.w().searches, searches, "found: not searched again");
+}
+
 /// The same found by a registration already started: it stops, and Continue
 /// takes it on.
 #[test]

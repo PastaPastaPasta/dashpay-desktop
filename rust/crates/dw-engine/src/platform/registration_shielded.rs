@@ -296,21 +296,59 @@ fn mark_published(db: &dw_appdb::AppDb, scope: &str, fallback: &str) -> dw_appdb
     }
 }
 
-/// [`mark_published`] of the fallback of a row that names an identity, before
-/// the row is deleted: a restored one may have no mark of its own.
+/// The fallback of the row of `funding` if a create may have published it: the
+/// row names an identity, or this install did not give it (`given`, by
+/// [`dw_appdb::dp_registration_fallback`]). A restored row brings no such
+/// record, and its create may have gone out after the backup was made.
+pub(super) fn may_be_published(funding: &str, given: impl Fn(&str) -> bool) -> Option<String> {
+    match Funding::decode(funding) {
+        Decoded::Known(Funding::Shielded {
+            fallback, identity, ..
+        }) if identity.is_some() || !given(&fallback) => Some(fallback),
+        _ => None,
+    }
+}
+
+/// Marks the fallback of the row of `funding` published if it may be, before
+/// the row is deleted or changes it.
 pub(super) fn keep_published(
     db: &dw_appdb::AppDb,
     wallet: &str,
     funding: &str,
 ) -> dw_appdb::Result<()> {
-    match Funding::decode(funding) {
-        Decoded::Known(Funding::Shielded {
-            fallback,
-            identity: Some(_),
-            ..
-        }) => mark_published(db, &dw_appdb::local_scope(wallet), &fallback),
-        _ => Ok(()),
+    let scope = dw_appdb::local_scope(wallet);
+    let given = db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?;
+    let given = |address: &str| {
+        let key = dw_appdb::dp_registration_fallback(address);
+        given.iter().any(|(k, _)| *k == key)
+    };
+    match may_be_published(funding, given) {
+        Some(fallback) => mark_published(db, &scope, &fallback),
+        None => Ok(()),
     }
+}
+
+/// Whether the fallback of an unnamed row was given by another install, whose
+/// create may have published it, so this one's must name another. It is marked
+/// published then.
+pub(super) async fn given_elsewhere(
+    session: &NetworkSession,
+    wallet: WalletId,
+    fallback: &str,
+) -> Result<bool, PlatformError> {
+    let (scope, address) = (
+        dw_appdb::local_scope(&wallet.to_string()),
+        fallback.to_owned(),
+    );
+    (session.appdb_op(move |db| {
+        let given = db.setting(&scope, &dw_appdb::dp_registration_fallback(&address))?;
+        if given.is_none() {
+            mark_published(db, &scope, &address)?;
+        }
+        Ok(given.is_none())
+    }))
+    .await
+    .map_err(PlatformError::from)
 }
 
 /// After the hook wrote the artifact of the create `st_hash` whose identity
@@ -865,8 +903,8 @@ pub(crate) async fn fund(
 }
 
 /// What the evidence proves of the create that named `identity` in `ask`'s
-/// row (C-funding F12). Its artifact first, but one archived with the wallet
-/// before it was restored is none: none means never sent, but
+/// row (C-funding F12). Its artifact first, but one a wallet restored here left
+/// behind without its proof is none ([`left_behind`]): none means never sent, but
 /// only while the row was named on this install and the hook never
 /// recorded the dispatch (else the journal is lost or older); not executed
 /// means nothing was spent. An executed or unresolved one (the library
@@ -894,13 +932,33 @@ async fn evidence(
     let keys = (
         dw_appdb::dp_registration_named(identity),
         dw_appdb::dp_registration_dispatched(identity),
+        identity_present_key(identity),
     );
-    let markers = session
-        .appdb_op(move |db| Ok((db.setting(&scope, &keys.0)?, db.setting(&scope, &keys.1)?)))
+    let read = session
+        .appdb_op(move |db| {
+            Ok((
+                (db.setting(&scope, &keys.0)?, db.setting(&scope, &keys.1)?),
+                db.setting(&scope, &keys.2)?.is_some(),
+            ))
+        })
         .await;
-    let Some(artifact) = create_artifact(&artifacts, &id) else {
+    let present = matches!(read, Ok((_, true)));
+    let markers = read.map(|(markers, _)| markers);
+    let artifact = match create_artifact(&artifacts, &id) {
+        Some(artifact) if matches!(markers, Ok((None, _))) => {
+            match left_behind(session, wallet, artifact).await {
+                Some(true) => None,
+                Some(false) => Some(artifact),
+                None => return Ok(ShieldedOutcome::Unknown),
+            }
+        }
+        artifact => artifact,
+    };
+    let Some(artifact) = artifact else {
         return match markers {
-            Ok((Some(_), None)) => Ok(ShieldedOutcome::Cleared),
+            // Not sent from here, but another install's create of the same
+            // notes may have made the identity.
+            Ok((Some(_), None)) if !present => Ok(ShieldedOutcome::Cleared),
             // Named on another install (a restore), or sent by a journal
             // that is lost: only the identity says.
             Ok(_) => without_artifact(session, wallet, net, ask, (identity, id), lease).await,
@@ -930,6 +988,23 @@ async fn evidence(
         }
         outcome => Ok(outcome),
     }
+}
+
+/// Whether `artifact`, of a row this install did not name (a restored one), is
+/// a create of two or more notes settled not executed whose proof went with the
+/// wallet when it was removed: nothing here says any more why it never
+/// executes, so it is judged as one with no artifact. `None` when that cannot
+/// be read.
+async fn left_behind(
+    session: &NetworkSession,
+    wallet: WalletId,
+    artifact: &ShieldedArtifact,
+) -> Option<bool> {
+    if artifact.status != ArtifactStatus::NotExecuted || !unpadded(artifact) {
+        return Some(false);
+    }
+    let proof = proof_on_file(session, wallet, artifact).await?;
+    Some(proof.is_none() && !never_leaves(artifact, proof))
 }
 
 /// The `local:` keys of the heights a pass first proved a note of the create

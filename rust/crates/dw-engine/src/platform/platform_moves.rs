@@ -3184,31 +3184,33 @@ fn read_batches(
 
 /// The registration fallbacks of `wallet` a create published: marked so by
 /// this install ([`dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX`]), or of a row
-/// that names an identity, as a restored one does without the mark.
+/// whose create may have ([`registration_shielded::may_be_published`]), as a
+/// restored one's without the mark.
+///
+/// [`registration_shielded::may_be_published`]: super::registration_shielded::may_be_published
 async fn published_fallbacks(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<BTreeSet<PlatformAddress>, PlatformError> {
-    use super::registration_rows::{Decoded, Funding};
     let prefix = dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX;
     let scope = dw_appdb::local_scope(&wallet.to_string());
     let id = wallet.to_string();
-    let (marked, rows) = session
+    let (marked, given, rows) = session
         .appdb_op(move |db| {
             Ok((
                 db.settings_with_prefix(&scope, prefix)?,
+                db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?,
                 db.registration_rows(&id)?,
             ))
         })
         .await
         .map_err(PlatformError::from)?;
-    let named = (rows.iter()).filter_map(|row| match Funding::decode(&row.funding) {
-        Decoded::Known(Funding::Shielded {
-            fallback,
-            identity: Some(_),
-            ..
-        }) => parse(&fallback),
-        _ => None,
+    let given: HashSet<&str> = (given.iter())
+        .filter_map(|(key, _)| key.strip_prefix(dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX))
+        .collect();
+    let named = (rows.iter()).filter_map(|row| {
+        super::registration_shielded::may_be_published(&row.funding, |a| given.contains(a))
+            .and_then(|fallback| parse(&fallback))
     });
     Ok((marked.iter())
         .filter_map(|(key, _)| key.strip_prefix(prefix).and_then(parse))
@@ -5733,10 +5735,12 @@ pub(crate) async fn next_receive(
 /// out, which the account keeps in memory only: every index below the
 /// highest receive address handed out (that one stays Receive's until it
 /// is funded) and every fallback the wallet's Shielded-funded registrations
-/// were given ([`fallback_address`]) and every published tip address,
-/// each derived first if a reload has
+/// were given ([`fallback_address`]) or a create published, and every
+/// published tip address, each derived first if a reload has
 /// not yet. Their durable record is the wallet's local scope of
-/// `app.sqlite`, and the rows' own funding for a fallback given before it.
+/// `app.sqlite`, and the rows' own funding for a fallback given before it. One
+/// of a restored row has no index on record, so it is searched for, within
+/// [`SEARCH_WINDOW`](crate::restore::SEARCH_WINDOW) past what is derived.
 /// Returns that highest index.
 async fn retire_handed_out(
     session: &NetworkSession,
@@ -5744,7 +5748,7 @@ async fn retire_handed_out(
 ) -> Result<Option<u32>, PlatformError> {
     use super::registration_rows::{Decoded, Funding};
     let id = WalletId(wallet.wallet_id()).to_string();
-    let (rows, recorded, handed_out, tips) = (session.appdb_op(move |db| {
+    let (rows, recorded, marked, handed_out, tips) = (session.appdb_op(move |db| {
         let scope = dw_appdb::local_scope(&id);
         let recorded =
             db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?;
@@ -5752,6 +5756,7 @@ async fn retire_handed_out(
         Ok((
             db.registration_rows(&id)?,
             recorded,
+            db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX)?,
             handed_out,
             db.settings_with_prefix(&scope, "tip.platform/")?,
         ))
@@ -5781,10 +5786,14 @@ async fn retire_handed_out(
     let published = tips
         .iter()
         .filter_map(|(key, _)| key.strip_prefix("tip.platform/").and_then(parse));
-    let mut fallbacks: BTreeSet<PlatformAddress> = named
-        .chain(given)
-        .filter_map(|a| parse(&a))
+    let marked = (marked.into_iter()).filter_map(|(key, _)| {
+        key.strip_prefix(dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX)
+            .map(str::to_owned)
+    });
+    let own: BTreeSet<PlatformAddress> = (named.chain(marked)).filter_map(|a| parse(&a)).collect();
+    let mut fallbacks: BTreeSet<PlatformAddress> = (given.filter_map(|a| parse(&a)))
         .chain(published)
+        .chain(own.iter().copied())
         .collect();
     {
         let info = crate::wallet_read::info_of(wallet).await?;
@@ -5819,6 +5828,7 @@ async fn retire_handed_out(
                 detail: e.to_string(),
             })?;
         }
+        derive_to(pool, source, &own)?;
         let given: Vec<u32> = (pool.addresses().iter())
             .filter(|(_, info)| {
                 PlatformP2PKHAddress::from_address(&info.address)
@@ -5833,6 +5843,46 @@ async fn retire_handed_out(
     })
     .await?;
     Ok(handed_out)
+}
+
+/// Derives `pool` as far as the deepest of `addresses` within
+/// [`SEARCH_WINDOW`](crate::restore::SEARCH_WINDOW) past what it holds. Nothing
+/// when it holds them all, or none is found.
+fn derive_to(
+    pool: &mut key_wallet::managed_account::address_pool::AddressPool,
+    source: &key_wallet::KeySource,
+    addresses: &BTreeSet<PlatformAddress>,
+) -> Result<(), PlatformError> {
+    let index_of = |pool: &key_wallet::managed_account::address_pool::AddressPool, a: &_| {
+        (pool.addresses().iter())
+            .find(|(_, info)| {
+                PlatformAddress::try_from(info.address.clone()).is_ok_and(|p| p == *a)
+            })
+            .map(|(index, _)| *index)
+    };
+    let missing: Vec<_> = (addresses.iter())
+        .filter(|a| index_of(pool, a).is_none())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let error = |e: key_wallet::Error| PlatformError::Internal {
+        detail: e.to_string(),
+    };
+    let next = pool.highest_generated().map_or(0, |h| h + 1);
+    let mut ahead = pool.clone();
+    ahead
+        .generate_addresses(crate::restore::SEARCH_WINDOW, source)
+        .map_err(error)?;
+    let deepest = missing
+        .into_iter()
+        .filter_map(|a| index_of(&ahead, a))
+        .max();
+    if let Some(deepest) = deepest {
+        pool.generate_addresses(deepest + 1 - next, source)
+            .map_err(error)?;
+    }
+    Ok(())
 }
 
 /// Marks the derived address at `index` used; an index not derived is an

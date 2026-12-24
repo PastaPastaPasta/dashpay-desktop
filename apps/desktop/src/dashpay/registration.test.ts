@@ -339,6 +339,12 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
       actions: [{ kind: "profile" }],
     });
     expect(kinds(elsewhere)).toEqual(["found", "profile"]);
+    expect(screenModel(elsewhere, { ...I, hasIdentity: false })).toMatchObject({
+      kind: "failed",
+      title: "Registration failed",
+      lines: [t("dashpay.failure.registeredElsewhere")],
+      actions: [{ kind: "wallet", label: "Go to wallet" }],
+    });
   });
 
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
@@ -418,6 +424,7 @@ describe("refusals of a start", () => {
     expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_out_of_reach", { retryable: true }) }))).toEqual(["retry", "continue", "another"]);
     const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
     expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
+    expect(startErrorText(appError("registration.registered_elsewhere"), amount)).toBe(t("dashpay.failure.registeredElsewhere"));
     expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
     expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });

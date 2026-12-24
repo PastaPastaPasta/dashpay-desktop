@@ -930,17 +930,22 @@ fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     lib.w().identities.clear();
     let scope = dw_appdb::local_scope(&f.wallet.to_string());
     let missed = format!("dp_registration_elsewhere_missing/{}", created());
-    for (ago, error) in [
-        (3_500, None),
-        (3_600, Some("registration.registered_elsewhere")),
+    for (ago, searches, error) in [
+        (3_500, 50, None),
+        (3_600, 8, None),
+        (3_600, 9, Some("registration.registered_elsewhere")),
     ] {
-        let since = (now() - ago).to_string();
+        let since = format!("{} {searches}", now() - ago);
         (f.appdb().set_setting(&scope, &missed, Some(&since))).unwrap();
         let draft = f.insert(shielded_row(Some(created())));
         lib.w().elsewhere = vec![(40, created())];
         script(&lib, [(None, Ok(ShieldedOutcome::Elsewhere(created())))]);
         f.drive(&lib, draft, None, false);
-        assert_eq!(f.row(draft).error.as_deref(), error, "{ago}");
+        let row = f.row(draft);
+        assert_eq!(row.error.as_deref(), error, "{ago}, {searches}");
+        f.appdb()
+            .delete_registration(&f.wallet.to_string(), draft, row.owner, &row.phase, None)
+            .unwrap();
     }
 
     let own = flow::b58(&dpp::prelude::Identifier::from([0x62u8; 32]));
@@ -971,6 +976,45 @@ fn a_discarded_row_leaves_its_published_fallback_marked() {
     });
     f.discard(&lib, draft).unwrap();
     assert!(marked().is_some());
+}
+
+/// F13: a backup made before the create was sent brings back a row that names
+/// no identity, though its fallback may be published by now. Its create here
+/// names another address, and the old one stays marked; a row this install made
+/// keeps its own. Mutant: create with the restored fallback.
+#[test]
+fn a_restored_unnamed_row_creates_with_a_fallback_of_this_install() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let scope = dw_appdb::local_scope(&f.wallet.to_string());
+    let mark = dw_appdb::dp_registration_published(FALLBACK);
+    let marked = || f.appdb().setting(&scope, &mark).unwrap();
+    for restored in [false, true] {
+        lib.w().shielded_asks.clear();
+        let draft = match restored {
+            false => f.insert(shielded_row(None)),
+            true => {
+                let record = dw_appdb::dp_registration_fallback(FALLBACK);
+                f.appdb().set_setting(&scope, &record, None).unwrap();
+                f.insert_restored(shielded_row(None))
+            }
+        };
+        script(&lib, [(None, Ok(ShieldedOutcome::Unaccepted))]);
+        f.drive(&lib, draft, Some(f.lease()), false);
+        let asks: Vec<_> = (lib.w().shielded_asks.iter())
+            .map(|ask| ask.fallback.clone())
+            .collect();
+        let expected = match restored {
+            false => FALLBACK,
+            true => super::FALLBACK,
+        };
+        assert_eq!(asks, [expected]);
+        assert_eq!(marked().is_some(), restored);
+        let row = f.row(draft);
+        f.appdb()
+            .delete_registration(&f.wallet.to_string(), draft, row.owner, &row.phase, None)
+            .unwrap();
+    }
 }
 
 /// F12, F13: Platform's fallback on the pass that created: the library

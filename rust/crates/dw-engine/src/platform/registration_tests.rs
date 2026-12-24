@@ -118,12 +118,15 @@ fn fixture(encrypted: bool) -> Fixture {
             },
         ))
         .unwrap();
-    Fixture {
+    let f = Fixture {
         _dir: dir,
         engine,
         session,
         wallet,
-    }
+    };
+    // What the fake library's `fallback_address` gives.
+    f.gave(FALLBACK);
+    f
 }
 
 impl Fixture {
@@ -229,6 +232,23 @@ impl Fixture {
     }
 
     fn insert(&self, row: NewRegistration) -> i64 {
+        if let super::registration_rows::Decoded::Known(Funding::Shielded { fallback, .. }) =
+            Funding::decode(&row.funding)
+        {
+            self.gave(&fallback);
+        }
+        self.insert_restored(row)
+    }
+
+    /// This install gave `fallback`, as `fallback_address` records it.
+    fn gave(&self, fallback: &str) {
+        let scope = dw_appdb::local_scope(&self.wallet.to_string());
+        let key = dw_appdb::dp_registration_fallback(fallback);
+        self.appdb().set_setting(&scope, &key, Some("1")).unwrap();
+    }
+
+    /// `row` as a backup brings it back: with none of this install's records.
+    fn insert_restored(&self, row: NewRegistration) -> i64 {
         self.appdb()
             .insert_registration(&self.wallet.to_string(), &row, 1)
             .unwrap()

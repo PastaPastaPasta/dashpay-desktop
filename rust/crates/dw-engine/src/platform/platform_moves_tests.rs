@@ -2739,6 +2739,74 @@ fn a_published_or_named_fallback_is_never_given_again() {
     assert!(third != published && third != named);
 }
 
+/// C-funding F13: a restored wallet has a published fallback's mark but no
+/// record of its index, and the account's own marks are lost at a restart. It
+/// is still never given again, by a new registration or as the receive address,
+/// even past what a reload derived. Mutants: retire recorded fallbacks only;
+/// look among the derived addresses only.
+#[test]
+fn a_published_fallback_with_no_record_is_never_given_again() {
+    let w = World::new();
+    let published = published_fallback(&w);
+    assert_eq!(index_of(&w, published.clone()), Some(1));
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let record = dw_appdb::dp_registration_fallback(&published);
+    (w.f.engine)
+        .block_on((w.f.s).appdb_op(move |db| db.set_setting_durable(&scope, &record, None)))
+        .unwrap();
+    forget_marks(&w, 0..=1);
+    assert_eq!(w.receive_address().index, 0);
+    let next = new_fallback(&w);
+    assert_eq!(index_of(&w, next), Some(3), "0 shown, 1 published, 2 next");
+
+    let deep = w
+        .call(|_, _, wallet, _| async move {
+            let (mut pool, source) =
+                with_payment_pool(&wallet, |pool, source| Ok((pool.clone(), source.clone())))
+                    .await?;
+            let held = pool.highest_generated().unwrap();
+            pool.generate_addresses(40, &source).unwrap();
+            let address = pool.address_at_index(held + 40).unwrap();
+            Ok((held + 40, PlatformAddress::try_from(address).unwrap()))
+        })
+        .unwrap();
+    let address = bech32m(&deep.1, w.network());
+    assert_eq!(index_of(&w, address.clone()), None, "not derived");
+    mark_published(&w, &address);
+    w.receive_address();
+    let used = w.call(move |_, _, wallet, _| async move {
+        Ok(with_payment_pool(&wallet, |pool, _| Ok(pool.addresses()[&deep.0].is_used())).await?)
+    });
+    assert!(used.unwrap());
+}
+
+/// F13: the fallback of a restored row that names no identity may be published
+/// by a create sent after the backup was made: it too is read alone. One this
+/// install gave, unnamed, never left it. Mutant: go by the name only.
+#[test]
+fn a_restored_unnamed_rows_fallback_is_read_alone() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let network = w.network();
+    let (restored, given) = (
+        bech32m(&addresses[1], network),
+        bech32m(&addresses[2], network),
+    );
+    insert_shielded_row(&w, &restored, "keys_prepared", false);
+    insert_shielded_row(&w, &given, "keys_prepared", false);
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let record = dw_appdb::dp_registration_fallback(&given);
+    (w.f.engine)
+        .block_on((w.f.s).appdb_op(move |db| db.set_setting_durable(&scope, &record, Some("2"))))
+        .unwrap();
+    w.activity();
+    let reads = w.net.read_sets.lock().unwrap().clone();
+    let with = |a: &PlatformAddress| reads.iter().filter(|r| r.contains(a)).collect::<Vec<_>>();
+    assert!(!with(&addresses[1]).is_empty());
+    assert!(with(&addresses[1]).iter().all(|r| r.len() == 1));
+    assert!(with(&addresses[2]).iter().any(|r| r.len() > 1));
+}
+
 /// Q3: a P2SH Platform address of this network is a recipient, as a
 /// P2PKH one is.
 #[test]
