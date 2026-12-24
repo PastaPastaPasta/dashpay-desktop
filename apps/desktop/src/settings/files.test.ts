@@ -13,7 +13,7 @@ import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fi
 import { WRONG_PASSPHRASE } from "../onboarding/model";
 import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
-import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
+import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial, saysHowToCopy } from "./files";
 
 const AT = new Date(2026, 9, 6, 9, 5);
 
@@ -30,6 +30,20 @@ beforeEach(() => {
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+});
+
+describe("a picked wallet.dat", () => {
+  it("comes with how to copy it on a phone, where Dash Core's journal beside it can't be seen", () => {
+    const kinds = ["walletDatSqlite", "walletDatBdb", "dumpWallet", "dwBackup"] as const;
+    expect(kinds.map(saysHowToCopy)).toEqual([false, false, false, false]);
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    try {
+      expect(kinds.map(saysHowToCopy)).toEqual([true, true, false, false]);
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
+  });
 });
 
 describe("file names (D19)", () => {

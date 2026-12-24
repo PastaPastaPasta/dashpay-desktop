@@ -26,6 +26,7 @@ import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingFlow, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
 import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onboarding/welcomeIntent";
+import { saysHowToCopy } from "../settings/files";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { chooseFilePath, fileErrorText } from "../app/files";
@@ -666,6 +667,11 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
           </p>
         ) : (
           <>
+            {saysHowToCopy(plan.kind) && (
+              <p className="form-hint" role="note" data-testid="restore-file-copy">
+                {t("settings.backups.files.walletDatCopy")}
+              </p>
+            )}
             {plan.passphrase && (
               <div className="form-field">
                 <label htmlFor={`${id}-pass`}>{t(backup ? "onboarding.file.backupPassphrase" : "onboarding.file.walletDatPassphrase")}</label>

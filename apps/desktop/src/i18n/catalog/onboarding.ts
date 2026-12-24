@@ -292,6 +292,14 @@ export const onboarding = {
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
   },
+  /** A phone that lost a wallet's key, and no recovery phrase to restore it with. */
+  startOver: {
+    /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
+    open: "No recovery phrase?",
+    needs: "This phone lost the key to your wallet. Without a recovery phrase, only the file or keys you added it with bring it back.",
+    how: "If you have them outside DashPay, delete the app and install it again. For a file, choose Advanced options ▸ Restore from a backup file. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    removes: "Deleting the app removes every wallet, masternode key, backup and gift card in it. Don't delete it without that file or those keys.",
+  },
   recovery: {
     title: "Recovery phrase",
     warning: "Keep these words secret.",

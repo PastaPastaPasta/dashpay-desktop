@@ -178,7 +178,7 @@ export const settings = {
     noAutomaticYet: "No automatic backup yet.",
     /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
     phraseOnly: "Your recovery phrase is this wallet's backup.",
-    keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
+    keysOnly: "Its backup is the file or keys you added it with. Keep them.",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
@@ -225,6 +225,8 @@ export const settings = {
       },
       summaryDumpWallet: "A Dash Core dumpwallet file.",
       summaryWalletDatEncrypted: "An encrypted Dash Core wallet.dat.",
+      /** A phone gets only a copy of the file: Dash Core's unwritten changes beside it, which stop a computer's import, can't be seen. */
+      walletDatCopy: "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.",
       summaryWalletDat: "A Dash Core wallet.dat.",
       summaryPsbt: "A partially signed transaction.",
       summaryUnknown: "An unknown file.",

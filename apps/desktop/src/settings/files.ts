@@ -233,6 +233,10 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
   }
 }
 
+/** Whether to say how a wallet.dat has to be copied: a computer reads it where it is and refuses one that Dash
+ * Core has not finished writing, a phone gets the file alone. */
+export const saysHowToCopy = (kind: WalletFileInfo["kind"]): boolean => !device.info.capabilities.fileManager && (kind === "walletDatSqlite" || kind === "walletDatBdb");
+
 /** What an import or a restore did, as the sheet reports it. */
 export interface ImportDone {
   walletIds: string[];

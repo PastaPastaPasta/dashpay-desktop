@@ -467,6 +467,8 @@ picked. The copy may hold keys: it goes once the import ended or was given up
 (`forget_picked_file`), and at every start. One that cannot be deleted is tried
 again while the app runs. A document that sends nothing for a minute is given
 up; at most four such documents stay open until the app they come from answers.
+A `wallet.dat` comes without the journal Dash Core may still keep beside it,
+which stops a computer's import, so a phone says to close Dash Core before copying it.
 iOS's own copy goes as soon as it is open. The picker filters by type only for pictures: neither OS
 knows a type for `.dwbackup` or `.dat`, and what a file is its content tells.
 

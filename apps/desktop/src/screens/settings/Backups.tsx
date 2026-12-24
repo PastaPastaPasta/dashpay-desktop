@@ -22,7 +22,7 @@ import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
+import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, saysHowToCopy, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { canPickFiles, device } from "../../app/device";
@@ -501,7 +501,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           )}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working || (!device.info.capabilities.fileManager && !model.isChosen(path))}>
             {confirming ? t("settings.backups.confirmingFile") : t("settings.backups.continue")}
           </DashButton>
         </form>
@@ -525,6 +525,11 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           ) : (
             <>
+              {saysHowToCopy(plan.kind) && (
+                <p className="form-hint" role="note" data-testid="settings-import-copy">
+                  {t("settings.backups.files.walletDatCopy")}
+                </p>
+              )}
               {plan.passphrase && (
                 <div className="form-field">
                   <CaptureGuard />

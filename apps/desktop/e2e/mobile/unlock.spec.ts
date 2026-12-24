@@ -2,7 +2,7 @@ import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, SECOND_WALLET_ID } from "../../src/fixture/scenarios";
 import { FIXTURE_FILES, FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
 import { MAIN_PHRASE, SECOND_PHRASE } from "../../src/fixture/vault";
-import { trackPageErrors } from "../helpers";
+import { fixtureUrl, trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
@@ -274,6 +274,48 @@ test("a wallet this phone can no longer open offers its recovery phrase, and no 
   await expect(page.getByTestId("lock-scan-pay")).toHaveCount(0);
 });
 
+for (const { wallet, tablet } of [
+  { wallet: "device", tablet: false },
+  { wallet: "device", tablet: true },
+  { wallet: "pin-nobio", tablet: false },
+  { wallet: "pin-nobio", tablet: true },
+])
+  test(`a locked ${wallet} wallet without a phrase, whose key ${tablet ? "a tablet" : "the phone"} lost, says what brings it back`, async ({ page }) => {
+    const lockIt = async (gone: boolean) => {
+      if (tablet) {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.goto(fixtureUrl("funded", "light", `&device=ios&unlock=${wallet}&prompt=cancel`));
+        await page.getByTestId("hero").waitFor();
+      } else await openPhone(page, "funded", "light", `&unlock=${wallet}&prompt=cancel`);
+      await page.evaluate((gone) => {
+        const phone = window.__dwFixture!.world.phone!;
+        phone.keyLost = gone;
+        phone.pinDestroyed = gone;
+        return (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("lock");
+      }, gone);
+      await page.getByTestId("lock-screen").waitFor();
+      await leaveAndReturn(page);
+    };
+    // Not while the wallet still opens: nobody should delete the app then.
+    await lockIt(false);
+    await expect(page.getByTestId(wallet === "device" ? "lock-device" : "lock-pin-key-1")).toBeVisible();
+    await expect(page.getByTestId("lock-start-over")).toHaveCount(0);
+    await lockIt(true);
+    await expect(page.getByTestId("lock-forgot")).toBeVisible();
+    const link = page.getByTestId("lock-start-over");
+    await expect(link).toHaveText("No recovery phrase?");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    await link.tap();
+    const sheet = page.getByTestId("start-over");
+    await expect(sheet).toContainText("only the file or keys you added it with bring it back");
+    await expect(sheet).toContainText("choose Advanced options ▸ Restore from a backup file.");
+    await expect(sheet).toContainText("Deleting the app removes every wallet");
+    await page.getByTestId("start-over-close").tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("lock-forgot")).toBeVisible();
+    expect(await lockState(page)).toBe("locked");
+  });
+
 test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await page.getByTestId("tab-money").tap();
@@ -383,6 +425,46 @@ test("a first run's Restore from a backup file opens Mainnet, then goes on to th
   expect(await chosen()).toBe(true);
 });
 
+test("a file is restored on Testnet when that choice could not be saved", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = { saveFails: true }));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-network-testnet").tap();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = {}));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await expect(page.getByTestId("restore-file-choose")).toBeVisible();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+});
+
+test("a phone that picks a wallet.dat says how to copy it, and Continue waits for a file", async ({ page }) => {
+  const COPY = "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.";
+  const pick = (path: string) => page.evaluate((name) => void (window.__dwFixture!.world.tools.files.open = { name, data: "" }), path);
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await pick(FIXTURE_FILES.walletDat);
+  await page.getByTestId("restore-file-choose").tap();
+  await expect(page.getByTestId("restore-file-copy")).toHaveText(COPY);
+
+  await openPhone(page, "funded");
+  await fromMore(page, "settings-backups");
+  for (const [path, says] of [[FIXTURE_FILES.walletDatBdb, 1], [FIXTURE_FILES.dumpwallet, 0]] as const) {
+    await page.getByTestId("settings-import-file").tap();
+    const go = page.getByTestId("settings-import-inspect");
+    await expect(go).toBeDisabled();
+    await pick(path);
+    await page.getByTestId("settings-import-browse").tap();
+    await expect(go).toBeEnabled();
+    await go.tap();
+    await page.getByTestId("settings-import-run").waitFor();
+    await expect(page.getByTestId("settings-import-copy")).toHaveCount(says);
+    await page.getByTestId("settings-import-file-sheet").locator(".sheet-close").tap();
+  }
+});
+
 test("I4: Welcome shows the network once it is not Mainnet, the switch is a labelled radio group, and the recovery field is named by its label", async ({ page }) => {
   await openPhone(page, "no-wallet-mainnet", "light", "", "android");
   await expect(page.getByTestId("onboarding-network-capsule")).toHaveCount(0);
@@ -441,7 +523,7 @@ const pickDump = (page: Page, hasMnemonic: boolean) =>
     },
     [FIXTURE_FILES.dumpwallet, hasMnemonic] as const,
   );
-const KEEP_FILE = "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).";
+const KEEP_FILE = "Its backup is the file or keys you added it with. Keep them.";
 
 /** Every `command` waits from now until the answer is called. */
 const holdRead = async (page: Page, command: "device_unlock_status" | "list_wallets") => {

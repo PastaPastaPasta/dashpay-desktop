@@ -57,7 +57,9 @@ from its first step. A changed PIN starts at the length the old one had. Nothing
   PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
   three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
   your phrase"); before a try the line says only the last three; beside a wait only the count; a
-  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left, and under it
+  "No recovery phrase?": what a wallet that came from a file or keys comes back from, and how. It
+  shows on every lock screen of a wallet whose key the phone lost, and changes nothing by itself.
 - **How many dots.** A pad that asks for the wallet's own PIN draws `DeviceUnlockStatus.pinLength`
   dots from its first frame, and its last digit submits. A change of credential drops what earlier
   reads said (`credentialChanged`), so no lock screen draws the old PIN's dots first.
