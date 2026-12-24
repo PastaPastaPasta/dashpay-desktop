@@ -11,6 +11,7 @@ failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
+| [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
@@ -25,7 +26,7 @@ merge gets a result. The scheduled and dispatched runs have their own groups (th
 is part of the group), so a merge never waits on them, and a re-run of an older run gets its own group. `main-result.yml` counts a cancelled `main` run that had
 already failed a job as red. `release.yml` no longer runs on `main` pushes; its scheduled and dispatched runs on
 `main` share one group that never cancels a running run.
-A merge that changes only docs (`docs/` and `*.md`, except the docs tests read) starts no CI
+A merge that changes only docs (`docs/`, and `*.md` outside `rust/`, except the docs tests read) starts no CI
 run. Every `run` step uses bash with `pipefail` (Git Bash on
 Windows) unless it names another shell. Checkouts do not keep the job token (`persist-credentials: false`).
 
@@ -58,7 +59,7 @@ candidate's commit (`ci/release/stable-gate.sh`).
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
 "What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, `ui.yml`'s "Does it need the UI tests?",
-the merge of the Playwright reports, the funds review gate, `main-result.yml`, `phone-candidate.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+the merge of the Playwright reports, `base-change.yml`, the funds review gate, `main-result.yml`, `phone-candidate.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
 organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 
 - To move them all back to hosted runners, for this repository only:
@@ -80,20 +81,30 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
   except the jobs that must be hosted. A fork's pull request can still wait this way. If a run is stuck,
   `gh api -X POST repos/dashpay/dashpay-desktop/actions/runs/<id>/force-cancel` ends it; a plain cancel does not.
 
-**The build pool.** The Tauri renderer and the Android compile run on `dash-x64-build`, the organization's pool of
-single-use VMs, while that is the shorter wait, and on `ubuntu-24.04` otherwise:
+**The build pool.** The Rust lint, the Rust library shards, the Tauri renderer and the Android compile run on
+`dash-x64-build`, the organization's pool of single-use VMs, while that is the shorter wait, and on `ubuntu-24.04`
+otherwise:
 
-- `changes` asks the public status board once per run (`ci/github/build-pool.sh`), and both jobs go the same way. They
-  take the pool when three runners are idle beyond the jobs already waiting. They also take it when it is full, if at
-  least six runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of
-  which the organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A
-  board that is down or over ten minutes old means hosted.
-- A pull request from a fork or a GitHub App's bot account, and a dispatch, always take hosted runners.
+- `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
+  way. The library build asks again for the shards, which start when it is done, often much later. The answer is the pool
+  when three runners are idle beyond the jobs already waiting. It is also the pool when that is full, if at least six
+  runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of which the
+  organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A board that
+  is down or over ten minutes old means hosted.
+- A pull request from a fork or a GitHub App's bot account, and a dispatch, always take hosted runners. So does the lint
+  on `main`, which saves the cache it restores elsewhere.
 - The VMs have Docker and Node but no compiler. `.github/actions/pool-runner` adds one, clang, CMake, rustup (pinned by
   SHA-256) and 8 GB of swap. It also mounts the workspace at the hosted runners' path, so that the Rust cache matches,
-  and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17.
+  and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17. Ubuntu
+  packages are downloaded in every job there, not cached.
 - The pool stops a job after 90 minutes, its slowest host takes about four times as long as its fastest, and a workflow
-  cannot choose the host. So only short jobs run there. Playwright does not: its tests time out on a slow host.
+  cannot choose the host. So only short jobs run there. The library build and the integration job stay hosted: compiling
+  the workspace alone took up to 41 minutes on the slowest host, after up to 18 to prepare the runner. On `main` the
+  library build also saves the Rust cache that hosted jobs restore. The fee bounds stay hosted too, and so does
+  Playwright, whose tests time out on a slow host.
+- The shards run tests that a hosted runner compiled. That works because both runners are Ubuntu 24.04, the tests are
+  run at the path they were compiled at, and no code needs a newer CPU than the pool's oldest: the dependencies in the
+  Rust cache, compiled on a hosted runner too, already run there.
 - `gh variable set DW_BUILD_POOL --repo dashpay/dashpay-desktop --body off` keeps every new run on hosted runners. A run
   that already chose the pool stays there: if the pool goes down, cancel it and re-run all of its jobs.
 
@@ -104,18 +115,19 @@ against its base:
 
 | Changed files | Runs |
 |---|---|
-| only `docs/` or `*.md`, except `docs/contracts/` (read by the Rust and vitest contract tests), `docs/design/E0-13-facade-coverage.md` (generated by `rust-linux`), code and config files under `docs/` (`.rs`, `.ts`, `.json`, `.toml`, `.yml`, `.sh`, `.py` and the like) and the renderer files the Rust tests read | `changes` only |
+| only `docs/`, or `*.md` outside `rust/`, except the documents the Rust tests read (below) and code and config files under `docs/` (`.rs`, `.ts`, `.json`, `.toml`, `.yml`, `.sh`, `.py` and the like) | `changes` only |
 | only `apps/desktop/` (and docs), except the renderer files the Rust tests read (below) | `changes` and `desktop-renderer` (tokens, tsc, vitest, bundle checks, and dw-protx's `no_operator_signing`) |
+| only CI files that no Rust job and no Rust test reads (`ci_only` in `pr-jobs.sh`: the workflows but `ci.yml`, `ci/release/`, the release, signing, phone, funds gate and `main` scripts in `ci/github/`), and the rows above | `changes`, `lint` (which runs the gate's and `main`'s script tests) and `desktop-renderer`; the other scripts' tests run in `release.yml` and `settings-drift.yml`, as before |
 | anything else, unknown paths included | `changes`, `lint`, `rust-linux` and `desktop-renderer` |
 
-When every Rust-running file is under `rust/crates/<pkg>/` or `rust/bin/<pkg>/`, `changes` outputs those
-packages as `crates`, and `rust-linux` runs only those packages' unit and integration tests. It still compiles the whole
+When every Rust-running file is under `rust/crates/<pkg>/` or `rust/bin/<pkg>/`, or is one of the files listed below, `changes` outputs those
+packages, and the ones that read the listed files, as `crates`, and `rust-linux` runs only those packages' unit and integration tests. It still compiles the whole
 workspace, because that is the build `main`'s Rust cache holds: `-p <pkg>` resolves other features and compiles Platform's
-crates again. It also still runs the doc tests, the Tauri bindings check and the integration tests that scan other packages' sources: dw-protx's
-`no_operator_signing` (MG-01) and dw-engine's `engine_only_vault_calls`, `mg04b_release_check` and
-`shielded_keyset_in_process`.
+crates again. It also still runs the doc tests, the Tauri bindings check and the tests that scan other packages' sources (`scans` in
+`ci/github/rust-tests.sh`): dw-protx's `no_operator_signing` (MG-01), dw-engine's `engine_only_vault_calls`, `shielded_keyset_in_process`
+and `mg04b_release_check`, and dw-app's `phone_reachable_clients_take_the_app_tls` and `facades_are_covered`.
 The debug-feature step runs only when `dw-app`, `dwcli` or `dw-engine` is among the packages. Any
-other such file (`rust/Cargo.toml`, `Cargo.lock`, `ci/`, `scripts/`, the renderer files Rust tests read, a
+other such file (`rust/Cargo.toml`, `Cargo.lock`, the scripts of the Rust jobs, a new file in `ci/`, `scripts/`, `testdata/`, a
 deleted package) runs the whole workspace, as `main`, nightly and a dispatch always do. `lint`'s
 `clippy --workspace --all-targets` still compiles every package; a dependent package's test that fails on
 `main` is fixed forward. Windows-only compile and lint errors show in the nightly's Windows job.
@@ -130,20 +142,30 @@ Three more jobs are picked by path, beside the table above:
 - `phone-ui`: `phone-ui.yml`, `phone-suite.sh` or `playwright.mobile.config.ts`, which nothing else on a pull request would
   try. A change to the renderer or to a phone spec waits for `main`.
 
-Renderer files the Rust tests read, and the tests that read them:
+**Files the Rust tests read** outside their own package, and the tests that read them:
 
-| Renderer path | Read by | Covered on a renderer-only pull request by |
+| Path | Read by | Covered by |
 |---|---|---|
-| `apps/desktop/src/**/*.ts[x]` | `dw-protx` `tests/no_operator_signing.rs` (no operator-key signing in the UI, MG-01) | the step of that name in `desktop-renderer` |
-| `apps/desktop/src/api/generated/` | `dw-app` `codegen` (bindings are current) | not renderer-only: runs `rust-linux` |
-| `apps/desktop/src/fixture/vectors/` | `dw-app` `history_vectors_tests`, `governance_vectors_tests`, `error/platform.rs`, `api/social/events.rs`; `dw-engine` `notifications_tests`, `requests_tests` | not renderer-only: runs `rust-linux` |
-| `apps/desktop/src/dashpay/editProfile.ts` | `dw-engine` `platform/avatar_tests.rs` | not renderer-only: runs `rust-linux` |
-| `apps/desktop/src/fixture/handlers.ts` | `dw-app` `api/app.rs` (project URL parity) | not renderer-only: runs `rust-linux` |
+| `apps/desktop/src/**/*.ts[x]` | `dw-protx` `tests/no_operator_signing.rs` (no operator-key signing in the UI, MG-01) | the step of that name in `desktop-renderer`; every `rust-linux` run |
+| `apps/desktop/src/api/generated/` | `dw-app` `codegen` (bindings are current); `dw-engine` `shielded_keyset_in_process` | `rust-linux` for dw-app; that scan is in every `rust-linux` run |
+| `apps/desktop/src/fixture/vectors/` | `dw-app` `history_vectors_tests`, `governance_vectors_tests`, `error/platform.rs`, `api/social/events.rs`; `dw-engine` `notifications_tests`, `requests_tests` | `rust-linux` for both |
+| `apps/desktop/src/dashpay/editProfile.ts` | `dw-engine` `platform/avatar_tests.rs` | `rust-linux` for dw-engine |
+| `apps/desktop/src/fixture/handlers.ts` | `dw-app` `api/app.rs` (project URL parity) | `rust-linux` for dw-app |
+| `docs/design/E0-13-facade-coverage.md` | `dw-app` `coverage` (the table is current) | `rust-linux` for dw-app |
+| `docs/contracts/` | `dw-engine`'s contract tests, and vitest | `rust-linux` for dw-engine; `desktop-renderer` |
+| `docs/release/*.asc`, `signing-identities.json` | `dw-app` `updates.rs` compiles the release keys in; `dw-update-manifest` checks them | `rust-linux` for both |
+| `rust/crates/dw-store-upgrade/data/`, `rust/crates/dw-uri/testdata/app_connect/` | `dw-engine` `store_repair_legacy_tests`, `app_connect_tests` | `rust-linux` for dw-engine and the package that holds them |
+| `rust/crates/dw-uri/testdata/link-corpus/` | `dw-fuzz` `seeds.rs` | `rust-linux` for dw-fuzz and dw-uri |
+| `rust/crates/dw-update-manifest/testdata/`, `rust/crates/dw-engine/tests/fixtures/mg07/` | `dw-app` `updates_tests`, `governance_vectors_tests` | `rust-linux` for dw-app and the package that holds them |
+| `rust/crates/dw-engine/tests/fixtures/main-store-*` | `dw-store-upgrade` `src/tests/restore.rs` | `rust-linux` for dw-store-upgrade and dw-engine |
 
-A new Rust test that reads a renderer path adds it to `read_by_rust` in `ci/github/pr-jobs.sh` and to this table.
+A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-jobs.sh` and to this table. `pr-jobs-test.sh`,
+in `lint`, fails when Rust code names a file outside its package, as one string, that would not run its tests. It does not see
+a path put together from several strings.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`) or the desktop dependency manifest, lockfile, or pnpm
-workspace configuration, unless the app's version is all that changed in `package.json`. Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
+`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
+workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and
+`playwright.config.ts`, but not the phone specs, `e2e/mobile/*.spec.ts`, or the screenshot baselines, which this suite does not read). Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
 `"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
@@ -154,12 +176,24 @@ cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `c
 changes") is itself a required check: cancelled or failed, it blocks the merge.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
-finished: a change to styles or dependencies runs its UI tests then, and again on every later push. All other checks run
+finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
 on a draft as usual. GitHub counts a skipped required check as passed, so on a draft that needs the UI tests the required
 check "UI tests (Playwright, axe)" is missing, not skipped, and "UI tests wait for Ready for review" stands in its place.
 A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch, whose job is
-called "Playwright on a branch". Changing a pull request's base branch starts no run: push to it, or close and reopen it,
-so that the checks see its new set of changes.
+called "Playwright on a branch".
+
+**Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
+only the new one needs. So `base-change.yml` puts a failed commit status called "What this pull request changes" on the
+head commit. The required check of that name stays green beside it, and GitHub refuses the merge until both pass. Only a
+push clears it: merge the new base in. Editing the pull request, re-running its CI or moving it back to the old base does
+not. It should act too when GitHub itself moves a stacked pull request after the branch below it was merged. (Deleting that
+branch through the API closes the stacked pull request instead.)
+
+- Until that job has found a runner, the old checks still count.
+- Another pull request with the same head commit is blocked too.
+- A change made with a workflow's `GITHUB_TOKEN` starts no workflow, so it is not noticed.
+- `ci.yml` itself does not run on `edited`: a changed title starts that event too, and the required jobs such a run skips
+  would count as passed.
 
 **A red main is a stop.** The full Linux suite runs on `main` about every four hours and a small one on the other
 merges (see "Main"). Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.
@@ -175,7 +209,8 @@ red. Main is fixed before anything else merges; the issue says so, and the requi
 pull request checks do not enforce it. A forward fix on top is fine; a revert is
 not required. The issue stays open while a red run is being re-run, or when
 that re-run is cancelled. A
-cancelled run reports nothing, unless one of its jobs had already failed.
+cancelled run reports nothing, unless one of its jobs, or a step of one, had already failed or a job ran out of time, which GitHub
+also ends as cancelled.
 
 **Downloads are pinned and verified** before anything runs them:
 
@@ -196,8 +231,8 @@ cancelled run reports nothing, unless one of its jobs had already failed.
 
 | Job | Runner | Steps |
 |---|---|---|
-| Rust lint | `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `main-suite-test.sh`, `main-result-test.sh`, `pr-jobs-test.sh` and `build-pool-test.sh`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then `-p dw-app -p dwcli` with dw-app's `selftest` and dwcli's `mix-shield-test` and `platform-addr-fund` features; `apps/desktop/scripts/licenses.mjs --check-cargo` and `ci/github/third-party-licenses-test.py` ([third-party licenses](third-party-licenses.md)); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
-| Rust tests (Linux) | `ubuntu-24.04` | `ci/github/rust-tests.sh`, in three kinds of job. **Library build** compiles every package's library tests once, and dw-app's again with its `selftest` feature, and uploads them as nextest archives (two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time); on `main` it saves the `ci-Linux` cache. **Library shards** run the archives without a compiler or the Rust cache: three, or one when a pull request tests neither the whole workspace nor dw-engine; shard 1 also regenerates the Tauri bindings and compares them. **Binaries, integration, docs and features** has a build of its own, because its 108 test programs are too large to hand over: `--bins --test '*'`, Cargo's doc tests, then the dwcli, dw-engine and dw-app tests that need a debug feature. A pull request that changes the pinned Platform revision or the fee bounds (`credit_costs.rs`, `fee_bound_tests.rs`, `keys_policy.rs`, `registration_platform.rs`, `platform_fund*`, a line about `Limits`' bounds in `platform_moves.rs`, or the `fee-meter` feature, in dw-engine) also runs `ci/github/fee-bounds.sh` (#2687): what Platform charges, metered by Drive's own storage, against the fees the app shows. The required `Rust tests (Linux)` check aggregates the jobs' results on a light runner. |
+| Rust lint | the build pool or `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `main-suite-test.sh`, `main-result-test.sh`, `nightly-result-test.sh`, `pr-jobs-test.sh` and `build-pool-test.sh`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then again with dw-app's `selftest` and dwcli's `mix-shield-test` and `platform-addr-fund` features; `apps/desktop/scripts/licenses.mjs --check-cargo` and `ci/github/third-party-licenses-test.py` ([third-party licenses](third-party-licenses.md)); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
+| Rust tests (Linux) | `ubuntu-24.04`; the library shards also on the build pool | `ci/github/rust-tests.sh`, in three kinds of job. **Library build** compiles every package's library tests once, and dw-app's again with its `selftest` feature, and uploads them as nextest archives (two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time); on `main` it saves the `ci-Linux` cache. **Library shards** run the archives without a compiler or the Rust cache: three, or one when a pull request tests neither the whole workspace nor dw-engine; shard 1 also regenerates the Tauri bindings and compares them. **Binaries, integration, docs and features** has a build of its own, because its 108 test programs are too large to hand over: `--bins --test '*'`, Cargo's doc tests, then the dwcli, dw-engine and dw-app tests that need a debug feature. A pull request that changes the pinned Platform revision or the fee bounds (`credit_costs.rs`, `credit_transfer.rs`, `withdrawal.rs`, `shielded_pool.rs`, `fee_bound_tests.rs`, `keys_policy.rs`, `registration_platform.rs`, `platform_fund*`, a line about `Limits`' bounds in `platform_moves.rs`, the masternode withdrawal's `drive.rs` or its tests, or the `fee-meter` feature, in dw-engine) also runs `ci/github/fee-bounds.sh` (#2687): what Platform charges, metered by Drive's own storage, against the fees the app shows. The required `Rust tests (Linux)` check aggregates the jobs' results on a light runner. |
 | Tauri renderer | the build pool or `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest), `pnpm e2e:load-order`, `pnpm build` and `pnpm build:fixture` (checked by `scripts/check-bundle.mjs`), `scripts/guard-negative-control.sh` (on a dispatch, or on PRs touching the guard/Vite config/`src/fixture/`; nightly for `main`), `selftest-judge-test.sh`, and `dw-protx` `no_operator_signing` on renderer-only PRs |
 | UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards; a light runner merges the HTML report, without the image (both in `playwright.yml`, which `ci.yml` calls on `main` and `ui.yml` on pull requests). WebKit and visual baselines run in `nightly.yml` |
 | Tauri E2E (tauri-driver, Linux) | `ubuntu-24.04` | `linux-host-deps.sh tauri` (WebKitGTK, `webkit2gtk-driver`, Xvfb), `cargo install tauri-driver --version 2.1.0 --locked`, then `xvfb-run -a pnpm e2e:tauri`: the debug app with the production renderer and the real engine, driven through one smoke flow; screenshots and logs uploaded as `e2e-tauri-linux` |
@@ -295,13 +330,14 @@ it exits early. They run only on CI runners and in containers, never on a develo
 
 **Caching.** `Swatinem/rust-cache` caches `~/.cargo` and the dependency part of `rust/target` per job,
 keyed on `Cargo.lock` and the toolchain. rust-cache hashes `rustc -vV` of every installed toolchain into the
-key, so every Linux job that restores the `ci-Linux` cache (Rust lint, Rust tests, Tauri E2E, the Linux
+key, so every Linux job that restores the `ci-Linux` or `ci-lint-Linux` cache (Rust lint, Rust tests, Tauri E2E, the Linux
 deep-links leg and `release.yml`'s Linux build) uninstalls every toolchain but
 `rust/rust-toolchain.toml`'s (`ci/github/rust-toolchain-only.sh`): with the image's stable left in, a runner image that bumps it moves
 every job to a key that nothing has saved yet. A cold run builds the whole platform graph: it takes about 25–90 minutes per job,
 depending on the job and the runner (about 45 for `Rust tests (Linux)`, which takes under 20 warm), and a warm one much less.
 `ci.yml`'s `rust-linux-build` saves `ci-Linux` on full `main` runs (caching only the default-feature
-dependencies, without the debug features of `rust-linux-integration`), and `nightly.yml`'s `macos` and `windows` jobs
+dependencies, without the debug features of `rust-linux-integration`), its `lint` saves `ci-lint-Linux` (about 0.5 GB: clippy's
+results for the dependencies, which `ci-Linux` does not hold) on every `main` run whose key is new, and `nightly.yml`'s `macos` and `windows` jobs
 save `ci-macOS` and `ci-Windows` on `main`; all other CI and nightly jobs restore them and never save (nightly's fuzz job
 keeps its own cache, since it also installs a nightly toolchain; `release.yml` uses no Actions cache). Each restoring job installs its toolchains
 as the saving job does, since the key hashes every installed toolchain: only `rust/rust-toolchain.toml`'s on
@@ -535,7 +571,7 @@ So, trimming only (no new runners):
 | Regtest suites (T1) | `dwcli` built on the runner; the regtest image built; then, once that setup has passed, each as its own step so one failure does not hide the rest: the harness smoke tests, `l1-sync`, `l1-send`, `l2-tools`, `move-mixed`, `restore`, the dw-engine live-dashd tests (SPV, restored UTXOs, header backfill and payout-change mempool), the functional tests `dwd_mn_chainlock.py` and `dwd_coinjoin_probe.py` (Docker), and on the host against the verified v24 release from `regtest/scripts/fetch-dashcore.sh`: `coinjoin` (`dwd_coinjoin_client.py`), `masternodes` (`dwd_masternodes.py`), `governance` (`dwd_governance.py`), `protx` (`dwd_protx.py`, plain and `DWD_MG04_V24=1`) and `shared` (`dwd_shared.py`); then, once `dwcli` has built, its tests with each debug feature: `--features invitation-create-test`, `--features platform-addr-fund` and `--features mix-shield-test`. JUnit XML and logs are uploaded as `regtest-logs`. |
 | Release check (MG-04b sending override) | The release leg of `dw-engine`'s `tests/mg04b_release_check.rs` (MG-04b D71): `cargo test --release -p dw-engine --features test-support --test mg04b_release_check --locked`. Its `const` assert fails the build if the shared-masternode sending override is compiled into a release build; PR CI runs only the debug legs. |
 | Release check (dwcli `mix-shield-test`) | The release leg of `dw-engine`'s `tests/mix_shield_release_check.rs`: `cargo test --release -p dw-engine --features test-mix-shield --test mix_shield_release_check --locked`. Its `const` assert fails the build if the regtest suite's test-only CoinJoin calls (`mix_shield_test`) are compiled into a release build; the nightly builds its `dwcli` with `--features mix-shield-test` (debug) for `move-mixed`. |
-| Platform fee bounds (#2687) | `ci/github/fee-bounds.sh`: the four `dw-engine` tests behind the `fee-meter` feature, which meter what Platform charges with Drive's own storage and fail when it exceeds the fee the app shows. Each is checked by name, so a renamed or skipped test fails the job. The feature builds RocksDB, so no other build has it. |
+| Platform fee bounds (#2687) | `ci/github/fee-bounds.sh`: the ten `dw-engine` tests behind the `fee-meter` feature, built with Drive's own storage. Nine meter what Platform charges and fail when it exceeds the fee the app authorizes; one compares where Drive pays an owner-key withdrawal with the app's copy of that rule (#2729). Each is checked by name, so a renamed or skipped test fails the job. The feature builds RocksDB, so no other build has it. |
 | Fuzz the untrusted-input parsers (H-02) | `scripts/fuzz.sh .fuzz 600`: every libFuzzer target of `rust/fuzz` for 10 minutes, Linux only, never on pull requests (see "Fuzzing" below). The corpus carries over from night to night in the Actions cache (`fuzz-corpus-*`); findings and logs are uploaded as `fuzz-findings`. |
 | Kill -9 matrix (H-03), shielded prover warm-up (E0-12) | `cargo test -p dw-engine --lib --locked kill9 -- --ignored --skip kill9_finding`: each row runs a wallet operation in a child process (the test binary again), kills it with SIGKILL at a named point, opens the same data folder again and checks what it finds (`rust/crates/dw-engine/src/kill9/mod.rs`). A `kill9_finding_<issue>` row reproduces an open issue and is skipped until its fix; run one by hand with `cargo test -p dw-engine --lib kill9_finding_<issue> -- --ignored`. Then, from the same build of dw-engine: the `shielded_warmup` example (`cargo run -p dw-engine --example shielded_warmup --locked`), a cold process: it builds the Halo 2 proving key (no network). The shielded pool (`platform-wallet/shielded`, `platform-wallet-storage/shielded`: halo2, orchard) is on in every build since 0.1, so PR CI builds, lints and tests it. Cost: [`docs/research/shielded-cost.md`](research/shielded-cost.md). |
 | UI tests (Playwright WebKit, visual) | Two shards of `--project=webkit` inside the pinned Playwright image, plus Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh` on shard 1. |
@@ -549,9 +585,9 @@ hand: `gh workflow run nightly.yml --ref main`. The nightly's overall status is 
 release-check, fee bounds, fuzz, kill -9, WebKit/visual Playwright, phone UI, deep-links, macOS and Windows).
 
 A scheduled run ends with the job "Report the nightly's result" (not in the table: it tests nothing). If one of
-those ten jobs failed or was cancelled, it opens the issue "Nightly failure: GitHub Actions", labelled
+those ten jobs failed or ran out of time, it opens the issue "Nightly failure: GitHub Actions", labelled
 `nightly-failure`, or adds a comment to the open one; if all ten passed, it closes it
-(`ci/github/nightly-issue.sh`). A run started by hand reports nothing, and neither does a rerun of a night
+(`ci/github/nightly-result.sh`). A night cancelled by hand before anything failed reports nothing. A run started by hand reports nothing, and neither does a rerun of a night
 that is no longer the latest scheduled run. If a rerun cannot read which scheduled run is the latest, it
 fails and leaves the issue as it is. The job can fail on its own (the checkout, or the issue API), which also
 turns the run red: then the ten jobs' results say whether the night passed.

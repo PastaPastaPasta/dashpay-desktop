@@ -2124,7 +2124,6 @@ fn only_the_in_flight_refusal_waits_for_the_running_pass() {
 #[cfg(all(feature = "test-fund", debug_assertions))]
 #[test]
 fn the_fund_route_refuses_a_lock_of_more_than_fifty_coins() {
-    use dashcore::hashes::Hash;
     let w = World::new();
     let duffs = 3_000_000;
     let wallet = w.f.engine.block_on(w.f.s.wallet(&w.f.wallet)).unwrap();

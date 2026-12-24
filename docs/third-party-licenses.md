@@ -34,7 +34,7 @@ A change to `rust/Cargo.lock` or `apps/desktop/pnpm-lock.yaml` needs part 1 agai
 ```sh
 cd apps/desktop
 pnpm install --frozen-lockfile
-pnpm licenses        # needs cargo and the toolchain of rust-toolchain.toml
+pnpm run licenses    # needs cargo and the toolchain of rust-toolchain.toml
 git add licenses
 ```
 

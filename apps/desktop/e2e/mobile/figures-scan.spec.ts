@@ -74,11 +74,18 @@ test("CoinJoin's figures are short: what it holds, what Mix may take, the progre
   await lineFigures(page, "CoinJoin", ['[data-testid="coinjoin-in-amount"]', ".coinjoin-status .coinjoin-progress-row", ".coinjoin-status .coinjoin-mixed"]);
 });
 
+async function payFromDashWallet(page: Page) {
+  await page.getByTestId("pay-from-fold").tap();
+  await page.getByTestId("pay-from-core").tap();
+  await expect(page.getByTestId("pay-from-fold-sheet")).toHaveCount(0);
+}
+
 async function swapSell(page: Page) {
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-swap").tap();
   await page.getByTestId("dex-start-sell").tap();
   await page.getByTestId("dex-sell-external-available").waitFor();
+  await payFromDashWallet(page);
   await settle(page);
 }
 
@@ -106,8 +113,11 @@ test("Send to another chain: From is short and rounds down: 0.99999810 reads 0.9
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();
   await page.getByTestId("pay-address").fill("0x00000000000000000000000000000000000000ab");
-  await expect(page.getByTestId("pay-from-only")).toContainText("0.9999 DASH");
-  await lineFigures(page, "Send to another chain", ['[data-testid="pay-from-only"]']);
+  await page.getByTestId("amount-keypad").waitFor();
+  await settle(page);
+  await payFromDashWallet(page);
+  await expect(page.getByTestId("pay-from-value")).toContainText("0.9999 DASH");
+  await lineFigures(page, "Send to another chain", ['[data-testid="pay-from-value"]']);
 });
 
 test("a gift card purchase's saving reads with a real minus, its figures to the cent", async ({ page }) => {

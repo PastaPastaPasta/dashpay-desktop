@@ -77,6 +77,10 @@ pub enum WithdrawalCheckingReason {
     /// P2SH, and Drive would pay an owner-key withdrawal to the P2PKH of
     /// its 20 bytes, which nobody can spend.
     OwnerPayoutP2sh,
+    /// The owner key only: Platform runs, or has decided to run, a protocol
+    /// version this build doesn't know, so the wallet can't tell which
+    /// payout key Drive will pay. Only an update of the app ends it.
+    UnknownProtocol,
     /// (c): the identity read failed rule 5 (P12).
     Unverified,
     /// SPV has no synced header tip to compare with.
@@ -92,6 +96,7 @@ impl WithdrawalCheckingReason {
             Self::PayoutChangeAbandoned => "payout_change_abandoned",
             Self::PayoutChangeUnconfirmed => "payout_change_unconfirmed",
             Self::OwnerPayoutP2sh => "owner_payout_p2sh",
+            Self::UnknownProtocol => "unknown_protocol",
             Self::Unverified => "unverified",
             Self::SpvUnsynced => "spv_unsynced",
         }

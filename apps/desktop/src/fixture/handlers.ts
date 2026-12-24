@@ -1424,8 +1424,8 @@ export const HANDLERS: Handlers = {
   },
   stash_invitation: ({ link }, { world }) => {
     const route = routeLink(link);
-    // invitations.rs: other text is `InvitationError::Invalid`.
-    if (route.kind !== "invitation") throw fail("invitation.invalid", "not an invitation link");
+    // invitations.rs: other text, or a link with a control character, is `InvitationError::Invalid`.
+    if (route.kind !== "invitation" || /\p{Cc}/u.test(link.trim())) throw fail("invitation.invalid", "not an invitation link");
     return stashRoute(world.stash, route).id;
   },
   dismiss_stashed_link: ({ linkId }, { world }) => {
