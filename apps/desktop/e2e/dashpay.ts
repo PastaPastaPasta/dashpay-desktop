@@ -122,6 +122,26 @@ export async function setDash(page: Page, duffs: number, how: "spendable" | "con
   }, { duffs, how });
 }
 
+/** The wallet starts syncing again, or has synced. */
+export async function setSyncing(page: Page, on: boolean) {
+  await page.evaluate((syncing) => {
+    const f = window.__dwFixture!;
+    const s = f.world.sync;
+    f.world.sync = { ...s, caughtUp: !syncing, activePhase: syncing ? "masternodes" : null, phases: s.phases.map((p) => (p.phase === "masternodes" ? { ...p, done: !syncing } : p)) };
+    f.world.dashpay.status = { kind: "noIdentity", reason: syncing ? "waitingForSync" : null };
+    f.emit({ kind: "sync", network: f.world.launch.network.dirName, status: f.world.sync });
+  }, on);
+}
+
+/** Where the payment step's title and buttons are, and where its line starts. */
+export const stepPlaces = (page: Page) =>
+  page.evaluate(() =>
+    ['[data-testid="registration-pay-with"] .registration-title', ".registration-actions", ".registration-actions > :first-child", ".registration-actions > :last-child", '[data-testid="registration-no-funds"]'].map((sel) => {
+      const r = document.querySelector(sel)!.getBoundingClientRect();
+      return sel.includes("no-funds") ? [sel, r.x, r.y, r.width] : [sel, r.x, r.y, r.width, r.height];
+    }),
+  );
+
 /** Shielded funds that would pay, held by an earlier payment or not scanned yet. */
 export const WAITING_SHIELDED = {
   held: { balance: "0", notes: undefined, held: [{ activityId: "h", transition: "1".repeat(64), credits: "30000000000" }], heldCredits: "30000000000" },

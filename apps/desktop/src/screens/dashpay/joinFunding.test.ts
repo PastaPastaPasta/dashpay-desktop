@@ -57,9 +57,9 @@ const coin = (amount: number, over: Partial<Utxo> = {}): Utxo => ({
 const LOCKED = { userLocked: true, spendable: false, assetLockSpendable: false } as const;
 const UNSEEN = { confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false } as const;
 
-function start(scenario: "empty" | "empty-activity", shielded: Record<string, unknown> = {}, opened: "open" | "again" = "open") {
+function start(scenario: "empty" | "empty-activity", shielded: Record<string, unknown> = {}, opened: "open" | "again" = "open", network?: "mainnet") {
   vi.stubGlobal("window", globalThis);
-  const fixture = installFixture({ scenario });
+  const fixture = installFixture({ scenario, network });
   const { world } = fixture;
   Object.assign(world.pending.shielded!, shielded);
   const backend = new IpcBackend("fixture");
@@ -332,6 +332,57 @@ describe("Platform can't be read until the Dash network has synced far enough to
     expect(has(html, "join-create") || has(html, "join-receive")).toBe(false);
     expect(app.quotes().filter((q) => q.state.dataUpdateCount + q.state.errorUpdateCount > 0)).toEqual([]);
   });
+});
+
+describe("on mainnet, where only the Dash wallet pays, the payment step of a wallet still syncing", () => {
+  const after = {
+    "no Dash": { coins: [], username: "Add about 0.031 DASH to create a username.", identity: "You need at least 0.031 DASH to create this identity.", button: "registration-receive" },
+    "Dash arriving": { coins: [coin(3_100_000, UNSEEN)], username: "Your Dash is arriving.", identity: "0.031 DASH is still confirming.", button: "registration-next" },
+    enough: { coins: [coin(3_100_000)], username: null, identity: null, button: null },
+  } as const;
+
+  for (const phone of [false, true])
+    for (const identityOnly of [false, true])
+      for (const [name, { coins, button, ...line }] of Object.entries(after))
+        it(`${name}, ${identityOnly ? "an identity alone" : "a username"}, on a ${phone ? "phone" : "window"}`, async () => {
+          const { mobile } = device.info;
+          device.info.mobile = phone;
+          try {
+            const app = start("empty-activity", {}, "open", "mainnet");
+            const { status } = app.world.dashpay;
+            app.world.dashpay.status = { kind: "noIdentity", reason: "waitingForSync" };
+            const wizard = wizardFor(app.backend, walletId);
+            if (identityOnly) app.step(true);
+            else {
+              wizard.begin({ kind: "core" }, "name", true);
+              wizard.setLabel("alice");
+              wizard.next();
+            }
+            const waiting = await app.settled();
+            expect(kind(waiting)).toBe("short");
+            expect(waiting).toContain(`data-testid="registration-no-funds">${identityOnly ? "Wait for sync to finish before creating your identity." : "You can create a username once the wallet has synced."}`);
+            expect(has(waiting, "registration-receive")).toBe(false);
+            expect(tag(waiting, "registration-next")).toContain('aria-disabled="true"');
+            press.get("registration-next")!();
+            expect([wizard.step, ui.get().route]).toEqual(["source", "joinDashPay"]);
+
+            app.world.dashpay.status = status;
+            app.dash([...coins], 0);
+            app.client.clear();
+            const synced = await app.settled();
+            const says = identityOnly ? line.identity : line.username;
+            if (button === null) {
+              expect(["sources", "auto"]).toContain(kind(synced));
+              expect(has(synced, "registration-receive")).toBe(false);
+              return;
+            }
+            expect(synced).toContain(`data-testid="registration-no-funds">${says}`);
+            expect(has(synced, button)).toBe(true);
+            expect(off(synced, button)).toBe(button === "registration-next");
+          } finally {
+            device.info.mobile = mobile;
+          }
+        });
 });
 
 describe("G: the button waits for the reads that decide what it is", () => {

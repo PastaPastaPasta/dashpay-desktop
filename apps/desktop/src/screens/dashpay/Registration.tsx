@@ -834,9 +834,9 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const shown = useDisplay(network);
   const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
   const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
-  const asksForDash = shortfall === null || shortfall.kind === "add";
-  const receiveDash = t("dashpay.topUp.shortfall.receive");
   const waitingForSync = isWaitingForSync(inputs.status);
+  const asksForDash = !waitingForSync && (shortfall === null || shortfall.kind === "add");
+  const receiveDash = t("dashpay.topUp.shortfall.receive");
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
   // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
@@ -914,7 +914,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
         )}
         {step.kind === "short" && core !== null && (
           <p className="registration-line" data-testid="registration-no-funds">
-            {waitingForSync ? REG_COPY.name.syncWait
+            {waitingForSync ? (wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.name.syncWait)
               : shortfall === null ? t("transfer.loading")
               : wiz.identityOnly && shortfall.kind === "add" ? t("dashpay.identityOnly.short", { amount: inputs.amount(roundedCost(core.totalDuffs)) })
               : wiz.identityOnly && shortfall.kind === "arriving" ? t("common.fundsConfirming", { amount: inputs.discreet ? shown.masked() : inputs.amount(elsewhere!.arriving) })
@@ -971,7 +971,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
               )}
             </>
           ) : step.kind === "short" ? (
-            <DashButton variant="filledBlue" data-testid={asksForDash ? "registration-receive" : "registration-next"} disabled={shortfall === null} aria-disabled={!asksForDash || undefined} onClick={() => asksForDash && navigate("receive")}>
+            <DashButton variant="filledBlue" data-testid={asksForDash ? "registration-receive" : "registration-next"} disabled={asksForDash && shortfall === null} aria-disabled={!asksForDash || undefined} onClick={() => asksForDash && navigate("receive")}>
               <SlotLabel label={asksForDash ? receiveDash : REG_COPY.name.next} other={asksForDash ? REG_COPY.name.next : receiveDash} />
             </DashButton>
           ) : (

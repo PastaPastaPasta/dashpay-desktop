@@ -1,14 +1,14 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
+import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, setSyncing, shieldedPassEnds, shieldedStatusRead, shieldForUsername, stepPlaces, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // Joining DashPay without the Dash for it, on a phone (e2e/join-funds.spec.ts).
 
-async function open(page: Page, scenario = "empty-activity") {
+async function open(page: Page, scenario = "empty-activity", extra = "") {
   const errors = trackPageErrors(page);
-  await openPhone(page, scenario);
+  await openPhone(page, scenario, "light", extra);
   await tab(page, "contacts");
   await page.getByTestId("join-intro").waitFor();
   await settle(page);
@@ -46,6 +46,49 @@ test("with no Dash: what to add and Receive Dash; Dash that arrives moves nothin
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
   expect(errors).toEqual([]);
 });
+
+for (const [width, height] of [[390, 844], [320, 568]] as const)
+  test(`on mainnet, the payment step waits while the wallet syncs, then asks for Dash; nothing moves in any language (${width}x${height})`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width, height });
+    const errors = await open(page, "empty-activity", "&network=mainnet");
+    await setSyncing(page, true);
+    await expect(page.getByTestId("join-waiting")).toBeVisible();
+    await page.getByTestId("join-create").tap();
+    await page.getByTestId("registration-name-field").fill("sunny");
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await setSyncing(page, false);
+    await page.getByTestId("registration-next").tap();
+    const line = page.getByTestId("registration-no-funds");
+    const receiveDash = page.getByTestId("registration-receive");
+    const next = page.getByTestId("registration-next");
+    await expect(receiveDash).toBeEnabled();
+    for (const { tag } of LANGUAGES) {
+      await page.evaluate((l) => window.__dwFixture!.setLanguage(l), tag);
+      await setSyncing(page, true);
+      await expect(next).toBeDisabled();
+      await expect(receiveDash).toHaveCount(0);
+      expect(await horizontalOverflow(page), `${tag} syncing`).toEqual([]);
+      const syncing = await stepPlaces(page);
+      if (tag === "en") {
+        await expect(line).toHaveText("You can create a username once the wallet has synced.");
+        await next.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByTestId("page-receive")).toHaveCount(0);
+      }
+      await setSyncing(page, false);
+      await expect(receiveDash).toBeEnabled();
+      expect(await horizontalOverflow(page), `${tag} synced`).toEqual([]);
+      expect(await stepPlaces(page), tag).toEqual(syncing);
+      if (tag === "en") {
+        await expect(line).toHaveText("Add about 0.031 DASH to create a username.");
+        await expect(receiveDash).toBeFocused();
+      }
+    }
+    await receiveDash.tap();
+    await expect(page.getByTestId("page-receive")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
 test("Receive Dash opens Receive", async ({ page }) => {
   await open(page);

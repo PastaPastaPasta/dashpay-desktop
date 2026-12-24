@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { LANGUAGES } from "../src/i18n";
 import { seriousAxeViolations } from "./axe";
-import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
+import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, setSyncing, shieldedPassEnds, shieldedStatusRead, shieldForUsername, stepPlaces, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
 import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { overflow } from "./pseudo";
 
@@ -81,6 +81,49 @@ test("Dash that arrives turns the page into the usual one, and nothing moves", a
   await expect(page.getByTestId("privacy-tip")).toContainText("0.03 tDASH");
   await expect(page.getByTestId("registration-source-total")).toHaveText("0.0300226 tDASH");
 });
+
+for (const [width, height] of [[1280, 820], [920, 600]] as const)
+  test(`on mainnet, the payment step waits while the wallet syncs, then asks for Dash; nothing moves in any language (${width}x${height})`, async ({ page }) => {
+    test.setTimeout(150_000);
+    await page.setViewportSize({ width, height });
+    const errors = await open(page, "empty-activity", "&network=mainnet");
+    await setSyncing(page, true);
+    await expect(page.getByTestId("join-waiting")).toBeVisible();
+    await page.getByTestId("join-create").click();
+    await page.getByTestId("registration-name-field").fill("sunny");
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await setSyncing(page, false);
+    await page.getByTestId("registration-next").click();
+    const line = page.getByTestId("registration-no-funds");
+    const receiveDash = page.getByTestId("registration-receive");
+    const next = page.getByTestId("registration-next");
+    await expect(receiveDash).toBeEnabled();
+    for (const { tag } of LANGUAGES) {
+      await page.evaluate((l) => window.__dwFixture!.setLanguage(l), tag);
+      await setSyncing(page, true);
+      await expect(next).toBeDisabled();
+      await expect(receiveDash).toHaveCount(0);
+      expect(await overflow(page), `${tag} syncing`).toEqual([]);
+      const syncing = await stepPlaces(page);
+      if (tag === "en") {
+        await expect(line).toHaveText("You can create a username once the wallet has synced.");
+        await next.focus();
+        await page.keyboard.press("Enter");
+        await expect(page.getByTestId("page-receive")).toHaveCount(0);
+      }
+      await setSyncing(page, false);
+      await expect(receiveDash).toBeEnabled();
+      expect(await overflow(page), `${tag} synced`).toEqual([]);
+      expect(await stepPlaces(page), tag).toEqual(syncing);
+      if (tag === "en") {
+        await expect(line).toHaveText("Add about 0.031 DASH to create a username.");
+        await expect(receiveDash).toBeFocused();
+      }
+    }
+    await receiveDash.click();
+    await expect(page.getByTestId("page-receive")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
 
 test("the payment step never suggests shielding Dash the wallet lacks", async ({ page }) => {
   await open(page, "empty-activity");
