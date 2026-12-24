@@ -5297,10 +5297,11 @@ export function exploreTerritories(): Promise<Array<string>> {
 }
 
 /**
- * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+ * card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
  */
-export function exploreLogo(merchantId: string): Promise<string | null> {
-  return invoke<string | null>("explore_logo", { merchantId });
+export function exploreLogo(merchantId: string, ctx: boolean, piggy: boolean): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId, ctx, piggy });
 }
 
 /**
@@ -6226,7 +6227,7 @@ export type CommandArgs = {
   explore_atms: { query: AtmQuery };
   explore_places: { text: string };
   explore_territories: {  };
-  explore_logo: { merchantId: string };
+  explore_logo: { merchantId: string; ctx: boolean; piggy: boolean };
   explore_open: { kind: RowKind; id: number; action: ExploreAction };
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
