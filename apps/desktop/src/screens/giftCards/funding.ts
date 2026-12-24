@@ -264,8 +264,8 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   // The Dash wallet's own coins, where the refusal names no fee for them. A small change is not counted on, but
   // may be a part of the order's own move, in before the rest.
   const held = named.needed === BigInt(amount) && (counted(named) > 0n || (landing > 0 && named.available > 0n)) ? await spendableCoins(api, walletId).catch(() => null) : 0;
-  if (held === null) return null;
   const coins = counted(named) > 0n ? held : 0;
+  if (coins === null) return null;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
   const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
   let short = shortWith(Math.max(landing, 1));
@@ -276,13 +276,15 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const ofOrder = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
   // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
-  const paysWith = (duffs: bigint, inputs: number): boolean => {
-    if (landing === 0) return false;
+  const paysWith = (duffs: bigint, inputs: number | null): boolean => {
+    if (landing === 0 || inputs === null) return false;
     const fee = named.needed === BigInt(amount) ? feeOf(inputs + landing, 1 + spec.more.length) : landing * INPUT_FEE;
     return duffs + BigInt(onWay) >= named.needed + BigInt(fee);
   };
   const pays = paysWith(counted(named), coins) || paysWith(named.available, held);
   if (pays || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, ofOrder);
+  // What it holds may pay with it: nothing more moves on a guess.
+  if (held === null) return null;
   const status = await api.shieldedStatus(walletId).catch(() => null);
   if (!spendsFrom(status) || BigInt(status.balance) < rest() * CREDITS_PER_DUFF) return null;
   const move = await sizeLanding(api, walletId, (more) => {

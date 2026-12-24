@@ -731,6 +731,13 @@ describe("a payment whose app closed while its Dash moved", () => {
     expect(a.shieldedMove).toHaveBeenCalledOnce();
   });
 
+  it("waits for its own move, whatever small change the Dash wallet holds, also while the coins can't be read", async () => {
+    const { a } = await closedOnItsMove();
+    vi.mocked(a.utxos).mockRejectedValueOnce(new Error("unread"));
+    expect((await estimateWithShielded(a, WALLET_A, wallet(50_000).estimate, spec(), ORDER)).fundedBy).toMatchObject({ credits: null, cost: 0 });
+    expect(a.utxos).toHaveBeenCalledOnce();
+  });
+
   it("counts the fee of every coin its parts land as in the review", async () => {
     const { a, kept } = engine();
     vi.mocked(a.utxos).mockResolvedValue(coins(12));
