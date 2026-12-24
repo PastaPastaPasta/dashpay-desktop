@@ -47,6 +47,12 @@ fn contest(contenders: Vec<Identifier>, ends_at: Option<u64>) -> Lookup {
     }
 }
 
+/// A contest that is over and that Platform left open for good, its winner's
+/// document unreadable: its end is a time no block reaches.
+fn left_open() -> Lookup {
+    contest(vec![[9; 32].into()], Some(i64::MAX as u64 / 1000))
+}
+
 fn verdict(availability: NameAvailability) -> Lookup {
     Lookup {
         availability,
@@ -215,6 +221,7 @@ fn refusals(lib: &Fake) -> Vec<(&'static str, Result<Lookup, PlatformError>, &'s
             Ok(contest(other.clone(), Some(in_secs(-HOUR)))),
             CLOSED,
         ),
+        ("left open for good", Ok(left_open()), CLOSED),
         ("not in the list of votes", Ok(contest(other, None)), read),
         (
             "no vote state",
@@ -364,15 +371,19 @@ fn unpaid(f: &Fixture, lib: &Fake, way: Way) -> (i64, Lease) {
 #[test]
 fn a_row_that_waited_stops_before_it_pays_for_a_closed_vote() {
     for way in PAYING {
-        for mainnet in [false, true] {
+        for (mainnet, forever) in [(false, false), (true, false), (false, true)] {
             if way == Way::Platform && mainnet {
                 continue;
             }
-            let what = format!("{way:?}, mainnet {mainnet}");
+            let what = format!("{way:?}, mainnet {mainnet}, left open {forever}");
             let f = fixture(false);
             let lib = f.fake();
             lib.w().mainnet = mainnet;
-            says(&lib, Ok(joinable_for(&lib, margin(&lib) - TICK)));
+            let found = match forever {
+                true => left_open(),
+                false => joinable_for(&lib, margin(&lib) - TICK),
+            };
+            says(&lib, Ok(found));
             let (draft, lease) = unpaid(&f, &lib, way);
             f.drive(&lib, draft, Some(lease), true);
             let row = f.row(draft);
@@ -505,18 +516,20 @@ fn a_paid_registration_finishes_whatever_the_vote_says() {
             if way == Way::Platform && mainnet {
                 continue;
             }
-            for (secs, name_error) in [
-                (MINUTE, None),
-                (-TICK, Some(CLOSED)),
-                (-8 * 24 * HOUR, Some(CLOSED)),
+            for (left, name_error) in [
+                (Some(MINUTE), None),
+                (Some(-TICK), Some(CLOSED)),
+                (Some(-8 * 24 * HOUR), Some(CLOSED)),
+                (None, Some(CLOSED)),
             ] {
-                let what = format!("{way:?}, mainnet {mainnet}, {secs} s left");
+                let what = format!("{way:?}, mainnet {mainnet}, {left:?} s left");
                 let f = fixture(false);
                 let lib = f.fake();
                 lib.w().mainnet = mainnet;
                 let (draft, lease) = paid(&f, &lib, way);
                 let asked = lib.w().lookups;
-                says(&lib, Ok(joinable_for(&lib, secs)));
+                let found = left.map_or_else(left_open, |secs| joinable_for(&lib, secs));
+                says(&lib, Ok(found));
                 f.drive(&lib, draft, Some(lease), true);
                 let row = f.row(draft);
                 assert!(row.identity.is_some(), "{what}: {row:?}");

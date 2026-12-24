@@ -31,26 +31,26 @@ use std::future::Future;
 use std::sync::Arc;
 
 use dash_sdk::drive::config::DEFAULT_QUERY_LIMIT;
-use dash_sdk::drive::query::VotePollsByEndDateDriveQuery;
 use dash_sdk::platform::FetchMany;
 use dash_sdk::platform::dpns_usernames::{
     convert_to_homograph_safe_chars, is_contested_username, is_valid_username,
 };
-use dash_sdk::query_types::VotePollsGroupedByTimestamp;
+use dash_sdk::query_types::Contenders;
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::{KeyType, Purpose, SecurityLevel};
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::system_data_contracts::SystemDataContract;
 use dpp::version::PlatformVersion;
+use dpp::voting::contender_structs::ContenderWithSerializedDocument;
 use dpp::voting::vote_info_storage::contested_document_vote_poll_winner_info::ContestedDocumentVotePollWinnerInfo;
-use dpp::voting::vote_polls::VotePoll;
 use dpp::voting::vote_polls::contested_document_resource_vote_poll::required_vote_resolution_fund_to_join;
 use dw_vault::{GrantKind, GrantPurpose};
 use platform_wallet::{DpnsNameInfo, ManagedIdentity, PlatformWallet, WalletPersister};
 use serde::{Deserialize, Serialize};
 
 use super::contacts::Relation;
+use super::contest_watch::vote_state_query;
 use super::dashpay::DashPay;
 use super::errors::{IdentityError, NameError, PlatformError};
 use super::flows::{BudgetPurpose, FlowKind, GrantRequest};
@@ -500,9 +500,10 @@ pub(crate) struct Lookup {
     /// A running contest's contenders, as far as one page of the vote state
     /// lists them.
     pub(crate) contenders: Vec<Identifier>,
-    /// The network's own time as the running contest was read, UNIX seconds:
-    /// its block's, which the quorum signed, never this machine's clock.
-    /// Zero without a contest.
+    /// The network's own time as `contenders` was read, UNIX seconds: that
+    /// answer's block's, which the quorum signed, never this machine's clock.
+    /// So a contest closed by then lists everyone who joined it. Zero without
+    /// a contest.
     pub(crate) read_at: u64,
 }
 
@@ -579,8 +580,8 @@ pub(super) async fn lookup(
         }));
     }
     // The vote poll is keyed by the normalized label.
-    let state = match sdk.get_contested_dpns_vote_state(normalized, None).await {
-        Ok(state) => state,
+    let (state, read_at) = match vote_state(sdk, normalized).await {
+        Ok(read) => read,
         Err(e) => {
             tracing::info!(label = %normalized, "contest precheck unavailable: {e}");
             return Ok(Lookup::verdict(NameAvailability::Unknown));
@@ -589,49 +590,50 @@ pub(super) async fn lookup(
     let winner = state.winner.map(|(winner, _)| winner);
     let mut found = vote_verdict(winner, state.contenders.into_keys().collect());
     if let NameAvailability::ContestOpen { ends_at, .. } = &mut found.availability {
-        match running_until(sdk, normalized).await {
-            Ok((read_at, end)) => (*ends_at, found.read_at) = (end, read_at),
-            Err(e) => {
-                tracing::info!(label = %normalized, "contest end unavailable: {e}");
-            }
-        }
+        found.read_at = read_at;
+        *ends_at = contest_end(sdk, normalized).await;
     }
     Ok(found)
 }
 
-/// The network's time and when the contest for `normalized` ends, UNIX
-/// seconds. The vote state carries no deadline; the list of vote polls does,
-/// but not its block's time, which one poll read before it gives.
-///
-/// Read from its start, the list holds every contest until the block that
-/// records its winner, one past its end too. So `None` proves nothing: the
-/// list and the vote state came from different blocks (the SDK takes an
-/// answer one block behind), and the contest has just begun or was just
-/// settled, which the next read tells apart.
-async fn running_until(
+/// The vote state of the contest for `normalized`, and the time of the block
+/// it was read at, UNIX seconds. One page holds it whole, unless it has
+/// `DEFAULT_QUERY_LIMIT` contenders: the SDK then reads them all, maybe at
+/// another block, and a refusal forgets no label on their word
+/// ([`Lookup::contenders_truncated`]).
+async fn vote_state(
     sdk: &dash_sdk::Sdk,
     normalized: &str,
-) -> Result<(u64, Option<u64>), PlatformError> {
-    let first = VotePollsByEndDateDriveQuery {
-        start_time: None,
-        end_time: None,
-        limit: Some(1),
-        offset: None,
-        order_ascending: true,
+) -> Result<(Contenders, u64), PlatformError> {
+    let query = vote_state_query(normalized, DEFAULT_QUERY_LIMIT);
+    let (page, block): (Contenders, _) =
+        ContenderWithSerializedDocument::fetch_many_with_metadata(sdk, query, None).await?;
+    let full = page.contenders.len() >= usize::from(DEFAULT_QUERY_LIMIT);
+    let state = match page.winner {
+        None if full => sdk.get_contested_dpns_vote_state(normalized, None).await?,
+        _ => page,
     };
-    let (_, block): (VotePollsGroupedByTimestamp, _) =
-        VotePoll::fetch_many_with_metadata(sdk, first, None).await?;
-    let contests = sdk.get_current_dpns_contests(None, None, None).await?;
-    let end = contests.get(normalized).map(|ms| ms / 1000);
-    Ok((block.time_ms / 1000, end))
+    Ok((state, block.time_ms / 1000))
 }
 
-/// [`running_until`], best effort: `None` when the read fails too.
+/// When the contest for `normalized` ends, UNIX seconds, best effort: the
+/// vote state carries no deadline, the list of vote polls does.
+///
+/// Read from its start, the list holds every contest until the block that
+/// records its winner, one past its end too. One whose winner's document
+/// Platform cannot read or write is left open there, under an end no block
+/// reaches ([`join_until`]). `None` proves nothing: the read failed, or the
+/// list and the vote state came from different blocks (the SDK takes an
+/// answer one block behind) and the contest has just begun or was just
+/// settled, which the next read tells apart.
 async fn contest_end(sdk: &dash_sdk::Sdk, normalized: &str) -> Option<u64> {
-    (running_until(sdk, normalized).await)
-        .inspect_err(|e| tracing::info!(label = %normalized, "contest end unavailable: {e}"))
-        .ok()
-        .and_then(|(_, end)| end)
+    match sdk.get_current_dpns_contests(None, None, None).await {
+        Ok(contests) => contests.get(normalized).map(|ms| ms / 1000),
+        Err(e) => {
+            tracing::info!(label = %normalized, "contest end unavailable: {e}");
+            None
+        }
+    }
 }
 
 /// The contested-name vote poll duration on `network` at `version`, in ms.
@@ -710,10 +712,39 @@ pub(crate) fn registration_step(
     }
 }
 
+/// Until when `found`'s contest takes new contenders ([`join_deadline`]);
+/// `None` while its end is not known, zero for one Platform left open for good
+/// (from protocol version 15, when it cannot read or write the winner's
+/// document): that contest is over, and its end was moved to a time no block
+/// reaches.
+///
+/// No running vote ends later than its own length after the block that began
+/// it. A whole further length is let pass, 90 minutes on a test network: the
+/// contest may have begun after `read_at`, whose answer lagged, but the SDK
+/// takes no answer further than 31 minutes from this machine's clock, so no
+/// two are more than 62 minutes apart.
+pub(crate) fn join_until(
+    found: &Lookup,
+    network: &DashNetwork,
+    version: &PlatformVersion,
+) -> Option<u64> {
+    let NameAvailability::ContestOpen {
+        ends_at: Some(end), ..
+    } = found.availability
+    else {
+        return None;
+    };
+    let latest = found.read_at + 2 * vote_poll_ms(network, version) / 1000;
+    Some(match end > latest {
+        true => 0,
+        false => join_deadline(end, network, version),
+    })
+}
+
 /// Whether a contested name may be paid for at `now`, for `identity` or, with
 /// none, for one the payment is to create: [`registration_step`]'s refusals,
-/// the contest's join deadline taken as [`JOIN_MARGIN_MAINNET`] (or the test
-/// networks' margin) earlier. `now` is this machine's clock: the later of it
+/// the contest's join deadline ([`join_until`]) taken as
+/// [`JOIN_MARGIN_MAINNET`] (or the test networks' margin) earlier. `now` is this machine's clock: the later of it
 /// and the network's time counts, so a slow clock lets nothing late through
 /// and a node that lags does not either; a fast one only refuses. For a
 /// payment that has not begun only: a name already paid for has until the
@@ -728,12 +759,7 @@ pub(crate) fn contest_entry(
         DashNetwork::Mainnet => JOIN_MARGIN_MAINNET,
         _ => JOIN_MARGIN_TEST,
     };
-    let pay_until = match found.availability {
-        NameAvailability::ContestOpen {
-            ends_at: Some(end), ..
-        } => Some(join_deadline(end, network, version).saturating_sub(margin)),
-        _ => None,
-    };
+    let pay_until = join_until(found, network, version).map(|until| until.saturating_sub(margin));
     registration_step(found, identity, pay_until, now.max(found.read_at)).map(drop)
 }
 
@@ -1228,7 +1254,7 @@ impl DashPay {
             .into());
         }
         let found = net.lookup(&ask.check).await?;
-        let join_until = Self::join_until(session, net, &found);
+        let join_until = join_until(&found, &session.network, net.version());
         if let Some(outcome) =
             Self::conclude(session, wallet, &locks, &ask, kind, &found, join_until).await?
         {
@@ -1301,16 +1327,6 @@ impl DashPay {
         Self::settle(session, wallet, &locks, &ask, kind, outcome).await
     }
 
-    /// The running contest's join deadline in `found`, when its end is known.
-    fn join_until(session: &NetworkSession, net: &impl NameNet, found: &Lookup) -> Option<u64> {
-        match &found.availability {
-            NameAvailability::ContestOpen { ends_at, .. } => {
-                ends_at.map(|end| join_deadline(end, &session.network, net.version()))
-            }
-            _ => None,
-        }
-    }
-
     /// Asks Platform about the identity's pending labels other than `ask`'s
     /// and records each definitive answer, so a contest whose write was cut
     /// short shows before `ask` is classified. A label Platform cannot place
@@ -1343,7 +1359,7 @@ impl DashPay {
             let (names, _) = Self::local_view(session, wallet, locks, ask).await?;
             let kind = NameKind::of(&other.check, &names.open_contests);
             let found = net.lookup(&other.check).await?;
-            let join_until = Self::join_until(session, net, &found);
+            let join_until = join_until(&found, &session.network, net.version());
             let unplaced = match &found.availability {
                 NameAvailability::Unknown => true,
                 NameAvailability::ContestOpen { .. } => {
@@ -1373,7 +1389,8 @@ impl DashPay {
     /// returned), or neither yet (`Ok(None)` to write, or a refusal that
     /// rests on incomplete evidence, such as a vote-state page too full to
     /// show every contender or an unknown deadline, with the label kept
-    /// pending). The deadline is judged by the network's time.
+    /// pending). The deadline is judged by the time of the block `found`'s
+    /// contenders are from, so whoever joined before it is among them.
     async fn conclude(
         session: &NetworkSession,
         wallet: &PlatformWallet,

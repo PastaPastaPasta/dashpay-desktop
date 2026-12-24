@@ -1238,12 +1238,7 @@ impl RegistrationLib for Fake {
             // As the engine's own: the contest's deadline itself, no margin.
             let found = found?;
             let version = self.platform_version().await;
-            let until = match found.availability {
-                NameAvailability::ContestOpen { ends_at, .. } => {
-                    ends_at.map(|end| names::join_deadline(end, &self.network(), version))
-                }
-                _ => None,
-            };
+            let until = names::join_until(&found, &self.network(), version);
             let me = flow::parse_identity(identity).ok();
             names::registration_step(&found, me.as_ref(), until, found.read_at)?;
         }
