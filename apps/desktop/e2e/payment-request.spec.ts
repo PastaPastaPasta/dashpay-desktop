@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { artifactPath, expectWatchOnlyPayment, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
+import { artifactPath, expectNoCreateUnsigned, expectWatchOnlyPayment, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // Send ▸ Payment request (BIP70/BIP72, IOS-049) on the fixture backend (fixture/paymentRequests.ts:
 // the request URL's host picks dw-app's answer). The request is fetched only once its screen
@@ -75,7 +75,7 @@ test("IOS-049 a request with several outputs pays them all in one confirm", asyn
   await page.getByTestId("pay-request-review").click();
   await expect(page.getByTestId("pay-confirm-recipient-2")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-request-merchant")).toContainText("Example Market");
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
 });
 
 test("IOS-049 an unsigned request is payable but says it is not verified", async ({ page }) => {

@@ -8,7 +8,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/errorText";
-import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
+import type { CoinSelectionSummary, FeePolicy, NetworkInfo, SummaryRecipient } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { useCoinJoinAsked } from "../../app/coinJoinAsked";
 import { device } from "../../app/device";
@@ -65,7 +65,7 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
 /** What the summary's kept room holds, unseen, while no coin is chosen. */
 const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, feeTolerancePerInput: 0, unavailable: [] };
 
-function Coins({ walletId, network, advanced, onChange, payAmount, plain = false }: Props) {
+function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
@@ -74,10 +74,11 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<CoinSort>({ column: "amount", ascending: false });
   const fee = feeMode(advanced);
+  const changeAddress = advanced.changeAddress?.trim() || null;
   const summed = !plain && advanced.selected.length > 0 && !!fee;
   const summary = useQuery({
-    queryKey: ["coins", walletId, "summary", advanced.selected, payAmount, fee] as const,
-    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), payAmount === null ? [] : typeof payAmount === "number" ? (payAmount ? [payAmount] : []) : payAmount, fee!),
+    queryKey: ["coins", walletId, "summary", advanced.selected, recipients, changeAddress, fee] as const,
+    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), recipients, changeAddress, fee!),
     enabled: summed,
   });
   const toggle = (key: string, on: boolean) =>
@@ -283,9 +284,8 @@ interface Props {
   network: NetworkInfo;
   advanced: Advanced;
   onChange: (a: Advanced) => void;
-  /** The amount being paid, duffs, when it parses, or each recipient's (one output each): coin
-   * control's summary pays it. */
-  payAmount: number | number[] | null;
+  /** Who the payment goes to, once every amount parses: coin control's summary pays them. */
+  recipients: SummaryRecipient[];
   /** The coin list without dash-qt's summary: the payment is no ordinary transaction, and its fee is not that one's. */
   plain?: boolean;
 }

@@ -5817,6 +5817,15 @@ state: DispatchStateName, };
  */
 export type SubmitWaitName = "noPeerAccepted" | "syncDisabled" | "notSynced";
 
+/**
+ * A recipient of the payment coin control sums up, as far as it is entered.
+ */
+export type SummaryRecipient = {
+/**
+ * `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+ */
+address: string | null, amount: number, subtractFee: boolean, };
+
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
  * The height votes count to for this superblock (MG-06 D13).
