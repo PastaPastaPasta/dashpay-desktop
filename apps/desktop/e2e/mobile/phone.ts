@@ -217,10 +217,6 @@ export async function giftSignInOnPhone(page: Page) {
   await page.getByTestId("explore-scope-all").tap();
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-accounts-toggle").tap();
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByTestId("gift-state").tap();
-  await page.getByTestId("gift-state-CA").tap();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).tap();

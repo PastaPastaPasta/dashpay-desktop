@@ -10,7 +10,7 @@ use dw_vault::{MemoryOsStore, OsSecretStore};
 
 use super::*;
 use crate::api::gift_cards::store::{AccessToken, Account, Change, Order, PiggySession, WalletStore};
-use crate::api::gift_cards::{Context, GiftAccount, GiftCards, GiftInvoice, GiftOrder};
+use crate::api::gift_cards::{Context, GiftAccount, GiftCards, GiftInvoice, GiftOrder, GiftSignup};
 use crate::ipc_tests::Demo;
 
 /// A regtest session holding one wallet with a seed; the gift card code
@@ -43,10 +43,7 @@ fn context<'a>(
 
 fn profile(email: &str) -> GiftSignup {
     GiftSignup {
-        first_name: "Fixture".into(),
-        last_name: "Buyer".into(),
         email: email.into(),
-        state: "CA".into(),
     }
 }
 
@@ -171,7 +168,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
             request_line: "POST /dash/v1/signup HTTP/1.1",
             authorization: None,
             body: Some(
-                json!({"firstName":"Fixture","lastName":"Buyer","email":"fixture@example.invalid","country":"US","state":"CA"}),
+                json!({"firstName":"","lastName":"","email":"fixture@example.invalid","country":"US","state":"CA"}),
             ),
             response: r#"{"userId":"fixture-user"}"#,
         },
@@ -196,7 +193,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
             body: Some(json!({
                 "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
                 "recipientEmail":"fixture@example.invalid",
-                "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+                "user":{"name":"none","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
             })),
             response: r#"{"id":"fixture-order","payTo":null}"#,
         },
@@ -217,7 +214,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
     tauri::async_runtime::block_on(async {
         let ctx = context(&cards, &piggy, &session, wallet);
         assert!(matches!(
-            ctx.signup(profile("fixture@example.invalid"), true).await.unwrap(),
+            ctx.signup("fixture@example.invalid", true).await.unwrap(),
             GiftAccount::CodeSent { .. }
         ));
         assert!(matches!(
@@ -231,7 +228,7 @@ fn otp_sign_in_catalog_invoice_and_claim_follow_the_provider_contract() {
         let products = piggy.products(&brand.id, &access).await.unwrap();
         assert_eq!(products[0].values, [2500, 5050]);
         let order = piggy
-            .create_order(&access, products[0].id, 2500, &account.signup)
+            .create_order(&access, products[0].id, 2500, &account.signup.email)
             .await
             .unwrap();
         assert!(order.pay_to.is_none());
@@ -315,7 +312,7 @@ fn another_account_keeps_the_earlier_account_and_its_orders() {
         request_line: "POST /dash/v1/signup HTTP/1.1",
         authorization: None,
         body: Some(
-            json!({"firstName":"Fixture","lastName":"Buyer","email":"second@example.invalid","country":"US","state":"CA"}),
+            json!({"firstName":"","lastName":"","email":"second@example.invalid","country":"US","state":"CA"}),
         ),
         response: r#"{"userId":"second-user"}"#,
     }]);
@@ -337,7 +334,7 @@ fn another_account_keeps_the_earlier_account_and_its_orders() {
             .await
             .unwrap();
         assert!(matches!(
-            ctx.signup(profile("second@example.invalid"), true).await.unwrap(),
+            ctx.signup("second@example.invalid", true).await.unwrap(),
             GiftAccount::CodeSent { .. }
         ));
         let second = Account {
@@ -398,7 +395,12 @@ fn earlier_builds_account_and_orders_move_into_the_wallet_once() {
     let piggy = Piggy::at(Url::parse("http://127.0.0.1:1/dash/v1/").unwrap()).unwrap();
     tauri::async_runtime::block_on(async {
         let legacy = super::super::legacy::Secrets::new(root.path(), Arc::clone(&os)).unwrap();
-        legacy.save_for_test("piggy-account", &account).await;
+        let stored = json!({
+            "signup": {"firstName":"Fixture","lastName":"Buyer","email":"legacy@example.invalid","state":"TX"},
+            "user_id": "legacy-user",
+            "password": "legacy-password",
+        });
+        legacy.save_for_test("piggy-account", &stored).await;
         legacy.save_for_test("piggy-access", &json!({"access":"old","expires_at":1})).await;
         legacy.save_for_test("piggy-pending", &json!({"user_id":"pending-user"})).await;
         assert!(
@@ -410,6 +412,7 @@ fn earlier_builds_account_and_orders_move_into_the_wallet_once() {
         let ctx = context(&cards, &piggy, &session, wallet);
         let book = ctx.store.read().await.unwrap();
         assert_eq!(book.accounts.len(), 1);
+        assert_eq!(book.accounts[0].signup.email, "legacy@example.invalid");
         assert_eq!(book.active.as_deref(), Some(key.as_str()));
         assert!(book.pending.is_none(), "a pending signup has no wallet to go to");
         let ids: Vec<_> = book.orders.iter().map(|o| o.view.id.as_str()).collect();
@@ -574,7 +577,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
             body: Some(json!({
                 "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
                 "recipientEmail":"buyer@example.invalid",
-                "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+                "user":{"name":"none","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
             })),
             response: r#"{"id":"fresh-order","payTo":"dash:Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T?amount=0.12345678"}"#,
         },
@@ -588,7 +591,7 @@ fn an_order_whose_reads_omit_pay_to_reaches_a_payable_quote_with_the_stored_invo
     tauri::async_runtime::block_on(async {
         let ctx = context(&state.gift_cards, &piggy, &session, wallet);
         let (account, access) = ctx.active_session().await.unwrap();
-        let created = piggy.create_order(&access, 21, 2500, &account.signup).await.unwrap();
+        let created = piggy.create_order(&access, 21, 2500, &account.signup.email).await.unwrap();
         let quote = GiftInvoice::parse(created.pay_to.as_deref().unwrap(), dashcore::Network::Mainnet).unwrap();
         let order = Order {
             view: GiftOrder {
@@ -904,7 +907,7 @@ fn signup_needs_the_provider_terms_accepted_before_any_request() {
     tauri::async_runtime::block_on(async {
         let ctx = context(&cards, &piggy, &session, wallet);
         let refused = ctx
-            .signup(profile("fixture@example.invalid"), false)
+            .signup("fixture@example.invalid", false)
             .await
             .err()
             .unwrap();
@@ -1108,7 +1111,7 @@ fn a_piggycards_order_worth_far_more_than_the_card_is_refused_and_not_kept() {
                 body: Some(json!({
                     "orders":[{"productId":21,"quantity":1,"denomination":25.0,"currency":"USD"}],
                     "recipientEmail":"buyer@example.invalid",
-                    "user":{"name":"Fixture Buyer","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
+                    "user":{"name":"none","ip":"192.168.100.1","metadata":{"registeredSince":"2025-07-01","country":"US","state":"CA"}}
                 })),
                 response: json!({ "id": id, "payTo": INVOICE }).to_string().leak(),
             },

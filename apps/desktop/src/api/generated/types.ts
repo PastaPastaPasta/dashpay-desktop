@@ -2083,8 +2083,6 @@ export type GiftOrderDetails = { order: GiftOrder, invoiceVerifiable: boolean, s
 
 export type GiftOrderStatus = "awaitingPayment" | "processing" | "complete" | "cancelled" | "unknown";
 
-export type GiftSignup = { firstName: string, lastName: string, email: string, state: string, };
-
 /**
  * A PiggyCards account stored for the wallet; `id` names it for
  * `giftCardSignIn`.
@@ -6837,8 +6835,8 @@ watchOnly: boolean, trezor: boolean,
  */
 hasMnemonic: boolean,
 /**
- * Imported from a Dash Core wallet.dat with legacy issued address
- * ranges, which a recovery phrase doesn't restore.
+ * Imported from a Dash Core wallet that had gone further than a restore
+ * of the recovery phrase scans.
  */
 legacyIssued: boolean,
 /**
