@@ -420,7 +420,7 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     // A payment to someone is not one Finish transfers finishes.
     api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
     await model.resolveStuck({ step: "shield/pay-ab/funding", state: "maybeSent", repair: null, blocked });
-    expect(model.state).toMatchObject({ kind: "done", text: expect.stringContaining("The recipient isn't paid until you then finish it: on Home, open Shielded and choose Resume.") });
+    expect(model.state).toMatchObject({ kind: "done", text: expect.stringContaining("Even if it does, the recipient isn't paid until you finish it: on Home, open Shielded and choose Resume.") });
     expect(model.state).not.toMatchObject({ text: expect.stringContaining("Finish transfers") });
     // Refused so where no stop was asked, it is a refusal as before.
     api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));

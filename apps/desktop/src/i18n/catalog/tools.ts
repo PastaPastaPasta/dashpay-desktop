@@ -380,7 +380,7 @@ export const tools = {
         "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
       /** The same for a payment to someone's Shielded address, which Finish transfers leaves alone. "Shielded" and "Resume" as on Home. */
       abandonedPayment:
-        "DashPay Desktop stopped this payment, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. The recipient isn't paid until you then finish it: on Home, open Shielded and choose Resume.",
+        "DashPay Desktop stopped this payment, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. Even if it does, the recipient isn't paid until you finish it: on Home, open Shielded and choose Resume.",
     },
   },
   addressBook: {
