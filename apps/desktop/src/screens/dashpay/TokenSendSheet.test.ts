@@ -59,7 +59,7 @@ describe("the token send review", () => {
 
   it("shows an identity transfer's maximum fee in Dash", () => {
     const html = render({ source: "identity", quote: null });
-    expect(fee(html)).toContain("0.00300000 tDASH");
+    expect(fee(html)).toContain("0.003 tDASH");
     expect(text(html)).toContain("Maximum fee");
     expect(text(html)).not.toMatch(/credit/i);
     expect(html).not.toMatch(/data-testid="token-send-confirm"[^>]*disabled/);

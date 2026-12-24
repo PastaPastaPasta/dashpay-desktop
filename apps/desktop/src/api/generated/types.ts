@@ -1557,7 +1557,12 @@ textScale?: number,
  * What the phone's biometric reads (iOS: Face ID or Touch ID), where the
  * shell knows; the renderer names the biometric by it.
  */
-biometricKind?: BiometricKind, };
+biometricKind?: BiometricKind,
+/**
+ * The region set in the system (`DE`), where the web view does not tell
+ * it ([`system_region`]).
+ */
+region?: string, };
 
 /**
  * The OS the app runs on.
@@ -3544,7 +3549,12 @@ proved: boolean,
  * Platform is unknown: it blocks the identity's top-ups until
  * `resumeTopUp` applies it with proof or `resolveTopUp`.
  */
-consumptionUnknown: boolean, };
+consumptionUnknown: boolean,
+/**
+ * Platform proved it unused since, whatever a call was answered
+ * before: nothing was added yet.
+ */
+provedUnused?: boolean, };
 
 /**
  * A wallet's recovery phrase, as far as backing it up goes.
@@ -5198,7 +5208,7 @@ export type ShieldRepairBlocked = { reason: ShieldRepairBlockedReason,
  */
 retryLater: boolean, };
 
-export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
+export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
 
 /**
  * Repair's payment of every coin of a stuck move back to the wallet.
@@ -5755,13 +5765,14 @@ hint: StoreHint | null, };
 export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
- * A move into Shielded (a shield or a move of mixed coins) whose payment
- * may have been sent: it refuses every later one until it settles or
- * Tools ▸ Repair resolves it (`resolveStuckFunding` with `step`).
+ * A move into Shielded (a shield or a move of mixed coins) or an "Add
+ * from Dash wallet" whose payment may have been sent: it refuses every
+ * later one of its kind until it settles or Tools ▸ Repair resolves it
+ * (`resolveStuckFunding` with `step`).
  */
 export type StuckShieldFunding = {
 /**
- * `shield/<k>/funding`.
+ * `shield/<k>/funding` or `paddr/<k>/funding`.
  */
 step: string,
 /**

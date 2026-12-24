@@ -141,7 +141,7 @@ test("MIX-SHIELD Tools ▸ Repair lists the possibly sent move, sends its coins 
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
   const row = page.getByTestId("repair-stuck-shield/0/funding");
   await expect(row).toContainText("A move of mixed coins into Shielded may have been sent.");
-  await expect(row).toContainText(/Repair sends the move's 3 mixed coins \(0\.300003 t?DASH\) back to your wallet's main balance, at a network fee of 0\.00000488 t?DASH\./);
+  await expect(row).toContainText(/Repair sends the move's 3 mixed coins \(0\.30 t?DASH\) back to your wallet's main balance, at a network fee of [\u2066\u2068]*<0\.0001\u2069 t?DASH[\u2069]?\./);
   await page.getByTestId("repair-resolve-shield/0/funding").click();
   const sheet = page.getByTestId("repair-confirm");
   await expect(sheet).toContainText(/You pay a network fee of 0\.00000488 t?DASH\./);
@@ -260,7 +260,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await openCoinJoin(page);
     await expect(page.getByTestId("coinjoin-move")).toBeVisible();
     await expect(page.getByTestId("coinjoin-move-open")).toHaveCount(0);
-    await expect(page.getByTestId("coinjoin-held-note")).toContainText("0.200402");
+    await expect(page.getByTestId("coinjoin-held-note")).toContainText("0.2004");
     await page.getByTestId("coinjoin-return-open").click();
     await expect(page.getByTestId("return-to-core-sheet")).toBeVisible();
     await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-step", "confirm");
@@ -289,7 +289,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "settings" }));
     await page.getByTestId("settings-tabs").getByRole("tab", { name: "CoinJoin" }).click();
     await expect(page.getByTestId("settings-coinjoin-return")).toBeVisible();
-    await expect(page.getByTestId("settings-coinjoin-held-note")).toContainText("0.200402");
+    await expect(page.getByTestId("settings-coinjoin-held-note")).toContainText("0.2004");
     await page.getByTestId("settings-coinjoin-return-open").click();
     await expect(page.getByTestId("return-to-core-sheet")).toBeVisible();
     await expect(page.getByTestId("return-to-core-body")).toHaveAttribute("data-step", "confirm");

@@ -607,12 +607,18 @@ export class TopUpFlow extends Model {
     });
   }
 
-  /** "Credits arrived" (D15): `resolve_top_up`, no grant; a proved row only. */
+  /** "Credits arrived" (D15): `resolve_top_up`, no grant; a proved row only. Refused as pending,
+   * Platform proved the payment unused, whatever a call was answered before. */
   async creditsArrived(row: PendingTopUp): Promise<void> {
     if (!row.proved) return;
     await this.#row(row.txid, async () => {
-      await this.api.creditsResolveTopUp(this.walletId, row.txid);
-      this.answeredUnknown.delete(row.txid);
+      try {
+        await this.api.creditsResolveTopUp(this.walletId, row.txid);
+        this.answeredUnknown.delete(row.txid);
+      } catch (e) {
+        if (hasCode(e, "credits.top_up_pending")) this.answeredUnknown.delete(row.txid);
+        throw e;
+      }
       return null;
     });
   }

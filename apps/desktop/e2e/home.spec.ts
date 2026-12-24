@@ -46,7 +46,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("breakdown-platform")).toHaveCount(0);
     for (const id of POOL_CARDS) await expect(page.getByTestId(id)).toHaveCount(0);
     await expect(page.getByTestId("page-home")).not.toContainText("cannot be moved");
-    expect(await platformMoveWhy(page)).toBe("0.00400500 tDASH on your Platform addresses cannot be moved to your Dash wallet right now.");
+    expect(await platformMoveWhy(page)).toBe("0.004005 tDASH on your Platform addresses cannot be moved to your Dash wallet right now.");
   });
 
   test(`an empty Platform keeps its row while its activity cannot be read (${theme})`, async ({ page }) => {
@@ -151,16 +151,13 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("page-joinDashPay")).toBeVisible();
     await page.getByTestId("sidebar-home").click();
 
-    // The exact amount, with the decimals past the second drawn smaller.
+    // Two decimals from one coin up; the whole amount is a hover away.
     const number = page.getByTestId("hero-amount").locator(".amount-number");
-    await expect(number).toHaveText("32.04698287");
-    const minor = number.locator(".amount-minor");
-    await expect(minor).toHaveText("698287");
-    const size = (l: typeof number) => l.evaluate((e) => parseFloat(getComputedStyle(e).fontSize));
-    expect(await size(minor)).toBeLessThan(await size(number));
+    await expect(number).toHaveText("32.04");
+    await expect(number.locator(".amount-minor")).toHaveCount(0);
     await expect(page.getByTestId("hero-amount").locator(".amount")).toHaveAttribute("title", "32.04698287 tDASH");
-    // The split digits are still one spoken number.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleDescription("32.04698287 tDASH. Hide balance");
   });
 }
 
@@ -225,7 +222,7 @@ test("the balance explanation clears a large total and fiat at minimum width", a
 
 test("Home keeps Core alone while it has funds pending, masks them in discreet mode, and drops the strip when they clear", async ({ page }) => {
   await page.goto(fixtureUrl("pools-absent", "light"));
-  await expect(page.getByTestId("hero-amount")).toContainText("30.39698287");
+  await expect(page.getByTestId("hero-amount")).toContainText("30.39");
   const core = page.getByTestId("breakdown-core");
   const subtitle = core.locator(".breakdown-subtitle");
   await expect(subtitle).toHaveText("0.20 pending");
@@ -265,7 +262,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await setShielded(false);
     await expect(shielded).toHaveCount(0);
     const hero = page.getByTestId("hero-amount");
-    await expect(hero).toHaveAccessibleName("30.59698287 tDASH");
+    await expect(hero).toHaveAccessibleName("30.59 tDASH");
     const initialBox = await strip.boundingBox();
     expect(initialBox).not.toBeNull();
 
@@ -290,13 +287,13 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(shielded.getByRole("tooltip")).toBeVisible();
     await page.mouse.move(0, 0);
     await shielded.focus();
-    await expect(shielded.getByRole("tooltip")).toHaveText("Pending history (in + out): 0.4960919 tDASH");
+    await expect(shielded.getByRole("tooltip")).toHaveText("Pending history (in + out): 0.496 tDASH");
     await page.keyboard.press("Escape");
     await expect(shielded.getByRole("tooltip")).toBeHidden();
     await expect(platform.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(core.locator(".amount-number")).toHaveText("30.39698287");
+    await expect(core.locator(".amount-number")).toHaveText("30.39");
     await expect(shielded.locator(".amount-number")).toHaveText("0.00");
-    await expect(hero).toHaveAccessibleName("30.79698287 tDASH");
+    await expect(hero).toHaveAccessibleName("30.79 tDASH");
     expect(await strip.boundingBox()).toEqual(initialBox);
 
     await setShielded(false);
@@ -306,8 +303,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await setShielded(false, "49609190000");
     await expect(core.locator(".breakdown-subtitle")).toBeEmpty();
     await expect(shielded.locator(".breakdown-subtitle")).toBeEmpty();
-    await expect(shielded.locator(".amount-number")).toHaveText("0.4960919");
-    await expect(hero).toHaveAccessibleName("31.09307477 tDASH");
+    await expect(shielded.locator(".amount-number")).toHaveText("0.496");
+    await expect(hero).toHaveAccessibleName("31.09 tDASH");
     expect(await strip.boundingBox()).toEqual(initialBox);
   });
 
@@ -319,7 +316,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("breakdown-platform-fiat")).toHaveCount(0);
     // The hero counts what is known: Core 30.39698287 (confirmed + unconfirmed) + Shielded 1.25, and
     // says it is not final while Platform is not in it.
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64698287 tDASH\s*syncing$/);
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName(/^31\.64 tDASH\s*syncing$/);
     await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
   });
 
@@ -330,9 +327,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(row).toContainText("…");
     await expect(row).toContainText("loading");
     await expect(row.locator(".breakdown-subtitle")).toHaveText("");
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("30.79 tDASH");
     await page.evaluate(() => window.__dwFixture!.release("shielded_status"));
-    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+    await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
   });
 
   test(`discreet mode shows the same rows whatever the pools hold (${theme})`, async ({ page }) => {
@@ -359,7 +356,7 @@ test("a pending incoming Platform transfer leaves the reported balance intact", 
   const platform = page.getByTestId("breakdown-platform");
   await expect(platform.locator(".amount-number")).toHaveText("0.40");
   await expect(platform.locator(".breakdown-subtitle")).toHaveText("0.50 pending");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
 });
 
 test("Shielded pending history and held notes keep their exact amounts through settlement", async ({ page }) => {
@@ -383,7 +380,7 @@ test("Shielded pending history and held notes keep their exact amounts through s
   await expect(subtitle).toBeEmpty();
   await expect(tooltip).toHaveText("Pending history (in + out): 0.00 tDASH · 0.30 tDASH held for a payment");
   await expect(row.locator(".amount-number")).toHaveText("1.25");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
   expect(await strip.boundingBox()).toEqual(box);
   await page.evaluate(() => {
     const f = window.__dwFixture!;
@@ -396,14 +393,14 @@ test("Shielded pending history and held notes keep their exact amounts through s
   await expect(tooltip).toHaveCount(0);
   await expect(subtitle).toBeEmpty();
   await expect(row.locator(".amount-number")).toHaveText("1.25");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
   expect(await strip.boundingBox()).toEqual(box);
 });
 
 test("a failed Platform refetch after a good read keeps the last balance", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "light"));
   await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
   const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "platform_addresses").length);
   const before = await reads();
   await page.evaluate(() => {
@@ -414,7 +411,7 @@ test("a failed Platform refetch after a good read keeps the last balance", async
   await expect.poll(reads).toBeGreaterThan(before);
   await expect(page.getByTestId("breakdown-platform")).toContainText("0.40");
   await expect(page.getByTestId("breakdown-platform")).not.toContainText("not available");
-  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04698287 tDASH");
+  await expect(page.getByTestId("hero-amount")).toHaveAccessibleName("32.04 tDASH");
 });
 
 // DP1-09 D4 reversed: the voting card's instant username while the own contest is open.
@@ -470,14 +467,14 @@ for (const theme of FUNCTIONAL_THEMES) {
     const total = await page.getByTestId("hero-amount").textContent();
     await page.goto(fixtureUrl("coinjoin-mixing", theme));
     await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("0.20 tDASH");
-    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.200002 tDASH");
-    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("29.99698087 tDASH");
+    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.20 tDASH");
+    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("29.99 tDASH");
     await expect(page.getByTestId("hero-amount")).toHaveText(total!);
     await page.getByTestId("coinjoin-card-action").click();
     await page.getByTestId("coinjoin-stop-confirm").click();
-    await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("30.09697987 tDASH");
-    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.200002 tDASH");
-    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("0.100001 tDASH");
+    await expect(page.getByTestId("breakdown-core").locator(".breakdown-amount")).toHaveText("30.09 tDASH");
+    await expect(page.getByTestId("breakdown-mixed").locator(".breakdown-amount")).toHaveText("0.20 tDASH");
+    await expect(page.getByTestId("breakdown-mixing").locator(".breakdown-amount")).toHaveText("0.10 tDASH");
   });
 }
 

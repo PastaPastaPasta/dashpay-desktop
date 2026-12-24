@@ -522,7 +522,7 @@ export function TopUpSheet({ flow, walletId, network, costs, name, inline }: { f
   useModel(flow);
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const activity = usePlatformActivity(walletId);
   const moveToCore = useMoveToCore(flow, walletId);
   const first = flow.outcome;

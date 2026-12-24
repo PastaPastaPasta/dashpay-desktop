@@ -83,9 +83,8 @@ pub struct TopUpOutcome {
 
 /// Where a top-up's asset lock stands once the call returns. Past the
 /// funding, nothing is lost: the lock stays tracked until Platform's
-/// proved apply takes it (or the user resolves an unknown one),
-/// `pending_top_ups` lists it and `resume_top_up` (or Tools ▸ Repair
-/// "Finish transfers") applies it.
+/// proof shows it used, `pending_top_ups` lists it and `resume_top_up`
+/// (or Tools ▸ Repair "Finish transfers") applies it.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(tag = "kind", rename_all = "snake_case")]
 pub enum TopUpState {
@@ -101,8 +100,8 @@ pub enum TopUpState {
     AlreadyApplied { balance: Option<u64> },
     /// Platform answered that the lock is taken, an answer nothing
     /// proves: nothing was added now, and the lock stays pending
-    /// (`consumption_unknown` once the library holds it final) until a
-    /// proved apply or `resolve_top_up`. `balance` is read afresh.
+    /// (`consumption_unknown` once the library holds it final) until
+    /// Platform's proof settles it. `balance` is read afresh.
     ConsumptionUnknown { balance: Option<u64> },
     /// The lock is out with no proof yet (InstantSend did not lock it in
     /// its window; a ChainLock will).
@@ -128,8 +127,12 @@ pub struct PendingTopUp {
     /// consumption by Platform is not known (a restart lost its apply, or
     /// Platform answered "already consumed" without proof). It blocks the
     /// identity's top-ups until `resume_top_up` applies it with proof or
-    /// the user resolves it (`resolve_top_up`).
+    /// Platform's proved state shows it used.
     pub consumption_unknown: bool,
+    /// Platform proved the lock unused in this session, whatever a call was
+    /// answered before without a proof: nothing was added yet.
+    #[serde(default)]
+    pub proved_unused: bool,
 }
 
 /// A top-up funding of the wallet whose outcome is unknown: its step reads
@@ -440,10 +443,10 @@ impl DashPay {
         .await
     }
 
-    /// The user's resolution of the `consumption_unknown` top-up lock
-    /// `txid` (they saw its credits arrive): it no longer pends or blocks
-    /// the identity's top-ups. `resume_top_up` and "Finish transfers" still
-    /// apply it, so a lock Platform had not taken is not lost.
+    /// Settles the `consumption_unknown` top-up lock `txid`, whose credits
+    /// the user saw arrive, once Platform's proved state shows it used: it
+    /// no longer pends or blocks the identity's top-ups. One shown unused
+    /// keeps pending, as does one with no proved answer.
     pub async fn resolve_top_up(&self, txid: String) -> Result<(), CreditsError> {
         let wallet = self.wallet_id;
         topup::on_lib(&self.session, wallet, move |session, lib| async move {
