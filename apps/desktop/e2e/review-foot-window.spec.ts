@@ -60,10 +60,10 @@ const foot = (page: Page) =>
   page.evaluate(() => {
     const el = document.querySelector<HTMLElement>(".pinned-foot")!;
     const body = el.closest(".sheet-body")!.getBoundingClientRect();
-    const facts = document.querySelector('[data-testid="pay-confirm"] .detail-list')!.getBoundingClientRect();
+    const above = el.previousElementSibling!.getBoundingClientRect();
     const box = el.getBoundingClientRect();
     const first = el.querySelector("label, p, .loading-state, .dash-button")!.getBoundingClientRect();
-    return { under: Math.round(body.bottom - box.bottom), sides: [Math.round(box.left - body.left), Math.round(body.right - box.right)], gap: Math.round(first.top - facts.bottom), formGap: parseFloat(getComputedStyle(el.parentElement!).rowGap) };
+    return { under: Math.round(body.bottom - box.bottom), sides: [Math.round(box.left - body.left), Math.round(body.right - box.right)], gap: Math.round(first.top - above.bottom), formGap: parseFloat(getComputedStyle(el.parentElement!).rowGap) };
   });
 
 /** Whether what scrolls behind the foot shows through it. */
@@ -156,10 +156,12 @@ test("the facts scroll behind the buttons, and a scroll of the user's stays", as
   // Who is paid is scrolled out above: what is cut there fades out, so it does not look like the beginning.
   const fades = () => body.evaluate((b) => getComputedStyle(b).maskImage !== "none");
   expect(await fades(), "more above").toBe(true);
-  // Drawn again after the scroll, before the browser tells of it.
+  // Drawn again, and longer, after the scroll and before the browser tells of it.
   const top = await body.evaluate(async (b) => {
     const field = b.querySelector<HTMLInputElement>('input[type="password"]')!;
+    const facts = b.querySelector<HTMLElement>(".detail-list")!;
     b.scrollTop = 0;
+    facts.style.paddingBottom = "24px";
     Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "d");
     field.dispatchEvent(new InputEvent("input", { bubbles: true }));
     await new Promise((r) => setTimeout(r, 300));
