@@ -267,9 +267,11 @@ promoting() {
   # Somebody presses the button on GitHub instead.
   good; set_state '(.releases[0].prerelease) = false | .latest = .releases[0].id'; promote v1.0.1
   check "promote: a version made Latest by hand is no success, and the answer says how to take it back" \
-    'refused "v1.0.1 is a full release, but its page is '"'under-test'"': somebody made it" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
+    'refused "v1.0.1 is a full release, but its page or title says '"'under-test'"': somebody made it" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(state .writes) -eq 14 ]]'
   publish 1.0.1 prepare
   check "publish: nor does publishing again take it for finished" 'refused "published it by hand"'
+  FAIL_READ='.body // ""' publish 1.0.1
+  check "publish: nor when its page cannot be read" 'refused "cannot read the page of release"'
   promote --take-back v1.0.1 --reason "It was released before its tests."
   check "take back: puts the version before it back" '[[ $rc -eq 0 && $(latest) == v1.0.0 ]]'
 
@@ -338,11 +340,32 @@ taken_back_meanwhile() {
   good; MEANWHILE_CALL=0 promote v1.0.1
   at=$(cat "$FAKE/write-call") calls=$(cat "$FAKE/calls")
   for ((c = at - 4; c <= calls; c++)); do
-    # Right before the write itself nobody can see it any more. promoted_meanwhile covers that from the other side.
-    ((c != at)) || continue
     good; printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
     MEANWHILE_CALL=$c promote v1.0.1
-    check "taken back during a promotion, at call $c, with its write at call $at: it stays taken back" 'undone && { ((c > at)) || refused "its page is '"'taken-back'"' now"; }'
+    check "taken back during a promotion, at call $c, with its write at call $at: it stays taken back" 'undone && { ((c > at)) || [[ $rc -eq 1 ]]; } && { ((c >= at)) || refused "its page is '"'taken-back'"' now"; } && { ((c != at)) || refused "was taken back while this promoted it"; } && [[ "$(rel v1.0.1 .name)" == "DashPay Desktop 1.0.1 (taken back)" ]]'
+  done
+}
+
+taken_back_at_the_write() {
+  # The worst moment: the take-back is done right before the promotion's write, which then makes the version Latest.
+  good; MEANWHILE_CALL=0 promote v1.0.1; at=$(cat "$FAKE/write-call")
+  back_at_write() { # back_at_write [VAR=VALUE...]
+    good; printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL STALE FAIL_AT FAIL FAIL_READ; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+    run env MEANWHILE_CALL="$at" "$@" ci/release/promote.sh v1.0.1 --repo o/r
+  }
+  for old in 1 3 7 12; do
+    back_at_write STALE="$old"
+    check "taken back at the promotion's write, with $old old answers after it: it stays taken back" '[[ $rc -eq 1 ]] && undone'
+  done
+  for mode in before after; do
+    back_at_write FAIL_AT=17 FAIL="$mode"
+    check "taken back at the promotion's write, and the write that repairs it is answered with an error ($mode): tried again" '[[ $rc -eq 1 ]] && undone'
+  done
+  back_at_write FAIL_AT=16 FAIL=after
+  check "taken back at the promotion's write, which is answered with an error although it was done: it stays taken back" '[[ $rc -eq 1 ]] && undone'
+  for what in releases/tags releases/latest "releases --paginate"; do
+    back_at_write FAIL_READ="$what" FAIL_FROM=$((at + 1))
+    check "taken back at the promotion's write, and no $what can be read after it: it is withdrawn all the same" '[[ $rc -eq 1 ]] && undone'
   done
 }
 
@@ -407,6 +430,15 @@ not_released() {
   promote v1.0.1
   git revert --no-edit HEAD > /dev/null && git push -q origin main
   check "promote: a hold opened while the gate ran is seen before the write" 'refused "release-hold issues: 6" && [[ $(latest) == v1.0.0 && $(state .writes) -eq 14 ]]'
+  # Latest is taken back after the gate compared the formats with it.
+  good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; n=$(state .writes)
+  MEANWHILE_CALL=0 run ci/release/promotion-gate.sh --tag v1.1.0 --repo o/r; at=$(($(cat "$FAKE/calls") + 2)); rm -f "$FAKE/calls"
+  printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+  MEANWHILE_CALL=$((at + 1)) promote v1.1.0
+  check "promote: Latest changed while the gate ran, so the formats were compared with another version" \
+    'refused "Latest changed from v1.0.1 to v1.0.0 while the gate ran" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 ]]'
+  promote v1.1.0
+  check "promote: run again, it goes through" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
 
 }
 
@@ -430,7 +462,7 @@ group() { # group NAME: its cases in a copy of the repository
   exit "$fail"
 }
 pids=()
-groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taken_back_meanwhile promoted_meanwhile old_answers not_released taking_back_pages)
+groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taken_back_meanwhile taken_back_at_the_write promoted_meanwhile old_answers not_released taking_back_pages)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
@@ -536,6 +568,24 @@ shape $'pub struct Stored<T> {\n    #[serde(rename = "{")]\n    a: T, // }\n    
 check "stored types: brackets in strings and comments do not end it" seen
 shape $'pub struct Stored {\n    a: u8,\n}\n\nfn last() {}'
 check "stored types: what follows it does not count" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+lines() { # lines OLD NEW: those texts as the stored constant of two commits
+  (cd "$base/repo" && printf '%s\n' 'struct Stored(u8);' "$1" > rust/crates/dw-vault/src/file.rs && save old && printf '%s\n' 'struct Stored(u8);' "$2" > rust/crates/dw-vault/src/file.rs && save new) > /dev/null
+  run formats main~1 main
+}
+lines $'const FORMAT: &[u8] = &[\n    1,\n    2,\n];' $'const FORMAT: &[u8] = &[\n    1,\n    3,\n];'
+check "stored constants: a value on a line of its own counts" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: &[u8] = &[1, 2];' $'pub(crate) const FORMAT: &[u8] = &[\n    1, // one\n    2,\n];'
+check "stored constants: new line breaks and comments alone do not" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
+lines $'const FORMAT: &str = "\nCREATE a;\nCREATE b;\n";' $'const FORMAT: &str = "\nCREATE a;\nCREATE c;\n";'
+check "stored constants: a semicolon in a text does not end one" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'mod a {\n    const FORMAT: u8 = 1;\n}\nmod b {\n    const FORMAT: u8 = 1;\n}' $'mod a {\n    const FORMAT: u8 = 1;\n}\nmod b {\n    const FORMAT: u8 = 2;\n}'
+check "stored constants: every one of that name in the file counts" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: &str = "a b";' $'const FORMAT: &str = "a  b";'
+check "stored constants: blanks inside a text count" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: [u8;\n    2] = {\n    /* const FORMAT: u8 = 1; */\n    let a = 1;\n    [a, 2]\n};' $'const FORMAT: [u8; 2] = {\n    let a = 1;\n    [a, 3]\n};'
+check "stored constants: neither a type, a comment nor a block ends one early" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: &[u8] = &[1];' $'const FORMAT: &[u8] = &[\n    1,'
+check "stored constants: one that does not end is refused" 'refused "cannot read FORMAT in rust/crates/dw-vault/src/file.rs"'
 shape $'pub struct Stored {\n    a: u8, // last'
 check "stored types: one that does not end is refused" 'refused "cannot read Stored in rust/crates/dw-vault/src/file.rs"'
 run phone_change

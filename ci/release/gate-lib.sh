@@ -54,6 +54,18 @@ require_no_hold() {
   done
 }
 
+# state_of: what the title and the page of the release on stdin (GitHub's JSON) say: under-test, taken-back, promoted or
+# released. A version that is taken back says so in its title too. A promotion never writes the title, so the word stays
+# when the promotion's page goes over the warning.
+title_mark=" (taken back)"
+has_title_mark() { [[ "$(jq -r '.name // ""')" == *"$title_mark" ]]; }
+page_of() { jq -r '.body // ""' | python3 -I "$here/release-page.py" state; }
+state_of() {
+  local json
+  json=$(cat)
+  if has_title_mark <<< "$json"; then echo taken-back; else page_of <<< "$json"; fi
+}
+
 # read_latest: the tag of the Latest release goes to `latest`, empty when there is none. Only a 404 means none.
 read_latest() {
   local err rc=0

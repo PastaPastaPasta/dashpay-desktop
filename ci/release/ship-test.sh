@@ -282,6 +282,8 @@ somebody_else() {
   check "with a newer version out, a released one needs nothing more" 'says 0 "v1.1.0 came after it" && [[ $(count linux-smoke.yml) -eq $n ]]'
   set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) = "<!-- under-test -->\nx\n<!-- /under-test -->\n"'; ship
   check "but not one that somebody made a full release by hand" 'says 1 "never passed its gate. Take it back"'
+  to_released; ended linux-smoke.yml success; ended macos-qa.yml success; set_state '(.releases[] | select(.tag_name == "v1.0.1")).name = "DashPay Desktop 1.0.1 (taken back)"'; ship
+  check "a version whose title says that it was taken back is not released, whatever its page says" 'says 1 "Take it back again now: ci/release/promote.sh --take-back v1.0.1"'
   to_sign; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; ship
   check "and one that is not out yet cannot be released any more" 'says 1 "cannot be released any more"'
 }
