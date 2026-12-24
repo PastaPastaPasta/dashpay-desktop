@@ -72,6 +72,14 @@ describe("Remove wallet on a funded wallet", () => {
     expect(render({ balances: EMPTY })).not.toContain(line);
   });
 
+  it("says what a Trezor account past the first needs, also when it can't be read", () => {
+    const trezor = (trezorPath: string | null) => render({ row: { ...ROW, watchOnly: true, hasMnemonic: false, trezor: true, trezorPath }, balances: EMPTY });
+    expect(trezor("m/44'/1'/0'")).not.toContain("settings-remove-trezor-path");
+    expect(trezor("m/44'/1'/2'")).toContain("choose account 3 under Advanced options");
+    expect(trezor(null)).toContain("Unless it&#x27;s account 1, you need that to add the account again and find its funds.");
+    expect(render({ balances: EMPTY })).not.toContain("settings-remove-trezor-path");
+  });
+
   it("masks the amount in discreet mode", () => {
     ui.set({ discreet: true });
     const line = funded(render({ balances: { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 } }));

@@ -22,10 +22,14 @@ const trezorPath = async (page: Page) => {
   await page.getByTestId("hardware-connect").click();
   await page.getByTestId("hardware-failure").waitFor();
 };
-/** A Trezor wallet on account 3 and one on a custom path, in Settings. */
+/** Beside a Trezor wallet whose account can't be read, one on account 3 and one on a custom path, in Settings. */
 const trezorWallets = async (page: Page) => {
   for (const custom of [false, true]) {
-    await page.evaluate((prompts) => void (window.__dwFixture!.world.settings.trezor = { prompts }), custom);
+    await page.evaluate((prompts) => {
+      const { settings, wallets } = window.__dwFixture!.world;
+      settings.trezor = { prompts };
+      (settings.trezorPaths ??= {})[wallets[0].summary.walletId] = null;
+    }, custom);
     await navigate(page, "settings");
     await page.getByTestId("settings-tabs-wallets").click();
     await page.getByTestId("settings-add-wallet").click();
@@ -37,6 +41,13 @@ const trezorWallets = async (page: Page) => {
     await page.getByTestId("onboarding-open").click();
   }
   await navigate(page, "settings");
+};
+const addAccount3 = async (page: Page) => {
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "addWallet" }));
+  await page.getByTestId("onboarding-trezor").click();
+  await page.getByTestId("hardware-advanced").locator("summary").click();
+  await page.getByTestId("hardware-account").fill("3");
+  await page.getByTestId("hardware-connect").click();
 };
 const removeTrezor = (index: number) => async (page: Page) => {
   await trezorWallets(page);
@@ -57,8 +68,26 @@ const STATES: Record<string, State> = {
     },
   },
   "trezor-account-path": { scenario: "no-wallet", go: trezorPath },
+  "sheet-remove-trezor-unread": { scenario: "trezor", go: removeTrezor(0) },
   "sheet-remove-trezor-account": { scenario: "trezor", go: removeTrezor(1) },
   "sheet-remove-trezor-path": { scenario: "trezor", go: removeTrezor(2) },
+  "trezor-already-added": {
+    scenario: "trezor",
+    go: async (page) => {
+      await addAccount3(page);
+      await page.getByTestId("onboarding-open").click();
+      await page.evaluate(() => void (window.__dwFixture!.world.wallets[1].summary.trezor = false));
+      await addAccount3(page);
+      await page.getByTestId("onboarding-failure").waitFor();
+    },
+  },
+  "restore-only-trezor": {
+    scenario: "restore-holds-restored",
+    go: async (page) => {
+      await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "addWallet" }));
+      await page.getByTestId("onboarding-welcome-text").waitFor();
+    },
+  },
   "sheet-wipe-trezors": {
     scenario: "trezor",
     go: async (page) => {

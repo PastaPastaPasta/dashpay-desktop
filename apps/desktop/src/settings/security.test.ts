@@ -313,6 +313,25 @@ describe("wipe", () => {
     expect(paired.trezors).toMatchObject([{ walletId: id, path: "m/0'/7" }]);
   });
 
+  it("a wipe whose first read failed shows the Trezor accounts before it deletes anything", async () => {
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    fixture.fail("wallet_load_states", "call");
+    const model = new WipeModel(b);
+    await model.load();
+    expect(model.trezors).toEqual([]);
+    model.accept(SecurityText.wipeAcceptPhrase);
+    fixture.fail("wallet_load_states", null);
+    await model.wipe(PASS);
+    expect(model.step).toBe("sentence");
+    expect(model.trezors).toMatchObject([{ walletId: id, path: "m/0'/7" }]);
+    expect(fixture.world.wallets).toHaveLength(1);
+    model.accept(SecurityText.wipeAcceptPhrase);
+    await model.wipe(PASS);
+    expect(model.step).toBe("done");
+  });
+
   it("IOS109_aFailedRemovalStopsBeforeTheVaultIsDestroyed", async () => {
     install("two-wallets");
     fixture.fail("remove_wallet", "none");

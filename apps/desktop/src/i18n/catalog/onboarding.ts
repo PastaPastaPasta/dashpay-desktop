@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     restoreOnly: "Restore your wallet with its recovery phrase.",
     restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
-    /** As `restoreOnly`, where a Trezor can be connected (a computer). */
-    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.",
-    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+    /** As `restoreOnly`, where a Trezor can be connected (a computer). "Advanced options" is the section on the Connect your Trezor step. */
+    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
+    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     "restore@mobile": "I already have a wallet",
@@ -82,6 +82,8 @@ export const onboarding = {
       protocol: "DashPay could not verify the Trezor response. Check your device and reconnect it.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
       pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
+      /** After connecting a Trezor whose account DashPay already has, as a Trezor wallet or a watch-only one. */
+      alreadyAdded: "This account is already in DashPay. If it's a watch-only wallet, remove it in Settings, then add it from your Trezor.",
       /** Under "Derivation path". A step is one part of the path between slashes. */
       invalidPath: "Enter a path of 1 to 6 steps, such as m/44'/5'/0'.",
       /** "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */

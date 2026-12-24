@@ -369,6 +369,8 @@ export const settings = {
     removeTrezorAccount: "To add it again, choose account {number} under Advanced options.",
     /** In Remove wallet, for a Trezor account on a custom path. {path} is the path, such as m/44'/5'/0'/7. */
     removeTrezorPath: "Write down its derivation path first: {path}. Without the path, you can't add this account again or find its funds.",
+    /** In place of the two above, when the app can't read which account it is. */
+    removeTrezorUnread: "DashPay can't read this account's number or derivation path. Unless it's account 1, you need that to add the account again and find its funds.",
     removeFundedTrezor: "The {amount} in {name} will stay accessible with your Trezor.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
@@ -702,6 +704,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipedPhraseOnly: "The wallets and the vault were deleted.",
     /** Above a list of wallets, each with its account number or derivation path. */
     wipeTrezorPaths: "Write these down first. You need them to add your Trezor wallets again:",
+    /** In that list, in place of a wallet's account number or path. */
+    wipeTrezorUnread: "Can't be read",
     /** iOS's sentence, which the user types exactly, in the app's language. */
     wipeAcceptPhrase: "I accept that I will lose my coins if I no longer possess the recovery phrase",
     wipeType: "Type: {sentence}",

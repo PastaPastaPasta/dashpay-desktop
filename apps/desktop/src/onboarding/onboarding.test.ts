@@ -47,6 +47,18 @@ describe("hardware onboarding", () => {
     expect(device.importTrezorAccount).not.toHaveBeenCalled();
   });
 
+  it("says what to do about a Trezor account DashPay already has", async () => {
+    const device = {
+      trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
+      importTrezorAccount: vi.fn().mockRejectedValue(appError("wallet_already_exists")),
+    };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    expect(model.step).toBe("failed");
+    expect(model.failure).toBe("This account is already in DashPay. If it's a watch-only wallet, remove it in Settings, then add it from your Trezor.");
+  });
+
   it("imports the public account once the device confirms the address", async () => {
     const world = unlockedWorld();
     const device = {

@@ -726,7 +726,7 @@ export class OnboardingModel extends Model {
         this.vaultState = "locked";
         await this.#askUnlock("finish");
       } else {
-        this.failure = failureText(e);
+        this.failure = this.flow === "hardware" && hasCode(e, "wallet_already_exists") ? t("onboarding.hardware.errors.alreadyAdded") : failureText(e);
         this.#go("failed");
       }
     }

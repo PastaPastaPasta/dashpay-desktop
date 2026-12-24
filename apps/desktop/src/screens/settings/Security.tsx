@@ -769,7 +769,7 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
   const id = useId();
   const backupDir = useBackupDirectory();
   const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
-  const trezors = model.trezors.map((w) => ({ ...w, account: accountOf(network.kind, w.path) })).filter((w) => w.account !== 1);
+  const trezors = model.trezors.map((w) => ({ ...w, account: w.path === null ? null : accountOf(network.kind, w.path) })).filter((w) => w.account !== 1);
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
       {model.step === "sentence" && (
@@ -800,7 +800,7 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
                 {trezors.map((w) => (
                   <li key={w.walletId}>
                     <bdi>{w.name}</bdi>
-                    {w.account !== null ? <span>{t("onboarding.hardware.accounts.named", { number: w.account })}</span> : <bdi className="mono">{w.path}</bdi>}
+                    {w.account !== null ? <span>{t("onboarding.hardware.accounts.named", { number: w.account })}</span> : w.path !== null ? <bdi className="mono">{w.path}</bdi> : <span>{t("settings.security.wipeTrezorUnread")}</span>}
                   </li>
                 ))}
               </ul>

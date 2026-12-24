@@ -124,7 +124,7 @@ export interface SettingsWorld {
   trezor?: FixtureTrezor;
   /** The path of the account the Trezor just confirmed, and of each one added. */
   trezorPairedPath?: string;
-  trezorPaths?: Record<string, string>;
+  trezorPaths?: Record<string, string | null>;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -381,7 +381,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
           loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
           watchOnly: s.watchOnly,
           trezor: s.trezor,
-          trezorPath: s.trezor ? (world.settings.trezorPaths?.[s.walletId] ?? FIRST_TREZOR_PATH) : null,
+          trezorPath: s.trezor ? (s.walletId in (world.settings.trezorPaths ?? {}) ? world.settings.trezorPaths![s.walletId] : FIRST_TREZOR_PATH) : null,
         };
       }),
     load_wallet: ({ walletId }, ctx) => {
@@ -452,7 +452,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     trezor_account: ({ path }, { world }) => {
       const at = path ?? FIRST_TREZOR_PATH;
       const refuse = (reason: HardwareReason) => fail("hardware", reason, { kind: "hardware", reason });
-      if (!/^m(\/\d{1,10}'?){1,6}$/.test(at)) throw refuse("invalidPath");
+      if (!/^m(\/\d{1,10}'?){1,6}$/.test(at) || at.split("/").some((step) => parseInt(step, 10) >= 2 ** 31)) throw refuse("invalidPath");
       const standard = /^m\/44'\/1'\/(\d+)'$/.exec(at);
       const prompts = world.settings.trezor?.prompts === true;
       if (!standard || Number(standard[1]) > 100) {
@@ -486,7 +486,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     account_xpub: ({ walletId, account }, { world }) => {
       wallet(world, walletId);
-      return { account, derivationPath: world.settings.trezorPaths?.[walletId] ?? `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
+      return { account, derivationPath: (account === 0 && world.settings.trezorPaths?.[walletId]) || `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
     },
 
     // Backups (QT-110, QT-116)

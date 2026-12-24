@@ -6,7 +6,7 @@
 import { LOCK_ON_LEAVE_SECS } from "./autoLock";
 import { hasCode, type Backend } from "../api/backend";
 import { forgetWalletLocalState } from "../app/walletLocalState";
-import type { CredentialSpec, LockStatus } from "../api/generated/types";
+import type { CredentialSpec, LockStatus, WalletLoadStatus } from "../api/generated/types";
 import { isolated, unitName, type Chain } from "../format/amount";
 import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
@@ -383,8 +383,9 @@ export class WipeModel extends Model {
   encrypted = true;
   /** A closed wallet goes too, and whether a phrase brings it back is not known; nor is it for a list that can't be read. */
   anyClosed = false;
-  /** Where each paired Trezor keeps its account: the wipe forgets it. */
-  trezors: { walletId: string; name: string; path: string }[] = [];
+  /** Where each paired Trezor keeps its account (`null`: it can't be read): the wipe forgets it. */
+  trezors: { walletId: string; name: string; path: string | null }[] = [];
+  #listed = false;
   readonly lock: LockModel;
 
   constructor(private readonly api: WipeApi) {
@@ -400,9 +401,14 @@ export class WipeModel extends Model {
     }
     const states = await this.api.walletLoadStates().catch(() => null);
     this.anyClosed = states === null || states.some((w) => !w.loaded);
-    this.trezors = (states ?? []).flatMap((w) => (w.trezorPath === null ? [] : [{ walletId: w.walletId, name: walletDisplayName(w), path: w.trezorPath }]));
+    if (states) this.#list(states);
     if (this.encrypted) await this.lock.load();
     this.changed();
+  }
+
+  #list(states: WalletLoadStatus[]) {
+    this.trezors = states.filter((w) => w.trezor).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w), path: w.trezorPath }));
+    this.#listed = true;
   }
 
   /** The sentence must be typed exactly (whitespace at the ends aside). */
@@ -439,7 +445,15 @@ export class WipeModel extends Model {
     try {
       // Every registered wallet, closed ones too. `listWallets` holds only the open ones, so a
       // wipe built on it would delete some wallets and keep the rest (D32).
-      wallets = (await this.api.walletLoadStates()).map((s) => ({ walletId: s.walletId, name: walletDisplayName(s), loaded: s.loaded }));
+      const states = await this.api.walletLoadStates();
+      if (!this.#listed) {
+        this.#list(states);
+        if (this.trezors.length > 0) {
+          this.step = "sentence";
+          return this.changed();
+        }
+      }
+      wallets = states.map((s) => ({ walletId: s.walletId, name: walletDisplayName(s), loaded: s.loaded }));
     } catch (e) {
       return this.#stop(SecurityText.wipeNoList(failureText(e)));
     }

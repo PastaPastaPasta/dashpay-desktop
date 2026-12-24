@@ -405,12 +405,14 @@ function RemoveWarning({ row, displayName, network, keepsBackups }: { row: Walle
 /** What a Trezor account past the first needs to be added again: removing the wallet forgets it. */
 function TrezorPathWarning({ row, network }: { row: WalletRow; network: NetworkInfo }) {
   const t = useT();
-  if (row.trezorPath === null) return null;
-  const account = accountOf(network.kind, row.trezorPath);
+  if (!row.trezor) return null;
+  const account = row.trezorPath === null ? null : accountOf(network.kind, row.trezorPath);
   if (account === 1) return null;
   return (
     <p className="sheet-warning" role="note" data-testid="settings-remove-trezor-path">
-      {account !== null
+      {row.trezorPath === null
+        ? t("settings.wallets.removeTrezorUnread")
+        : account !== null
         ? t("settings.wallets.removeTrezorAccount", { number: account })
         : t.rich("settings.wallets.removeTrezorPath", { path: <bdi className="mono">{row.trezorPath}</bdi> })}
     </p>
