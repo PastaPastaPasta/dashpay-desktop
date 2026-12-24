@@ -21,6 +21,7 @@
 //   Computed from those files, not kept by hand: they are exactly what dw-app's codegen writes
 //   (`codegen::tests::bindings_are_current` refuses an extra or edited file), so a fixture copy
 //   anywhere else exempts nothing;
+// - minus the catalog's message keys, which every language's chunk holds as they are (MESSAGE_KEYS);
 // - minus GENERIC, fixture literals a production dependency holds too. Empty: an entry needs its
 //   reason, a generic shape (a power of two, a published PRNG constant, an alphabet;
 //   src/fixture/sentinels.test.ts) and a real collision, since check-bundle fails a production
@@ -55,6 +56,9 @@ export const EXTENSIONS = {
 
 /** The generated files whose literals are shared with the fixture rather than its own. */
 export const GENERATED = "src/api/generated";
+
+/** The catalog's message keys (scripts/i18n.mjs writes them all here). */
+export const MESSAGE_KEYS = "src/i18n/locales/sources.json";
 
 /** Every type of test data the sentinels read: its literals, as `literalsOf` gives a module's. */
 export const DATA_TYPES = { ".json": (text) => jsonLiterals(JSON.parse(text)) };
@@ -184,6 +188,7 @@ export function fixtureSentinels(app) {
 
 async function derive(app) {
   const generated = await generatedLiterals(app);
+  const messageKeys = new Set(Object.keys(JSON.parse(readFileSync(join(app, MESSAGE_KEYS), "utf8"))));
   const generic = new Set(GENERIC.map((g) => g.literal));
   const sentinels = new Map();
   const bySource = new Map();
@@ -192,7 +197,7 @@ async function derive(app) {
   for (const path of [...modules, ...fixtureTestData(app)]) {
     const source = relative(app, path).split(sep).join("/");
     if (modules.includes(path)) bundled.add(source);
-    const own = [...(await literalsOf(path))].filter((l) => distinctive(l) && !generated.has(l) && !generic.has(l));
+    const own = [...(await literalsOf(path))].filter((l) => distinctive(l) && !generated.has(l) && !messageKeys.has(l) && !generic.has(l));
     bySource.set(source, own);
     for (const literal of own) if (!sentinels.has(literal)) sentinels.set(literal, source);
     const exempt = source.slice("src/fixture/".length) in NO_SENTINEL;

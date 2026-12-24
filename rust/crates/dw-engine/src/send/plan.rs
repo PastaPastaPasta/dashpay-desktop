@@ -1098,6 +1098,62 @@ mod tests {
         );
     }
 
+    /// Coin control's summary says of the chosen coins what the plan then
+    /// does with them: whether they pay, the fee, and the change. At each
+    /// edge: just short, no change, dust change, change.
+    #[test]
+    fn the_coin_summary_says_what_the_plan_does() {
+        for per_kb in [1_000, 100_000, 10_000_000] {
+            let rate = FeeRate::new(per_kb);
+            for inputs in 1..=3usize {
+                let sizes = shapes(&[P2PKH], P2PKH, inputs);
+                let without = fee_for(rate, sizes.without_change).unwrap();
+                let with = fee_for(rate, sizes.with_change).unwrap();
+                let dust = dust_threshold(P2PKH);
+                let pay = 50_000_000;
+                for left in [
+                    0,
+                    without - 1,
+                    without,
+                    without + 1,
+                    with - 1,
+                    with,
+                    with + 1,
+                    with + dust - 1,
+                    with + dust,
+                    with + dust + 1,
+                    with + 1_000_000,
+                ] {
+                    let mut values = vec![10_000_000; inputs - 1];
+                    values.push(pay + left - values.iter().sum::<u64>());
+                    let coins: Vec<Utxo> = (1..).zip(&values).map(|(n, v)| coin(n, *v)).collect();
+                    let planned = plan(
+                        InputChoice::UseAll(&coins),
+                        &[out(9, pay, false)],
+                        rate,
+                        P2PKH,
+                        1000,
+                    );
+                    let said = crate::fees::summarize(&values, &[pay], per_kb, false);
+                    let case = format!("{per_kb} per kB, {inputs} coins, {left} left");
+                    match planned {
+                        Ok(plan) => {
+                            assert!(!said.insufficient_funds, "{case}");
+                            assert_eq!(said.fee, plan.fee, "{case}");
+                            assert_eq!(said.change, plan.change.unwrap_or(0), "{case}");
+                            assert_eq!(said.bytes as usize, plan.estimated_size, "{case}");
+                        }
+                        Err(PlanError::AmountWithFeeExceedsBalance { fee, .. }) => {
+                            assert!(said.insufficient_funds, "{case}");
+                            assert_eq!((said.fee, said.change), (fee, 0), "{case}");
+                        }
+                        Err(e) => panic!("{case}: {e:?}"),
+                    }
+                }
+            }
+        }
+    }
+
     #[test]
     fn p2sh_recipient_dust_threshold() {
         let script = Address::new(

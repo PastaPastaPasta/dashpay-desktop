@@ -60,6 +60,7 @@ const dateFormats = new Map<Intl.DateTimeFormatOptions, Map<string | undefined, 
 function formatDate(secs: number, locale: string | undefined, options: Intl.DateTimeFormatOptions): string {
   const date = new Date(secs * 1000);
   if (Number.isNaN(date.getTime())) return "—";
+  locale ??= formatLocale(undefined);
   let byLocale = dateFormats.get(options);
   if (!byLocale) dateFormats.set(options, (byLocale = new Map()));
   let format = byLocale.get(locale);
