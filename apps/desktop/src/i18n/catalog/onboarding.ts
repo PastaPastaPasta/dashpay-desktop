@@ -296,9 +296,11 @@ export const onboarding = {
   startOver: {
     /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
     open: "No recovery phrase?",
-    needs: "This phone lost the key to your wallet. Without a recovery phrase, only the file or keys you added it with bring it back.",
-    how: "If you have them outside DashPay, delete the app and install it again. For a file, choose Advanced options ▸ Restore from a backup file. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
-    removes: "Deleting the app removes every wallet, masternode key, backup and gift card in it. Don't delete it without that file or those keys.",
+    needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
+    /** The way that deletes nothing comes first. */
+    byPhrase: "Do you have the recovery phrase of another wallet in this app? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
+    how: "If you have no recovery phrase at all, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    removes: "Deleting the app removes everything in it, on Mainnet and Testnet: wallets, masternode keys, backups, gift cards and unfinished swaps. Don't delete it unless you can bring back every wallet in it.",
   },
   recovery: {
     title: "Recovery phrase",

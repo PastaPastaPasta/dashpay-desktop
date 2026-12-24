@@ -423,7 +423,7 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
   // Only its recovery phrase, file or keys bring back a wallet this phone lost the key to.
-  const startOver = device.info.mobile && (keyLost || (pinWallet && (disabled || deviceUnlock?.keyLost === true))) ? onStartOver : undefined;
+  const startOver = device.info.mobile && (deviceLock || pinWallet) && deviceUnlock?.keyLost === true ? onStartOver : undefined;
   if (compact && device.info.mobile) {
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (

@@ -10,6 +10,7 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   return (
     <Sheet title={t("onboarding.startOver.open")} width="medium" testId="start-over" onClose={onClose}>
       <p className="sheet-text">{t("onboarding.startOver.needs")}</p>
+      <p className="sheet-text">{t("onboarding.startOver.byPhrase")}</p>
       <p className="sheet-text">{t("onboarding.startOver.how")}</p>
       <p className="sheet-warning" role="note">
         {t("onboarding.startOver.removes")}

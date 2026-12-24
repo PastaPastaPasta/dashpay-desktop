@@ -307,9 +307,12 @@ for (const { wallet, tablet } of [
     await expect(link).toBeInViewport({ ratio: 1 });
     await link.tap();
     const sheet = page.getByTestId("start-over");
-    await expect(sheet).toContainText("only the file or keys you added it with bring it back");
-    await expect(sheet).toContainText("choose Advanced options ▸ Restore from a backup file.");
-    await expect(sheet).toContainText("Deleting the app removes every wallet");
+    await expect(sheet).toContainText("The file or keys you added it with bring it back");
+    // The way that deletes nothing first, and never without what deleting costs.
+    const text = await sheet.innerText();
+    const at = ["the recovery phrase of another wallet in this app", "delete the app and install it again", "on Mainnet and Testnet"].map((part) => text.indexOf(part));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
     await page.getByTestId("start-over-close").tap();
     await expect(sheet).toHaveCount(0);
     await expect(page.getByTestId("lock-forgot")).toBeVisible();
