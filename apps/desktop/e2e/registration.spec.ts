@@ -5,7 +5,7 @@ import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../src/fixture/scenarios"
 import { checkUsername } from "../src/fixture/registration";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
-import { foundElsewhere, payFrom, payFromDashWallet, platformRunFails, setShielded, shieldedRunFails } from "./dashpay";
+import { foundElsewhere, payFrom, payFromDashWallet, platformRunFails, setDash, setShielded, shieldedRunFails } from "./dashpay";
 import { armed, artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, network, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-09: the username registration wizard on the fixture backend, by parity ID: IOS-066 (choose
@@ -818,20 +818,13 @@ test("a name the new identity could not afford can be reviewed and registered wi
 });
 
 test("D5: a shortfall against what the wallet can spend holds Confirm & pay", async ({ page }) => {
-  await open(page, "empty");
-  await page.evaluate(() => {
-    const f = window.__dwFixture!;
-    if (f.world.pending.shielded) f.world.pending.shielded = { ...f.world.pending.shielded, balance: "0", notes: undefined };
-    f.emit({ kind: "eventsOverflowed" } as never);
-  });
+  await open(page, "dashpay-no-identity");
   await toJoin(page);
-  // C-funding F16: neither the Dash wallet nor the Shielded balance can pay.
-  await expect(page.getByTestId("join-shortfall")).toHaveText(
-    "You need at least 0.031 tDASH to create a username. Your Dash wallet has 0.00 tDASH. Your Shielded balance has 0.00 tDASH.",
-  );
   await page.getByTestId("join-create").click();
   await payFromDashWallet(page);
   await chooseName(page, LABEL);
+  // The Dash is spent elsewhere meanwhile.
+  await setDash(page, 0);
   await expect(page.getByTestId("registration-shortfall")).toHaveText("You need at least 0.0300226 tDASH to create this username.");
   await armed(page.getByTestId("registration-pay"));
   await expect(page.getByTestId("registration-pay")).toBeDisabled();

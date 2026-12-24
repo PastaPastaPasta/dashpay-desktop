@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { MAIN_PHRASE } from "../src/fixture/vault";
-import { CARDS, payFrom, payFromDashWallet, platformRunFails, setShielded } from "./dashpay";
+import { CARDS, payFrom, payFromDashWallet, platformRunFails, setDash, setShielded } from "./dashpay";
 import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors } from "./helpers";
 import { checkArea, overflow, PANES, PSEUDO, untranslated } from "./pseudo";
 
@@ -121,12 +121,33 @@ export const STATES: Record<string, State> = {
   ...Object.fromEntries(Object.keys(CARDS).map((name) => [`card-${name}`, card(name)])),
   join: { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("join-create").waitFor()) },
   "join-shortfall": {
-    scenario: "empty",
+    scenario: "empty-activity",
     roots: ["page-joinDashPay"],
     go: async (page) => {
       await toJoin(page);
-      await setShielded(page, { balance: "0", notes: undefined });
       await page.getByTestId("join-shortfall").waitFor();
+    },
+  },
+  "join-locked": {
+    scenario: "empty-activity",
+    roots: ["page-joinDashPay"],
+    go: async (page) => {
+      await toJoin(page);
+      await setDash(page, 5_000_000, "locked");
+      await expect(page.getByTestId("join-create")).toBeDisabled();
+      await page.getByTestId("join-shortfall").waitFor();
+    },
+  },
+  "no-funds": {
+    scenario: "dashpay-no-identity-mainnet",
+    roots: ["page-joinDashPay"],
+    go: async (page) => {
+      await toJoin(page);
+      await page.getByTestId("join-create").click();
+      await page.getByTestId("pay-with-core-balance").waitFor();
+      await setShielded(page, { balance: "0", notes: undefined });
+      await setDash(page, 0);
+      await page.getByTestId("registration-no-funds").waitFor();
     },
   },
   "join-watch-only": { scenario: "dashpay-watch-only", roots: ["page-joinDashPay"], go: (page) => toJoin(page).then(() => page.getByTestId("join-watch-only").waitFor()) },
@@ -223,13 +244,11 @@ export const STATES: Record<string, State> = {
     },
   },
   "confirm-shortfall": {
-    scenario: "empty",
+    scenario: "dashpay-no-identity",
     roots: ["page-joinDashPay"],
     go: async (page) => {
-      // Neither balance can pay: "Continue without privacy" reaches the Dash wallet's Confirm.
-      await toolbar(page);
-      await setShielded(page, { balance: "0", notes: undefined });
       await confirm(page, LABEL);
+      await setDash(page, 0);
       await page.getByTestId("registration-shortfall").waitFor();
     },
   },

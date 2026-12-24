@@ -93,13 +93,16 @@ x25519-dalek = "2"
 tokio-tungstenite = { version = "0.28", default-features = false, features = ["connect", "rustls-tls-native-roots"] }
 futures-util = "0.3"
 
-# rqrr 0.11.0 with two changes, each for an image that kept a QR scan busy for half a minute or
+# rqrr 0.11.0 with three changes, each for images that kept a QR scan busy for half a minute or
 # more in a release build:
 # - `find_alignment_pattern` (identify/grid.rs) skips the steps of its spiral search that cannot
 #   match, almost all of them off the image, and finds the same patterns;
 # - `pop_small_region` (prepare.rs): a full region cache passes over the large regions, which rqrr
-#   dropped and repainted again and again in a grainy photo.
-# Drop the copy only when a release has both.
+#   dropped and repainted again and again in a grainy photo;
+# - `try_group` and `gave_up` (prepare.rs): a group of corners is tried without copying the
+#   image, and after a set amount of work rqrr stops and says so, and dw-desktop reads the picture
+#   with rxing.
+# Drop the copy only when a release has all three.
 [patch.crates-io]
 rqrr = { path = "vendor/rqrr" }
 
