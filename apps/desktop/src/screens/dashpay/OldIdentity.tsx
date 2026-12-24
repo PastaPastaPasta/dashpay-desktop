@@ -91,7 +91,10 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, label, key.trim());
       readNames();
-      return () => setMoved(label);
+      return () => {
+        setMoved(label);
+        if (found?.names.length === 1) setKey("");
+      };
     }, (e) => {
       unanswered.current = true;
       const earlier = unsure.current.has(label);
@@ -155,9 +158,9 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
               <span className="field-hint" id={`${id}-names`}>
                 {t(`${P}.choose.title`)}
               </span>
-              {found.names.map((label) => (
+              {found.names.map((label, i) => (
                 <label key={label} className="topup-choice" data-testid="old-identity-name" data-name={label}>
-                  <input type="radio" name={`${id}-name`} checked={name === label} onChange={() => { setName(label); setProblem(null); }} />
+                  <input type="radio" name={`${id}-name`} checked={name === label} data-autofocus={i === 0 || undefined} onChange={() => { setName(label); setProblem(null); }} />
                   <bdi className="topup-choice-amount verbatim" dir="ltr">{`@${label}`}</bdi>
                 </label>
               ))}

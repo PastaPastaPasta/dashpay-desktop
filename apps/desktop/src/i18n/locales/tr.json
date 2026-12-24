@@ -1499,7 +1499,7 @@
   "dashpay.oldIdentity.choose.name": "Kullanıcı adı",
   "dashpay.oldIdentity.choose.title": "Taşınacak kullanıcı adı",
   "dashpay.oldIdentity.choose.to": "Bu cüzdana",
-  "dashpay.oldIdentity.done.another": "Başka birini taşı",
+  "dashpay.oldIdentity.done.another": "Başka bir ad taşı",
   "dashpay.oldIdentity.done.contacts": "Eski kimliğin kişileri taşınmadı. Onları burada yeniden ekleyin.",
   "dashpay.oldIdentity.done.done": "Bitti",
   "dashpay.oldIdentity.done.text": "{username} adı artık bu cüzdandaki kimliğinize ait.",

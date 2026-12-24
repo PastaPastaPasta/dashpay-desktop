@@ -335,6 +335,15 @@ async fn a_refusal_is_one_only_when_the_owner_was_read_after_it() {
     }
 }
 
+#[test]
+fn a_read_of_names_that_failed_is_platform_out_of_reach() {
+    let failed = PlatformWalletError::InvalidIdentityData("Failed to fetch".into());
+    assert_eq!(unread(failed).code(), "platform.unavailable");
+    let other = PlatformWalletError::WalletNotFound("w".into());
+    let code = PlatformError::from(PlatformWalletError::WalletNotFound("w".into())).code();
+    assert_eq!(unread(other).code(), code);
+}
+
 #[tokio::test]
 async fn the_signature_is_the_given_keys_and_no_others() {
     let (raw, data) = (raw(), b"transition");

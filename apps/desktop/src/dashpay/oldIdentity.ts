@@ -35,12 +35,12 @@ export function mayHaveMoved(e: unknown): boolean {
 }
 
 /** A move's failure. A transition that went out unanswered is `platform.broadcast_unknown`; an
- * unknown code may be one too, so it never says that nothing moved. Nor does an `internal` one after
- * an earlier try at the same name that `mayHaveMoved`: it may be a read that failed. */
+ * unknown code may be one too, so it never says that nothing moved. Nor does a refusal after an
+ * earlier try at the same name that `mayHaveMoved`: the name may have changed hands by that try. */
 export function moveErrorText(e: unknown, earlier = false): string {
   const early = readErrorText(e, true);
   if (early) return early;
   if (hasCode(e, "platform.insufficient_credits")) return t("dashpay.oldIdentity.problem.credits");
-  if (hasCode(e, "invalid_argument") || hasCode(e, "identity.not_found") || (hasCode(e, "internal") && !earlier)) return t("dashpay.oldIdentity.problem.failed");
+  if (!earlier && (["invalid_argument", "identity.not_found", "internal"] as const).some((code) => hasCode(e, code))) return t("dashpay.oldIdentity.problem.failed");
   return t("dashpay.oldIdentity.problem.unsure");
 }

@@ -33,6 +33,8 @@ test("My profile: a username joins the ones already here, and the main one stays
 
   const names = page.getByTestId("old-identity-name");
   expect(await names.count()).toBeGreaterThan(1);
+  await expect(names.first().getByRole("radio")).toBeFocused();
+  await expect(names.first().getByRole("radio")).not.toBeChecked();
   await expect(page.getByTestId("old-identity-move")).toBeDisabled();
   await expect(sheet(page)).toContainText("Only the username moves");
   await sheet(page).locator('[data-testid="old-identity-name"][data-name="000"]').getByRole("radio").check();

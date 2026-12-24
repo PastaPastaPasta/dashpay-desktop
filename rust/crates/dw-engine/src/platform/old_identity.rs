@@ -38,8 +38,8 @@ use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
 use dpp::state_transition::errors::InvalidIdentityPublicKeyTypeError;
 use dpp::system_data_contracts::SystemDataContract;
-use platform_wallet::PlatformWallet;
 use platform_wallet::wallet::identity::network::DpnsDomainState;
+use platform_wallet::{PlatformWallet, PlatformWalletError};
 use zeroize::Zeroizing;
 
 use super::dashpay::{BearerSecret, DashPay};
@@ -250,13 +250,14 @@ impl OldIdentityNet for SdkNet {
 
     async fn names(&self, identity: Identifier) -> Result<Vec<DpnsDomainState>, PlatformError> {
         let identities = self.wallet.identity();
-        Ok(identities
+        (identities
             .dpns_domain_states_for_identity(&identity, None)
-            .await?)
+            .await)
+            .map_err(unread)
     }
 
     async fn domain(&self, name: &str) -> Result<Option<DpnsDomainState>, PlatformError> {
-        Ok(self.wallet.identity().dpns_name_state(name).await?)
+        (self.wallet.identity().dpns_name_state(name).await).map_err(unread)
     }
 
     async fn transfer(
@@ -297,6 +298,15 @@ impl OldIdentityNet for SdkNet {
         }
         sent?;
         Ok(())
+    }
+}
+
+/// The library reports a read of names that failed, for the network or
+/// whatever else, as `InvalidIdentityData`: nothing the key is to blame for.
+fn unread(e: PlatformWalletError) -> PlatformError {
+    match e {
+        PlatformWalletError::InvalidIdentityData(_) => PlatformError::Unavailable,
+        e => e.into(),
     }
 }
 

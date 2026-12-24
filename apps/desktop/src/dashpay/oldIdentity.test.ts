@@ -17,7 +17,7 @@ describe("moving a username with an old identity's key", () => {
     for (const code of ["platform.broadcast_unknown", "platform.timeout", "platform.unavailable", "storage"] as const) expect(mayHaveMoved(error(code)), code).toBe(true);
     for (const code of ["platform.restored", "platform.insufficient_credits", "invalid_argument", "identity.not_found", "internal"] as const) expect(mayHaveMoved(error(code)), code).toBe(false);
     expect(moveErrorText(error("internal"))).toBe(problem("failed"));
-    expect(moveErrorText(error("internal"), true)).toBe(problem("unsure"));
+    for (const code of ["internal", "invalid_argument", "identity.not_found"] as const) expect(moveErrorText(error(code), true), code).toBe(problem("unsure"));
     expect(moveErrorText(error("platform.insufficient_credits"), true)).toBe(problem("credits"));
   });
 
