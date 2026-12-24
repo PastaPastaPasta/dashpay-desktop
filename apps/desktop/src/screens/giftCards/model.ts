@@ -10,8 +10,8 @@ export type ProviderId = "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 /** The networks CardsRelay serves: its production server on mainnet, its staging server on testnet. */
 export const CARDSRELAY_NETWORKS: readonly string[] = ["mainnet", "testnet"];
 
-/** dw-app's refusal (cardsrelay_commands.rs) when CardsRelay's listing saves less than the user was shown: no order
- * was placed, and the new price is read. */
+/** dw-app's refusal (cardsrelay_commands.rs) when CardsRelay asks for more than the user was shown: no order is
+ * kept or paid, and the new price is read. */
 export const CARDSRELAY_PRICE_CHANGED = "CardsRelay changed this card's price. Check the new one and try again.";
 
 export interface CountryOption {

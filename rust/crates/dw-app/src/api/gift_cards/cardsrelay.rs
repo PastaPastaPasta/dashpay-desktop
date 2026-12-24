@@ -26,6 +26,7 @@ const MAX_ERROR_RESPONSE: usize = 64 * 1024;
 pub(super) const MAX_CENTS: u32 = 250_000;
 
 pub(super) const ACCESS_REFUSED: &str = "CardsRelay refused access. Sign in again.";
+pub(super) const NOT_OFFERED: &str = "This merchant doesn't sell that amount. Choose another amount.";
 
 /// Why a CardsRelay call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -101,7 +102,7 @@ fn declined(code: &str, fields: &Value, attempts_left: Option<u64>) -> AppError 
             None => fail("The amount is above this card's maximum."),
         },
         "OUT_OF_STOCK" => fail("This card is sold out. Choose another amount."),
-        "DENOMINATION_NOT_OFFERED" => fail("This merchant doesn't sell that amount. Choose another amount."),
+        "DENOMINATION_NOT_OFFERED" => fail(NOT_OFFERED),
         "QUANTITY_ABOVE_LIMIT" | "MIXED_CART_NOT_SUPPORTED" => fail("CardsRelay refused the order details."),
         "DAILY_LIMIT_REACHED" => fail("The daily CardsRelay spending limit is reached. Try again tomorrow."),
         "CRYPTO_UNAVAILABLE" => fail("CardsRelay can't take Dash payments right now. Try again later."),
