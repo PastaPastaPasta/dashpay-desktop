@@ -2,7 +2,7 @@
 // transition, its warnings, the exact signing identity and key, and all decoded fields before
 // the user approves under an `appSign` grant or declines.
 
-import { signField, signText } from "../../dashpay/signText";
+import { onlyAmount, signField, signText } from "../../dashpay/signText";
 import { useEffect, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SignField, SignItem } from "../../api/generated/types";
@@ -114,9 +114,6 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
   const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
   const sheet = flow.sheet!;
   const summary = signText(sheet.summary);
-  const price = sheet.summaryAmount ?? "";
-  // A name the app chose can read like the amount, and languages order the two differently: then neither is marked.
-  const marked = summary.indexOf(price) === summary.lastIndexOf(price) ? price : "";
   const who = sheet.username ? `@${sheet.username} (${shortId(sheet.identity)})` : shortId(sheet.identity);
   return (
     <form
@@ -127,7 +124,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         void flow.approve();
       }}
     >
-      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(summary, "", undefined, marked)}>
+      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(summary, "", undefined, onlyAmount(summary, sheet.summaryAmount))}>
         {summary}
       </p>
       {sheet.warnings.length > 0 && (

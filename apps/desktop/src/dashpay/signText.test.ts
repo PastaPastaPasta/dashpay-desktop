@@ -6,7 +6,7 @@ import { en } from "../i18n/en";
 import { flatten } from "../i18n/core";
 import { loadLanguage } from "../i18n";
 import { SHIPPED_LOCALES } from "../i18n/locales";
-import { PATTERNS, signField, signText, translated, WORDED } from "./signText";
+import { onlyAmount, PATTERNS, signField, signText, translated, WORDED } from "./signText";
 
 const { language } = ui.get().prefs;
 const use = (tag: string) => ui.set({ prefs: { ...ui.get().prefs, language: tag } });
@@ -119,6 +119,12 @@ describe("the signing sheet's sentences", () => {
       expect(translated(unknown)).toBeNull();
       expect(signText(unknown)).toBe(unknown);
     }
+  });
+
+  it("mark the amount only where no name reads like it", () => {
+    expect(onlyAmount("Buy 5 “Gold” for 1 DASH", "1 DASH")).toBe("1 DASH");
+    expect(onlyAmount("Buy 5 “1 DASH” for 1 DASH", "1 DASH")).toBe("");
+    expect(onlyAmount("Burn 5 “Gold”", null)).toBe("");
   });
 
   it("name each address of a profile change that redirects several", async () => {

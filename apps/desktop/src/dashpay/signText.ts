@@ -105,6 +105,10 @@ export const translated = (english: string): string | null => known(english, SEN
  * order in a right-to-left language. */
 export const signText = (english: string): string => translated(english) ?? (currentLanguage().dir === "rtl" ? isolated(english) : english);
 
+/** The summary's amount, to be marked as such, or "" where a name the app chose reads like it: languages order the two
+ * differently, so which one it is can't be told. */
+export const onlyAmount = (summary: string, amount: string | null): string => (amount && summary.indexOf(amount) === summary.lastIndexOf(amount) ? amount : "");
+
 /** The rows whose values the engine words, beside amounts. In every other row the value is a name, an ID, a figure or
  * the app's own text (a public note), and stays as it is. */
 const WORDS: Record<string, readonly string[]> = {
