@@ -11,7 +11,7 @@ import { SHOTS } from "./shotStates";
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
 
 /** Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
-const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) => Promise<void>): Case => ({
+const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", then?: (p: Page) => Promise<void>): Case => ({
   name,
   scenario: "coinjoin-move",
   open: async (p) => {
@@ -27,6 +27,7 @@ const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
   stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
   stuckAdd("repair-payment-stopped", "stopped"),
+  stuckAdd("repair-coins-uncounted", "uncounted"),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
