@@ -1216,6 +1216,13 @@ export function useAutomaticBackups() {
   return useQuery({ queryKey: keys.automaticBackups, queryFn: () => b.automaticBackups(null), refetchOnMount: "always" });
 }
 
+/** The automatic backups when they are known: `undefined` while they are first read and when the last read failed,
+ * whatever an earlier one said. */
+export function useKnownBackups() {
+  const { data, isError } = useAutomaticBackups();
+  return isError ? undefined : data;
+}
+
 export function useAutomaticBackupFailures() {
   const b = useBackend();
   return useQuery({ queryKey: keys.automaticBackupFailures, queryFn: () => b.automaticBackupFailures(), refetchOnMount: "always" });

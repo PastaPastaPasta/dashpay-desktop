@@ -10,7 +10,7 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useAutomaticBackups, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useKnownBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -191,7 +191,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
-  const backups = useAutomaticBackups().data;
+  const backups = useKnownBackups();
   const earlierBackups = backups ? backups.length > 0 : null;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
