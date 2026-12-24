@@ -7,7 +7,7 @@ import { hasCode } from "../api/backend";
 import type { RegistrationQuote, ShieldedReadiness } from "../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp, CREDITS_PER_DUFF } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
-import { messageTable, t } from "../i18n";
+import { formatLocale, messageTable, t } from "../i18n";
 import { NOT_OFFERED, withTable } from "./status";
 
 export type PaySource = "core" | "platform" | "shielded";
@@ -156,7 +156,7 @@ export type PrivacyStep =
   | { kind: "tip"; tip: PrivacyTip; shieldFirst: boolean; platform: PaySourceRow | null }
   | { kind: "loading"; platform: PaySourceRow | null };
 
-const NOTES = (n: number) => new Intl.NumberFormat().format(n);
+const NOTES = (n: number) => new Intl.NumberFormat(formatLocale(undefined)).format(n);
 
 /** The tip for the first readiness check that fails (`null`: Shielded can pay, or is not offered
  * on this network at all). Discreet mode shows no balance, so a part-shielded balance reads as

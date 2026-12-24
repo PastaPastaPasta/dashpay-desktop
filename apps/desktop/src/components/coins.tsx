@@ -33,7 +33,7 @@ interface Props {
   detail?: CoinTableDetail;
 }
 
-const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(undefined, { dateStyle: "short", timeStyle: "short" }));
+const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(formatLocale(undefined), { dateStyle: "short", timeStyle: "short" }));
 /** The length of the longest of `coins`' figures as `full` writes them: the largest coin's, as a
  * figure only grows with its value (a wallet's whole list: compared one by one, never spread into one
  * call, and one figure written). */

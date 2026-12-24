@@ -9,12 +9,12 @@ import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { BuySheet, DelistSheet, ListSheet, TransferSheet } from "./TradeSheets";
 import { useDisplay } from "../../format/display";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 
 function HistoryRow({ event, network }: { event: MarketplaceHistoryEvent; network: NetworkInfo }) {
   const fmt = useDisplay(network);
   const t = useT();
-  const date = new Date(event.atMs).toLocaleDateString(undefined, {
+  const date = new Date(event.atMs).toLocaleDateString(formatLocale(undefined), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -188,7 +188,7 @@ export function MarketplaceDetail({
           <>
             <dt>{t("marketplace.detail.registered")}</dt>
             <dd>
-              {new Date(name.createdAtMs).toLocaleDateString(undefined, {
+              {new Date(name.createdAtMs).toLocaleDateString(formatLocale(undefined), {
                 year: "numeric",
                 month: "short",
                 day: "numeric",

@@ -6,7 +6,8 @@
 // destination wherever it lives, Advanced or not, and each row opens its page on the stack; Back
 // returns to the list it was opened from.
 
-import { useDeferredValue, useEffect, useState } from "react";
+import { useDeferredValue, useEffect, useRef, useState } from "react";
+import { useRowFit } from "../components/adaptive";
 import { setOpenSection, useOpenSection, type Section } from "./moreSection";
 import type { WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
@@ -138,9 +139,13 @@ function RowIcon({ row }: { row: Pick<Row, "icon" | "tone"> }) {
 }
 
 function MoreRow({ row }: { row: Row }) {
+  // Only a plain title and value: a hint's or a held value's text would count as the row's own.
+  const plain = !row.hint && !row.valueRoom;
+  const button = useRef<HTMLButtonElement>(null);
+  useRowFit(button, plain);
   return (
     <li>
-      <button type="button" className="more-row ph-item ph-row" data-testid={`more-${row.id}`} onClick={row.run}>
+      <button ref={plain ? button : undefined} type="button" className="more-row ph-item ph-row" data-testid={`more-${row.id}`} onClick={row.run}>
         <RowIcon row={row} />
         <span className="more-row-text ph-item-title ph-stack">
           <span className="more-row-title">{row.title}</span>
