@@ -84,6 +84,8 @@ describe("the first local currency", () => {
     expect(first()).toEqual(["EUR", "km"]);
     inRegion("JE", "en-GB");
     expect(first()).toEqual(["GBP", "mi"]);
+    inRegion("GU", "en-US");
+    expect(first()).toEqual(["USD", "mi"]);
     inRegion("LI", "de-DE");
     expect(first()).toEqual(["CHF", "km"]);
     inRegion("BG", "en-GB");
