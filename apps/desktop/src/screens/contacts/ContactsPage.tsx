@@ -440,7 +440,7 @@ function EnableDashPay({ banner, network, actions, onDone }: { banner: EnableBan
   useModel(actions);
   const t = useT();
   const shown = useDisplay(network);
-  const fee = banner.fee === null ? null : shown.briefWithUnit(banner.fee);
+  const fee = banner.fee === null ? null : shown.withUnit(banner.fee);
   return (
     <div className="contacts-hint contacts-enable card-l1" data-testid="contacts-enable-banner">
       <span className="contacts-enable-text">

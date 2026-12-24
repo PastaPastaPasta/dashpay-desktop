@@ -353,7 +353,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     // confirming is someone else's payment, which no payment spends until it is locked or mined:
     // the estimate says what the quote's refusal says.
     await expect(short).toContainText("About 3.21666667 DASH needed");
-    await expect(short).toContainText("your Dash wallet has 0.05000000 DASH");
+    await expect(short).toContainText("your Dash wallet has 0.05 DASH");
     await expect(short).toContainText("Add about 3.16666667 DASH");
     await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
     await page.getByTestId("gift-quote-submit").click({ force: true });
@@ -377,7 +377,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
   // The fixture quote, 0.12345678 DASH, and its 22,600-duff network fee.
-  await expect(short).toContainText("0.12368278 DASH needed with the network fee; you have 0.05000000 DASH");
+  await expect(short).toContainText("0.12368278 DASH needed with the network fee; you have 0.05 DASH");
   await expect(short).toContainText("Nothing was paid");
   await expect(short).toContainText("Add 0.07368278 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);

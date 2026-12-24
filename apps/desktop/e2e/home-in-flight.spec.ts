@@ -7,7 +7,7 @@ import { run } from "./transfer";
 // leave the Dash wallet once proved and the total keeps them in flight; a move back to the Dash wallet
 // arrives there as pending. Nothing reads higher or lower than the money the wallet holds.
 
-const FUNDED = "32.04698287 tDASH";
+const FUNDED = "32.04 tDASH";
 // Longer than HERO_FIRST_READ_MS (5 s) so a loaded WebKit runner does not time out while the
 // initial balance skeleton is legitimately still up.
 const SETTLE_TIMEOUT = 15_000;
@@ -23,7 +23,8 @@ test("a move from Shielded to the Dash wallet keeps the total: it arrives as Das
   await page.getByTestId("shielded-done").click();
   await expect(page.getByTestId("breakdown-core")).toContainText("0.70 pending", { timeout: SETTLE_TIMEOUT });
   // Only the move's fee (0.00275191) left the wallet; on the base the total dropped to 31.54.
-  await expect(hero).toHaveAccessibleName("32.04423096 tDASH", { timeout: SETTLE_TIMEOUT });
+  await expect(hero).toHaveAccessibleName("32.04 tDASH", { timeout: SETTLE_TIMEOUT });
+  await expect(hero.locator(".amount").first()).toHaveAttribute("title", "32.04423096 tDASH");
 });
 
 test("a proved lock on its way to Platform or Shielded is counted once", async ({ page }) => {

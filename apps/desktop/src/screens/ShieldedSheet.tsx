@@ -21,7 +21,7 @@ import { percentText } from "../format/sync";
 import { t as translate, useT } from "../i18n";
 import { feeWarning, feeWarningText } from "../format/feeWarning";
 import { useModel } from "../onboarding/model";
-import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, ShieldedMoveStopped, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
+import { isCode, pendingSpendOutcome, SHIELDED_COPY as C, shieldedCanChange, shieldedErrorText, type OptimisticShieldedMove, type ShieldedFlow } from "../shielded/flow";
 import { shieldedAddressLength } from "../shielded/addressLength";
 import { SHIELDED_SPENDS_COPY, shieldedSpendsOff, spendsOffText } from "../shielded/spends";
 import { SHIELDED_SYNC_COPY, scanShare, shieldedReceiveGate, shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
@@ -30,10 +30,9 @@ import { Qr } from "./Receive";
 import { GrantSheet } from "./tools/common";
 import { platformHoldText } from "../api/platformHold";
 
-/** Formats for the sheet: Dash in the display unit with its full decimals (UX-SPEC §5.2, as Pay's sheets), masked in
- * discreet mode. Home's card passes `compact`. */
-/** `exact`: a payment's amount, every duff (a phone trims the trailing zeros; a window shows `full`). */
-export function useFormats(network: NetworkInfo, style: "full" | "compact" | "exact" | "brief" = "full") {
+/** Formats for the sheet: Dash in the display unit to the duff (UX-SPEC §5.2, as Pay's sheets), masked in
+ * discreet mode. Home's lines pass `brief`. */
+export function useFormats(network: NetworkInfo, style: "exact" | "brief" = "exact") {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const duffs = (d: number) => (discreet ? shown.masked() : `${shown[style](d)} ${shown.name}`);
@@ -363,10 +362,8 @@ export function ShieldedBody({ flow, walletId, network, status }: { flow: Shield
   const fmt = useFormats(network);
   const step = flow.displayStep;
   const steps = flow.moveSteps;
-  const brief = useFormats(network, "brief");
-  // A stop part way says its figures as a line does: brief.
   const refusal = step === "refused"
-    ? shieldedErrorText(flow.error, flow.error instanceof ShieldedMoveStopped ? brief.credits : fmt.credits, fmt.duffs, flow.kind, shieldedWait(status), flow.request?.kind === "add" && !!flow.request.all, shieldedSpendsOff(status))
+    ? shieldedErrorText(flow.error, fmt.credits, fmt.duffs, flow.kind, shieldedWait(status), flow.request?.kind === "add" && !!flow.request.all, shieldedSpendsOff(status))
     : undefined;
   return (
     <div className="move-body" data-testid="shielded-body" data-step={step} data-kind={flow.kind}>
