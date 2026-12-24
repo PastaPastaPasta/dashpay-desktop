@@ -128,7 +128,8 @@ export function barSync(sync: SyncStatus | undefined, items: readonly (SyncItem 
   if (!sync.running) return { text: syncState(sync), percent: null, button: "offline" };
   if (isSyncing(sync)) return { text: syncState(sync), percent: syncPercent(sync), button: "syncing" };
   const others = items.filter((i): i is SyncItem => i !== null && i.name !== "core");
-  const syncing = others.find((i) => i.state === "syncing");
+  // The network is up to date here: a status that still waits for it is a moment old.
+  const syncing = others.find((i) => i.state === "syncing" || i.state === "network");
   if (syncing) return { text: t(syncing.name === "platform" ? "shell.status.syncingPlatform" : "shell.status.syncingShielded"), percent: syncing.percent, button: "syncing" };
   const incomplete = others.find((i) => i.state === "incomplete" || i.state === "unread");
   if (incomplete?.state === "unread") return { text: t(incomplete.name === "platform" ? "shell.status.platformUnread" : "shell.status.shieldedUnread"), percent: null, button: "incomplete" };

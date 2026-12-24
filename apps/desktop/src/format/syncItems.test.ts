@@ -89,7 +89,7 @@ describe("the status bar", () => {
 
   it("lists Platform before Shielded, and the network before both", () => {
     const s = shielded({ established: false });
-    expect(bar(platform({ startup: "starting" }), s).text).toBe("Syncing Platform…");
+    for (const startup of ["starting", "waitingForNetwork"] as const) expect(bar(platform({ startup }), s)).toEqual({ text: "Syncing Platform…", percent: null, button: "syncing" });
     const behind = { ...caughtUp, caughtUp: false, phases: [{ phase: "headers" as const, currentHeight: 50, targetHeight: 100, done: false }] };
     expect(bar(platform({ startup: "starting" }), s, behind)).toEqual({ text: "Synchronizing with network…", percent: 50, button: "syncing" });
     expect(bar(platform(), s, { ...caughtUp, running: false })).toEqual({ text: "Not syncing", percent: null, button: "offline" });

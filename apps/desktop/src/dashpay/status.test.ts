@@ -533,6 +533,7 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "registering", draft: "reg-1" }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "contestPending", identity: "A", label: "alice", endsAt: null, votePollMs: null }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "identityUnsettled" }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "waitingForNetwork" }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "notRun" }))).toBe(false);
     expect(homeCardPending(inputs(READY, { statusError: true, mainUnread: true }))).toBe(false);
   });
