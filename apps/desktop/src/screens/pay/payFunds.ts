@@ -6,6 +6,7 @@ import { useMemo, useRef } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../../api/backend";
 import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
+import { subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
 import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { t } from "../../i18n";
 import { listed } from "../../network/choice";
@@ -13,8 +14,8 @@ import { shieldedSpendsOff } from "../../shielded/spends";
 import { useFormats } from "../ShieldedSheet";
 import { comingCovers, FEE_ROOM, fundableAmount, fundingWords, paymentShortfall, useShieldedFunding, useShieldedReach, type FundedEstimate, type FundingWords } from "../giftCards/funding";
 import { sourceLabel, type FromRow } from "./fromBalance";
-import type { PayFunding } from "./model";
-import { asideCovers, estimateAlone, runAlone } from "./shieldedAlone";
+import { PayFundingRefused, type PayFunding } from "./model";
+import { asideCovers, CUT, estimateAlone, runAlone } from "./shieldedAlone";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
 export type FundsChoice = "auto" | "shielded" | "core";
@@ -101,13 +102,40 @@ export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount
 /** The Dash wallet's coins can't make this payment, though another balance may: too few of them, or too many for one payment, or too long a chain of unconfirmed ones. */
 const coinsRefused = (e: unknown, amount: number) => paymentShortfall(e, amount) !== null || hasCode(e, "send.tx_too_large") || hasCode(e, "send.too_long_mempool_chain");
 
+/** Whether a payment beginning now was cut short since: the wallet locked, whether or not it is unlocked again, or
+ * its draft ended. `end` stops the watch. */
+function watchCut(draft: DraftApi): { cut: () => boolean; end: () => void } {
+  let over = walletGateClosed();
+  const end = subscribeWalletGate(() => void (over ||= walletGateClosed()));
+  return { cut: () => (over ||= draft.ended?.() ?? false), end };
+}
+
+/** The payments of both balances waiting for their Dash, by wallet. One cut short stays until its move answered:
+ * till then what it moved is counted nowhere. */
+const joining = new Map<string, Set<() => boolean>>();
+
 /** A payment's draft that pays from `choice`: its estimate is the review's for that balance, and `funding` the
  * move from Shielded the confirm sheet runs before it signs. `joined` as for `payFunds`; the rest as `useShieldedFunding`. */
 export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, network: NetworkInfo, expiresAt: number, moved: string, choice: FundsChoice, joined = true): T & Required<Pick<DraftApi, "paidFrom">> {
   const b: Backend = useBackend();
   const client = useQueryClient();
   const fmt = useFormats(network);
-  const both = useShieldedFunding(walletId, draft, network, expiresAt, moved);
+  /** The payment waiting for its Dash was cut short: its draft answers nothing more. */
+  const cut = useRef<(() => boolean) | null>(null);
+  const waiting = useMemo(() => {
+    const uncut = () => {
+      if (cut.current?.()) throw CUT;
+    };
+    return {
+      ...draft,
+      estimate: async (spec: DraftSpec): Promise<TxEstimate> => {
+        uncut();
+        // Asked again whatever the answer: one that says "short" starts the move.
+        return draft.estimate(spec).finally(uncut);
+      },
+    };
+  }, [draft]);
+  const both = useShieldedFunding(walletId, waiting, network, expiresAt, moved);
   const live = useRef({ draft, both, expiresAt, fmt, moved });
   live.current = { draft, both, expiresAt, fmt, moved };
   /** The draft holds to the coins of a move until its next estimate. */
@@ -145,11 +173,33 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
         }
         if (!("refusal" in own)) return own;
         if (!joined) throw own.refusal;
+        if ([...(joining.get(walletId) ?? [])].some((cutShort) => cutShort())) throw new PayFundingRefused(live.current.moved, true);
         return live.current.both.estimate(spec);
       },
       funding: (shown: FundedEstimate, spec: DraftSpec): PayFunding | null => {
         const plan = shown.fundedBy;
-        if (!plan?.alone) return live.current.both.funding?.(shown, spec) ?? null;
+        if (!plan?.alone) {
+          const joint = live.current.both.funding?.(shown, spec);
+          if (!joint) return null;
+          return {
+            ...joint,
+            run: async (grantId) => {
+              const watch = watchCut(live.current.draft);
+              cut.current = watch.cut;
+              const all = joining.get(walletId) ?? new Set();
+              joining.set(walletId, all.add(watch.cut));
+              try {
+                return await joint.run(grantId);
+              } catch (e) {
+                throw watch.cut() && e instanceof PayFundingRefused && e.moved ? new PayFundingRefused(joint.moved, true) : e;
+              } finally {
+                cut.current = null;
+                all.delete(watch.cut);
+                watch.end();
+              }
+            },
+          };
+        }
         const until = live.current.expiresAt > 0 ? live.current.expiresAt * 1000 : Infinity;
         return {
           grant: plan.grant,
@@ -158,6 +208,7 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
           giveUp: () => claim.current?.release(),
           run: (grantId) => {
             claim.current?.release();
+            const watch = watchCut(live.current.draft);
             return runAlone(
               b, walletId,
               {
@@ -166,12 +217,18 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
                   await live.current.draft.spendOnly!(coins);
                 },
                 estimate: (s) => live.current.draft.estimate(s),
+                cut: watch.cut,
               },
               spec, plan, grantId, until, said, live.current.moved,
             ).then((ran) => {
-              claim.current = ran;
+              const over = (then: () => void) => () => {
+                watch.end();
+                then();
+              };
+              claim.current = { release: over(ran.release), spent: over(ran.spent) };
               return ran;
             }, (e: unknown) => {
+              watch.end();
               void client.invalidateQueries({ queryKey: keys.coinsAll(walletId) });
               throw e;
             });

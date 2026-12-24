@@ -12,7 +12,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { code128Bars } from "../../explore/barcode";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { drawable, Drawn, giftQrMatrix } from "./Barcode";
 
 export interface RedeemCardProps {
@@ -269,5 +269,5 @@ export function OrderNextStep({
 /** A provider's expiry as a date in the reader's format when it reads as one, else as written. */
 export function expiryText(raw: string): string {
   const at = /^\d{4}-\d{2}-\d{2}/.test(raw) ? new Date(raw) : null;
-  return at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : raw;
+  return at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString(formatLocale(undefined), { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : raw;
 }

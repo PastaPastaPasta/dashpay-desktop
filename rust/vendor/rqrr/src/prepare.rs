@@ -334,7 +334,7 @@ where
             PixelColor::Black => {
                 let cache_fill = self.cache.len();
                 let reg_idx = if cache_fill == self.cache.cap().get() {
-                    let (c, reg) = self.cache.pop_lru().expect("fill is at capacity (251)");
+                    let (c, reg) = self.pop_small_region();
                     #[allow(clippy::single_match)]
                     match reg {
                         ColoredRegion::Unclaimed {
@@ -372,6 +372,24 @@ where
             PixelColor::Alignment => ColoredRegion::Alignment,
             PixelColor::CapStone => ColoredRegion::CapStone,
             PixelColor::White => panic!("Tried to color white patch"),
+        }
+    }
+
+    /// Take the least recently used region out of the full cache, passing over the large ones.
+    ///
+    /// A region taken out is painted black again and repainted at its next use, so in a grainy
+    /// photo a background of millions of pixels was painted over and over. The regions do not
+    /// overlap, so at least one has no more than its share of the image. Not in rqrr 0.11.0.
+    fn pop_small_region(&mut self) -> (u8, ColoredRegion) {
+        let share = self.width() * self.height() / self.cache.len();
+        loop {
+            let (c, reg) = self.cache.pop_lru().expect("fill is at capacity (251)");
+            match reg {
+                ColoredRegion::Unclaimed { pixel_count, .. } if pixel_count > share => {
+                    self.cache.put(c, reg);
+                }
+                _ => return (c, reg),
+            }
         }
     }
 
