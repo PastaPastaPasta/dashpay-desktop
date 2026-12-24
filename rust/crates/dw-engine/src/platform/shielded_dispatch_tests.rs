@@ -4060,17 +4060,24 @@ fn a_node_behind_never_undoes_an_identity_read_present() {
 /// the artifact left behind; mark nothing.
 #[test]
 fn a_restored_row_whose_create_was_left_behind_still_ends() {
-    for status in ["archived", "not_executed"] {
-        a_restored_row_ends(status);
+    for (status, disposition) in [
+        ("archived", "NULL, disposition_reason = NULL"),
+        ("not_executed", "NULL, disposition_reason = NULL"),
+        (
+            "not_executed",
+            "'not_executed', disposition_reason = 'refused'",
+        ),
+    ] {
+        a_restored_row_ends(status, disposition);
     }
 }
 
-fn a_restored_row_ends(status: &str) {
+fn a_restored_row_ends(status: &str, disposition: &str) {
     let h = Hooked::new();
     let (draft, id) = h.dispatched_create_of(12, &[12, 13]);
     h.rewrite(
         12,
-        &format!("status = '{status}', disposition_kind = NULL, disposition_reason = NULL"),
+        &format!("status = '{status}', disposition_kind = {disposition}"),
     );
     let published = dw_appdb::dp_registration_published(
         &own_platform().to_bech32m_string(dashcore::Network::Testnet),

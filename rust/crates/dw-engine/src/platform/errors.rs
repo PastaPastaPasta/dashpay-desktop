@@ -312,10 +312,11 @@ pub enum RegistrationError {
     /// nothing retries.
     #[error("the registration's payment notes were spent without an identity")]
     PaymentConsumed,
-    /// A row's failure, never returned by a call: another install of the
-    /// seed registered an identity, at an index of its own, with the notes
-    /// this create selected (C-funding F12). The notes paid once, for that
-    /// identity, which is searched for before the row fails; nothing retries.
+    /// A row's failure: another install of the seed registered an identity,
+    /// at an index of its own, with the notes this create selected (C-funding
+    /// F12). The notes paid once, for that identity, which is searched for
+    /// before the row fails; nothing retries. While the wallet has not found
+    /// it, a start is refused with this too.
     #[error("another device registered with the registration's payment notes")]
     RegisteredElsewhere,
     #[error(transparent)]

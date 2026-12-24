@@ -903,8 +903,8 @@ pub(crate) async fn fund(
 }
 
 /// What the evidence proves of the create that named `identity` in `ask`'s
-/// row (C-funding F12). Its artifact first, but one a wallet restored here left
-/// behind without its proof is none ([`left_behind`]): none means never sent, but
+/// row (C-funding F12). Its artifact first, but one left from before the wallet
+/// was restored here is none ([`left_behind`]): none means never sent, but
 /// only while the row was named on this install and the hook never
 /// recorded the dispatch (else the journal is lost or older); not executed
 /// means nothing was spent. An executed or unresolved one (the library
@@ -944,16 +944,8 @@ async fn evidence(
         .await;
     let present = matches!(read, Ok((_, true)));
     let markers = read.map(|(markers, _)| markers);
-    let artifact = match create_artifact(&artifacts, &id) {
-        Some(artifact) if matches!(markers, Ok((None, _))) => {
-            match left_behind(session, wallet, artifact).await {
-                Some(true) => None,
-                Some(false) => Some(artifact),
-                None => return Ok(ShieldedOutcome::Unknown),
-            }
-        }
-        artifact => artifact,
-    };
+    let restored = matches!(markers, Ok((None, _)));
+    let artifact = create_artifact(&artifacts, &id).filter(|a| !(restored && left_behind(a)));
     let Some(artifact) = artifact else {
         return match markers {
             // Not sent from here, but another install's create of the same
@@ -991,20 +983,12 @@ async fn evidence(
 }
 
 /// Whether `artifact`, of a row this install did not name (a restored one), is
-/// a create of two or more notes settled not executed whose proof went with the
-/// wallet when it was removed: nothing here says any more why it never
-/// executes, so it is judged as one with no artifact. `None` when that cannot
-/// be read.
-async fn left_behind(
-    session: &NetworkSession,
-    wallet: WalletId,
-    artifact: &ShieldedArtifact,
-) -> Option<bool> {
-    if artifact.status != ArtifactStatus::NotExecuted || !unpadded(artifact) {
-        return Some(false);
-    }
-    let proof = proof_on_file(session, wallet, artifact).await?;
-    Some(proof.is_none() && !never_leaves(artifact, proof))
+/// a create of two or more notes settled not executed: one from before the
+/// wallet was removed, whose proof went with it, and not the only one its notes
+/// may have had. It says nothing of the row, which is judged as one with no
+/// artifact.
+fn left_behind(artifact: &ShieldedArtifact) -> bool {
+    artifact.status == ArtifactStatus::NotExecuted && unpadded(artifact)
 }
 
 /// The `local:` keys of the heights a pass first proved a note of the create

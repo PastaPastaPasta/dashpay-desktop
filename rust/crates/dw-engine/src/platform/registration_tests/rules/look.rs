@@ -469,30 +469,41 @@ fn searches_that_fail_do_not_queue_before_a_start() {
 }
 
 /// Before masternode sync no search can be answered: none is tried, a start is
-/// taken and waits, and it searches before it pays.
+/// taken and waits, and it searches before it pays. So too for an identity
+/// another device registered that an earlier search missed.
 #[test]
 fn a_start_before_sync_waits_and_then_searches() {
-    let f = fixture(false);
-    let lib = Arc::new(f.over_the_library());
-    lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
-    lib.fake.w().claim_wait = Some(RegistrationWait::Sync);
-    lib.fake.ready.store(false, Ordering::SeqCst);
-    f.quotes(&lib);
-    let draft = f.starts(&lib, &f.whole_grant()).unwrap();
-    eventually("it waits for sync", || {
-        let shown = registration::statuses(&f.session, f.wallet, &*lib);
-        let shown = f.engine.block_on(shown).unwrap();
-        shown[0].waiting == Some(RegistrationWait::Sync)
-    });
-    assert_eq!(lib.fake.w().searches, 0);
+    let cases = [
+        (0, false, "registration.identity_found"),
+        (FAR, true, "registration.registered_elsewhere"),
+    ];
+    for (index, missed, code) in cases {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        let made = "by-invitation".to_owned();
+        if missed {
+            let missed = registration_look::missed(&f.session, f.wallet, &made, 5);
+            f.engine.block_on(missed).unwrap();
+        }
+        lib.fake.w().elsewhere = vec![(index, made)];
+        lib.fake.w().claim_wait = Some(RegistrationWait::Sync);
+        lib.fake.ready.store(false, Ordering::SeqCst);
+        f.quotes(&lib);
+        let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+        eventually("it waits for sync", || {
+            let shown = registration::statuses(&f.session, f.wallet, &*lib);
+            let shown = f.engine.block_on(shown).unwrap();
+            shown[0].waiting == Some(RegistrationWait::Sync)
+        });
+        assert_eq!(lib.fake.w().searches, 0, "{code}");
 
-    lib.fake.w().claim_wait = None;
-    lib.fake.ready.store(true, Ordering::SeqCst);
-    f.settle(draft);
-    let error = f.row(draft).error;
-    assert_eq!(error.as_deref(), Some("registration.identity_found"));
-    assert_eq!(lib.fake.w().searches, 1);
-    assert_eq!(lib.fake.counts(), (0, 0));
+        lib.fake.w().claim_wait = None;
+        lib.fake.ready.store(true, Ordering::SeqCst);
+        f.settle(draft);
+        assert_eq!(f.row(draft).error.as_deref(), Some(code));
+        assert_eq!(lib.fake.w().searches, 1, "{code}");
+        assert_eq!(lib.fake.counts(), (0, 0), "{code}");
+    }
 }
 
 /// What the search said serves a second try, and not a screen come back to

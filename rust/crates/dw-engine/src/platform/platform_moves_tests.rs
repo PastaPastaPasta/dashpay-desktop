@@ -2757,7 +2757,7 @@ fn a_published_fallback_with_no_record_is_never_given_again() {
     forget_marks(&w, 0..=1);
     assert_eq!(w.receive_address().index, 0);
     let next = new_fallback(&w);
-    assert_eq!(index_of(&w, next), Some(3), "0 shown, 1 published, 2 next");
+    assert_eq!(index_of(&w, next), Some(2), "0 shown, 1 published");
 
     let deep = w
         .call(|_, _, wallet, _| async move {

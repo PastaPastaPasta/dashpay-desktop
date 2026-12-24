@@ -127,6 +127,10 @@ async fn look_elsewhere<L: RegistrationLib>(
     if !missing().await? {
         return Ok(Look::Clear);
     }
+    // As in [`search_once`].
+    if lib.claim_hold() == Some(RegistrationWait::Sync) {
+        return Err(PlatformError::ContextUnavailable);
+    }
     let searched = lib.search_identities(FAR_GAP).await;
     if !missing().await? {
         return Ok(Look::Found);

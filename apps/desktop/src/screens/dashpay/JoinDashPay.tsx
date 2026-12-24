@@ -377,7 +377,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     const screen = screenModel(row, {
       receivedName: row.identityOnly && inputs.main?.identity === row.identity && headerModel(inputs.main).shareable ? inputs.main.mainName : null,
       mainName: inputs.main?.mainName ?? null,
-      hasIdentity: inputs.main !== undefined,
+      hasIdentity: inputs.main !== undefined || inputs.mainUnread === true,
       contestPending: contest !== null,
       contestEndsAt: contest?.endsAt ?? null,
       date: inputs.date,

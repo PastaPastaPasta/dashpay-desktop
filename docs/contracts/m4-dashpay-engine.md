@@ -6071,8 +6071,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     else (a dispatch recorded with no artifact, an unresolved artifact before that proof, an absence read below h, a
     failed read) is `waiting: payment_unknown`, and so stays a row whose anchor was never read recorded, or a pool so
     quiet that it keeps the anchor. With a dispatch recorded and no artifact, or a row restored from a backup
-    (an artifact left when its wallet was removed here counts as none: archived, or settled `not_executed` with its
-    proof gone), the
+    (an artifact left when its wallet was removed here counts as none: archived, or of two or more notes and settled
+    `not_executed`), the
     identity's proved presence still settles it. Absent, the anchors of the first SPV-verified read whose block is an
     hour past the row's last write are kept for that write (`dp_registration_anchors_seen/<identity>`): once a later
     one holds none of them and the identity reads absent at or above it, the create can execute no more. The row then
