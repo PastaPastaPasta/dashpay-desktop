@@ -152,7 +152,7 @@ A reviewer checks that:
   English. It also writes the phones' native texts (`catalog/native.ts`): iOS's permission sentences
   (`InfoPlist.strings`) and the page of a too-old web view.
 - A text a language really writes as English does ("Status" in German) is answered `{"same": true}` and listed
-  in `same.json`; a sentence of four words or more never is.
+  in `same.json`; a sentence never is (five words, or four that end with a mark).
 - `node scripts/i18n.mjs keep <key>` records an English edit that changes no meaning (a typo): its translations
   stay. Run it before any `export`, which drops them. `node scripts/i18n.mjs check` says what is missing or wrong.
 - After a merge or rebase, run `export` again. Both sides' lines of a locale file can be kept: `export` drops a

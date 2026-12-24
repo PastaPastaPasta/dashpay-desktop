@@ -4641,7 +4641,7 @@
   "masternodes.shared.setup.error.operator_invalid": "Публичный ключ оператора состоит из 96 шестнадцатеричных символов.",
   "masternodes.shared.setup.error.operator_secret": "Это похоже на секретный ключ. Попросите у оператора публичный ключ.",
   "masternodes.shared.setup.error.penalty": "Штраф должен быть меньше самой маленькой доли.",
-  "masternodes.shared.setup.error.penaltyFormat": "Введите штраф в Dash, например 20 или 12.5.",
+  "masternodes.shared.setup.error.penaltyFormat": "Введите штраф в Dash, например 20 или 12,5.",
   "masternodes.shared.setup.error.penaltyNoPeriod": "Без раннего периода штраф равен 0.",
   "masternodes.shared.setup.error.sum": "Доли в сумме должны давать ровно 1 000 Dash.",
   "masternodes.shared.setup.exitText": "Любой участник может в любой момент расформировать мастерноду в одиночку и получить свою долю обратно. За ранний выход в одиночку есть штраф.",
