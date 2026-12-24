@@ -117,3 +117,19 @@ for (const bar of BARS)
     }
     expect(found).toEqual([]);
   });
+
+// A script's letters can come after the names were found whole: those on two lines must be measured again too.
+for (const bar of [BARS[0], BARS[2]])
+  test(`the names of ${bar.join(", ")} are still whole once a script's letters have come`, async ({ page }) => {
+    await page.setViewportSize({ width: 390, height: 640 });
+    await openPhone(page, "dashpay-registered", "light", "&textScale=1.3");
+    await setBar(page, bar);
+    const found: string[] = [];
+    for (const lang of LANGS.filter((tag) => ["ru", "uk", "ar", "ja", "ko", "zh-Hans"].includes(tag))) {
+      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await page.waitForTimeout(700);
+      found.push(...(await read(page, "shortcut-card")).wrong.map((what) => `${lang}: ${what}`));
+    }
+    expect(found).toEqual([]);
+  });
