@@ -626,7 +626,12 @@ test("Import a wallet file says to keep the file until the phone says that the a
 
 test("Import a wallet file says to keep the file where the app cannot say how the wallets open", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
-  await page.evaluate(() => window.__dwFixture!.fail("device_unlock_status", "platform.not_implemented"));
+  // What Tauri answers for a command the app does not have.
+  await page.evaluate(() => {
+    const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, ...rest: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+    const invoke = tauri.invoke;
+    tauri.invoke = (c, ...rest) => (c === "device_unlock_status" ? Promise.reject("Command device_unlock_status not found") : invoke(c, ...rest));
+  });
   await fromMore(page, "settings-backups");
   await importDump(page);
   await page.getByTestId("settings-import-run").tap();
