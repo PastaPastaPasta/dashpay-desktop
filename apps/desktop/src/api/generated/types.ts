@@ -1557,7 +1557,12 @@ textScale?: number,
  * What the phone's biometric reads (iOS: Face ID or Touch ID), where the
  * shell knows; the renderer names the biometric by it.
  */
-biometricKind?: BiometricKind, };
+biometricKind?: BiometricKind,
+/**
+ * The region set in the system (`DE`), where the web view does not tell
+ * it ([`system_region`]).
+ */
+region?: string, };
 
 /**
  * The OS the app runs on.
