@@ -6821,7 +6821,7 @@
   "tools.dashpayInfo.startup.discoveryFailed": "تعذّر: لم يكتمل البحث",
   "tools.dashpayInfo.startup.identityScanIncomplete": "غير مكتمل: لم ينته فحص الهوية",
   "tools.dashpayInfo.startup.identityUnsettled": "في انتظار فتح القفل",
-  "tools.dashpayInfo.startup.looksAgainShortly": "سيتم البحث مرة أخرى قريبًا.",
+  "tools.dashpayInfo.startup.looksAgainShortly": "يعيد البحث قريبًا.",
   "tools.dashpayInfo.startup.noIdentity": "مكتمل: لا توجد هوية",
   "tools.dashpayInfo.startup.notRun": "لم يعمل",
   "tools.dashpayInfo.startup.partialAccountsPending": "غير مكتمل: لم تُنشأ بعض حسابات جهات الاتصال بعد",

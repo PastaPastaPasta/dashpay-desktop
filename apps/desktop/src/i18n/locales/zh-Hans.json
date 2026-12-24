@@ -6821,7 +6821,7 @@
   "tools.dashpayInfo.startup.discoveryFailed": "失败：查找未完成",
   "tools.dashpayInfo.startup.identityScanIncomplete": "未完成：身份扫描没有结束",
   "tools.dashpayInfo.startup.identityUnsettled": "等待解锁",
-  "tools.dashpayInfo.startup.looksAgainShortly": "稍后会再次查找。",
+  "tools.dashpayInfo.startup.looksAgainShortly": "钱包稍后会再次查找。",
   "tools.dashpayInfo.startup.noIdentity": "完成：没有身份",
   "tools.dashpayInfo.startup.notRun": "未运行",
   "tools.dashpayInfo.startup.partialAccountsPending": "未完成：部分联系人账户尚未建立",
