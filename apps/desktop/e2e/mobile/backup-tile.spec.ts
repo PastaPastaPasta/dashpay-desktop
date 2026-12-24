@@ -240,7 +240,7 @@ test("a PIN wallet whose funds a phrase does not restore gets no Back up tile: a
   await page.getByTestId("shortcut-card").waitFor();
   await expect(page.getByTestId("shortcut-file-backup")).toHaveCount(0);
   await fromMore(page, "settings-backups");
-  await expect(page.getByTestId("settings-phrase-card")).toContainText("the file or keys you added it with, or an export for Dash Core");
+  await expect(page.getByTestId("settings-phrase-card")).toContainText("Its backup is the file or keys you added it with. Keep them.");
   await expect(page.getByTestId("settings-backups-phrase")).toHaveCount(0);
 });
 
