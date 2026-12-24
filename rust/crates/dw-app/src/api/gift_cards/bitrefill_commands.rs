@@ -1191,6 +1191,7 @@ pub(super) async fn bitrefill_purchase(
         invoice: Some(invoice),
         txid: None,
         payment_unknown: false,
+        country: normalize_country(&product.country).ok(),
         created_at: ts,
         expires_at: ts.saturating_add(window_secs),
     };
@@ -1280,6 +1281,7 @@ pub(super) async fn bitrefill_orders(
                     invoice: None,
                     txid: None,
                     payment_unknown: false,
+                    country: None,
                     created_at: item.created_at,
                     expires_at: 0,
                 },
@@ -1354,6 +1356,7 @@ pub(super) async fn bitrefill_order_details(
             invoice: None,
             txid: None,
             payment_unknown: false,
+            country: None,
             created_at: 0,
             expires_at: 0,
         },
@@ -2225,7 +2228,7 @@ mod tests {
                         "get-product-details" => json!({
                             "id": "amazon_com-usa",
                             "name": "Amazon.com",
-                            "country": "US",
+                            "country_code": "US",
                             "currency": "USD",
                             "in_stock": true,
                             "recipient_type": "none",
@@ -2331,6 +2334,7 @@ mod tests {
             )
             .await
             .unwrap();
+            assert_eq!(order.country.as_deref(), Some("US"), "the country Bitrefill gives the product");
             let key = bitrefill_invoice_key(&order.id);
 
             let d0 = bitrefill_order_details(&state, &wallet_id, order.id.clone()).await.unwrap();
@@ -2947,6 +2951,7 @@ mod tests {
                         invoice: None,
                         txid: None,
                         payment_unknown: false,
+                        country: None,
                         created_at: 1_735_779_845,
                         expires_at: 0,
                     },

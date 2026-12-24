@@ -73,6 +73,9 @@ pub enum WalletDatError {
     Unsupported(String),
     /// A record does not parse or keys do not match.
     Corrupt(String),
+    /// Dash Core has written changes that this file does not hold yet: it
+    /// is running, or did not close the wallet.
+    NotFlushed(String),
     /// Encrypted wallet and no passphrase given.
     PassphraseRequired,
     /// The passphrase does not decrypt the master key.
@@ -96,6 +99,7 @@ impl std::fmt::Display for WalletDatError {
             Self::Unreadable(d) => write!(f, "unreadable: {d}"),
             Self::Unsupported(d) => write!(f, "unsupported: {d}"),
             Self::Corrupt(d) => write!(f, "corrupt: {d}"),
+            Self::NotFlushed(d) => write!(f, "not flushed: {d}"),
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
@@ -901,19 +905,54 @@ fn pending_log(path: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The bytes the header's page count makes and those the file has, where they
+/// differ. A copy made during a large write can have more: SQLite writes pages
+/// out before the commit that counts them.
+fn lengths(path: &Path) -> Option<(u64, u64)> {
+    use std::io::Read as _;
+    let mut head = [0u8; 100];
+    let mut file = std::fs::File::open(path).ok()?;
+    file.read_exact(&mut head).ok()?;
+    let be32 = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let size = match u16::from_be_bytes([head[16], head[17]]) {
+        1 => 65_536,
+        size => u64::from(size),
+    };
+    // The count holds only where both change numbers agree (file format, 1.3.7).
+    if size == 0 || be32(28) == 0 || be32(24) != be32(92) {
+        return None;
+    }
+    let counted = u64::from(be32(28)).checked_mul(size)?;
+    let there = file.metadata().ok()?.len();
+    (counted != there).then_some((counted, there))
+}
+
 /// Opens `path` read-only and immutable and reads the records an import
 /// needs. Fails with `Unsupported` for a SQLite file that is not a wallet,
-/// and with `Unreadable` while a non-empty `-wal` or `-journal` file sits
-/// next to it (close Dash Core first).
+/// and with `NotFlushed` while a non-empty `-wal` or `-journal` file sits
+/// next to it (close Dash Core first) or the file is longer than its header
+/// says. One that SQLite's own check fails is `Corrupt`, as Dash Core
+/// refuses it at every start: rows on a lost page would only be missing.
 pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     if let Some(log) = pending_log(path) {
-        return Err(WalletDatError::Unreadable(format!(
+        return Err(WalletDatError::NotFlushed(format!(
             "{} holds changes not yet written to the wallet file; close Dash Core (or let it shut \
              down cleanly) and import again",
             log.file_name()
                 .map(|n| n.to_string_lossy().into_owned())
                 .unwrap_or_default()
         )));
+    }
+    match lengths(path) {
+        Some((counted, there)) if there > counted => {
+            return Err(WalletDatError::NotFlushed(format!(
+                "{there} bytes, {counted} written; copy it again with Dash Core closed"
+            )));
+        }
+        Some((counted, there)) => {
+            return Err(corrupt(format!("cut off after byte {there} of {counted}")));
+        }
+        None => {}
     }
     let uri = sqlite_uri(path)?;
     let conn = rusqlite::Connection::open_with_flags(
@@ -924,6 +963,12 @@ pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     let mut stmt = conn
         .prepare("SELECT key, value FROM main")
         .map_err(|e| WalletDatError::Unsupported(format!("no wallet table: {e}")))?;
+    let check: String = conn
+        .query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))
+        .map_err(|e| corrupt(e.to_string()))?;
+    if check != "ok" {
+        return Err(corrupt(format!("integrity check: {check}")));
+    }
     let rows = stmt
         .query_map([], |r| {
             Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
@@ -2141,13 +2186,40 @@ mod tests {
         };
         assert!(uri.contains(encoded), "{uri}");
 
+        // A copy made during a write: longer than the header counts, or shorter when cut off.
+        let whole = std::fs::read(&path).unwrap();
+        let torn = odd.join("torn.dat");
+        for by in [1, 2048, 4096] {
+            std::fs::write(&torn, [&whole[..], &vec![0; by]].concat()).unwrap();
+            let longer = read_sqlite(&torn).err();
+            assert!(
+                matches!(longer, Some(WalletDatError::NotFlushed(_))),
+                "{by} more: {longer:?}"
+            );
+            std::fs::write(&torn, &whole[..whole.len() - by]).unwrap();
+            let shorter = read_sqlite(&torn).err();
+            assert!(
+                matches!(&shorter, Some(WalletDatError::Corrupt(d)) if d.starts_with("cut off")),
+                "{by} fewer: {shorter:?}"
+            );
+        }
+        // Old and new pages mixed at the same length: the table's last page is an older, empty one.
+        let mut mixed = whole.clone();
+        let last = mixed.len() - 4096;
+        mixed[last..].fill(0);
+        std::fs::write(&torn, &mixed).unwrap();
+        assert!(matches!(
+            read_sqlite(&torn),
+            Err(WalletDatError::Corrupt(_))
+        ));
+
         // An empty -wal is harmless; a non-empty one is reported.
         let wal = odd.join("wallet.dat-wal");
         std::fs::write(&wal, b"").unwrap();
         assert!(read_sqlite(&path).is_ok());
         std::fs::write(&wal, [1u8; 32]).unwrap();
         match read_sqlite(&path) {
-            Err(WalletDatError::Unreadable(d)) => assert!(d.contains("wallet.dat-wal"), "{d}"),
+            Err(WalletDatError::NotFlushed(d)) => assert!(d.contains("wallet.dat-wal"), "{d}"),
             other => panic!("expected the -wal to be reported, got {other:?}"),
         }
     }
@@ -2770,8 +2842,20 @@ mod tests {
         let mut file = build::assemble(&[leaf], false);
         let pagesize = 4096;
         let last = file.len() / pagesize - 1;
+        let refused = |file: &[u8]| crate::bdb::read_pairs(file).err().unwrap();
+        // Cut short, but closed: damaged.
+        assert!(matches!(
+            refused(&file[..last * pagesize]),
+            WalletDatError::Corrupt(_)
+        ));
         file[last * pagesize] = 9;
-        assert!(crate::bdb::read_pairs(&file).is_err());
+        assert!(matches!(refused(&file), WalletDatError::NotFlushed(_)));
+        // Copied while it grew: its length is wrong as well.
+        file[0] = 9;
+        assert!(matches!(
+            refused(&file[..last * pagesize]),
+            WalletDatError::NotFlushed(_)
+        ));
     }
 
     #[test]

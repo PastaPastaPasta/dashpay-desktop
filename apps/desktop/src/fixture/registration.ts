@@ -306,11 +306,13 @@ export function shieldedReadiness(
   const resting = s?.restingUntil !== undefined && s.restingUntil > secs(FIXTURE_NOW) ? s.restingUntil : null;
   const poolNotes = s?.poolNotes ?? (s?.poolTooSmall ? 120 : null);
   const change = active ? changeOf(s, denomination) : null;
+  // A landed move's note, until the refresh after it finds it (shielded.ts `ledgerBalance`).
+  const unseen = s?.refreshUntil !== undefined && Date.now() < s.refreshUntil ? BigInt(s.unseenCredits ?? "0") : 0n;
   const checks: [ShieldedCheckName, boolean][] = [
     ["poolActive", active],
     ["featureOn", true],
     ["denomination", active],
-    ["balance", active && BigInt(s.balance) >= denomination],
+    ["balance", active && BigInt(s.balance) - unseen >= denomination],
     ["noUnsettledSpend", active && s.unresolved.length === 0 && s.unrecorded.length === 0 && (s.held ?? []).length === 0],
     ["synced", synced],
     ["rested", synced && resting === null],
@@ -490,6 +492,7 @@ function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, 
   if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
+  if (p.quoteFails) throw fail("platform.unavailable", "DAPI did not answer");
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
   return registerPlan(p.addresses, costs(label).credits);

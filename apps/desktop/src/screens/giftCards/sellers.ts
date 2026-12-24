@@ -20,15 +20,17 @@ export function useAgreedSellers(): Record<ProviderId, boolean> {
   return { ctx: useServiceAgreed("ctx"), piggy: useServiceAgreed("piggy"), bitrefill: useServiceAgreed("bitrefill"), cardsrelay: useServiceAgreed("cardsrelay") };
 }
 
-/** The sellers on for `network`; before anyone chose (screens/explore/giftAutoOn.ts), the ones that
- * would turn on. `ask`: the user has not agreed to one of them; `none`: nor to any. */
-export function useGiftSellers(network: NetworkInfo): { sellers: ProviderId[]; ask: boolean; none: boolean } {
+/** The sellers on for `network`; before a choice was kept (screens/explore/giftAutoOn.ts), also the
+ * ones that would turn on, so one sheet asks about all. `ask`: one of them is not agreed to; `missing`: one that is on
+ * is not; `none`: not one is agreed to. */
+export function useGiftSellers(network: NetworkInfo): { sellers: ProviderId[]; ask: boolean; missing: boolean; none: boolean } {
   const agreed = useAgreedSellers();
   const prefs = useUi((s) => s.prefs);
   const dir = network.dirName;
   const lists = { ctx: prefs.ctxGiftCardsNetworks, piggy: prefs.giftCardsNetworks, bitrefill: prefs.bitrefillGiftCardsNetworks, cardsrelay: prefs.cardsrelayGiftCardsNetworks };
   const works = available(network.kind);
-  const chosen = giftCardsDecided(dir) || prefs.ctxGiftCardsNetworks.includes(dir) || prefs.giftCardsNetworks.includes(dir) || prefs.bitrefillGiftCardsNetworks.includes(dir);
-  const sellers = chosen ? works.filter((id) => lists[id].includes(dir)) : works;
-  return { sellers, ask: sellers.some((id) => !agreed[id]), none: sellers.every((id) => !agreed[id]) };
+  const decided = giftCardsDecided(dir);
+  const chosen = decided || prefs.ctxGiftCardsNetworks.includes(dir) || prefs.giftCardsNetworks.includes(dir) || prefs.bitrefillGiftCardsNetworks.includes(dir);
+  const sellers = chosen ? works.filter((id) => lists[id].includes(dir) || (id === "cardsrelay" && network.kind === "mainnet" && !decided)) : works;
+  return { sellers, ask: sellers.some((id) => !agreed[id]), missing: sellers.some((id) => !agreed[id] && lists[id].includes(dir)), none: sellers.every((id) => !agreed[id]) };
 }
