@@ -770,7 +770,7 @@ pub struct DeviceUnlock {
     /// ([`Self::is_unproven`]). With each, the slots it was to replace.
     unproven: Mutex<HashMap<String, Vec<Slot>>>,
     /// See [`Self::awaits_new_pin`].
-    unproven_in: Mutex<Weak<NetworkSession>>,
+    unproven_in: Mutex<Option<(Weak<NetworkSession>, Vec<u8>)>>,
     /// See [`Self::keep_new_pin`].
     new_pin_stays: Mutex<Option<Vec<u8>>>,
     unsettled: Mutex<Weak<NetworkSession>>,
@@ -794,7 +794,7 @@ impl Default for DeviceUnlock {
             limit: tokio::sync::Mutex::new(()),
             spent: Arc::default(),
             unproven: Mutex::default(),
-            unproven_in: Mutex::new(Weak::new()),
+            unproven_in: Mutex::default(),
             new_pin_stays: Mutex::default(),
             unsettled: Mutex::new(Weak::new()),
             replacing: Arc::default(),
@@ -1085,7 +1085,7 @@ impl DeviceUnlock {
     /// A later write of `session` went through: which slot the vault uses is known again.
     pub(crate) fn release_unsettled(&self) {
         *self.unsettled.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
-        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
+        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) = None;
     }
 
     pub(crate) fn settled(&self, session: &NetworkSession) -> Result<(), AppError> {
@@ -2340,15 +2340,23 @@ impl DeviceUnlock {
         replaces: Vec<Slot>,
     ) {
         (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).insert(label, replaces);
-        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(session);
+        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) =
+            (session.vault().vault_id()).map(|vault| (Arc::downgrade(session), vault));
     }
 
-    /// `session`'s lost PIN was to be replaced, and the vault write failed: a new PIN stays due until
-    /// one is in force, also when the store then loses the entry made for it.
+    /// The lost PIN of `session`'s vault was to be replaced, and the vault write failed: a new PIN stays
+    /// due until one is in force or another vault takes its place, also when the store then loses the
+    /// entry made for it.
     pub(crate) fn awaits_new_pin(&self, session: &NetworkSession) -> bool {
-        let held = (self.unproven_in.lock().unwrap_or_else(|p| p.into_inner())).upgrade();
-        self.settled(session).is_err()
-            && held.is_some_and(|h| std::ptr::eq(Arc::as_ptr(&h), session))
+        if self.settled(session).is_ok() {
+            return false;
+        }
+        let held = self.unproven_in.lock().unwrap_or_else(|p| p.into_inner());
+        held.as_ref().is_some_and(|(of, vault)| {
+            of.upgrade()
+                .is_some_and(|of| std::ptr::eq(Arc::as_ptr(&of), session))
+                && session.vault().vault_id().as_ref() == Some(vault)
+        })
     }
 
     /// A new PIN was due on `session`'s open vault when a phrase that was not backed up was shown

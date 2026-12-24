@@ -5093,6 +5093,27 @@ fn a_failed_new_pin_is_forgotten_once_the_next_one_is_in_force() {
     assert!(!new_pin_due(&demo));
 }
 
+/// A restore to a passphrase takes the place of the vault whose new PIN failed: its wallet is not taken
+/// for lost, and wallets can be added at once.
+#[test]
+fn a_failed_new_pin_is_forgotten_once_a_restore_replaced_its_vault() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    demo.ok(
+        "recover_with_mnemonic",
+        json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "newPassphrase": "a long new passphrase" }),
+    );
+    assert!(!new_pin_due(&demo));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+}
+
 /// Locked with the new PIN unsaved, the app has no key left to lose: a new session reads what the disk
 /// holds, and that is what a restart is for.
 #[test]
