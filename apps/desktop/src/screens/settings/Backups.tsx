@@ -254,7 +254,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       {asking && (
         <Sheet title={FilesText.keepTitle} width="small" testId="settings-backup-keep-sheet" closable={!saving} onClose={() => setAsking(null)}>
           <p className="sheet-warning" role="note">
-            {FilesText.keepDeletes(asking.keep, asking.deleted, directory.data ?? null)}
+            {FilesText.keepDeletes(asking.keep, asking.deleted, (paths && directory.data) || null)}
           </p>
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-autofocus disabled={saving} onClick={() => setAsking(null)}>
