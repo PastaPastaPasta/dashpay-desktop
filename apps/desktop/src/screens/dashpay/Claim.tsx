@@ -11,7 +11,7 @@ import { errorMessage, hasCode } from "../../api/backend";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { navigate, ui } from "../../app/ui";
+import { CAPTURE_MASK, navigate, ui, useClearTextGuard } from "../../app/ui";
 import { device } from "../../app/device";
 import { bytesToBase64 } from "../../app/files";
 import { useCompact } from "../../app/layout";
@@ -246,6 +246,8 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [busy, setBusy] = useState<InvitationSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
+  // The link carries the invitation's key.
+  useClearTextGuard(text !== "");
   // Bumped by each read, by a cancelled one and as the sheet goes: a read that is no longer the latest changes nothing.
   const latest = useRef(0);
   useEffect(() => () => void latest.current++, []);
@@ -326,7 +328,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
               id={id}
               ref={field}
               type="text"
-              className="mono"
+              className={`mono ${CAPTURE_MASK}`}
               data-testid="claim-paste-field"
               data-autofocus
               value={text}

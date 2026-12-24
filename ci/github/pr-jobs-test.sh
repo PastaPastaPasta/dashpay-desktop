@@ -1,5 +1,6 @@
 #!/usr/bin/env bash
-# Tests ci/github/pr-jobs.sh on merge commits in a throwaway repository. No network.
+# Tests ci/github/pr-jobs.sh on merge commits in a throwaway repository, and in ci.yml that a draft starts no job and that
+# the last one wants every job a pull request needs. No network.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
@@ -99,6 +100,44 @@ expect "the rest of that manifest does not" "fees=false" $engine/Cargo.toml 's/f
 expect "a new Platform revision does" "fees=true crates=" rust/Cargo.toml 's/rev = "1"/rev = "2"/'
 expect "another dependency does not" "fees=false crates=" rust/Cargo.toml 's/serde = "1"/serde = "2"/'
 FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" "rust=true ui=true crates=" rust/crates/dw-units/src/lib.rs 's/x/y/'
+
+# A draft starts none of the jobs that `changes` picks (docs/ci.md, "Drafts"): each one's `if` says so.
+picked=$(awk '/^  [a-z][a-z0-9-]*:$/ { if (picked) print job, cond; job = $1; cond = "no if"; picked = 0 }
+  /^    needs: \[?changes\]?$/ { picked = 1 } /^    if:/ { cond = $0; if (/>-$/) { getline; cond = $0 } }
+  END { if (picked) print job, cond }' "${CI_YML:-$here/../../.github/workflows/ci.yml}")
+[[ $(wc -l <<< "$picked") -ge 8 ]] || { echo "FAIL: found too few jobs that ci.yml picks"; fail=1; }
+while IFS= read -r job; do
+  if [[ $job == *"!github.event.pull_request.draft && "* || $job == *"!cancelled() && github.event_name != 'pull_request' && "* ]]; then
+    echo "ok: no ${job%%:*} on a draft"
+  else echo "FAIL: ${job%%:*} runs on a draft"; fail=1; fi
+done <<< "$picked"
+
+# The step of ci.yml's required "Rust tests (Linux)" that stands for every job. GitHub counts a skipped one as passed.
+awk '/^      - name: Require every job this run needs$/ { step = 1 } step && /^        run: \|$/ { run = 1; next }
+  run && /^ {0,9}[^ ]/ { exit } run' "$here/../../.github/workflows/ci.yml" | sed 's/^ \{10\}//' > "$work/gate.sh"
+grep -q expect "$work/gate.sh" || { echo "FAIL: no such step in ci.yml"; fail=1; }
+gate() { # gate <name> <pass|fail> <VAR=value...>: over a green run of a pull request that needs all but the fee bounds
+  local got=pass name=$1 want=$2
+  shift 2
+  env GITHUB_EVENT_NAME=pull_request DRAFT=false CHANGES=success RUST_NEEDED=true BUILD=success LIBRARY=success INTEGRATION=success \
+    FEES=skipped FEES_NEEDED=false LINT=success LINT_NEEDED=true RENDERER=success RENDERER_NEEDED=true "$@" \
+    bash -eo pipefail "$work/gate.sh" > /dev/null || got=fail
+  if [[ $got == "$want" ]]; then echo "ok: $name"; else echo "FAIL: $name: expected $want, got $got"; fail=1; fi
+}
+no_rust=(RUST_NEEDED=false BUILD=skipped LIBRARY=skipped INTEGRATION=skipped)
+gate "every job passed" pass
+gate "a renderer change needs no Rust job" pass "${no_rust[@]}" LINT=skipped LINT_NEEDED=false
+gate "a document needs no job" pass "${no_rust[@]}" LINT=skipped LINT_NEEDED=false RENDERER=skipped RENDERER_NEEDED=false
+for job in CHANGES BUILD LIBRARY INTEGRATION LINT RENDERER; do
+  for result in failure cancelled skipped; do gate "$job needed, $result" fail "$job=$result"; done
+done
+gate "the fee bounds needed and passed" pass FEES=success FEES_NEEDED=true
+gate "the fee bounds needed, skipped" fail FEES_NEEDED=true
+unknown=(RUST_NEEDED= FEES_NEEDED= LINT_NEEDED= RENDERER_NEEDED=)
+gate "without an answer it fails, though every job passed" fail CHANGES=failure "${unknown[@]}"
+gate "without an answer on main every job had to run" fail GITHUB_EVENT_NAME=push DRAFT= CHANGES=failure "${unknown[@]}" LIBRARY=skipped
+gate "main reports a red lint once" pass GITHUB_EVENT_NAME=push DRAFT= LINT=failure
+gate "a draft's own job passes, under another name" pass DRAFT=true "${no_rust[@]}"
 
 # Every file outside its package that Rust code names runs the tests of the package that names it. Left out: testdata/
 # but for its documents, which runs the whole workspace, and the scans that the Rust jobs run whichever packages changed

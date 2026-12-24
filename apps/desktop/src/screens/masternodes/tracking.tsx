@@ -8,7 +8,7 @@ import type { KeyCheckName, ListedMasternode, MasternodeRow } from "../../api/ge
 import { isAppError } from "../../api/backend";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { useCompact } from "../../app/layout";
-import { ui } from "../../app/ui";
+import { CaptureGuard, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import { Leaving, markRemoved, unmarkRemoved, useLeavingRows, type LeavingProps } from "../../components/leavingRows";
@@ -268,6 +268,7 @@ export function AddKeySheet({ row, onClose, onUnlock, onWithdraw }: { row: Maste
           </div>
           <label className={`mg-field ${error ? "has-error" : ""}`}>
             {t("masternodes.myMasternodes.keys.input")}
+            <CaptureGuard />
             <input
               className="mono"
               type="password"
