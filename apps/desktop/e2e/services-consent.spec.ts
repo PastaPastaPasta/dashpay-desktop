@@ -40,6 +40,34 @@ for (const [network, catalog] of [["mainnet", "dex_assets"], ["testnet", "dex_pr
     await expect(page.getByTestId("swap-services")).toHaveCount(0);
   });
 
+test("a saved swap is not refreshed until the user agrees", async ({ page }) => {
+  await open(page);
+  await page.getByTestId("sidebar-home").waitFor();
+  await page.evaluate((toAddress) => {
+    const now = Math.floor(Date.now() / 1000);
+    (window.__dwFixture!.world.swapOrders ??= {})["a1".repeat(32)] = [{
+      id: "saved", direction: "sell", provider: "near", assetId: "BTC.BTC", symbol: "BTC", chain: "BTC",
+      fromAmount: "1.5", expectedToAmount: "0.0005", actualToAmount: null, toAddress, refundAddress: null,
+      depositAddress: "x", depositMemo: null, dashTxid: "cd".repeat(32), outboundTxHash: null, explorerUrl: null,
+      refundReason: null, status: "pending", createdAt: now, expiresAt: now + 3600, updatedAt: now,
+    }];
+  }, BTC);
+  await page.getByTestId("sidebar-swap").click();
+  const row = page.getByTestId("dex-order-saved");
+  await expect(row).toBeVisible();
+  await page.getByRole("button", { name: "Refresh", exact: true }).click();
+  await close(page, "swap-services");
+  await row.click();
+  await page.getByTestId("dex-order-refresh").click();
+  await close(page, "swap-services");
+  await settle(page);
+  expect(await contacts(page)).toEqual([]);
+
+  await page.getByTestId("dex-order-refresh").click();
+  await page.getByTestId("services-continue").click();
+  await expect.poll(() => contacts(page)).toContain("dex_refresh_order");
+});
+
 test("Send asks before it prices another coin's address, and a no keeps what was typed", async ({ page }) => {
   await open(page);
   await page.getByTestId("sidebar-pay").click();
