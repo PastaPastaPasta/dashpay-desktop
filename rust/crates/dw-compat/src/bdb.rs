@@ -350,6 +350,9 @@ pub(crate) fn read_pairs(file: &[u8]) -> Result<Vec<Record>, WalletDatError> {
     if outer.pagesize > file.len() {
         return Err(corrupt("bad page size"));
     }
+    // A copy made while the file grew has the wrong length too: its first
+    // page says why.
+    lsn_is_reset(page(file, outer.pagesize, 0)?, outer.other_endian)?;
     if !file.len().is_multiple_of(outer.pagesize) {
         return Err(corrupt("file is not a whole number of pages"));
     }

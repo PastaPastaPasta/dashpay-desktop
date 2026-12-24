@@ -298,7 +298,11 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
                 },
                 // Legacy records in a SQLite file (`createfromdump
                 // -format=sqlite`) are refused as the import refuses them.
-                Err(e @ (WalletDatError::RangeTooLarge | WalletDatError::ExtraHdAccount(_))) => {
+                Err(
+                    e @ (WalletDatError::RangeTooLarge
+                    | WalletDatError::ExtraHdAccount(_)
+                    | WalletDatError::NotFlushed(_)),
+                ) => {
                     return Err(walletdat_failure(e));
                 }
                 _ => WalletFileKind::Unknown,

@@ -411,7 +411,7 @@ export const onboarding = {
       "file_unreadable@mobile": "The file could not be read.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
-      not_flushed: "Dash Core had not finished writing this wallet.dat. Close Dash Core, then choose the file again or make a new copy.",
+      not_flushed: "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.",
       no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open the wallet in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",

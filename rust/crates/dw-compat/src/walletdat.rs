@@ -2774,10 +2774,19 @@ mod tests {
         let mut file = build::assemble(&[leaf], false);
         let pagesize = 4096;
         let last = file.len() / pagesize - 1;
-        file[last * pagesize] = 9;
+        let refused = |file: &[u8]| crate::bdb::read_pairs(file).err().unwrap();
+        // Cut short, but closed: damaged.
         assert!(matches!(
-            crate::bdb::read_pairs(&file),
-            Err(WalletDatError::NotFlushed(_))
+            refused(&file[..last * pagesize]),
+            WalletDatError::Corrupt(_)
+        ));
+        file[last * pagesize] = 9;
+        assert!(matches!(refused(&file), WalletDatError::NotFlushed(_)));
+        // Copied while it grew: its length is wrong as well.
+        file[0] = 9;
+        assert!(matches!(
+            refused(&file[..last * pagesize]),
+            WalletDatError::NotFlushed(_)
         ));
     }
 

@@ -309,6 +309,44 @@ fn test_qt_106_import_wallet_dat() {
 /// Dash Core v24.0.2 regtest wallets (`createwallet` with `descriptors=false`,
 /// `upgradetohd`, `encryptwallet`). The first receive addresses are the ones
 /// Core's `dumpwallet` recorded for `m/44'/1'/0'/0/0` and `/1`.
+/// Looking at the file says it already, before a passphrase or a name is asked.
+#[test]
+fn test_qt_106_a_wallet_dat_dash_core_has_not_finished_is_told_from_a_damaged_one() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let not_flushed = |path: &Path| {
+        let inspected = inspect_wallet_file(path);
+        let imported = e.block_on(s.import_wallet_dat(path.into(), None, ImportOptions::default()));
+        for refused in [inspected.err(), imported.err()] {
+            assert!(
+                matches!(
+                    refused,
+                    Some(EngineError::Compat(CompatFailure::NotFlushed(_)))
+                ),
+                "{refused:?}"
+            );
+        }
+    };
+    let sqlite = dir.path().join("wallet.dat");
+    std::fs::copy(testdata("compat/walletdat/desc_plain.dat"), &sqlite).unwrap();
+    assert!(inspect_wallet_file(&sqlite).is_ok());
+    for beside in ["wallet.dat-wal", "wallet.dat-journal"] {
+        let log = dir.path().join(beside);
+        std::fs::write(&log, [1u8; 32]).unwrap();
+        not_flushed(&sqlite);
+        std::fs::remove_file(log).unwrap();
+    }
+    let legacy = dir.path().join("legacy.dat");
+    let mut bytes = std::fs::read(testdata("compat/walletdat/bdb_hd_plain.dat")).unwrap();
+    std::fs::write(&legacy, &bytes).unwrap();
+    assert!(inspect_wallet_file(&legacy).is_ok());
+    // The first page's log number, which Dash Core resets when it has written everything.
+    bytes[0] = 9;
+    std::fs::write(&legacy, &bytes).unwrap();
+    not_flushed(&legacy);
+}
+
 #[test]
 fn test_qt_106_import_dash_core_bdb() {
     let dir = dw_testutil::private_tempdir();

@@ -653,7 +653,7 @@ for (const how of ["can't be read", "never come"] as const)
   });
 
 test("a wallet.dat that Dash Core had not finished writing says to close Dash Core", async ({ page }) => {
-  const NOT_FLUSHED = "Dash Core had not finished writing this wallet.dat. Close Dash Core, then choose the file again or make a new copy.";
+  const NOT_FLUSHED = "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.";
   const pick = () =>
     page.evaluate((path) => {
       const { settings, tools } = window.__dwFixture!.world;
