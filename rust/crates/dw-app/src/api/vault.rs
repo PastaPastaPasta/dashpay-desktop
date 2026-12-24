@@ -28,8 +28,8 @@ use crate::dto::platform::LockOutcome;
 use crate::payment_words::PaymentWords;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, PinLimit, PinMark,
-    PinProbeStatus, Slot, SlotKind,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, KeptWay, PinLimit,
+    PinMark, PinProbeStatus, Slot, SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
 use crate::ipc::commands;
@@ -842,7 +842,11 @@ async fn device_slot(
 /// index that can't be read counts as protected: the caller refuses rather
 /// than guess.
 pub(crate) async fn device_protected(state: &AppState, session: &NetworkSession) -> bool {
-    !matches!(device_slot(state, session).await, Ok(None)) || !matches!(pin_slot(state, session).await, Ok(None))
+    // Nor may a change that failed and took the index with it make one of it.
+    state.device.kept_way(session).is_some()
+        || state.device.awaits_new_pin(session).is_some()
+        || !matches!(device_slot(state, session).await, Ok(None))
+        || !matches!(pin_slot(state, session).await, Ok(None))
 }
 
 /// The PIN slot of the session's vault when it is a PIN wallet
@@ -1064,17 +1068,44 @@ enum WayBackIn {
     Phrase,
 }
 
+/// Puts the index back byte for byte after a restore that did not happen: its slot may be marked, and
+/// that says that a typed passphrase opens the vault too. Where one that could not be read can't be put
+/// back, the wallet still opens with its phrase only, unless its PIN does.
+async fn put_back(state: &AppState, session: &Arc<NetworkSession>, kind: SlotKind, index: Option<Vec<u8>>, unread: bool) {
+    let Some(bytes) = index else { return };
+    if state.device.restore_index(session.data_dir(), kind, bytes).await || !unread {
+        return;
+    }
+    let pin = kind == SlotKind::Pin;
+    if pin || matches!(pin_slot(state, session).await, Ok(None)) {
+        state.device.keep_way(session, KeptWay::Phrase { pin });
+    }
+}
+
+/// Whether the vault whose lost key a new PIN replaces is a PIN wallet's, or was before a try that failed.
+async fn was_pin_wallet(state: &AppState, session: &NetworkSession) -> bool {
+    match (state.device.kept_way(session), state.device.awaits_new_pin(session)) {
+        (Some(KeptWay::NewPin { pin } | KeptWay::Phrase { pin }), _) | (None, Some(pin)) => pin,
+        (None, None) => !matches!(pin_slot(state, session).await, Ok(None)),
+    }
+}
+
 /// See [`WayBackIn`]. No prompt; an answer to act on is read under the
 /// [`PinLimit`]. A key whose state can't be read is not lost.
 async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBackIn, AppError> {
     let unreadable = |e: &AppError| e.code_str() == AppCode::DeviceUnlockKeyLost.as_str();
+    let kept = state.device.kept_way(session);
+    if matches!(kept, Some(KeptWay::Phrase { .. })) {
+        return Ok(WayBackIn::Phrase);
+    }
     let pin = match pin_slot(state, session).await {
         Ok(slot) => slot,
         Err(e) if unreadable(&e) => return Ok(WayBackIn::Phrase),
         Err(e) => return Err(e),
     };
-    let awaited = state.device.awaits_new_pin(session);
+    let awaited = kept.is_some() || state.device.awaits_new_pin(session).is_some();
     let lost = match &pin {
+        _ if kept.is_some() => true,
         Some(pin) if state.device.is_unproven(session, pin) => true,
         Some(pin) if key_is_lost(state, pin).await => {
             let vault_id = session.vault().vault_id();
@@ -1086,10 +1117,9 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
             }
         }
         Some(pin) => pin_reads_destroyed(state, session, pin).await?,
-        None if awaited => true,
         None => match device_slot(state, session).await {
             Ok(Some(device)) => key_is_lost(state, &device).await,
-            Ok(None) => false,
+            Ok(None) => awaited,
             Err(e) if unreadable(&e) => return Ok(WayBackIn::Phrase),
             Err(e) => return Err(e),
         },
@@ -1106,7 +1136,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
     let certain = status.state == dw_vault::LockState::Unlocked
         && asks
         && !pin.as_ref().is_some_and(|pin| state.device.may_be_spent(pin))
-        && a_phrase_is_pending(session, pin.is_some() || awaited, state.device.new_pin_stays(session));
+        && a_phrase_is_pending(session, was_pin_wallet(state, session).await, state.device.new_pin_stays(session));
     Ok(if certain { WayBackIn::NewPin } else { WayBackIn::Phrase })
 }
 
@@ -1411,7 +1441,7 @@ fn not_protected() -> AppError {
 /// against the device unlock's own throttle. An index that can't be read
 /// refuses it too, as [`device_protected`] does.
 pub(crate) async fn refuse_typed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
-    if is_pin_wallet(state, session).await? {
+    if is_pin_wallet(state, session).await? || state.device.kept_way(session).is_some() {
         return Err(pin_required());
     }
     match device_slot(state, session).await? {
@@ -1561,6 +1591,12 @@ async fn device_unlock_status_of(
         && let Ok(pin) = state.device.pin_state(&pin, cap).await
     {
         device.pin_attempts_left = pin.attempts_left;
+    }
+    // The index that would say so could not be put back.
+    if let Some(way) = state.device.kept_way(session) {
+        device.protected = true;
+        device.pin |= matches!(way, KeptWay::NewPin { pin: true } | KeptWay::Phrase { pin: true });
+        device.key_lost = true;
     }
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
     let asks = device.key_lost || state.device.settled(session).is_err();
@@ -2797,6 +2833,7 @@ commands! {
             Err(e) => {
                 let e = AppError::from(e);
                 if may_have_written(&e) {
+                    state.device.await_new_pin(&session, false);
                     state.device.hold_unsettled(&session);
                     return Err(e);
                 }
@@ -2835,13 +2872,12 @@ commands! {
         let _changes = state.device.changes().await;
         settled_for_restore(&state, &session).await?;
         let dir = session.data_dir().to_owned();
-        // An index that can't be read is put back as it was if the recovery doesn't happen, so
-        // the wallet still reads as device-protected and takes no typed guesses.
+        // The index is put back as it was if the recovery doesn't happen: one that can't be read still
+        // says that the wallet is device-protected and takes no typed guesses, and a mark stays.
+        let index = state.device.index_bytes(&dir, SlotKind::Device).await?;
         let (previous, unread) = match device_slot(&state, &session).await {
-            Ok(previous) => (previous, None),
-            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
-                (None, state.device.index_bytes(&dir, SlotKind::Device).await?)
-            }
+            Ok(previous) => (previous, false),
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => (None, true),
             Err(e) => return Err(e),
         };
         let before = session.vault().vault_id();
@@ -2853,9 +2889,7 @@ commands! {
         {
             Ok(label) => label,
             Err(e) => {
-                if let Some(bytes) = unread {
-                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
-                }
+                put_back(&state, &session, SlotKind::Device, index, unread).await;
                 return Err(e);
             }
         };
@@ -2878,9 +2912,7 @@ commands! {
             }
             (result, _) => {
                 state.device.abandon(&dir, SlotKind::Device, label).await;
-                if let Some(bytes) = unread {
-                    state.device.restore_index(&dir, SlotKind::Device, bytes).await;
-                }
+                put_back(&state, &session, SlotKind::Device, index, unread).await;
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
@@ -3141,11 +3173,18 @@ commands! {
         let old = state.device.pin_slots_to_replace(&dir, &vault_id).await?;
         let index = state.device.index_bytes(&dir, SlotKind::Pin).await?;
         let secret = DeviceSecret::generate()?;
+        let was_pin = was_pin_wallet(&state, &session).await;
         // Until the new slot is in force, or the old one named again.
         let _replacing = state.device.replacing_pin();
         let restore = async |state: &AppState| {
             if let Some(bytes) = index {
                 state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
+            }
+            // With nothing in the index, nothing would say that a new PIN is due: it was, a moment ago.
+            if matches!(pin_slot(state, &session).await, Ok(None))
+                && !matches!(way_back_in(state, &session).await, Ok(WayBackIn::NewPin))
+            {
+                state.device.keep_way(&session, KeptWay::NewPin { pin: was_pin });
             }
         };
         let label = match state.device.create_pin_in(&turn, &dir, &secret, &pin).await {
@@ -3166,7 +3205,8 @@ commands! {
             let e = AppError::from(e);
             if may_have_written(&e) {
                 tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending and a new PIN due");
-                state.device.hold_unproven(&session, label, old);
+                state.device.hold_unproven(label, old);
+                state.device.await_new_pin(&session, was_pin);
                 state.device.hold_unsettled(&session);
                 return Err(new_pin_unsaved());
             }
@@ -3225,6 +3265,7 @@ commands! {
             Err(e) => {
                 let e = AppError::from(e);
                 if may_have_written(&e) {
+                    state.device.await_new_pin(&session, true);
                     state.device.hold_unsettled(&session);
                     return Err(e);
                 }
@@ -3347,11 +3388,10 @@ commands! {
         let _changes = state.device.changes().await;
         settled_for_restore(&state, &session).await?;
         let dir = session.data_dir().to_owned();
+        let index = state.device.index_bytes(&dir, SlotKind::Pin).await?;
         let (previous, unread) = match pin_slot(&state, &session).await {
-            Ok(previous) => (previous, None),
-            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => {
-                (None, state.device.index_bytes(&dir, SlotKind::Pin).await?)
-            }
+            Ok(previous) => (previous, false),
+            Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => (None, true),
             Err(e) => return Err(e),
         };
         let before = session.vault().vault_id();
@@ -3363,9 +3403,7 @@ commands! {
         {
             Ok(label) => label,
             Err(e) => {
-                if let Some(bytes) = unread {
-                    state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
-                }
+                put_back(&state, &session, SlotKind::Pin, index, unread).await;
                 return Err(e);
             }
         };
@@ -3389,9 +3427,7 @@ commands! {
             }
             (result, _) => {
                 state.device.abandon(&dir, SlotKind::Pin, label).await;
-                if let Some(bytes) = unread {
-                    state.device.restore_index(&dir, SlotKind::Pin, bytes).await;
-                }
+                put_back(&state, &session, SlotKind::Pin, index, unread).await;
                 result?;
                 return Err(AppError::new(EngineCode::Internal, "the recovered vault has no id"));
             }
