@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, authorize, expectNoCreateUnsigned, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -125,7 +125,7 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
   await expect(sheet.locator(".contact-avatar")).toHaveText("BB");
   await expect(sheet).toContainText("Lunch");
   // The contact's address exists only once prepared: no unsigned contact payment.
-  await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   await expect(sheet.getByTestId("pay-confirm-send")).toHaveText("Send");
   await send(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
@@ -145,8 +145,8 @@ for (const theme of FUNCTIONAL_THEMES) {
       await fillAmount(page, "0.01");
       const sheet = page.getByTestId("pay-confirm");
       await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
-      const question = payee === GRACE ? `Accept ${GRACE}'s contact request and send this payment?` : "Do you want to send this payment?";
-      await expect(sheet).toContainText(question);
+      const question = sheet.locator(".confirm-question");
+      await (payee === GRACE ? expect(question).toHaveText(`Accept ${GRACE}'s contact request and send this payment?`) : expect(question).toHaveCount(0));
       await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(payee === GRACE ? 1 : 0);
       // The status region is there, empty, before the wallet changes, so the reason is announced when it fills.
       const status = sheet.getByTestId("pay-confirm-watch-only-status");
@@ -164,7 +164,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(sheet).not.toContainText("PSBT");
       await expect(status).toHaveText("A watch-only wallet cannot pay contacts.");
       await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText("A watch-only wallet cannot pay contacts.");
-      await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+      await expectNoCreateUnsigned(page);
       await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
       await expect(sheet.getByTestId("pay-confirm-cancel")).toBeVisible();
       expect(await seriousAxeViolations(page)).toEqual([]);

@@ -300,7 +300,6 @@ test.describe("Pay's confirm sheet warns about fees", () => {
     await expect(page.getByTestId("pay-confirm").getByRole("status").filter({ hasText: "Sending…" })).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toBeHidden();
     await expect(page.getByTestId("pay-confirm-cancel")).toBeHidden();
-    await expect(page.getByTestId("pay-confirm-unsigned")).toBeHidden();
   });
 
   test("22% of a small payment says so", async ({ page }) => {

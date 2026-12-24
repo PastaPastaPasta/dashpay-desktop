@@ -24,6 +24,7 @@ scripts/sign-stable-release*.sh
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
+ci/github/nightly-decide*.sh
 ci/github/pr-jobs*.sh
 ci/github/rust-tests.sh
 ci/github/nextest-inventory.py
@@ -80,6 +81,8 @@ rust/bin/dwcli/**
 rust/crates/dw-fs/**
 rust/crates/dw-desktop/src/uri_schemes.rs
 rust/crates/dw-desktop/src/qr.rs
+rust/crates/dw-desktop/src/qr/**
+rust/vendor/rqrr/**
 
 # The console: sendtoaddress, walletpassphrase and the other RPC-style wallet commands.
 rust/crates/dw-console/**

@@ -622,7 +622,8 @@ TopIntro  Send  /  "Send Dash to a Dash address" (new)
                Total        0.25000374 Ð   (= 250.00374 mDASH …)
   [ Cancel ] tintedGray L (default, Return)      [ Send ] filledBlue L (takes no press for 0.6 s; no countdown)
   ```
-  PSBT variant adds [Create Unsigned] tintedBlue L. Amounts at full precision (iOS uses 8 digits here for
+  As built: no question line, and Using, the fee target and [Create Unsigned] sit in a Details sheet (a fee or
+  coins the user chose stay on the review). A PSBT review has [Create Unsigned] filledBlue L in place of Send. Amounts at full precision (iOS uses 8 digits here for
   the same reason: a confirm that names a rounded fee is wrong).
 - **Result**: iOS shows the new transaction's detail screen (`SuccessTxDetailViewController`, in
   `Tx/Details/TxDetailViewController.swift`) with a [Close] button. Desktop: `ResultView` success = green
