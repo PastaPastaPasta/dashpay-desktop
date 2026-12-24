@@ -143,12 +143,14 @@ export function localeCurrency(locale: string | undefined): string {
   return (region && REGION_CURRENCY[region]) || "USD";
 }
 
-const EURO = "AD AT BE CY DE EE ES FI FR GR HR IE IT LT LU LV MC ME MT NL PT SI SK SM VA XK".split(" ");
+const EURO = "AD AT AX BE BG BL CY DE EA EE ES FI FR GF GP GR HR IC IE IT LT LU LV MC ME MF MQ MT NL PM PT RE SI SK SM TF VA XK YT".split(" ");
+const EAST_CARIBBEAN = "AG AI DM GD KN LC MS VC".split(" ");
 
-const REGION_CURRENCY: Record<string, string> = {
+export const REGION_CURRENCY: Record<string, string> = {
   ...Object.fromEntries(EURO.map((r) => [r, "EUR"])),
+  ...Object.fromEntries(EAST_CARIBBEAN.map((r) => [r, "XCD"])),
   AE: "AED", AF: "AFN", AL: "ALL", AM: "AMD", AO: "AOA", AR: "ARS", AU: "AUD", AZ: "AZN", BA: "BAM", BB: "BBD",
-  BD: "BDT", BG: "BGN", BH: "BHD", BI: "BIF", BM: "BMD", BN: "BND", BO: "BOB", BR: "BRL", BS: "BSD", BT: "BTN",
+  BD: "BDT", BH: "BHD", BI: "BIF", BM: "BMD", BN: "BND", BO: "BOB", BR: "BRL", BS: "BSD", BT: "BTN",
   BW: "BWP", BY: "BYN", BZ: "BZD", CA: "CAD", CD: "CDF", CH: "CHF", CL: "CLP", CN: "CNY", CO: "COP", CR: "CRC",
   CU: "CUP", CV: "CVE", CZ: "CZK", DJ: "DJF", DK: "DKK", DO: "DOP", DZ: "DZD", EG: "EGP", ER: "ERN", ET: "ETB",
   FJ: "FJD", GB: "GBP", GE: "GEL", GH: "GHS", GM: "GMD", GN: "GNF", GT: "GTQ", GY: "GYD", HK: "HKD", HN: "HNL",
@@ -164,4 +166,9 @@ const REGION_CURRENCY: Record<string, string> = {
   CM: "XAF", CF: "XAF", TD: "XAF", CG: "XAF", GQ: "XAF", GA: "XAF",
   BJ: "XOF", BF: "XOF", CI: "XOF", GW: "XOF", ML: "XOF", NE: "XOF", SN: "XOF", TG: "XOF",
   PF: "XPF", NC: "XPF", WF: "XPF", EC: "USD", PR: "USD",
+  // Territories and small states on a larger neighbour's money, or their own. A region left out starts in USD: it uses it,
+  // or no price source quotes its currency (Curaçao, Sint Maarten, Sierra Leone, Zimbabwe).
+  AW: "AWG", BV: "NOK", CC: "AUD", CK: "NZD", CX: "AUD", EH: "MAD", FK: "FKP", FO: "DKK", GG: "GBP", GI: "GIP",
+  GL: "DKK", GS: "GBP", HM: "AUD", IM: "GBP", JE: "GBP", KI: "AUD", KP: "KPW", LI: "CHF", LS: "ZAR", NF: "AUD",
+  NR: "AUD", NU: "NZD", PN: "NZD", PS: "ILS", SH: "SHP", SJ: "NOK", ST: "STN", SZ: "SZL", TK: "NZD", TV: "AUD",
 };

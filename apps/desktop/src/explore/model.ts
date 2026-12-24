@@ -10,7 +10,7 @@ export type DistanceUnit = "km" | "mi";
 
 const KM_PER_MI = 1.609344;
 /** Regions that give road distances in miles. */
-const MILE_REGIONS = new Set(["US", "GB", "LR", "MM"]);
+const MILE_REGIONS = new Set(["US", "GB", "GG", "IM", "JE", "LR", "MM"]);
 
 export function distanceUnit(locale: string | undefined = regionLocale()): DistanceUnit {
   if (!locale) return "km";

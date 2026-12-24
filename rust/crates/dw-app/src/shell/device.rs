@@ -604,10 +604,11 @@ mod tests {
                 .output()
                 .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
                 .unwrap_or_default();
-            let named = set.split('@').next().and_then(|id| id.rsplit_once('_'));
-            if named.is_some_and(|(_, area)| country(area).is_some()) {
-                assert!(system_region().is_some(), "{set}");
+            let named = set.rsplit_once('_').and_then(|(_, area)| country(area));
+            if named.is_some() {
+                assert_eq!(system_region(), named, "{set}");
             }
+            assert_eq!(DeviceInfo::desktop().region, system_region());
         }
         if cfg!(not(target_os = "macos")) {
             let json = serde_json::to_value(DeviceInfo::desktop()).unwrap();

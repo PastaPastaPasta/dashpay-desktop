@@ -79,6 +79,15 @@ describe("the first local currency", () => {
     expect(first()).toEqual(["CHF", "km"]);
     inRegion("DE", "en-US");
     expect(first()).toEqual(["EUR", "km"]);
+    // Territories WebKit folds into a large country: they keep its money, or have their own.
+    inRegion("RE", "fr-FR");
+    expect(first()).toEqual(["EUR", "km"]);
+    inRegion("JE", "en-GB");
+    expect(first()).toEqual(["GBP", "mi"]);
+    inRegion("LI", "de-DE");
+    expect(first()).toEqual(["CHF", "km"]);
+    inRegion("BG", "en-GB");
+    expect(first()).toEqual(["EUR", "km"]);
     // A country the app has no currency for, and no country at all.
     inRegion("AQ", "en-GB");
     expect(first()).toEqual(["USD", "km"]);
