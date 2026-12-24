@@ -15,13 +15,15 @@
 //! OS (on macOS too, not the predefined item), so it opens the renderer's
 //! dialog.
 
+use std::sync::Arc;
+
 use tauri::menu::{
     CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder,
     PredefinedMenuItem, SubmenuBuilder,
 };
 use tauri::{AppHandle, Manager, Runtime};
 
-use super::texts::{follow, say};
+use super::texts::{Retitle, follow, say};
 use super::{Route, ShellCommand, ShellEvent, ToolsTab};
 
 /// What a menu item does.
@@ -225,6 +227,7 @@ fn row(id: &str) -> &'static Item {
 pub(super) fn menu_item<R: Runtime, M: Manager<R>>(
     manager: &M,
     id: &str,
+    shown: &mut Vec<Retitle>,
 ) -> tauri::Result<MenuItem<R>> {
     let item = row(id);
     let mut b = MenuItemBuilder::with_id(item.id, say(item.label));
@@ -232,10 +235,10 @@ pub(super) fn menu_item<R: Runtime, M: Manager<R>>(
         b = b.accelerator(a);
     }
     let built = b.build(manager)?;
-    let shown = built.clone();
-    follow(move || {
-        let _ = shown.set_text(say(item.label));
-    });
+    let it = built.clone();
+    shown.push(Arc::new(move || {
+        let _ = it.set_text(say(item.label));
+    }));
     Ok(built)
 }
 
@@ -428,13 +431,14 @@ pub fn build<R: Runtime>(app: &AppHandle<R>) -> tauri::Result<Menu<R>> {
 /// The native menus of [`bar`].
 fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
+    let mut shown: Vec<Retitle> = Vec::new();
     let (mut lock, mut discreet) = (None, None);
     for (title, entries) in bar(mac) {
         let mut sub = SubmenuBuilder::new(app, say(title));
         for entry in entries {
             sub = match entry {
                 Entry::Item(id) => {
-                    let item = menu_item(app, id)?;
+                    let item = menu_item(app, id, &mut shown)?;
                     if id == "wallet.lock" {
                         // Enabled once the renderer says it can lock.
                         item.set_enabled(false)?;
@@ -449,29 +453,30 @@ fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
                         .accelerator(r.accelerator.unwrap_or_default())
                         .build(app)?;
                     discreet = Some(item.clone());
-                    let shown = item.clone();
-                    follow(move || {
-                        let _ = shown.set_text(say(r.label));
-                    });
+                    let it = item.clone();
+                    shown.push(Arc::new(move || {
+                        let _ = it.set_text(say(r.label));
+                    }));
                     sub.item(&item)
                 }
                 Entry::Separator => sub.separator(),
                 Entry::Native(n) => {
                     let item = n.item(app)?;
                     let sub = sub.item(&item);
-                    follow(move || {
+                    shown.push(Arc::new(move || {
                         let _ = item.set_text(say(n.label()));
-                    });
+                    }));
                     sub
                 }
             };
         }
         let sub = sub.build()?;
         menu.append(&sub)?;
-        follow(move || {
+        shown.push(Arc::new(move || {
             let _ = sub.set_text(say(title));
-        });
+        }));
     }
+    follow("bar", shown);
     if let (Some(shell), Some(lock), Some(discreet)) = (super::shell(app), lock, discreet) {
         shell.on_sync(Box::new(move |s| {
             let _ = lock.set_enabled(s.can_lock);

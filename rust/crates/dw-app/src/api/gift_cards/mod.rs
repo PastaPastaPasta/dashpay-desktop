@@ -1189,8 +1189,10 @@ fn declined(message: &'static str, said: Option<String>) -> AppError {
 /// or anything that looks like a token, a card code or an email address.
 fn company_words(raw: &str) -> Option<String> {
     const MAX_CHARS: usize = 160;
+    // A company's answer may be megabytes long.
+    const MAX_READ: usize = 4_000;
     const NOTHING: [&str; 5] = ["", "internal", "internal server", "unknown", "failed"];
-    let spaced: String = raw.chars().map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let spaced: String = raw.chars().take(MAX_READ).map(|c| if c.is_control() { ' ' } else { c }).collect();
     let one_line = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
     // The app sets it in quotation marks, which it must not close.
     let plain = dw_uri::text::strip_display_controls(&one_line, None)?

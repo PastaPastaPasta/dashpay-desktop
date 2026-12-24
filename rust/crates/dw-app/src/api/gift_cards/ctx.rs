@@ -765,5 +765,8 @@ mod tests {
         let long = company_words(&"many words here, ".repeat(40)).unwrap();
         assert!(long.chars().count() <= 161 && long.ends_with(" here, many…"), "{long}");
         assert_eq!(company_words(&format!("no such token {}", "ab".repeat(30))), None);
+        // Megabytes of it are read no further than the quote can need.
+        let endless = company_words(&"many words here, ".repeat(1_000_000)).unwrap();
+        assert_eq!(endless, long);
     }
 }
