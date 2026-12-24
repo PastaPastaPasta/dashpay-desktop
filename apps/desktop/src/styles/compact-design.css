@@ -2426,6 +2426,7 @@
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown {
+    container: hero-strip / inline-size;
     flex-direction: row;
     margin-top: var(--dw-space-s);
     overflow-x: auto;
@@ -2488,14 +2489,6 @@
     height: 18px;
   }
 
-  /* On the narrowest phones the cells close up, so three amounts fit side by side at the largest text size. */
-  @media (max-width: 339px) {
-    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
-      column-gap: 2px;
-      padding-inline: 3px;
-    }
-  }
-
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-amounts, .breakdown-cell > .breakdown-amount) {
     grid-row: 1;
     grid-column: 2;
@@ -2531,6 +2524,39 @@
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-amounts .amount {
     font-size: var(--ph-footnote-size);
     white-space: nowrap;
+  }
+
+  /* Too narrow for three glyphs and amounts in a row, by its own width (text size counted): each glyph goes over its
+     amount. */
+  @container hero-strip (max-width: 14em) {
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell {
+      grid-template-columns: auto auto;
+      grid-template-rows: auto auto auto;
+      justify-items: center;
+      padding: var(--dw-space-xs) var(--dw-space-xxs);
+    }
+
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-icon {
+      grid-row: 1;
+      grid-column: 1 / span 2;
+    }
+
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown :is(.breakdown-amounts, .breakdown-cell > .breakdown-amount) {
+      grid-row: 2;
+      grid-column: 1;
+    }
+
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell > .breakdown-title,
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-cell:is(:has(> .breakdown-subtitle:empty), [data-syncing]) > .breakdown-title {
+      grid-row: 2;
+      grid-column: 2;
+    }
+
+    [data-layout="compact"] .page-overview .hero-band .hero-breakdown .breakdown-subtitle {
+      grid-row: 3;
+      grid-column: 1 / span 2;
+      text-align: center;
+    }
   }
 
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :first-child .breakdown-cell,

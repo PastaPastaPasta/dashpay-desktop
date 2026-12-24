@@ -9,14 +9,16 @@ import { openPhone, settle } from "./phone";
 const wrong = (page: Page) =>
   page.getByTestId("hero-breakdown").evaluate((strip) => {
     const drawn = [...strip.querySelectorAll(".breakdown-cell")].map((cell) => {
-      const boxes = [cell.querySelector(".breakdown-icon")!.getBoundingClientRect()];
-      for (const text of cell.querySelectorAll(".breakdown-amounts .amount-number, .breakdown-subtitle")) {
-        if (!text.textContent!.trim()) continue;
+      const boxes = [...cell.querySelectorAll(".breakdown-icon, .glyph")].map((el) => el.getBoundingClientRect());
+      const walk = document.createTreeWalker(cell, NodeFilter.SHOW_TEXT);
+      for (let node = walk.nextNode(); node; node = walk.nextNode()) {
+        const el = node.parentElement!;
+        // Text for a screen reader alone is a pixel wide; a balance being hidden or shown is drawn twice.
+        if (!node.textContent!.trim() || !el.checkVisibility({ opacityProperty: true, visibilityProperty: true }) || el.closest("[inert]") || el.getBoundingClientRect().width <= 1) continue;
         const range = document.createRange();
-        range.selectNodeContents(text);
+        range.selectNodeContents(node);
         boxes.push(...[...range.getClientRects()].filter((r) => r.width > 1 && r.height > 3));
       }
-      for (const unit of cell.querySelectorAll(".breakdown-amounts svg")) boxes.push(unit.getBoundingClientRect());
       const seen = boxes.filter((b) => b.width > 0);
       return { name: cell.getAttribute("data-testid"), left: Math.min(...seen.map((b) => b.left)), right: Math.max(...seen.map((b) => b.right)) };
     });
@@ -47,7 +49,7 @@ for (const width of [320, 360])
     // Longer amounts than the fixture's, in the same line.
     await page.getByTestId("hero-breakdown").evaluate((strip) => {
       const amounts = ["1234.56", "210.25", "10.40"];
-      for (const [i, cell] of [...strip.querySelectorAll(".breakdown-cell")].entries()) for (const text of cell.querySelectorAll(".amount-number")) text.textContent = amounts[i];
+      for (const [i, cell] of [...strip.querySelectorAll(".breakdown-cell")].entries()) for (const text of cell.querySelectorAll(".breakdown-amounts .amount-number")) text.textContent = amounts[i];
     });
     await settle(page);
     found.push(...(await wrong(page)).map((what) => `longer amounts ×1.5: ${what}`));
