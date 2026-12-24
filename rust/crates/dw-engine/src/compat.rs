@@ -301,7 +301,8 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
                 Err(
                     e @ (WalletDatError::RangeTooLarge
                     | WalletDatError::ExtraHdAccount(_)
-                    | WalletDatError::NotFlushed(_)),
+                    | WalletDatError::NotFlushed(_)
+                    | WalletDatError::Corrupt(_)),
                 ) => {
                     return Err(walletdat_failure(e));
                 }

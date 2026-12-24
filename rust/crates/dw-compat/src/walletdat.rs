@@ -905,10 +905,32 @@ fn pending_log(path: &Path) -> Option<PathBuf> {
     })
 }
 
+/// The pages the header counts and those the file has, where they differ. A
+/// copy made during a write has more: the header is written last.
+fn page_counts(path: &Path) -> Option<(u64, u64)> {
+    use std::io::Read as _;
+    let mut head = [0u8; 100];
+    let mut file = std::fs::File::open(path).ok()?;
+    file.read_exact(&mut head).ok()?;
+    let be32 = |at: usize| u32::from_be_bytes([head[at], head[at + 1], head[at + 2], head[at + 3]]);
+    let size = match u16::from_be_bytes([head[16], head[17]]) {
+        1 => 65_536,
+        size => u64::from(size),
+    };
+    // The count holds only where both change numbers agree (file format, 1.3.7).
+    if size == 0 || be32(28) == 0 || be32(24) != be32(92) {
+        return None;
+    }
+    let (counted, there) = (u64::from(be32(28)), file.metadata().ok()?.len() / size);
+    (counted != there).then_some((counted, there))
+}
+
 /// Opens `path` read-only and immutable and reads the records an import
 /// needs. Fails with `Unsupported` for a SQLite file that is not a wallet,
 /// and with `NotFlushed` while a non-empty `-wal` or `-journal` file sits
-/// next to it (close Dash Core first).
+/// next to it (close Dash Core first) or the file has pages its header does
+/// not count. One that SQLite's own check fails is `Corrupt`, as Dash Core
+/// refuses it at every start: rows on a lost page would only be missing.
 pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     if let Some(log) = pending_log(path) {
         return Err(WalletDatError::NotFlushed(format!(
@@ -919,6 +941,17 @@ pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
                 .unwrap_or_default()
         )));
     }
+    match page_counts(path) {
+        Some((counted, there)) if there > counted => {
+            return Err(WalletDatError::NotFlushed(format!(
+                "{there} pages, {counted} written; copy it again with Dash Core closed"
+            )));
+        }
+        Some((counted, there)) => {
+            return Err(corrupt(format!("cut off after page {there} of {counted}")));
+        }
+        None => {}
+    }
     let uri = sqlite_uri(path)?;
     let conn = rusqlite::Connection::open_with_flags(
         uri,
@@ -928,6 +961,12 @@ pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     let mut stmt = conn
         .prepare("SELECT key, value FROM main")
         .map_err(|e| WalletDatError::Unsupported(format!("no wallet table: {e}")))?;
+    let check: String = conn
+        .query_row("PRAGMA integrity_check(1)", [], |r| r.get(0))
+        .map_err(|e| corrupt(e.to_string()))?;
+    if check != "ok" {
+        return Err(corrupt(format!("integrity check: {check}")));
+    }
     let rows = stmt
         .query_map([], |r| {
             Ok((r.get::<_, Vec<u8>>(0)?, r.get::<_, Vec<u8>>(1)?))
@@ -2144,6 +2183,29 @@ mod tests {
             "we%3Fird%20%23dir%20%2541"
         };
         assert!(uri.contains(encoded), "{uri}");
+
+        // A copy made during a write: more pages than the header counts, or fewer when cut short.
+        let whole = std::fs::read(&path).unwrap();
+        let torn = odd.join("torn.dat");
+        std::fs::write(&torn, [&whole[..], &[0u8; 4096]].concat()).unwrap();
+        assert!(matches!(
+            read_sqlite(&torn),
+            Err(WalletDatError::NotFlushed(_))
+        ));
+        std::fs::write(&torn, &whole[..whole.len() - 4096]).unwrap();
+        assert!(matches!(
+            read_sqlite(&torn),
+            Err(WalletDatError::Corrupt(_))
+        ));
+        // Old and new pages mixed at the same length: the table's last page is an older, empty one.
+        let mut mixed = whole.clone();
+        let last = mixed.len() - 4096;
+        mixed[last..].fill(0);
+        std::fs::write(&torn, &mixed).unwrap();
+        assert!(matches!(
+            read_sqlite(&torn),
+            Err(WalletDatError::Corrupt(_))
+        ));
 
         // An empty -wal is harmless; a non-empty one is reported.
         let wal = odd.join("wallet.dat-wal");
