@@ -324,11 +324,11 @@
 
 /* Swap: the step's name is whole, "All swaps" under it where both don't fit; and the coin, never over its arrow,
    goes under the row's words where both don't fit. */
-[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-panel-head:has(> .dex-steps) {
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-panel-head:has(> .dex-steps) {
   flex-wrap: wrap;
 }
 
-[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-step.is-active {
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-step.is-active {
   white-space: normal;
 }
 
