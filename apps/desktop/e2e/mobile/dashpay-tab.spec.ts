@@ -39,6 +39,13 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-cost-details")).toBeVisible();
 }
 
+async function payFromDash(page: Page) {
+  await page.getByTestId("registration-source").tap();
+  const sheet = page.getByTestId("registration-source-sheet");
+  await sheet.getByTestId("pay-with-core").tap();
+  await expect(sheet).toHaveCount(0);
+}
+
 /** The cost card's Details, open: the parts under its one line. */
 async function costDetails(page: Page) {
   await page.getByTestId("registration-cost-details").tap();
@@ -137,6 +144,7 @@ test.describe("the join price", () => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
+    await payFromDash(page);
     await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42");
     await expect(page.getByTestId("registration-offer")).not.toContainText("Friends find you");
     await expect(page.getByTestId("registration-offer-includes")).toHaveCount(0);
@@ -188,6 +196,7 @@ test.describe("the join price", () => {
   test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
+    await payFromDash(page);
     await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect((await costDetails(page)).getByTestId("registration-name-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();
