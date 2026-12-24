@@ -266,7 +266,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     return card("error", "danger", INFO_COPY.error, { line: i.syncError });
   }
   const found = (i.status?.kind === "ready" || i.status?.kind === "contestPending") && NO_IDENTITY.has(s.startup);
-  const verdict = STARTUP_TEXT[found ? "ready" : s.startup];
+  const waits = !found && i.awaitsNetwork && PLATFORM_UNANSWERED.has(s.startup);
+  const verdict = waits ? { value: t("shell.sync.items.network") } : STARTUP_TEXT[found ? "ready" : s.startup];
   const pendingTitle = t("tools.dashpayInfo.pendingContacts");
   const rows: InfoRow[] = [
     { title: t("tools.dashpayInfo.identityScan"), ...verdict },
@@ -301,8 +302,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     const look = (state: DashPayInfoState, tone: DashPayInfoTone, headline: string, rest: Partial<DashPayInfo> = {}) =>
       at(state, tone, headline, { syncNow: held(INFO_COPY.heldNoIdentityYet), ...rest });
     if (s.startup === "seedBindingUnverified") return look("failed", "danger", COPY.unverified.title, { line: COPY.unverified.message });
-    if (PLATFORM_UNANSWERED.has(s.startup))
-      return i.awaitsNetwork ? look("starting", "neutral", COPY.looking.title, { line: t("shell.sync.items.network") }) : look("failed", "danger", COPY.lookFailed.title, { line: t("dashpay.card.looksAgainShortly") });
+    if (waits) return look("starting", "neutral", COPY.looking.title, { line: t("shell.sync.items.network") });
+    if (PLATFORM_UNANSWERED.has(s.startup)) return look("failed", "danger", COPY.lookFailed.title, { line: t("dashpay.card.looksAgainShortly") });
     if (FAILED.has(s.startup)) return look("failed", "danger", COPY.lookFailed.title, { line: COPY.lookFailed.message });
     if (s.startup === "notRun") return look("notStarted", "neutral", COPY.notStarted.title, { line: COPY.notStarted.message });
     if (s.startup === "identityUnsettled") return look("starting", "neutral", COPY.unlockToLook.title, { line: COPY.unlockToLook.message });

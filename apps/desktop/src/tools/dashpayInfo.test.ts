@@ -120,7 +120,11 @@ describe("the card's state (D2)", () => {
       // Before masternode sync nothing on Platform can be verified, so it waits.
       const waits = dashpayInfo(inputs({ sync: sync({ startup }), status: { kind: "startupIncomplete", startup }, awaitsNetwork: true }));
       if (startup === "partialAccountsPending") expect(waits.state).toBe("failed");
-      else expect(waits, startup).toMatchObject({ state: "starting", tone: "neutral", headline: COPY.looking.title, line: "Waiting for the Dash network", syncNow: { disabled: true } });
+      else {
+        expect(waits, startup).toMatchObject({ state: "starting", tone: "neutral", headline: COPY.looking.title, line: "Waiting for the Dash network", syncNow: { disabled: true } });
+        expect(waits.rows[0]).toEqual({ title: "Identity scan", value: "Waiting for the Dash network" });
+        expect(c.rows[0]!.note).toBe("It looks again shortly.");
+      }
       // The status unread: the bring-up's outcome decides (D7).
       expect(stateOf({ sync: sync({ startup }), status: undefined }), startup).toBe("failed");
     }
