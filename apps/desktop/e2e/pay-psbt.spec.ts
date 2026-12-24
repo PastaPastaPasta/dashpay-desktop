@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, selectWallet, type Theme, openPaySection } from "./helpers";
+import { expectNoCreateUnsigned, fixtureUrl, openConfirmDetails, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, selectWallet, type Theme, openPaySection } from "./helpers";
 import { SECOND_WALLET_ID } from "../src/fixture/scenarios";
 import { PAYEE } from "./wallet";
 
@@ -168,7 +168,8 @@ test("P15: after Advanced's unsigned review is cancelled, Review confirms a paym
   const sheet = page.getByTestId("pay-confirm");
   await expect(sheet.getByRole("heading", { name: "Confirm payment" })).toBeVisible();
   await expect(page.getByTestId("pay-confirm-send")).toBeVisible();
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveClass(/dash-button-tintedBlue/);
+  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expect((await openConfirmDetails(page)).getByTestId("pay-confirm-unsigned")).toHaveClass(/dash-button-tintedBlue/);
 });
 
 test("P15: a PSBT that arrives after the user left Pay is neither copied nor opened in Tools", async ({ page }) => {
@@ -247,7 +248,7 @@ async function reviewTrezor(page: Page, theme: Theme, addNote = false) {
   await expect(sheet).toContainText("Approving on the device sends the payment.");
   await expect(sheet).not.toContainText(/watch-only|unsigned|PSBT/i);
   await expect(page.getByTestId("pay-confirm-address")).toContainText(PAYEE);
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   await expect(page.getByTestId("pay-confirm-send")).toHaveText("Confirm on Trezor");
   return errors;
 }

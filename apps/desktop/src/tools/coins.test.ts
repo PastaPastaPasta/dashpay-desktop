@@ -173,7 +173,7 @@ describe("Coin Selection (QT-069…074)", () => {
     const { m, api } = selection([utxo(1, 10_000_000), utxo(2, 5_000_000)]);
     m.toggleAll();
     await vi.waitFor(() => expect(m.summary).not.toBeNull());
-    expect(api.coinSelectionSummary).toHaveBeenLastCalledWith(WALLET_A, expect.any(Array), [], { kind: "recommended", targetBlocks: 6 });
+    expect(api.coinSelectionSummary).toHaveBeenLastCalledWith(WALLET_A, expect.any(Array), [], null, { kind: "recommended", targetBlocks: 6 });
     expect(api.coinSelectionSummary.mock.lastCall?.[1]).toHaveLength(2);
     expect(m.summary).toMatchObject({ quantity: 2, amount: 15_000_000, bytes: 340, fee: 340, afterFee: 14_999_660 });
     expect(CoinText.tolerance(m.summary!.feeTolerancePerInput)).toBe("Can vary +/- 2 duffs per input.");
