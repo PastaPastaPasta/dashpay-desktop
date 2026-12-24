@@ -185,6 +185,10 @@ export const settings = {
     writeBackup: "Write backup",
     importFileTitle: "Import a wallet file",
     filePathLabel: "The file's full path",
+    enterFilePath: "Enter the file's full path.",
+    enterBackupPassphrase: "Enter the backup passphrase.",
+    /** For a Dash Core wallet.dat file. */
+    enterWalletDatPassphrase: "Enter the wallet.dat passphrase.",
     continue: "Continue",
     confirmingFile: "Confirm in file dialog…",
     confirmInDialog: "Confirm this file in the file dialog to continue.",

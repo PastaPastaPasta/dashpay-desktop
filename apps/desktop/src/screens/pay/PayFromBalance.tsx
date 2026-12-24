@@ -390,7 +390,7 @@ export function BalancePaySheet({
   });
   return (
     <>
-      <Sheet title={<KeepsRoom other={otherName && t("pay.contact.pay", { name: otherName })}>{t.rich("pay.contact.pay", { name: <span className="verbatim">{name}</span> })}</KeepsRoom>} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? undefined : step} stepHolds={step === "running"} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
+      <Sheet title={<KeepsRoom other={otherName && t("pay.contact.payTitle", { name: otherName })}>{t.rich("pay.contact.payTitle", { name: <span className="verbatim">{name}</span> })}</KeepsRoom>} width="small" testId="pay-balance-sheet" stepKey={step === "lost" ? undefined : step} stepHolds={step === "running"} grants={flow.grants} closable={!flow.running && !retrying} onClose={finish}>
         <div data-testid="pay-balance-body" data-step={step}>
           {step === "confirm" && quote && (
             <>

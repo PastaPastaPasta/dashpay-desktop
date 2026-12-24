@@ -426,7 +426,8 @@ function blockedNames(t: ReturnType<typeof useT>, entries: readonly Extract<Entr
 function statusText(t: ReturnType<typeof useT>, status: RunStatus): string {
   switch (status.kind) {
     case "record":
-      return status.record.state === "refused" ? `${t(`${P}.row.refused`)}${status.record.stateReason ? `: ${status.record.stateReason}` : ""}` : t(`${P}.row.${status.record.state === "done" ? "done" : "sent"}`);
+      if (status.record.state === "refused" && status.record.stateReason) return t("common.labelled", { label: t(`${P}.row.refused`), value: status.record.stateReason });
+      return status.record.state === "refused" ? t(`${P}.row.refused`) : t(`${P}.row.${status.record.state === "done" ? "done" : "sent"}`);
     case "failed":
       return platformHoldText(status.error) ?? mnErrorText(status.error);
     default:

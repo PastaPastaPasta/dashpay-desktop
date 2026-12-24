@@ -1941,7 +1941,7 @@ targets: Array<FeeTarget>, };
 /**
  * Where the recommended rates come from.
  */
-export type FeeSource = "minimumRelay" | "nodeEstimate";
+export type FeeSource = "recommended" | "nodeEstimate";
 
 /**
  * One confirmation target of dash-qt's fee drop-down (QT-057).

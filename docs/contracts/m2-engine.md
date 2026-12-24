@@ -168,8 +168,8 @@ out of the history.
 
 | Call | Kind | Semantics | Errors | Serves |
 |---|---|---|---|---|
-| `fee_policy()` | sync | `FeePolicy { source: MinimumRelay, min_relay_per_kb: 1000, max_custom_per_kb: 10_000_000, max_tx_fee: 10_000_000, max_broadcast_rate_per_kb: 10_000_000, targets }` with dash-qt's targets 2/4/6/12/24/48/144/504/1008 (§6). | — (`SendError` domain) | QT-057, QT-058 |
-| `coin_selection_summary(id, outpoints, pay_amounts, fee, all_change_to_fee)` | async | dash-qt panel values: `quantity, amount, bytes (148·in + 34·(out+1) + 10, −34 without change), fee, after_fee, change, change_to_fee, insufficient_funds, fee_tolerance_per_input, unavailable`. `unavailable` lists chosen coins that are spent or gone, for QT-074. Reads coins only. | `invalid_argument` (outpoint) | QT-072, QT-074 |
+| `fee_policy()` | sync | `FeePolicy { source: Recommended, min_relay_per_kb: 1000, max_custom_per_kb: 10_000_000, max_tx_fee: 10_000_000, max_broadcast_rate_per_kb: 10_000_000, targets }` with dash-qt's targets 2/4/6/12/24/48/144/504/1008 (§6). | — (`SendError` domain) | QT-057, QT-058 |
+| `coin_selection_summary(id, outpoints, pay_amounts, fee, all_change_to_fee)` | async | dash-qt panel values: `quantity, amount, bytes (148·in + 34·(out+1) + 10, −34 without change), fee, after_fee, change, change_to_fee, insufficient_funds, fee_tolerance_per_input, unavailable`. The fee, the change and `insufficient_funds` are the payment's (`send/plan.rs`), not dash-qt's, for recipients with an ordinary (P2PKH) address: with too little left for a change output there is none, and what is left is the fee. `unavailable` lists chosen coins that are spent or gone, for QT-074. Reads coins only. | `invalid_argument` (outpoint) | QT-072, QT-074 |
 
 ### 2.4 Tools window (`tools.rs`) — owner R1
 
@@ -367,7 +367,7 @@ them adds a code. Parameters that the UI shows (review M-5 rule): `limit_duffs`,
 
 | Feature | M2 answer |
 |---|---|
-| Fee estimation | `fee_policy().source = MinimumRelay`: every target is 100,000 duff/kB (100 duffs a byte, as the official mobile apps pay: nodes with a full mempool drop a payment at the relay minimum without a word). The host keeps dash-qt's target list. `NodeEstimate` waits for the dashd RPC data source (post-M2). |
+| Fee estimation | `fee_policy().source = Recommended`: every target is 100,000 duff/kB (100 duffs a byte, as the official mobile apps pay: nodes with a full mempool drop a payment at the relay minimum without a word). The host keeps dash-qt's target list. `NodeEstimate` waits for the dashd RPC data source (post-M2). |
 | Mempool size, InstantSend counters, credit pool, quorum health (Information tab) | `None` in `NodeInfo`. The host shows "—" with "Requires full-node data source". |
 | "Not in memory pool" (abandon) | `in_mempool` is `None`; abandon is allowed without proof and the host warns that the transaction may still confirm. |
 | Rebuild index | `reset_chain_data`. |

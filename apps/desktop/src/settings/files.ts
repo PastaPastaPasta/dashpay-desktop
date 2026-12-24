@@ -306,7 +306,7 @@ export class ImportFileModel extends Model {
     const fromDialog = this.isChosen(path);
     const p = fromDialog ? path : path.trim();
     if (!p) {
-      this.#fail("Enter the file's full path.");
+      this.#fail(t("settings.backups.enterFilePath"));
       return null;
     }
     this.path = p;
@@ -373,7 +373,7 @@ export class ImportFileModel extends Model {
   problem(passphrase: string | null, nameText: string): string | null {
     const plan = this.plan;
     if (!plan || plan.refusal) return plan?.refusal ?? null;
-    if (plan.passphrase && !passphrase) return `Enter the ${plan.passphrase.toLowerCase()}.`;
+    if (plan.passphrase && !passphrase) return t(plan.kind === "dwBackup" ? "settings.backups.enterBackupPassphrase" : "settings.backups.enterWalletDatPassphrase");
     if (plan.named && optionalName(nameText) === undefined) return nameRuleBroken(nameText);
     return null;
   }

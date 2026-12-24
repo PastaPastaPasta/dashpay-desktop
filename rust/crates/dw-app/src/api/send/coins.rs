@@ -152,12 +152,12 @@ impl From<UtxoFilter> for dw_engine::CoinFilter {
 #[serde(rename_all = "camelCase")]
 pub enum FeeSource {
     /// SPV: every target pays the same fixed rate.
-    MinimumRelay,
+    Recommended,
     /// A dashd `estimatesmartfee` data source (not available yet).
     NodeEstimate,
 }
 
-mirror_enum!(EngineFeeSource => FeeSource { MinimumRelay, NodeEstimate });
+mirror_enum!(EngineFeeSource => FeeSource { Recommended, NodeEstimate });
 
 /// One confirmation target of dash-qt's fee drop-down (QT-057).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -275,7 +275,7 @@ mod tests {
     #[test]
     fn the_fee_policy_keeps_every_target() {
         let p = FeePolicy::from(dw_engine::fee_policy());
-        assert_eq!(p.source, FeeSource::MinimumRelay);
+        assert_eq!(p.source, FeeSource::Recommended);
         assert_eq!(p.targets.len(), dw_engine::FEE_TARGETS.len());
         assert_eq!(p.min_relay_per_kb, 1000);
     }

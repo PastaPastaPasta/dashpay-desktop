@@ -12,7 +12,7 @@ import type { RowDecor } from "../components/history";
 import { AssetIcon } from "../dex/AssetIcon";
 import { dexOrderRowTitle, normalizeDexTxid } from "../dex/link";
 import { isolated } from "../format/amount";
-import { contactHandle, contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle } from "../format/tx";
+import { contactHandle, contactName, figureType, isProblem, lockArrived, shownAmount, TxTitle, UNSHIELD_LABEL } from "../format/tx";
 import { t } from "../i18n";
 import { pendingDispatchLabel } from "../transfer/dispatch";
 import { finishableFunds } from "../transfer/pendingFinish";
@@ -54,7 +54,8 @@ export function rowFigure(row: TxRow, fmt: (duffs: number, signed: boolean) => s
   return { text: ownLock && (row as ActivityRow).arrivedEstimated ? `≈ ${text}` : text, duffs: shown.duffs, below: false };
 }
 
-export const SOURCE_TAG: Record<RowSource, string> = { platform: "Platform", shielded: "Shielded" };
+/** The chip of a row by its source: the balance's own name. */
+export const sourceTag = (source: RowSource): string => t(`transfer.pools.${source}`);
 
 export const SourceRowText = {
   get platformIncoming() {
@@ -636,7 +637,7 @@ const decorateSource = (row: ActivityRow): RowDecor => {
   const replaced = isReplacedRow(row);
   const party = contactName(row.counterparty);
   const title = activityRowTitle(row);
-  const tag = SOURCE_TAG[source];
+  const tag = sourceTag(source);
   return {
     title,
     ...(party ? { party, handle: contactHandle(row.counterparty) } : {}),
@@ -746,11 +747,11 @@ export function decorateActivityRow(
     // On its way, the row is named by where its dispatch stands ("Sent"), not by where the money
     // goes: the Platform chip says that.
     if (row.platformFund.state === "pending") {
-      return { tag: SOURCE_TAG.platform, title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
+      return { tag: sourceTag("platform"), title: pendingDispatchLabel(row.platformFund.pendingDispatch ?? "queued"), note: TxTitle.chipPending };
     }
     return row.label ? transfer : { ...transfer, title: t("transfer.outcome.movedToPlatform") };
   }
-  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === TxTitle.unshield)) {
+  if (!rowSource(row) && row.txType === "platformTransfer" && row.amount > 0 && (row.purpose?.kind === "fromShielded" || row.label === UNSHIELD_LABEL)) {
     return {};
   }
   if (!rowSource(row) && dexOrders && dexOrders.size > 0) {
