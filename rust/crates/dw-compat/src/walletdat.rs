@@ -905,10 +905,10 @@ fn pending_log(path: &Path) -> Option<PathBuf> {
     })
 }
 
-/// The pages the header counts and those the file has, where they differ. A
-/// copy made during a large write can have more: SQLite writes pages out
-/// before the commit that counts them.
-fn page_counts(path: &Path) -> Option<(u64, u64)> {
+/// The bytes the header's page count makes and those the file has, where they
+/// differ. A copy made during a large write can have more: SQLite writes pages
+/// out before the commit that counts them.
+fn lengths(path: &Path) -> Option<(u64, u64)> {
     use std::io::Read as _;
     let mut head = [0u8; 100];
     let mut file = std::fs::File::open(path).ok()?;
@@ -922,15 +922,16 @@ fn page_counts(path: &Path) -> Option<(u64, u64)> {
     if size == 0 || be32(28) == 0 || be32(24) != be32(92) {
         return None;
     }
-    let (counted, there) = (u64::from(be32(28)), file.metadata().ok()?.len() / size);
+    let counted = u64::from(be32(28)).checked_mul(size)?;
+    let there = file.metadata().ok()?.len();
     (counted != there).then_some((counted, there))
 }
 
 /// Opens `path` read-only and immutable and reads the records an import
 /// needs. Fails with `Unsupported` for a SQLite file that is not a wallet,
 /// and with `NotFlushed` while a non-empty `-wal` or `-journal` file sits
-/// next to it (close Dash Core first) or the file has pages its header does
-/// not count. One that SQLite's own check fails is `Corrupt`, as Dash Core
+/// next to it (close Dash Core first) or the file is longer than its header
+/// says. One that SQLite's own check fails is `Corrupt`, as Dash Core
 /// refuses it at every start: rows on a lost page would only be missing.
 pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     if let Some(log) = pending_log(path) {
@@ -942,14 +943,14 @@ pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
                 .unwrap_or_default()
         )));
     }
-    match page_counts(path) {
+    match lengths(path) {
         Some((counted, there)) if there > counted => {
             return Err(WalletDatError::NotFlushed(format!(
-                "{there} pages, {counted} written; copy it again with Dash Core closed"
+                "{there} bytes, {counted} written; copy it again with Dash Core closed"
             )));
         }
         Some((counted, there)) => {
-            return Err(corrupt(format!("cut off after page {there} of {counted}")));
+            return Err(corrupt(format!("cut off after byte {there} of {counted}")));
         }
         None => {}
     }
@@ -2185,19 +2186,23 @@ mod tests {
         };
         assert!(uri.contains(encoded), "{uri}");
 
-        // A copy made during a write: more pages than the header counts, or fewer when cut short.
+        // A copy made during a write: longer than the header counts, or shorter when cut off.
         let whole = std::fs::read(&path).unwrap();
         let torn = odd.join("torn.dat");
-        std::fs::write(&torn, [&whole[..], &[0u8; 4096]].concat()).unwrap();
-        assert!(matches!(
-            read_sqlite(&torn),
-            Err(WalletDatError::NotFlushed(_))
-        ));
-        std::fs::write(&torn, &whole[..whole.len() - 4096]).unwrap();
-        assert!(matches!(
-            read_sqlite(&torn),
-            Err(WalletDatError::Corrupt(_))
-        ));
+        for by in [1, 2048, 4096] {
+            std::fs::write(&torn, [&whole[..], &vec![0; by]].concat()).unwrap();
+            let longer = read_sqlite(&torn).err();
+            assert!(
+                matches!(longer, Some(WalletDatError::NotFlushed(_))),
+                "{by} more: {longer:?}"
+            );
+            std::fs::write(&torn, &whole[..whole.len() - by]).unwrap();
+            let shorter = read_sqlite(&torn).err();
+            assert!(
+                matches!(&shorter, Some(WalletDatError::Corrupt(d)) if d.starts_with("cut off")),
+                "{by} fewer: {shorter:?}"
+            );
+        }
         // Old and new pages mixed at the same length: the table's last page is an older, empty one.
         let mut mixed = whole.clone();
         let last = mixed.len() - 4096;
