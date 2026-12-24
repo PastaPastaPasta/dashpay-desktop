@@ -1,7 +1,8 @@
 import { expect, type Page } from "@playwright/test";
-import { setDash, setShielded, setSyncing, shieldForUsername } from "./dashpay";
+import { payFrom, setDash, setShielded, setSyncing, shieldForUsername } from "./dashpay";
+import { authorize } from "./helpers";
 
-// Join DashPay and its payment step without the Dash for a username, for the window's and the phone's languages-fit.
+// Join DashPay and its payment step without the Dash for a username, and a username another device paid for first, for the window's and the phone's languages-fit.
 
 const NO_SHIELDED = { balance: "0", notes: undefined };
 const press = (page: Page) => (id: string) => page.getByTestId(id).click();
@@ -29,6 +30,17 @@ async function step(page: Page) {
   await setSyncing(page, false);
   await press(page)("registration-next");
   await page.getByTestId("registration-receive").waitFor();
+}
+
+/** A username paid from Shielded, whose notes another device registered with; its identity is not found. A phone asks
+ * for no source. */
+async function payAfterAnotherDevice(page: Page) {
+  await join(page);
+  await press(page)("join-create");
+  if (await page.locator("html:not([data-layout=compact])").count()) await payFrom(page, "shielded");
+  await page.getByTestId("registration-name-field").fill("alice-77");
+  await press(page)("registration-next");
+  await authorize(page, page.getByTestId("registration-pay"));
 }
 
 export const JOIN_STATES: Record<string, { scenario: string; extra?: string; go: (page: Page) => Promise<unknown> }> = {
@@ -64,6 +76,26 @@ export const JOIN_STATES: Record<string, { scenario: string; extra?: string; go:
       await join(page);
       await press(page)("join-create");
       await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+    },
+  },
+  "registration-not-found": {
+    scenario: "dashpay-no-identity",
+    go: async (page) => {
+      await page.evaluate(() => (window.__dwFixture!.world.dashpay.shieldedCreates = ["notFound"]));
+      await payAfterAnotherDevice(page);
+      await page.evaluate(() => {
+        const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
+        while (window.__dwFixture!.advanceRegistration(d));
+      });
+      await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "failed");
+    },
+  },
+  "registration-start-refused": {
+    scenario: "dashpay-no-identity",
+    go: async (page) => {
+      await page.evaluate(() => (window.__dwFixture!.world.dashpay.elsewhere = "notFound"));
+      await payAfterAnotherDevice(page);
+      await page.getByTestId("registration-error").waitFor();
     },
   },
 };
