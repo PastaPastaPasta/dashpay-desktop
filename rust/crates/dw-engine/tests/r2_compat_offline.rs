@@ -480,9 +480,10 @@ fn test_qt_107_dump_addresses_past_the_lookahead_are_covered() {
     let key = dump.lines().find(|l| l.contains("hdkeypath=")).unwrap();
     let wif = key.split(' ').next().unwrap();
     let with_key = |index: u32| {
-        format!(
-            "{dump}{wif} 1970-01-01T00:00:01Z change=1 # addr=x hdkeypath=m/44'/1'/0'/1/{index}\n"
-        )
+        let line = format!(
+            "{wif} 1970-01-01T00:00:01Z change=1 # addr=x hdkeypath=m/44'/1'/0'/1/{index}\n"
+        );
+        dump.replacen("# End of dump", &format!("{line}# End of dump"), 1)
     };
     let too_large = import(with_key(100_000));
     assert!(
