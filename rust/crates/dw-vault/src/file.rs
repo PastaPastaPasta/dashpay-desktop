@@ -102,7 +102,7 @@ pub(crate) struct PassphraseSlot {
     #[serde(with = "hex_bytes")]
     pub salt: Vec<u8>,
     pub wrapped_dek: Sealed,
-    /// A change or a reset set a passphrase the user types: the copies the
+    /// A change set a passphrase the user types: the copies the
     /// app made under earlier ones are to follow it. Part of the write that
     /// sets the passphrase, so a change that never happened leaves none.
     /// `None`: an earlier version wrote the slot, which did not say.

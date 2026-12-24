@@ -4,7 +4,8 @@
 //! [`NetworkSession::sign_psbt_approved`], the only ones the app's commands
 //! reach, sign nothing whose terms differ. A `Spend` grant names no payment:
 //! it serves the flows whose destination the engine chooses itself (a
-//! proposal's fee, a CoinJoin move, a stuck lock's self-spend), never those.
+//! proposal's fee, a CoinJoin move, a stuck lock's self-spend), never those
+//! and never a contact's payment, however it is prepared.
 
 use std::sync::Arc;
 
@@ -75,7 +76,8 @@ impl Digest {
 
 /// The id of a payment to `recipients` (or, with `contact`, to that contact)
 /// with `change` and a swap's `memo`. The coins, the fee rate and the labels
-/// are not in it: none changes who is paid what, and the grant caps the fee.
+/// are not in it: they change only the fee, which the grant caps and which a
+/// payee may have been asked to bear.
 fn payment_id(
     network: dashcore::Network,
     wallet: &WalletId,
@@ -178,27 +180,31 @@ impl TxDraft {
         let foreign = match &state.change {
             ChangeTarget::Auto => None,
             ChangeTarget::Address(a) => {
+                // Let go before the estimate below, which enters by itself.
+                let _op = self.session.enter().await?;
                 let wallet = self.session.wallet(&self.wallet_id).await?;
                 let info = crate::wallet_read::info_of(&wallet).await?;
                 (!crate::coins::wallet_funds_address(&info.core_wallet, a)).then(|| a.clone())
             }
         };
         let asked: u64 = state.recipients.iter().map(|r| r.amount).sum();
-        // Coins that don't suffice are the prepare's to refuse.
+        // Of the state the id is of, whatever the draft says meanwhile. Coins
+        // that don't suffice are the prepare's to refuse.
         let amount = match state.recipients.iter().any(|r| r.subtract_fee) {
-            true => (self.estimate().await).map_or(asked, |e| e.total_sent),
+            true => (self.estimate_as(Some(state.clone())).await).map_or(asked, |e| e.total_sent),
             false => asked,
         };
-        let payees = match &state.contact {
+        let address = |a: &Address| PaymentPayee::Address(a.to_string());
+        let mut payees = match &state.contact {
             Some((identity, contact)) => vec![PaymentPayee::Contact {
                 identity: b58(identity),
                 contact: b58(contact),
             }],
-            None => (state.recipients.iter().map(|r| &r.address))
-                .chain(&foreign)
-                .map(|a| PaymentPayee::Address(a.to_string()))
+            None => (state.recipients.iter())
+                .map(|r| address(&r.address))
                 .collect(),
         };
+        payees.extend(foreign.as_ref().map(address));
         Ok(PaymentTerms {
             id: payment_id(
                 self.network(),
@@ -290,7 +296,7 @@ impl NetworkSession {
                 .ok_or(super::psbt::PsbtFailure::FeeUnknown)?;
             let paid: Vec<_> = (psbt.unsigned_tx.output.iter())
                 .zip(&owned.outputs_mine)
-                .filter(|(o, mine)| !**mine && !o.script_pubkey.is_op_return())
+                .filter(|(_, mine)| !**mine)
                 .map(|(o, _)| o)
                 .collect();
             // Others' inputs may pay part of it.
@@ -302,6 +308,7 @@ impl NetworkSession {
                 id: psbt_id(network, &wallet, &psbt),
                 wallet,
                 payees: (paid.iter())
+                    .filter(|o| !o.script_pubkey.is_op_return())
                     .map(|o| {
                         PaymentPayee::Address(
                             Address::from_script(&o.script_pubkey, network)
@@ -331,7 +338,7 @@ impl NetworkSession {
     /// Refuses a live grant or lease that names no payment, and so would
     /// sign whichever it is handed; it is left unused. One that is gone is
     /// left for the call to refuse, after its other checks.
-    fn require_named(&self, wallet: &WalletId, grant: &str) -> Result<(), SendFailure> {
+    pub(super) fn require_named(&self, wallet: &WalletId, grant: &str) -> Result<(), SendFailure> {
         let unnamed = match self.lease_for(wallet, grant) {
             Some(lease) => lease.is_ok_and(|lease| lease.payment().is_none()),
             None => (self.vault)
