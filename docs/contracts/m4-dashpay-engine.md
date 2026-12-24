@@ -6026,7 +6026,7 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     one named, else fails `registration.registered_elsewhere` (not retryable). A padded create's identity cannot be
     another's, so its mismatch waits. A search that fails, or that does not find the identity named, leaves the row
     waiting, and the next pass searches again; once ten searches over at least an hour have missed it the row ends all the same,
-    and no start pays for another identity until one finds it (`dp_registration_elsewhere_missing/<identity>`).
+    and no start pays for another identity until one finds it (`dp_registration_elsewhere_missing/<identity>`, in the wallet's own scope, which a backup carries).
     A verified read of a note spent, or of the identity present, is kept durably
     (`dp_registration_notes_spent/<identity>`, `dp_registration_identity_present/<identity>`): a later read that says
     otherwise is from a node behind and decides nothing, whatever the create's status.
