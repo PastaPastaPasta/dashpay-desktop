@@ -596,6 +596,25 @@ describe("a payment whose app closed while its Dash moved", () => {
     expect((await review(a, noCoins, other))?.fundedBy?.credits).toBeNull();
   });
 
+  it("takes the engine's word over what this session sent: a move refused, or whose Dash was spent, is made again", async () => {
+    const lost = appError("platform.broadcast_unknown");
+    for (const after of [[], [{ ...ORDER, brings: MOVED, arriving: false }]]) {
+      const { a, kept } = engine();
+      vi.mocked(a.shieldedMove).mockImplementationOnce(async () => {
+        kept.push({ ...ORDER, brings: MOVED, arriving: true });
+        throw lost;
+      });
+      await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toBeInstanceOf(PayFundingRefused);
+      const waits = await review(a, noCoins, ORDER);
+      expect(waits?.fundedBy?.credits).toBeNull();
+
+      kept.splice(0, 1, ...after);
+      const stale = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), waits!.fundedBy!, null, soon(), said, noWait, undefined, ORDER);
+      await expect(stale).rejects.toMatchObject({ text: "The payment changed. Review it again." });
+      expect((await review(a, noCoins, ORDER))?.fundedBy?.credits).toBe(ALL);
+    }
+  });
+
   it("asks for a new review where the move the review counted on was refused since", async () => {
     const { a, kept } = await closedOnItsMove();
     const again = await review(a, noCoins, ORDER);

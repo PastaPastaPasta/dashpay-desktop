@@ -267,7 +267,7 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
-  const onWay = Math.max(arriving(payer(walletId, order?.purchase), short.available), coming(made ?? []));
+  const onWay = made ? coming(made) : arriving(walletId, short.available);
   const ofOrder = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
   // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
@@ -343,9 +343,10 @@ export async function runFunding(
   };
   const { answer: first, made } = await withMoves(api, walletId, purchase, ask);
   if ("paid" in first) return { estimate: first.paid, cost: 0 };
-  // The app closed on this order's own move: this payment goes on with it.
+  // An order's own moves are the engine's to count: one an earlier payment made goes on, one refused since does not.
   const own = coming(made);
-  if (own > arriving(who, first.short.available)) onTheWay.set(who, { duffs: own, had: first.short.available, until: Date.now() + ON_THE_WAY_MS });
+  if (purchase) onTheWay.delete(who);
+  if (own > 0) sent(who, own, first.short.available);
   // The Dash the review counted on is not coming any more: Platform refused its move since.
   if (purchase && plan.credits === null && !onTheWay.has(who)) throw new PayFundingRefused(t("pay.error.changed"));
   let cost = 0;
