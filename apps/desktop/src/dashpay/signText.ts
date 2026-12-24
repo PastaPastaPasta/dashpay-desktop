@@ -89,8 +89,6 @@ function part(name: string, value: string): string | null {
   if (name === "first" || name === "second") return known(value, SENTENCES.filter(isOwnChange));
   if (name === "action") return known(value, SENTENCES.filter(({ key }) => !AROUND.includes(key) || key === "joined"));
   if (name === "amount" || name === "price") return amount(value);
-  // The marks a translation puts around a token's name: the name can't close them. The engine leaves out its own.
-  if (name === "name") return value.replace(/[«»„「」『』]/g, "");
   return name === "address" ? (among(value, ["payoutAddress"]) ?? value) : value;
 }
 
