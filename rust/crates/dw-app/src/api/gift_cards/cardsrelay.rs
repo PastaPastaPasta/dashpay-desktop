@@ -143,9 +143,12 @@ fn decimal_units(text: &str, max_whole: usize, decimals: usize) -> Option<u64> {
 const MAX_LONG_TEXT: usize = 20_000;
 
 /// A long text of the catalogue, its line breaks kept and other control
-/// characters dropped; `None` when it says nothing.
+/// characters, and those that reorder text, dropped; `None` when it says
+/// nothing.
 fn long_text(value: &Value) -> Option<String> {
-    let mut kept = value.as_str()?.trim().chars().filter(|c| *c == '\n' || !c.is_control());
+    let reorders = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let raw = value.as_str()?.trim().replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
+    let mut kept = raw.chars().filter(|&c| c == '\n' || !(c.is_control() || reorders(c)));
     let mut text: String = kept.by_ref().take(MAX_LONG_TEXT).collect();
     if text.trim().is_empty() {
         return None;
@@ -614,7 +617,7 @@ mod tests {
             entry.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
             serde_json::from_value(entry).unwrap()
         };
-        let said = entry(json!({ "terms": " One.\r\nTwo.\u{7} ", "redeemInstructions": "1. Open the app.\n2. Enter the code." }));
+        let said = entry(json!({ "terms": " One.\r\nTwo.\u{7}\u{202e} ", "redeemInstructions": "1.\tOpen the app.\r2. Enter the code." }));
         assert_eq!(said.terms().as_deref(), Some("One.\nTwo."));
         assert_eq!(said.instructions().as_deref(), Some("1. Open the app.\n2. Enter the code."));
         let pointed = entry(json!({
