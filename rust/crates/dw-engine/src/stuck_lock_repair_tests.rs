@@ -1032,9 +1032,9 @@ fn a_registrations_overtaken_lock_is_kept() {
     assert!(tracked(&engine, &session, id, lock.txid()));
 }
 
-/// Once an overtaken lock is dropped, its payment can be too, by the session
-/// itself or in Activity, whichever is first: the lock's other coin comes back,
-/// and the step settles after the rescan.
+/// The other coin of an overtaken lock stays with the payment, which the
+/// session keeps (`drop_dead_unmined`: its drop would free a coin). Once the
+/// lock is dropped, Activity can abandon it, and the coin comes back.
 #[test]
 fn the_other_coin_of_an_overtaken_top_up_comes_back() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
@@ -1052,20 +1052,17 @@ fn the_other_coin_of_an_overtaken_top_up_comes_back() {
     start_spv(&engine, &session);
     assert_funding_refused(&engine, &session, id, lock.txid());
     let txs = sent_elsewhere(&engine, &session, id, paid, a);
-    let abandoned = engine.block_on(session.abandon_transaction(id, lock.txid()));
-    let already = crate::tx_actions::TxActionRefusal::AlreadyAbandoned;
-    assert!(
-        matches!(&abandoned, Ok(()))
-            || matches!(&abandoned, Err(EngineError::TxActionRefused(r)) if *r == already),
-        "{abandoned:?}"
-    );
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+    assert!(!spendable(&engine, &session, id, b), "B is offered");
+
+    engine
+        .block_on(session.abandon_transaction(id, lock.txid()))
+        .unwrap();
     for height in FUNDED_AT..=TIP {
         mined(&engine, &session, id, height, vec![foreign()]);
     }
     mined(&engine, &session, id, TIP + 1, txs);
     assert!(session.hub.rescan_held(&id).is_empty(), "still held");
-    settle_at_tip(&engine, &session, id, TIP + 1);
-    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
     // key-wallet credits a coin that became final in this session only at a load.
     let session = super::reopen(&engine, session);
     assert!(spendable(&engine, &session, id, b), "B is not offered");
@@ -1073,7 +1070,8 @@ fn the_other_coin_of_an_overtaken_top_up_comes_back() {
 }
 
 /// Another device sends the whole of `coin`, an output of `paid`, away, in a
-/// block that is then ChainLocked. Returns the block's transactions.
+/// block that is then ChainLocked, not the wallet's first. Returns the block's
+/// transactions.
 fn sent_elsewhere(
     engine: &Engine,
     session: &Arc<NetworkSession>,
@@ -1090,7 +1088,9 @@ fn sent_elsewhere(
     };
     let txs = vec![paid, other];
     let block = block_with(txs.clone()).block_hash();
-    header_chain(session, &[(TIP + 1, block)]);
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    header_chain(session, &[(TIP, before), (TIP + 1, block)]);
+    chain_lock(engine, session, id, TIP, before);
     mined(engine, session, id, TIP + 1, txs.clone());
     chain_lock(engine, session, id, TIP + 1, block);
     settle_at_tip(engine, session, id, TIP + 1);
