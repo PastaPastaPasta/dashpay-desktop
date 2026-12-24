@@ -3960,6 +3960,23 @@ impl LeaseTable {
         }
     }
 
+    /// How long ago, in seconds, a release was written at `at`
+    /// ([`Self::release_time`]): by the device's clock, held as close to the
+    /// latest block whose time is known, so one far ahead ends no wait.
+    /// `None` before any block's time is known. A release later than that
+    /// bound is an older build's, by the device's clock alone, which then
+    /// says how long ago too.
+    pub(crate) fn since_release(&self, at: u64) -> Option<u64> {
+        let (tip, _) = self.tip_time.get().and_then(|tip| tip())?;
+        let (now, latest) = (crate::events::unix_now(), tip.saturating_add(MAX_TIP_AGE));
+        let now = if at > latest {
+            now
+        } else {
+            now.clamp(tip, latest)
+        };
+        Some(now.saturating_sub(at))
+    }
+
     /// [`Self::record_release`] inline (tests): what a funding signer's
     /// first signature writes, for a test that releases one without it.
     #[cfg(test)]

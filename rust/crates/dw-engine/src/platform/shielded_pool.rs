@@ -3144,7 +3144,9 @@ pub(super) async fn or_stuck(
 ) -> ShieldedError {
     let coins = matches!(
         refused,
-        ShieldedError::FundingInsufficient { .. } | ShieldedError::CoinsLocked
+        ShieldedError::FundingInsufficient { .. }
+            | ShieldedError::CoinsLocked
+            | ShieldedError::BelowMinimum { max: Some(_), .. }
     );
     if !coins || !session.leases.refresh_funding(wallet).await {
         return refused;
@@ -3164,7 +3166,7 @@ pub(super) fn shield_step(k: u32) -> String {
 
 /// The step the next shield funds under: the first the funding gate
 /// admits (`topup.rs`'s `next_step`).
-pub(super) fn next_step(
+pub(crate) fn next_step(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<String, PlatformError> {

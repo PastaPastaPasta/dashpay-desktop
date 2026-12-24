@@ -409,14 +409,42 @@ fn an_add_is_not_freed_while_the_journal_writes() {
     assert_eq!(status(&fx), Some(DispatchState::NotSent));
 }
 
-/// Another payment spends `coin` in the wallet's sight: it reaches the wallet
-/// as a scan hands it over, through key-wallet's own checker, which drops its
-/// record once it is ChainLocked.
+/// Another payment spends `coin` in the wallet's sight.
 pub(in crate::platform) fn paid_elsewhere(
     engine: &crate::Engine,
     session: &Arc<NetworkSession>,
     id: WalletId,
     coin: OutPoint,
+    chain_locked: bool,
+) {
+    let s = Arc::clone(session);
+    let address = engine.block_on(session.on_runtime(async move {
+        let wallet = s.wallet(&id).await?;
+        Ok(wallet.core().next_receive_address_for_account(0).await?)
+    }));
+    let payment = dashcore::Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: coin,
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: 999_000_000,
+            script_pubkey: address.unwrap().script_pubkey(),
+        }],
+        special_transaction_payload: None,
+    };
+    mined(engine, session, id, payment, chain_locked);
+}
+
+/// `tx` reaches the wallet in a block as a scan hands it over, through
+/// key-wallet's own checker, which drops its record once it is ChainLocked.
+fn mined(
+    engine: &crate::Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    tx: dashcore::Transaction,
     chain_locked: bool,
 ) {
     use key_wallet::transaction_checking::WalletTransactionChecker;
@@ -427,30 +455,14 @@ pub(in crate::platform) fn paid_elsewhere(
     };
     let s = Arc::clone(session);
     let relevant = engine.block_on(session.on_runtime(async move {
-        let address = (s.wallet(&id).await?.core())
-            .next_receive_address_for_account(0)
-            .await?;
-        let payment = dashcore::Transaction {
-            version: 2,
-            lock_time: 0,
-            input: vec![dashcore::TxIn {
-                previous_output: coin,
-                ..Default::default()
-            }],
-            output: vec![TxOut {
-                value: 999_000_000,
-                script_pubkey: address.script_pubkey(),
-            }],
-            special_transaction_payload: None,
-        };
         let wm = s.live()?.manager.wallet_manager_arc();
         let mut wm = wm.write().await;
         let (wallet, info) = wm.get_wallet_and_info_mut(&id.0).unwrap();
         let mut wallet = wallet.clone();
         let checked = (info.core_wallet)
-            .check_core_transaction(&payment, context.clone(), &mut wallet, true, true)
+            .check_core_transaction(&tx, context.clone(), &mut wallet, true, true)
             .await;
-        recorded(&s, id, payment, context);
+        recorded(&s, id, tx, context);
         Ok(checked.is_relevant)
     }));
     assert!(relevant.unwrap());
@@ -503,6 +515,25 @@ fn an_add_whose_coin_another_payment_took_is_freed() {
         assert_eq!(status(&fx), Some(DispatchState::NotSent), "sent {sent}");
         assert!(held(&fx).is_empty());
     }
+}
+
+/// The add's own payment, final on the chain, took its coins itself: it was
+/// sent, whatever else the wallet lost of it.
+#[test]
+fn an_add_that_is_final_itself_is_never_read_as_not_sent() {
+    let now = crate::events::unix_now();
+    let (fx, lib, _) = left_unknown(now - 2 * DAY);
+    synced_to(&fx, now);
+    let lock = lib.lock(0x70, 1_000_000, AssetLockStatus::Built, false);
+    let txid = lock.transaction.txid();
+    mined(&fx.engine, &fx.s, fx.wallet, lock.transaction, true);
+    let handle = fx.engine.block_on(fx.s.wallet(&fx.wallet)).unwrap();
+    let state = (fx.engine).block_on(crate::wallet_read::info_of(&handle));
+    let state = state.unwrap();
+    assert!(crate::coins::tx_chain_locked(&state.core_wallet, &txid));
+    drop(state);
+    settle(&fx);
+    assert_ne!(status(&fx), Some(DispatchState::NotSent));
 }
 
 /// While an earlier add may have been sent, its coins are what the next one

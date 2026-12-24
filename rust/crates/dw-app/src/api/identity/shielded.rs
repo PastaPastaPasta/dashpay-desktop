@@ -497,6 +497,9 @@ pub enum ShieldRepairBlockedReason {
     /// The move's own payment is recorded and in no block yet: Repair's
     /// resolve stops it, with nothing paid, and its coins come back.
     OwnLockUnconfirmed,
+    /// Its payment was stopped: Repair waits until its coins are found
+    /// unspent by the rescan.
+    CoinsChecked,
     /// The coins the move's payment spends are already spent.
     LockInputsSpent,
     /// A payment of the wallet may be the move's and is not matched yet.
@@ -520,9 +523,8 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
         use dw_engine::{CoinJoinFailure, EngineError as E, SendFailure};
         let reason = match e {
             E::StuckFunding(r) => match r {
-                R::RowsUnknown | R::CallRunning | R::JournalUnavailable | R::LockAbandoned(_) => {
-                    B::NotReady
-                }
+                R::RowsUnknown | R::CallRunning | R::JournalUnavailable => B::NotReady,
+                R::LockAbandoned(_) => B::CoinsChecked,
                 R::SpendUnsettled(_) => B::SpendUnsettled,
                 R::OwnLockUnfinalized(_) => B::OwnLockUnfinalized,
                 R::OwnLockUnconfirmed(_) => B::OwnLockUnconfirmed,
@@ -1150,6 +1152,11 @@ mod tests {
             (
                 EngineError::StuckFunding(R::OwnLockUnconfirmed(txid)),
                 "ownLockUnconfirmed",
+                true,
+            ),
+            (
+                EngineError::StuckFunding(R::LockAbandoned(txid)),
+                "coinsChecked",
                 true,
             ),
             (

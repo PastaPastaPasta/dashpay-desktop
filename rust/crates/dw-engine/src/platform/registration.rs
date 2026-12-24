@@ -1543,11 +1543,9 @@ async fn may_pass<L: RegistrationLib>(
     if !lib.spv_synced().await {
         return Err(RegistrationError::NotSynced);
     }
-    // The clock the release was written by, which the chain bounds: a device
-    // clock far ahead of it must not end the wait at once.
-    let now = session.leases.release_time();
     for &(draft, at) in passed {
-        let wait = at.map(|at| (at + PAST_UNKNOWN_FUNDING_AFTER).saturating_sub(now));
+        let since = at.and_then(|at| session.leases.since_release(at));
+        let wait = since.map(|since| PAST_UNKNOWN_FUNDING_AFTER.saturating_sub(since));
         if wait != Some(0) {
             return Err(RegistrationError::FundingUnknownRecent {
                 draft: draft.to_string(),
