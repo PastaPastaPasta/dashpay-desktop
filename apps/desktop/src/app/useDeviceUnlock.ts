@@ -192,7 +192,7 @@ const ADDED_WALLETS_WAIT_MS = 10_000;
  * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null` while
  * the wallets are read: nobody may leave the page yet. What stays unknown then counts as `true`: a wallet
  * the list lacks, a list that failed or never came, a phone that has not said how the wallets open now (what it said
- * before a new PIN is not about it). `pinJustSet`: they open with a PIN set just now. */
+ * before a new PIN is not about it) or cannot say it (`null`). `pinJustSet`: they open with a PIN set just now. */
 export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = false): boolean | null {
   const backend = useBackend();
   const unlock = useDeviceUnlockQuery();
@@ -210,7 +210,7 @@ export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = f
   const covered = (id: string) => list.data?.some((w) => w.walletId === id && (w.watchOnly || (w.hasMnemonic && !w.legacyIssued))) === true;
   if (walletIds.every(covered)) return false;
   const said = unlock.isFetchedAfterMount && !unlock.isError ? unlock.data : undefined;
-  return pinJustSet || said === undefined || said?.protected === true || said?.pin === true;
+  return pinJustSet || said == null || said.protected || said.pin === true;
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

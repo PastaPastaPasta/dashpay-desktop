@@ -624,6 +624,15 @@ test("Import a wallet file says to keep the file until the phone says that the a
   await expect(page.getByTestId("settings-import-keep-file")).toHaveCount(0);
 });
 
+test("Import a wallet file says to keep the file where the app cannot say how the wallets open", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await page.evaluate(() => window.__dwFixture!.fail("device_unlock_status", "platform.not_implemented"));
+  await fromMore(page, "settings-backups");
+  await importDump(page);
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE);
+});
+
 for (const never of [false, true])
   test(`Import a wallet file says to keep the file where the wallets ${never ? "never come" : "can't be read"}`, async ({ page }) => {
     await openPhone(page, "funded");
