@@ -33,7 +33,18 @@ impl SkewedGridLocation {
     /// 4 corner.
     ///
     /// If no sufficient match could be produces, return `None` instead.
-    pub fn from_group<S>(img: &mut PreparedImage<S>, mut group: CapStoneGroup) -> Option<Self>
+    pub fn from_group<S>(img: &mut PreparedImage<S>, group: CapStoneGroup) -> Option<Self>
+    where
+        S: ImageBuffer,
+    {
+        let SkewedGridLocation { grid_size, c } = Self::measure(img, group)?.locate(img)?;
+        img.work += fitting_work(grid_size);
+        let c = jiggle_perspective(img, c, grid_size);
+        Some(SkewedGridLocation { grid_size, c })
+    }
+
+    /// The part of `from_group` that only reads the image.
+    pub fn measure<S>(img: &mut PreparedImage<S>, mut group: CapStoneGroup) -> Option<MeasuredGroup>
     where
         S: ImageBuffer,
     {
@@ -63,18 +74,62 @@ impl SkewedGridLocation {
         /* Check the timing pattern. This doesn't require a perspective
          * transform.
          */
-        let grid_size = measure_timing_pattern(img, &group);
+        let grid_size = measure_timing_pattern(img, &group)?;
 
         /* Make an estimate based for the alignment pattern based on extending
          * lines from capstones A and C.
          */
 
-        let mut align = geometry::line_intersect(
+        let align = geometry::line_intersect(
             &group.0.corners[0],
             &group.0.corners[1],
             &group.2.corners[0],
             &group.2.corners[3],
         )?;
+
+        if version_from_grid_size(grid_size) >= VERSION_DATA_BASE.len() {
+            return None;
+        }
+
+        Some(MeasuredGroup {
+            group,
+            hd,
+            align,
+            grid_size,
+        })
+    }
+
+    /// Convert into a grid referencing the underlying image as source
+    pub fn into_grid_image<'a, S>(self, img: &'a PreparedImage<S>) -> RefGridImage<'a, S> {
+        RefGridImage { grid: self, img }
+    }
+}
+
+/// A group of capstones whose grid size is known, with an estimate of its fourth corner.
+pub struct MeasuredGroup {
+    group: CapStoneGroup,
+    hd: Point,
+    align: Point,
+    grid_size: usize,
+}
+
+impl MeasuredGroup {
+    /// Whether `locate` searches the image for an alignment pattern, and paints what it finds.
+    pub fn has_alignment_pattern(&self) -> bool {
+        self.grid_size > 21
+    }
+
+    /// The rest of `from_group`, up to the perspective before it is fitted to the image.
+    pub fn locate<S>(self, img: &mut PreparedImage<S>) -> Option<SkewedGridLocation>
+    where
+        S: ImageBuffer,
+    {
+        let MeasuredGroup {
+            group,
+            hd,
+            mut align,
+            grid_size,
+        } = self;
 
         /* On V2+ grids, we should use the alignment pattern. */
         if grid_size > 21 {
@@ -94,19 +149,17 @@ impl SkewedGridLocation {
             align = found.best;
         }
 
-        if version_from_grid_size(grid_size) >= VERSION_DATA_BASE.len() {
-            return None;
-        }
-
-        let c = setup_perspective(img, &group, align, grid_size)?;
+        let c = setup_perspective(&group, align, grid_size)?;
 
         Some(SkewedGridLocation { grid_size, c })
     }
+}
 
-    /// Convert into a grid referencing the underlying image as source
-    pub fn into_grid_image<'a, S>(self, img: &'a PreparedImage<S>) -> RefGridImage<'a, S> {
-        RefGridImage { grid: self, img }
-    }
+/// The work of `jiggle_perspective`: 81 looks at the timing pattern, the capstones and the
+/// alignment patterns, nine pixels a module, each pixel through the perspective.
+fn fitting_work(grid_size: usize) -> u64 {
+    let alignment_patterns = (grid_size as u64 / 28 + 1).pow(2);
+    81 * 9 * 4 * (2 * grid_size as u64 + 147 + 25 * alignment_patterns)
 }
 
 /// Get the version for a given grid size.
@@ -141,16 +194,12 @@ where
     }
 }
 
-fn setup_perspective<S>(
-    img: &PreparedImage<S>,
+fn setup_perspective(
     caps: &CapStoneGroup,
     align: Point,
     grid_size: usize,
-) -> Option<geometry::Perspective>
-where
-    S: ImageBuffer,
-{
-    let initial = geometry::Perspective::create(
+) -> Option<geometry::Perspective> {
+    geometry::Perspective::create(
         &[
             caps.1.corners[0],
             caps.2.corners[0],
@@ -159,9 +208,7 @@ where
         ],
         (grid_size - 7) as f64,
         (grid_size - 7) as f64,
-    )?;
-
-    Some(jiggle_perspective(img, initial, grid_size))
+    )
 }
 
 fn rotate_capstone(cap: &mut CapStone, h0: &Point, hd: &Point) {
@@ -187,7 +234,7 @@ fn rotate_capstone(cap: &mut CapStone, h0: &Point, hd: &Point) {
 // * which is nearest the centre of the code. Using these points, we do
 // * a horizontal and a vertical timing scan.
 // */
-fn measure_timing_pattern<S>(img: &PreparedImage<S>, caps: &CapStoneGroup) -> usize
+fn measure_timing_pattern<S>(img: &mut PreparedImage<S>, caps: &CapStoneGroup) -> Option<usize>
 where
     S: ImageBuffer,
 {
@@ -197,6 +244,13 @@ where
     let tpet1 = caps.1.c.map(US[1], VS[1]);
     let tpet2 = caps.2.c.map(US[2], VS[2]);
 
+    for end in [&tpet2, &tpet0] {
+        let length = tpet1.x.abs_diff(end.x).max(tpet1.y.abs_diff(end.y));
+        img.work += 2 * u64::from(length) + 500;
+    }
+    if img.gave_up() {
+        return None;
+    }
     let hscan = timing_scan(img, &tpet1, &tpet2);
     let vscan = timing_scan(img, &tpet1, &tpet0);
 
@@ -206,7 +260,7 @@ where
     assert!(scan >= 1);
     let size = scan + 13;
     let ver = (size as f64 - 15.0).floor() as usize / 4;
-    ver * 4 + 17
+    Some(ver * 4 + 17)
 }
 
 fn timing_scan<S>(img: &PreparedImage<S>, p0: &Point, p1: &Point) -> usize
@@ -266,6 +320,10 @@ where
         let (dx, dy) = (DX_MAP[dir], DY_MAP[dir]);
         let mut pass = 0;
         while pass < step_size {
+            img.work += 2;
+            if img.gave_up() {
+                return None;
+            }
             let x = align_seed.x as usize;
             let y = align_seed.y as usize;
 

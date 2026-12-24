@@ -11,10 +11,21 @@ struct Neighbor {
 
 /// Return each pair Capstone indexes that are likely to be from a QR code
 /// Ordered from most symmetric to least symmetric
-pub fn find_and_rank_possible_neighbors(capstones: &[CapStone], idx: usize) -> Vec<(usize, usize)> {
+///
+/// Adds its work to `work` first, and returns no pairs once that reaches `limit`.
+pub fn find_and_rank_possible_neighbors(
+    capstones: &[CapStone],
+    idx: usize,
+    work: &mut u64,
+    limit: u64,
+) -> Vec<(usize, usize)> {
     const VIABILITY_THRESHOLD: f64 = 0.25;
 
     let (hlist, vlist) = find_possible_neighbors(capstones, idx);
+    *work += 5 * capstones.len() as u64 + 30 * hlist.len() as u64 * vlist.len() as u64;
+    if *work >= limit {
+        return Vec::new();
+    }
     let mut res = Vec::new();
     struct NeighborSet {
         score: f64,

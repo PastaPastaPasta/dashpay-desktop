@@ -80,6 +80,7 @@ rust/bin/dwcli/**
 rust/crates/dw-fs/**
 rust/crates/dw-desktop/src/uri_schemes.rs
 rust/crates/dw-desktop/src/qr.rs
+rust/crates/dw-desktop/src/qr/**
 
 # The console: sendtoaddress, walletpassphrase and the other RPC-style wallet commands.
 rust/crates/dw-console/**
