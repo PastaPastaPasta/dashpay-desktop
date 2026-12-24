@@ -816,6 +816,9 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
  * company declined. */
 const ORDER_REFUSALS = ["invalid_argument", "uri.payment_request_expired", "uri.payment_request_changed"] as const;
 
+const orderRefusal = (e: unknown) => (alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c)));
+const orderRefusalText = (e: unknown) => [ownRefusal(e), orderNotSent()].filter(Boolean).join(" ");
+
 /** Whether `draft` pays a gift card order, by its address or by its payment request. */
 export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string }): boolean => draft.giftOrder === true || draft.giftOrderId !== undefined;
 
@@ -823,8 +826,8 @@ export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string
  * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). What the
  * wallet itself has against the payment (`ownRefusal`) is said before that. */
 export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
-  const code = alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c));
-  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => [ownRefusal(e), orderNotSent()].filter(Boolean).join(" ")) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
+  const code = orderRefusal(e);
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
@@ -836,7 +839,8 @@ export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
 /** The outcome of a failed broadcast of `prepared` (U-03 D10). Only a first attempt the engine
  * released, or one whose handle was already gone (never dispatched), is "not sent". Anything
  * else may have reached the network: it stays unknown, never abandoned, so the user is not
- * invited to pay twice. A retry is never released (the engine keeps an unknown transaction). */
+ * invited to pay twice. A retry is never released (the engine keeps an unknown transaction).
+ * `giftOrder`: a retry asks the order's company first, whose refusal says nothing of the payment that may have gone. */
 export function broadcastFailure(
   e: unknown,
   chain: Chain,
@@ -844,13 +848,14 @@ export function broadcastFailure(
   first: boolean,
   unit: Unit = "DASH",
   contact = false,
+  giftOrder = false,
 ): Outcome {
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
   if (hasCode(e, "send.held_until_restart")) return notSentOutcome(e);
   const gone = hasCode(e, "app.unknown_handle");
   if (first && firstBroadcastNotSent(e, contact)) return notSentOutcome(e);
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
-  return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
+  return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : giftOrder && orderRefusal(e) ? orderRefusalText(e) : failureText(e, chain, unit)));
 }
 
 /** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */

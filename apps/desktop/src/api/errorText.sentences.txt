@@ -566,7 +566,7 @@ Could not open the PiggyCards terms and conditions.
 No payment was recorded for this order.
     No payment is recorded for this order.
 The recorded transaction ID is invalid.
-    No payment is recorded for this order.
+    A payment for this order was already started. Check Activity before you pay again.
 PiggyCards has not completed this gift card.
     The gift card isn't ready yet.
 The gift card invoice is unavailable or has expired.

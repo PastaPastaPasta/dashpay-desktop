@@ -229,6 +229,13 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("storage"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // A code the renderer does not know may come after the bytes left: unknown, never abandoned.
     expect(broadcastFailure(err("internal"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true });
+    // A retry for a gift card order whose company refuses to answer for it: the first payment may have gone all the same.
+    for (const [e, text] of [
+      [{ ...err("invalid_argument"), message: "Bitrefill declined the request. Check the details and try again." }, orderNotSent()],
+      [err("uri.payment_request_expired"), orderNotSent()],
+      [{ ...err("invalid_argument"), message: "A payment was already started for this Bitrefill order." }, "A payment for this order was already started. Check Activity before you pay again."],
+      [err("send.no_peers"), failureText(err("send.no_peers"), "test")],
+    ] as const) expect(broadcastFailure(e, "test", held, false, "DASH", false, true)).toMatchObject({ kind: "unknown", retry: true, text });
   });
 
   it("B-29: every code a payment is not sent with reads one sentence that never repeats the title, its code under Details", () => {
@@ -976,7 +983,7 @@ describe("a payment refused after its Dash moved", () => {
     // What the wallet itself has against the payment is said too, and still nothing of what was paid.
     for (const [message, own] of [
       ["CTX asks for far more DASH than this card is worth. Get a new price.", "This price is far more than the card is worth. Get a new price."],
-      ["this payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm", "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm."],
+      ["invalid argument: This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.", "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm."],
     ]) {
       const refused = { ...err("invalid_argument"), message };
       const { text: said } = orderNotSentOutcome(refused, "main");

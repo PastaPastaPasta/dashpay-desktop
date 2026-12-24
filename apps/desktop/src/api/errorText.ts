@@ -256,7 +256,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/Could not read or save Dash DEX orders/, "errors.swap.notSaved"],
   [/(Bitrefill did not confirm payment instructions for this order|The Bitrefill invoice changed)\. Create a new order before paying/, "errors.giftCards.invoiceReplaced"],
   [/(CTX|Bitrefill|PiggyCards|CardsRelay) asks for far more DASH than this card is worth/, "pay.error.farOver"],
-  [/A payment was already started for this|Check the gift card order in Spend & buy before paying it again/, "pay.error.orderStarted"],
+  [/A payment was already started for this|The recorded transaction ID is invalid|Check the gift card order in Spend & buy before paying it again/, "pay.error.orderStarted"],
   [/The gift card quote expired/, "errors.giftCards.quoteExpired"],
   [/PiggyCards returned an order that already exists/, "errors.giftCards.orderExists"],
   [/(Finish or cancel the active payment before|A payment was recorded for this gift card order|CardsRelay (received a payment for|still accepts a late payment for|updated|reports a status this wallet doesn't know for) this order)/, "errors.giftCards.keepOrder"],
@@ -265,7 +265,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/This order belongs to the CardsRelay account (?<account>.+)\. Sign in with it/, "errors.giftCards.otherAccount"],
   [/This Bitrefill gift card is not ready to redeem yet|(CTX|PiggyCards) has not completed this gift card/, "errors.giftCards.notReady"],
   [/The redemption link changed or is unavailable|Could not open the (Bitrefill|gift card) redemption link/, "errors.giftCards.redeemPage"],
-  [/No payment was recorded for this order|The recorded transaction ID is invalid/, "errors.giftCards.noPayment"],
+  [/No payment was recorded for this order/, "errors.giftCards.noPayment"],
   [/Could not open the PiggyCards terms/, "errors.app.browser_open"],
   [/The wallet network changed|This draft belongs to a different payment flow/, "errors.changed"],
   // Gift cards: the companies' refusals, then what any of them says.

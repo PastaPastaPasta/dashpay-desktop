@@ -1968,7 +1968,7 @@ export const HANDLERS: Handlers = {
       if (source.url.includes("huge")) throw fail("avatar.too_large", "image too large");
       url = source.url;
     } else if (source.kind === "gravatar") {
-      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "email: not an e-mail address");
+      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "invalid argument: not an e-mail address");
       if (source.email.startsWith("nobody@")) throw fail("avatar.fetch_failed", "fetch failed: 404");
       url = `https://gravatar.com/avatar/fixture-${pictures.prepares.length}?s=400&d=404`;
     } else {
