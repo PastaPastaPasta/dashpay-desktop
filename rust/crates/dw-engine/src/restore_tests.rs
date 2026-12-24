@@ -5764,6 +5764,7 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     let manager = session.manager().unwrap();
     (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap_err();
     drop(manager);
+    assert_eq!(told.times(), 0, "nothing is checked yet");
     assert_eq!(numbers(&data), [0, 1, 2]);
     let back = Some((4_099, 7_000));
     assert_eq!(replay_record(&engine, &session, id), back);
@@ -5782,12 +5783,18 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     assert_eq!(numbers(&data), [0, 1, 2]);
     assert_eq!(replay_record(&engine, &session, id), back);
     assert_eq!(synced_height(&engine, &session, id), 4_099);
-    assert_eq!(told.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    assert_eq!(told.times(), 1);
 }
 
 /// How often the engine said that blocks were missed.
 #[derive(Default)]
 struct Told(std::sync::atomic::AtomicUsize);
+
+impl Told {
+    fn times(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
 
 impl crate::EventSink for Told {
     fn emit(&self, event: crate::EngineEvent) {
@@ -5827,6 +5834,7 @@ fn missing_headers_leave_the_chain_data_whole_or_gone() {
         let repaired = engine.block_on(session.repair_chain_gaps(&manager, None));
         drop(manager);
         assert_eq!(repaired.is_err(), whole, "{point}");
+        assert_eq!(told.times(), usize::from(!whole), "{point}");
         let left: &[u32] = if whole { &[0, 1, 2, 3] } else { &[] };
         assert_eq!(numbers(&data), left, "{point}");
         assert_eq!(synced_height(&engine, &session, id), 4_099, "{point}");
@@ -5838,7 +5846,7 @@ fn missing_headers_leave_the_chain_data_whole_or_gone() {
         let record = replay_record(&engine, &session, id);
         assert_eq!(record, Some((4_099, 7_000)), "{point}");
         assert_eq!(synced_height(&engine, &session, id), 4_099, "{point}");
-        assert_eq!(told.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        assert_eq!(told.times(), 1);
     }
 }
 

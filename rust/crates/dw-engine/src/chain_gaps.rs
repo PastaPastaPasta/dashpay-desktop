@@ -60,6 +60,9 @@ const CHECKSUM: usize = 32;
 
 /// dw-appdb setting (global scope): the look is done.
 pub(crate) const LOOKED: &str = "chain_gaps.looked";
+/// As [`LOOKED`]: an open wallet goes back, and the user has not heard of it.
+/// The look after a repair that failed finds the wallet back already.
+const UNTOLD: &str = "chain_gaps.untold";
 
 /// The heights of the first and the last item missing below a stored one.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -285,6 +288,10 @@ struct Look {
     filter_headers: Found,
 }
 
+fn replaced() -> io::Error {
+    io::Error::other("the chain data was replaced meanwhile")
+}
+
 impl Look {
     /// Looks through `spv` in `data_dir`. `read` hears how many bytes of how
     /// many it has read, and can end it with an error.
@@ -329,7 +336,7 @@ impl Look {
                 (looked_at, now) => looked_at.is_none() && now.is_none(),
             };
             if !same {
-                return Err(io::Error::other("the chain data was replaced meanwhile"));
+                return Err(replaced());
             }
         }
         Ok(())
@@ -345,13 +352,23 @@ impl Look {
                 drop(self);
                 Ok(())
             };
-            return SetAside::take(data_dir, ready)?.map_or(Ok(()), SetAside::delete);
+            SetAside::take(data_dir, ready)?.map_or(Ok(()), SetAside::delete)?;
+            #[cfg(test)]
+            tests::deleted();
+            // As below. An empty one is made as dash-spv's config is checked.
+            return match hold(&data_dir.join(SPV_DIR))? {
+                Some(folder) if !folder.names()?.is_empty() => Err(replaced()),
+                _ => Ok(()),
+            };
         }
         self.unchanged()?;
-        match (&self.folders[1].1, self.filters.gaps.first()) {
-            (Some(folder), Some(gap)) => cut(data_dir, folder, &self.filters, gap.first),
-            _ => Ok(()),
+        if let (Some(folder), Some(gap)) = (&self.folders[1].1, self.filters.gaps.first()) {
+            cut(data_dir, folder, &self.filters, gap.first)?;
+            #[cfg(test)]
+            tests::deleted();
         }
+        // One put there meanwhile lost nothing, but nobody has looked at it.
+        self.unchanged()
     }
 
     fn every_file(&self) -> bool {
@@ -399,6 +416,9 @@ impl NetworkSession {
         if stores.iter().any(|found| !found.gaps.is_empty()) {
             self.repair_gaps(manager, look).await?;
         }
+        if let Err(e) = self.tell_of_missed_blocks().await {
+            tracing::warn!(error = %e, "could not note that the user knows of missed blocks");
+        }
         self.chain_looked.store(true, Ordering::SeqCst);
         if unknown {
             // dash-spv converts such a file, or deletes all chain data file by
@@ -413,6 +433,21 @@ impl NetworkSession {
             tracing::warn!(error = %e, "could not store that the chain data was looked through");
         }
         Ok(())
+    }
+
+    /// Once the repair has worked, whichever look found them.
+    async fn tell_of_missed_blocks(&self) -> Result<(), EngineError> {
+        let untold = self.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, UNTOLD));
+        if untold.await?.is_none() {
+            return Ok(());
+        }
+        self.sink.emit(EngineEvent::Notice {
+            network: Some(self.network.clone()),
+            code: NoticeCode::BlocksMissed,
+            detail: String::new(),
+        });
+        self.appdb_op(|db| db.set_setting_durable(dw_appdb::GLOBAL_SCOPE, UNTOLD, None))
+            .await
     }
 
     /// After the deletions are on disk, those of a run cut short too, and the
@@ -468,6 +503,12 @@ impl NetworkSession {
             let checkpoint = goes_back(scanned, birth).filter(|checkpoint| *checkpoint < synced);
             open.extend(checkpoint.map(|checkpoint| (wallet, checkpoint)));
         }
+        // Not of a closed wallet: it goes back when it is opened, and nothing
+        // waits now.
+        if missed {
+            self.appdb_op(|db| db.set_setting_durable(dw_appdb::GLOBAL_SCOPE, UNTOLD, Some("1")))
+                .await?;
+        }
         // Stored before anything is deleted: a quit in between scans again.
         for (wallet, checkpoint) in &open {
             self.record_rewind(manager, *wallet, *checkpoint).await?;
@@ -478,16 +519,6 @@ impl NetworkSession {
         for (wallet, checkpoint) in &open {
             self.rewind_recorded(manager, *wallet, *checkpoint).await?;
             self.refresh_wallet_state(manager, *wallet).await;
-        }
-        // Not of a closed wallet: it goes back when it is opened, and nothing
-        // waits now. Before the deletion, as the next start finds the open ones
-        // back already, whatever becomes of it.
-        if missed {
-            self.sink.emit(EngineEvent::Notice {
-                network: Some(self.network.clone()),
-                code: NoticeCode::BlocksMissed,
-                detail: String::new(),
-            });
         }
         let dir = self.data_dir().to_path_buf();
         let delete = move || look.repair(&dir);
@@ -556,6 +587,35 @@ pub(crate) mod tests {
             }
             held = CHANGED.wait(held).unwrap_or_else(|e| e.into_inner());
         }
+    }
+
+    thread_local! {
+        /// Runs once a repair on this thread has deleted what it had to.
+        static DELETED: Cell<Option<Box<dyn FnOnce()>>> = const { Cell::new(None) };
+    }
+
+    pub(super) fn deleted() {
+        if let Some(act) = DELETED.take() {
+            act();
+        }
+    }
+
+    /// `link(to, at)` makes a link to a folder, `unlink(at)` removes one.
+    #[cfg(windows)]
+    use std::fs::remove_dir as unlink;
+    #[cfg(unix)]
+    use std::{fs::remove_file as unlink, os::unix::fs::symlink as link};
+    #[cfg(windows)]
+    fn link(to: PathBuf, at: &Path) -> io::Result<()> {
+        // Needs no rights, unlike a symlink.
+        let mut mklink = std::process::Command::new("cmd");
+        let made = mklink
+            .args(["/c", "mklink", "/J"])
+            .args([at, &to])
+            .status()?;
+        made.success()
+            .then_some(())
+            .ok_or(io::ErrorKind::Other.into())
     }
 
     const ALL: u32 = FILTERS.per_file;
@@ -810,22 +870,6 @@ pub(crate) mod tests {
     /// and the deletion: neither place loses anything.
     #[test]
     fn only_the_folder_that_was_looked_at_is_cut() {
-        #[cfg(windows)]
-        use std::fs::remove_dir as unlink;
-        #[cfg(unix)]
-        use std::{fs::remove_file as unlink, os::unix::fs::symlink as link};
-        #[cfg(windows)]
-        fn link(to: PathBuf, at: &Path) -> io::Result<()> {
-            // Needs no rights, unlike a symlink.
-            let mut mklink = std::process::Command::new("cmd");
-            let made = mklink
-                .args(["/c", "mklink", "/J"])
-                .args([at, &to])
-                .status()?;
-            made.success()
-                .then_some(())
-                .ok_or(io::ErrorKind::Other.into())
-        }
         for (linked, headers) in [
             (&["spv"][..], false),
             (&["spv"], true),
@@ -856,6 +900,43 @@ pub(crate) mod tests {
                 assert_eq!(numbers(&drive.path().join(place)), [0, 1, 2]);
             }
         }
+    }
+
+    /// Another chain folder is there once the filters, or all chain data, are
+    /// deleted: it loses nothing, but nobody has looked at it.
+    #[test]
+    fn a_folder_put_there_during_the_deletion_does_not_count_as_looked_at() {
+        for headers in [false, true] {
+            let (dir, drive) = (tempfile::tempdir().unwrap(), tempfile::tempdir().unwrap());
+            let place = |name: &str| drive.path().join(name);
+            for name in ["one", "other"] {
+                for number in 0..3 {
+                    write(&place(name), number, |_| number != 1);
+                }
+                write_headers(&place(name), 0, |place| !headers || place != 7);
+            }
+            let at = dir.path().join(SPV_DIR);
+            link(place("one").join(SPV_DIR), &at).unwrap();
+            let other = place("other").join(SPV_DIR);
+            DELETED.set(Some(Box::new(move || {
+                // All chain data: the link went with it.
+                if !headers {
+                    unlink(&at).unwrap();
+                }
+                link(other, &at).unwrap();
+            })));
+            look(dir.path()).unwrap().repair(dir.path()).unwrap_err();
+            assert_eq!(numbers(&place("one")).len(), if headers { 3 } else { 1 });
+            assert_eq!(numbers(dir.path()), [0, 1, 2]);
+            look(dir.path()).unwrap().repair(dir.path()).unwrap();
+            assert_eq!(numbers(dir.path()).len(), usize::from(!headers));
+        }
+
+        let dir = tempfile::tempdir().unwrap();
+        write_headers(dir.path(), 0, |place| place != 7);
+        let spv = dir.path().join(SPV_DIR);
+        DELETED.set(Some(Box::new(move || std::fs::create_dir(spv).unwrap())));
+        look(dir.path()).unwrap().repair(dir.path()).unwrap();
     }
 
     /// Even if it leads elsewhere only once the first file is gone.
