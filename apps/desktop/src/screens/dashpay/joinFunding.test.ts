@@ -325,7 +325,7 @@ describe("Platform can't be read until the Dash network has synced far enough to
 
   it("a wallet not looked through yet says it waits for the network, and offers no username", async () => {
     const app = start("empty-activity", NO_SHIELDED);
-    app.world.dashpay.status = { kind: "startupIncomplete", startup: "discoveryFailed" };
+    app.world.dashpay.status = { kind: "startupIncomplete", startup: "waitingForNetwork" };
     app.world.sync = { ...app.world.sync, caughtUp: false, activePhase: "masternodes", phases: app.world.sync.phases.map((p) => (p.phase === "masternodes" ? { ...p, done: false } : p)) };
     const html = await app.settled();
     expect(html).toContain("Waiting for the Dash network");
