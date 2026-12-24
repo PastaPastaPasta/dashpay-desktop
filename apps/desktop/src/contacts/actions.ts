@@ -5,7 +5,8 @@
 // U-05's GrantModel (the passphrase sheet when needed). One action runs at a time; the screens
 // read `running` to disable their buttons and show the outcome where the action was (D4).
 
-import { hasCode, isAppError, type Backend } from "../api/backend";
+import { errorMessage } from "../api/errorText";
+import { hasCode, type Backend } from "../api/backend";
 import type { AuthGrant, GrantAction, PrivateContactDetails, PublishStateName } from "../api/generated/types";
 import { t } from "../i18n";
 import { identityShortfall } from "../dashpay/topup";
@@ -37,7 +38,7 @@ export type Refresh = "contacts" | "identities" | "search";
 /** D4: the copy of a refusal. */
 export function actionError(e: unknown): string {
   if (hasCode(e, "contact.ineligible") && e.data?.kind === "ineligible" && e.data.reason !== "noDashPayKeys")
-    return eligibilityLine(e.data.reason).text ?? e.message;
+    return eligibilityLine(e.data.reason).text ?? errorMessage(e);
   if (hasCode(e, "contact.request_pending")) return t("contacts.errors.requestPending");
   if (hasCode(e, "contact.scan_expired")) return AddText.scanExpired;
   if (hasCode(e, "contact.self")) return t("contacts.errors.self");
@@ -51,7 +52,7 @@ export function actionError(e: unknown): string {
   if (hasCode(e, "platform.broadcast_unknown")) return t("contacts.errors.maybeSent");
   if (hasCode(e, "platform.will_be_sent")) return t("contacts.errors.willBeSent");
   if (hasCode(e, "vault.locked") || hasCode(e, "platform.signer_unavailable")) return t("contacts.errors.locked");
-  return isAppError(e) || e instanceof Error ? e.message : String(e);
+  return errorMessage(e);
 }
 
 /** D7: what a save says. */

@@ -1,4 +1,5 @@
 import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
+import { companyMessage } from "../../api/errorText";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
 import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
@@ -43,9 +44,6 @@ import {
   type UnifiedMerchant,
 } from "./model";
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 const REFUSALS = {
   ctx: { message: "CTX refused access. Sign in again.", key: "ctxGiftCards" },
@@ -444,7 +442,7 @@ export function PurchasePane({
             : chosen.provider === "cardsrelay"
               ? "giftCards.cardsrelay.providerError"
               : "giftCards.providerError";
-      setError(problem(err, t(fallbackKey)));
+      setError(companyMessage(err, t(fallbackKey)));
     } finally {
       working.current = false;
       setBusy(false);
@@ -473,13 +471,13 @@ export function PurchasePane({
   const headerDiscountBps = Math.max(activeDiscountBps, maxDiscountBps);
   const loadError =
     piggyFailed && ctxOffers.length === 0 && effectiveBitrefill === null
-      ? problem(piggyProducts.error, t("giftCards.providerError"))
+      ? companyMessage(piggyProducts.error, t("giftCards.providerError"))
       : ctxAnyFailed && ctxOffers.length === 0 && products === null && effectiveBitrefill === null
-        ? problem(failedCtxQuery.error, t("giftCards.ctx.providerError"))
+        ? companyMessage(failedCtxQuery.error, t("giftCards.ctx.providerError"))
         : bitrefillFailed && ctxOffers.length === 0 && products === null && !cardsrelayHasAmounts
-          ? problem(bitrefillDetail.error, t("giftCards.bitrefill.providerError"))
+          ? companyMessage(bitrefillDetail.error, t("giftCards.bitrefill.providerError"))
           : cardsrelayAnyFailed && !cardsrelayHasAmounts && ctxOffers.length === 0 && products === null && effectiveBitrefill === null
-            ? problem(failedCardsrelayQuery.error, t("giftCards.cardsrelay.providerError"))
+            ? companyMessage(failedCardsrelayQuery.error, t("giftCards.cardsrelay.providerError"))
             : null;
   const needsPiggyOnlySignIn =
     !loading &&

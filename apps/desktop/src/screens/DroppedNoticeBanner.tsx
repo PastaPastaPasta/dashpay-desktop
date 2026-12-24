@@ -4,7 +4,7 @@ import { focusHomeOnceGone } from "./ProtocolAdvisoryBanner";
 import { useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo } from "../api/generated/types";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { keys, useBackend, useDroppedNotices } from "../api/queries";
 import { openActivity, ui, useUi } from "../app/ui";
 import { AmountText, DashButton } from "../components/basics";

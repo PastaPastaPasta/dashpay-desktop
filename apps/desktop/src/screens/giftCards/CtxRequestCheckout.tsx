@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";

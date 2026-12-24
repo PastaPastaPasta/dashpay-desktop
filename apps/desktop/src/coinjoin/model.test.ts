@@ -427,9 +427,9 @@ describe("texts", () => {
     );
   });
 
-  it("D11: the engine's refusal of a setting names it", () => {
+  it("D11: a refused setting says it was not saved", () => {
     expect(settingsFailureText({ code: "invalid_argument", message: "rounds = 1 is outside 2..=16", data: null })).toBe(
-      "Not saved: rounds = 1 is outside 2..=16",
+      "Not saved: This isn't accepted. Check it and try again.",
     );
   });
 

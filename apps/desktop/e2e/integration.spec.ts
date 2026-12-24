@@ -119,7 +119,7 @@ test.describe("item 3: movable and dust, the fee actually taken", () => {
   });
 });
 
-test.describe("item 7: replaced moves, an unproved arrival, the 50-coin refusal", () => {
+test.describe("item 7: replaced moves, an unproved arrival, a refusal", () => {
   test("a replaced move reads 'Replaced by a retry': no amount, and not a problem", async ({ page }) => {
     await open(page, "platform-replaced");
     await page.getByTestId("sidebar-activity").click();
@@ -156,12 +156,12 @@ test.describe("item 7: replaced moves, an unproved arrival, the 50-coin refusal"
     await expect(page.getByTestId("source-detail-amount")).toContainText("0.40000000");
   });
 
-  test("the 50-coin refusal shows the engine's own words", async ({ page }) => {
+  test("a refusal the app has no words for says so, not the engine's words", async ({ page }) => {
     await open(page);
-    await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "tooManyCoins"));
+    await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "notAccepted"));
     await moveFromPlatform(page);
     await authorize(page, page.getByTestId("platform-move-go"));
-    await expect(page.getByTestId("platform-move-refusal")).toHaveText("Your Platform addresses hold too many separate balances to move at once. Consolidate coins first.");
+    await expect(page.getByTestId("platform-move-refusal")).toHaveText("That was not accepted.");
   });
 });
 

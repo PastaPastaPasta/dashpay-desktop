@@ -12,14 +12,13 @@ use serde::{Deserialize, Serialize};
 use serde_json::{Value, json};
 use zeroize::Zeroizing;
 
-use super::{CtxMerchant, fail, logo};
+use super::{CtxMerchant, company_words, declined, fail, logo};
 use crate::error::AppError;
 
 const PRODUCTION: &str = "https://spend.ctx.com/";
 const STAGING: &str = "https://staging.spend.ctx.com/";
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const MAX_ERROR_RESPONSE: usize = 64 * 1024;
-const MAX_ERROR_LEN: usize = 160;
 const MAX_MERCHANT_PAGES: usize = 5;
 
 const CLIENT_ID: &str = "dcg_ios";
@@ -510,13 +509,9 @@ impl Ctx {
                     }
                     err_bytes.extend_from_slice(&chunk[..chunk.len().min(room)]);
                 }
-                if let Some(detail) = extract_ctx_error(&err_bytes) {
-                    return Err(AppError::invalid_argument(format!(
-                        "CTX declined the request ({detail})."
-                    )));
-                }
-                return Err(fail(
+                return Err(declined(
                     "CTX declined the request. Check the details and try again.",
+                    ctx_words(&err_bytes),
                 ));
             }
         }
@@ -532,55 +527,12 @@ impl Ctx {
     }
 }
 
-fn sanitize_error_text(raw: &str) -> Option<String> {
-    let collapsed: String = raw
-        .split_whitespace()
-        .collect::<Vec<_>>()
-        .join(" ")
-        .chars()
-        .filter(|c| !c.is_control())
-        .take(MAX_ERROR_LEN)
-        .collect();
-    let trimmed = collapsed.trim();
-    (!trimmed.is_empty()).then(|| trimmed.to_string())
-}
-
-fn extract_ctx_error(bytes: &[u8]) -> Option<String> {
-    let val: Value = serde_json::from_slice(bytes).ok()?;
-    let obj = val.as_object()?;
-    let code = obj
-        .get("error")
-        .and_then(Value::as_str)
-        .and_then(sanitize_error_text);
-    let message = obj
-        .get("message")
-        .and_then(Value::as_str)
-        .and_then(sanitize_error_text);
-    if let Some(detail) = match (code, message) {
-        (Some(c), Some(m)) if !m.eq_ignore_ascii_case(&c) => Some(format!("{c}: {m}")),
-        (Some(c), _) => Some(c),
-        (None, Some(m)) => Some(m),
-        (None, None) => None,
-    } {
-        return sanitize_error_text(&detail);
-    }
-    let first = obj.get("errors")?.as_array()?.first()?.as_object()?;
-    let err_id = first
-        .get("id")
-        .and_then(Value::as_str)
-        .and_then(sanitize_error_text);
-    let err_msg = first
-        .get("message")
-        .and_then(Value::as_str)
-        .and_then(sanitize_error_text);
-    match (err_id, err_msg) {
-        (Some(id), Some(m)) if !m.eq_ignore_ascii_case(&id) => {
-            sanitize_error_text(&format!("{id}: {m}"))
-        }
-        (Some(id), _) => Some(id),
-        (None, Some(m)) => Some(m),
-        (None, None) => None,
-    }
+/// What CTX says of a refusal, its message before its code.
+fn ctx_words(bytes: &[u8]) -> Option<String> {
+    let body: Value = serde_json::from_slice(bytes).ok()?;
+    ["/message", "/errors/0/message", "/error"]
+        .iter()
+        .find_map(|at| company_words(body.pointer(at)?.as_str()?))
 }
 
 #[cfg(test)]
@@ -778,19 +730,39 @@ mod tests {
     }
 
     #[test]
-    fn extract_ctx_error_parses_live_and_list_formats() {
-        let live = br#"{"error":"ErrClientIdInvalid","message":"client id invalid"}"#;
-        assert_eq!(
-            extract_ctx_error(live).as_deref(),
-            Some("ErrClientIdInvalid: client id invalid")
-        );
+    fn a_refusal_quotes_ctxs_message_not_its_code() {
+        for (body, said) in [
+            (r#"{"error":"ErrClientIdInvalid","message":"client id invalid"}"#, Some("client id invalid")),
+            (r#"{"errors":[{"id":"limit","message":"Daily limit reached"}]}"#, Some("Daily limit reached")),
+            (r#"{"error":"Out of stock"}"#, Some("Out of stock")),
+            (r#"{"error":"ErrClientIdInvalid"}"#, None),
+            ("<html>502 Bad Gateway</html>", None),
+        ] {
+            assert_eq!(ctx_words(body.as_bytes()).as_deref(), said, "{body}");
+        }
+    }
 
-        let list = br#"{"errors":[{"id":"limit","message":"Daily limit reached"}]}"#;
-        assert_eq!(
-            extract_ctx_error(list).as_deref(),
-            Some("limit: Daily limit reached")
-        );
-
-        assert_eq!(extract_ctx_error(b"<html>502 Bad Gateway</html>"), None);
+    #[test]
+    fn only_words_a_person_can_use_are_quoted() {
+        for said in [
+            "Out of stock.", "Merchant not found", "Limit reached: 2 cards per day", "Ausverkauft bis Montag",
+            "商品が売り切れです", "Expired", "Minimum: 5", "Amount must be >= 10", "Amount must be < 500",
+        ] {
+            assert_eq!(company_words(said).as_deref(), Some(said));
+        }
+        for nothing in [
+            "", " \n ", "SOLD_OUT", "ERR-4012", "error 500", "ErrClientIdInvalid", "internal_error: 7f3a",
+            "Bad Request", "HTTP 500 Internal Server Error", "Error: HTTP 502 Bad Gateway", "Internal error",
+            "Error", "Request failed with status code 400", "MCP error -32602: Invalid arguments for tool buy-products",
+            "connect ECONNREFUSED 10.0.0.1:443", r#"{"code": "sold out"}"#, "[object Object]",
+            "<b>out of stock</b>", "at Object.run (C:\\srv\\app.js)", "invalid token eyJhbGciOiJIUzI1NiJ9",
+            "Card code ABCD-1234-EFGH already used", "No account for someone@example.com",
+        ] {
+            assert_eq!(company_words(nothing), None, "{nothing}");
+        }
+        assert_eq!(company_words("Sold  \u{202e}out” of\nstock").as_deref(), Some("Sold out' of stock"));
+        let long = company_words(&"many words here, ".repeat(40)).unwrap();
+        assert!(long.chars().count() <= 161 && long.ends_with(" here, many…"), "{long}");
+        assert_eq!(company_words(&format!("no such token {}", "ab".repeat(30))), None);
     }
 }

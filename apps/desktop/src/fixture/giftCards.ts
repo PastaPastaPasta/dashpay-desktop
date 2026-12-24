@@ -161,6 +161,9 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
   },
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+const refuseBitrefill = ({ bitrefillRefusal: said }: World) => {
+  if (said !== undefined) throw { ...fail("Bitrefill declined the request. Check the details and try again."), data: said ? { kind: "reason", reason: said } : null } satisfies AppError;
+};
 /** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
 const PAY_FEE = 22_600;
 
@@ -740,6 +743,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       } else if (acc.kind !== "signedIn") {
         throw fail("Sign in with Bitrefill or check out as guest with a receipt email.");
       }
+      refuseBitrefill(world);
       const createdAt = Math.floor(Date.now() / 1000);
       const order: BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null } = {
         id: `br-order-${s.nextOrderId++}`,
@@ -768,6 +772,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const s = bitrefillState(world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Bitrefill order unavailable.");
+      refuseBitrefill(world);
       return {
         order,
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,

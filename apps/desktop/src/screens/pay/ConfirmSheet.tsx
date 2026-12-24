@@ -62,6 +62,7 @@ import {
   GRANT_MARGIN_MS,
   movedNote,
   notSentOutcome,
+  contactRefusal,
   orderNotSent,
   PayFundingRefused,
   contactPrepareNotSent,
@@ -866,7 +867,7 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
+        const said = () => (toContact ? contactRefusal(e, chain, amountUnit, syncing) : failureText(e, chain, amountUnit));
         const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
         notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }

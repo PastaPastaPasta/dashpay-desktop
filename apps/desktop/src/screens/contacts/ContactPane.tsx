@@ -5,7 +5,7 @@
 import { payByUsername, TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";

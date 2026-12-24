@@ -12,7 +12,7 @@ import { useCompact } from "../app/layout";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { ChosenNetwork, NetworkInfo } from "../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useRestored, useWallets } from "../api/queries";

@@ -4,6 +4,7 @@
 // through to onboarding, an empty wallet list or a zero balance. Restore earlier data goes only through
 // the confirm, and the restored banner shows while RESTORED is set.
 
+import { Said } from "../api/errorText";
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -412,7 +413,7 @@ describe("the actions", () => {
       },
       restartApp: async () => {
         calls.push("restart");
-        throw new Error("This is not available in this build.");
+        throw new Said("This is not available in this build.");
       },
     });
     await actions.quit();
@@ -460,7 +461,7 @@ describe("the app while the open is refused or held", () => {
   it("keeps the splash's own error for any other failure", () => {
     const html = renderAppFailed({ code: "storage", message: "disk full", data: null });
     expect(html).toContain('data-testid="splash"');
-    expect(html).toContain("DashPay Desktop could not open the wallet: disk full");
+    expect(html).toContain("DashPay Desktop could not open the wallet: DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.");
   });
 });
 
@@ -852,7 +853,7 @@ describe("the restore actions", () => {
 
   it("after a failed restart, tries only the restart again, and drops the request when the confirm closes", async () => {
     const calls: string[] = [];
-    const fail: Record<string, unknown> = { restart: new Error("The restart failed.") };
+    const fail: Record<string, unknown> = { restart: new Said("The restart failed.") };
     const actions = new OpenFailureActions(api(calls, fail));
     await actions.restore();
     expect(actions.problem).toBe("The restart failed.");
@@ -865,7 +866,7 @@ describe("the restore actions", () => {
   });
 
   it("clears the last failure as the confirm opens", async () => {
-    const actions = new OpenFailureActions(api([], { link: new Error("no browser") }));
+    const actions = new OpenFailureActions(api([], { link: new Said("no browser") }));
     await actions.report();
     expect(actions.problem).toBe("no browser");
     actions.clear();
@@ -881,7 +882,7 @@ describe("the restore actions", () => {
 
   it("does not open again when Keep failed", async () => {
     const calls: string[] = [];
-    const actions = new OpenFailureActions(api(calls, { keep: new Error("This is not available in this build.") }));
+    const actions = new OpenFailureActions(api(calls, { keep: new Said("This is not available in this build.") }));
     await actions.keep(() => calls.push("reopen"));
     expect(calls).toEqual(["keep"]);
     expect(actions.problem).toBe("This is not available in this build.");
@@ -936,7 +937,7 @@ describe("the app while a restore stopped the open", () => {
   it("shows a malformed storage_restore as the splash's message, with no retry", () => {
     const html = renderAppFailed({ code: "storage_restore", message: "restore stopped", data: { kind: "restore", state: "later", cause: "x", neededBytes: null, folder: FOLDER } });
     expect(html).toContain('data-testid="splash"');
-    expect(html).toContain("DashPay Desktop could not open the wallet: restore stopped");
+    expect(html).toContain(escaped("DashPay Desktop could not open the wallet: This wallet's data must be restored first."));
     expect(html).not.toContain(escaped(en.app.tryAgain));
   });
 });
@@ -1165,7 +1166,7 @@ describe("the not-private screen", () => {
     const html = renderAppFailed({ code: "storage_not_private", message: "the data folder is not private", data: { kind: "notPrivate", folder: ROOT, reason: "later" } });
     expect(html).toContain('data-testid="splash"');
     expect(html).not.toContain('data-testid="store-not-private"');
-    expect(html).toContain("DashPay Desktop could not open the wallet: the data folder is not private");
+    expect(html).toContain(escaped("DashPay Desktop could not open the wallet: Other users of this computer can change this wallet's data folder."));
     expect(html).toContain(escaped(en.app.tryAgain));
   });
 
@@ -1297,7 +1298,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
 
   it("never restarts when the move was refused, and says why", async () => {
     const calls: string[] = [];
-    const actions = new OpenFailureActions(api(calls, { recover: new Error("The last open was not refused.") }));
+    const actions = new OpenFailureActions(api(calls, { recover: new Said("The last open was not refused.") }));
     await actions.recover();
     expect(calls).toEqual(["recover"]);
     expect(actions.problem).toBe("The last open was not refused.");
@@ -1306,7 +1307,7 @@ describe("Set up from recovery phrase (Q107 C1)", () => {
 
   it("after a failed restart, tries only the restart again", async () => {
     const calls: string[] = [];
-    const actions = new OpenFailureActions(api(calls, { restart: new Error("The restart failed.") }));
+    const actions = new OpenFailureActions(api(calls, { restart: new Said("The restart failed.") }));
     await actions.recover();
     expect(actions.problem).toBe("The restart failed.");
     expect(actions.recovered).toBe(true);

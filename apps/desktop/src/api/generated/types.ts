@@ -5133,7 +5133,16 @@ requestAccepted: string,
 /**
  * `{who}` for a contact the wallet has no name for.
  */
-someone: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string, };
+someone: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string,
+/**
+ * The notifications' category in Android's settings.
+ */
+notifications: string,
+/**
+ * What the desktop's menus and dialogs say, by their English
+ * ([`super::texts`]); empty on a phone.
+ */
+native: { [key in string]: string }, };
 
 export type ShieldOutcome = {
 /**

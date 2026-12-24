@@ -4,7 +4,8 @@
 import { summaryMark } from "../components/stepSummary";
 import { useId } from "react";
 import type { NetworkInfo, PlatformActivity } from "../api/generated/types";
-import { errorMessage, hasCode } from "../api/backend";
+import { hasCode } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { tipName } from "../dashpay/tips";
 import { creditsToDuffs } from "../api/pending";
 import { useBackend, usePlatformActivity, usePlatformAddresses, useShieldedHistory, useShieldedStatus } from "../api/queries";

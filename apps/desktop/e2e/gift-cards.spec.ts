@@ -969,6 +969,40 @@ test("a Bitrefill order whose payment request contradicts its quote says so and 
   await expect(page.getByTestId("gift-purchase-pane")).toBeVisible();
 });
 
+for (const theme of FUNCTIONAL_THEMES)
+  test(`a company's own reason stands beside the app's sentence, and is left out when it gave none (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet&lang=de"));
+    await page.getByTestId("sidebar-settings").click();
+    await bitrefillToggle(page).check({ timeout: 3000 });
+    await toStores(page);
+    await openGift(page, "pixel arcade");
+    await page.getByTestId("gift-mode-fixed").click();
+    await page.getByTestId("gift-amount-2000").click();
+    await page.getByTestId("bitrefill-guest-email-input").fill("guest@example.invalid");
+    const refuse = async (words: string) => {
+      await page.evaluate((said) => void (window.__dwFixture!.world.bitrefillRefusal = said), words);
+      await page.getByTestId("gift-quote-submit").click();
+    };
+    const why = page.getByTestId("gift-purchase-pane").getByRole("alert");
+    await refuse("Out of stock until Monday");
+    await expect(why).toHaveText("Bitrefill hat die Anfrage abgelehnt. Das Unternehmen meldet: „Out of stock until Monday“");
+    await refuse("");
+    await expect(why).toHaveText("Bitrefill hat die Anfrage abgelehnt. Prüfe die Angaben und versuche es erneut.");
+    // The longest quotation, in one word: it wraps in its box.
+    await refuse(`No ${"stock".repeat(31)}…`);
+    await expect(why).toContainText("stockstock");
+    expect(await why.evaluate((el) => el.scrollWidth <= el.clientWidth)).toBe(true);
+    // On an order, which may be paid by now, the company's words are not quoted.
+    await page.evaluate(() => void delete window.__dwFixture!.world.bitrefillRefusal);
+    await page.getByTestId("gift-quote-submit").click();
+    const order = page.getByTestId("gift-order-pane");
+    const refresh = order.getByRole("button", { name: "Bestellung aktualisieren" });
+    await expect(refresh).toBeEnabled();
+    await page.evaluate(() => void (window.__dwFixture!.world.bitrefillRefusal = "Please pay again"));
+    await refresh.click();
+    await expect(order.getByRole("alert")).toHaveText("Bitrefill hat die Anfrage abgelehnt. Prüfe die Angaben und versuche es erneut.");
+  });
+
 test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in US", async ({ page }) => {
   await page.goto(fixtureUrl("funded", "dark", "&network=mainnet"));
   await page.getByTestId("sidebar-settings").click();

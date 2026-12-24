@@ -1,6 +1,7 @@
 import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
+import { errorMessage } from "../../api/errorText";
 import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useState, useSyncExternalStore, type KeyboardEvent, type RefObject } from "react";
-import { isAppError, type Backend } from "../../api/backend";
+import { hasCode, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
 import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
@@ -64,9 +65,8 @@ type Mode =
 const ACTIVE_ORDER_POLL_MS = 5_000;
 const POLL_INTERVAL_MS = 30_000;
 
-function errText(e: unknown, fallback: string): string {
-  return isAppError(e) ? e.message : fallback;
-}
+/** Why a swap's status could not be read. The deposit was sent already: a company's refusal is never about its details. */
+const statusFailure = (t: Translate, e: unknown) => (hasCode(e, "invalid_argument") ? t("errors.swap.statusUnread") : errorMessage(e, t("errors.swap.statusUnread")));
 
 function amountProblemText(t: Translate, text: string, symbol: string, decimals: number): string | null {
   switch (dexAmountProblem(text, decimals)) {
@@ -652,7 +652,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
 
       {catalog.isError && (
         <section className="card-l1 dex-panel">
-          <p className="form-problem" role="alert">{errText(catalog.error, t("dex.sell.quoteError"))}</p>
+          <p className="form-problem" role="alert">{errorMessage(catalog.error, t("dex.sell.quoteError"))}</p>
           <div className="dex-actions-end">
             <DashButton variant="tintedBlue" onClick={() => void catalog.refetch()}>{t("dex.portal.retry")}</DashButton>
           </div>
@@ -1284,7 +1284,7 @@ export function SellFlow({
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : ready ? null : reviewShortfall);
   const noMax = pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
   const reviewQuoteProblem = amountFormatProblem ?? shortfall ?? (liveQuote.isError
-    ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errText(liveQuote.error, t("dex.sell.quoteError"))
+    ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errorMessage(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
     mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, maxOf),
@@ -1458,7 +1458,7 @@ export function SellFlow({
               <span className="field-hint">{exactOutput ? t("dex.sell.estimatedDeposit") : t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
                 <div className="dex-quote-error">
-                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <p className="form-problem" role="alert">{errorMessage(dryQuote.error, t("dex.sell.quoteError"))}</p>
                   <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
                     {t("dex.portal.retry")}
                   </DashButton>
@@ -1801,7 +1801,7 @@ export function BuyFlow({
       if (q.orderId) onOrderCreated(q.orderId);
       else setStep("deposit");
     } catch (e) {
-      setCreateError(errText(e, t("dex.sell.quoteError")));
+      setCreateError(errorMessage(e, t("dex.sell.quoteError")));
     } finally {
       setCreating(false);
     }
@@ -1885,7 +1885,7 @@ export function BuyFlow({
               <span className="field-hint">{t("dex.buy.youReceive")}</span>
               {buyEstimateError ? (
                 <div className="dex-quote-error">
-                  <p className="form-problem" role="alert">{errText(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <p className="form-problem" role="alert">{errorMessage(dryQuote.error, t("dex.sell.quoteError"))}</p>
                   <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
                     {t("dex.portal.retry")}
                   </DashButton>
@@ -1983,7 +1983,7 @@ export function BuyFlow({
             try {
               await onRefreshOrder(activeOrder.id);
             } catch (e) {
-              setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
+              setRefreshFailure({ text: statusFailure(t, e), refreshOk });
             }
           }}
           refreshError={refreshFailure?.refreshOk === refreshOk ? refreshFailure.text : null}
@@ -2355,7 +2355,7 @@ function OrderDetailView({
     try {
       await onRefreshOrder(order.id);
     } catch (e) {
-      setRefreshFailure({ text: errText(e, t("dex.sell.quoteError")), refreshOk });
+      setRefreshFailure({ text: statusFailure(t, e), refreshOk });
     } finally {
       setRefreshing(false);
     }

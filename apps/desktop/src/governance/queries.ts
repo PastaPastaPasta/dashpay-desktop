@@ -6,7 +6,7 @@
 import { useInfiniteQuery, useIsMutating, useMutation, useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState } from "react";
 import type { MasternodeOverview, MyProposal, ProTxOperation, ProposalScopeName } from "../api/generated/types";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { keys, useBackend } from "../api/queries";
 import { useUi } from "../app/ui";
 import { showToast } from "../components/toast";

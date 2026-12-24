@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { errorMessage } from "../../api/errorText";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { isAppError } from "../../api/backend";
 import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend, useSellEstimate } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
@@ -317,7 +317,7 @@ export function useExternalPayAmount({
   if (normalizedAssetAmount !== null) {
     if (target && quote.isSuccess && !quote.isFetching) duffs = dashStringToDuffs(quote.data.fromAmount);
     if (!assetReady && !catalogPending) error = t("dex.sell.inputOnly");
-    else if (quote.isError) error = isAppError(quote.error) ? quote.error.message : t("dex.sell.quoteError");
+    else if (quote.isError) error = errorMessage(quote.error, t("dex.sell.quoteError"));
     else if (target && quote.isSuccess && !quote.isFetching && duffs === null) error = t("dex.sell.quoteError");
     else if (duffs === null) waitingForPrice = true;
   }

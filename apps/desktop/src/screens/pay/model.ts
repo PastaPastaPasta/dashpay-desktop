@@ -778,6 +778,9 @@ const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected",
 
 /** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
  * accept may have gone out, so it speaks of money only). */
+/** What Pay itself says of a refused payment to a contact, or `null` where only the app's general words would be left:
+ * its prepare sends nothing, whatever failed, and then says so (`contactPrepareNotSent`). */
+export const contactRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH", syncing = true): string | null => contactDataText(e, syncing) ?? sendErrorText(e, chain, unit)?.text ?? null;
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
 /** A gift card order's payment refused before its hand-off: it may have been paid before. */
 export const orderNotSent = () => NOT_SENT_TEXT.order;

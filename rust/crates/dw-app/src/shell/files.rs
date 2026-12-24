@@ -236,12 +236,12 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
         let mut dialog = app
             .dialog()
             .file()
-            .set_title(if request.save {
+            .set_title(super::texts::say(if request.save {
                 spec.save_title
             } else {
                 spec.open_title
-            })
-            .add_filter(spec.filter, spec.extensions);
+            }))
+            .add_filter(super::texts::say(spec.filter), spec.extensions);
         if request.save {
             if let Some(name) = &request.suggested_name {
                 dialog = dialog.set_file_name(name);

@@ -253,10 +253,13 @@ commands! {
     }
 
     /// The renderer's words, in the user's language, for what the shell
-    /// shows outside the web view: the background notifications and the
-    /// launcher shortcuts. Sent at start and when the language changes.
+    /// shows outside the web view: a phone's background notifications and
+    /// launcher shortcuts, a computer's menus and dialogs. Sent at start and
+    /// when the language changes.
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
+        #[cfg(desktop)]
+        crate::shell::texts::set(&state.data_root, texts.native.clone());
         native(state.shell.device(), move |d| d.set_texts(texts)).await
     }
 

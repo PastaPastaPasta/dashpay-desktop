@@ -777,7 +777,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const detail = page.getByTestId("dex-order-detail");
     const status = await detail.getAttribute("data-status");
     await page.getByTestId("dex-order-refresh").click();
-    const refreshError = detail.getByRole("alert").filter({ hasText: "fixture: an internal error with no data" });
+    const refreshError = detail.getByRole("alert").filter({ hasText: "Could not read how this swap is doing. Look again later." });
     await expect(refreshError).toBeVisible();
     await shot(page, `dex-order-refresh-failed-${theme}`);
 

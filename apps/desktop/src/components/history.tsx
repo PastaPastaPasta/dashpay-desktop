@@ -3,7 +3,7 @@
 // under it, and the table a value column; discreet mode leaves them out.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
 import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";

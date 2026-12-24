@@ -928,7 +928,3 @@ export function pinAttemptsLeft(e: unknown): number | null {
   return isAppError(e) && e.data?.kind === "pinWrong" ? e.data.attemptsLeft : null;
 }
 
-/** Display text for anything a backend call or a query may throw. */
-export function errorMessage(e: unknown): string {
-  return isAppError(e) || e instanceof Error ? e.message : String(e);
-}

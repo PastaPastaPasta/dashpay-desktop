@@ -12,6 +12,7 @@ import { components } from "./catalog/components";
 import { contacts } from "./catalog/contacts";
 import { dashpay } from "./catalog/dashpay";
 import { dex } from "./catalog/dex";
+import { errors } from "./catalog/errors";
 import { explore } from "./catalog/explore";
 import { giftCards } from "./catalog/giftCards";
 import { home } from "./catalog/home";
@@ -38,6 +39,7 @@ import { walletconnect } from "./catalog/walletconnect";
 
 export const en = {
   common,
+  errors,
   routes,
   shell,
   lock,

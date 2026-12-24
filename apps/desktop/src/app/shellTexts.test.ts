@@ -1,6 +1,10 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShellTexts } from "../api/generated/types";
 import { byTag, installLanguage, isLoaded, LANGUAGES, t, type Language } from "../i18n";
+import { flatten } from "../i18n/core";
+import { en } from "../i18n/en";
 import { installDeviceBridge, webDeviceInfo } from "./device";
 import { installShellTexts, shellTexts } from "./shellTexts";
 import { DEFAULT_PREFS, ui } from "./ui";
@@ -18,6 +22,33 @@ describe("the shell's words", () => {
     expect(pseudo.received).not.toBe("Received {amount}");
     expect(pseudo.requestAccepted).toContain("{who}");
     expect(pseudo.shortcutScan).not.toBe("Scan");
+  });
+});
+
+describe("a computer's menus and dialogs", () => {
+  // Rust asks for a translation by its English: a literal the catalog lacks stays English.
+  it("have in the catalog exactly the English Rust holds", () => {
+    const rust = (file: string) => readFileSync(resolve(import.meta.dirname, "../../../../rust/crates/dw-app/src", file), "utf8").split("#[cfg(test)]\nmod tests")[0].replace(/\\\n\s*/g, "");
+    const said = (source: string, literal: RegExp) => [...source.matchAll(literal)].map((m) => JSON.parse(`"${m[1]}"`) as string);
+    const menu = rust("shell/menu.rs");
+    const held = [
+      ...said(menu, /\bitem\(\s*"[\w.-]+",\s*"([^"]+)"/g),
+      ...said(menu, /menus\.push\(\(\s*"([^"]+)"/g),
+      ...said(menu, /Native::\w+ => "([^"]+)"/g),
+      ...said(rust("shell/files.rs"), /(?:open_title|save_title|filter): "([^"]+)"/g),
+      ...["instance.rs", "shell/webview_health.rs"].flatMap((f) => said(rust(f), /(?:title|body|button): "((?:[^"\\]|\\.)+)"/g)),
+    ];
+    expect(held.length).toBeGreaterThan(80);
+    expect([...new Set(held)].sort()).toEqual([...flatten(en.native.desktop).values()].sort());
+  });
+
+  it("are sent in the language in use, and not to a phone", () => {
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Macintosh)", "") });
+    ui.set({ prefs: { ...DEFAULT_PREFS, language: "en-XA" } });
+    expect(shellTexts().native["Undo"]).not.toBe("Undo");
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148", "") });
+    expect(shellTexts().native).toEqual({});
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (Macintosh)", "") });
   });
 });
 

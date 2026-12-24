@@ -288,6 +288,8 @@ export interface World {
   ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** Bitrefill refuses an order and reading one, with these words of its own (empty: none). */
+  bitrefillRefusal?: string;
   /** PiggyCards refuses the stored password (giftCards.ts), so signing in emails a new code. */
   giftCardPasswordRefused?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */

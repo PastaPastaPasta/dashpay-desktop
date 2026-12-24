@@ -306,7 +306,7 @@ test.describe("accepting a request", () => {
     const row = page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
     const accept = row.locator("..").getByTestId("contact-row-accept");
     await authorize(page, accept);
-    await expect(page.getByRole("alert").filter({ hasText: "platform.feature_off" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "This isn't available on this network." })).toBeVisible();
     await expect(accept).toHaveAttribute("data-phase", "idle");
     await expect(accept).toBeEnabled();
     await expect(row).toBeVisible();

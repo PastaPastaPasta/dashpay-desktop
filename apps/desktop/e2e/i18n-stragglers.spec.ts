@@ -123,7 +123,7 @@ const TOASTS: Record<string, { english: RegExp; go: (page: Page) => Promise<void
     },
   },
   "links that could not be read": {
-    english: /^Could not open the link: fixture: .+$/,
+    english: /^Could not open the link: This isn't available in this version\.$/,
     go: async (p) => {
       await p.evaluate(() => window.__dwFixture!.fail("take_links", "call"));
       await p.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "scanQr" }]));

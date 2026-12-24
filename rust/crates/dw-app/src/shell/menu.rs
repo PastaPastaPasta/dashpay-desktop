@@ -16,10 +16,12 @@
 //! dialog.
 
 use tauri::menu::{
-    CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder, SubmenuBuilder,
+    CheckMenuItem, CheckMenuItemBuilder, Menu, MenuEvent, MenuItem, MenuItemBuilder,
+    PredefinedMenuItem, SubmenuBuilder,
 };
 use tauri::{AppHandle, Manager, Runtime};
 
+use super::texts::{follow, say};
 use super::{Route, ShellCommand, ShellEvent, ToolsTab};
 
 /// What a menu item does.
@@ -225,11 +227,16 @@ pub(super) fn menu_item<R: Runtime, M: Manager<R>>(
     id: &str,
 ) -> tauri::Result<MenuItem<R>> {
     let item = row(id);
-    let mut b = MenuItemBuilder::with_id(item.id, item.label);
+    let mut b = MenuItemBuilder::with_id(item.id, say(item.label));
     if let Some(a) = item.accelerator {
         b = b.accelerator(a);
     }
-    b.build(manager)
+    let built = b.build(manager)?;
+    let shown = built.clone();
+    follow(move || {
+        let _ = shown.set_text(say(item.label));
+    });
+    Ok(built)
 }
 
 /// One entry of a menu in the bar.
@@ -265,6 +272,51 @@ enum Native {
     Minimize,
     Maximize,
     BringAllToFront,
+}
+
+impl Native {
+    /// The system's own English for the item, with the app's name.
+    fn label(self) -> &'static str {
+        match self {
+            Native::Services => "Services",
+            Native::Hide => "Hide DashPay Desktop",
+            Native::HideOthers => "Hide Others",
+            Native::ShowAll => "Show All",
+            Native::Quit => "Quit DashPay Desktop",
+            Native::Fullscreen => "Toggle Full Screen",
+            Native::Undo => "Undo",
+            Native::Redo => "Redo",
+            Native::Cut => "Cut",
+            Native::Copy => "Copy",
+            Native::Paste => "Paste",
+            Native::SelectAll => "Select All",
+            Native::Minimize => "Minimize",
+            Native::Maximize => "Zoom",
+            Native::BringAllToFront => "Bring All to Front",
+        }
+    }
+
+    fn item<R: Runtime>(self, app: &AppHandle<R>) -> tauri::Result<PredefinedMenuItem<R>> {
+        let text = say(self.label());
+        let text = Some(text.as_str());
+        match self {
+            Native::Services => PredefinedMenuItem::services(app, text),
+            Native::Hide => PredefinedMenuItem::hide(app, text),
+            Native::HideOthers => PredefinedMenuItem::hide_others(app, text),
+            Native::ShowAll => PredefinedMenuItem::show_all(app, text),
+            Native::Quit => PredefinedMenuItem::quit(app, text),
+            Native::Fullscreen => PredefinedMenuItem::fullscreen(app, text),
+            Native::Undo => PredefinedMenuItem::undo(app, text),
+            Native::Redo => PredefinedMenuItem::redo(app, text),
+            Native::Cut => PredefinedMenuItem::cut(app, text),
+            Native::Copy => PredefinedMenuItem::copy(app, text),
+            Native::Paste => PredefinedMenuItem::paste(app, text),
+            Native::SelectAll => PredefinedMenuItem::select_all(app, text),
+            Native::Minimize => PredefinedMenuItem::minimize(app, text),
+            Native::Maximize => PredefinedMenuItem::maximize(app, text),
+            Native::BringAllToFront => PredefinedMenuItem::bring_all_to_front(app, text),
+        }
+    }
 }
 
 /// The menu bar as data, in the macOS layout when `mac`: each menu's title
@@ -378,7 +430,7 @@ fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
     let (mut lock, mut discreet) = (None, None);
     for (title, entries) in bar(mac) {
-        let mut sub = SubmenuBuilder::new(app, title);
+        let mut sub = SubmenuBuilder::new(app, say(title));
         for entry in entries {
             sub = match entry {
                 Entry::Item(id) => {
@@ -392,34 +444,33 @@ fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
                 }
                 Entry::Check(id) => {
                     let r = row(id);
-                    let item: CheckMenuItem<R> = CheckMenuItemBuilder::with_id(r.id, r.label)
+                    let item: CheckMenuItem<R> = CheckMenuItemBuilder::with_id(r.id, say(r.label))
                         .checked(false)
                         .accelerator(r.accelerator.unwrap_or_default())
                         .build(app)?;
                     discreet = Some(item.clone());
+                    let shown = item.clone();
+                    follow(move || {
+                        let _ = shown.set_text(say(r.label));
+                    });
                     sub.item(&item)
                 }
                 Entry::Separator => sub.separator(),
-                Entry::Native(n) => match n {
-                    Native::Services => sub.services(),
-                    Native::Hide => sub.hide(),
-                    Native::HideOthers => sub.hide_others(),
-                    Native::ShowAll => sub.show_all(),
-                    Native::Quit => sub.quit(),
-                    Native::Fullscreen => sub.fullscreen(),
-                    Native::Undo => sub.undo(),
-                    Native::Redo => sub.redo(),
-                    Native::Cut => sub.cut(),
-                    Native::Copy => sub.copy(),
-                    Native::Paste => sub.paste(),
-                    Native::SelectAll => sub.select_all(),
-                    Native::Minimize => sub.minimize(),
-                    Native::Maximize => sub.maximize(),
-                    Native::BringAllToFront => sub.bring_all_to_front(),
-                },
+                Entry::Native(n) => {
+                    let item = n.item(app)?;
+                    let sub = sub.item(&item);
+                    follow(move || {
+                        let _ = item.set_text(say(n.label()));
+                    });
+                    sub
+                }
             };
         }
-        menu.append(&sub.build()?)?;
+        let sub = sub.build()?;
+        menu.append(&sub)?;
+        follow(move || {
+            let _ = sub.set_text(say(title));
+        });
     }
     if let (Some(shell), Some(lock), Some(discreet)) = (super::shell(app), lock, discreet) {
         shell.on_sync(Box::new(move |s| {
