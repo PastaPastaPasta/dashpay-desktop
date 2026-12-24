@@ -113,6 +113,21 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
     expect(await cmd.dashpayStatus(W)).toEqual({ kind: "ready", main: NEW_IDENTITY });
   });
 
+  it("a voted name with an instant name beside it is priced with both and the vote's fund: quote, plan and resume agree", async () => {
+    const f = install();
+    const addresses = f.world.pending.platform!.addresses;
+    f.world.pending.platform!.addresses = addresses.map((a, i) => (i === 0 ? { ...a, credits: "100000000000" } : a));
+    const alone = await cmd.registrationQuote(W, platformRequest("alice"));
+    const both = await cmd.registrationQuote(W, platformRequest("alice", undefined, "alice2"));
+    expect(alone.writesCredits).toBe("22000000000");
+    expect(both).toMatchObject({ contested: true, writesCredits: "24000000000", platform: { fundingCredits: "24000000000" } });
+    const draft = await cmd.startRegistration(W, platformRequest("alice", both.platform!, "alice2"), await grant(0, both.grant.maxCredits));
+    expect(String(f.world.dashpay.platformPlans![draft].funding)).toBe(both.platform!.fundingCredits);
+    expect(await cmd.registrationResumeGrant(W, draft)).toEqual(both.grant);
+    while ((await rowOf(draft)).phase !== "identityRegistered") f.advanceRegistration(draft);
+    expect(await cmd.registrationResumeGrant(W, draft)).toEqual({ maxDuffs: 0, maxCredits: both.writesCredits });
+  });
+
   it("F5: a grant with duffs, or one short of the debit, is refused before any row", async () => {
     install();
     const q = await cmd.registrationQuote(W, platformRequest(LABEL));

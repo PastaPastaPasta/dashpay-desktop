@@ -483,23 +483,23 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
 const creating = (r: RegistrationStatus) => r.fromPlatform && r.phase === "keysPrepared" && r.fundsCommitted;
 
 /** registration_platform.rs `register_quote`: the plan of a Platform-funded registration of
- * `label`, whose identity receives the name's credits, at least dpp's minimum, from one or more
+ * `label` and the temporary name beside it, whose identity receives the names' credits, at least dpp's minimum, from one or more
  * addresses. Refused while a move, or a registration's create, holds the addresses, and off on
  * mainnet (registration_platform.rs `FEATURE`). */
-function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
+function platformPlan(label: string, temporaryLabel: string | null, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
   if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
-  return registerPlan(p.addresses, namesFromBalance(label).credits);
+  return registerPlan(p.addresses, namesFromBalance(label, temporaryLabel).credits);
 }
 
 /** A Platform-funded quote: nothing in duffs; the grant is the debit (the funding and the fee's
  * cover), which pays the names too. */
-export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
-  const plan = platformPlan(label, p, mainnet, dp);
-  const { contested, credits } = namesFromBalance(label);
+export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld, temporaryLabel: string | null = null): RegistrationQuote {
+  const plan = platformPlan(label, temporaryLabel, p, mainnet, dp);
+  const { contested, credits } = namesFromBalance(label, temporaryLabel);
   const debit = plan.funding + plan.reserve;
   return {
     contested,
@@ -519,7 +519,7 @@ export function platformQuote(label: string, p: PlatformWorld | null, mainnet: b
  * scenario's row without a stored plan, one input's. */
 function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   const stored = dp.platformPlans?.[row.draft];
-  const { credits } = namesFromBalance(row.label);
+  const { credits } = namesFromBalance(row.label, row.temporaryLabel);
   const funding = stored?.funding ?? (credits > MIN_IDENTITY_FUNDING ? credits : MIN_IDENTITY_FUNDING);
   const reserve = stored?.reserve ?? registerBound(1);
   return { funding, reserve, debit: funding + reserve };
@@ -605,7 +605,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
-      plan = platformPlan(request.label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
+      plan = platformPlan(request.label, request.temporaryLabel, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
       // F4: the numbers the quote showed, or nothing is written.
       if (String(plan.funding) !== request.funding.fundingCredits || String(plan.reserve) !== request.funding.feeReserveCredits)
         throw fail("registration.quote_changed", "the quote changed");
@@ -890,7 +890,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       // A Platform- or Shielded-funded identity still to be created pays its names out of its funding.
       if (!row.identity && (row.fromPlatform || row.fromShielded)) return { maxDuffs: 0, maxCredits: String(credits) };
       if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
-        credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
+        credits += registerNameCredits(row.label);
         if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);
       }
       if (row.invitation?.inviter && at < PHASE_ORDER.indexOf("done")) credits += REQUEST_CREDITS;
