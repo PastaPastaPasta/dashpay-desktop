@@ -280,3 +280,48 @@
   gap: var(--dw-space-s);
   padding-top: var(--dw-space-s);
 }
+
+/* ------------------------------------------------------------------ longer languages, a narrow phone, large text */
+
+/* One-line labels whose words are longer than English's: at most the share of the screen's width at which the longest
+   still fits, so only a large text size on a narrow phone reaches it (the shortcuts, 390 wide: from 14 px). */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .shortcut-title {
+  font-size: min(var(--ph-footnote-size), 3.55vw);
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.ph-group-title, .page-settings .settings-card-title) {
+  font-size: min(var(--dw-type-footnote-medium-size), 3.75vw);
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.page-masternodes .tab, .marketplace-toolbar .segmented > .segment) {
+  font-size: min(var(--ph-footnote-size), 3.7vw);
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .top-intro-title {
+  font-size: min(var(--ph-large-title-size), 8.4vw);
+}
+
+/* The recovery phrase's one German word. */
+[data-layout="compact"]:lang(de) .page-settings .settings-card .ph-item-title {
+  font-size: min(var(--dw-type-body-size), 5.6vw);
+}
+
+/* A tile's name takes a second line. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .money-product-title {
+  font-size: min(var(--ph-caption-size), 3.9vw);
+  text-align: center;
+  white-space: normal;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-masternodes .mg-list [data-testid^="proposal-row-"] :is(.mg-row-title, .mg-row-line > .mg-row-you) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A history row's title beside a wide amount: more lines before it is cut, broken at a syllable. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .tx-row-text > .tx-row-title {
+  hyphens: auto;
+  -webkit-hyphens: auto;
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}

@@ -64,7 +64,7 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
 /** The share of a row's width a value beside its title may take: compact-list.css's `max-width: 55%`. */
 const VALUE_BESIDE = 0.55;
 
-function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
+export function useRowFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   useLayoutEffect(() => {
     const el = row.current;
     if (!el || typeof ResizeObserver === "undefined") return;
