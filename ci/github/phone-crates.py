@@ -33,8 +33,8 @@ for filename in manifests:
 def local_dependencies(data: dict) -> set[str]:
     dependencies: set[str] = set()
     tables = [data.get("dependencies", {}), data.get("build-dependencies", {})]
-    for key, value in data.items():
-        if key.startswith("target.") and isinstance(value, dict):
+    for value in data.get("target", {}).values():
+        if isinstance(value, dict):
             tables.extend((value.get("dependencies", {}), value.get("build-dependencies", {})))
     for table in tables:
         for name, value in table.items():

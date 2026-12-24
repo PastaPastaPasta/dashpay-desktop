@@ -21,7 +21,7 @@ phone_crate() {
   for wanted in "${phone_crates[@]}"; do [[ $crate == "$wanted" ]] && return 0; done
   return 1
 }
-phone='^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|phone-changes|pool-runner|rust-toolchain-only|install-protoc|tenderdash-sources)\.sh$|^\.github/actions/(pinned-sources|pool-runner)/|^apps/desktop/scripts/android-check\.sh$'
+phone='^ci/android/|^ci/github/(android-(sdk|gradle-setup|compile-check)|phone-changes|pool-runner|rust-toolchain-only|install-protoc|tenderdash-sources)\.sh$|^ci/github/phone-crates\.py$|^\.github/actions/(pinned-sources|pool-runner)/|^apps/desktop/scripts/android-check\.sh$|^\.github/workflows/ci\.yml$'
 not_phone='^rust/(bin|fuzz)/|/tests?/|/(examples|benches|testdata|fixtures)/|(^|/)(tests?|[^/]*_tests?)\.(rs|swift)$|\.md$'
 apple='\.swift$|^rust/Cargo\.lock$|^rust/crates/dw-app/gen/apple/|^rust/crates/tauri-plugin-dw-device/ios/|^ci/github/ios-(compile-check\.sh|swift-)'
 # What runs the phone suite, which no other pull request job would try. Its specs and the renderer wait for main.
