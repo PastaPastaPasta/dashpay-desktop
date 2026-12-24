@@ -1873,6 +1873,7 @@ mod tests {
         let addresses = addresses_of(&engine, &s, id);
         assert!(highest(&addresses, AddressChain::Receiving) >= 1000 + CORE_COMPAT_LOOKAHEAD);
         assert!(highest(&addresses, AddressChain::Change) > CORE_COMPAT_LOOKAHEAD);
+        drop(manager);
         engine.block_on(engine.shutdown()).unwrap();
     }
 
@@ -1924,6 +1925,7 @@ mod tests {
         assert_eq!(report.wallet_id, id);
         assert_eq!(*created.0.lock().unwrap(), [id]);
         assert_eq!(engine.block_on(s.locked_outpoints(id)).unwrap().len(), 1);
+        drop(manager);
         engine.block_on(engine.shutdown()).unwrap();
     }
 
@@ -2141,6 +2143,7 @@ mod tests {
         }
         let balances = s.balances(&id).unwrap().unwrap();
         assert_eq!(balances.total, PAID, "the payment counts");
+        drop(manager);
         engine.block_on(engine.shutdown()).unwrap();
     }
 
@@ -2174,6 +2177,7 @@ mod tests {
         for (chain, counter) in counters {
             assert!(highest(&addresses, chain) >= counter - 1 + CORE_COMPAT_LOOKAHEAD);
         }
+        drop(manager);
         engine.block_on(engine.shutdown()).unwrap();
     }
 

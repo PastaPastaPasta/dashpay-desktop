@@ -539,7 +539,7 @@ impl NetworkSession {
                     if !this.names_passes(&manager, ids, epoch, &mut cancel).await {
                         return;
                     }
-                    look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
+                    look_at = tokio::time::Instant::now() + this.look_pause(looks);
                     #[cfg(test)]
                     looks_ended.fetch_add(1, Ordering::SeqCst);
                     continue;
@@ -679,6 +679,24 @@ impl NetworkSession {
             self.kick_names_check(id, epoch);
         }
         true
+    }
+
+    /// [`Self::start_spv`] for a test whose DAPI address answers nothing: the
+    /// library's identity discovery fails at once, then waits 3 s and 8 s to
+    /// ask again, before SPV starts. A bring-up cut short ends as that one
+    /// does, `PartialNoIdentity`.
+    #[cfg(test)]
+    pub(crate) async fn start_spv_unreachable(self: &Arc<Self>) -> Result<(), EngineError> {
+        *guard(&self.platform.platform_budget) = Some(Duration::from_millis(200));
+        self.start_spv().await
+    }
+
+    /// The pause before the look after the `looks`th one since sync.
+    pub(super) fn look_pause(&self, looks: u32) -> Duration {
+        let pause = super::runtime::startup_retry_pause(looks);
+        #[cfg(test)]
+        let pause = guard(&self.platform.look_pause).unwrap_or(pause);
+        pause
     }
 
     /// One shielded sync pass while the loops run
@@ -939,6 +957,8 @@ impl NetworkSession {
             Ok(keys) => {
                 self.start_recovery_phase(id, restore).await;
                 let left = deadline.saturating_duration_since(Instant::now());
+                #[cfg(test)]
+                let left = guard(&self.platform.platform_budget).map_or(left, |b| left.min(b));
                 self.run_subsystems(manager, id, left, keys.as_ref(), lock.locks)
                     .await
             }

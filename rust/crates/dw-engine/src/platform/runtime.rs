@@ -446,10 +446,18 @@ pub(crate) struct PlatformRuntime {
     pub(super) look_awaits_sync: Arc<std::sync::atomic::AtomicU64>,
     #[cfg(test)]
     pub(super) looks_ended: Arc<std::sync::atomic::AtomicU64>,
+    /// Tests: the pause between the looks after sync, in place of
+    /// [`startup_retry_pause`].
+    #[cfg(test)]
+    pub(super) look_pause: Mutex<Option<Duration>>,
     /// Tests: [`Self::await_bring_up`]'s queued and running waits in place
     /// of [`super::bringup::FLOW_QUEUE_WAIT`] and [`super::bringup::FLOW_WAIT`].
     #[cfg(test)]
     pub(super) bring_up_waits: Mutex<Option<(Duration, Duration)>>,
+    /// Tests: at most this for a bring-up's Platform work
+    /// ([`crate::NetworkSession::start_spv_unreachable`]).
+    #[cfg(test)]
+    pub(super) platform_budget: Mutex<Option<Duration>>,
     /// Tests: holds the next [`Self::await_bring_up`] after it read the
     /// hold and before it waits for a change.
     #[cfg(test)]
@@ -819,7 +827,11 @@ impl PlatformRuntime {
             #[cfg(test)]
             looks_ended: Arc::default(),
             #[cfg(test)]
+            look_pause: Mutex::new(None),
+            #[cfg(test)]
             bring_up_waits: Mutex::new(None),
+            #[cfg(test)]
+            platform_budget: Mutex::new(None),
             #[cfg(test)]
             pause_bring_up_wait: Mutex::new(None),
             contact_drains: Mutex::default(),
