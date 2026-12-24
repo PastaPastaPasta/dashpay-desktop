@@ -18,8 +18,8 @@ The figures below hold on a phone and in a window alike; the review layout is a 
   a phone's is of the amount shown.
 - **Decimal places.** Two is the default and means the rule above. A higher setting is the decimals the short form
   keeps; at 8 nothing is cut.
-- **What stays exact.** A field's text, a minimum the wallet asks for, a request's amount, the coin tables (padded, so a
-  column lines up), exports and what is copied.
+- **What stays exact.** A field's text, a minimum the wallet asks for, a request's amount, the coin tables (padded on a
+  phone, so a column lines up), exports and what is copied.
 
 ## The review
 

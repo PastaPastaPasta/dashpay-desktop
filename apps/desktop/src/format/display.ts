@@ -108,7 +108,7 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     // A phone hides an amount as the OS wallets do, with dots; a window keeps dash-qt's "#.##".
     masked: () => (phone ? PHONE_MASK : masked(undefined, unit)),
     // Every duff but no padding zeros ("0.20 tDASH", never "0.20000000 tDASH").
-    // The one exception is the coin table (components/coins.tsx, in Tools ▸ Coin selection and Send ▸ Coin
+    // The one exception is a phone's coin table (components/coins.tsx, in Tools ▸ Coin selection and Send ▸ Coin
     // control): it states each coin with `full`, padded to every place, so a column of coins lines up on its
     // decimal point.
     withUnit: (amount) => exactWithUnit(unit, amount, chain),

@@ -101,7 +101,7 @@ export function floored(amount: number, digits = 2, unit: Unit = "DASH"): string
   return decimals > digits ? s.slice(0, s.length - (decimals - digits)) : s;
 }
 
-/** Full unit decimals (`.gui`), padded: the coin tables, and what `fieldAmount` trims for a field. */
+/** Full unit decimals (`.gui`), padded: a phone's coin tables, and what `fieldAmount` trims for a field. */
 export function full(amount: number, signed: boolean, unit: Unit = "DASH"): string {
   return format(unit, amount, signed, "standard", false);
 }

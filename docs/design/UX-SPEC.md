@@ -1552,7 +1552,8 @@ glyphFactor: Double = 1.0)` where `AmountUnitDisplay = .glyph | .name(String) | 
 |---|---|---|
 | Overview, transaction rows, toasts, notifications, balances, captions, Send's fee line | `brief` (MONEY-REVIEW.md, "Figures"): cut down to 2 decimals from one coin and 4 below, or to the Decimal places setting when above 2 (QT-036) | `0.20` / `30.39` / `-0.50` / `<0.0001` |
 | Confirm sheets, results, tx detail, PSBT, tooltips | `exact` / `withUnit`: every duff, trailing zeros removed down to 2 decimals | `0.20` / `30.39698287` |
-| Coin tables, CSV | full unit decimals | `0.20000000` / `30.39698287` |
+| Coin tables | `exact`; on a phone full unit decimals | `0.20` / `30.39698287`; `0.20000000` |
+| CSV | full unit decimals | `0.20000000` / `30.39698287` |
 | Amount entry (editing) | the user's text; on blur reformat with `.compact` | |
 | Technical tables | `.plain(separators: .standard)` full decimals, tabular digits, right-aligned | |
 
