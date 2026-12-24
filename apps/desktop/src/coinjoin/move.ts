@@ -19,6 +19,7 @@ import type { MixedCoinsResendState, MixedCoinsSweepResult } from "../api/genera
 import { messageTable, t } from "../i18n";
 import { en } from "../i18n/en";
 import { failureText, Model } from "../onboarding/model";
+import { shieldSending } from "../shielded/arrivals";
 import { SHIELDED_COPY, shieldedErrorText, shieldedSettled } from "../shielded/flow";
 import { SHIELDED_SYNC_COPY, shieldedWait, type ShieldedWait } from "../shielded/syncing";
 import type { ShieldedStatus } from "../api/generated/types";
@@ -447,17 +448,21 @@ export class MoveMixedFlow extends Model {
     const quote = this.shieldQuote;
     if (this.running || quote === null || this.step !== "confirm") return;
     let ran = false;
+    let sent: ReturnType<typeof shieldSending> | null = null;
+    let ended: ShieldOutcome | null = null;
     try {
       await this.#run(
         { kind: "spend", maxDuffs: quote.totalDuffs },
         (g) => {
           ran = true;
+          sent = shieldSending(this.walletId, creditsToDuffs(quote.credits));
           return this.api.shieldMixedCoins(this.walletId, g.id);
         },
-        (outcome) => (this.shielded = outcome),
+        (outcome) => (this.shielded = ended = outcome),
         (e) => hasCode(e, "platform.grant_exceeded") || hasCode(e, SHIELDED_CODES.coinsChanged),
       );
     } finally {
+      (sent as ReturnType<typeof shieldSending> | null)?.(ended);
       // A refused call can leave a step possibly sent too; a cancelled passphrase ran nothing.
       if (ran) shieldedSettled();
     }

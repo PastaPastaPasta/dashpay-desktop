@@ -42,7 +42,7 @@ vi.mock("../../api/queries", async (original) => ({
 vi.mock("../../onboarding/model", async (original) => ({ ...(await original<object>()), useModel: (model: unknown) => model }));
 vi.mock("../../fiat/rates", async (original) => ({ ...(await original<object>()), useFiat: () => null, FiatLine: () => null }));
 vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
-// #2854 adds this read to the wizard, and rendering to a string cannot make it: mocked here, the two merge in either order.
+// Rendering to a string cannot make this read.
 vi.mock("../../transfer/shieldArriving", () => ({ useShieldArriving: () => null }));
 vi.mock("../../dashpay/queries", async (original) => {
   const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: false, isSuccess: mock.quote !== undefined, error: null, refetch: () => undefined });

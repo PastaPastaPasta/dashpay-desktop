@@ -1,6 +1,6 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
 import { DEFAULT_PREFS, ui } from "../../app/ui";
@@ -28,7 +28,8 @@ vi.mock("../../api/queries", async (original) => ({
   useBackend: () => ({ locale: "en-US" }),
   usePoolBalances: () => state.pools,
 }));
-vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
+vi.mock("../../transfer/shieldArriving", () => ({ useShieldArriving: () => 0 }));
+vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null, useDashElsewhere: (_w: string, _n: unknown, offered: number | null) => (offered === null ? undefined : { arriving: 0, held: null }) }));
 vi.mock("../../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../../dashpay/queries")>()),
   useUsernameQuote: () => state.core,
@@ -76,6 +77,8 @@ function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 
 }
 
 describe("PrivacyStep heading and body", () => {
+  afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
+
   it("offers Shielded on mainnet as elsewhere", () => {
     const html = renderStep(readiness(null), 2e8, "mainnet");
     expect(html).toContain("Make your username private");
@@ -87,7 +90,6 @@ describe("PrivacyStep heading and body", () => {
   it("omits Shielded once it is turned off, even when a cached readiness quote is ready", () => {
     ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration: false } } } });
     const html = renderStep(readiness(null), 2e8, "mainnet");
-    ui.set({ prefs: DEFAULT_PREFS });
     expect(html).toContain('data-testid="pay-with-core"');
     expect(html).not.toContain('data-testid="pay-with-shielded"');
     expect(html).not.toContain('data-testid="privacy-body"');
@@ -132,6 +134,34 @@ describe("PrivacyStep heading and body", () => {
   });
 });
 
+describe("PrivacyStep with no Dash anywhere", () => {
+  afterEach(() => {
+    state.core = { availableDuffs: 10e8, totalDuffs: 3_002_260 };
+    state.platform = undefined;
+    ui.set({ prefs: DEFAULT_PREFS });
+  });
+
+  it("says what to add and offers Receive Dash, never to shield or to go on", () => {
+    state.core = { availableDuffs: 0, totalDuffs: 3_002_260 };
+    state.platform = { error: { code: "platform.insufficient_credits", message: "", data: null } };
+    for (const [r, network, shieldedRegistration] of [[readiness("balance"), "testnet", true], [readiness("balance"), "mainnet", true], [null, "mainnet", false]] as const) {
+      ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration } } } });
+      const html = renderStep(r, 0, network);
+      expect(html).toContain("Add about 0.031 DASH to create a username.");
+      expect(html).toContain('data-testid="registration-receive"');
+      for (const id of ["privacy-tip", "privacy-shield-first", "privacy-without", "registration-next", "registration-source-cost"]) expect(html).not.toContain(`data-testid="${id}"`);
+    }
+  });
+
+  it("resting Shielded funds wait alone: nothing to shield, no Dash wallet to pay from", () => {
+    state.core = { availableDuffs: 0, totalDuffs: 3_002_260 };
+    state.platform = { error: { code: "platform.insufficient_credits", message: "", data: null } };
+    const html = renderStep(readiness("rested", 1_700_000_000));
+    expect(html).toContain('data-kind="resting"');
+    for (const id of ["privacy-shield-first", "privacy-without", "registration-source-cost"]) expect(html).not.toContain(`data-testid="${id}"`);
+  });
+});
+
 describe("autoSource: a phone's choice of where a username is paid from", () => {
   const row = (source: "core" | "platform" | "shielded", reason: string | null = null) => ({ source, label: source, balance: "1 DASH", reason });
   const core = row("core");
@@ -142,7 +172,12 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
 
   it("pays from the Dash wallet when Shielded cannot (or is not offered) and the Dash wallet can", () => {
     expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "read")).toBe("core");
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, shieldFirst: true, platform: null }, core, "read")).toBe("core");
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, core, "read")).toBe("core");
+  });
+
+  it("never picks Platform by itself: its payment is public, which the step says", () => {
+    const platform = row("platform");
+    expect(autoSource({ kind: "sources", rows: [platform], preselect: null, platform: null }, row("core", "Not enough here."), "read")).toBeNull();
   });
 
   it("waits while a source is still being read", () => {
@@ -152,8 +187,9 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
 
   it("keeps the step when neither can pay, or the Dash wallet's quote was refused", () => {
     const short = row("core", "Not enough here.");
+    expect(autoSource({ kind: "short", platform: null }, short, "read")).toBeNull();
     expect(autoSource({ kind: "sources", rows: [short], preselect: null, platform: null }, short, "read")).toBeNull();
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, shieldFirst: true, platform: null }, short, "read")).toBeNull();
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, short, "read")).toBeNull();
     expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "failed")).toBeNull();
   });
 });

@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { authorize, fixtureUrl, FUNCTIONAL_THEMES, openConfirmDetails, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { checkArea, PSEUDO, type AreaCheck } from "./pseudo";
 import { PAYEE } from "./wallet";
 
@@ -128,6 +128,16 @@ const STATES: State[] = [
     open: async (page, theme, lang) => {
       await filled(page, theme, lang);
       await confirm(page);
+    },
+  },
+  {
+    name: "pay-confirm-details",
+    roots: ["pay-confirm-details-sheet"],
+    data: ADDRESSES,
+    open: async (page, theme, lang) => {
+      await filled(page, theme, lang);
+      await confirm(page);
+      await openConfirmDetails(page);
     },
   },
   {

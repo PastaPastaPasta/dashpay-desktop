@@ -39,11 +39,13 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-cost-details")).toBeVisible();
 }
 
-async function payFromDash(page: Page) {
-  await page.getByTestId("registration-source").tap();
-  const sheet = page.getByTestId("registration-source-sheet");
-  await sheet.getByTestId("pay-with-core").tap();
-  await expect(sheet).toHaveCount(0);
+/** The fee screen's Pay with row, moved from Shielded, which pays by default, to the Dash wallet. */
+async function payFromDashWallet(page: Page) {
+  const source = page.getByTestId("registration-source");
+  await expect(source).toContainText("Shielded");
+  await source.tap();
+  await page.getByTestId("registration-source-sheet").getByTestId("pay-with-core").tap();
+  await expect(source).toContainText("Dash");
 }
 
 /** The cost card's Details, open: the parts under its one line. */
@@ -139,12 +141,12 @@ test("Notifications name a waiting request once, under Contact requests", async 
   await noOverflow(page);
 });
 
-test.describe("the join price", () => {
+test.describe("the join price from the Dash wallet", () => {
   test("an ordinary name: the total with its value, and under Details its price and the network fee; no vote, no I accept", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
-    await payFromDash(page);
+    await payFromDashWallet(page);
     await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42");
     await expect(page.getByTestId("registration-offer")).not.toContainText("Friends find you");
     await expect(page.getByTestId("registration-offer-includes")).toHaveCount(0);
@@ -164,39 +166,10 @@ test.describe("the join price", () => {
     expect(errors).toEqual([]);
   });
 
-  test("a voted name: its line says the vote and the price, and the fee's arrival moves nothing", async ({ page }) => {
-    await openPhone(page, "dashpay-no-identity", "light", PRICED);
-    await tab(page, "contacts");
-    await page.getByTestId("join-create").tap();
-    await page.getByTestId("registration-name-field").fill("satoshi-fan");
-    await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
-    await noOverflow(page);
-    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote"));
-    await page.getByTestId("registration-next").tap();
-    await page.getByTestId("instant-offer-decline").tap();
-    const vote = page.getByTestId("registration-confirm-contested");
-    const boxes = () =>
-      page.getByTestId("registration-confirm").evaluate((el) =>
-        [...el.querySelectorAll(".registration-chosen, .registration-offer, .registration-offer-label, .registration-vote, .fold-row, .registration-actions .dash-button")].map((e) => {
-          const r = e.getBoundingClientRect();
-          return [e.className, Math.round(r.top), Math.round(r.bottom)].join(" ");
-        }),
-      );
-    await expect(page.getByTestId("registration-offer")).toContainText("Working out the fee…");
-    await expect(vote).toBeInViewport({ ratio: 1 });
-    await settle(page);
-    const waiting = await boxes();
-    await release.evaluate((resume) => resume());
-    await expect(page.getByTestId("registration-fee")).toBeVisible();
-    await settle(page);
-    expect(await boxes()).toEqual(waiting);
-    await expect(vote).toBeInViewport({ ratio: 1 });
-  });
-
   test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
-    await payFromDash(page);
+    await payFromDashWallet(page);
     await expect(page.getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect((await costDetails(page)).getByTestId("registration-name-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();
@@ -206,6 +179,35 @@ test.describe("the join price", () => {
     await expect(page.getByTestId("registration-accept")).toHaveCount(0);
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
   });
+});
+
+test("a voted name paid from Shielded, the default: its line says the vote and the price, and the fee's arrival moves nothing", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity", "light", PRICED);
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("satoshi-fan");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
+  await noOverflow(page);
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote"));
+  await page.getByTestId("registration-next").tap();
+  await page.getByTestId("instant-offer-decline").tap();
+  const vote = page.getByTestId("registration-confirm-contested");
+  const boxes = () =>
+    page.getByTestId("registration-confirm").evaluate((el) =>
+      [...el.querySelectorAll(".registration-chosen, .registration-offer, .registration-offer-label, .registration-vote, .fold-row, .registration-actions .dash-button")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [e.className, Math.round(r.top), Math.round(r.bottom)].join(" ");
+      }),
+    );
+  await expect(page.getByTestId("registration-offer")).toContainText("Working out the fee…");
+  await expect(vote).toBeInViewport({ ratio: 1 });
+  await settle(page);
+  const waiting = await boxes();
+  await release.evaluate((resume) => resume());
+  await expect(page.getByTestId("registration-fee")).toBeVisible();
+  await settle(page);
+  expect(await boxes()).toEqual(waiting);
+  await expect(vote).toBeInViewport({ ratio: 1 });
 });
 
 test.describe("Let me know when it's done", () => {

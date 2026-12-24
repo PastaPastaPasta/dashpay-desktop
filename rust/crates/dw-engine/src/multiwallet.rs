@@ -380,6 +380,8 @@ impl NetworkSession {
                     return Err(e);
                 }
             };
+            // Its next load resumes a rescan from what is stored now.
+            live.replay.catch_up().await;
             // Buffer locks through removal so one arriving after the
             // last wallet record or sent mark is written can still match it.
             let _lock_replay = this.hub.begin_lock_replay(id);
@@ -550,7 +552,7 @@ impl NetworkSession {
             if history.is_err() {
                 (this.hub.history).with_wallet(id, |h| h.load_incomplete = true);
             }
-            this.hub.update_wallet_state(id, |s| s.loading = false);
+            this.hub.note_opened(id);
             // The drops that waited for this open go now (#818, S1).
             this.drain_deferred_drops(&live.manager).await;
             this.refresh_wallet_state(&live.manager, id).await;

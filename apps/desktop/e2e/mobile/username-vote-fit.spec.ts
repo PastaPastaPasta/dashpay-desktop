@@ -114,3 +114,46 @@ for (const way of ["of a new identity", "from the DashPay balance"])
     }
     expect(cut).toEqual([]);
   });
+
+test("a Shielded balance that couldn't be read, then is: nothing moves on the name step or on Confirm, and it can pay", async ({ page }, info) => {
+  await openPhone(page, "dashpay-no-identity-mainnet", "light", "", osOf(info.project.name));
+  const quoteFails = (fails: boolean) => page.evaluate((f) => void (window.__dwFixture!.world.pending.shielded!.quoteFails = f), fails);
+  const readAgain = () =>
+    page.evaluate(async () => {
+      const f = window.__dwFixture!;
+      const asked = () => f.calls.filter((c) => c === "registration_quote").length;
+      const before = asked();
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+      while (asked() === before) await new Promise(requestAnimationFrame);
+      await new Promise((done) => setTimeout(done, 300));
+    });
+  const boxes = (testId: string) =>
+    page.getByTestId(testId).evaluate((el) =>
+      [...el.querySelectorAll(".registration-availability, .info-sheet-tip, .registration-vote, .registration-offer, .ph-row, .registration-actions .dash-button")].map((e) => {
+        const r = e.getBoundingClientRect();
+        return [e.className, r.left, r.top, r.right, r.bottom].map((v) => (typeof v === "number" ? Math.round(v) : v)).join(" ");
+      }),
+    );
+  await quoteFails(true);
+  await join(page, "satoshi-fan");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
+  const named = await boxes("registration-name");
+  await quoteFails(false);
+  await readAgain();
+  expect(await boxes("registration-name")).toEqual(named);
+  await quoteFails(true);
+  await readAgain();
+  await page.getByTestId("registration-next").tap();
+  await page.getByTestId("instant-offer-decline").tap();
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-source")).toContainText("Dash");
+  await fontsReady(page);
+  const confirm = await boxes("registration-confirm");
+  await quoteFails(false);
+  await readAgain();
+  expect(await boxes("registration-confirm")).toEqual(confirm);
+  await page.getByTestId("registration-source").tap();
+  await page.getByTestId("registration-source-sheet").getByTestId("pay-with-shielded").tap();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
+  await expect(page.getByTestId("registration-fee")).toHaveText("0.25 DASH");
+});
