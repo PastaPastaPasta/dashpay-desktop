@@ -8,6 +8,7 @@ import { ui } from "../app/ui";
 import { t } from "../i18n";
 import { isExperimentalEnabled } from "../settings/experimental";
 import { DUP_NODE, DUP_SERVICE, PAYEE_REUSE } from "./protxReasons";
+import { typedAmount } from "../format/typedAmount";
 
 const P = "masternodes.register";
 
@@ -123,7 +124,7 @@ const walletNode = (d: RegDraft) => d.runner === "self" && d.nodeFromWallet;
 
 /** Basis points from a percent with at most two decimals, 0–100; `null` when it isn't one. */
 export function shareBasisPoints(text: string): number | null {
-  const s = text.trim() === "" ? "0" : text.trim();
+  const s = text.trim() === "" ? "0" : (typedAmount(text)?.trim() ?? "");
   if (!/^\d{1,3}(\.\d{1,2})?$/.test(s)) return null;
   const bp = Math.round(Number(s) * 100);
   return bp <= 10_000 ? bp : null;
