@@ -19,7 +19,7 @@
  * dw-app's `open_project_link`, as the app refuses every navigation away from itself; the Play Store
  * app takes the link where it is installed. Light or dark follows prefers-color-scheme, which an
  * old Android web view answers light; the system bars' icons are set to match the page.
- * The text is English only: the app's catalogs are in the bundle.
+ * The app's catalogs are in the bundle, so scripts/i18n.mjs writes this page's few texts below.
  */
 (function () {
   "use strict";
@@ -29,6 +29,8 @@
   if (!android && !ios) return;
   if (runs()) return;
   window.__dwOldWebView = true;
+  // Written by scripts/i18n.mjs from src/i18n/catalog/native.ts.
+  var TEXTS = {"en":{"android":"Update Android System WebView","ios":"Update iOS","update":"Update"},"es":{"android":"Actualizar Android System WebView","ios":"Actualiza iOS","update":"Actualizar"},"pt-BR":{"android":"Atualizar o Android System WebView","ios":"Atualize o iOS","update":"Atualizar"},"de":{"android":"Android System WebView aktualisieren","ios":"iOS aktualisieren","update":"Aktualisieren"},"fr":{"android":"Mettre à jour Android System WebView","ios":"Mettez iOS à jour","update":"Mettre à jour"},"it":{"android":"Aggiorna Android System WebView","ios":"Aggiorna iOS","update":"Aggiorna"},"pl":{"android":"Zaktualizuj Android System WebView","ios":"Zaktualizuj iOS","update":"Zaktualizuj"},"ru":{"android":"Обновите Android System WebView","ios":"Обновите iOS","update":"Обновить"},"uk":{"android":"Оновіть Android System WebView","ios":"Оновіть iOS","update":"Оновити"},"tr":{"android":"Android System WebView uygulamasını güncelleyin","ios":"iOS’u güncelleyin","update":"Güncelle"},"zh-Hans":{"android":"请更新 Android System WebView","ios":"请更新 iOS","update":"更新"},"ja":{"android":"Android System WebViewを更新","ios":"iOSを更新","update":"更新"},"ko":{"android":"Android System WebView 업데이트","ios":"iOS 업데이트","update":"업데이트"},"ar":{"android":"حدّث Android System WebView","ios":"حدّث iOS","update":"تحديث"}};
   if (document.body) show();
   else document.addEventListener("DOMContentLoaded", show);
 
@@ -39,11 +41,27 @@
     return !!(css && css.supports && css.supports("color", "color-mix(in srgb, red, blue)"));
   }
 
+  // The first of the phone's languages there are texts in; English otherwise.
+  function language() {
+    var wanted = navigator.languages && navigator.languages.length ? navigator.languages : [navigator.language || "en"];
+    for (var i = 0; i < wanted.length; i++) {
+      var tag = String(wanted[i]).toLowerCase();
+      // No Traditional Chinese texts: not the Simplified ones.
+      if (/^zh-(hant|tw|hk|mo)/.test(tag)) continue;
+      for (var known in TEXTS) if (known.split("-")[0].toLowerCase() === tag.split("-")[0]) return known;
+    }
+    return "en";
+  }
+
   function show() {
+    var lang = language();
+    var texts = TEXTS[lang];
     var dark = !!(window.matchMedia && window.matchMedia("(prefers-color-scheme: dark)").matches);
     var page = document.createElement("div");
     page.setAttribute("data-testid", "webview-floor");
     page.setAttribute("role", "alert");
+    page.setAttribute("lang", lang);
+    page.setAttribute("dir", lang === "ar" ? "rtl" : "ltr");
     set(page, {
       position: "fixed",
       top: "0",
@@ -63,14 +81,14 @@
       textAlign: "center"
     });
     var line = document.createElement("p");
-    line.appendChild(document.createTextNode(android ? "Update Android System WebView" : "Update iOS"));
+    line.appendChild(document.createTextNode(android ? texts.android : texts.ios));
     set(line, { margin: "0", fontSize: "22px", lineHeight: "1.3", fontWeight: "500", maxWidth: "100%", wordWrap: "break-word" });
     page.appendChild(line);
     if (android) {
       var button = document.createElement("button");
       button.type = "button";
       button.setAttribute("data-testid", "webview-floor-update");
-      button.appendChild(document.createTextNode("Update"));
+      button.appendChild(document.createTextNode(texts.update));
       set(button, {
         marginTop: "24px",
         minHeight: "48px",

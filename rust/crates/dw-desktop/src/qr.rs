@@ -1,30 +1,42 @@
 //! QR codes in image files and clipboard images (IOS-043). Pure Rust, used
 //! on every OS: `image` decodes PNG, JPEG or BMP to greyscale, `rqrr` finds
 //! and decodes every grid, and `rxing` reads the dense codes photographed off
-//! a screen that `rqrr` misses. The result is text; the host parses it with
-//! `parse_payment_uri` like any typed URI.
+//! a screen that `rqrr` misses, and pictures full of codes. The result is text;
+//! the host parses it with `parse_payment_uri` like any typed URI.
 
-use std::collections::HashSet;
 use std::io::Cursor;
 use std::panic::{AssertUnwindSafe, catch_unwind};
 
-use image::{GrayImage, ImageFormat, ImageReader};
-use rxing::common::HybridBinarizer;
-use rxing::multi::MultipleBarcodeReader;
-use rxing::qrcode::cpp_port::QrReader;
-use rxing::{
-    BarcodeFormat, BinaryBitmap, DecodeHints, Luma8LuminanceSource, RXingResultMetadataType,
-};
+use image::{ImageFormat, ImageReader};
 
 use crate::DesktopError;
+
+mod dense;
 
 /// Largest input accepted, in bytes.
 pub const MAX_IMAGE_BYTES: usize = 32 * 1024 * 1024;
 /// Largest decoded image accepted, in pixels (about 40 MP).
 pub const MAX_PIXELS: u64 = 40_000_000;
-/// Widest image `rxing` reads in one piece, in pixels, unless it is under four times as wide as it
-/// is tall.
-const MAX_SLICE_WIDTH: u32 = 8192;
+
+/// A code's text, and where its top-left corner and its center are, as (y, x).
+struct PlacedText {
+    corner: (i32, i32),
+    center: (f32, f32),
+    text: String,
+}
+
+impl PlacedText {
+    /// Whether this and `other` are two readings of one code: each is centered less than about half
+    /// the other's width from its center. A small code close to a large one is not.
+    fn is_at(&self, other: &PlacedText) -> bool {
+        self.covers(other.center) && other.covers(self.center)
+    }
+
+    fn covers(&self, point: (f32, f32)) -> bool {
+        let from_center = |(y, x): (f32, f32)| (y - self.center.0).hypot(x - self.center.1);
+        from_center(point) < 0.7 * from_center((self.corner.0 as f32, self.corner.1 as f32))
+    }
+}
 
 /// Every QR code in `image`, in reading order (top to bottom, then left to
 /// right by each code's top-left corner). Codes that are found but do not
@@ -79,9 +91,10 @@ pub fn decode(image: &[u8]) -> Result<Vec<String>, DesktopError> {
 
     let (w, h) = (luma.width() as usize, luma.height() as usize);
     // rqrr asserts on some crafted images (#209): a refusal, not a crash.
-    let mut found: Vec<((i32, i32), String)> = catch_unwind(AssertUnwindSafe(|| {
-        let pixel = |x, y| luma.get_pixel(x as u32, y as u32)[0];
-        let scan = |remove_specks: bool| -> (bool, Vec<_>) {
+    let (mut found, gave_up): (Vec<PlacedText>, bool) = catch_unwind(AssertUnwindSafe(|| {
+        let pixels = luma.as_raw();
+        let pixel = |x: usize, y: usize| pixels[y * w + x];
+        let scan = |remove_specks: bool| {
             let mut prepared = rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| {
                 let center = pixel(x, y);
                 if !remove_specks || x == 0 || y == 0 || x + 1 == w || y + 1 == h {
@@ -98,143 +111,62 @@ pub fn decode(image: &[u8]) -> Result<Vec<String>, DesktopError> {
             });
             let grids = prepared.detect_grids();
             let detected = !grids.is_empty();
-            let decoded = grids
+            let decoded: Vec<_> = grids
                 .into_iter()
                 .filter_map(|grid| {
-                    let corner = grid.bounds[0];
-                    grid.decode()
-                        .ok()
-                        .map(|(_, text)| ((corner.y, corner.x), text))
+                    let corners = grid.bounds.map(|p| (p.y as f32, p.x as f32));
+                    let corner = (grid.bounds[0].y, grid.bounds[0].x);
+                    let (_, text) = grid.decode().ok()?;
+                    Some(PlacedText {
+                        corner,
+                        center: center(&corners),
+                        text,
+                    })
                 })
                 .collect();
-            (detected, decoded)
+            (detected, decoded, prepared.gave_up())
         };
-        let (detected, found) = scan(false);
-        if detected && found.is_empty() {
+        let (detected, found, gave_up) = scan(false);
+        if detected && found.is_empty() && !gave_up {
             // A single bright or dark pixel can add two timing-line transitions.
-            scan(true).1
+            let (_, found, gave_up) = scan(true);
+            (found, gave_up)
         } else {
-            found
+            (found, gave_up)
         }
     }))
     .map_err(|_| DesktopError::ImageUnreadable("its QR codes could not be read".into()))?;
-    if found.is_empty() {
-        found = catch_unwind(AssertUnwindSafe(|| decode_with_rxing(luma)))
-            .map_err(|_| DesktopError::ImageUnreadable("its QR codes could not be read".into()))?;
+    // rqrr stops early on a picture full of codes.
+    if found.is_empty() || gave_up {
+        match catch_unwind(AssertUnwindSafe(|| dense::decode(luma))) {
+            Ok(codes) => {
+                let read = found.len();
+                for code in codes {
+                    if !found[..read].iter().any(|other| other.is_at(&code)) {
+                        found.push(code);
+                    }
+                }
+            }
+            Err(_) if found.is_empty() => {
+                return Err(DesktopError::ImageUnreadable(
+                    "its QR codes could not be read".into(),
+                ));
+            }
+            Err(_) => {}
+        }
     }
     if found.is_empty() {
         return Err(DesktopError::NoQrCode);
     }
-    found.sort_by_key(|(corner, _)| *corner);
-    Ok(found.into_iter().map(|(_, text)| text).collect())
+    found.sort_by_key(|code| code.corner);
+    Ok(found.into_iter().map(|code| code.text).collect())
 }
 
-/// Dense codes (version 16 and up) photographed off a bright screen. This is
-/// `rxing`'s port of ZXing-C++'s detector, which follows the code's shape with
-/// every alignment pattern; its classic `QRCodeReader` uses one, and fails on
-/// the slight curve a phone's lens gives the code.
-///
-/// Its search for finder patterns adds up a row's bars again for every candidate on the row, so
-/// the time grows with the square of the width: a very wide image is read in `slices`.
-fn decode_with_rxing(luma: GrayImage) -> Vec<((i32, i32), String)> {
-    let (width, height) = luma.dimensions();
-    let slices = slices(width, height);
-    if slices.len() == 1 {
-        return decode_slice_with_rxing(luma)
-            .into_iter()
-            .map(|code| (code.corner, code.text))
-            .collect();
-    }
-    let mut found: Vec<RxingCode> = Vec::new();
-    for (left, width) in slices {
-        let slice = image::imageops::crop_imm(&luma, left, 0, width, height).to_image();
-        for mut code in decode_slice_with_rxing(slice) {
-            code.corner.1 += left as i32;
-            code.center.1 += left as f32;
-            // Two slices read a code in their overlap at the same place, give or take a pixel; the
-            // centers of two codes are at least 21 pixels apart.
-            let known = found.iter().any(|other| {
-                other.text == code.text
-                    && (other.center.0 - code.center.0).abs() < 10.0
-                    && (other.center.1 - code.center.1).abs() < 10.0
-            });
-            if !known {
-                found.push(code);
-            }
-        }
-    }
-    found
-        .into_iter()
-        .map(|code| (code.corner, code.text))
-        .collect()
-}
-
-/// A code `rxing` read, its places as (y, x).
-struct RxingCode {
-    corner: (i32, i32),
-    center: (f32, f32),
-    text: String,
-}
-
-/// The left edge and width of each part of a `width` × `height` image that `rxing` reads: the
-/// whole image, unless it is over `MAX_SLICE_WIDTH` and four times as wide as it is tall. Slices
-/// overlap by at least twice the height, more than a readable code is wide, so each code is whole
-/// in one of them. An image under 40 pixels high stays whole: `rxing` has one threshold for all of
-/// it, and few rows to search.
-fn slices(width: u32, height: u32) -> Vec<(u32, u32)> {
-    let slice = height.saturating_mul(4).max(MAX_SLICE_WIDTH);
-    if width <= slice || height < 40 {
-        return vec![(0, width)];
-    }
-    // On the binarizer's 8 px blocks, for the thresholds of the whole image.
-    let step = (slice - 2 * height) / 8 * 8;
-    (0..width - 2 * height)
-        .step_by(step as usize)
-        .map(|left| (left, slice.min(width - left)))
-        .collect()
-}
-
-fn decode_slice_with_rxing(luma: GrayImage) -> Vec<RxingCode> {
-    let (w, h) = (luma.width(), luma.height());
-    let raw = luma.into_raw();
-    let Ok(src) = Luma8LuminanceSource::new(raw, w, h) else {
-        return Vec::new();
+fn center(corners: &[(f32, f32)]) -> (f32, f32) {
+    let mean = |of: fn(&(f32, f32)) -> f32| {
+        corners.iter().map(of).sum::<f32>() / corners.len().max(1) as f32
     };
-    let mut bitmap = BinaryBitmap::new(HybridBinarizer::new(src));
-    let hints = DecodeHints {
-        PossibleFormats: Some(HashSet::from([BarcodeFormat::QR_CODE])),
-        TryHarder: Some(true),
-        ..Default::default()
-    };
-    let Ok(results) = QrReader.decode_multiple_with_hints(&mut bitmap, &hints) else {
-        return Vec::new();
-    };
-    results
-        .into_iter()
-        // One part of a message split over several codes, which rqrr refuses too: a payment link
-        // cut inside its amount would read as a smaller one.
-        .filter(|result| {
-            !result
-                .getRXingResultMetadata()
-                .contains_key(&RXingResultMetadataType::STRUCTURED_APPEND_SEQUENCE)
-        })
-        .map(|result| {
-            let points = result.getRXingResultPoints();
-            let corner = points
-                .iter()
-                .map(|p| (p.y.round() as i32, p.x.round() as i32))
-                .min()
-                .unwrap_or((0, 0));
-            let mean = |of: fn(&rxing::Point) -> f32| {
-                points.iter().map(of).sum::<f32>() / points.len().max(1) as f32
-            };
-            RxingCode {
-                corner,
-                center: (mean(|p| p.y), mean(|p| p.x)),
-                text: result.getText().to_owned(),
-            }
-        })
-        .collect()
+    (mean(|corner| corner.0), mean(|corner| corner.1))
 }
 
 #[cfg(test)]
@@ -401,6 +333,25 @@ mod tests {
         assert_eq!(decode_within_10_s(png), Err(DesktopError::NoQrCode));
     }
 
+    /// Crafted images that take rqrr 0.11.0 long, and one takes `rxing` long too. Both readers now
+    /// stop at their limits.
+    #[test]
+    fn both_readers_stop_at_their_limits_on_crafted_images() {
+        for png in [
+            &include_bytes!("../../../../testdata/qr/rqrr_crafted_1.png")[..],
+            include_bytes!("../../../../testdata/qr/rqrr_crafted_2.png"),
+            include_bytes!("../../../../testdata/qr/rqrr_crafted_3.png"),
+        ] {
+            assert_eq!(decode_within_10_s(png), Err(DesktopError::NoQrCode));
+            let img = image::load_from_memory(png).unwrap().into_luma8();
+            let (w, h) = (img.width() as usize, img.height() as usize);
+            let mut prepared =
+                rqrr::PreparedImage::prepare_from_greyscale(w, h, |x, y| img.as_raw()[y * w + x]);
+            prepared.detect_grids();
+            assert!(prepared.gave_up());
+        }
+    }
+
     fn decode_within_10_s(image: &'static [u8]) -> Result<Vec<String>, DesktopError> {
         let (tx, rx) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
@@ -410,79 +361,89 @@ mod tests {
             .expect("the scan ends within 10 s")
     }
 
-    /// A 65366 × 116 JPEG the nightly fuzzer found (H-02): for each of its many finder candidates,
-    /// `rxing` added up all the bars before it on the row. In slices those sums stay short.
+    /// A 65366 × 116 JPEG the nightly fuzzer found (H-02): `rxing` added up all the bars before each
+    /// of its many finder candidates.
     #[test]
-    fn a_very_wide_image_is_read_in_slices() {
+    fn a_very_wide_image_returns_quickly() {
         let jpg = include_bytes!("../../../../testdata/qr/rxing_wide_image_timeout.jpg");
-        let (width, height) = image::load_from_memory(jpg)
-            .unwrap()
-            .into_luma8()
-            .dimensions();
-        assert_eq!((width, height), (65366, 116));
-        assert!(slices(width, height).iter().all(|(_, w)| *w <= 8192));
-        assert_eq!(decode(jpg), Err(DesktopError::NoQrCode));
+        assert_eq!(decode_within_10_s(jpg), Err(DesktopError::NoQrCode));
     }
 
+    /// Past column 65535, and after a gap wider than that, where `rxing` alone loses count.
     #[test]
-    fn slices_overlap_by_more_than_a_code_and_leave_photos_whole() {
-        for (w, h) in [
-            (4032, 3024),
-            (8192, 100),
-            (12_000, 3000),
-            (3000, 13_000),
-            (1_000_000, 39),
-        ] {
-            assert_eq!(slices(w, h), [(0, w)], "{w}x{h}");
+    fn codes_far_along_a_very_wide_image_are_read() {
+        let texts = ["dash:1", "dash:2", "dash:3"];
+        let codes = texts.map(|text| render_codes(&[text]));
+        let mut img = GrayImage::from_pixel(150_000, codes[0].height(), Luma([255]));
+        for (code, left) in codes.iter().zip([0, 66_000, 149_000]) {
+            image::imageops::overlay(&mut img, code, left, 0);
         }
-        for (w, h) in [
-            (8193, 40),
-            (8200, 2049),
-            (12_001, 3000),
-            (12_649, 3162),
-            (65_366, 244),
-            (1_000_000, 40),
-        ] {
-            let slices = slices(w, h);
-            assert!(slices.len() > 1, "{w}x{h}");
-            assert_eq!(slices[0].0, 0);
-            for pair in slices.windows(2) {
-                assert!(pair[0].0 + pair[0].1 >= pair[1].0 + 2 * h, "{w}x{h}");
-            }
-            let (left, width) = slices[slices.len() - 1];
-            assert_eq!(left + width, w);
-            assert!(slices.iter().all(|(_, s)| *s <= (4 * h).max(8192)));
-        }
+        let mut found = dense::decode(img);
+        found.sort_by_key(|code| code.corner.1);
+        let found: Vec<_> = found.iter().map(|code| code.text.as_str()).collect();
+        assert_eq!(found, texts);
     }
 
-    /// A code in the overlap of two slices, whose top corners are level: the slices disagree on
-    /// which one is higher.
-    #[test]
-    fn a_code_two_slices_read_a_little_differently_is_read_once() {
-        let png = include_bytes!("../../../../testdata/qr/wide_image_code_in_slice_overlap.png");
-        assert_eq!(decode(png).unwrap().len(), 1);
+    /// `texts` as codes in rows of `columns`, 4 px a module.
+    fn sheet(texts: &[String], columns: usize) -> Vec<u8> {
+        let rows: Vec<GrayImage> = texts
+            .chunks(columns)
+            .map(|row| render_codes(&row.iter().map(String::as_str).collect::<Vec<_>>()))
+            .collect();
+        let (width, height) = rows[0].dimensions();
+        let mut sheet = GrayImage::new(width, rows.len() as u32 * height);
+        for (i, row) in rows.iter().enumerate() {
+            image::imageops::overlay(&mut sheet, row, 0, i64::from(height) * i as i64);
+        }
+        let sheet = image::imageops::thumbnail(&sheet, width / 2, sheet.height() / 2);
+        encode(&sheet, ImageFormat::Png)
     }
 
-    /// Codes in a very wide image: at its left edge, across the first slice's end, in an overlap
-    /// (read once), and past column 65535, where `rxing` alone loses count.
+    /// rqrr alone read one or two of them. It stops at its limit now, and `rxing` reads them all.
     #[test]
-    fn codes_in_a_very_wide_image_are_each_read_once() {
-        let code = |text: &str| render_codes(&[text]);
-        let height = code("dash:1").height();
-        let mut img = GrayImage::from_pixel(70_000, height, Luma([255]));
-        let step = i64::from(slices(70_000, height)[1].0);
-        for (text, left) in [
-            ("dash:1", 0),
-            ("dash:2", step + 40),
-            ("dash:3", 8192 - 100),
-            ("dash:4", 67_000),
-        ] {
-            image::imageops::overlay(&mut img, &code(text), left, 0);
+    fn every_code_on_a_large_sheet_is_read() {
+        let texts: Vec<String> = (0..400)
+            .map(|i| format!("dash:sheet-code-{i:03}"))
+            .collect();
+        let mut found = decode(&sheet(&texts, 20)).unwrap();
+        found.sort();
+        assert_eq!(found, texts);
+    }
+
+    /// rqrr reads some of these and gives up, then `rxing` reads all, without the byte order mark:
+    /// two texts, one code.
+    #[test]
+    fn a_code_both_readers_read_counts_once() {
+        let texts: Vec<String> = (0..49)
+            .map(|i| format!("\u{feff}dash:sheet-code-{i:03}"))
+            .collect();
+        let mut found = decode(&sheet(&texts, 7)).unwrap();
+        let by_rqrr = found.iter().filter(|text| text.starts_with('\u{feff}'));
+        assert!((1..49).contains(&by_rqrr.count()));
+        for text in &mut found {
+            *text = text.trim_start_matches('\u{feff}').to_owned();
         }
-        let mut found = decode_with_rxing(img);
-        found.sort_by_key(|((_, x), _)| *x);
-        let texts: Vec<_> = found.iter().map(|(_, text)| text.as_str()).collect();
-        assert_eq!(texts, ["dash:1", "dash:2", "dash:3", "dash:4"]);
+        found.sort();
+        let expected: Vec<_> = texts
+            .iter()
+            .map(|text| text.trim_start_matches('\u{feff}'))
+            .collect();
+        assert_eq!(found, expected);
+    }
+
+    /// A small code just below a large one that the camera's tilt made half as high as wide.
+    #[test]
+    fn a_small_code_beside_a_tilted_one_is_another_code() {
+        let at = |corner, center| PlacedText {
+            corner,
+            center,
+            text: String::new(),
+        };
+        let large = at((100, 100), (200.0, 300.0));
+        let small = at((310, 270), (341.0, 301.0));
+        assert!(large.covers(small.center));
+        assert!(!large.is_at(&small) && !small.is_at(&large));
+        assert!(large.is_at(&at((497, 98), (202.0, 299.0))));
     }
 
     /// A payment QR in a 12 MP phone photo (4032 × 3024, JPEG) still decodes.

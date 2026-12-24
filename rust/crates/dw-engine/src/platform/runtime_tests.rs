@@ -1,7 +1,7 @@
 //! Bring-up internals: the status mapping, the local markers and the
 //! cadence. The end-to-end behaviour is in `tests/e0_05_bringup.rs`.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use platform_wallet::manager::startup::WalletStartupStatus;
 use zeroize::Zeroizing;
 
 use super::bringup::{CREATED_HERE_KEY, NO_IDENTITY_KEY};
+use super::errors::PlatformError;
 use super::runtime::{CONTACT_DRAIN_BACKOFF, TestPause, guard, prompt_free};
 use super::{PlatformCadence, SpvState, StartupStatus};
 use crate::{
@@ -207,6 +208,15 @@ fn a_proven_absence_skips_the_bring_up() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// The phone app comes to the front or leaves.
+fn show(s: &NetworkSession, window_visible: bool) {
+    s.set_platform_cadence(PlatformCadence {
+        window_visible,
+        ..PlatformCadence::default()
+    })
+    .unwrap();
+}
+
 #[test]
 fn the_cadence_paces_the_loops() {
     let dir = dw_testutil::private_tempdir();
@@ -214,17 +224,149 @@ fn the_cadence_paces_the_loops() {
     let manager = s.manager().unwrap();
     s.set_platform_cadence(PlatformCadence {
         window_visible: false,
-        contest_ending_soon: true,
+        contest_ending_soon: Some(true),
     })
     .unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(60));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
-    s.set_platform_cadence(PlatformCadence::default()).unwrap();
+    // The phone app comes back and leaves: the contest's pace stays.
+    for (visible, every) in [(true, 15), (false, 60)] {
+        show(&s, visible);
+        let interval = manager.dashpay_sync().interval();
+        assert_eq!(interval, Duration::from_secs(every));
+        assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
+    }
+    s.set_platform_cadence(PlatformCadence {
+        window_visible: true,
+        contest_ending_soon: Some(false),
+    })
+    .unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(15));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(600));
     // Nothing runs before SPV does.
     s.dashpay_sync_soon().unwrap();
     assert!(!manager.dashpay_sync().is_syncing());
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A try that records no time (a pass already in flight, or one that panicked;
+/// a pass that only failed records it): the first comes at once, each further
+/// one the visible pace later, whether a pass ever completed or not.
+#[test]
+fn a_pass_that_does_not_complete_is_tried_again_at_the_visible_pace() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s) = session(dir.path());
+    s.platform.loops_on.store(true, Ordering::SeqCst);
+    let secs = Duration::from_secs;
+    let tries = [None, Some(1)].map(|last| {
+        let tries = Arc::new(Mutex::new(Vec::new()));
+        let (seen, back) = (Arc::clone(&tries), Instant::now());
+        s.keep_pace(
+            (secs(4), secs(60)),
+            move || Some(last),
+            move || {
+                guard(&seen).push(back.elapsed());
+                std::future::ready(())
+            },
+        );
+        tries
+    });
+    for tries in tries {
+        wait_until("three tries", secs(30), || guard(&tries).len() >= 3);
+        let at = guard(&tries).clone();
+        assert!(at[0] < secs(4), "the first is not at once: {at:?}");
+        assert!(
+            at[1] - at[0] >= secs(4) && at[2] - at[1] >= secs(4),
+            "{at:?}"
+        );
+    }
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A balance that went stale meanwhile is refreshed when the user is back,
+/// not when they leave, nor at the next turn of the 60 s timer.
+#[test]
+fn coming_back_refreshes_a_stale_balance() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, _) = started_with_identity(dir.path());
+    wait_until("SPV", Duration::from_secs(30), || {
+        s.spv_state().unwrap() == SpvState::Running
+    });
+    let refreshes = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&refreshes);
+    *guard(&s.platform.balances.test_refresh) = Some(Arc::new(move |_, _| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Err(PlatformError::Unavailable)
+    }));
+    show(&s, false);
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(refreshes.load(Ordering::SeqCst), 0, "left");
+    show(&s, true);
+    wait_until("the refresh", Duration::from_secs(10), || {
+        refreshes.load(Ordering::SeqCst) > 0
+    });
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Leaving the app and coming back, as often as the user likes, starts no
+/// pass before one is due at the visible pace; the loops that fell asleep at
+/// their hidden pace meanwhile do not stay slow; and SPV goes on untouched.
+#[test]
+fn coming_and_going_adds_no_pass_and_leaves_none_out() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s) = session_at(dir.path(), vec!["http://127.0.0.1:1".into()], true);
+    let show = |window_visible| {
+        s.set_platform_cadence(PlatformCadence {
+            window_visible,
+            ..PlatformCadence::default()
+        })
+        .unwrap();
+    };
+    // The loops' first sleeps are the hidden ones.
+    show(false);
+    engine.block_on(s.start_spv()).unwrap();
+    let manager = s.manager().unwrap();
+    let last = || manager.dashpay_sync().last_sync_unix_seconds();
+    let addresses = || manager.platform_address_sync().last_sync_unix_seconds();
+    wait_until("the first passes", Duration::from_secs(20), || {
+        last().is_some() && addresses().is_some()
+    });
+    std::thread::sleep(Duration::from_secs(2));
+    let (first, epoch) = (last(), s.platform.recovery.names_runs.epoch());
+    let first_addresses = addresses();
+    for _ in 0..20 {
+        show(true);
+        show(false);
+        std::thread::sleep(Duration::from_millis(100));
+    }
+    show(true);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(last(), first, "a pass ran before one was due");
+    // The loop itself sleeps for 60 seconds.
+    wait_until("the pass due", Duration::from_secs(20), || last() > first);
+    let second = last();
+    assert!(second.unwrap() - first.unwrap() >= 15);
+    wait_until("the one after", Duration::from_secs(20), || last() > second);
+    assert!(last().unwrap() - second.unwrap() >= 15);
+    // The address loop sleeps for five minutes.
+    assert_eq!(
+        addresses(),
+        first_addresses,
+        "a pass ran before one was due"
+    );
+    wait_until("the addresses' pass", Duration::from_secs(60), || {
+        addresses() > first_addresses
+    });
+    assert!(addresses().unwrap() - first_addresses.unwrap() >= 60);
+    assert_eq!(s.spv_state().unwrap(), SpvState::Running);
+    assert_eq!(
+        s.platform.recovery.names_runs.epoch(),
+        epoch,
+        "SPV restarted"
+    );
     engine.block_on(engine.shutdown()).unwrap();
 }
 
@@ -1919,6 +2061,44 @@ fn a_drain_that_left_work_waits_and_reads_as_paused_once_it_builds_nothing() {
         Duration::from_secs(90),
         paused,
     );
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// Unlocked after a long time locked, the session tries the contacts at once.
+/// It must not read as if the tries had stopped, also while the supervisor is
+/// still at something else: for a seed not checked in time that sends the
+/// user to a restart.
+#[test]
+fn an_unlock_counts_as_a_try_at_the_contacts() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, id) = started_with_identity(dir.path());
+    // Holds the supervisor in the job this asks for.
+    let busy = Arc::new(TestPause::default());
+    *guard(&s.platform.pause_contact_drain) = Some(Arc::clone(&busy));
+    s.lock_vault_sync().unwrap();
+    queue_contact_account(&engine, &s, id);
+    wait_until("the busy supervisor", Duration::from_secs(30), || {
+        busy.reached.load(Ordering::SeqCst)
+    });
+    if let Some(entry) = s.platform.write_startup().get_mut(&id) {
+        entry.startup = StartupStatus::PartialAccountsPending;
+        entry.contact_accounts_pending = 1;
+        entry.finished_at = Some(crate::events::unix_now() - 3_600);
+    }
+    // An earlier try that got nowhere.
+    s.platform.contact_pass_ended(id, false);
+    let paused = || s.dashpay(id).sync_status().unwrap().contacts_paused;
+    assert!(paused(), "locked for an hour");
+
+    engine
+        .block_on(s.vault_op(|v| v.unlock(PASSPHRASE, dw_vault::UnlockScope::Full)))
+        .unwrap();
+    assert!(!paused(), "the unlock tries them");
+    busy.release.notify_one();
+    wait_until("the account", Duration::from_secs(30), || {
+        queued_contact_work(&engine, &s, id) == 0
+    });
     engine.block_on(engine.shutdown()).unwrap();
 }
 

@@ -259,6 +259,10 @@ fn suspended(app: &AppHandle<Wry>) {
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).
     absence().1.paused();
+    // A late `Resumed` may have undone a newer `away`: this comes after it.
+    if in_background() {
+        pace(app, false);
+    }
     // iOS sends `Suspended` for a Face ID prompt or a system alert as well:
     // there the plugin's presence events tell leaving apart ([`presence`]).
     if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
@@ -276,8 +280,28 @@ fn went_away(app: &AppHandle<Wry>) {
     }
     let at = reading();
     let event = note(|a| a.away(at));
+    // After it is noted: a late `Resumed` is undone only while away.
+    pace(app, false);
     send_absent(app, super::Presence::Away);
     keep_time(app, event);
+}
+
+/// Tells the engine whether the app is on screen: away from it, the Platform
+/// loops run at their slower pace and an unanswered DashPay start rests
+/// (DASHPAY §3.2 "Cadence"). Here, where the event arrives, so that the
+/// events' order holds.
+fn pace(app: &AppHandle<Wry>, window_visible: bool) {
+    let state = app.try_state::<AppState>();
+    let Some(session) = state.and_then(|state| state.session_for_lock()) else {
+        return;
+    };
+    let cadence = dw_engine::PlatformCadence {
+        window_visible,
+        ..Default::default()
+    };
+    if let Err(e) = session.set_platform_cadence(cadence) {
+        eprintln!("dw-lifecycle: the engine was not told of the change: {e}");
+    }
 }
 
 /// Something covers the app: a system surface (iOS `covered`; Android a
@@ -354,6 +378,8 @@ static PRESENCE_EVENTS: AtomicBool = AtomicBool::new(false);
 fn resumed(app: &AppHandle<Wry>) {
     eprintln!("dw-lifecycle: resumed");
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
+    // Also here: a missing `front` must not leave the engine at its slow pace.
+    pace(app, true);
     // Back from the share sheet or the app a file was shared to: it has had
     // the file.
     forget_shared_if_staying(app);
@@ -392,6 +418,7 @@ fn returned(app: &AppHandle<Wry>) {
     if back.end_window {
         end_window(app);
     }
+    pace(app, true);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         locks()

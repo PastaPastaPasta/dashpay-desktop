@@ -141,10 +141,10 @@ export const activity = {
       "This can't be abandoned: it pays for a Platform transfer, top-up or username that hasn't finished. DashPay Desktop keeps sending it until it does.",
     /** A saved transaction of {wallet} doesn't read; more than one wallet is open. */
     recordUnreadable:
-      "DashPay Desktop can't read one of the transaction records in {wallet}, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove {wallet} and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in {settings} ▸ {walletTab}, remove {wallet} and restore it with {addWallet} and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      "DashPay Desktop can't read one of the transaction records in {wallet}, so Abandon and Remove unconfirmed transactions are unavailable in every wallet until it's fixed. To fix it, you'll remove {wallet} and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in {settings} ▸ {walletTab}, remove {wallet} and restore it with {addWallet} and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove unconfirmed transactions in any wallet.",
     /** As `recordUnreadable`, with only {wallet} open. */
     recordUnreadableOnly:
-      "DashPay Desktop can't read one of the transaction records in {wallet}, so Abandon and Remove Unconfirmed are unavailable until it's fixed. To fix it, you'll remove {wallet} and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in {settings} ▸ {walletTab}: add another wallet (a new one is fine), remove {wallet}, and restore it with {addWallet} and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed. You can remove the extra wallet afterwards.",
+      "DashPay Desktop can't read one of the transaction records in {wallet}, so Abandon and Remove unconfirmed transactions are unavailable until it's fixed. To fix it, you'll remove {wallet} and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in {settings} ▸ {walletTab}: add another wallet (a new one is fine), remove {wallet}, and restore it with {addWallet} and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove unconfirmed transactions. You can remove the extra wallet afterwards.",
     /** Above the confirm, while the payment holds its hold from before a restore (Q92 H2). */
     restoredHint:
       "This payment was pending before the upgrade and hasn't confirmed since.",
@@ -214,6 +214,61 @@ export const activity = {
     /** A phone's OS share sheet for the transaction: its id and explorer link. */
     share: "Share",
     shareTitle: "Dash transaction",
+    title: "Transaction details",
+    loading: "Loading transaction",
+    /** The heading of a transaction nothing better names. */
+    untitled: "Transaction",
+    status: {
+      abandoned: "Abandoned",
+      conflicted: "Conflicted",
+      notAccepted: "Not accepted",
+      instantSend: "InstantSend",
+      waiting: "Waiting for confirmation",
+      /** A mined or masternode reward that can't be spent yet. */
+      maturing: "Maturing",
+      confirmed: "Confirmed",
+    },
+    openExplorer: "View in explorer",
+    openingExplorer: "Opening the explorer…",
+    explorerFailed: "Could not open the explorer.",
+    confirmationCount: { one: "{count} confirmation", other: "{count} confirmations" },
+    /** A reward's wait until it can be spent; `count` is the blocks still to come. */
+    availableIn: { one: "Available in {count} more block", other: "Available in {count} more blocks" },
+    /** What the payment was worth then; `value` is an amount of money with its currency. */
+    fiatAtTheTime: "{value} at the time",
+    fiatWhenSent: "{value} when sent",
+    fiatWhenReceived: "{value} when received",
+    /** Hover text of that value; `source` is a price provider's name. */
+    priceFrom: "Price from {date}, {time}, from {source}",
+    priceSources: { ctx: "rates.ctx.com", bitPayDashCentral: "BitPay and DashCentral" },
+    actions: "Actions",
+    abandon: "Abandon transaction",
+    /** Leaves Abandon's question without abandoning. */
+    keep: "Keep it",
+    /** Sends an unconfirmed transaction to the network again. */
+    resend: "Resend",
+    abandoned: "The transaction was abandoned.",
+    resent: "The transaction was sent to the network again.",
+    sentToContact: "Sent to contact",
+    receivedFromContact: "Received from contact",
+    viewContact: "View contact",
+    valueNow: "Value now",
+    /** The text the payer's request or payment carried. */
+    message: "Message",
+    details: "Details",
+    networkFee: "Network fee",
+    confirmations: "Confirmations",
+    block: "Block",
+    transactionId: "Transaction ID",
+    copyTransactionId: "Copy transaction ID",
+    size: "Size",
+    bytes: { one: "{count} byte", other: "{count} bytes" },
+    inputs: "Inputs ({number})",
+    outputs: "Outputs ({number})",
+    /** Hover text of an input whose amount is unknown. */
+    foreignInput: "Not a wallet input",
+    /** After an output's address: the coins that came back to this wallet. */
+    changeAddress: "(change)",
   },
   /** The details of a Shielded or Platform-address row, from its own activity record. */
   sourceDetail: {

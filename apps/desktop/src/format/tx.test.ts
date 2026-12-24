@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import type { TxCategoryName, TxPurpose, TxRow, TxStatusInfo, TxTypeName } from "../api/generated/types";
-import { contactAside, purposeTitle, txNoteLine, contactHandle, contactLetters, contactLine, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, lockArrived, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, typeTitle, type TxIcon } from "./tx";
+import { ui } from "../app/ui";
+import { contactAside, purposeTitle, txNoteLine, contactHandle, contactLetters, contactLine, contactName, dateRange, dayTitle, detailBoundDate, detailDate, rowWhen, timeOfDay, detailWhat, detailWho, figureType, firstShownRows, groupAmount, groupByDay, groupChip, groupConsecutiveMixing, groupHistoryRows, historyBucketTitle, lockArrived, phoneChip, rowParty, shortAddress, shownAmount, tableTypeTitle, txChip, txIcon, txTitle, TxTitle, typeTitle, type TxIcon } from "./tx";
 import { mergeActivity } from "../history/sourceRows";
 
 const status = (over: Partial<TxStatusInfo> = {}): TxStatusInfo => ({
@@ -16,6 +17,34 @@ describe("titles", () => {
   it("prefers the label and never shows an address", () => {
     expect(txTitle({ txType: "recvWithAddress", category: "received", amount: 1, label: "Coffee refund" })).toBe("Coffee refund");
     expect(txTitle({ txType: "recvWithAddress", category: "received", amount: 1, label: null })).toBe("Received");
+  });
+
+  it("says the engine's own Unshield label in the app's language", () => {
+    const row = { txType: "platformTransfer", category: "platform", amount: 1, label: "Unshield" } as const;
+    expect(txTitle(row)).toBe(TxTitle.unshield);
+    expect(detailWho({ ...row, address: null })).toBe(TxTitle.unshield);
+    expect(txTitle({ ...row, label: "Rent" })).toBe("Rent");
+  });
+
+  it("leaves the user's own label Unshield as it is written, in any language", () => {
+    const { language } = ui.get().prefs;
+    ui.set({ prefs: { ...ui.get().prefs, language: "en-XA" } });
+    try {
+      const engines = { txType: "platformTransfer", category: "platform", amount: 1, label: "Unshield", address: "yAddress" } as const;
+      expect(txTitle(engines)).toBe(TxTitle.unshield);
+      expect(TxTitle.unshield).not.toBe("Unshield");
+      for (const own of [
+        { ...engines, txType: "recvWithAddress", category: "received" },
+        { ...engines, txType: "sendToAddress", category: "sent", amount: -1 },
+        { ...engines, purpose: { kind: "fromPlatform" } },
+      ] as const) {
+        expect(txTitle(own), own.txType).toBe("Unshield");
+        expect(detailWho(own), own.txType).toBe("Unshield");
+        expect(rowParty(own), own.txType).toBe("Unshield");
+      }
+    } finally {
+      ui.set({ prefs: { ...ui.get().prefs, language } });
+    }
   });
 
   it("names a DashPay counterparty after the label, by its short identity id while it has no name (DP3-02)", () => {
@@ -36,11 +65,11 @@ describe("titles", () => {
     expect(txNoteLine({ label: "  ", counterparty: bob })).toBeNull();
     expect(txNoteLine({ label: "Rent", counterparty: undefined })).toBeNull();
     expect(txTitle({ ...recv, label: "Rent", counterparty: undefined })).toBe("Rent");
-    expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
-    expect(rowParty({ label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
-    expect(rowParty({ label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("8GopL");
-    expect(rowParty({ label: null, address: "yAddr", counterparty: bob })).toBe("Bob Builder (@bob)");
-    expect(rowParty({ label: null, address: "yAddr", counterparty: undefined })).toBe("yAddr");
+    expect(rowParty({ txType: "recvWithAddress", label: null, address: "yAddr", counterparty: { ...bob, displayName: null } })).toBe("@bob");
+    expect(rowParty({ txType: "recvWithAddress", label: "Rent", address: "yAddr", counterparty: bob })).toBe("Rent");
+    expect(rowParty({ txType: "recvWithAddress", label: null, address: "yAddr", counterparty: { ...bob, displayName: null, username: null } })).toBe("8GopL");
+    expect(rowParty({ txType: "recvWithAddress", label: null, address: "yAddr", counterparty: bob })).toBe("Bob Builder (@bob)");
+    expect(rowParty({ txType: "recvWithAddress", label: null, address: "yAddr", counterparty: undefined })).toBe("yAddr");
     expect(contactHandle(bob)).toBe("@bob");
     expect(contactHandle({ ...bob, username: null })).toBe("8GopL");
     expect(contactHandle({ ...bob, displayName: null })).toBeNull();
@@ -85,7 +114,7 @@ describe("titles", () => {
     expect(detailWhat({ txType: "sendToSelf", category: "internalTransfer", amount: -226 })).toBe("Sent to yourself");
     const lock = { txType: "assetLock", category: "platform", amount: -1, purpose: { kind: "usernameRegistration", username: "dwdemo2611" } } as const;
     expect(detailWhat(lock)).toBe("Username @dwdemo2611");
-    expect(detailWho({ label: "  ", address: null, counterparty: undefined })).toBeNull();
+    expect(detailWho({ txType: "recvWithAddress", label: "  ", address: null, counterparty: undefined })).toBeNull();
   });
 
   it("maps dash-qt types to iOS titles", () => {
@@ -212,9 +241,9 @@ describe("table mode", () => {
     expect(tableTypeTitle("recvWithAddress")).toBe("Received with");
     expect(tableTypeTitle("sendToOther")).toBe("Sent to");
     expect(tableTypeTitle("coinJoinMixing")).toBe("CoinJoin Mixing");
-    expect(rowParty({ label: "Rent", address: "yAddr" })).toBe("Rent");
-    expect(rowParty({ label: null, address: "yAddr" })).toBe("yAddr");
-    expect(rowParty({ label: "", address: null })).toBe("(n/a)");
+    expect(rowParty({ txType: "recvWithAddress", label: "Rent", address: "yAddr" })).toBe("Rent");
+    expect(rowParty({ txType: "recvWithAddress", label: null, address: "yAddr" })).toBe("yAddr");
+    expect(rowParty({ txType: "recvWithAddress", label: "", address: null })).toBe("(n/a)");
   });
 });
 

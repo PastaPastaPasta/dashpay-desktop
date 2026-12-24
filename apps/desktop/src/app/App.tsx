@@ -26,6 +26,7 @@ import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
 import { showShellToast, ToastHost } from "../components/toast";
+import { useScanOpen } from "../components/scanOpen";
 import { TrezorPromptHost } from "../components/TrezorPrompt";
 import { bootAgain, takeSwitchNote } from "../network/switch";
 import { LockScreen, UnlockSheet } from "../screens/LockScreen";
@@ -81,6 +82,7 @@ import {
   ToolsPage,
   Transactions,
   TxDetailSheet,
+  UnsentSheet,
   UpdateRestartNotice,
   WalletConnectPage,
 } from "./lazyScreens";
@@ -95,6 +97,7 @@ import { clearWelcomeIntent } from "../onboarding/welcomeIntent";
 import { KeptPage } from "./KeptPage";
 import { usePhoneMixingGuard } from "../coinjoin/phoneGuard";
 import { navigate, switchWallet, ui, useCapturesOff, useUi, type Route } from "./ui";
+import { unsentRead, useUnsent } from "../screens/pay/unsent";
 import { LostPinSheet } from "../screens/settings/LostPinSheet";
 import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 
@@ -697,6 +700,18 @@ function Shell() {
   useEffect(() => {
     if (lostPinDue && !lostPinClosed.current) ui.set({ dialog: "lostPin" });
   }, [lostPinDue]);
+  // Said again after a lock that took it down, until it is closed.
+  const unsent = useUnsent(wallet?.walletId);
+  const scanOpen = useScanOpen();
+  const unsentDue = unsent !== null && !locked && !covered && !notice && !scanOpen;
+  useEffect(() => {
+    if (unsentDue) ui.set({ dialog: "unsent" });
+    else if (unsent === null && ui.get().dialog === "unsent") closeDialog();
+  }, [unsentDue, unsent]);
+  const closeUnsent = () => {
+    closeDialog();
+    if (wallet && unsent) unsentRead(wallet.walletId, unsent);
+  };
   const pictures = usePictureScopeValue(wallet?.walletId);
   // A dialog asked for while locked, onboarding, or behind a sheet is dropped, not kept for later.
   // About reads nothing of a wallet: it opens over onboarding and the lock screen too.
@@ -760,6 +775,11 @@ function Shell() {
       {drawnDialog === "lostPin" && (
         <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
           <LostPinSheet onClose={closeLostPin} />
+        </SheetErrorBoundary>
+      )}
+      {drawnDialog === "unsent" && unsent && (
+        <SheetErrorBoundary scope="sheet:unsent" onClose={closeUnsent}>
+          <UnsentSheet outcome={unsent} network={network} onClose={closeUnsent} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "recoveryPhrase" && (
