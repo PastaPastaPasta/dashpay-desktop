@@ -282,9 +282,10 @@ for (const [width, height] of [[1280, 820], [920, 600]] as const)
         expect(await overflow(page), `${tag} ${duffs} ${how}`).toEqual([]);
         at[`${duffs} ${how}`] = await places(page);
       }
-      for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at["0 spendable"]);
       await setDash(page, 5_000_000, "locked");
       await expect(create(page)).toBeDisabled();
       expect(await overflow(page), `${tag} locked`).toEqual([]);
+      at.locked = await places(page);
+      for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at["0 spendable"]);
     }
   });

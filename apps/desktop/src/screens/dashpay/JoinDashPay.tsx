@@ -443,7 +443,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
             {roomKept && quote && (
               <p className="join-line join-shortfall" data-empty={shortfall === null || undefined}>
                 {shortfall && <span data-testid="join-shortfall">{shortfall.text}</span>}
-                {shortfallRoom(inputs, quote.totalDuffs, elsewhere?.held).map((text) => (
+                {shortfallRoom(inputs, quote.totalDuffs).map((text) => (
                   <span key={text} aria-hidden="true" className="join-shortfall-room">{text}</span>
                 ))}
               </p>

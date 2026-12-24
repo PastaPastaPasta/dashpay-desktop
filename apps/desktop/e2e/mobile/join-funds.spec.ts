@@ -152,6 +152,10 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
         expect(await horizontalOverflow(page), `${tag} ${duffs}`).toEqual([]);
         at[how + duffs] = await places(page);
       }
+      await setDash(page, 5_000_000, "locked");
+      await expect(page.getByTestId("join-create")).toBeDisabled();
+      expect(await horizontalOverflow(page), `${tag} locked`).toEqual([]);
+      at.locked = await places(page);
       for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at.spendable0);
     }
   });

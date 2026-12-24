@@ -390,10 +390,8 @@ describe("the wording around what is arriving and held", () => {
     expect(off(await app.settled(), "registration-receive")).toBe(false);
   });
 
-  it("the line's room holds what names the Dash that can't be used", async () => {
-    const app = start("empty-activity");
-    app.dash([coin(500_000, { userLocked: true, spendable: false, assetLockSpendable: false })], 500_000);
-    expect(await app.settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.005 tDASH locked/);
+  it("the line's room holds what names the Dash that can't be used, before there is any", async () => {
+    expect(await start("empty-activity").settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.031 tDASH/);
   });
 });
 

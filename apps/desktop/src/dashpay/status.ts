@@ -624,9 +624,9 @@ export function shortfallOf(i: Pick<StatusInputs, "amount" | "discreet">, costDu
 }
 
 /** Every wording the line may change between while the page is open: it keeps the longest one's room. */
-export function shortfallRoom(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number, held: DashElsewhere["held"] = null): string[] {
+export function shortfallRoom(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number): string[] {
   const price = i.amount(roundedCost(costDuffs));
-  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving, ...(held ? [JOIN_COPY.shortfallHeld(held.text)] : [])];
+  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving, JOIN_COPY.shortfallHeld(price)];
 }
 
 export function joinModel(
