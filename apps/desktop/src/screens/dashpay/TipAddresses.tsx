@@ -20,6 +20,9 @@ import { GrantSheet } from "../tools/common";
 type Props = { walletId: string; identity: string; username?: string | null };
 type Review = { change: TipChange; grant: GrantRequest; previous: string | null };
 const kinds: TipKindName[] = ["core", "platform", "shielded"];
+/** A Platform node a block behind still proves the profile from before a change: it is read again, this many times at most. */
+const READS_AFTER_CHANGE = 5;
+const REREAD_MS = 2_000;
 
 /** A phone's profile row for the wallet's own tip addresses (the profile's list of rows). */
 export function TipRow(props: Props) {
@@ -81,19 +84,32 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
   }, []);
   const [problem, setProblem] = useState("");
   const [saved, setSaved] = useState(false);
+  const [settling, setSettling] = useState(false);
   const read = useQuery({
-    queryKey: keys.tipAddresses(walletId, identity),
+    queryKey: keys.ownTipAddresses(walletId, identity),
     queryFn: () => b.dashpayTipAddresses(walletId, identity, null),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const shielded = useQuery({
-    queryKey: keys.shieldedTipAddress(walletId, identity),
+    queryKey: keys.ownShieldedTipAddress(walletId, identity),
     queryFn: () => b.dashpayPreviewTipAddress(walletId, identity, "shielded"),
     retry: false, gcTime: 0, refetchOnWindowFocus: false,
   });
   const platform = usePlatformAddresses(walletId);
-  const refresh = () => {
-    void read.refetch();
+  const checking = settling || read.isFetching;
+  const readChange = async (before: string) => {
+    setSettling(true);
+    for (let reads = 1; ; reads++) {
+      const { data, isError } = await read.refetch();
+      if (!open.current) return;
+      if (isError || data?.revision !== before || reads === READS_AFTER_CHANGE) break;
+      await new Promise((r) => setTimeout(r, REREAD_MS));
+      if (!open.current) return;
+    }
+    setSettling(false);
+  };
+  const refresh = (before?: string) => {
+    void (before === undefined ? read.refetch() : readChange(before));
     void shielded.refetch();
     void platform.refetch();
   };
@@ -120,12 +136,14 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
   const confirm = async () => {
     if (!review || busy) return;
     setBusy(true);
+    let before: string | undefined;
     try {
       const got = await grants.withGrant({ kind: "platformOp", ...review.grant }, walletId, async (g) => {
         await b.dashpayUpdateTipAddress(walletId, identity, review.change, g.id);
         grants.revoke(g);
       });
       if (!got) return;
+      before = review.change.revision;
       setSaved(true);
     } catch (e) {
       setProblem(review.change.address && hasCode(e, "invalid_argument") ? t("dashpay.tips.checkReceive") :
@@ -135,7 +153,7 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
       setBusy(false);
     }
     setReview(null);
-    refresh();
+    refresh(before);
   };
   const list = read.isError ? null : read.data;
   const title = review
@@ -158,9 +176,8 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
             </>
           ) : (
             <>
-              {saved && <p role="status" className="sheet-text">{t("dashpay.tips.saved")}</p>}
+              {(saved || read.isPending) && <p role="status" className="sheet-text">{t(checking ? "dashpay.tips.loading" : "dashpay.tips.saved")}</p>}
               {problem && <p role="alert" className="form-problem">{problem}</p>}
-              {read.isPending && <p role="status">{t("dashpay.tips.loading")}</p>}
 {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
               {list && <div className="tip-list">{kinds.map(kind => {
@@ -176,15 +193,15 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
                       {waiting && (kind === "shielded" ? shielded.isError : platform.isError) && <p className="sheet-text">{t("dashpay.tips.wait")}</p>}
                     </div>
                     <div className="tip-actions">
-                      {address && <DashButton size="small" variant="tintedGray" disabled={busy || read.isFetching} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
+                      {address && <DashButton size="small" variant="tintedGray" disabled={busy || checking} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
                       {(kind !== "shielded" || !address || (shielded.isSuccess && address !== shielded.data)) && (
-                        <DashButton size="small" variant="tintedBlue" disabled={busy || read.isFetching || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
+                        <DashButton size="small" variant="tintedBlue" disabled={busy || checking || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
                       )}
                     </div>
                   </section>
                 );
               })}</div>}
-              {(read.isError || shielded.isError || platform.isError) && <DashButton variant="tintedGray" size="small" disabled={busy || read.isFetching || shielded.isFetching || platform.isFetching} onClick={refresh}>{t("dashpay.tips.refresh")}</DashButton>}
+              {(read.isError || shielded.isError || platform.isError) && <DashButton variant="tintedGray" size="small" disabled={busy || checking || shielded.isFetching || platform.isFetching} onClick={() => refresh()}>{t("dashpay.tips.refresh")}</DashButton>}
             </>
           )}
         </div>

@@ -1947,9 +1947,11 @@ fn restoring_a_cut_off_backup_fails_corrupt_and_imports_nothing() {
 /// The session, one wallet, the bytes of its complete automatic backup,
 /// and its backups folder emptied.
 fn emptied(dir: &Path, notices: Arc<Notices>) -> (Engine, Arc<NetworkSession>, WalletId, Vec<u8>) {
-    let (engine, session) = open(dir.join("a"), notices);
+    let (engine, session) = open(dir.join("a"), notices.clone());
     let id = import(&engine, &session, PHRASE);
     wait_for_listed(&engine, &session, 1);
+    // The backup is listed before its event is sent.
+    notices.wait_for_written(1);
     let listed = list_automatic(&session.backup_directory(), "regtest", None).unwrap();
     let bytes = std::fs::read(&listed[0].path).unwrap();
     std::fs::remove_file(&listed[0].path).unwrap();
