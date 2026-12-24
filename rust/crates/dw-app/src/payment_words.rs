@@ -93,6 +93,7 @@ impl PaymentWords {
 const PROVED_FOR: Duration = Duration::from_secs(10 * 60);
 const MAX_PROVED: usize = 32;
 
+/// Of whom, the username, and until when it counts.
 type Proofs = VecDeque<(String, String, Instant)>;
 
 /// Usernames Platform proved for whom a payment pays: only then does its
@@ -113,7 +114,8 @@ fn proofs(list: &Mutex<Proofs>) -> std::sync::MutexGuard<'_, Proofs> {
 fn note(list: &Mutex<Proofs>, of: &str, username: &str) {
     let mut list = proofs(list);
     list.retain(|(known, _, _)| known != of);
-    list.push_back((of.to_owned(), username.to_owned(), Instant::now()));
+    let until = Instant::now() + PROVED_FOR;
+    list.push_back((of.to_owned(), username.to_owned(), until));
     while list.len() > MAX_PROVED {
         list.pop_front();
     }
@@ -121,7 +123,7 @@ fn note(list: &Mutex<Proofs>, of: &str, username: &str) {
 
 fn proved(list: &Mutex<Proofs>, of: &str) -> Option<String> {
     (proofs(list).iter())
-        .find(|(known, _, at)| known == of && at.elapsed() < PROVED_FOR)
+        .find(|(known, _, until)| known == of && Instant::now() < *until)
         .map(|(_, name, _)| name.clone())
 }
 
@@ -230,8 +232,8 @@ mod tests {
         assert_eq!(payee(&to, &proved, none), "@alice");
         proved.note_address(ADDRESS, "bob");
         assert_eq!(payee(&to, &proved, none), "@bob");
-        for (_, _, at) in proofs(&proved.addresses).iter_mut() {
-            *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
+        for (_, _, until) in proofs(&proved.addresses).iter_mut() {
+            *until = Instant::now();
         }
         assert_eq!(payee(&to, &proved, none), short(ADDRESS));
         for n in 0..=MAX_PROVED {
@@ -269,8 +271,8 @@ mod tests {
         proved.note_lookup("carol", None);
         assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "gone");
         proved.note_lookup("carol", Some(&carol));
-        for (_, _, at) in proofs(&proved.owners).iter_mut() {
-            *at = Instant::now().checked_sub(PROVED_FOR).unwrap();
+        for (_, _, until) in proofs(&proved.owners).iter_mut() {
+            *until = Instant::now();
         }
         assert_eq!(payee(&contact, &proved, shows_by("carol")), id, "long ago");
     }

@@ -54,10 +54,6 @@ async function pickCountry(page: Page, code: string) {
 
 /** PiggyCards' sign-up in its account panel. */
 async function piggySignUp(page: Page, email = "fixture@example.invalid", checkDisabled = false) {
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").click();
-  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   if (checkDisabled) await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -524,10 +520,6 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await openAccounts(page);
   const terms = page.getByLabel("I accept the PiggyCards terms and conditions");
   const signUp = async (email: string) => {
-    await page.getByLabel("First name").fill("Fixture");
-    await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").click();
-    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();

@@ -15,7 +15,7 @@
 //! Version 1 bundles (written by M2 before that fix) carried the records as
 //! stored and a slot wrapping the data key itself; they are still read.
 
-use std::collections::{BTreeMap, BTreeSet};
+use std::collections::BTreeMap;
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
@@ -114,16 +114,6 @@ impl WalletBackupBundle {
     /// The wallet the bundle holds.
     pub fn wallet_id(&self) -> Option<WalletId> {
         self.wallet_id.as_slice().try_into().ok()
-    }
-
-    /// The id of the vault that wrote it.
-    pub fn vault_id(&self) -> &[u8] {
-        &self.vault_id
-    }
-
-    /// Which of the wallet's secrets it holds (its phrase, passphrase, seed).
-    pub fn record_kinds(&self) -> BTreeSet<String> {
-        self.records.keys().cloned().collect()
     }
 
     /// Network tag of the vault that wrote it.

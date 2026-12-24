@@ -467,12 +467,65 @@ pub async fn credit_confirmed_coin(
     seed: u8,
     value: u64,
 ) -> Result<dashcore::OutPoint, EngineError> {
+    credit(session, id, seed, value, false).await
+}
+
+/// [`credit_confirmed_coin`] of a transaction the wallet's history has, which
+/// an unsigned transaction spending the coin carries along.
+pub async fn credit_coin_with_its_transaction(
+    session: &std::sync::Arc<NetworkSession>,
+    id: crate::WalletId,
+    seed: u8,
+    value: u64,
+) -> Result<dashcore::OutPoint, EngineError> {
+    credit(session, id, seed, value, true).await
+}
+
+async fn credit(
+    session: &std::sync::Arc<NetworkSession>,
+    id: crate::WalletId,
+    seed: u8,
+    value: u64,
+    in_history: bool,
+) -> Result<dashcore::OutPoint, EngineError> {
     let inner = std::sync::Arc::clone(session);
     session
         .on_runtime(async move {
             let wallet = inner.wallet(&id).await?;
             let address = wallet.core().next_receive_address_for_account(0).await?;
-            let outpoint = dashcore::OutPoint::new(dashcore::Txid::from_byte_array([seed; 32]), 0);
+            let mut outpoint =
+                dashcore::OutPoint::new(dashcore::Txid::from_byte_array([seed; 32]), 0);
+            if in_history {
+                let tx = dashcore::Transaction {
+                    version: 2,
+                    lock_time: 0,
+                    input: vec![dashcore::TxIn {
+                        previous_output: outpoint,
+                        script_sig: dashcore::ScriptBuf::new(),
+                        sequence: u32::MAX,
+                        witness: dashcore::Witness::default(),
+                    }],
+                    output: vec![dashcore::TxOut {
+                        value,
+                        script_pubkey: address.script_pubkey(),
+                    }],
+                    special_transaction_payload: None,
+                };
+                outpoint = dashcore::OutPoint::new(tx.txid(), 0);
+                inner.hub.history.with_wallet(id, |h| {
+                    h.txs.insert(
+                        tx.txid(),
+                        crate::history::TxEntry {
+                            tx,
+                            context: key_wallet::transaction_checking::TransactionContext::Mempool,
+                            instant_locked: false,
+                            first_seen: None,
+                            own_inputs: Default::default(),
+                            abandoned: false,
+                        },
+                    )
+                });
+            }
             let mut utxo = key_wallet::Utxo::new(
                 outpoint,
                 dashcore::TxOut {

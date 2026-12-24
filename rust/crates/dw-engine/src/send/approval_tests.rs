@@ -8,7 +8,7 @@ use crate::{PaymentPayee, PaymentTerms};
 
 const AMOUNT: u64 = 20_000_000;
 
-fn terms(f: &Fixture, d: &TxDraft) -> PaymentTerms {
+fn terms(f: &Fixture, d: &Arc<TxDraft>) -> PaymentTerms {
     f.engine.block_on(d.terms()).unwrap()
 }
 
@@ -235,8 +235,11 @@ fn a_transaction_is_signed_only_under_its_own_approval() {
     };
     let approved = of(&one);
     assert_eq!(approved.payees, [PaymentPayee::Address(FOREIGN.into())]);
-    assert_eq!(approved.most, Some(approved.amount));
-    assert!(approved.amount > AMOUNT && approved.amount <= AMOUNT + FEE_ROOM);
+    assert_eq!(approved.amount, AMOUNT);
+    assert!(
+        (approved.most).is_some_and(|most| most > AMOUNT && most <= AMOUNT + FEE_ROOM),
+        "{approved:?}"
+    );
     let sign = |psbt: &PartiallySignedTransaction, grant: &str| {
         let r = (f.session).sign_psbt_approved(f.wallet, psbt.clone(), grant.to_owned());
         f.engine.block_on(r)
@@ -267,6 +270,35 @@ fn a_transaction_is_signed_only_under_its_own_approval() {
         SendFailure::GrantInvalid
     ));
     sign(&one, &grant).unwrap();
+}
+
+/// What a data output takes along leaves the wallet too: it is in the amount,
+/// though it pays nobody.
+#[test]
+fn a_transactions_amount_holds_what_a_data_output_takes() {
+    let f = fixture(false);
+    let prev = f.credit_with_prev(1, COIN);
+    f.remember_previous(prev);
+    let d = f.draft(vec![pay(FOREIGN, AMOUNT)]);
+    let mut psbt = f.engine.block_on(d.create_unsigned()).unwrap();
+    let of = |psbt: &PartiallySignedTransaction| {
+        (f.engine)
+            .block_on(f.session.psbt_terms(f.wallet, psbt.clone()))
+            .unwrap()
+    };
+    let before = of(&psbt);
+    let outputs = &mut psbt.unsigned_tx.output;
+    let change = outputs.iter_mut().find(|o| o.value > AMOUNT).unwrap();
+    change.value -= 30_000_000;
+    outputs.push(dashcore::TxOut {
+        value: 30_000_000,
+        script_pubkey: dashcore::ScriptBuf::new_op_return(&[7]),
+    });
+    psbt.outputs.push(Default::default());
+    let said = of(&psbt);
+    assert_eq!(said.payees, before.payees);
+    assert_eq!(said.amount, AMOUNT + 30_000_000);
+    assert_eq!(said.most, before.most.map(|most| most + 30_000_000));
 }
 
 /// What an approval says: the payees in order, what they get, and the most
@@ -301,6 +333,32 @@ fn terms_say_whom_a_payment_pays() {
         send_failure(f.engine.block_on(empty.terms())),
         SendFailure::NoRecipients
     ));
+}
+
+/// The amount said is the approved payment's, whatever the draft becomes
+/// while it is worked out.
+#[test]
+fn the_amount_said_is_of_the_payment_the_approval_names() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let less_fee = |amount| Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, amount)
+    };
+    let d = f.draft(vec![less_fee(AMOUNT)]);
+    let approved = terms(&f, &d);
+    assert!(approved.amount < AMOUNT && approved.amount > AMOUNT - FEE_ROOM);
+    let said = f.engine.block_on(async {
+        let fence = f.session.coin_fence(f.wallet).await.unwrap();
+        let mut said = Box::pin(d.terms());
+        let waits = tokio::time::timeout(Duration::from_millis(200), &mut said).await;
+        assert!(waits.is_err(), "the plan waits for the coins");
+        d.set_recipients(vec![less_fee(1_000_000)]).unwrap();
+        drop(fence);
+        said.await.unwrap()
+    });
+    assert_eq!(said, approved);
+    assert_ne!(terms(&f, &d), approved);
 }
 
 /// A payment named by its address before its draft exists is the draft's.

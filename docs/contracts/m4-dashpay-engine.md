@@ -120,10 +120,10 @@ status 1.
 - A write asks for its grant as a host does: a `PlatformOp` capped by its quote's or `grant_request`'s `GrantRequest`,
   from `Vault.authorize` (`--max-duffs`/`--max-credits` for `identity resume`, `finish-asset-locks` and `faucet-key`,
   which have no quote). It prints the request with the outcome: `{"quote"|"grant", "outcome"}`. Registration prints `draft` instead of `outcome`.
-- `pay-contact` (DP3-01) builds a `TxDraft` with the contact as its recipient (§6), estimates it, asks for a `Spend`
+- `pay-contact` (DP3-01) builds a `TxDraft` with the contact as its recipient (§6), estimates it, asks for a `Payment`
   grant of the amount plus the estimated fee (the amount alone with `--subtract-fee`), prepares and broadcasts. It
   prints `{"grant", "txid", "address", "sent", "fee", "debit"}`, `grant` null. `--accept` is "Accept and pay": one
-  `Vault.authorize_set` (one credential) for a `PlatformOp` capped by `grant_request(AcceptRequest)` and the `Spend`,
+  `Vault.authorize_set` (one credential) for a `PlatformOp` capped by `grant_request(AcceptRequest)` and the `Payment`,
   one `AcceptAndPay` lease, `accept_request`, then the payment under the same lease; `grant` is the request.
 - State kept per session (scan ids, avatar candidates, leases, a running registration, dispatch tombstones) dies with
   a one-shot process. `dwcli dashpay session` keeps one engine and runs one request per stdin line,
@@ -4824,7 +4824,7 @@ renames or reshapes them takes the next version bump:
       `Payment` charge of amount plus fee (`send.grant_exceeded`), then the reservation of the contact's next address
       (`DashPayView::reserve_payment_address`, the pinned library's; E0-11 is retired), swapped into the planned
       output, then signing. A refusal before the reservation takes no address. A contact payment is always leased:
-      a lease id must be an `AcceptAndPay` or `ContactPayment` lease with a `Payment` grant (dwcli: `Spend`; else `send.grant_invalid`);
+      a lease id must be an `AcceptAndPay` or `ContactPayment` lease with a `Payment` grant (else `send.grant_invalid`);
       a plain `Payment` grant becomes a one-payment `ContactPayment` lease. So the dispatch fence hands it off, a lock
       before the hand-off is `send.cancelled`, and a definitely unsent attempt leaves its tombstone. The reservation
       drains queued contact crypto through the lease's, else the wallet's background crypto; with crypto queued and
