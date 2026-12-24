@@ -3,13 +3,16 @@ import { clearMocks } from "@tauri-apps/api/mocks";
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Utxo } from "../../api/generated/types";
+import type { PendingShield, Utxo } from "../../api/generated/types";
 import { QUERY_DEFAULTS } from "../../api/queryDefaults";
 import { BackendContext } from "../../api/queries";
 import { IpcBackend } from "../../api/tauri";
 import { ui } from "../../app/ui";
 import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { installFixture } from "../../fixture";
+import { fundFor } from "../../platform/fund";
+import { resetShielded, shieldedFor } from "../../shielded/flow";
+import { LATE_MS, pendingFinisherFor, resetPendingFinishers } from "../../transfer/pendingFinish";
 import { FIXTURE_WALLET_ID as walletId } from "../../fixture/scenarios";
 import { appError } from "../../onboarding/testWorld";
 import { JoinDashPayPage } from "./JoinDashPay";
@@ -19,7 +22,7 @@ import { JoinDashPayPage } from "./JoinDashPay";
 
 vi.mock("react", async (original) => {
   const react = await original<typeof import("react")>();
-  const useSyncExternalStore: typeof react.useSyncExternalStore = (subscribe, get, server) => react.useSyncExternalStore(subscribe, get, server ?? get);
+  const useSyncExternalStore: typeof react.useSyncExternalStore = (subscribe, get) => react.useSyncExternalStore(subscribe, get, get);
   return { ...react, default: { ...react, useSyncExternalStore }, useSyncExternalStore };
 });
 
@@ -62,8 +65,18 @@ function start(scenario: "empty" | "empty-activity", shielded: Record<string, un
     w.coins = coins;
     w.summary = { ...w.summary, balances: { ...w.summary.balances!, confirmed, unconfirmed, total: confirmed + unconfirmed } };
   };
+  const finisher = pendingFinisherFor(walletId, { shielded: shieldedFor(backend, walletId), platform: fundFor(backend, walletId) });
+  /** The app's own reading of the moves into Shielded still open (`PendingTransfersDriver`). */
+  const shields = (...open: Partial<PendingShield>[]) => {
+    world.pending.shielded!.pendingShields = open.map((s, i) => ({ txid: `${i}`.repeat(64), duffs: 5_000_000, proved: true, consumptionUnknown: false, ...s }));
+    finisher.update({ shields: world.pending.shielded!.pendingShields, funds: null, shieldReady: false });
+  };
+  const reread = async (part: string) => {
+    await new Promise((r) => setTimeout(r, 5));
+    await Promise.all(queries().filter((q) => q.queryKey[0] === "dashpay" && JSON.stringify(q.queryKey).includes(part)).map((q) => q.fetch().catch(() => undefined)));
+  };
   const step = () => wizardFor(backend, walletId).begin({ kind: "core" }, "source");
-  return { world, backend, client, page, settled, quotes, dash, step };
+  return { world, backend, client, page, settled, quotes, dash, step, finisher, shields, reread };
 }
 
 const has = (html: string, id: string) => html.includes(`data-testid="${id}"`);
@@ -73,11 +86,14 @@ const kind = (html: string) => tag(html, "registration-pay-with").match(/data-ki
 
 beforeEach(() => {
   resetWizards();
+  resetPendingFinishers();
+  resetShielded();
   ui.set({ route: "joinDashPay", invitation: null, discreet: false });
 });
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+  vi.useRealTimers();
 });
 
 describe("A: Shielded funds held or not scanned yet are waited for, never passed over for a public payment", () => {
@@ -264,6 +280,120 @@ describe("G: the button waits for the reads that decide what it is", () => {
     app.client.clear();
     const html = await app.settled();
     expect(off(html, "join-receive")).toBe(false);
+  });
+});
+
+describe("Dash on its way into Shielded counts as Shielded that waits", () => {
+  const TXID = "0".repeat(64);
+  const waits = (html: string) => has(html, "join-create") && !off(html, "join-create") && !has(html, "join-shortfall");
+
+  it("while the move is open: the page keeps Create username, and the step says what it waits for", async () => {
+    const app = start("empty-activity");
+    app.shields({});
+    expect(waits(await app.settled())).toBe(true);
+    app.step();
+    const step = await app.settled();
+    expect(kind(step)).toBe("tip");
+    expect(step).toContain("Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.");
+    for (const id of ["registration-receive", "privacy-shield-first", "privacy-without"]) expect(has(step, id)).toBe(false);
+  });
+
+  it("also at the user's Finish, before its proof; never a payment to someone else or one too small", async () => {
+    for (const [open, wait] of [[{ proved: false }, true], [{ recipient: "tdash1z", paymentPlan: "p" }, false], [{ duffs: 1_000_000 }, false]] as const) {
+      resetPendingFinishers();
+      const app = start("empty-activity");
+      app.shields(open);
+      expect(waits(await app.settled()), JSON.stringify(open)).toBe(wait);
+      clearMocks();
+    }
+  });
+
+  it("once it landed, until a pass has looked for its notes and the quote was read after it", async () => {
+    const app = start("empty-activity");
+    app.shields({});
+    await app.settled();
+    await app.finisher.byUser("shielded", TXID, async () => ({ kind: "ran", outcome: { txid: TXID, state: { kind: "applied", balance: "0" } } }));
+    app.shields();
+    expect(waits(app.page())).toBe(true);
+    app.world.pending.shielded!.scanning = true;
+    await app.reread("shielded");
+    expect(waits(app.page())).toBe(true);
+    app.world.pending.shielded!.scanning = false;
+    await app.reread("\"status\"");
+    expect(waits(app.page())).toBe(true);
+    // The notes are there: it can pay. Without them the wallet is short after all.
+    app.world.pending.shielded!.balance = "4990000000";
+    await app.reread('"quote"');
+    expect(waits(app.page())).toBe(true);
+    app.world.pending.shielded!.balance = "0";
+    await app.reread('"quote"');
+    expect(has(app.page(), "join-receive")).toBe(true);
+  });
+
+  it("not once it failed, may already have landed, or is late", async () => {
+    const failed = start("empty-activity");
+    failed.shields({});
+    expect(waits(await failed.settled())).toBe(true);
+    await failed.finisher.byUser("shielded", TXID, async () => ({ kind: "refused", error: appError("platform.unavailable"), ran: true }));
+    expect(has(failed.page(), "join-receive")).toBe(true);
+    clearMocks();
+    resetPendingFinishers();
+    const checking = start("empty-activity");
+    checking.shields({ consumptionUnknown: true });
+    expect(has(await checking.settled(), "join-receive")).toBe(true);
+    clearMocks();
+    resetPendingFinishers();
+    vi.useFakeTimers({ toFake: ["Date"] });
+    const late = start("empty-activity");
+    late.shields({});
+    expect(waits(await late.settled())).toBe(true);
+    vi.setSystemTime(Date.now() + LATE_MS);
+    expect(has(late.page(), "join-receive")).toBe(true);
+  });
+});
+
+describe("a Platform balance held by another move", () => {
+  it("says nothing of its amount: no Dash is asked for, and the step says what it waits for", async () => {
+    const app = start("empty-activity");
+    const quote = app.backend.registrationQuote.bind(app.backend);
+    app.backend.registrationQuote = async (id, request) => {
+      if (request.funding.kind === "platformAddresses") throw appError("credits.move_pending", { kind: "artifact", artifact: "m1" });
+      return quote(id, request);
+    };
+    const html = await app.settled();
+    expect(has(html, "join-create")).toBe(true);
+    expect(has(html, "join-shortfall")).toBe(false);
+    app.step();
+    const step = await app.settled();
+    expect(step).toContain("Another Platform transfer is still being confirmed.");
+    expect(has(step, "registration-receive")).toBe(false);
+  });
+});
+
+describe("the wording around what is arriving and held", () => {
+  it("Dash arriving that is not enough is not asked for again", async () => {
+    const app = start("empty-activity");
+    app.dash([coin(1_000_000, UNSEEN)], 0, 1_000_000);
+    expect(await app.settled()).toContain("Add about 0.021 tDASH more to create a username.");
+  });
+
+  it("the step holds Receive Dash until the coins say whether it is the way", async () => {
+    const app = start("empty-activity");
+    const utxos = app.backend.utxos.bind(app.backend);
+    app.backend.utxos = () => new Promise(() => {});
+    app.step();
+    await Promise.race([app.settled(), new Promise((r) => setTimeout(r, 300))]);
+    expect(kind(app.page())).toBe("short");
+    expect(off(app.page(), "registration-receive")).toBe(true);
+    app.backend.utxos = utxos;
+    app.client.clear();
+    expect(off(await app.settled(), "registration-receive")).toBe(false);
+  });
+
+  it("the line's room holds what names the Dash that can't be used", async () => {
+    const app = start("empty-activity");
+    app.dash([coin(500_000, { userLocked: true, spendable: false, assetLockSpendable: false })], 500_000);
+    expect(await app.settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.005 tDASH locked/);
   });
 });
 

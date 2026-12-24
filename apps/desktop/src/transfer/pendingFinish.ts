@@ -10,7 +10,7 @@ import { isAppError } from "../api/backend";
 import type { PendingPlatformFund, PendingShield, PlatformFundOutcome, ShieldOutcome, TxCounterparty } from "../api/generated/types";
 import { SHIELDED_CODES } from "../api/pending";
 import { Model } from "../onboarding/model";
-import type { QuietFinish } from "../shielded/flow";
+import { noteShieldSent, type QuietFinish } from "../shielded/flow";
 
 export type PendingKind = "shielded" | "platform";
 
@@ -141,6 +141,8 @@ export class PendingFinisher extends Model {
     private readonly flows: { shielded: QuietFinisher<ShieldOutcome>; platform: QuietFinisher<PlatformFundOutcome> },
     private readonly now: () => number = Date.now,
     private readonly store: SeenStore = { load: () => ({}), save: () => undefined },
+    /** A move into this wallet's Shielded balance finished, worth `duffs`. */
+    private readonly landed: (duffs: number) => void = () => undefined,
   ) {
     super();
     this.#seen = store.load();
@@ -184,7 +186,7 @@ export class PendingFinisher extends Model {
     const e = this.#entry(kind, txid);
     e.tries = MAX_TRIES;
     const got = await run();
-    if (got) e.stop = stopFor(got);
+    if (got) this.#stopped(kind, txid, e, got);
     this.changed();
   }
 
@@ -205,6 +207,12 @@ export class PendingFinisher extends Model {
   #saveSeen(now: number) {
     for (const [k, at] of Object.entries(this.#seen)) if (now - at > SEEN_KEEP_MS) delete this.#seen[k];
     this.store.save(this.#seen);
+  }
+
+  #stopped(kind: PendingKind, txid: string, e: Entry, got: Exclude<QuietFinish<Outcome>, { kind: "busy" }>) {
+    e.stop = stopFor(got);
+    const lock = kind === "shielded" && e.stop?.kind === "done" ? this.transfers.find((p) => p.kind === kind && p.txid === txid) : undefined;
+    if (lock && !paysOther(lock) && got.kind === "ran" && got.outcome.state.kind === "applied") this.landed(lock.duffs);
   }
 
   /** When `e`'s lock may be tried next (ms), or `null` for never by itself. */
@@ -240,7 +248,7 @@ export class PendingFinisher extends Model {
       e.lastTry = this.now();
       // A check that no grant can be had without a credential signs nothing: no try is spent on it.
       if (got.kind !== "needsUser") e.tries += 1;
-      e.stop = stopFor(got);
+      this.#stopped(due.kind, due.txid, e, got);
     } finally {
       this.#busy = false;
       this.changed();
@@ -308,7 +316,7 @@ const finishers = new Map<string, PendingFinisher>();
 export function pendingFinisherFor(walletId: string, flows: ConstructorParameters<typeof PendingFinisher>[0]): PendingFinisher {
   let f = finishers.get(walletId);
   if (!f) {
-    f = new PendingFinisher(flows, Date.now, localSeenStore(walletId));
+    f = new PendingFinisher(flows, Date.now, localSeenStore(walletId), (duffs) => noteShieldSent(walletId, duffs, true));
     finishers.set(walletId, f);
   }
   return f;

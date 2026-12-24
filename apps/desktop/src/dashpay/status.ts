@@ -592,23 +592,25 @@ export const NOT_OFFERED: readonly ShieldedCheckName[] = ["poolActive", "feature
 export const READINESS_FAILED: ShieldedReadiness = { denomination: null, checks: [{ check: "poolActive", ready: false }], readyAt: null, poolNotes: null, poolRequired: 0, change: null };
 
 /** Why a Shielded balance that reads too small may still have enough: an earlier payment's hold
- * covers the rest, the first scan has not found its notes yet, or a spend of unknown size is still
- * being checked. `null` when it is too small. */
-export function shieldedWaits(readiness: ShieldedReadiness, hold: ShieldedHold | null, balanceDuffs: number | null): "held" | "syncing" | "unsettled" | null {
+ * covers the rest, Dash on its way there does (`arrivingDuffs`), the first scan has not found its
+ * notes yet, or a spend of unknown size is still being checked. `null` when it is too small. */
+export function shieldedWaits(readiness: ShieldedReadiness, hold: ShieldedHold | null, balanceDuffs: number | null, arrivingDuffs = 0): "held" | "arriving" | "syncing" | "unsettled" | null {
   const failed = (check: ShieldedCheckName) => readiness.checks.some((c) => c.check === check && !c.ready);
   if (readiness.denomination === null || !failed("balance")) return null;
-  if (hold !== null && BigInt(balanceDuffs ?? 0) * CREDITS_PER_DUFF + BigInt(hold.credits) >= BigInt(readiness.denomination)) return "held";
+  const short = BigInt(readiness.denomination) - BigInt(balanceDuffs ?? 0) * CREDITS_PER_DUFF - BigInt(hold?.credits ?? 0);
+  if (hold !== null && short <= 0n) return "held";
+  if (arrivingDuffs > 0 && short <= BigInt(arrivingDuffs) * CREDITS_PER_DUFF) return "arriving";
   if (failed("synced")) return "syncing";
   return hold === null && failed("noUnsettledSpend") ? "unsettled" : null;
 }
 
 /** The Shielded balance as the Join page's shortfall reads it: enough when a member of the
  * network's set fits and the notes cover it, whether or not they may be spent yet. */
-export function shieldedFunds(readiness: ShieldedReadiness | null, hold: ShieldedHold | null = null, balanceDuffs: number | null = null): Funds {
+export function shieldedFunds(readiness: ShieldedReadiness | null, hold: ShieldedHold | null = null, balanceDuffs: number | null = null, arrivingDuffs = 0): Funds {
   if (readiness === null) return "unread";
   if (readiness.denomination === null || readiness.checks.some((c) => !c.ready && NOT_OFFERED.includes(c.check))) return "no";
   if (readiness.checks.some((c) => c.check === "balance" && c.ready)) return "yes";
-  return shieldedWaits(readiness, hold, balanceDuffs) === null ? "no" : "unknown";
+  return shieldedWaits(readiness, hold, balanceDuffs, arrivingDuffs) === null ? "no" : "unknown";
 }
 
 /** The Join page's line. Discreet mode shows the price alone. */
@@ -616,14 +618,15 @@ export function shortfallOf(i: Pick<StatusInputs, "amount" | "discreet">, costDu
   if (available + elsewhere.arriving >= costDuffs) return { kind: "arriving", text: JOIN_COPY.shortfallArriving };
   if (elsewhere.held && available + elsewhere.held.duffs >= costDuffs) return { kind: "held", text: JOIN_COPY.shortfallHeld(elsewhere.held.text) };
   if (i.discreet) return { kind: "add", text: JOIN_COPY.shortfallDiscreet(i.amount(roundedCost(costDuffs))) };
-  const missing = i.amount(roundedCost(costDuffs - available));
-  return { kind: "add", text: available > 0 ? JOIN_COPY.shortfallMore(missing) : JOIN_COPY.shortfall(missing) };
+  const have = available + elsewhere.arriving;
+  const missing = i.amount(roundedCost(costDuffs - have));
+  return { kind: "add", text: have > 0 ? JOIN_COPY.shortfallMore(missing) : JOIN_COPY.shortfall(missing) };
 }
 
 /** Every wording the line may change between while the page is open: it keeps the longest one's room. */
-export function shortfallRoom(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number): string[] {
+export function shortfallRoom(i: Pick<StatusInputs, "amount" | "discreet">, costDuffs: number, held: DashElsewhere["held"] = null): string[] {
   const price = i.amount(roundedCost(costDuffs));
-  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving];
+  return [...(i.discreet ? [JOIN_COPY.shortfallDiscreet(price)] : [JOIN_COPY.shortfall(price), JOIN_COPY.shortfallMore(price)]), JOIN_COPY.shortfallArriving, ...(held ? [JOIN_COPY.shortfallHeld(held.text)] : [])];
 }
 
 export function joinModel(

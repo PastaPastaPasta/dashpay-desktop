@@ -4,13 +4,13 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { installDeviceBridge, webDeviceInfo } from "../app/device";
-import type { ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendOutcome, ShieldOutcome, FundAmount } from "../api/generated/types";
+import type { ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendOutcome, ShieldOutcome, FundAmount, ShieldState } from "../api/generated/types";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
 import { moveThrough, moveView } from "./testNotes";
-import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
+import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped, shieldRefused, shieldsSent } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -575,6 +575,27 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     expect(shieldedEstimate(WALLET_A)).not.toBeNull();
     endShieldedRefresh(WALLET_A, last + 1);
     expect(shieldedEstimate(WALLET_A)).toBeNull();
+  });
+
+  it("notes a move into Shielded that was sent or landed, and none that failed or may have landed", async () => {
+    const { api } = setup();
+    const flow = shieldedFor(api, WALLET_A);
+    const add = async (state: ShieldState["kind"] | null) => {
+      if (state === null) api.shieldFromCore.mockRejectedValueOnce(new Error("refused"));
+      else api.shieldFromCore.mockResolvedValueOnce({ txid: "t", state: state === "applied" ? { kind: state, balance: "0" } : state === "notApplied" ? { kind: state, error: "platform.unavailable" } : { kind: state } });
+      const before = shieldsSent(WALLET_A).length;
+      flow.close();
+      flow.begin("add");
+      flow.next({ kind: "add", duffs: 5_000_000 });
+      await flow.run(GRANT);
+      return shieldsSent(WALLET_A).slice(before).map(({ duffs, landed }) => ({ duffs, landed }));
+    };
+    expect(await add("proofWaiting")).toEqual([{ duffs: 5_000_000, landed: false }]);
+    expect(await add("applied")).toEqual([{ duffs: 5_000_000, landed: true }]);
+    for (const state of ["consumptionUnknown", null] as const) expect(await add(state)).toEqual([]);
+    expect(shieldRefused("t")).toBe(false);
+    expect(await add("notApplied")).toEqual([]);
+    expect(shieldRefused("t")).toBe(true);
   });
 
   it("drops the estimate when a later move runs and ends without Platform's confirmation", async () => {

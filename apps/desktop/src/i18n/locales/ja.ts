@@ -340,4 +340,5 @@ export const ja: Record<string, Message> = {
   "dashpay.topUp.shortfall.receive": "Dash を受け取る",
   "dashpay.join.shortfallHeld": "Dash はまだこの支払いに使えません：{parts}。",
   "dashpay.registration.privacy.platformNote": "この支払いは公開されます",
+  "dashpay.registration.payWith.arriving": "Dash を Shielded に移動中です。到着の数時間後から支払いに使えます。",
 };

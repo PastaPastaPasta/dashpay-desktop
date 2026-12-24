@@ -32,6 +32,7 @@ import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import { wizardFor } from "../../dashpay/wizard";
 import { known } from "../../format/homeBalance";
 import { useDashElsewhere } from "../../payments/coreGap";
+import { useShieldArriving } from "../../transfer/shieldArriving";
 import { platformFunds } from "../../dashpay/payWith";
 import { t, useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -204,8 +205,9 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const readiness = useShieldedReadiness(walletId, joining && shieldedRegOn);
   const platform = usePlatformSource(walletId, joining && platformRegOn);
   const pools = usePoolBalances(walletId);
+  const shieldArriving = useShieldArriving(walletId);
   const fundsOf = (r: ShieldedReadiness | null, p: typeof platform) => ({
-    shielded: shieldedRegOn ? shieldedFunds(r, pools.shieldedHold, known(pools.shielded) ? pools.shielded : null) : "no",
+    shielded: shieldedRegOn ? shieldedFunds(r, pools.shieldedHold, known(pools.shielded) ? pools.shielded : null, shieldArriving) : "no",
     platform: platformRegOn ? platformFunds(p) : "no",
   } as const);
   const funds = fundsOf(readiness, platform);
@@ -224,7 +226,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   // The line keeps its room once it was shown or may come, so what is read later moves nothing.
   const [roomKept, setRoomKept] = useState(false);
   if (!roomKept && (shortfall !== null || join?.open === "unknown")) setRoomKept(true);
-  // Shielded funds that will pay, or may: resting, held by an earlier payment, or not scanned yet.
+  // Shielded funds that will pay, or may: resting, on their way, held by an earlier payment, or not scanned yet.
   const showReadiness = join !== null && (funds.shielded === "yes" || funds.shielded === "unknown" || pools.shieldedHold !== null);
   const receiveDash = tr("dashpay.topUp.shortfall.receive");
   const receives = shortfall !== null && shortfall.kind !== "held";
@@ -441,7 +443,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
             {roomKept && quote && (
               <p className="join-line join-shortfall" data-empty={shortfall === null || undefined}>
                 {shortfall && <span data-testid="join-shortfall">{shortfall.text}</span>}
-                {shortfallRoom(inputs, quote.totalDuffs).map((text) => (
+                {shortfallRoom(inputs, quote.totalDuffs, elsewhere?.held).map((text) => (
                   <span key={text} aria-hidden="true" className="join-shortfall-room">{text}</span>
                 ))}
               </p>

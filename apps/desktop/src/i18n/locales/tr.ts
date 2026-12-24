@@ -340,4 +340,5 @@ export const tr: Record<string, Message> = {
   "dashpay.topUp.shortfall.receive": "Dash al",
   "dashpay.join.shortfallHeld": "Dash henüz bunun için kullanılamaz: {parts}.",
   "dashpay.registration.privacy.platformNote": "Bu ödeme herkese açık olacak",
+  "dashpay.registration.payWith.arriving": "Dash, Shielded bakiyene gidiyor. Ulaştıktan birkaç saat sonra onunla ödeme yapabilirsin.",
 };

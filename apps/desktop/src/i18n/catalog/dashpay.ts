@@ -368,6 +368,8 @@ export const dashpay = {
       unsettled: "An earlier shielded payment is still being checked. Try again when it is settled.",
       /** `unsettled` while what holds the payment back is a hold: no "Try again". */
       held: "Part of your Shielded balance is held by an earlier payment that may still go through. You can pay from Shielded once it settles.",
+      /** Dash the user moved into Shielded has not arrived there yet; it then rests (`resting`). */
+      arriving: "Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.",
       syncing: "Your shielded balance is still syncing.",
     },
     /** "Make your username private", the step before the name (C-funding F19; the iOS and Android

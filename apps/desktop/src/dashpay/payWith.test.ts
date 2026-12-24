@@ -82,8 +82,9 @@ describe("Pay with rows (F19)", () => {
     expect(platformSourceOf({ data: { error }, isFetched: true, error: failed })).toEqual({ error });
     expect(platformSourceOf({ data: undefined, isFetched: true, error: failed })).toEqual({ error: failed });
     expect(reasons(inputs({ platform: { error } })).platform).toBe(PAY_WITH_COPY.movePending);
-    for (const e of [error, appError("platform.insufficient_credits"), appError("platform.feature_off")]) expect(platformFunds({ error: e })).toBe("no");
-    for (const e of [failed, appError("platform.timeout"), new Error("?"), null]) expect(platformFunds({ error: e })).toBe("unknown");
+    for (const e of [appError("platform.insufficient_credits"), appError("platform.feature_off")]) expect(platformFunds({ error: e })).toBe("no");
+    // Another move is checked before the balance: it says nothing of the amount.
+    for (const e of [error, failed, appError("platform.timeout"), new Error("?"), null]) expect(platformFunds({ error: e })).toBe("unknown");
   });
 
   it("Dash wallet short of the quote names the least it needs", () => {

@@ -128,6 +128,38 @@ export const WAITING_SHIELDED = {
 };
 export const WAITING_SAYS = { held: "held by an earlier payment", scanning: "still syncing" };
 
+/** Moves 0.033 of the wallet's 0.035 Dash into Shielded, to end as `ends`, and stops while the move runs:
+ * `finish` lets it end. With the coins spent, neither balance covers a username until it lands. */
+export async function shieldForUsername(page: Page, ends: "applied" | "notApplied", press: (testId: string) => Promise<unknown>) {
+  await setDash(page, 3_500_000);
+  await page.evaluate((how) => {
+    window.__dwFixture!.world.pending.shielded!.shield = how;
+  }, ends);
+  await press("shortcut-transfer");
+  await page.getByTestId("transfer-body").waitFor();
+  if ((await page.getByTestId("transfer-body").getAttribute("data-route")) !== "coreToShielded") {
+    await press("transfer-to");
+    await press("transfer-picker-shielded");
+  }
+  await page.getByTestId("transfer-amount").fill("0.033");
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await press("transfer-continue");
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shield_from_core"));
+  await authorize(page, page.getByTestId("shielded-go"));
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("shield_from_core"))).toBe(true);
+  await setDash(page, 200_000);
+  return { finish: () => release.evaluate((resume) => resume()) };
+}
+
+/** A Shielded pass ended: what it found is read. */
+export async function shieldedPassEnds(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.refreshUntil = undefined;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+  });
+}
+
 /** Runs `check` while every registration quote is asked again, as each pass over the Platform addresses
  * asks them, and none has answered. */
 export async function whileQuotesAreRead(page: Page, check: () => Promise<void>) {

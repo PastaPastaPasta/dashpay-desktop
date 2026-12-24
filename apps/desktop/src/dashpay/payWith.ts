@@ -36,7 +36,7 @@ export const PRIVACY_COPY = withTable(
 );
 
 export const PAY_WITH_COPY = withTable(
-  messageTable("dashpay.registration.payWith", ["link", "title", "core", "platform", "shielded", "notOffered", "movePending", "unsettled", "held", "syncing"]),
+  messageTable("dashpay.registration.payWith", ["link", "title", "core", "platform", "shielded", "notOffered", "movePending", "unsettled", "held", "arriving", "syncing"]),
   {
     short: (amount: string) => t("dashpay.registration.payWith.short", { amount }),
     resting: (time: string) => t("dashpay.registration.payWith.resting", { time }),
@@ -56,6 +56,8 @@ export interface PayWithInputs {
   readiness: ShieldedReadiness | null;
   /** What payments that may still go through hold of the Shielded balance. */
   shieldedHold?: ShieldedHold | null;
+  /** Dash on its way into Shielded (`useShieldArriving`). */
+  shieldedArriving?: number;
   /** Duffs with the unit. */
   amount: (duffs: number) => string;
   /** Unix seconds as a clock time. */
@@ -86,6 +88,7 @@ export function shieldedReason(
   clock: (secs: number) => string,
   hold: ShieldedHold | null = null,
   balanceDuffs: number | null = null,
+  arrivingDuffs = 0,
 ): string | null {
   if (readiness === null) return null;
   const failed = readiness.checks.find((c) => !c.ready)?.check;
@@ -94,7 +97,7 @@ export function shieldedReason(
   switch (failed) {
     case "balance":
       if (readiness.denomination === null) return PAY_WITH_COPY.notOffered;
-      return waitText(shieldedWaits(readiness, hold, balanceDuffs)) ?? PAY_WITH_COPY.short(amount(creditsToDuffs(readiness.denomination)));
+      return waitText(shieldedWaits(readiness, hold, balanceDuffs, arrivingDuffs)) ?? PAY_WITH_COPY.short(amount(creditsToDuffs(readiness.denomination)));
     case "noUnsettledSpend":
       return hold !== null ? PAY_WITH_COPY.held : PAY_WITH_COPY.unsettled;
     case "rested":
@@ -107,14 +110,15 @@ export function shieldedReason(
 const waitText = (wait: ReturnType<typeof shieldedWaits>) => (wait === null ? null : PAY_WITH_COPY[wait]);
 
 /** Whether a Platform quote's error is an answer: too little, off here, or held by another move.
- * Any other says nothing about the balance. */
+ * Any other is a read that failed. */
 export const isPlatformRefusal = (e: unknown): boolean =>
   hasCode(e, "platform.insufficient_credits") || hasCode(e, "platform.feature_off") || hasCode(e, "credits.move_pending");
 
 export function platformFunds(platform: PayWithInputs["platform"]): Funds {
   if (platform === undefined) return "unread";
   if ("quote" in platform) return "yes";
-  return isPlatformRefusal(platform.error) ? "no" : "unknown";
+  // Another move is checked before the balance: its refusal says nothing of the amount.
+  return isPlatformRefusal(platform.error) && !hasCode(platform.error, "credits.move_pending") ? "no" : "unknown";
 }
 
 /** Why the Platform balance cannot pay, from its quote's refusal (C-funding F9): short of the
@@ -141,14 +145,14 @@ export function payWithRows(i: PayWithInputs): PaySourceRow[] {
       source: "shielded",
       label: PAY_WITH_COPY.shielded,
       balance: shown(i.shieldedDuffs),
-      reason: live.has("shielded") ? shieldedReason(i.readiness, i.amount, i.clock, i.shieldedHold, i.shieldedDuffs) : PAY_WITH_COPY.notOffered,
+      reason: live.has("shielded") ? shieldedReason(i.readiness, i.amount, i.clock, i.shieldedHold, i.shieldedDuffs, i.shieldedArriving) : PAY_WITH_COPY.notOffered,
     },
   ];
 }
 
 /** The card shown instead of the sources while the Shielded balance cannot pay (C-funding F16). */
 export interface PrivacyTip {
-  kind: "resting" | "pool" | "partly" | "nothing" | "wait";
+  kind: "resting" | "pool" | "partly" | "nothing" | "wait" | "arriving";
   title: string;
   text: string;
 }
@@ -175,7 +179,7 @@ const NOTES = (n: number) => new Intl.NumberFormat().format(n);
 /** The tip for the first readiness check that fails (`null`: Shielded can pay, or is not offered
  * on this network at all). Discreet mode shows no balance, so a part-shielded balance reads as
  * the price alone. */
-export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "shieldedHold" | "amount" | "clock" | "discreet" | "identityOnly">): PrivacyTip | null {
+export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" | "shieldedHold" | "shieldedArriving" | "amount" | "clock" | "discreet" | "identityOnly">): PrivacyTip | null {
   const r = i.readiness;
   const failed = r?.checks.find((c) => !c.ready)?.check;
   if (r === null || failed === undefined || NOT_OFFERED.includes(failed) || r.denomination === null) return null;
@@ -183,8 +187,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
   switch (failed) {
     case "balance": {
       const have = i.shieldedDuffs;
-      const wait = waitText(shieldedWaits(r, i.shieldedHold ?? null, have));
-      if (wait !== null) return { kind: "wait", ...PRIVACY_COPY.tip.wait(wait) };
+      const wait = shieldedWaits(r, i.shieldedHold ?? null, have, i.shieldedArriving);
+      if (wait !== null) return { kind: wait === "arriving" ? "arriving" : "wait", ...PRIVACY_COPY.tip.wait(PAY_WITH_COPY[wait]) };
       if (i.identityOnly && (have === null || have <= 0 || i.discreet))
         return { kind: "nothing", title: t(`${P}.nothingTitle`), text: t("dashpay.identityOnly.shieldFirst", { need: i.amount(need) }) };
       if (have === null || have <= 0) return { kind: "nothing", ...PRIVACY_COPY.tip.nothing(i.amount(need)) };
@@ -206,9 +210,9 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
 /** The source step (C-funding F19, mobile parity): Shielded is offered only when it can pay now,
  * Dash wallet always, Platform behind Advanced only when its quote covers the cost (its quote is
  * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
- * funds first" waits while the funds rest or the pool is too small. With neither the Dash wallet
+ * funds first" waits while the funds rest or are on their way, or the pool is too small. With neither the Dash wallet
  * nor Shielded holding enough, Platform is the one source, or nothing can pay; a Platform balance
- * that could not be read is listed with that. */
+ * that could not be read, or waits for another move, is listed with that. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;
   const [core, platform, shielded] = payWithRows(i);
@@ -225,7 +229,7 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
     return { kind: "sources", rows: funds === "yes" ? [platform] : [core, platform], preselect: funds === "yes" ? "platform" : null, platform: null };
   }
   if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
-  if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "pool", platform: advanced };
+  if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "arriving" && tip.kind !== "pool", platform: advanced };
   const canPay = shielded.reason === null;
   const rows = canPay ? [shielded, core] : [core];
   return { kind: "sources", rows, preselect: canPay ? "shielded" : null, platform: advanced };

@@ -340,4 +340,5 @@ export const fr: Record<string, Message> = {
   "dashpay.topUp.shortfall.receive": "Recevoir des Dash",
   "dashpay.join.shortfallHeld": "Vos Dash ne peuvent pas encore servir à cela : {parts}.",
   "dashpay.registration.privacy.platformNote": "Ce paiement sera public",
+  "dashpay.registration.payWith.arriving": "Vos Dash sont en route vers Shielded. Vous pourrez payer avec quelques heures après leur arrivée.",
 };

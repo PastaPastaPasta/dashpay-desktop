@@ -349,7 +349,9 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     const arriving = { kind: "arriving", text: "Your Dash is arriving. You can create a username once it confirms." };
     expect(said(0, { arriving: 3_100_000 })).toEqual(arriving);
     expect(said(1_500_000, { arriving: 1_600_000 })).toEqual(arriving);
-    expect(said(0, { arriving: 1_000_000 }).kind).toBe("add");
+    // What is arriving counts toward what is missing.
+    expect(said(0, { arriving: 1_000_000 })).toEqual({ kind: "add", text: "Add about 0.021 tDASH more to create a username." });
+    expect(said(500_000, { arriving: 1_000_000 }).text).toBe("Add about 0.016 tDASH more to create a username.");
     const held = { duffs: 5_000_000, text: "0.05 locked" };
     expect(said(0, { held })).toEqual({ kind: "held", text: "Your Dash can’t be used for this yet: 0.05 locked." });
     expect(said(0, { held: { ...held, duffs: 2_000_000 } }).kind).toBe("add");

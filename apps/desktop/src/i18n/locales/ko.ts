@@ -340,4 +340,5 @@ export const ko: Record<string, Message> = {
   "dashpay.topUp.shortfall.receive": "Dash 받기",
   "dashpay.join.shortfallHeld": "Dash를 아직 여기에 사용할 수 없습니다: {parts}.",
   "dashpay.registration.privacy.platformNote": "이 결제는 공개됩니다",
+  "dashpay.registration.payWith.arriving": "Dash가 Shielded로 이동 중입니다. 도착하고 몇 시간 후부터 결제에 사용할 수 있습니다.",
 };

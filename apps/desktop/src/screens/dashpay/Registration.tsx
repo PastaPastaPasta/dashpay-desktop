@@ -19,6 +19,7 @@ import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../comp
 import { useBackend, usePoolBalances } from "../../api/queries";
 import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { useCoreGapText, useDashElsewhere } from "../../payments/coreGap";
+import { useShieldArriving } from "../../transfer/shieldArriving";
 import { PAY_WITH_COPY, payWithRows, PRIVACY_COPY, privacyHeading, privacyStep, shieldedReason, type PaySource, type PaySourceRow, type PayWithInputs, type PrivacyStep as SourceStep } from "../../dashpay/payWith";
 import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
@@ -773,6 +774,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     platformOn && shieldedOn
       ? undefined
       : new Set<PaySource>(["core", ...(platformOn ? ["platform" as const] : []), ...(shieldedOn ? ["shielded" as const] : [])]);
+  const shieldedArriving = useShieldArriving(walletId, identityOnly);
   const pay: PayWithInputs = {
     identityOnly,
     core,
@@ -781,6 +783,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     shieldedDuffs,
     readiness,
     shieldedHold: pools.shieldedHold,
+    shieldedArriving,
     amount: inputs.amount,
     clock: (secs) => timeText(secs, b.locale),
     discreet: inputs.discreet,
@@ -964,7 +967,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
               )}
             </>
           ) : step.kind === "short" ? shortfall?.kind !== "held" && (
-            <DashButton variant="filledBlue" data-testid="registration-receive" onClick={() => navigate("receive")}>
+            <DashButton variant="filledBlue" data-testid="registration-receive" disabled={shortfall === null} onClick={() => navigate("receive")}>
               {t("dashpay.topUp.shortfall.receive")}
             </DashButton>
           ) : (

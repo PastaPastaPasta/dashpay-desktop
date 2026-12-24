@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { IDENTITY_ONLY_CREDITS, setDash, setPlatform, setShielded, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
+import { IDENTITY_ONLY_CREDITS, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -86,6 +86,33 @@ for (const why of ["held", "scanning"] as const) {
     await expect(page.getByTestId("privacy-tip")).toContainText(WAITING_SAYS[why]);
   });
 }
+
+const joinTab = (page: Page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+
+test("Dash moving into Shielded is waited for until it is found there, and then pays", async ({ page }) => {
+  await openPhone(page, "empty-activity");
+  const move = await shieldForUsername(page, "applied", (id) => page.getByTestId(id).tap());
+  await joinTab(page);
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
+  await move.finish();
+  await page.waitForTimeout(500);
+  await page.getByTestId("join-create").tap();
+  await expect(page.getByTestId("privacy-tip")).toContainText("Your Dash is on its way to Shielded.");
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await shieldedPassEnds(page);
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+test("a move into Shielded that Platform refuses is not waited for", async ({ page }) => {
+  await openPhone(page, "empty-activity");
+  const move = await shieldForUsername(page, "notApplied", (id) => page.getByTestId(id).tap());
+  await joinTab(page);
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await move.finish();
+  await expect(page.getByTestId("join-receive")).toBeVisible();
+});
 
 test("while the prices are read again, Receive Dash and the focus stay", async ({ page }) => {
   await open(page);

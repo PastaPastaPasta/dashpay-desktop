@@ -496,7 +496,7 @@ export async function takenRead<T extends { syncing: boolean; lastPassFailed: bo
 
 export const latestSyncRead = (key: string): SyncReadAt | undefined => syncReads.get(key);
 
-const useSyncRead = (key: string) => useSyncExternalStore(onSyncRead, () => latestSyncRead(key), () => undefined);
+export const useSyncRead = (key: string) => useSyncExternalStore(onSyncRead, () => latestSyncRead(key), () => undefined);
 
 /** While a pass runs, the account is not established and nothing but time holds it, or its last
  * pass failed (the retry's start comes with no event); a failed read is tried again. */

@@ -339,4 +339,5 @@ export const zh: Record<string, Message> = {
   "dashpay.topUp.shortfall.receive": "接收 Dash",
   "dashpay.join.shortfallHeld": "您的 Dash 暂时无法用于此操作：{parts}。",
   "dashpay.registration.privacy.platformNote": "这笔付款将是公开的",
+  "dashpay.registration.payWith.arriving": "您的 Dash 正在转入 Shielded。到账几小时后即可用来付款。",
 };

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { LANGUAGES } from "../src/i18n";
 import { seriousAxeViolations } from "./axe";
-import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
+import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
 import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { overflow } from "./pseudo";
 
@@ -187,6 +187,50 @@ test("F, Platform does not answer: no Dash is asked for, and the step says which
   await expect(page.getByTestId("pay-with-platform-reason")).toHaveText("Dash Platform did not answer. Try again.");
   await expect(page.getByTestId("pay-with-core-reason")).toBeVisible();
   await expect(page.getByTestId("registration-receive")).toHaveCount(0);
+});
+
+const MOVING = "Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.";
+const joinPage = (page: Page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+const home = (page: Page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+
+test("Dash moving into Shielded is waited for until it is found there, and then pays", async ({ page }) => {
+  const errors = await open(page, "empty-activity");
+  await home(page);
+  const move = await shieldForUsername(page, "applied", (id) => page.getByTestId(id).click());
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+  const waits = async () => {
+    await expect(create(page)).toBeEnabled();
+    await expect(shortfall(page)).toHaveCount(0);
+  };
+  await joinPage(page);
+  await waits();
+  await create(page).click();
+  await expect(page.getByTestId("privacy-tip")).toHaveText(new RegExp(MOVING));
+  for (const id of ["registration-receive", "privacy-shield-first", "privacy-without"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.getByTestId("registration-cancel").click();
+  await move.finish();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.unseenCredits)).toBe("3290000000");
+  await page.waitForTimeout(500);
+  await waits();
+  await create(page).click();
+  await expect(page.getByTestId("privacy-tip")).toHaveText(new RegExp(MOVING));
+  await shieldedPassEnds(page);
+  await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
+  expect(errors).toEqual([]);
+});
+
+test("a move into Shielded that Platform refuses is not waited for", async ({ page }) => {
+  await open(page, "empty-activity");
+  await home(page);
+  const move = await shieldForUsername(page, "notApplied", (id) => page.getByTestId(id).click());
+  await page.keyboard.press("Escape");
+  await joinPage(page);
+  await expect(create(page)).toBeEnabled();
+  await move.finish();
+  await expect(receive(page)).toBeVisible();
+  await expect(shortfall(page)).toHaveText("Add about 0.029 tDASH more to create a username.");
 });
 
 test("G, slow first reads: the button takes a press only as what it stays", async ({ page }) => {

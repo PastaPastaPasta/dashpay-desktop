@@ -177,13 +177,15 @@ export function useStatusRegistration(walletId: string | undefined, status: Dash
   return draft === null ? undefined : rows.data?.find((r) => r.draft === draft);
 }
 
+export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) => (identityOnly ? identityReadKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId));
+
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
  * Join page quotes (the denomination covers a plain name; the engine ignores the request's). A
  * read that failed is not offered, unless an earlier one answered; `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
   const read = useQuery({
-    queryKey: identityOnly ? identityReadKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId),
+    queryKey: shieldedReadinessKey(walletId, identityOnly),
     queryFn: () =>
       b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)).then(
         (quote) => quote.readiness,
