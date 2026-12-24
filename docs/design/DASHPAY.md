@@ -700,7 +700,15 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
     afterwards (`PW/manager/startup.rs:26-36`).
   - With a locked vault they are `None`, and the snapshot says "identity unsettled". The engine runs the sequence again
     at the first unlock.
-- **Cadence.**
+- **A bring-up Platform left unanswered** (`PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) runs again
+  by itself: at masternode sync, then after 30 s and at growing pauses of at most 10 minutes, until it is answered. It
+  rests while a phone's app is hidden and runs when it is back; a desktop window does not tell the engine that it is
+  hidden, so there the pauses alone apply. Sync progress, Home's card and Tools ▸ Information say "Waiting for the
+  Dash network" until masternode sync, then that it tries again shortly. `SeedBindingUnverified` waits for the next
+  start.
+- **Cadence.** A phone counts as hidden while the user has left the app; a system prompt, a picker or the share sheet
+  over it does not count. Back in front, each loop runs as soon as a pass is due at the visible pace, not at every
+  return.
   - `dashpay_sync` runs every 15 s while a window is visible and every 60 s while hidden or in the tray.
   - It runs at once when Contacts or the bell opens, after an unlock, and after any DashPay write.
   - The contest watch polls every 10 minutes, and every minute in the last hour.
@@ -720,7 +728,7 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
 | `PlatformIdentity` | `m/9'/c'/5'/0'/0'/i'/k'` | state transitions: identity create/update, DPNS, documents, contactInfo |
 | `DashPayCrypto` | `m/9'/c'/15'/…` (DIP-15 receiving xpubs, DIP-14 256-bit children), `m/9'/c'/16'/…` (auto-accept xpub and export), the BIP44 account-0 xpub (seed binding), ECDH and the `accountReference` mask with the identity keys `m/9'/c'/5'/0'/0'/i'/k'`, and exactly the contactInfo children `65536'`/`65537'` under the identity-auth root; **never signs** (E0-03; see `m1-engine.md` §2.2) | drains, request send and accept |
 | `PlatformFunding{max_duffs}` | BIP44, BIP32 and DashPay-receiving inputs, plus asset-lock credit keys `m/9'/c'/5'/{1',2',3'}/…` and the top-up account xpub `m/9'/c'/5'/2'/i'`; capped | registration, top-up (invitation creation in X3) |
-| `Spend{max_duffs}` (exists) | as today | contact payments |
+| `Payment{max_duffs, payment}` | as `Spend`, for the one payment it names | contact payments |
 
 The identity scan's master key (`VaultScanKey`, the `ScanKeyResolver` of §3.2) is not a scope: `Vault::scan_key`
 releases it only under a redeemed `IdentityScan` grant, which the unattended bring-up authorizes without a prompt in

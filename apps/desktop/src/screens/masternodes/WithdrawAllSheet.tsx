@@ -31,7 +31,7 @@ const READS_AT_ONCE = 4;
  * one confirmation live two minutes, so a long list is not sent one by one. */
 const SENDS_AT_ONCE = 3;
 /** The reasons an evonode is left out that a later read may lift. */
-const WAITING: readonly SkipReason[] = ["checking", "unverified", "failed"];
+const WAITING: readonly SkipReason[] = ["checking", "unverified", "update", "failed"];
 
 type Choice = "payout" | "wallet" | "other";
 interface Reviewed {
@@ -426,7 +426,8 @@ function blockedNames(t: ReturnType<typeof useT>, entries: readonly Extract<Entr
 function statusText(t: ReturnType<typeof useT>, status: RunStatus): string {
   switch (status.kind) {
     case "record":
-      return status.record.state === "refused" ? `${t(`${P}.row.refused`)}${status.record.stateReason ? `: ${status.record.stateReason}` : ""}` : t(`${P}.row.${status.record.state === "done" ? "done" : "sent"}`);
+      if (status.record.state === "refused" && status.record.stateReason) return t("common.labelled", { label: t(`${P}.row.refused`), value: status.record.stateReason });
+      return status.record.state === "refused" ? t(`${P}.row.refused`) : t(`${P}.row.${status.record.state === "done" ? "done" : "sent"}`);
     case "failed":
       return platformHoldText(status.error) ?? mnErrorText(status.error);
     default:

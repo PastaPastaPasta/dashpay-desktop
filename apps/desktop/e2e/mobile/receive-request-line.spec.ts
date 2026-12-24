@@ -9,7 +9,7 @@ failOnResizeLoops();
 // at the narrowest phone and the largest text, in every shipped language.
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"] as const;
 
 async function openRequest(page: Page, project: string, extra = "", unit?: "duffs") {
   await openPhone(page, "fiat-testnet-dashpay", "light", extra, os(project));

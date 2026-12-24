@@ -5541,9 +5541,16 @@ fn a_wallet_born_below_the_stored_headers_is_reported_until_the_chain_data_is_re
         Some((birth.saturating_sub(1), HEIGHT + 100))
     );
     start_offline_spv(&engine, &session);
-    engine.block_on(session.stop_spv()).unwrap();
     let spv = session.data_dir().join(crate::session::SPV_DIR);
-    let start = crate::tools::stored_header_start(&spv).unwrap();
+    let header_start = || crate::tools::stored_header_start(&spv);
+    // SPV counts as running before it has stored its first header.
+    let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+    while !matches!(header_start(), Ok(Some(_))) {
+        assert!(std::time::Instant::now() < deadline, "no header stored");
+        std::thread::sleep(std::time::Duration::from_millis(10));
+    }
+    engine.block_on(session.stop_spv()).unwrap();
+    let start = header_start().unwrap();
     assert!(start.is_some_and(|h| h <= birth), "{start:?}");
     assert_eq!(engine.block_on(session.history_gap()).unwrap(), None);
     replay_at(

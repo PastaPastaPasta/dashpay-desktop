@@ -22,6 +22,7 @@ import { CameraMessage } from "./CameraScanSheet";
 import { CameraScanModel, cameraSupported, grabFrame, showStream, type CameraState } from "./cameraScan";
 import { NativeScanModel } from "./nativeScan";
 import { PasteButton } from "./PasteButton";
+import { useHoldScan } from "./scanOpen";
 
 export type ScanHandler = (texts: string[]) => Promise<string | null> | string | null;
 
@@ -56,6 +57,7 @@ export function ScanScreen({
   /** Whether to show the Paste and Choose image actions at the bottom (off on the lock screen). */
   actions?: boolean;
 }) {
+  useHoldScan();
   const native = device.info.capabilities.nativeScan;
   return native ? (
     <NativeScan onCodes={onCodes} onClose={onClose} testId={testId} actions={actions} />

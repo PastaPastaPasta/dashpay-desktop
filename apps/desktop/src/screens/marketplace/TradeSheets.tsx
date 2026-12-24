@@ -15,6 +15,7 @@ import type { MarketplaceTrade, TradeKind } from "../../dashpay/marketplaceTrade
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { typedAmount } from "../../format/typedAmount";
 
 interface SheetProps {
   trade: MarketplaceTrade;
@@ -104,7 +105,7 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
       onClose={onClose}
     >
       <form className="pay-form" onSubmit={(e) => void submit(e)}>
-        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${sent ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
+        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${typedAmount(sent ?? text.trim()) ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
         {listed && (
           <p className="sheet-text" data-testid="marketplace-list-current">
             {t("marketplace.list.current", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}

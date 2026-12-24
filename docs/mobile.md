@@ -442,7 +442,8 @@ frame fails), and a page load stops a scanner the page before it left open.
 
 Desktops, simulators without a camera, the web fixture build, and image/screen
 scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
-ZXing-C++'s detector for dense codes photographed off a screen.
+ZXing-C++'s detector for dense codes photographed off a screen and pictures
+full of codes.
 
 To try it on the emulator, start it with `-camera-back virtualscene`, put a QR
 code on the wall with `adb emu virtualscene-image wall <png>` and walk there
@@ -691,8 +692,7 @@ The words come from the renderer's catalog: `app/shellTexts.ts` sends them
 (`device_set_texts`) at start and after each change of language, with
 `{amount}` and `{who}` left for the shell (the amount's decimal mark is "."
 in every language, as in the app). The shell holds no copy of its own and
-posts nothing before the texts arrive. The catalog's locales do not translate
-these keys yet, so they read in English for now.
+posts nothing before the texts arrive.
 
 A tap opens what the notification is about: the payment's details or the
 contact, in its wallet (`ShellEvent::Open`, `openTarget` in

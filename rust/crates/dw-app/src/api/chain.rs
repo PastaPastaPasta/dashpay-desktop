@@ -376,7 +376,7 @@ impl From<PlatformPacing> for PlatformCadence {
         } = p;
         PlatformCadence {
             window_visible,
-            contest_ending_soon,
+            contest_ending_soon: Some(contest_ending_soon),
         }
     }
 }
@@ -389,7 +389,7 @@ impl From<PlatformCadence> for PlatformPacing {
         } = c;
         PlatformPacing {
             window_visible,
-            contest_ending_soon,
+            contest_ending_soon: contest_ending_soon.unwrap_or(false),
         }
     }
 }
@@ -606,7 +606,7 @@ mod tests {
         let pacing: PlatformPacing =
             serde_json::from_str(r#"{"windowVisible":false,"contestEndingSoon":true}"#).unwrap();
         let cadence = PlatformCadence::from(pacing);
-        assert!(!cadence.window_visible && cadence.contest_ending_soon);
+        assert!(!cadence.window_visible && cadence.contest_ending_soon == Some(true));
         assert_eq!(PlatformPacing::from(cadence), pacing);
     }
 

@@ -5,7 +5,7 @@
 
 import { useQuery } from "@tanstack/react-query";
 import { dashpayKeys } from "../dashpay/queries";
-import { coreItem, platformItem, shieldedItem, type SyncItem } from "../format/syncItems";
+import { besideNetwork, coreItem, platformItem, shieldedItem, type SyncItem } from "../format/syncItems";
 import { SHIELDED_SCAN_POLL_MS, useBackend, useIsTrezor, useLockStatus, useShieldedBind, useShieldedSyncInfo, useSyncStatus } from "./queries";
 
 /** Its contacts are counted down, and it can go on by itself. */
@@ -27,5 +27,5 @@ export function useSyncItems(walletId: string | null): (SyncItem | null)[] {
   useShieldedBind(walletId ?? "", shielded.data, walletId !== null);
   const lock = useLockStatus(walletId !== null).data?.state;
   if (walletId === null || coreOnly) return [coreItem(sync)];
-  return [coreItem(sync), platformItem(platform.data, platform.isError, lock), shieldedItem(shielded.data, shielded.isError)];
+  return [coreItem(sync), besideNetwork(sync, platformItem(platform.data, platform.isError, lock)), besideNetwork(sync, shieldedItem(shielded.data, shielded.isError))];
 }

@@ -177,7 +177,7 @@ Desktop. The 0.x installers in later sections are still named Dash Wallet, and t
       Expected: Welcome. Quit the app fully.
 - [ ] Second launch, timed: start the app from Applications (macOS) or the Start menu (Windows) and time, with a
       stopwatch, from the click to the first window. Note it. The 1.0 target is two seconds (P5 in PLAN-1.0).
-- [ ] Choose **Testnet** in the network picker on Welcome. If the app says the choice applies after a restart,
+- [ ] Open **Advanced options** on Welcome and choose **Testnet** in the network picker. If the app says the choice applies after a restart,
       quit and open it again. Expected: Testnet is active.
 - [ ] Create a wallet with a passphrase. Write the recovery phrase on paper only. Expected: Home with a zero
       balance, syncing.
@@ -479,8 +479,8 @@ enabled; the receiver is not under Pending Requests after the confirmation.
        no display name; **Change** goes back to the list.
 2. [ ] Enter 0.01 tDASH in the amount field (its label names the unit: `0.01` in tDASH, `10` in mtDASH) and the
        **Note** `h08 A to B`. Choose **Review**.
-3. [ ] Expected: the sheet "Confirm payment", "Do you want to send this payment?", with "Pay to" B, the "Amount",
-       the "Network fee" and the "Total". Choose **Send** (after the **Passphrase** if the sheet asks for it).
+3. [ ] Expected: the sheet "Confirm payment" with the amount, "Send to" B, the "Network fee" and the "Total", and
+       **Details** closed. Choose **Send** (after the **Passphrase** if the sheet asks for it).
 4. [ ] Expected: "Payment sent" with its "Transaction ID". Write the txid into the worksheet. Choose **Show in
        Activity**. Expected: "Transaction details" names B.
 5. [ ] On B, within a few minutes: the bell shows "<A> sent you a payment" (or "Received <amount>" under
@@ -608,8 +608,8 @@ root again when you finish (section 5).
 
 - [ ] The notice "Dash Wallet is an early release": announced as a dialog with its title; **I understand** closes
       it and the focus moves to Welcome.
-- [ ] Welcome: "Welcome to Dash Wallet" as a heading; the "Network" group with **Mainnet** and **Testnet**, the
-      chosen one announced as pressed or selected; **Create a new wallet** and **Restore from recovery phrase**.
+- [ ] Welcome: "Welcome to Dash Wallet" as a heading; **Create a new wallet** and **Restore from recovery phrase**;
+      expand **Advanced options** for the "Network" group with **Mainnet** (selected by default) and **Testnet**.
       Choose **Testnet**, then **Create a new wallet**.
 - [ ] "Choose a passphrase": **New passphrase** and **Repeat the passphrase** (secure fields), "Strength: <Weak,
       Fair, Good or Strong>" announced as you type, and **Continue**. Expand **Advanced options** (announced as
@@ -654,8 +654,8 @@ passphrase. Turn it off again at the end if you prefer.
       one. Expected: the error is announced and tied to the field. Correct it: the sink address.
 - [ ] Type an amount larger than the balance. Expected: "The amount exceeds your balance." (or the fee variant)
       announced, and **Review** announced as unavailable with the reason. Correct it to 0.001 tDASH.
-- [ ] Choose **Review**. Expected: "Confirm payment" announced as a dialog; "Do you want to send this payment?",
-      then "Pay to", "Amount", "Network fee" and "Total", each with its value; the **Passphrase** field; **Send**.
+- [ ] Choose **Review**. Expected: "Confirm payment" announced as a dialog; the amount, then "Send to",
+      "Network fee" and "Total", each with its value; the **Details** button; the **Passphrase** field; **Send**.
       Press Escape. Expected: the sheet closes and the focus is back on **Review**. Choose **Review** again, enter
       the passphrase and choose **Send**.
 - [ ] Expected: "Payment sent" announced (the result sheet's title), with "Transaction ID", **Copy transaction
