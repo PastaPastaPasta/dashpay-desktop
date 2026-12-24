@@ -5,6 +5,7 @@
 
 import type { DashPayStatus, DashPaySyncStatus, QuorumSource, StartupStatus, SyncLoop, SyncLoopStatus, SyncPassReport } from "../api/generated/types";
 import { COPY } from "../dashpay/status";
+import { PLATFORM_UNANSWERED } from "../format/syncItems";
 import { messageTable, t } from "../i18n";
 import { dateText, NONE, type InfoRow } from "./information";
 
@@ -50,6 +51,8 @@ export interface DashPayInfoInputs {
   /** BL-153's status (the shell's query), `undefined` while unread or when it failed. */
   status: DashPayStatus | undefined;
   sync: DashPaySyncStatus | undefined;
+  /** The Dash network has not synced far enough for Platform's answers (format/syncItems.ts). */
+  awaitsNetwork: boolean;
   /** Why the sync status (or the wallet list) could not be read, else `null`. */
   syncError: string | null;
   /** `quorum_source` (no wallet) or the sync status's own. */
@@ -163,10 +166,10 @@ export const STARTUP_TEXT: Readonly<Record<StartupStatus, { value: string; note?
     return { value: t("tools.dashpayInfo.startup.noIdentity") };
   },
   get partialNoIdentity() {
-    return { value: t("tools.dashpayInfo.startup.partialNoIdentity"), note: t("tools.dashpayInfo.startup.looksAgainNextStart") };
+    return { value: t("tools.dashpayInfo.startup.partialNoIdentity"), note: t("tools.dashpayInfo.startup.looksAgainShortly") };
   },
   get discoveryFailed() {
-    return { value: t("tools.dashpayInfo.startup.discoveryFailed"), note: t("tools.dashpayInfo.startup.looksAgainNextStart") };
+    return { value: t("tools.dashpayInfo.startup.discoveryFailed"), note: t("tools.dashpayInfo.startup.looksAgainShortly") };
   },
   // The library's count is what is certain, not why (an unlock, the DIP-15 rescan, or no DashPay pass yet).
   get partialAccountsPending() {
@@ -176,7 +179,7 @@ export const STARTUP_TEXT: Readonly<Record<StartupStatus, { value: string; note?
     return { value: t("tools.dashpayInfo.startup.seedBindingUnverified"), note: COPY.unverified.message };
   },
   get identityScanIncomplete() {
-    return { value: t("tools.dashpayInfo.startup.identityScanIncomplete"), note: t("tools.dashpayInfo.startup.looksAgainNextStart") };
+    return { value: t("tools.dashpayInfo.startup.identityScanIncomplete"), note: t("tools.dashpayInfo.startup.looksAgainShortly") };
   },
   get identityUnsettled() {
     return { value: t("tools.dashpayInfo.startup.identityUnsettled"), note: COPY.unlockToLook.message };
@@ -263,7 +266,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     return card("error", "danger", INFO_COPY.error, { line: i.syncError });
   }
   const found = (i.status?.kind === "ready" || i.status?.kind === "contestPending") && NO_IDENTITY.has(s.startup);
-  const verdict = STARTUP_TEXT[found ? "ready" : s.startup];
+  const waits = !found && i.awaitsNetwork && PLATFORM_UNANSWERED.has(s.startup);
+  const verdict = waits ? { value: t("shell.sync.items.network") } : STARTUP_TEXT[found ? "ready" : s.startup];
   const pendingTitle = t("tools.dashpayInfo.pendingContacts");
   const rows: InfoRow[] = [
     { title: t("tools.dashpayInfo.identityScan"), ...verdict },
@@ -298,6 +302,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     const look = (state: DashPayInfoState, tone: DashPayInfoTone, headline: string, rest: Partial<DashPayInfo> = {}) =>
       at(state, tone, headline, { syncNow: held(INFO_COPY.heldNoIdentityYet), ...rest });
     if (s.startup === "seedBindingUnverified") return look("failed", "danger", COPY.unverified.title, { line: COPY.unverified.message });
+    if (waits) return look("starting", "neutral", COPY.looking.title, { line: t("shell.sync.items.network") });
+    if (PLATFORM_UNANSWERED.has(s.startup)) return look("failed", "danger", COPY.lookFailed.title, { line: t("dashpay.card.looksAgainShortly") });
     if (FAILED.has(s.startup)) return look("failed", "danger", COPY.lookFailed.title, { line: COPY.lookFailed.message });
     if (s.startup === "notRun") return look("notStarted", "neutral", COPY.notStarted.title, { line: COPY.notStarted.message });
     if (s.startup === "identityUnsettled") return look("starting", "neutral", COPY.unlockToLook.title, { line: COPY.unlockToLook.message });

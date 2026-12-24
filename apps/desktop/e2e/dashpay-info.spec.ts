@@ -30,6 +30,7 @@ const STATES: [scenario: string, state: string, headline: string][] = [
   ["dashpay-info-fallback", "degraded", "Trusted quorum keys until masternode sync finishes"],
   ["dashpay-info-trusted-only", "degraded", "SPV quorum checks are off (developer setting)"],
   ["dashpay-look-failed", "failed", "Couldn't find your DashPay account"],
+  ["platform-waits-for-network", "starting", "Looking for your DashPay account…"],
   ["dashpay-info-pass-failed", "failed", "The last DashPay pass failed"],
   ["dashpay-starting", "starting", "Looking for your DashPay account…"],
   ["dashpay-info-bringup-running", "starting", "DashPay is starting"],

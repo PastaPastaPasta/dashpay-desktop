@@ -17,6 +17,7 @@ import { failureText, Model } from "../onboarding/model";
 import { moveErrorText } from "../platform/move";
 import { SHIELDED_SYNC_COPY, syncingRefusal, type ShieldedWait } from "./syncing";
 import { spendsOffRefusal, spendsOffText } from "./spends";
+import { forgetShieldMoves, shieldSending } from "./arrivals";
 import { GrantModel, PAYMENT_PROMPT, type NamedRequest } from "../tools/grant";
 import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
@@ -542,6 +543,7 @@ export function applyOptimisticShielded(liveDuffs: number, move: OptimisticShiel
 export function clearOptimisticShielded() {
   let changed = estimates.size > 0;
   estimates.clear();
+  forgetShieldMoves();
   for (const flow of flows.values()) {
     if (flow.clearBackgroundRefresh()) changed = true;
   }
@@ -880,6 +882,7 @@ export class ShieldedFlow extends Model {
     const request = this.request;
     if (this.running || request === null) return;
     let ran = false;
+    let sent: ReturnType<typeof shieldSending> | null = null;
     const atStart = outsideOf(this.walletId);
     const generationAtStart = atStart.generation;
     const outsideAtStart = outsideBusy(atStart);
@@ -903,6 +906,7 @@ export class ShieldedFlow extends Model {
           await verifyNoEarlier(this.api, this.walletId, request.to, openPaymentTo);
         }
         ran = true;
+        if (request.kind === "add") sent = shieldSending(this.walletId, this.optimisticMove?.deltaDuffs ?? request.duffs);
         this.step = "running";
         if (moveStages(request.kind).length) this.progressId = crypto.getRandomValues(new Uint32Array(1))[0];
         this.changed();
@@ -943,6 +947,7 @@ export class ShieldedFlow extends Model {
       else if (confirmedBalance !== undefined) dropEstimate(this.walletId);
       // A move that ran but is not confirmed may land later: no estimate can say what it did.
       else if (ran) dropEstimate(this.walletId);
+      (sent as ReturnType<typeof shieldSending> | null)?.(result?.kind === "shield" ? result.outcome : null);
       this.running = false;
       if (waitingOnRefreshEvent) {
         this.awaitingFinalProgress = true;
@@ -1139,6 +1144,7 @@ export function endShieldedRefresh(walletId: string, takenAt: number) {
 export function resetShielded() {
   flows.clear();
   estimates.clear();
+  forgetShieldMoves();
   outsideSpends.clear();
   notifyOptimistic();
 }
