@@ -134,10 +134,10 @@ deleted package) runs the whole workspace, as `main`, nightly and a dispatch alw
 
 Three more jobs are picked by path, beside the table above:
 
-- `android-check`: a file under `rust/` that is not a test, the CLI (`rust/bin/`) or a fuzz target; `ci/android/`; the
-  scripts the job runs; `ci.yml`.
-- `ios-check`: Swift, `gen/apple`, the device plugin's `ios/`, the job's scripts, `rust/Cargo.lock`, or a Rust file or
-  `Cargo.toml` that names iOS (`target_os = "ios"`, `target_vendor = "apple"`), or did before the change, whichever lines changed.
+- `android-check`: a normal or build dependency of `dw-app` or `tauri-plugin-dw-device` in the Cargo workspace graph,
+  excluding tests, examples, fixtures, the CLI and fuzz targets; `ci/android/`; and the scripts the job runs.
+- `ios-check`: shared Rust and manifests in that same phone graph, plus Swift, `gen/apple`, the device plugin's `ios/`,
+  the job's scripts and `rust/Cargo.lock`. Android-only native files select Android, and iOS-only native files select iOS.
   Editing `ci.yml` alone does not start it: `gh workflow run ci.yml --ref <branch>` does.
 - `phone-ui`: `phone-ui.yml`, `phone-suite.sh` or `playwright.mobile.config.ts`, which nothing else on a pull request would
   try. A change to the renderer or to a phone spec waits for `main`.
@@ -162,6 +162,10 @@ Three more jobs are picked by path, beside the table above:
 A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-jobs.sh` and to this table. `pr-jobs-test.sh`,
 in `lint`, fails when Rust code names a file outside its package, as one string, that would not run its tests. It does not see
 a path put together from several strings.
+
+`ci/github/phone-crates.py`, used by `phone-changes.sh`, walks only normal and build dependencies from the two phone
+library roots. Its test keeps the selected closure aligned with the workspace manifests, so a dev-only or independent crate
+cannot silently start or stop the phone checks.
 
 `ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
 workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and

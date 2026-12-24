@@ -45,7 +45,7 @@ docs='^docs/|\.md$'
 renderer_only='^apps/desktop/'
 # CI files that no Rust job and no Rust test reads: every workflow but ci.yml, and the scripts of the kinds named here.
 # Any other file under ci/ or .github/ runs the Rust tests.
-ci_only='^\.github/workflows/|^\.github/CODEOWNERS$|^ci/release/|^ci/funds-paths\.txt$|^ci/github/(android|appimage|flatpak|funds-gate|ios|linux-(glibc|package|release)|macos|main-(result|suite)|nightly-(issue|result)|phone-candidate|release|settings|verify-minisign|workflow-lint)[^/]*$'
+ci_only='^\.github/workflows/|^\.github/CODEOWNERS$|^ci/release/|^ci/funds-paths\.txt$|^ci/github/(android|appimage|flatpak|funds-gate|ios|linux-(glibc|package|release)|macos|main-(result|suite)|nightly-(issue|result)|phone-candidate|phone-changes|phone-crates|release|settings|verify-minisign|workflow-lint)[^/]*$'
 ci_rust='^\.github/workflows/ci\.yml$'
 # Funds paths: send, signing, CoinJoin, keys, wallet storage, fees and coin selection,
 # the engine and the Rust bindings.
