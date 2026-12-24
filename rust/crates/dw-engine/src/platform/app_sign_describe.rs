@@ -211,7 +211,8 @@ fn clean_doc_type(raw: &str) -> String {
     if shown.len() < name.len() {
         shown.push('…');
     }
-    match shown.trim().is_empty() {
+    let sign = |c: char| c.is_whitespace() || c == '\u{FFFD}';
+    match shown.trim_matches(sign).is_empty() {
         true => "(invalid)".to_owned(),
         false => shown,
     }
