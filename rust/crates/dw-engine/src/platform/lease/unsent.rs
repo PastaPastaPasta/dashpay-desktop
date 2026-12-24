@@ -361,9 +361,11 @@ impl NetworkSession {
     /// Abandons each asset lock payment one of whose coins another final
     /// transaction spent: it can never confirm, and the coins the other one left
     /// come back. Activity's own abandon decides and does it, so a payment that
-    /// is mined, InstantSend-locked or funds a lock still tracked stays.
+    /// is mined, InstantSend-locked or funds a lock still tracked stays. The
+    /// caller holds the session's guard. What is built on its change goes with
+    /// it, as with any abandon: it can't confirm either.
     async fn abandon_overtaken_payments(self: &Arc<Self>, wallet: WalletId) {
-        let locks: Vec<(Txid, Vec<OutPoint>)> = self.hub.history.read(&wallet, |txs| {
+        let mut locks: Vec<(Txid, Vec<OutPoint>)> = self.hub.history.read(&wallet, |txs| {
             (txs.iter())
                 .filter(|(_, e)| {
                     matches!(
@@ -385,6 +387,14 @@ impl NetworkSession {
         let Ok(handle) = self.wallet(&wallet).await else {
             return;
         };
+        match crate::wallet_read::info_of(&handle).await {
+            Ok(info) => locks
+                .retain(|(txid, _)| !(info.tracked_asset_locks.keys()).any(|at| at.txid == *txid)),
+            Err(_) => return,
+        }
+        if locks.is_empty() {
+            return;
+        }
         let coins = (locks.iter())
             .flat_map(|(_, inputs)| inputs.iter().copied())
             .collect();
@@ -393,12 +403,15 @@ impl NetworkSession {
             if !(inputs.iter()).any(|i| spent.get(i).is_some_and(|by| *by != txid)) {
                 continue;
             }
-            match self.abandon_transaction(wallet, txid).await {
+            match self.abandon_admitted(wallet, txid).await {
                 Ok(()) => {
-                    tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned")
+                    tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned");
+                }
+                Err(e @ (EngineError::TxActionRefused(_) | EngineError::SpvNotRunning)) => {
+                    tracing::debug!(wallet_id = %wallet, %txid, error = %e, "an overtaken payment stays");
                 }
                 Err(e) => {
-                    tracing::debug!(wallet_id = %wallet, %txid, error = %e, "an overtaken payment stays")
+                    tracing::warn!(wallet_id = %wallet, %txid, error = %e, "could not abandon an overtaken payment");
                 }
             }
         }
@@ -428,6 +441,7 @@ impl NetworkSession {
 
     /// Settles what it can on every loaded wallet, and gives up the payments
     /// that can never confirm; whether no step is left.
+    /// The caller holds the session's guard ([`Self::enter`]).
     pub(crate) async fn settle_every_unsent(self: &Arc<Self>) -> bool {
         let Ok(manager) = self.manager() else {
             return true;

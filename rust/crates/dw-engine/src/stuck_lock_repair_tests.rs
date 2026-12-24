@@ -1149,7 +1149,15 @@ fn an_overtaken_adds_payment_is_given_up_by_itself() {
         start_spv(&engine, &session);
         let given_up = || {
             settle_at_tip(&engine, &session, id, TIP + 1);
-            engine.block_on(session.settle_every_unsent());
+            // As the watcher does, admitted, while a network switch waits for it.
+            engine.block_on(async {
+                let _op = session.enter().await.unwrap();
+                let _switch = session.gate.pause();
+                let look = session.settle_every_unsent();
+                let limit = std::time::Duration::from_secs(20);
+                let ended = tokio::time::timeout(limit, look).await;
+                assert!(ended.is_ok(), "the look waits for the switch");
+            });
             (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned())
         };
         assert!(!given_up(), "nothing took its coin");
@@ -1232,6 +1240,90 @@ fn a_stopped_payments_uncounted_coin_is_not_called_spent() {
     refresh(&engine, &session, id);
     let listed = engine.block_on(session.stuck_funding_draft(id, step));
     assert!(listed.is_ok(), "{:?}", listed.map(drop));
+}
+
+/// A stopped payment's coin that another payment spent is called spent, from its
+/// block on, with change or without, also after a restart: no restart helps.
+#[test]
+fn a_stopped_payments_coin_spent_elsewhere_is_called_spent() {
+    for with_change in [false, true] {
+        let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+        let a = OutPoint::new(paid.txid(), 0);
+        let coins = CoinSource::Outpoints(vec![a]);
+        let lock = send(&engine, &session, id, coins, COIN / 2, false);
+        mempool(&engine, &session, id, &lock);
+        wait_stored(&session, id, &[lock.txid()]);
+        let step = "paddr/0/funding";
+        let funding_type = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+        let call = (step, FlowKind::PlatformAddressFund, funding_type);
+        signed_by(&engine, &session, id, &lock, call);
+        refresh(&engine, &session, id);
+        start_spv(&engine, &session);
+        phase_one(&engine, &session, id, step, lock.txid());
+
+        let to = match with_change {
+            true => fresh_address(&engine, &session, id).script_pubkey(),
+            false => foreign().output[0].script_pubkey.clone(),
+        };
+        let other = Transaction {
+            input: vec![dashcore::TxIn {
+                previous_output: a,
+                ..Default::default()
+            }],
+            output: vec![dashcore::TxOut {
+                value: COIN - 1_000,
+                script_pubkey: to,
+            }],
+            ..foreign()
+        };
+        let txs = vec![paid, other];
+        let block = block_with(txs.clone()).block_hash();
+        let before = dashcore::BlockHash::from_byte_array([1; 32]);
+        let headers = [(TIP, before), (TIP + 1, block)];
+        header_chain(&session, &headers);
+        chain_lock(&engine, &session, id, TIP, before);
+        for height in FUNDED_AT..=TIP {
+            mined(&engine, &session, id, height, vec![foreign()]);
+        }
+        mined(&engine, &session, id, TIP + 1, txs);
+        let listed = |session: &Arc<NetworkSession>, when: &str| match engine
+            .block_on(session.stuck_funding_draft(id, step))
+        {
+            Err(EngineError::StuckFunding(StuckFundingRefusal::LockCoinsUncounted(_))) => {
+                panic!("{when}, change {with_change}: called uncounted")
+            }
+            Err(EngineError::StuckFunding(refusal)) => refusal,
+            other => panic!("{when}: {:?}", other.map(drop)),
+        };
+        listed(&session, "in a block");
+        let session = super::reopen(&engine, session);
+        refresh(&engine, &session, id);
+        header_chain(&session, &headers);
+        listed(&session, "after a restart");
+        chain_lock(&engine, &session, id, TIP + 1, block);
+        let spent = StuckFundingRefusal::LockInputsSpent(lock.txid());
+        assert_eq!(listed(&session, "ChainLocked"), spent, "{with_change}");
+    }
+}
+
+/// An overtaken registration's payment stays with its lock, whose row settles it.
+#[test]
+fn an_overtaken_registrations_payment_is_not_given_up() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let built = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+    let lock = asset_lock(&engine, &session, id, &[a], built);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let registration = platform_wallet::AssetLockFundingType::IdentityRegistration;
+    track(&engine, &session, id, &lock, registration);
+    let session = super::reopen(&engine, session);
+    start_spv(&engine, &session);
+    sent_elsewhere(&engine, &session, id, paid, a);
+    engine.block_on(session.settle_every_unsent());
+    assert!(tracked(&engine, &session, id, lock.txid()));
+    let held = session.hub.history.get(&id, &lock.txid());
+    assert!(held.is_some_and(|e| !e.is_abandoned()));
 }
 
 /// Another device sends the whole of `coin`, an output of `paid`, away, in a

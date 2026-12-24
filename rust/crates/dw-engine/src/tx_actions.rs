@@ -3525,28 +3525,38 @@ impl NetworkSession {
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
-            this.refuse_tx_action_while_restored()?;
-            // Not while a wallet loads: its spend claims are read before
-            // they are restored.
-            let _lifecycle = this.wallet_lifecycle.hold().await;
-            let manager = this.manager()?;
-            this.require_wallet(&wallet)?;
-            let spv_running = this.spv_can_abandon(&manager);
-            if !spv_running {
-                return Err(EngineError::SpvNotRunning);
-            }
-            let (_, f) = this.tx_facts(&manager, wallet, txid, false).await?;
-            if let Some(r) = activity_abandon_refusal(spv_running, &f) {
-                return Err(r.into());
-            }
-            // Its rewind record stays stored until its rescan starts, as a
-            // Remove Unconfirmed batch's does: a sync commit meanwhile
-            // would otherwise delete it, and a stop then lose the scan.
-            let _batch = this.hub.abandon_batch(wallet);
-            this.abandon_inner(&manager, wallet, txid).await?;
-            Ok(())
+            this.abandon_admitted(wallet, txid).await
         })
         .await
+    }
+
+    /// [`Self::abandon_transaction`] of a caller that holds the session's
+    /// guard ([`Self::enter`]), on the runtime.
+    pub(crate) async fn abandon_admitted(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        txid: Txid,
+    ) -> Result<(), EngineError> {
+        self.refuse_tx_action_while_restored()?;
+        // Not while a wallet loads: its spend claims are read before
+        // they are restored.
+        let _lifecycle = self.wallet_lifecycle.hold().await;
+        let manager = self.manager()?;
+        self.require_wallet(&wallet)?;
+        let spv_running = self.spv_can_abandon(&manager);
+        if !spv_running {
+            return Err(EngineError::SpvNotRunning);
+        }
+        let (_, f) = self.tx_facts(&manager, wallet, txid, false).await?;
+        if let Some(r) = activity_abandon_refusal(spv_running, &f) {
+            return Err(r.into());
+        }
+        // Its rewind record stays stored until its rescan starts, as a
+        // Remove Unconfirmed batch's does: a sync commit meanwhile
+        // would otherwise delete it, and a stop then lose the scan.
+        let _batch = self.hub.abandon_batch(wallet);
+        self.abandon_inner(&manager, wallet, txid).await?;
+        Ok(())
     }
 
     /// Abandons `root` and its recorded descendants (checks done by the

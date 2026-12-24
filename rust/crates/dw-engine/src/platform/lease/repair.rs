@@ -186,8 +186,9 @@ impl NetworkSession {
     }
 
     /// Whether `lock` of `step` was stopped and the wallet only doesn't count its
-    /// coins yet: it knows the payment that made one, in a block, and nothing
-    /// spent it.
+    /// coins yet: it knows the payment that made one, in a block, and no spend
+    /// of it. One by another device that pays nothing back is not recorded while
+    /// the coin is not counted.
     async fn coins_uncounted(
         self: &Arc<Self>,
         wallet_id: WalletId,
@@ -213,6 +214,7 @@ impl NetworkSession {
         }
         let this = Arc::clone(self);
         let uncounted = self.on_runtime(async move {
+            let _op = this.enter().await?;
             let wallet = this.wallet(&wallet_id).await?;
             let counted = {
                 let info = crate::wallet_read::info_of(&wallet).await?;
