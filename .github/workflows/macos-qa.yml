@@ -63,6 +63,7 @@ env:
   TAG: ${{ inputs.tag }}
   EXPECTED_SHA: ${{ inputs.sha }}
   EXPECTED_SUMS: ${{ inputs.sums }}
+  UPDATE_TO: ${{ inputs.update_to }}
   REPO: ${{ github.repository }}
 
 jobs:
@@ -80,6 +81,13 @@ jobs:
         run: |
           out="$RUNNER_TEMP/macos-qa"; mkdir -p "$out" "$RUNNER_TEMP/assets"
           echo "OUT=$out" >> "$GITHUB_ENV"
+          [[ -z "$EXPECTED_SUMS" || -z "$UPDATE_TO" ]] || { echo "::error::with update_to the later steps test the newer version, so the run is no app test of sums"; exit 1; }
+          # With no version released, as after the only one was taken back, the app must say that nothing is published. Only
+          # GitHub's own 404 allows that answer.
+          if ! gh api "repos/$REPO/releases/latest" --silent 2> "$RUNNER_TEMP/latest.err"; then
+            grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err" || { cat "$RUNNER_TEMP/latest.err"; exit 1; }
+            echo "no release is Latest"; echo "DW_QA_NO_LATEST=1" >> "$GITHUB_ENV"
+          fi
           sw_vers | tee "$out/macos.txt"; uname -m | tee -a "$out/macos.txt"
           tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
           echo "$TAG -> $tag_sha"

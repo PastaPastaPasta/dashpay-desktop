@@ -426,9 +426,13 @@ class Flow:
             if "-rc." in self.args.version:
                 self.candidates_on(app)  # a candidate has no other feed
             app.click("settings-updates-check", 30)
-            until("an answer of the update check", 60, lambda: re.search(r"is up to date\.|is available\.", app.text("settings-updates"))
-                  or "update server" in app.text("settings-updates"))
+            until("an answer of the update check", 60, lambda: re.search(r"is up to date\.|is available\.|update server|No update information",
+                                                                         app.text("settings-updates")))
             answer = app.text("settings-updates")
+            if "No update information" in answer:
+                if self.args.no_latest and "-rc." not in self.args.version:
+                    return "says that nothing is published, and no release is Latest"
+                raise Failed(answer)
             if "update server" in answer:
                 raise Failed(answer)
             found = re.search(r"DashPay Desktop (\S+) is available", answer)
@@ -533,6 +537,7 @@ def main():
     parser.add_argument("--update-to", default="")
     parser.add_argument("--update-file", type=pathlib.Path)
     parser.add_argument("--candidates", action="store_true")
+    parser.add_argument("--no-latest", action="store_true", help="GitHub says that no release is Latest")
     parser.add_argument("--sync-seconds", type=int, default=1200)
     args = parser.parse_args()
     os.umask(0o077)  # the app refuses a data folder that others can read

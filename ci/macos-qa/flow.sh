@@ -209,7 +209,9 @@ updates() {
   fi
   "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
   r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|This build doesn.t update itself|This copy can.t update itself|Couldn.t reach the update server|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
-  [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] || { echo "update check result: $r"; return 1; }
+  # DW_QA_NO_LATEST=1: GitHub said that no release is Latest (macos-qa.yml).
+  [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] ||
+    [[ "${DW_QA_NO_LATEST:-}" == 1 && "$track" == off && "$r" == "No update information"* ]] || { echo "update check result: $r"; return 1; }
   echo "update check with release candidates $track: $r"
 }
 # Opt-in (DW_QA_UPDATE_INSTALL=1, on an older release): download the update the check found,

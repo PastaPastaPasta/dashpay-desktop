@@ -40,12 +40,12 @@ trap 'rm -rf "$work"' EXIT
 cd "$here/../.."
 
 release() { gh api "repos/$repo/releases/tags/$1"; }
-# edit ID JQ-ARGS...: one PATCH with everything that changes.
+# edit ID JQ-ARGS...: one PATCH with everything that changes. The release as it is after that goes to edited.json.
 edit() {
   local id=$1
   shift
   jq -n "$@" > "$work/edit.json"
-  gh api -X PATCH "repos/$repo/releases/$id" --input "$work/edit.json" --silent
+  gh api -X PATCH "repos/$repo/releases/$id" --input "$work/edit.json" > "$work/edited.json"
 }
 latest_is() { # GitHub can answer from before the change for a moment
   local n
@@ -56,8 +56,13 @@ latest_is() { # GitHub can answer from before the change for a moment
   done
   return 1
 }
-state_of() { # state_of FILE: what the page of the release in FILE says
-  jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state
+# A version that is taken back says so in its title too. A promotion never writes the title, so the word stays when the
+# promotion's page goes over the warning.
+title_mark=" (taken back)"
+has_title_mark() { [[ "$(jq -r '.name // ""' "$1")" == *"$title_mark" ]]; }
+page_of() { jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state; }
+state_of() { # state_of FILE: what the title and the page of the release in FILE say
+  if has_title_mark "$1"; then echo taken-back; else page_of "$1"; fi
 }
 # is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
 # taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
@@ -68,7 +73,7 @@ is_out() {
   why=
   case "$state" in
     released | promoted) ;;
-    under-test | taken-back) why="its page is '$state': somebody made it a full release by hand, and it never passed its gate"; return 1 ;;
+    under-test | taken-back) why="its page or title says '$state': somebody made it a full release by hand, and it never passed its gate"; return 1 ;;
     *) die "cannot tell what the page of $(jq -r .tag_name "$1") says" ;;
   esac
   jq -e '.author.login == "github-actions[bot]" and (["stable-update.json", "stable-update.json.asc"] - [.assets[].name] == [])' "$1" > /dev/null ||
@@ -131,28 +136,33 @@ settle() {
   die "Latest does not settle: it is ${latest:-nothing}, and should be ${newest:-nothing}. Is somebody else changing releases? Run this again"
 }
 
-if ((back)); then
-  ((${#reason} >= 20)) || die "--reason must tell users what is wrong (20 characters or more)"
-  is_taken_back() { # reads the release again
-    release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
-    [[ "$(state_of "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]]
-  }
-  # A promotion that read the page before this write can still write over it. So this ends only when the warning stayed.
+is_taken_back() { # reads the release again
+  release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
+  [[ "$(page_of "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]] && has_title_mark "$work/release.json"
+}
+# take_back REASON: a promotion that read the page before this write can still write over it. So this ends only when the
+# warning stayed; and one that comes even later finds the title marked and calls this itself.
+take_back() {
+  local try yes no name
   for try in 1 2 3; do
     if ! is_taken_back; then
       newest_released "$tag"
       jq -r '.body // ""' "$work/release.json" |
-        python3 -I "$here/release-page.py" taken-back "$tag" --reason "$reason" ${newest:+--use "$newest"} > "$work/page.md"
-      edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: true, make_latest: "false", body: $body}'
+        python3 -I "$here/release-page.py" taken-back "$tag" --reason "$1" ${newest:+--use "$newest"} > "$work/page.md"
+      name=$(jq -r --arg t "$tag" 'if (.name // "") == "" then $t else .name end' "$work/release.json")
+      edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" --arg name "${name%"$title_mark"}$title_mark" \
+        '{prerelease: true, make_latest: "false", body: $body, name: $name}'
       echo "promote: $tag is a pre-release again, with a warning on its page"
     fi
+    is_known_out=
+    has_made_latest=0
     is_known_gone=$tag
     settle
     # One yes can be an answer from before such a write, so it takes three in a row.
     yes=0 no=0
     while ((no < 5)); do
       if is_taken_back; then
-        ((++yes < 3)) || exit 0
+        ((++yes < 3)) || return 0
       else
         yes=0 no=$((no + 1))
       fi
@@ -161,6 +171,12 @@ if ((back)); then
     echo "::warning::promote: $tag does not stay taken back (try $try of 3): is somebody promoting it?" >&2
   done
   die "$tag does not stay taken back: is somebody else changing it? Run this again"
+}
+
+if ((back)); then
+  ((${#reason} >= 20)) || die "--reason must tell users what is wrong (20 characters or more)"
+  take_back "$reason"
+  exit 0
 fi
 
 [[ -z "$reason" ]] || die "--reason belongs to --take-back"
@@ -179,16 +195,28 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   settle
   exit 0
 fi
+read_latest
+before=$latest
 "$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
 # The gate takes a while. What can change by a click is asked once more, right before the write, and the page last of all.
 require_no_hold
 require_newer "$tag"
+# The gate compared the wallet's formats with that version. Another one can need the day's wait.
+[[ "$latest" == "$before" ]] || die "Latest changed from ${before:-nothing} to ${latest:-nothing} while the gate ran; run this again"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
 state=$(state_of "$work/release.json") || die "cannot tell what the page of $tag says"
 [[ "$state" == under-test && "$(jq .prerelease "$work/release.json")" == true ]] ||
   die "somebody changed the release $tag while its gate ran, and its page is '$state' now; look at it before you run this again"
 jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
-edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}'
+failed=0
+edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' || failed=1
+# A write can be done although it was answered with an error.
+((!failed)) || release "$tag" > "$work/edited.json" || die "the promotion failed, and $tag cannot be read; run this again"
+if has_title_mark "$work/edited.json"; then
+  take_back "A fault was found in it at the moment it was released. More will follow in the release notes of the next version."
+  die "$tag was taken back while this promoted it, so it is taken back again. Its page has a general reason now"
+fi
+((!failed)) || die "GitHub answered the promotion with an error; run this again"
 is_known_out=$tag
 has_made_latest=1
 settle

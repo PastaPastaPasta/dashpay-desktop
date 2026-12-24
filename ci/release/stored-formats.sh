@@ -54,6 +54,30 @@ definition() {
     END { if (on && !done) exit 1 }'
 }
 
+# constant NAME: the whole of the constant NAME from stdin, to its semicolon, on one line and without blanks, so that a new
+# line break alone is no change. Prints nothing when it is not there, and fails when it does not end.
+constant() {
+  awk -v name="$1" '
+    !on && $0 ~ "(^|[^A-Za-z0-9_])const " name ": " { on = 1 }
+    !on { next }
+    {
+      bare = $0
+      gsub(/\\./, "", bare)
+      quotes = gsub(/"/, "\"", bare)
+      if (!(open % 2) && !quotes) sub(/\/\/.*/, "")
+      gsub(/[[:space:]]+/, "")
+      all = all $0
+      open += quotes
+      if (!(open % 2) && /;(\/\/.*)?$/) { done = 1; exit }
+    }
+    END {
+      if (on && !done) exit 1
+      gsub(/,\]/, "]", all)
+      sub(/^.*const/, "const", all) # who may use it is no matter here
+      if (on) print all
+    }'
+}
+
 # What commit $1 has for the entry PATH ($2) and NAME ($3, may be empty). Nothing when it is not there.
 value() {
   local text
@@ -65,7 +89,7 @@ value() {
   text=$(git show "$1:$2") || die "cannot read $2 at $1"
   case $3 in
     type:*) definition "${3#type:}" <<< "$text" || die "cannot read ${3#type:} in $2 at $1 to its end" ;;
-    *) grep -E "(^|[^A-Za-z0-9_])const $3: " <<< "$text" || true ;;
+    *) constant "$3" <<< "$text" || die "cannot read $3 in $2 at $1 to its end" ;;
   esac
 }
 
@@ -127,7 +151,7 @@ check)
   dup=$(uniq -d <<< "$listed")
   [[ -z "$dup" ]] || { echo "::error file=$list::listed twice: $dup" >&2; rc=1; }
   # Unit tests in files of their own are left out; their constants describe other versions' files.
-  found=$(git grep --untracked -hoE --heading 'const ([A-Z0-9]+_)*(SCHEMA|FORMAT|VERSION|VER)(_[A-Z0-9]+)*: ' -- 'rust/crates/*.rs' 'rust/bin/*.rs' \
+  found=$(git grep --untracked -hoE --heading 'const ([A-Z0-9]+_)*((SCHEMA|FORMAT|VERSION|VER)(_[A-Z0-9]+)*|[A-Z0-9]+_V): ' -- 'rust/crates/*.rs' 'rust/bin/*.rs' \
     ':!*/tests/*' ':!*/tests.rs' ':!*_tests.rs' ':!*/testing.rs' |
     awk '/^rust\// { path = $0; next } { sub(/^const /, ""); sub(/: $/, ""); print path, $0 }' | LC_ALL=C sort -u)
   while read -r line; do
@@ -151,12 +175,16 @@ check)
     for inner in $(sed -E 's/#\[[^]]*\]//' <<< "$body" | tail -n +2 | grep -oE '[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*' | LC_ALL=C sort -u); do
       # A field's type, or what an enum's variant holds; not the variant's own name.
       grep -qE "(:|\\(|<|, ?)[^=]*(^|[^A-Za-z0-9_])$inner([^A-Za-z0-9_]|$)" <<< "$(tail -n +2 <<< "$body")" || continue
-      # Every type of that name in the crate: which of them is meant is for a person to say.
+      # An alias in the same file names no type of ours; what it stands for is the reader's to check.
+      ! grep -qE "^(pub(\\([^)]*\\))? )?type $inner( |<)" "$path" || continue
+      # The one in the same file; without one there, every type of that name in the crate: which is meant is for a person to say.
+      files=$(git grep --untracked -lE "^(pub(\\([^)]*\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs") || files=
+      ! grep -qxF "$path" <<< "$files" || files=$path
       while read -r file; do
         [[ -n "$file" ]] || continue
         grep -qxF "$file type:$inner" <<< "$all" ||
           { echo "::error file=$list::$path ${name#type:} holds a $inner, and the list does not name the one in $file" >&2; rc=1; }
-      done < <(git grep --untracked -lE "^(pub(\\([^)]*\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs")
+      done <<< "$files"
     done
   done < <(awk '$2 ~ /^type:/' <<< "$all")
   exit "$rc"

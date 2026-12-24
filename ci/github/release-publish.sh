@@ -547,7 +547,7 @@ differs_from_manifest() {
 # did not make, or with other files, is refused.
 UNDER_TEST=
 find_under_test() {
-  local id info
+  local id info page
   release_row "$tag"
   UNDER_TEST=none
   [[ -n "$ROW" ]] || return 0
@@ -557,8 +557,9 @@ find_under_test() {
     "true true github-actions[bot]") UNDER_TEST=$id ;;
     "false "*)
       differs_from_manifest "$id" >&2 || die "$tag is published with other files than signed-manifest.json (above); ship the next version instead"
+      page=$(gh api "repos/$repo/releases/$id" --jq '.body // ""') || die "$tag: cannot read the page of release $id"
       [[ "$info" == "false true "* ]] ||
-        [[ "$(gh api "repos/$repo/releases/$id" --jq '.body // ""' | python3 -I "$here/../release/release-page.py" state)" =~ ^(released|promoted)$ ]] ||
+        [[ "$(python3 -I "$here/../release/release-page.py" state <<< "$page")" =~ ^(released|promoted)$ ]] ||
         die "$tag is a full release, but its page says that it is not released: somebody published it by hand. Take it back: ci/release/promote.sh --take-back $tag"
       UNDER_TEST=published ;;
     *) die "$tag has a draft release this workflow did not make ($id: $info); delete it by hand first" ;;

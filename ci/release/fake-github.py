@@ -12,7 +12,7 @@ A dispatched run gets the title that the workflow's own `run-name` gives it, fro
 `gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
 person's work, right before write N, and MEANWHILE_CALL=N right before call N of `gh` since $FAKE/calls was removed.
 
-FAIL_READ=TEXT fails the reads whose path has TEXT in it, all of them or the first FAIL_TIMES since $FAKE/failed was removed.
+FAIL_READ=TEXT fails the calls with TEXT in their path or options, all of them or the first FAIL_TIMES since $FAKE/failed was removed.
 FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
 killed.
 """
@@ -168,7 +168,7 @@ def main():
             sys.exit(subprocess.run([sys.executable, *sys.argv], check=False).returncode)
     if not os.environ.get("GH_TOKEN"):
         fail("To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable")
-    if os.environ.get("FAIL_READ") and args[0] == "api" and os.environ["FAIL_READ"] in args[1]:
+    if os.environ.get("FAIL_READ") and args[0] == "api" and os.environ["FAIL_READ"] in " ".join(args[1:]):
         failed = root / "failed"
         n = len(failed.read_text()) if failed.exists() else 0
         if n < int(os.environ.get("FAIL_TIMES", "1000")):
