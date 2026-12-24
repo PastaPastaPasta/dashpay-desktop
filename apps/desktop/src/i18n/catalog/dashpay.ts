@@ -216,7 +216,8 @@ export const dashpay = {
     profile: "My profile",
     done: "Done",
   },
-  /** Moving a username from an identity the wallet doesn't hold, with one of that identity's private keys. */
+  /** Moving a username from an identity the wallet doesn't hold, with one of that identity's private keys: a row on My profile
+   * and the "identity is ready" screen (`offer`), then a sheet. */
   oldIdentity: {
     offer: {
       title: "Have a private key for an old identity?",
@@ -232,6 +233,7 @@ export const dashpay = {
       find: "Find usernames",
       finding: "Finding usernames…",
     },
+    /** `title` stands over a list of usernames. `from` and `to` are narrow row labels beside an identity's ID. */
     choose: {
       title: "Username to move",
       name: "Username",
@@ -241,6 +243,7 @@ export const dashpay = {
       confirm: "Move username",
       moving: "Moving…",
     },
+    /** `{username}` is a name with its "@". */
     done: {
       title: "Username moved",
       text: "{username} now belongs to your identity in this wallet.",
@@ -248,6 +251,7 @@ export const dashpay = {
       another: "Move another",
       done: "Done",
     },
+    /** Under the key's field, or over Move. After `unsure` the move may have happened: never say that it failed. */
     problem: {
       notAKey: "That isn’t a private key. Check that you copied all of it.",
       wrongNetwork: "This key is for a different network than this wallet.",

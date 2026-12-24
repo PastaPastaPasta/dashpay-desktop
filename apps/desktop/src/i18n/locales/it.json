@@ -1522,7 +1522,7 @@
   "dashpay.oldIdentity.problem.notAKey": "Questa non è una chiave privata. Controlla di averla copiata per intero.",
   "dashpay.oldIdentity.problem.sameIdentity": "Questa chiave è dell’identità che usi già qui. Incolla una chiave della vecchia identità.",
   "dashpay.oldIdentity.problem.unavailable": "Impossibile raggiungere Dash Platform. Riprova.",
-  "dashpay.oldIdentity.problem.unsure": "Lo spostamento non è ancora confermato e può ancora riuscire. Aspetta un minuto e riprova. Non avverrà due volte.",
+  "dashpay.oldIdentity.problem.unsure": "Lo spostamento non è ancora confermato e può ancora andare a buon fine. Aspetta un minuto e riprova. Non avverrà due volte.",
   "dashpay.oldIdentity.problem.wrongNetwork": "Questa chiave è di una rete diversa da quella di questo portafoglio.",
   "dashpay.oldIdentity.title": "Sposta qui un nome utente",
   "dashpay.profile.addUsername": "Aggiungi nome utente",

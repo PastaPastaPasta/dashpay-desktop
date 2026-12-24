@@ -1510,7 +1510,7 @@
   "dashpay.oldIdentity.key.hint": "MasterのキーではなくHighまたはCriticalの認証キーを使ってください。この操作だけに使われ、保存されることはありません。",
   "dashpay.oldIdentity.key.text": "ユーザー名を所有しているアイデンティティの秘密鍵を貼り付けてください。移す前にユーザー名を確認できます。",
   "dashpay.oldIdentity.offer.action": "秘密鍵を使う",
-  "dashpay.oldIdentity.offer.text": "その鍵を使って、以前のユーザー名をここに移せます。以前のウォレットは不要です。",
+  "dashpay.oldIdentity.offer.text": "その鍵で、そのアイデンティティのユーザー名をここに移せます。以前のウォレットは不要です。",
   "dashpay.oldIdentity.offer.title": "以前のアイデンティティの秘密鍵をお持ちですか？",
   "dashpay.oldIdentity.only": "移るのはユーザー名だけです。残高、連絡先、プロフィールは以前のアイデンティティに残ります。",
   "dashpay.oldIdentity.problem.credits": "以前のアイデンティティの残高がネットワーク手数料に足りません。何も移していません。",

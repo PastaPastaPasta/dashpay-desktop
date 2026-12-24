@@ -1522,7 +1522,7 @@
   "dashpay.oldIdentity.problem.notAKey": "Это не приватный ключ. Проверьте, что он скопирован целиком.",
   "dashpay.oldIdentity.problem.sameIdentity": "Это ключ идентификатора, который вы уже используете здесь. Вставьте ключ старого идентификатора.",
   "dashpay.oldIdentity.problem.unavailable": "Не удалось связаться с Dash Platform. Повторите попытку.",
-  "dashpay.oldIdentity.problem.unsure": "Перенос ещё не подтверждён и может завершиться. Подождите минуту и повторите попытку. Дважды он не выполнится.",
+  "dashpay.oldIdentity.problem.unsure": "Перенос пока не подтверждён, но ещё может пройти. Подождите минуту и повторите попытку. Дважды он не выполнится.",
   "dashpay.oldIdentity.problem.wrongNetwork": "Этот ключ от другой сети, а не от сети этого кошелька.",
   "dashpay.oldIdentity.title": "Перенести имя пользователя сюда",
   "dashpay.profile.addUsername": "Добавить имя",
