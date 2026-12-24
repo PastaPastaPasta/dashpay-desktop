@@ -110,6 +110,54 @@ test("an unconfirmed move says so and can be tried again; Back forgets the key",
   await expect(page.getByTestId("old-identity-done")).toBeVisible();
 });
 
+test("a later try that fails without a reason keeps an unanswered move open", async ({ page }) => {
+  await openProfile(page, "dashpay-one-username");
+  await page.getByTestId("old-identity-open").click();
+  await lookUp(page, "fixture-key-carol");
+  const move = page.getByTestId("old-identity-move");
+  await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "none"));
+  await move.click();
+  await expect(problem(page)).toContainText("The username didn’t move");
+  await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "artifact"));
+  await move.click();
+  await expect(problem(page)).toContainText("isn’t confirmed yet");
+  await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "none"));
+  await move.click();
+  await expect.poll(() => calls(page, "old_identity_transfer")).toBe(3);
+  await expect(move).toBeEnabled();
+  await expect(problem(page)).toContainText("isn’t confirmed yet");
+});
+
+test("the marketplace shows a username it listed as this wallet's once it moved", async ({ page }) => {
+  await openProfile(page, "dashpay-one-username");
+  await page.getByTestId("profile-marketplace").click();
+  const coffee = page.getByTestId("marketplace-name-coffee");
+  await expect(coffee).toBeVisible();
+  await expect(coffee).not.toContainText("Yours");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+  await page.getByTestId("old-identity-open").click();
+  await lookUp(page, "fixture-key-carol");
+  await page.getByTestId("old-identity-move").click();
+  await page.getByTestId("old-identity-finish").click();
+  await page.getByTestId("profile-marketplace").click();
+  await page.getByTestId("marketplace-view-all").click();
+  await expect(coffee).toContainText("Yours");
+});
+
+test("a wallet without its keys gets no offer", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-one-username", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    const w = window.__dwFixture!.world.wallets[0];
+    w.summary = { ...w.summary, watchOnly: true };
+    window.__dwFixture!.emit({ kind: "walletLoadChanged", network: "testnet", walletId: w.summary.walletId, loaded: true });
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  await expect(page.getByTestId("profile-username")).toHaveText("@alice");
+  await expect(page.getByTestId("old-identity-offer")).toHaveCount(0);
+});
+
 test("a move under way is sent once and holds the sheet open", async ({ page }) => {
   await openProfile(page, "dashpay-one-username");
   await page.getByTestId("old-identity-open").click();

@@ -272,7 +272,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
         {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} after={() => usernames.current?.querySelector("button") ?? null} onClose={() => setGiving(null)} />}
-        <OldIdentityOffer buttonRef={oldKey} onOpen={() => setMoving(true)} />
+        <OldIdentityOffer walletId={walletId} buttonRef={oldKey} onOpen={() => setMoving(true)} />
         {moving && <OldIdentitySheet walletId={walletId} identity={main.identity} returnFocus={() => oldKey.current} onClose={() => setMoving(false)} />}
       </div>
       {!usernamesOnly && <div className="profile-id" data-testid="profile-identity">

@@ -67,6 +67,8 @@ struct Script {
     holders: Vec<Identity>,
     names: Mutex<Vec<DpnsDomainState>>,
     fails: Option<PlatformError>,
+    /// The owner cannot be read once a transfer was sent.
+    unread: bool,
     executes: bool,
     sent: Mutex<Vec<(Identifier, Identifier)>>,
 }
@@ -97,6 +99,9 @@ impl OldIdentityNet for Script {
     }
 
     async fn domain(&self, name: &str) -> Result<Option<DpnsDomainState>, PlatformError> {
+        if self.unread && !self.sent().is_empty() {
+            return Err(PlatformError::Unavailable);
+        }
         let names = self.names.lock().unwrap();
         Ok(names.iter().find(|n| n.label == name).cloned())
     }
@@ -146,7 +151,11 @@ fn a_key_parses_from_hex_and_from_either_wif_of_its_network() {
 
 #[tokio::test]
 async fn a_key_lists_only_the_names_its_identity_owns() {
-    let names = vec![name("Alice", OLD), name("sold", OTHER)];
+    let subdomain = DpnsDomainState {
+        normalized_parent_domain_name: "alice.dash".into(),
+        ..name("pay", OLD)
+    };
+    let names = vec![name("Alice", OLD), name("sold", OTHER), subdomain];
     for level in [SecurityLevel::CRITICAL, SecurityLevel::HIGH] {
         assert_eq!(
             checked(&Script::new(level, names.clone())).await,
@@ -299,6 +308,30 @@ async fn a_lost_answer_is_settled_by_who_owns_the_name_now() {
         let moved = transfer(&net, NET, MINE, "alice", &text()).await;
         assert_eq!(moved, if executes { Ok(()) } else { Err(lost.clone()) });
         assert_eq!(net.sent(), [(OLD, MINE)], "sent once");
+    }
+}
+
+#[tokio::test]
+async fn a_refusal_is_one_only_when_the_owner_was_read_after_it() {
+    let internal = PlatformError::Internal { detail: "x".into() };
+    let credits = PlatformError::InsufficientCredits {
+        needed: 2,
+        available: 1,
+    };
+    for (fails, unread, code) in [
+        (&internal, false, "internal"),
+        (&internal, true, "platform.broadcast_unknown"),
+        (&credits, true, "platform.insufficient_credits"),
+        (&PlatformError::Unavailable, true, "platform.unavailable"),
+    ] {
+        let net = Script {
+            fails: Some(fails.clone()),
+            unread,
+            executes: false,
+            ..Script::new(SecurityLevel::HIGH, vec![name("alice", OLD)])
+        };
+        let failed = transfer(&net, NET, MINE, "alice", &text()).await;
+        assert_eq!(failed.unwrap_err().code(), code);
     }
 }
 

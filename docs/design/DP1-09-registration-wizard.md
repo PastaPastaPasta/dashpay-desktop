@@ -52,6 +52,8 @@ usernames that identity owns, and signs the DPNS transfer to this wallet's ident
   phrase would not restore them.
 - **Only the name moves.** The old identity keeps its balance, contacts and profile, and pays the fee. The sheet says so
   before the key is asked for and again before the move.
+- **Only a wallet with its keys.** A watch-only wallet, or one recovered without its phrase, couldn't manage a username
+  that arrived, so it gets no offer and the engine refuses it.
 - **No PIN step.** The wallet signs and spends nothing; the pasted key is the authority. The engine takes only an
   identity of this wallet as the recipient.
 - **Which key.** Platform takes a username transfer from a High or Critical authentication key. The Master key, a

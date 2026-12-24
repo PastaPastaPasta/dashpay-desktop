@@ -1174,7 +1174,7 @@ export function RegistrationScreen({
       {model.identity && (
         <>
           <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />
-          <OldIdentityOffer buttonRef={oldKey} onOpen={() => setMovingTo(model.identity ?? null)} />
+          <OldIdentityOffer walletId={wiz.walletId} buttonRef={oldKey} onOpen={() => setMovingTo(model.identity ?? null)} />
         </>
       )}
       {/* Beside the offer, not in it: the first username to arrive takes the offer away, and the result stays. */}

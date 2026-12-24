@@ -4,19 +4,23 @@
 
 import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { keys, useBackend } from "../../api/queries";
+import { useBackend, useWallets } from "../../api/queries";
 import { useStillOpen } from "../../app/stillOpen";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { checkErrorText, moveErrorText, refusalText, type FoundOldIdentity } from "../../dashpay/oldIdentity";
+import { settleTrade } from "../../dashpay/marketplace";
+import { checkErrorText, mayHaveMoved, moveErrorText, refusalText, type FoundOldIdentity } from "../../dashpay/oldIdentity";
 import { PROFILE_COPY } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 
 const P = "dashpay.oldIdentity";
 
-export function OldIdentityOffer({ buttonRef, onOpen }: { buttonRef: RefObject<HTMLButtonElement | null>; onOpen: () => void }) {
+/** Nothing for a wallet without its keys: it couldn't manage a username that moved here. */
+export function OldIdentityOffer({ walletId, buttonRef, onOpen }: { walletId: string; buttonRef: RefObject<HTMLButtonElement | null>; onOpen: () => void }) {
   const t = useT();
+  const wallet = useWallets().data?.find((w) => w.walletId === walletId);
+  if (wallet?.watchOnly) return null;
   return (
     <div className="old-identity-offer" data-testid="old-identity-offer">
       <div className="old-identity-offer-text">
@@ -44,6 +48,8 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const running = useRef(false);
   /** A move failed: it may still have landed, so the names are read once more on closing. */
   const unanswered = useRef(false);
+  /** The names a move of which `mayHaveMoved`. */
+  const unsure = useRef(new Set<string>());
   const [problem, setProblem] = useState<string | null>(null);
 
   /** Runs one call at a time. What it answers shows as the sheet stops being busy, in one render, so
@@ -75,7 +81,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
     void b
       .refreshUsernames(walletId, identity)
       .catch(() => undefined)
-      .then(() => queries.invalidateQueries({ queryKey: keys.identities(walletId) }));
+      .then(() => settleTrade(queries, walletId, null));
   const move = (label: string) =>
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, label, key.trim());
@@ -83,7 +89,9 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
       return () => setMoved(label);
     }, (e) => {
       unanswered.current = true;
-      return moveErrorText(e);
+      const text = moveErrorText(e, unsure.current.has(label));
+      if (mayHaveMoved(e)) unsure.current.add(label);
+      return text;
     });
   const close = () => {
     if (unanswered.current) readNames();

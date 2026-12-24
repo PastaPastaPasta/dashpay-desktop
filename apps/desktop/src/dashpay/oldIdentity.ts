@@ -19,6 +19,7 @@ function readErrorText(e: unknown, sending: boolean): string | null {
   if (held) return held;
   if (hasCode(e, "platform.context_unavailable")) return t("dashpay.registration.startError.notSynced");
   if (hasCode(e, "platform.timeout")) return t("common.tookTooLong");
+  if (hasCode(e, "platform.signer_unavailable")) return t("dashpay.join.watchOnly");
   if (hasCode(e, "platform.unavailable") || hasCode(e, "platform.trust_mismatch")) return t("dashpay.oldIdentity.problem.unavailable");
   return null;
 }
@@ -27,12 +28,19 @@ export function checkErrorText(e: unknown): string {
   return readErrorText(e, false) ?? t("dashpay.oldIdentity.problem.unavailable");
 }
 
+/** Whether a failed move may have gone out all the same: no refusal, nor a read that failed first. */
+export function mayHaveMoved(e: unknown): boolean {
+  const refused = ["platform.insufficient_credits", "platform.signer_unavailable", "invalid_argument", "identity.not_found", "internal"] as const;
+  return platformHoldText(e, true) === null && !refused.some((code) => hasCode(e, code));
+}
+
 /** A move's failure. A transition that went out unanswered is `platform.broadcast_unknown`; an
- * unknown code may be one too, so it never says that nothing moved. */
-export function moveErrorText(e: unknown): string {
+ * unknown code may be one too, so it never says that nothing moved. Nor does an `internal` one after
+ * an earlier try at the same name that `mayHaveMoved`: it may be a read that failed. */
+export function moveErrorText(e: unknown, earlier = false): string {
   const early = readErrorText(e, true);
   if (early) return early;
   if (hasCode(e, "platform.insufficient_credits")) return t("dashpay.oldIdentity.problem.credits");
-  if (hasCode(e, "invalid_argument") || hasCode(e, "identity.not_found") || hasCode(e, "internal")) return t("dashpay.oldIdentity.problem.failed");
+  if (hasCode(e, "invalid_argument") || hasCode(e, "identity.not_found") || (hasCode(e, "internal") && !earlier)) return t("dashpay.oldIdentity.problem.failed");
   return t("dashpay.oldIdentity.problem.unsure");
 }

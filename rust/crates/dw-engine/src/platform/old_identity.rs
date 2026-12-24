@@ -8,7 +8,8 @@
 //! - Only the DPNS name moves. The old identity signs and pays the fee; its
 //!   balance, profile and contacts stay where they are.
 //! - The recipient is always an identity of this wallet, so a name cannot be
-//!   sent to a stranger from here.
+//!   sent to a stranger from here, and the wallet must hold its seed, so the
+//!   name can be managed where it arrives.
 //! - The key is used for the call it arrives with and is never stored.
 
 use std::future::Future;
@@ -354,7 +355,8 @@ async fn check(
     let shown = |id: Identifier| id.to_string(Encoding::Base58);
     for (old, _) in &signing {
         let names: Vec<String> = (net.names(*old).await?.into_iter())
-            .filter(|name| name.owner_id == *old)
+            // The move finds a name under `dash` only.
+            .filter(|n| n.owner_id == *old && n.normalized_parent_domain_name == "dash")
             .map(|name| name.label)
             .collect();
         if !names.is_empty() {
@@ -399,20 +401,38 @@ async fn transfer(
     // Platform's own record decides a failure that may have executed.
     match net.domain(name).await {
         Ok(Some(now)) if now.owner_id == recipient => Ok(()),
+        // An `internal` failure is a refusal only once the owner is read.
+        Err(_) if matches!(failed, PlatformError::Internal { .. }) => {
+            Err(PlatformError::BroadcastUnknown {
+                artifact: String::new(),
+            })
+        }
         _ => Err(failed),
     }
 }
 
 impl DashPay {
+    /// Refuses a wallet without its seed: a name moved to its identity could
+    /// not be managed from here.
+    fn holds_recipient_seed(&self) -> Result<(), PlatformError> {
+        if self.session.vault.has_wallet_secret(&self.wallet_id.0) {
+            Ok(())
+        } else {
+            Err(PlatformError::SignerUnavailable)
+        }
+    }
+
     /// What `key`, a private key (WIF or 64 hex) of an identity the wallet
     /// need not hold, can do for that identity's usernames, before they
     /// move to `identity`, one of this wallet's. Ends within `READ_BUDGET`
-    /// (`platform.timeout`).
+    /// (`platform.timeout`). `platform.signer_unavailable` for a wallet
+    /// without its seed.
     pub async fn old_identity_check(
         &self,
         identity: String,
         key: BearerSecret,
     ) -> Result<OldIdentityCheck, NameError> {
+        self.holds_recipient_seed()?;
         let recipient = parse_identity(&identity)?;
         let (cancel, start) = read_handles();
         let read = self.on_wallet(move |session, manager, wallet| {
@@ -433,6 +453,7 @@ impl DashPay {
     /// the identity `key` is a private key of, which signs and pays the fee.
     /// No grant: the wallet signs and spends nothing. A name `identity`
     /// already owns is a success, so an unknown outcome can be tried again.
+    /// `platform.signer_unavailable` for a wallet without its seed.
     pub async fn old_identity_transfer(
         &self,
         identity: String,
@@ -440,6 +461,7 @@ impl DashPay {
         key: BearerSecret,
     ) -> Result<(), NameError> {
         self.session.refuse_platform_funds(self.wallet_id)?;
+        self.holds_recipient_seed()?;
         let recipient = parse_identity(&identity)?;
         self.on_wallet(move |session, manager, wallet| async move {
             super::withdrawal::own(&wallet, recipient).await?;
