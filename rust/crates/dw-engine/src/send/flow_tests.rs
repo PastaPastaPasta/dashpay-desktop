@@ -4433,11 +4433,17 @@ fn a_record_left_by_a_removal_does_not_stand_for_the_next_imports() {
                 .block_on((f.session).on_runtime(async move { s.remove_registered(id).await }))
                 .unwrap();
         } else {
-            (crate::wallets::FAIL_LISTING_IN.lock().unwrap())
-                .push(f.session.data_dir().to_path_buf());
+            let file = f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+            let db = rusqlite::Connection::open(file).unwrap();
+            db.execute_batch(
+                "CREATE TRIGGER keep BEFORE DELETE ON settings_kv WHEN OLD.key = 'replay'
+                 BEGIN SELECT RAISE(ABORT, 'test: not deleted'); END;",
+            )
+            .unwrap();
             (f.engine)
                 .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
                 .unwrap_err();
+            db.execute_batch("DROP TRIGGER keep").unwrap();
         }
         pause.release.notify_one();
         f.settle();
