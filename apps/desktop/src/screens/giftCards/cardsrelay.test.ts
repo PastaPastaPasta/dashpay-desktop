@@ -87,6 +87,9 @@ describe("CardsRelay outside the US", () => {
     expect(cardCountry(card(["US"], []), "cardsrelay", "US")).toBeNull();
     expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE")).toBe("US");
     expect(cardCountry(card(["ES", "PT"]), "cardsrelay", "PT")).toBe("PT");
+    // The listing chosen says it, not another one of the same name.
+    expect(cardCountry(card(["ES", "PT"], ["ES"]), "cardsrelay", "PT", "1")).toBe("ES");
+    expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE", "0")).toBe("GLOBAL");
   });
 });
 

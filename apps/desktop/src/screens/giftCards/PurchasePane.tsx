@@ -385,6 +385,13 @@ export function PurchasePane({
       : pickedProvider === "bitrefill" && effectiveBitrefill
         ? { instructions: effectiveBitrefill.instructions, terms: null }
         : null;
+  // Bitrefill's product says where it works; the catalogue may only repeat the country it was asked for.
+  const worksIn =
+    pickedProvider === null
+      ? null
+      : pickedProvider === "bitrefill" && effectiveBitrefill
+        ? effectiveBitrefill.country || null
+        : cardCountry(merchant, pickedProvider, country, chosen?.provider === "cardsrelay" ? chosen.merchantId : null);
   const providerName = useProviderName();
   const pickProvider = (provider: ProviderId | null) => {
     setPreferredChoice(provider === null ? null : { key: merchant.key, provider });
@@ -540,7 +547,7 @@ export function PurchasePane({
           {pickedProvider !== null ? (
             <span className="gift-provider-list" data-testid="gift-merchant-providers">
               <ProviderIdentity provider={pickedProvider} context="soldBy" />
-              <WorksIn country={cardCountry(merchant, pickedProvider, country)} />
+              <WorksIn country={worksIn} />
             </span>
           ) : (
             <MerchantProviders merchant={merchant} context="soldBy" country={country} />
