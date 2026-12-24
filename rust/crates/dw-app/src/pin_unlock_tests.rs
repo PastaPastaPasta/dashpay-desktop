@@ -5041,6 +5041,35 @@ fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good()
     assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
 }
 
+/// The same, and then the store loses the entry made for that new PIN too: a new PIN stays due, nothing
+/// sends the user to a restart, and the next try makes it good.
+#[test]
+fn a_new_pin_stays_due_when_the_entry_of_a_failed_one_is_lost_too() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.new_pin_unsaved", "{e}");
+    let seals = pin_entries(&store);
+    (store.invalidated.lock().unwrap())
+        .extend(seals.into_iter().filter(|l| l.starts_with("dw-pin-")));
+    assert!(new_pin_due(&demo));
+    demo.err(
+        "change_pin",
+        json!({ "oldPin": SHORT, "newPin": OTHER }),
+        "app.new_pin_unsaved",
+    );
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    assert!(!new_pin_due(&demo));
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+}
+
 /// Locked with the new PIN unsaved, the app has no key left to lose: a new session reads what the disk
 /// holds, and that is what a restart is for.
 #[test]

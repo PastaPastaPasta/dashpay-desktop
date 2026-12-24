@@ -1049,6 +1049,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
         Err(e) if unreadable(&e) => return Ok(WayBackIn::Phrase),
         Err(e) => return Err(e),
     };
+    let awaited = state.device.awaits_new_pin(session);
     let lost = match &pin {
         Some(pin) if state.device.is_unproven(session, pin) => true,
         Some(pin) if key_is_lost(state, pin).await => {
@@ -1061,6 +1062,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
             }
         }
         Some(pin) => pin_reads_destroyed(state, session, pin).await?,
+        None if awaited => true,
         None => match device_slot(state, session).await {
             Ok(Some(device)) => key_is_lost(state, &device).await,
             Ok(None) => false,
@@ -1080,7 +1082,7 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
     let certain = status.state == dw_vault::LockState::Unlocked
         && asks
         && !pin.as_ref().is_some_and(|pin| state.device.may_be_spent(pin))
-        && a_phrase_is_pending(session, pin.is_some(), state.device.new_pin_stays(session));
+        && a_phrase_is_pending(session, pin.is_some() || awaited, state.device.new_pin_stays(session));
     Ok(if certain { WayBackIn::NewPin } else { WayBackIn::Phrase })
 }
 
@@ -3140,7 +3142,7 @@ commands! {
             let e = AppError::from(e);
             if may_have_written(&e) {
                 tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending and a new PIN due");
-                state.device.hold_unproven(label, old);
+                state.device.hold_unproven(&session, label, old);
                 state.device.hold_unsettled(&session);
                 return Err(new_pin_unsaved());
             }

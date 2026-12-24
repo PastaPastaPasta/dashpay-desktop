@@ -769,6 +769,8 @@ pub struct DeviceUnlock {
     /// PIN slots whose vault write failed: their secret may not open the vault
     /// ([`Self::is_unproven`]). With each, the slots it was to replace.
     unproven: Mutex<HashMap<String, Vec<Slot>>>,
+    /// See [`Self::awaits_new_pin`].
+    unproven_in: Mutex<Weak<NetworkSession>>,
     /// See [`Self::keep_new_pin`].
     new_pin_stays: Mutex<Option<Vec<u8>>>,
     unsettled: Mutex<Weak<NetworkSession>>,
@@ -792,6 +794,7 @@ impl Default for DeviceUnlock {
             limit: tokio::sync::Mutex::new(()),
             spent: Arc::default(),
             unproven: Mutex::default(),
+            unproven_in: Mutex::new(Weak::new()),
             new_pin_stays: Mutex::default(),
             unsettled: Mutex::new(Weak::new()),
             replacing: Arc::default(),
@@ -2329,8 +2332,22 @@ impl DeviceUnlock {
             && (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).contains_key(&slot.label)
     }
 
-    pub(crate) fn hold_unproven(&self, label: String, replaces: Vec<Slot>) {
+    pub(crate) fn hold_unproven(
+        &self,
+        session: &Arc<NetworkSession>,
+        label: String,
+        replaces: Vec<Slot>,
+    ) {
         (self.unproven.lock().unwrap_or_else(|p| p.into_inner())).insert(label, replaces);
+        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) = Arc::downgrade(session);
+    }
+
+    /// `session`'s lost PIN was to be replaced, and the vault write failed: a new PIN stays due until
+    /// one is in force, also when the store then loses the entry made for it.
+    pub(crate) fn awaits_new_pin(&self, session: &NetworkSession) -> bool {
+        let held = (self.unproven_in.lock().unwrap_or_else(|p| p.into_inner())).upgrade();
+        self.settled(session).is_err()
+            && held.is_some_and(|h| std::ptr::eq(Arc::as_ptr(&h), session))
     }
 
     /// A new PIN was due on `session`'s open vault when a phrase that was not backed up was shown
