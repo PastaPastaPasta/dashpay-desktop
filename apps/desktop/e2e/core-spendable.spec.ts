@@ -311,6 +311,14 @@ test("Swap Max reports a balance below the selected provider minimum", async ({ 
   await expect(page.getByTestId("dex-sell-amount")).toHaveValue("");
 });
 
+test("an amount of Dash the route does not take names the least and the most it takes", async ({ page }) => {
+  await openSwap(page, 20_000_000_000, 0);
+  await page.getByTestId("dex-sell-amount").fill("0.001");
+  await expect(page.getByRole("alert")).toContainText("The swap minimum is 0.00200000 DASH.");
+  await page.getByTestId("dex-sell-amount").fill("150");
+  await expect(page.getByRole("alert")).toContainText("The swap maximum is 100.00000000 DASH.");
+});
+
 for (const rejected of [false, true]) {
   test(`A retired Swap Max ${rejected ? "failure" : "reply"} cannot change a new Sell visit`, async ({ page }) => {
     await openSwap(page, 3_019_698_287, 0);

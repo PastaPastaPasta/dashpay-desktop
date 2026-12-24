@@ -29,7 +29,7 @@ import { AssetIcon } from "../../dex/AssetIcon";
 import { ACTIVE_STATUSES, buyDepositStatus, buyRefreshOffered, quoteLive, sellUnconfirmed } from "../../dex/expiry";
 import { orderShown, resolveCatalogAsset } from "../../dex/link";
 import { SwapAmounts } from "../../dex/SwapAmounts";
-import { quoteSellMax, sellMaxError } from "../../dex/max";
+import { quoteSellMax, sellLimitText, sellMaxError } from "../../dex/max";
 import { acknowledgeSell, modeAfterResult, pinReviewed, SellDeposit, sellDepositPending, sellKey, sentOrder, subscribeSellDeposits, SWAP_DRAFT_CLOSED, unsettledSell, withSent, type ReviewedSell, type SellMode } from "../../dex/sell";
 import { amountAfterAssetChange, assetContract, defaultBuyAsset, isCanonicalAsset, pickerRows, sameAssetId } from "../../dex/picker";
 import { buildDepositUri } from "../../dex/uri";
@@ -1284,7 +1284,7 @@ export function SellFlow({
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : ready ? null : reviewShortfall);
   const noMax = pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
   const reviewQuoteProblem = amountFormatProblem ?? shortfall ?? (liveQuote.isError
-    ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : errorMessage(liveQuote.error, t("dex.sell.quoteError"))
+    ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : sellLimitText(liveQuote.error, shown.withUnit) ?? errorMessage(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
     mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, maxOf),
@@ -1458,7 +1458,7 @@ export function SellFlow({
               <span className="field-hint">{exactOutput ? t("dex.sell.estimatedDeposit") : t("dex.sell.youReceive")}</span>
               {dryQuote.isError ? (
                 <div className="dex-quote-error">
-                  <p className="form-problem" role="alert">{errorMessage(dryQuote.error, t("dex.sell.quoteError"))}</p>
+                  <p className="form-problem" role="alert">{sellLimitText(dryQuote.error, shown.withUnit) ?? errorMessage(dryQuote.error, t("dex.sell.quoteError"))}</p>
                   <DashButton variant="tintedBlue" size="small" disabled={dryQuote.isFetching} onClick={() => void dryQuote.refetch()}>
                     {t("dex.portal.retry")}
                   </DashButton>
