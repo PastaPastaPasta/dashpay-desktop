@@ -7,6 +7,7 @@ import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { expectLanguagesFit } from "./languageFit";
+import { OLD_IDENTITY_STEPS } from "./oldIdentity";
 import { STATES as SWEPT, type State } from "./sweepStates";
 
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
@@ -41,6 +42,12 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...Object.fromEntries(
+    Object.entries(OLD_IDENTITY_STEPS).map(([step, go]): [string, State] => [
+      `sheet-old-identity-${step}`,
+      { scenario: "dashpay-one-username", go: async (page) => (await navigate(page, "profile"), await go(page)) },
+    ]),
+  ),
 };
 
 const SIZES = [

@@ -87,6 +87,15 @@ test("each key that can't move a username says why, and the next key clears it",
   expect(await calls(page, "old_identity_transfer")).toBe(0);
 });
 
+test("a refusal on screen follows a change of language", async ({ page }) => {
+  await openProfile(page, "dashpay-one-username");
+  await page.getByTestId("old-identity-open").click();
+  await lookUp(page, "fixture-key-master");
+  await expect(problem(page)).toContainText("Master key");
+  await page.evaluate(() => window.__dwFixture!.setLanguage("de"));
+  await expect(problem(page)).toContainText("Das ist der Master-Schlüssel der alten Identität");
+});
+
 test("an unconfirmed move says so and can be tried again; Back forgets the key", async ({ page }) => {
   await openProfile(page, "dashpay-one-username");
   await page.getByTestId("old-identity-open").click();

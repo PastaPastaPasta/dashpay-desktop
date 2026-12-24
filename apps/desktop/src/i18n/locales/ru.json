@@ -1503,7 +1503,7 @@
   "dashpay.oldIdentity.done.contacts": "Контакты старого идентификатора не перенесены. Добавьте их здесь заново.",
   "dashpay.oldIdentity.done.done": "Готово",
   "dashpay.oldIdentity.done.text": "Имя {username} теперь принадлежит вашему идентификатору в этом кошельке.",
-  "dashpay.oldIdentity.done.title": "Имя пользователя перенесено",
+  "dashpay.oldIdentity.done.title": "Имя перенесено",
   "dashpay.oldIdentity.key.field": "Приватный ключ",
   "dashpay.oldIdentity.key.find": "Найти имена",
   "dashpay.oldIdentity.key.finding": "Поиск имён…",

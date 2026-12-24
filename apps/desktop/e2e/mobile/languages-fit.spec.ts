@@ -1,6 +1,8 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import type { Page } from "@playwright/test";
 import { expectLanguagesFit, LANGS } from "../languageFit";
+import { OLD_IDENTITY_STEPS } from "../oldIdentity";
 import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
@@ -33,6 +35,15 @@ const SHEETS: Case[] = [
       await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
     },
   },
+  ...Object.entries(OLD_IDENTITY_STEPS).map(([step, open]) => ({
+    name: `old-identity-${step}`,
+    scenario: "dashpay-one-username",
+    open: async (p: Page) => {
+      await fromMore(p, "profile");
+      await p.getByTestId("profile-usernames-row").tap();
+      await open(p);
+    },
+  })),
 ];
 
 const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" }))];
