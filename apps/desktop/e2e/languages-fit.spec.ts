@@ -73,5 +73,6 @@ for (const [name, state] of Object.entries(STATES))
       await page.mouse.move(0, 0);
       const dir = process.env.DW_LANG_SHOTS && info.project.name === "webkit" ? join(process.env.DW_LANG_SHOTS, "window", name) : null;
       if (dir) mkdirSync(dir, { recursive: true });
-      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined);
+      // There the status bar's voting item gives way so that the sync's text stays whole.
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined, name.startsWith("home-voting-") ? /^(cut|out of its control): status-governance / : undefined);
     });
