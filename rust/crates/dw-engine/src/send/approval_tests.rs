@@ -8,7 +8,7 @@ use crate::{PaymentPayee, PaymentTerms};
 
 const AMOUNT: u64 = 20_000_000;
 
-fn terms(f: &Fixture, d: &TxDraft) -> PaymentTerms {
+fn terms(f: &Fixture, d: &Arc<TxDraft>) -> PaymentTerms {
     f.engine.block_on(d.terms()).unwrap()
 }
 
@@ -235,8 +235,11 @@ fn a_transaction_is_signed_only_under_its_own_approval() {
     };
     let approved = of(&one);
     assert_eq!(approved.payees, [PaymentPayee::Address(FOREIGN.into())]);
-    assert_eq!(approved.most, Some(approved.amount));
-    assert!(approved.amount > AMOUNT && approved.amount <= AMOUNT + FEE_ROOM);
+    assert_eq!(approved.amount, AMOUNT);
+    assert!(
+        (approved.most).is_some_and(|most| most > AMOUNT && most <= AMOUNT + FEE_ROOM),
+        "{approved:?}"
+    );
     let sign = |psbt: &PartiallySignedTransaction, grant: &str| {
         let r = (f.session).sign_psbt_approved(f.wallet, psbt.clone(), grant.to_owned());
         f.engine.block_on(r)

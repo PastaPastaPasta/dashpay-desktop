@@ -40,8 +40,9 @@ pub struct PaymentTerms {
     pub id: [u8; 32],
     pub wallet: WalletId,
     pub payees: Vec<PaymentPayee>,
-    /// What the payees get in all, a fee taken out of it included. A PSBT's
-    /// is what leaves the wallet, its fee included.
+    /// What the payees get in all, as the payment's review says it: without
+    /// the fee, one taken out of it as the present coins make it. A PSBT that
+    /// pays nobody else: what leaves the wallet.
     pub amount: u64,
     /// The most the payment may take out of the wallet: an approval for more
     /// is not one for these terms. `None` with a change address that is not
@@ -169,7 +170,7 @@ impl TxDraft {
     /// The terms of the payment the draft makes as it stands, for its
     /// approval. Reads which change address is the wallet's; nothing is
     /// planned, signed or reserved.
-    pub async fn terms(&self) -> Result<PaymentTerms, EngineError> {
+    pub async fn terms(self: &Arc<Self>) -> Result<PaymentTerms, EngineError> {
         let state = self.state().clone();
         if state.recipients.is_empty() {
             return Err(SendFailure::NoRecipients.into());
@@ -182,7 +183,12 @@ impl TxDraft {
                 (!crate::coins::wallet_funds_address(&info.core_wallet, a)).then(|| a.clone())
             }
         };
-        let amount: u64 = state.recipients.iter().map(|r| r.amount).sum();
+        let asked: u64 = state.recipients.iter().map(|r| r.amount).sum();
+        // Coins that don't suffice are the prepare's to refuse.
+        let amount = match state.recipients.iter().any(|r| r.subtract_fee) {
+            true => (self.estimate().await).map_or(asked, |e| e.total_sent),
+            false => asked,
+        };
         let payees = match &state.contact {
             Some((identity, contact)) => vec![PaymentPayee::Contact {
                 identity: b58(identity),
@@ -205,7 +211,7 @@ impl TxDraft {
             wallet: self.wallet_id,
             payees,
             amount,
-            most: foreign.is_none().then(|| amount.saturating_add(MAX_TX_FEE)),
+            most: foreign.is_none().then(|| asked.saturating_add(MAX_TX_FEE)),
         })
     }
 
@@ -279,16 +285,24 @@ impl NetworkSession {
             let info = this.wallet(&wallet).await?;
             let info = crate::wallet_read::info_of(&info).await?;
             let owned = super::psbt::ownership(&info.core_wallet, &psbt, network);
-            let amount = owned
+            let outflow = owned
                 .outflow(&psbt)
                 .ok_or(super::psbt::PsbtFailure::FeeUnknown)?;
+            let paid: Vec<_> = (psbt.unsigned_tx.output.iter())
+                .zip(&owned.outputs_mine)
+                .filter(|(o, mine)| !**mine && !o.script_pubkey.is_op_return())
+                .map(|(o, _)| o)
+                .collect();
+            // Others' inputs may pay part of it.
+            let amount = match paid.iter().fold(0u64, |sum, o| sum.saturating_add(o.value)) {
+                0 => outflow,
+                paid => paid.min(outflow),
+            };
             Ok(PaymentTerms {
                 id: psbt_id(network, &wallet, &psbt),
                 wallet,
-                payees: (psbt.unsigned_tx.output.iter())
-                    .zip(&owned.outputs_mine)
-                    .filter(|(o, mine)| !**mine && !o.script_pubkey.is_op_return())
-                    .map(|(o, _)| {
+                payees: (paid.iter())
+                    .map(|o| {
                         PaymentPayee::Address(
                             Address::from_script(&o.script_pubkey, network)
                                 .map(|a| a.to_string())
@@ -297,7 +311,7 @@ impl NetworkSession {
                     })
                     .collect(),
                 amount,
-                most: Some(amount),
+                most: Some(outflow),
             })
         })
         .await
