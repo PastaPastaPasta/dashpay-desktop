@@ -119,15 +119,16 @@ pub struct PlatformCadence {
     pub window_visible: bool,
     /// The host follows a DPNS contest's last hour: the marketplace loop
     /// (`dpns_sync`) runs every minute instead of every 10. The wallet's own
-    /// contests do not need it (DP1-04's watch paces itself).
-    pub contest_ending_soon: bool,
+    /// contests do not need it (DP1-04's watch paces itself). `None`, from a
+    /// phone app that only comes and goes, leaves it as it is.
+    pub contest_ending_soon: Option<bool>,
 }
 
 impl Default for PlatformCadence {
     fn default() -> Self {
         Self {
             window_visible: true,
-            contest_ending_soon: false,
+            contest_ending_soon: None,
         }
     }
 }

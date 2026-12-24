@@ -1536,23 +1536,17 @@ impl NetworkSession {
     /// Only the phone apps report being hidden: a desktop wallet goes on in
     /// the tray, its reruns at their growing pauses.
     pub fn set_platform_cadence(&self, cadence: PlatformCadence) -> Result<(), EngineError> {
-        self.change_cadence(|c| *c = cadence)
-    }
-
-    /// [`Self::set_platform_cadence`] for the window alone: a contest's last
-    /// hour goes on at its own pace.
-    pub fn set_window_visible(&self, visible: bool) -> Result<(), EngineError> {
-        self.change_cadence(|c| c.window_visible = visible)
-    }
-
-    fn change_cadence(&self, change: impl FnOnce(&mut PlatformCadence)) -> Result<(), EngineError> {
         let _op = self.try_enter()?;
         let manager = self.manager()?;
-        let (before, cadence) = {
-            let mut cadence = guard(&self.platform.cadence);
-            let before = *cadence;
-            change(&mut cadence);
-            (before, *cadence)
+        let before = {
+            let mut now = guard(&self.platform.cadence);
+            let before = *now;
+            let contest_ending_soon = cadence.contest_ending_soon.or(before.contest_ending_soon);
+            *now = PlatformCadence {
+                contest_ending_soon,
+                ..cadence
+            };
+            before
         };
         self.apply_cadence(&manager);
         self.platform.visible.send_replace(cadence.window_visible);
@@ -1699,11 +1693,13 @@ impl NetworkSession {
         } else {
             DASHPAY_HIDDEN
         });
-        manager.dpns_sync().set_interval(if c.contest_ending_soon {
-            MARKETPLACE_ENDING
-        } else {
-            MARKETPLACE
-        });
+        manager
+            .dpns_sync()
+            .set_interval(if c.contest_ending_soon == Some(true) {
+                MARKETPLACE_ENDING
+            } else {
+                MARKETPLACE
+            });
         manager
             .platform_address_sync()
             .set_interval(if c.window_visible {

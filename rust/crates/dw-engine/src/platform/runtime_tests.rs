@@ -208,6 +208,15 @@ fn a_proven_absence_skips_the_bring_up() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// The phone app comes to the front or leaves.
+fn show(s: &NetworkSession, window_visible: bool) {
+    s.set_platform_cadence(PlatformCadence {
+        window_visible,
+        ..PlatformCadence::default()
+    })
+    .unwrap();
+}
+
 #[test]
 fn the_cadence_paces_the_loops() {
     let dir = dw_testutil::private_tempdir();
@@ -215,19 +224,23 @@ fn the_cadence_paces_the_loops() {
     let manager = s.manager().unwrap();
     s.set_platform_cadence(PlatformCadence {
         window_visible: false,
-        contest_ending_soon: true,
+        contest_ending_soon: Some(true),
     })
     .unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(60));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
     // The phone app comes back and leaves: the contest's pace stays.
     for (visible, every) in [(true, 15), (false, 60)] {
-        s.set_window_visible(visible).unwrap();
+        show(&s, visible);
         let interval = manager.dashpay_sync().interval();
         assert_eq!(interval, Duration::from_secs(every));
         assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
     }
-    s.set_platform_cadence(PlatformCadence::default()).unwrap();
+    s.set_platform_cadence(PlatformCadence {
+        window_visible: true,
+        contest_ending_soon: Some(false),
+    })
+    .unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(15));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(600));
     // Nothing runs before SPV does.
@@ -283,10 +296,10 @@ fn coming_back_refreshes_a_stale_balance() {
         seen.fetch_add(1, Ordering::SeqCst);
         Err(PlatformError::Unavailable)
     }));
-    s.set_window_visible(false).unwrap();
+    show(&s, false);
     std::thread::sleep(Duration::from_secs(1));
     assert_eq!(refreshes.load(Ordering::SeqCst), 0, "left");
-    s.set_window_visible(true).unwrap();
+    show(&s, true);
     wait_until("the refresh", Duration::from_secs(10), || {
         refreshes.load(Ordering::SeqCst) > 0
     });

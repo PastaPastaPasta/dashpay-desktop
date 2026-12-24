@@ -291,7 +291,11 @@ fn pace(app: &AppHandle<Wry>, window_visible: bool) {
     let Some(session) = state.and_then(|state| state.session_for_lock()) else {
         return;
     };
-    if let Err(e) = session.set_window_visible(window_visible) {
+    let cadence = dw_engine::PlatformCadence {
+        window_visible,
+        ..Default::default()
+    };
+    if let Err(e) = session.set_platform_cadence(cadence) {
         eprintln!("dw-lifecycle: the engine was not told of the change: {e}");
     }
 }
