@@ -290,5 +290,8 @@ it("shows CardsRelay's texts before an amount only when every listing it could b
   expect(cardsrelayTexts([listing("a", "One"), listing("b", null)], null)).toBeNull();
   expect(cardsrelayTexts([listing("a", "One"), listing("b", "One")], null)?.terms).toBe("One");
   expect(cardsrelayTexts([listing("a", "One"), listing("b", "Two", [])], null)?.terms).toBe("One");
+  // The other listing is not read yet: it may say something else.
+  expect(cardsrelayTexts([listing("a", "One"), listing("b", null, [])], null, true)).toBeNull();
+  expect(cardsrelayTexts([listing("a", "One"), listing("b", null, [])], "a", true)?.terms).toBe("One");
   expect(cardsrelayTexts([], null)).toBeNull();
 });

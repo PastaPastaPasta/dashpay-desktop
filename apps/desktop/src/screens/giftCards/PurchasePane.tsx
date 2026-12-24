@@ -381,7 +381,7 @@ export function PurchasePane({
   // What the seller says of the card before it is paid: how to use it, its terms.
   const said =
     pickedProvider === "cardsrelay"
-      ? cardsrelayTexts(cardsrelayOffers, chosen?.provider === "cardsrelay" ? chosen.merchantId : null)
+      ? cardsrelayTexts(cardsrelayOffers, chosen?.provider === "cardsrelay" ? chosen.merchantId : null, cardsrelayDetailQueries.some((q) => q.isPending))
       : pickedProvider === "bitrefill" && effectiveBitrefill
         ? { instructions: effectiveBitrefill.instructions, terms: null }
         : null;
