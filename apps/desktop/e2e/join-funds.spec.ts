@@ -103,6 +103,7 @@ for (const [width, height] of [[1280, 820], [920, 600]] as const)
       await setSyncing(page, true);
       await expect(next).toBeDisabled();
       await expect(receiveDash).toHaveCount(0);
+      await fontsReady(page);
       expect(await overflow(page), `${tag} syncing`).toEqual([]);
       const syncing = await stepPlaces(page);
       if (tag === "en") {
@@ -113,6 +114,7 @@ for (const [width, height] of [[1280, 820], [920, 600]] as const)
       }
       await setSyncing(page, false);
       await expect(receiveDash).toBeEnabled();
+      await fontsReady(page);
       expect(await overflow(page), `${tag} synced`).toEqual([]);
       expect(await stepPlaces(page), tag).toEqual(syncing);
       if (tag === "en") {

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
 import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, setSyncing, shieldedPassEnds, shieldedStatusRead, shieldForUsername, stepPlaces, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
-import { trackPageErrors } from "../helpers";
+import { fontsReady, trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
 // Joining DashPay without the Dash for it, on a phone (e2e/join-funds.spec.ts).
@@ -68,6 +68,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
       await setSyncing(page, true);
       await expect(next).toBeDisabled();
       await expect(receiveDash).toHaveCount(0);
+      await fontsReady(page);
       expect(await horizontalOverflow(page), `${tag} syncing`).toEqual([]);
       const syncing = await stepPlaces(page);
       if (tag === "en") {
@@ -78,6 +79,7 @@ for (const [width, height] of [[390, 844], [320, 568]] as const)
       }
       await setSyncing(page, false);
       await expect(receiveDash).toBeEnabled();
+      await fontsReady(page);
       expect(await horizontalOverflow(page), `${tag} synced`).toEqual([]);
       expect(await stepPlaces(page), tag).toEqual(syncing);
       if (tag === "en") {
