@@ -68,17 +68,48 @@ pub(super) struct Fixture {
     encrypted: bool,
 }
 
-/// An engine with a regtest session (no network) and one wallet.
-pub(super) fn fixture(encrypted: bool) -> Fixture {
-    fixture_with(encrypted, options())
+impl Fixture {
+    /// The process killed now and started again: another engine over a copy
+    /// of the files as they are, unlocked.
+    pub(super) fn crashed(&self) -> Self {
+        let dir = dw_testutil::private_tempdir();
+        copy_tree(&self.dir.path().join("data"), &dir.path().join("data"));
+        let engine = engine_at(dir.path());
+        let session = engine
+            .block_on(engine.open_network(DashNetwork::Regtest, options()))
+            .unwrap();
+        if self.encrypted {
+            engine
+                .block_on(session.vault_op(|v| v.unlock(PASS, dw_vault::UnlockScope::Full)))
+                .unwrap();
+        }
+        Self {
+            dir,
+            engine,
+            session,
+            wallet: self.wallet,
+            encrypted: self.encrypted,
+        }
+    }
 }
 
-/// [`fixture`] with the session opened with `opts`.
-pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
-    let dir = dw_testutil::private_tempdir();
-    let engine = Engine::new(
+fn copy_tree(from: &std::path::Path, to: &std::path::Path) {
+    std::fs::create_dir_all(to).unwrap();
+    std::fs::set_permissions(to, std::fs::metadata(from).unwrap().permissions()).unwrap();
+    for entry in std::fs::read_dir(from).unwrap() {
+        let entry = entry.unwrap();
+        let to = to.join(entry.file_name());
+        match entry.file_type().unwrap().is_dir() {
+            true => copy_tree(&entry.path(), &to),
+            false => drop(std::fs::copy(entry.path(), to).unwrap()),
+        }
+    }
+}
+
+fn engine_at(dir: &std::path::Path) -> Engine {
+    Engine::new(
         EngineConfig {
-            data_root: dir.path().join("data"),
+            data_root: dir.join("data"),
             worker_threads: Some(2),
             vault: VaultConfig {
                 kdf: KdfPolicy::Fixed(KdfParams::TEST),
@@ -88,7 +119,18 @@ pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixt
         },
         Arc::new(NullSink),
     )
-    .unwrap();
+    .unwrap()
+}
+
+/// An engine with a regtest session (no network) and one wallet.
+pub(super) fn fixture(encrypted: bool) -> Fixture {
+    fixture_with(encrypted, options())
+}
+
+/// [`fixture`] with the session opened with `opts`.
+pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine_at(dir.path());
     let session = engine
         .block_on(engine.open_network(DashNetwork::Regtest, opts))
         .unwrap();

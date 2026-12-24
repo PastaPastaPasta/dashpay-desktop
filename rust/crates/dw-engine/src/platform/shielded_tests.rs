@@ -617,6 +617,8 @@ pub(crate) struct FakeShielded {
     /// `None`.
     platform: Mutex<Option<pool::PlatformPool>>,
     network: Network,
+    /// Settings turned the registration from the Shielded balance off.
+    registration_off: bool,
     /// The next spend's failure, after the keys are out.
     fails: Mutex<Option<PlatformWalletError>>,
     spent: Mutex<Vec<Spent>>,
@@ -877,6 +879,7 @@ impl Default for FakeShielded {
                 addresses: (0..3).map(own_platform).collect(),
             })),
             network: Network::Regtest,
+            registration_off: false,
             fails: Mutex::new(None),
             spent: Mutex::new(Vec::new()),
             unresolved: Mutex::default(),
@@ -1320,6 +1323,12 @@ fn unresolved(n: u8) -> UnresolvedSpend {
 impl ShieldedLib for FakeShielded {
     fn network(&self) -> Network {
         self.network
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        let off =
+            feature == crate::ExperimentalFeature::ShieldedRegistration && self.registration_off;
+        !off && feature.default_for_core(self.network)
     }
 
     fn protocol_version(&self) -> u32 {
@@ -5546,6 +5555,7 @@ fn a_shielded_registration_refuses_before_the_pool_while_spends_are_off() {
             initial_profile: None,
         };
         let ask = |identity: Option<String>| ShieldedAsk {
+            named_by: 0,
             draft: 1,
             owner: 0,
             index: 0,

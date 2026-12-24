@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { describe, expect, it, vi } from "vitest";
 import type { ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
+import { DEFAULT_PREFS, ui } from "../../app/ui";
 import type { PayWithInputs } from "../../dashpay/payWith";
 import { READINESS_FAILED, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
@@ -75,8 +76,18 @@ function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 
 }
 
 describe("PrivacyStep heading and body", () => {
-  it("omits Shielded on mainnet even when a cached readiness quote is ready", () => {
+  it("offers Shielded on mainnet as elsewhere", () => {
     const html = renderStep(readiness(null), 2e8, "mainnet");
+    expect(html).toContain("Make your username private");
+    expect(html).toContain('data-testid="pay-with-shielded"');
+    expect(html).toContain('data-testid="pay-with-core"');
+    expect(html).not.toContain('data-testid="privacy-advanced"');
+  });
+
+  it("omits Shielded once it is turned off, even when a cached readiness quote is ready", () => {
+    ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration: false } } } });
+    const html = renderStep(readiness(null), 2e8, "mainnet");
+    ui.set({ prefs: DEFAULT_PREFS });
     expect(html).toContain('data-testid="pay-with-core"');
     expect(html).not.toContain('data-testid="pay-with-shielded"');
     expect(html).not.toContain('data-testid="privacy-body"');

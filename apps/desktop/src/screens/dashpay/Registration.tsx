@@ -13,7 +13,7 @@ import { useMyUserLink } from "../../contacts/queries";
 import { CLAIM_COPY, claimErrorText } from "../../dashpay/claim";
 import { ActionBar } from "../../components/ActionBar";
 import { DashButton } from "../../components/basics";
-import { CompactOnly, FoldOnPhone, RegularOnly } from "../../components/adaptive";
+import { CompactOnly, FoldOnPhone, RegularOnly, useRowFit } from "../../components/adaptive";
 import { InfoTip } from "../../components/InfoTip";
 import { InsetGroup } from "../../components/InsetGroup";
 import { CredentialPlace, focusIsLost, Sheet, useLayeredSheet } from "../../components/sheet";
@@ -981,10 +981,13 @@ function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizar
   const offered = rows.filter((r) => r.reason !== PAY_WITH_COPY.notOffered && (r.source !== "platform" || r.reason === null));
   const chosen = offered.find((r) => r.source === (wiz.source ?? "core"));
   const paidFrom = PAY_WITH_COPY[wiz.source ?? "core"];
-  if (offered.length < 2) return <FromRow value={paidFrom} />;
+  const row = useRef<HTMLElement>(null);
+  const drawn = offered.length >= 2;
+  useRowFit(row, useCompact() && drawn);
+  if (!drawn) return <FromRow value={paidFrom} />;
   return (
     <InsetGroup className="registration-pay-with-row ph-group">
-      <FoldOnPhone title={PAY_WITH_COPY.title} value={paidFrom} testId="registration-source" disabled={wiz.running !== null}>
+      <FoldOnPhone title={PAY_WITH_COPY.title} value={paidFrom} testId="registration-source" rowRef={row} disabled={wiz.running !== null}>
         {(close) => (
           <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
             {offered.map((r) => (

@@ -275,6 +275,8 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
       return fromPlatform ? t("dashpay.failure.refundedPlatform") : t("dashpay.failure.stoppedWith", { code: failure.code });
     case "registration.payment_consumed":
       return identityOnly ? t("dashpay.identityOnly.consumed") : t("dashpay.failure.consumedShielded");
+    case "registration.registered_elsewhere":
+      return t("dashpay.failure.registeredElsewhere");
     case "registration.shielded_not_ready":
       return identityOnly ? t("dashpay.identityOnly.shieldedNotReady") : t("dashpay.failure.shieldedNotReady");
     case "shielded.spend_refused":

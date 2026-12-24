@@ -376,9 +376,8 @@ test("C-funding F19: Shielded is preferred, with Dash wallet and Platform choice
 test("Mix Dash first keeps registration paused until the wallet owner continues", async ({ page }) => {
   await open(page, "coinjoin-enabled", "light", "&network=mainnet");
   await toJoin(page);
-  await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
   await page.getByTestId("join-create").click();
-  await expect(page.getByTestId("pay-with-shielded")).toHaveCount(0);
+  await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
   await page.getByTestId("pay-with-core").getByRole("radio").check();
   await page.getByTestId("registration-next").click();
   const sheet = page.getByTestId("mix-dash-first");
@@ -461,6 +460,46 @@ test("C-funding F12: a Shielded payment whose funds were spent with no username 
   await expect(page.getByTestId("registration-lines")).toContainText("Check your Platform balance before you start a new registration.");
   await expect(page.getByTestId("registration-lines")).not.toContainText("registration.payment_consumed");
   await expect(page.getByTestId("registration-another")).toHaveText("Start a new registration");
+  expect(errors).toEqual([]);
+});
+
+test("C-funding F12: Shielded funds another device registered with first show its identity and offer no second one", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await shieldedRunFails(page, LABEL, "elsewhere");
+  await expect(screen(page)).toHaveAttribute("data-kind", "found");
+  await expect(page.getByTestId("registration-lines")).toContainText("Another device with your recovery phrase used the same Shielded funds");
+  await expect(page.getByTestId("registration-lines")).toContainText("You paid only once.");
+  await expect(page.getByTestId("registration-another")).toHaveCount(0);
+  await page.getByTestId("registration-profile").click();
+  await expect(page.getByTestId("page-profile")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("C-funding F12: that identity not found, the page says so and offers no registration", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await shieldedRunFails(page, LABEL, "notFound");
+  await expect(screen(page)).toContainText("Registration failed");
+  await expect(page.getByTestId("registration-lines")).toContainText("You paid only once.");
+  await expect(page.getByTestId("registration-another")).toHaveCount(0);
+  await expect(page.getByTestId("registration-profile")).toHaveCount(0);
+  await page.getByTestId("registration-wallet").click();
+  await expect(page.getByTestId("page-home")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("C-funding F12: while it is not found, every start is refused and nothing is paid", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = "notFound";
+  });
+  await payToTheEnd(page);
+  await expect(page.getByTestId("registration-error")).toContainText("You paid only once.");
+  await authorize(page, page.getByTestId("registration-pay"));
+  await expect(page.getByTestId("registration-error")).toContainText("You paid only once.");
+  expect(await assetLocks(page)).toBe(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.length)).toBe(0);
   expect(errors).toEqual([]);
 });
 
@@ -843,7 +882,7 @@ test("C-funding F4, F7, F22: paid from the Platform balance, a start waits on an
   expect(errors).toEqual([]);
 });
 
-test("Mainnet: off (flag platform_registration): the privacy step offers no Platform, not even behind Advanced", async ({ page }) => {
+test("Mainnet: the privacy step offers Shielded first and the Dash wallet, and no Platform, not even behind Advanced", async ({ page }) => {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("dashpay-no-identity", "light", "&network=mainnet"));
   await page.getByTestId("toolbar").waitFor();
@@ -851,10 +890,9 @@ test("Mainnet: off (flag platform_registration): the privacy step offers no Plat
   await page.getByTestId("join-create").click();
   const step = page.getByTestId("registration-pay-with");
   await expect(step).toHaveAttribute("data-kind", "sources");
-  await expect(step.getByRole("heading", { level: 2 })).toHaveText("Pay for your username");
-  await expect(page.getByTestId("privacy-body")).toHaveCount(0);
+  await expect(step.getByRole("heading", { level: 2 })).toHaveText("Make your username private");
+  await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked();
   await expect(page.getByTestId("pay-with-core-note")).toHaveText("Funds will be traceable to your username");
-  await expect(page.getByTestId("pay-with-shielded")).toHaveCount(0);
   await expect(page.getByTestId("privacy-shield-first")).toHaveCount(0);
   await expect(page.getByTestId("privacy-advanced")).toHaveCount(0);
   await expect(page.getByTestId("pay-with-platform")).toHaveCount(0);

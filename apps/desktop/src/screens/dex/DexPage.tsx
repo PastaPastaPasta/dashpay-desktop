@@ -286,9 +286,10 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
       });
       return true;
     },
+    ended: () => !attempt?.deposit.active || lockedForPayment(),
     dismissPayment: () => { if (attempt) attempt.dismissed = true; },
     finishPayment,
-  }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, walletId]);
+  }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, lockedForPayment, walletId]);
 }
 
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */

@@ -57,7 +57,7 @@ Register a username, set your profile and avatar, top up or withdraw your identi
 
 ### Shielded
 
-Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. Moves between Shielded and Platform addresses work on mainnet and testnet. (Shielded-funded username registration remains on testnet only in 1.0.)
+Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. Moves between Shielded and Platform addresses work on mainnet and testnet. You can also pay for your DashPay username from Shielded, which keeps it apart from where your funds came from.
 
 <p><img src="docs/screenshots/readme/shielded-dark.png" alt="Shielded receive address and QR code in the dark theme" width="900"></p>
 

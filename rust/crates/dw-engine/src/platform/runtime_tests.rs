@@ -2039,8 +2039,11 @@ fn a_bring_up_asks_again_about_an_index_a_wider_search_left_open() {
         incomplete
     };
 
-    let found = engine.block_on(s.search_identities_of(id, 20)).unwrap();
-    assert_eq!((found, open()), (1, vec![17]));
+    let searched = engine.block_on(s.search_identities_of(id, 20));
+    assert_eq!(searched, Err(super::errors::PlatformError::Unavailable));
+    let manager = s.manager().unwrap();
+    let stored = engine.block_on(super::recovery::wallet_identities(&manager, id));
+    assert_eq!((stored.len(), open()), (1, vec![17]));
 
     assert!(bring_up());
     assert_eq!(open(), [17], "still no answer");

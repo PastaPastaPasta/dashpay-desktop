@@ -77,7 +77,7 @@ use super::registration_ledger::{
 use super::registration_look::{self, Look};
 use super::registration_platform::{self, RegisterPlan};
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
-use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
+use super::registration_shielded::{IndexMatch, ShieldedAsk, ShieldedOutcome};
 use super::startup::StartupStatus;
 use crate::coins::CoinFence;
 use crate::{DashNetwork, NetworkSession, WalletId};
@@ -1398,6 +1398,15 @@ pub(crate) fn platform_committed(row: &RegistrationRow) -> bool {
     )
 }
 
+/// How long searches must keep missing an identity Platform holds before its
+/// row ends without it, in seconds. No start pays for another then
+/// ([`Look::Elsewhere`]).
+const ELSEWHERE_LASTS: u64 = 60 * 60;
+
+/// How many searches must have missed it by then: two an app start apart may
+/// both have asked a node behind.
+const ELSEWHERE_SEARCHES: u32 = 10;
+
 /// A Shielded-funded row whose create named its identity (C-funding F11):
 /// the create may have been sent, and only evidence that it never executes,
 /// or that Platform refunded it, clears the name. The name stays once the
@@ -2197,10 +2206,13 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 RegistrationError::IdentityOutOfReach.code(),
                 true,
             )),
-            Ok(Look::Found) => {
+            Ok(look @ (Look::Found | Look::Elsewhere)) => {
                 let claim = matches!(interpret(row), Ok((_, Funding::Invitation { .. })));
                 let code = match claim {
                     true => InvitationError::AlreadyHasIdentity.code(),
+                    false if look == Look::Elsewhere => {
+                        RegistrationError::RegisteredElsewhere.code()
+                    }
                     false => RegistrationError::IdentityFound.code(),
                 };
                 Some(Step::Fail(code, false))
@@ -3114,6 +3126,31 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         }
     }
 
+    /// Whether the search for `named`, the identity another device registered
+    /// with row `draft`'s notes, is over: the wallet holds it, or searches have
+    /// not found it for [`ELSEWHERE_LASTS`], [`ELSEWHERE_SEARCHES`] times, so
+    /// it is out of their reach and not merely missing from a node behind.
+    async fn brought_from_elsewhere(&self, draft: i64, named: &str) -> Result<bool, PlatformError> {
+        let searched = self.lib.search_identities(registration_look::FAR_GAP).await;
+        if (self.lib.identities().await?.iter()).any(|(_, id)| id == named) {
+            return Ok(true);
+        }
+        if let Err(error) = searched {
+            tracing::info!(draft, %error, "the identity another device registered was not searched for");
+            return Ok(false);
+        }
+        let now = crate::events::unix_now();
+        let (since, searches) =
+            registration_look::missed(self.session, self.wallet, named, now).await?;
+        let over = now.saturating_sub(since) >= ELSEWHERE_LASTS && searches >= ELSEWHERE_SEARCHES;
+        tracing::info!(
+            draft,
+            over,
+            "the identity another device registered was not found"
+        );
+        Ok(over)
+    }
+
     /// KeysPrepared → IdentityRegistered for a row funded from the Shielded
     /// balance (C-funding F11–F13, F16): one pass under the wallet's
     /// shielded lock. A row whose create named its identity is settled by
@@ -3146,6 +3183,21 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
         if lease.is_none() && identity.is_none() {
             return Ok(Step::Park(self.authority_wait()));
         }
+        if identity.is_none()
+            && super::registration_shielded::given_elsewhere(self.session, self.wallet, &fallback)
+                .await?
+        {
+            let fresh = Funding::Shielded {
+                denomination,
+                fallback: self.lib.fallback_address().await?,
+                identity: None,
+            };
+            let change = RegistrationChange {
+                funding: Some(fresh.encode()),
+                ..Default::default()
+            };
+            return self.advance(row, change).await;
+        }
         let in_call = match self.flows().enter_call(self.claim) {
             Ok(in_call) => in_call,
             Err(step) => return Ok(step),
@@ -3157,6 +3209,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             denomination,
             fallback: fallback.clone(),
             identity,
+            named_by: row.updated_at,
         };
         let outcome = self.lib.shielded_fund(ask, lease.as_ref()).await;
         drop(in_call);
@@ -3183,32 +3236,44 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             // named was just proved absent, whatever the library recorded.
             // Consumed: its notes are spent with no identity, by its fallback
             // or by another spend of them, so it adopts as a fallback does
-            // and otherwise claims no refund.
+            // and otherwise claims no refund. Elsewhere: another install
+            // registered with the same notes, at an index of its own; the
+            // search brings that identity into this wallet.
             Ok(
                 ref spent @ (ShieldedOutcome::Fallback(ref named)
-                | ShieldedOutcome::Consumed(ref named)),
-            ) => match (self.lib.identities().await?)
-                .into_iter()
-                .find(|(i, id)| *i == index && id != named)
-            {
-                Some((_, identity)) => {
-                    self.adopt_shielded_identity(row, index, identity, lease.as_ref())
-                        .await
+                | ShieldedOutcome::Consumed(ref named)
+                | ShieldedOutcome::Elsewhere(ref named)),
+            ) => {
+                // Its proof stands, so the next pass comes back here.
+                if matches!(spent, ShieldedOutcome::Elsewhere(_))
+                    && !self.brought_from_elsewhere(row.id, named).await?
+                {
+                    return Ok(Step::Wait(RegistrationWait::PaymentUnknown));
                 }
-                None => {
-                    let failure = match spent {
-                        ShieldedOutcome::Fallback(_) => RegistrationError::Refunded,
-                        _ => RegistrationError::PaymentConsumed,
-                    };
-                    let code = failure.code();
-                    tracing::warn!(
-                        draft = row.id,
-                        code,
-                        "a Shielded-funded create made no identity"
-                    );
-                    self.advance(row, unnamed(Some((code, false)))).await
+                match (self.lib.identities().await?)
+                    .into_iter()
+                    .find(|(i, id)| *i == index && id != named)
+                {
+                    Some((_, identity)) => {
+                        self.adopt_shielded_identity(row, index, identity, lease.as_ref())
+                            .await
+                    }
+                    None => {
+                        let failure = match spent {
+                            ShieldedOutcome::Fallback(_) => RegistrationError::Refunded,
+                            ShieldedOutcome::Elsewhere(_) => RegistrationError::RegisteredElsewhere,
+                            _ => RegistrationError::PaymentConsumed,
+                        };
+                        let code = failure.code();
+                        tracing::warn!(
+                            draft = row.id,
+                            code,
+                            "a Shielded-funded create made no identity"
+                        );
+                        self.advance(row, unnamed(Some((code, false)))).await
+                    }
                 }
-            },
+            }
             Ok(ShieldedOutcome::Cleared) => self.advance(row, unnamed(None)).await,
             Ok(ShieldedOutcome::Unsent) => {
                 let code = super::errors::ShieldedError::SpendRefused.code();
@@ -4344,6 +4409,7 @@ impl RegistrationLib for PwLib {
             lease,
         )
         .await
+        .map(|found| found == IndexMatch::Ours)
     }
 
     async fn shielded_fund(

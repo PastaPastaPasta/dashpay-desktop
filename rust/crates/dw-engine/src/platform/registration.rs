@@ -1373,10 +1373,11 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         };
         match found {
             Look::Clear => {}
-            Look::Found if matches!(plan.funding, Funding::Invitation { .. }) => {
+            Look::Found | Look::Elsewhere if matches!(plan.funding, Funding::Invitation { .. }) => {
                 return Err(InvitationError::AlreadyHasIdentity.into());
             }
             Look::Found => return Err(RegistrationError::IdentityFound),
+            Look::Elsewhere => return Err(RegistrationError::RegisteredElsewhere),
             Look::OutOfReach => return Err(RegistrationError::IdentityOutOfReach),
         }
     }
@@ -1839,9 +1840,10 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
         return Ok(());
     }
     // D8 on every grant a claim is given, not only the start's; F5 on a
-    // Platform- or Shielded-funded row's. A Platform-funded row, and a
-    // Shielded-funded one not yet funded nor named, are off on mainnet
-    // before any grant is redeemed; a named one still settles by evidence.
+    // Platform- or Shielded-funded row's. Where its funding is off, a
+    // Platform-funded row, and a Shielded-funded one not yet funded nor
+    // named, are refused before any grant is redeemed; a named one still
+    // settles by evidence.
     let paid = PaidFrom::of(&funding);
     if paid == PaidFrom::Platform {
         registration_platform::require_enabled_lib(lib.as_ref())?;
@@ -1959,6 +1961,8 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
                 return Ok(Err(why));
             }
             let outpoint = row.asset_lock_outpoint.as_deref();
+            super::registration_shielded::keep_published(db, &w, &row.funding)
+                .map_err(flow::db_error)?;
             if !db
                 .delete_registration(&w, id, owner, &row.phase, outpoint)
                 .map_err(flow::db_error)?

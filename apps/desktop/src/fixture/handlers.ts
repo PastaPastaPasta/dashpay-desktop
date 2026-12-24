@@ -1566,7 +1566,7 @@ export const HANDLERS: Handlers = {
     }
     if (funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (funding.kind === "shielded") {
-      // Shielded-funded username registration remains separately gated on mainnet unless overridden.
+      // Settings can turn a username paid from the Shielded balance off.
       if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
       const spendsOff = shieldedSpendsOff(world);
       if (spendsOff) throw spendsOff;
