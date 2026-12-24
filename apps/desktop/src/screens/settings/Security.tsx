@@ -28,7 +28,7 @@ import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LI
 import { needsItsKeys } from "../../settings/wallets";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
-import { Done, Hint, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard, useBackupsStay } from "./parts";
 import { InfoTip } from "../../components/InfoTip";
 import { isPinWallet } from "../../app/pin";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
@@ -191,7 +191,8 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
-  const earlierBackups = (useAutomaticBackups().data?.length ?? 0) > 0;
+  const backups = useAutomaticBackups().data;
+  const earlierBackups = backups ? backups.length > 0 : null;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
   const [notice, setNotice] = useState<string | null>(null);
@@ -726,8 +727,9 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinished: Unfinished; onClose: () => void }) {
+function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean | null; unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
+  const keeps = useBackupsStay(earlier);
   // Once true it stays: the wipe ends the protection it is read from.
   const now = usePhraseOnly();
   const [known, setKnown] = useState(now);
@@ -781,9 +783,9 @@ function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinis
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {(!phraseOnly || earlier) && (
+          {(!phraseOnly || keeps !== false) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {phraseOnly ? t(keeps === null ? "settings.wallets.backupsMayStay" : "settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (
