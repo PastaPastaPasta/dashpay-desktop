@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
 import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
@@ -14,6 +15,11 @@ import { SHOTS } from "./shotStates";
 const SHEETS: Case[] = [
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-next-start", scenario: "dashpay-seed-unverified", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "more-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").waitFor()) },
+  { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
   {
@@ -44,7 +50,7 @@ const SHEETS: Case[] = [
   },
 ];
 
-const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" }))];
+const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" })), ...Object.entries(JOIN_STATES).map(([name, s]) => ({ name, scenario: s.scenario, extra: s.extra ?? "", open: s.go }))];
 
 for (const state of STATES)
   for (const narrow of [false, true])

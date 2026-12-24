@@ -121,6 +121,8 @@ const settled = (page: Page) =>
   page.evaluate(async () => {
     await document.fonts.ready;
     await new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done)));
+    // A language drawn for the first time asks for its script's font only now.
+    await document.fonts.ready;
   });
 
 /** Measures the screen now open, in each language: nothing its text does that its English does not. `shot` is asked to
