@@ -5,7 +5,7 @@ here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
 fail=0
-export FUNDS_FULL_SUITE=false
+export FUNDS_FULL_SUITE=false DRAIN_BATCH=off
 export GIT_AUTHOR_NAME=t GIT_AUTHOR_EMAIL=t@example.invalid GIT_COMMITTER_NAME=t GIT_COMMITTER_EMAIL=t@example.invalid
 git init -q "$work/repo"
 cd "$work/repo"
@@ -54,6 +54,10 @@ expect() {
 }
 
 css=apps/desktop/src/styles/app.css pkg=apps/desktop/package.json engine=rust/crates/dw-engine
+DRAIN_BATCH=on expect "the train defers workspace tests but keeps lint and fee bounds" "rust=false crates= lint=true renderer=true fees=true" "$engine/src/platform/credit_costs.rs" 's/x/y/'
+DRAIN_BATCH=on expect "a new Platform pin still needs fee bounds" "rust=false fees=true" rust/Cargo.toml 's/rev = "1"/rev = "2"/'
+DRAIN_BATCH=on expect "the train keeps Playwright" "rust=false renderer=true ui=true" "$css" 's/x/y/'
+DRAIN_BATCH=on FUNDS_FULL_SUITE=true expect "full funds CI takes precedence" "rust=true lint=true ui=true" "$engine/src/platform/dashpay.rs" 's/x/y/'
 expect "a document runs nothing" "rust=false lint=false renderer=false ui=false fees=false" docs/ci.md 's/x/y/'
 expect "a contract runs everything but the UI tests, for its reader" "rust=true lint=true renderer=true ui=false crates=dw-engine" docs/contracts/a.md 's/x/y/'
 expect "a screen runs the renderer job only" "rust=false renderer=true ui=false" apps/desktop/src/screens/Home.tsx 's/x/y/'

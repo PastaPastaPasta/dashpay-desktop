@@ -21,6 +21,8 @@ scripts/sign-stable-release*.sh
 
 # What decides that a commit is tested: stable signing relies on these runs, and on the Platform fee tests.
 .github/workflows/ci.yml
+.github/workflows/drain-batch.yml
+ci/github/drain-batch*.py
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh

@@ -64,6 +64,11 @@ on:
   schedule:
     - cron: "53 3-23/4 * * *"
   workflow_dispatch:
+    inputs:
+      drain:
+        description: Run the full workspace Rust tests on a staged drain branch
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -100,6 +105,7 @@ jobs:
   #   readers pr-jobs.sh knows, and then those too.
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
   # Rust file, or a path naming a funds word) runs every required job.
+  # DW_DRAIN_BATCH defers workspace tests for main PRs to a drain dispatch. Fee bounds stay per PR.
   # Skipped required jobs report success. A push to main runs the small or the full suite (ci/github/main-suite.sh);
   # a dispatch, and any failure here, runs them all.
   # This job is a required check too: a run cancelled while it is pending skips the other jobs,
@@ -112,6 +118,7 @@ jobs:
       contents: read
       actions: read
     outputs:
+      staged: ${{ steps.diff.outputs.staged }}
       lint: ${{ steps.diff.outputs.lint }}
       rust: ${{ steps.diff.outputs.rust }}
       renderer: ${{ steps.diff.outputs.renderer }}
@@ -145,15 +152,20 @@ jobs:
         env:
           # For ci/github/main-suite.sh, which a pull request does not run.
           GH_TOKEN: ${{ github.event_name != 'pull_request' && github.token || '' }}
-          # When enabled, Rust tests are supplied by the drain's merged-batch run. The per-PR
-          # lint, renderer, Android and UI checks remain individual checks.
-          DRAIN_BATCH: ${{ vars.DW_DRAIN_BATCH || 'off' }}
+          DRAIN_BATCH: >-
+            ${{ github.base_ref == 'main' && github.event.pull_request.head.repo.full_name == github.repository
+            && github.event.pull_request.user.type != 'Bot' && vars.DW_DRAIN_BATCH || 'off' }}
+          STAGED: ${{ inputs.drain && startsWith(github.ref, 'refs/heads/drain-batch/') }}
         run: |
           if [[ "$GITHUB_EVENT_NAME" == pull_request ]]; then
             jobs=$(ci/github/pr-jobs.sh)
             echo "$jobs" | tee -a "$GITHUB_OUTPUT"
             # lint checks this when the Rust jobs run.
             [[ $jobs == *rust=true* ]] || ci/github/windows-paths.py
+            exit
+          fi
+          if [[ "$STAGED" == true ]]; then
+            printf '%s\n' lint=false rust=true renderer=false ui=false guard=false crates= fees=false staged=true >> "$GITHUB_OUTPUT"
             exit
           fi
           lint=true rust=true renderer=true ui=true guard=true
@@ -171,9 +183,16 @@ jobs:
       # The repository variable DW_BUILD_POOL=off keeps these jobs on hosted runners. A dispatch has no checkout. Whatever
       # runs the lint or Android job runs the renderer job too.
       - id: pool
-        if: ${{ vars.DW_BUILD_POOL != 'off' && steps.diff.outputs.renderer == 'true' }}
+        if: ${{ vars.DW_BUILD_POOL != 'off' && github.event_name != 'workflow_dispatch' && steps.diff.outputs.renderer == 'true' }}
         continue-on-error: true
-        run: ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
+        env:
+          TRAIN: ${{ github.base_ref == 'main' && vars.DW_DRAIN_BATCH || 'off' }}
+        run: |
+          if [[ "$TRAIN" == on ]]; then
+            echo short=true >> "$GITHUB_OUTPUT"
+          else
+            ci/github/build-pool.sh | tee -a "$GITHUB_OUTPUT"
+          fi
 
   lint:
     name: Rust lint (fmt, clippy)
@@ -201,7 +220,7 @@ jobs:
         run: python3 -I ci/github/windows-paths-test.py
       - name: Funds review gate and ci/funds-paths.txt (docs/ci.md, "Funds review gate")
         working-directory: .
-        run: python3 ci/github/funds-gate-test.py
+        run: python3 ci/github/funds-gate-test.py && python3 -I ci/github/drain-batch-test.py
       - name: Which jobs main and a pull request run, how a red main is reported, the fee test check and the build pool's room (docs/ci.md, "Main", "Runners")
         working-directory: .
         run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/nightly-result-test.sh && ci/github/build-pool-test.sh && ci/github/pr-jobs-test.sh
@@ -469,7 +488,7 @@ jobs:
   rust-linux:
     name: Rust tests (Linux)
     needs: [changes, rust-linux-build, rust-linux-shard, rust-linux-integration, fee-bounds]
-    if: ${{ always() && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    if: ${{ always() && (needs.changes.result != 'success' || needs.changes.outputs.rust != 'false' || needs.changes.outputs.fees == 'true') }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     steps:
@@ -479,12 +498,15 @@ jobs:
           LIBRARY: ${{ needs.rust-linux-shard.result }}
           INTEGRATION: ${{ needs.rust-linux-integration.result }}
           FEES: ${{ needs.fee-bounds.result }}
+          RUST: ${{ needs.changes.outputs.rust }}
           FEES_NEEDED: ${{ needs.changes.outputs.fees }}
         run: |
           printf 'Library build: %s\nLibrary: %s\nBinary, integration, docs and features: %s\nFee bounds: %s\n' "$BUILD" "$LIBRARY" "$INTEGRATION" "$FEES"
           expected_fees=skipped
           [[ $FEES_NEEDED != true ]] || expected_fees=success
-          [[ "$BUILD" == success && "$LIBRARY" == success && "$INTEGRATION" == success && "$FEES" == "$expected_fees" ]]
+          expected_tests=success
+          [[ "$RUST" != false ]] || expected_tests=skipped
+          [[ "$BUILD" == "$expected_tests" && "$LIBRARY" == "$expected_tests" && "$INTEGRATION" == "$expected_tests" && "$FEES" == "$expected_fees" ]]
 
   desktop-renderer:
     name: Tauri renderer (tokens, tsc, vitest)
@@ -579,7 +601,7 @@ jobs:
   e2e-tauri-linux:
     name: Tauri E2E (tauri-driver, Linux)
     needs: changes
-    if: ${{ !cancelled() && github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
+    if: ${{ !cancelled() && github.event_name != 'pull_request' && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     defaults:
@@ -641,7 +663,7 @@ jobs:
   android-check:
     name: Android compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
+    if: ${{ !cancelled() && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && (needs.changes.outputs.android == 'false' || github.event_name != 'pull_request' && needs.changes.outputs.rust == 'false')) }}
     runs-on: ${{ fromJSON(needs.changes.outputs.short-runner || '"ubuntu-24.04"') }}
     # Nine minutes on a hosted runner; the pool stops a job after 90.
     timeout-minutes: 85
@@ -683,7 +705,7 @@ jobs:
   ios-check:
     name: iOS compile (phone app)
     needs: changes
-    if: ${{ !cancelled() && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
+    if: ${{ !cancelled() && needs.changes.outputs.staged != 'true' && (github.event_name == 'pull_request' || github.event_name == 'workflow_dispatch') && !(needs.changes.result == 'success' && needs.changes.outputs.ios == 'false') }}
     runs-on: macos-26
     timeout-minutes: 60
     steps:
@@ -715,7 +737,7 @@ jobs:
     needs: changes
     if: >-
       ${{ !cancelled() && (github.event_name == 'pull_request' && needs.changes.outputs.phone-suite == 'true'
-      || github.event_name != 'pull_request' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
+      || github.event_name != 'pull_request' && needs.changes.outputs.staged != 'true' && !(needs.changes.result == 'success' && needs.changes.outputs.rust == 'false')) }}
     uses: ./.github/workflows/phone-ui.yml
     with:
       projects: android-chromium

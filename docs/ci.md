@@ -4,16 +4,15 @@ DEC-13 and roadmap task T-03. `main` is pushed to
 [`dashpay/dashpay-desktop`](https://github.com/dashpay/dashpay-desktop), which is
 public, so the hosted Linux, macOS and Windows runners cost nothing, but the whole organization shares 20 hosted jobs
 at a time (5 on macOS); the small jobs run on our own runners instead (see "Runners"). No workflow needs a secret, and every
-job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing, the drain's merge/status publisher,
-and the jobs that open the failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and
-`phone-candidate.yml`).
+job's `GITHUB_TOKEN` is read-only (`contents: read`) except release publishing and the jobs that open the
+failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `phone-candidate.yml`).
 
 | Workflow | Triggers | What it runs |
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
+| [`drain-batch.yml`](../.github/workflows/drain-batch.yml) | manual on `main` | read-only readiness check for a proposed batch (see “Merging to `main`”) |
 | [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
-| [`drain-batch.yml`](../.github/workflows/drain-batch.yml) | every 15 minutes when `DW_DRAIN_BATCH=on`; manual dry-run or dispatch | selects reviewed pull requests, tests their merged batch with the full Rust suite once, posts `drain-batch`, and merges them |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
@@ -42,9 +41,11 @@ it cancels any unfinished scheduled `release.yml` run and dispatch on `main`, an
 `main`) that starts while a tag's run is unfinished skips its build jobs and ends green. To run everything for a branch before it
 merges: `gh workflow run ci.yml --ref <branch>`, `gh workflow run nightly.yml --ref <branch>`, and `gh workflow run release.yml --ref <branch>`.
 
-When the drain rollout switch is on, `rust-linux` is intentionally skipped on pull requests. The drain's temporary
-batch branch runs the full Rust suite once before any member is merged. `lint`, the Tauri renderer, Android compile,
-iOS compile and the applicable Playwright checks still run per pull request.
+With `DW_DRAIN_BATCH=on`, in-repository non-bot PRs into `main` defer workspace Rust tests to
+[the merge train](#merging-to-main). The path table below describes the default with the switch off.
+Lint, renderer, phone, Playwright and fee checks retain their path filters. The Rust aggregate is skipped
+unless it needs to enforce fee bounds. `FUNDS_FULL_SUITE=true` restores the ordinary per-PR Rust selection
+including its full funds checks. Forks, bots and other bases retain the original selection.
 
 **Main.** Pull requests skip most Playwright runs and often test only the packages they change, so `main` needs the
 full suite, but not on every merge: 31 merges a day used to replace each other's pending runs, and `main` once went
@@ -91,14 +92,16 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 `dash-x64-build`, the organization's pool of single-use VMs, while that is the shorter wait, and on `ubuntu-24.04`
 otherwise:
 
-- `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
+- With the train enabled, eligible PRs use `dash-x64-build` for Android, renderer and lint unless
+  `DW_BUILD_POOL=off`. The existing fork and bot exclusions still apply.
+- Otherwise `changes` asks the public status board (`ci/github/build-pool.sh`), and the lint, renderer and Android jobs go the same
   way. The library build asks again for the shards, which start when it is done, often much later. The answer is the pool
   when three runners are idle beyond the jobs already waiting. It is also the pool when that is full, if at least six
   runners are up, no more jobs wait than there are runners, and more than 40 wait for hosted Ubuntu runners, of which the
   organization has 20: on 2026-12-23 the median wait was 2.5 minutes for the pool and 82 for `ubuntu-24.04`. A board that
   is down or over ten minutes old means hosted.
-- A pull request from a fork or a GitHub App's bot account always takes hosted runners. The renderer and Android compile
-  keep using the build pool on dispatches as well. Lint on `main` stays hosted because it saves the cache it restores elsewhere.
+- A pull request from a fork or a GitHub App's bot account, and a dispatch, always take hosted runners. So does the lint
+  on `main`, which saves the cache it restores elsewhere.
 - The VMs have Docker and Node but no compiler. `.github/actions/pool-runner` adds one, clang, CMake, rustup (pinned by
   SHA-256) and 8 GB of swap. It also mounts the workspace at the hosted runners' path, so that the Rust cache matches,
   and links `.cargo` where that cache unpacks it. The Android job adds Ubuntu's JDK 17. Ubuntu
@@ -176,49 +179,10 @@ workspace configuration (unless the app's version is all that changed in `packag
 name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
 `pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
 per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
-When `DW_DRAIN_BATCH=on`, `rust-linux` is skipped for every pull request and the merged batch supplies its full result.
-The skip is deliberate and counts as passed under GitHub's required-check rules. When `rust-linux` doesn't run, `changes`
-runs `windows-paths.py`, as `lint` would. A dispatch, or any failure of `changes`, runs
+When `rust-linux` doesn't run, `changes` runs `windows-paths.py`, as `lint` would. An ordinary dispatch, or any failure of `changes`, runs
 every job; a push to `main` and the schedule run what "Main" says. GitHub counts a skipped required job as passed, and
 cancelling a run while `changes` is pending skips the other `ci.yml` jobs, so `changes` ("What this pull request
 changes") is itself a required check: cancelled or failed, it blocks the merge.
-
-## Merging to `main`
-
-The ruleset `drain-batch-only` requires a `drain-batch` status on every pull request into `main`. The
-`drain-batch.yml` workflow is the only supported publisher. It creates a temporary branch from the current `main`,
-merges up to eight eligible pull requests, dispatches `ci.yml` on that branch, and requires a successful
-`Rust tests (Linux)` result before it posts the status and merges each unchanged head. It never merges a draft,
-conflicted batch, red main, or pull request whose required checks or `Funds review gate` are pending or red.
-
-A pull request is eligible when:
-
-- all five required checks, the funds status, and any applicable Android, iOS or phone checks are green or skipped;
-- it merges cleanly with `main`. The branch does not have to contain the latest `main`. Merge `main` in only to resolve
-  a conflict or pick up a dependency. That push needs new CI, new review records and a new code-owner approval;
-- `main` is green under **A red main is a stop**;
-- a funds path has its exact-head funds-reviewer and Opus records;
-- a path matched by `.github/CODEOWNERS` has an approving code-owner review. A later push dismisses that approval;
-- renderer or e2e changes include a `Visual:` line naming the exact head and every edited e2e spec was run, together with
-  the specs for each screen the change touches.
-
-Run a safe plan first with `gh workflow run drain-batch.yml -f dry_run=true`. To test a selected set, add
-`-f prs=2707,2708 -f max=2`. The workflow's schedule is inert until `DW_DRAIN_BATCH=on`.
-
-The exact rollout is:
-
-1. Land this workflow, script and documentation while `DW_DRAIN_BATCH` remains unset or `off`.
-2. Run the manual dry-run and inspect the proposed pull requests. Confirm the temporary branch dispatch produces the
-   full Rust result and that Android and renderer jobs still select `dash-x64-build` when the pool is available.
-3. Set `gh variable set DW_DRAIN_BATCH --repo dashpay/dashpay-desktop --body on` and monitor one manually selected batch.
-4. Keep the `drain-batch` ruleset requirement from ruleset `28329959`. If it is absent in another repository, add the
-   required status context `drain-batch` to the `main` ruleset. Do not make that settings change from this pull request.
-5. Align or close [PR #2707](https://github.com/dashpay/dashpay-desktop/pull/2707). Its contributor guidance remains
-   valid, while this workflow makes the documented drain concrete and supplies the required status itself.
-
-Funds and key safety remain independent gates. The drain requires the exact-head `Funds review gate` status and never
-replaces the two Opus/funds-reviewer records. Renderer and Android checks remain per pull request, and the full Rust
-suite runs on the exact merged batch before any status is posted.
 
 **Drafts.** Open a pull request as a draft while you still push to it, and mark it ready (`gh pr ready <N>`) when it is
 finished: a change that needs the UI tests runs them then, and again on every later push. All other checks run
@@ -401,6 +365,98 @@ and deep-link jobs delete the preinstalled .NET, Android, GHC and CodeQL trees f
 (`ci/github/linux-free-disk.sh`). `Rust tests (Linux)` does not: its runner starts with about 90 GB free and
 ends a cold run with 71 GB free and a 16 GB `rust/target`; its last step reports the disk use.
 
+## Merging to `main`
+
+A green PR can still show **Blocked**. Ruleset `drain-batch-only` (28329959) requires the
+`drain-batch` commit status. Leave merges and that status to the maintainers' drain. Never set it by hand.
+
+### Getting a PR ready
+
+- Mark the PR ready for review. The five required checks above must pass at the head, with only deliberate
+  path or train skips allowed. Pending, cancelled or failed checks block the drain even if the same test
+  fails on `main`. The train also checks the phone jobs and requires a successful PastaClaw review.
+- The reviewed head must merge cleanly. **It can be behind main.** Bring in `main` only to resolve a conflict
+  or pick up a dependency. A push needs fresh CI and new reviews, including any funds records and code-owner approval.
+- Get an approving review from the code owner for paths covered by [CODEOWNERS](../.github/CODEOWNERS).
+  A later push dismisses it. The train checks GitHub's review decision and the current owner's approval.
+- For funds and keys, obtain both records described under “Funds review gate” at the exact head.
+  The train requires the green status and independently checks the records against the policy on `main`.
+- While CI or Release on `main` is red, only a fix or revert may land. The train stops even for a fix.
+  Use the existing maintainer recovery procedure with full checks, then restart from green `main`.
+- For `apps/desktop/src/` or `apps/desktop/e2e/`, run
+  `DW_VISUAL=1 scripts/e2e-docker.sh --project=chromium e2e/visual.spec.ts` from `apps/desktop`.
+  Run every edited spec and the specs for every affected screen on Chromium and WebKit with
+  `scripts/e2e-docker.sh e2e/<spec>.spec.ts`. Include the PR template's plain line with real counts and
+  the current head (8–40 hex digits). UI changes also need the light and dark artifacts in AGENTS.md.
+
+  ```text
+  Visual: 590 passed, 0 failed; e2e pay, home: 42 passed, 0 failed (Chromium + WebKit) at <head sha>
+  ```
+
+  The legacy single-PR drain only logs a missing line. The train requires it even for one member.
+
+### Running a batch
+
+The maintainer or existing drain service supplies **one ordered list of one to eight** reviewed, same-repository,
+non-bot PRs targeting `main`. Group independent changes that can ship separately. Put merge-policy changes
+in their own batch. Collect ready PRs before starting a test. Four Rust PRs in one passing batch use one
+workspace build and integration run instead of four, plus the unchanged individual checks and main cadence.
+A failed batch costs another run. Measure actual runner minutes, retries and batch sizes after rollout.
+
+Use a dedicated clean checkout of the latest `origin/main` with full history. Use Python 3.11+, Git, jq and
+an authenticated `gh` with read access to checks, actions, issues, PRs, contents, statuses and repository
+variables. The maintainer needs ordinary branch and PR merge rights, workflow dispatch and status write,
+including permission to stage workflow changes if applicable. Use a non-bypass identity. The write steps
+run outside Actions so that merges trigger normal push CI and main reporting. The train never checks out
+PR code in the maintainer checkout. GitHub builds the temporary branch with CI's own read-only token.
+
+```sh
+git fetch origin main
+git switch --detach origin/main
+prs=123,456
+python3 -I ci/github/drain-batch.py plan "$prs"
+python3 -I ci/github/drain-batch.py test "$prs"
+# After the printed CI run succeeds, use its numeric ID and the same order.
+python3 -I ci/github/drain-batch.py land "$prs" 123456789
+```
+
+1. `plan` reads the gates for every head. The equivalent Actions dry run is
+   `gh workflow run drain-batch.yml --ref main -f prs="$prs"`. It writes nothing to the PRs or branches.
+2. `test` repeats the checks, creates a unique `drain-batch/` branch at that base and merges the pinned SHAs
+   there in order. A conflict stops the whole batch. It dispatches `ci.yml` once with `drain=true`.
+   Only a branch under this prefix can select the Rust-only dispatch. Empty `crates` runs all three library
+   shards, selftest, bindings, binaries, integration, doc and feature tests. A test never posts a PR status.
+3. `land` verifies the successful CI run and its jobs, the staged parent chain, the base and every member.
+   It checks each PR again immediately before merging, including its expected merge tree, the live funds
+   records, and CI and Release via `main-result.sh --check`. It posts `drain-batch` for that head alone
+   and calls GitHub's normal PR merge endpoint with the expected SHA. It checks the resulting parents
+   and tree against the staged prefix before continuing. A completed batch deletes its staging branch.
+
+**Recovery.** Creating the temporary branch `drain-lock/main` serializes land operations.
+After a hard stop, remove a stale lock only after verifying the writer has stopped and checking the statuses below. GitHub's PR merge API pins the head but cannot atomically pin the base or
+land several PRs together. A stop can leave an already merged prefix on `main`. Inspect it and fix any red
+result first. A rejected merge triggers a failing replacement status. After a hard interruption, check for
+a leftover green status and freeze merges until the maintainer has invalidated it. On failure, isolate the
+offending PR by splitting the batch, then test the remaining heads from current `main`. Never reuse a result
+for a subset or a new base. Remove an abandoned staging branch with
+`gh api -X DELETE repos/dashpay/dashpay-desktop/git/refs/heads/drain-batch/<printed-suffix>` after checking its tip.
+
+### Rollout and rollback
+
+1. Land the change with `DW_DRAIN_BATCH` absent or `off`. Verify ruleset 28329959 still requires
+   `drain-batch` on `main` with strict mode off. Keep the five Actions checks, the code-owner rule and
+   stale-approval dismissal. No ruleset edit or new secret is needed. This replaces the guidance in
+   [#2707](https://github.com/dashpay/dashpay-desktop/pull/2707), which can close after this lands.
+2. Run `plan` and `test` on two ready PRs with the switch off. Verify the staged SHA, the successful Rust
+   aggregate and all three shards. Configure the maintainer drain to call these steps and `land` on success.
+   Pause the old status publisher and any concurrent merges before enabling the switch.
+3. Run `gh variable set DW_DRAIN_BATCH --repo dashpay/dashpay-desktop --body on`. Land the canary if the
+   base and heads still match. Check the next PR's skipped workspace jobs, applicable fee checks and build
+   pool routing, the status link, and the usual main push results. Keep nightly and release checks enabled.
+4. To roll back, stop the writer and set `DW_DRAIN_BATCH` to `off` with the same command. Re-run **all**
+   checks on any pending PR that deferred Rust and verify the usual path-selected results before resuming
+   the old publisher. Toggling a variable does not invalidate existing skips.
+
 ## Funds review gate (`funds-gate.yml`)
 
 A pull request that changes a funds path merges only with two records for its **exact head commit**: a
@@ -446,8 +502,8 @@ status belongs to the commit and a stacked pull request at the same commit must 
 or base moves while it reads the file list, it reads again, up to three times. It runs the gate from the pull
 request's base branch (comment runs: the default branch), never from the pull request, and checks out no pull
 request code. The status is advisory until `main`'s branch protection requires the context `Funds review gate`
-(not the job name, whose run passes on a refusal). The PO's drain script runs the same `funds-gate.py check
---sha <head>` from origin/main before every merge and refuses on anything but a pass. That fresh check is the
+(not the job name, whose run passes on a refusal). The train calls the same `funds-gate.py` file, comment and verdict checks
+from the verified main checkout before each merge. The legacy drain uses `funds-gate.py check --sha <head>`. That fresh check is the
 authoritative one: a change to `ci/funds-paths.txt` on main does not re-run the status on open pull requests,
 but the drain reads the new list. `lint` runs `ci/github/funds-gate-test.py`, which also checks that every
 pattern in `ci/funds-paths.txt` still matches a tracked file.

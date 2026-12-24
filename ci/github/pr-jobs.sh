@@ -94,13 +94,9 @@ done < "$changed"
 [[ $any == true ]] || rust=true renderer=true ui=true guard=true
 [[ $any == true && $full == false ]] || crates=""
 [[ $rust == false ]] || lint=true
-# The drain checks Rust once on the merged batch. Keep lint and all renderer, Android, iOS and
-# Playwright checks on each pull request. The default is off until the repository variable is set
-# during rollout, so enabling the workflow cannot create a window with no Rust result.
-if [[ ${DRAIN_BATCH:-off} == on ]]; then
+if [[ ${DRAIN_BATCH:-off} == on && $FUNDS_FULL_SUITE != true ]]; then
   rust=false
   crates=""
-  fees=false
 fi
 # A new Platform revision can change what Platform charges (#2687).
 pin=$(git diff -U0 HEAD^1 HEAD -- rust/Cargo.toml rust/Cargo.lock)

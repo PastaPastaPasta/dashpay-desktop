@@ -65,6 +65,17 @@ expect() { # expect NAME CALLS [WORKFLOW]
   if [[ $got == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: expected '$2', got '$got'"; sed 's/^/  | /' "$work/out"; fail=1; fi
 }
 
+check_only() {
+  local rc=0
+  jq -s '{workflow_runs: .}' "$F/list" > "$F/runs"
+  NAME=CI "$work/ci/main-result.sh" --check > "$work/out" 2>&1 || rc=$?
+  [[ $rc == "$1" && ! -s "$F/calls" ]] || { echo "FAIL: read-only main check, expected $1 got $rc"; fail=1; }
+}
+
+start; run 1 full success; check_only 0
+run 2 full failure; run 3 small success; check_only 1
+start; run 1 full success; run 2 full null 2; check_only 1
+start; run 1 small success; check_only 1
 start; run 1 full success
 expect "a green full run closes the issue" "green runs/1"
 start; run 1 full success; run 2 full failure

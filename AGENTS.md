@@ -24,6 +24,11 @@ Every pull request that changes anything a user sees (the renderer, styles, icon
 
 A local screenshot run, committed visual baselines, or "N states shot" in the description does not count.
 
+## Merging
+
+Leave merges into `main` and the `drain-batch` status to the maintainers' drain. A green PR can still show as blocked.
+See [Merging to `main`](docs/ci.md#merging-to-main) for review, code-owner and `Visual:` requirements.
+
 ## Product scope
 
 This app is the DashPay wallet on the desktop: the iOS and Android wallets, adapted to macOS, Windows and Linux. It is not a full replacement for Dash Core. Dash Core (dash-qt) stays the power-user tool. The authoritative scope is `docs/design/DASHPAY.md` (DEC-01, §5a); the task plan is `docs/design/ROADMAP.md`.
