@@ -92,3 +92,25 @@ test("a voted username's fee arrives on the name step and nothing moves, in ever
   await page.getByTestId("join-create").tap();
   await holdsWhilePriced(page, ["alice", "carol"]);
 });
+
+for (const way of ["of a new identity", "from the DashPay balance"])
+  test(`what pays for a voted username ${way} is whole on Confirm in every language, at a large text size too`, async ({ page }, info) => {
+    test.slow();
+    const cut: string[] = [];
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openPhone(page, WAYS[way].scenario, "light", "", osOf(info.project.name));
+    await WAYS[way].name(page, WAYS[way].voted);
+    await page.getByTestId("registration-next").tap();
+    await page.getByTestId("instant-offer-decline").tap();
+    const value = page.locator(".registration-pay-with-row .ph-item-value");
+    for (const scale of [1, 1.3]) {
+      await page.evaluate((s) => document.documentElement.style.setProperty("--compact-text-scale", String(s)), scale);
+      for (const lang of [...LANGS, "en"]) {
+        await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
+        await fontsReady(page);
+        if (!(await value.evaluate((el) => el.scrollWidth <= el.clientWidth && el.scrollHeight <= el.clientHeight + 1))) cut.push(`${lang} ×${scale} ${await value.textContent()}`);
+      }
+    }
+    expect(cut).toEqual([]);
+  });

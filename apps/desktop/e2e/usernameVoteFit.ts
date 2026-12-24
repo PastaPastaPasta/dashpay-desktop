@@ -61,7 +61,7 @@ export async function fitsEach(page: Page, inView?: string) {
 
 /** The name step's status line, its information button and Continue stay where they are as each of `names`' fee arrives,
  * in each language. */
-export async function holdsWhilePriced(page: Page, names: string[]) {
+export async function holdsWhilePriced(page: Page, names: string[], read: "registration_quote" | "grant_request" = "registration_quote") {
   const line = page.getByTestId("registration-availability");
   const boxes = () =>
     page.getByTestId("registration-name").evaluate((el) =>
@@ -78,7 +78,7 @@ export async function holdsWhilePriced(page: Page, names: string[]) {
       const name = [...label].map((c, at) => ((i >> at) & 1 ? c.toUpperCase() : c)).join("");
       await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
-      const release = await page.evaluateHandle(() => window.__dwFixture!.hold("registration_quote"));
+      const release = await page.evaluateHandle((command) => window.__dwFixture!.hold(command), read);
       await page.getByTestId("registration-name-field").fill("");
       await page.getByTestId("registration-name-field").fill(name);
       await expect(line).toHaveAttribute("data-fee-room", /0[.,]2/);

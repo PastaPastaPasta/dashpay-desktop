@@ -16,6 +16,7 @@ const join = async (page: Page, pay: (page: Page) => Promise<void>, name = "alic
 const WAYS: Record<string, { scenario: string; extra?: string; name: (page: Page) => Promise<void> }> = {
   "from the Dash wallet": { scenario: "dashpay-no-identity", extra: "&network=mainnet", name: (page) => join(page, payFromDashWallet) },
   "from Shielded": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "shielded")) },
+  "from Shielded on mainnet": { scenario: "dashpay-no-identity", extra: "&network=mainnet", name: (page) => join(page, (p) => payFrom(p, "shielded")) },
   "from Platform": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "platform")) },
   "with no known end": { scenario: "dashpay-no-identity", name: (page) => join(page, payFromDashWallet, "carol") },
   "from the DashPay balance": {
@@ -57,3 +58,12 @@ for (const source of ["core", "shielded", "platform"] as const)
     await join(page, source === "core" ? payFromDashWallet : (p) => payFrom(p, source), "");
     await holdsWhilePriced(page, ["alice", "carol"]);
   });
+
+test("a voted username's fee from the DashPay balance arrives on the name step and nothing moves, in every language", async ({ page }) => {
+  test.slow();
+  await page.goto(fixtureUrl("dashpay-one-username", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await go(page, "profile");
+  await page.getByTestId("profile-add-username").click();
+  await holdsWhilePriced(page, ["diana", "carol"], "grant_request");
+});

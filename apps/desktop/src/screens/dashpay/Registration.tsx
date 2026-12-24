@@ -197,7 +197,7 @@ function InstantStep({ wiz, walletId }: { wiz: RegistrationWizard; walletId: str
 }
 
 /** Figures as wide as a voted name's fee, in duffs: they hold its room on the name step, never shown. */
-const FEE_ROOM = { platform: 22_481_500, other: 25_000_000 };
+const FEE_ROOM = { platform: 22_481_500, credits: 22_000_000, other: 25_000_000 };
 
 /** Step 1 (IOS-066, F4): the checklist as the user types, then the network's answer. */
 function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
@@ -275,7 +275,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
               ))}
         </ul>
         <div className="registration-status" data-testid={voted ? "registration-contested" : undefined}>
-          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone} data-fee-room={voted && price === undefined ? ` ${voteFeeText(inputs.amount(wiz.fromPlatform ? FEE_ROOM.platform : FEE_ROOM.other))}` : undefined}>
+          <p className="registration-availability" role="status" data-testid="registration-availability" data-tone={line?.tone} data-fee-room={voted && price === undefined ? ` ${voteFeeText(inputs.amount(FEE_ROOM[wiz.fromPlatform ? "platform" : wiz.mode.kind === "credits" ? "credits" : "other"]))}` : undefined}>
             {line?.text}
           </p>
           {voted && (
@@ -960,9 +960,11 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
 
 /** What pays, on a phone, where there is nothing to choose. */
 function FromRow({ value }: { value: string }) {
+  const row = useRef<HTMLDivElement>(null);
+  useRowFit(row, useCompact());
   return (
     <InsetGroup className="registration-pay-with-row ph-group">
-      <div className="fold-row ph-item ph-row" data-testid="registration-from">
+      <div ref={row} className="fold-row ph-item ph-row" data-testid="registration-from">
         <span className="fold-row-text ph-item-title">
           <span className="fold-row-title">{PAY_WITH_COPY.title}</span>
         </span>
