@@ -36,7 +36,7 @@ carry the outcome (m1 §2.7 and §2.7.1, m1-swift `SendViewModel`, m4 §2.5, §6
 | # | Decision | Why |
 |---|---|---|
 | D14 | No new facade call. The host: `set_contact_recipient` on the pending contact, `estimate`, the sheet, one `authorize_set` (a `PlatformOp` capped by `grant_request(AcceptRequest)` and a `Payment` of `amount + fee`), one `begin_flow(AcceptAndPay)`, `accept_request(lease)`, then `prepare(lease)` and `broadcast`. `prepare` refuses until the accept established the contact (D4), so nothing is spent before it. `dwcli pay-contact --accept` runs exactly this with one credential. | m4 §1 "Grants and leases", E0-04 §16.1. The parts exist since DP2-02 and E0-04; one more call would duplicate the accept's refusals. |
-| D15 | After an accept that succeeded and a payment that did not (`send.cancelled`, `platform.lease_revoked{Lock}`), the outcome is E0-04's C8 ("Accepted — payment cancelled. Pay now?"): the contact is established, the address stays reserved (D7), and a new prepare needs a new `Spend` grant. | E0-04 §4.6. |
+| D15 | After an accept that succeeded and a payment that did not (`send.cancelled`, `platform.lease_revoked{Lock}`), the outcome is E0-04's C8 ("Accepted — payment cancelled. Pay now?"): the contact is established, the address stays reserved (D7), and a new prepare needs a new `Payment` grant. | E0-04 §4.6. |
 
 ## Bindings, pins and the rest
 
