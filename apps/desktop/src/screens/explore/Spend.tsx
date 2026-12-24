@@ -92,7 +92,7 @@ export function SpendTab({
   const [unit] = useState(() => distanceUnit());
   const distance = useDistance();
   // Until the user agrees to the gift card sellers, Stores is the directory alone. It asks by itself
-  // once; after a no, a gift card's button asks again. Agreed, the sellers turn on (giftAutoOn.ts).
+  // once; after a no, a gift card's button or an empty list's asks again. Agreed, the sellers turn on (giftAutoOn.ts).
   const { sellers, ask } = useGiftSellers(network);
   const [asking, setAsking] = useState(() => ask && !sellersRefused(net));
   // Also when a seller not yet agreed to was turned on in Settings, once Stores shows again.
@@ -142,7 +142,8 @@ export function SpendTab({
   const items = useMemo(() => list.data?.pages.flatMap((p) => p.items) ?? [], [list.data]);
   // Provider merchants join only All and Online, unfiltered by Dash, a region or a map viewport:
   // there the directory's gift card names, read up front, keep the count and the rows from moving.
-  const providerRows = catalog.merchants.length > 0 && scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
+  const sellersJoin = scope !== "nearby" && !activeBounds && filters.payment !== "dash" && !filters.territory;
+  const providerRows = catalog.merchants.length > 0 && sellersJoin;
   const names = useGiftCardNames(net, q, !needsPlace && providerRows && storesSellCards);
   const giftNames = storesSellCards ? names.data : NO_NAMES;
   const merged = useMemo(
@@ -348,8 +349,8 @@ export function SpendTab({
         </DashButton>
       </div>
     );
-  else if (list.isPending || catalogWait || (rows.length === 0 && list.hasNextPage)) body = <SkeletonRows />;
-  else if (rows.length === 0 && catalog.failed.length > 0)
+  else if (list.isPending || catalogWait || (rows.length === 0 && (list.hasNextPage || (sellersJoin && catalog.loading && onlineManager.isOnline())))) body = <SkeletonRows />;
+  else if (rows.length === 0 && sellersJoin && catalog.failed.length > 0)
     // Without a seller's list, "no matches" would not be known.
     body = (
       <div className="explore-empty card-l1" role="alert" data-testid="explore-sellers-failed">
@@ -376,6 +377,11 @@ export function SpendTab({
         {changed > 0 && (
           <DashButton variant="tintedBlue" onClick={() => setFilters(DEFAULT_SPEND_FILTERS)}>
             {t("explore.list.clearFilters")}
+          </DashButton>
+        )}
+        {sellersJoin && ask && (
+          <DashButton variant="tintedBlue" data-testid="explore-empty-ask" onClick={() => setAsking(true)}>
+            {t("explore.merchant.buyGiftCard")}
           </DashButton>
         )}
       </div>
@@ -546,6 +552,7 @@ function FilterSheet({ net, scope, value, onApply, onClose }: {
   const t = useT();
   const [f, setF] = useState(value);
   const [where, setWhere] = useState(useGiftCountry());
+  const countryName = useCardCountryName();
   const [unit] = useState(() => distanceUnit());
   const territories = useTerritories(net, scope !== "nearby");
   const choice = <K extends keyof SpendFilters>(key: K, options: { v: SpendFilters[K]; label: string }[], label: string, testId: string) => (
@@ -604,7 +611,7 @@ function FilterSheet({ net, scope, value, onApply, onClose }: {
         )}
         <div className="explore-filter-group">
           <span className="explore-field-label">{t("giftCards.countryLabel")}</span>
-          <DropdownField value={where} options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` }))} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
+          <DropdownField value={where} options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${countryName(c.code)} (${c.currency})` }))} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
         </div>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" onClick={() => setF(DEFAULT_SPEND_FILTERS)}>

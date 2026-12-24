@@ -222,7 +222,14 @@ test.describe("on a new wallet whose system is set to Germany", () => {
     const rows = page.getByTestId("explore-merchant-row");
     await expect(rows.filter({ hasText: "Cloudline VPN" })).toHaveCount(1);
     await expect(rows.filter({ hasText: "Hudson Market" })).toHaveCount(0);
+    // Only gift cards wanted: the empty list asks again.
     await page.getByTestId("explore-filters").click();
+    await page.getByTestId("explore-filter-payment").getByRole("button", { name: "Gift card" }).click();
+    await page.getByTestId("explore-filter-apply").click();
+    await page.getByTestId("explore-empty-ask").click();
+    await close(page, "gift-services");
+    await page.getByTestId("explore-filters").click();
+    await page.getByTestId("explore-filter-payment").getByRole("button", { name: "Any" }).click();
     await expect(page.getByTestId("gift-country-select")).toContainText("Germany");
     await page.getByTestId("gift-country-select").click();
     await page.getByTestId("gift-country-select-US").click();
