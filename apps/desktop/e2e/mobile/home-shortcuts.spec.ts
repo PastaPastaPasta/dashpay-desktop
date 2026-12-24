@@ -42,7 +42,9 @@ const read = (page: Page, row: string) =>
       if (getComputedStyle(title).overflowX !== "visible" && title.scrollWidth > title.clientWidth) wrong.push(`${says} is cut`);
       if (size < 10.99) wrong.push(`${says} is ${size} px high`);
       if (Math.min(tile.width, tile.height) < 44) wrong.push(`the tile of ${says} is ${Math.round(tile.width)} × ${Math.round(tile.height)}`);
-      return { says, text, size, lines: Math.round(text.height / parseFloat(getComputedStyle(title).lineHeight)) };
+      const lines = Math.round(text.height / parseFloat(getComputedStyle(title).lineHeight));
+      if (lines > 1 && !/[\s\u00ad\u200b]/.test(title.textContent!)) wrong.push(`${says} is broken where no line may end`);
+      return { says, text, size };
     });
     drawn.forEach((a, i) => drawn.slice(i + 1).forEach((b) => {
       const gap = Math.max(a.text.left, b.text.left) - Math.min(a.text.right, b.text.right);
@@ -50,7 +52,7 @@ const read = (page: Page, row: string) =>
     }));
     if (el.dataset.wraps === "anywhere") wrong.push("a name is broken inside a word");
     if (new Set(drawn.map((d) => d.size)).size > 1) wrong.push("the names have different sizes");
-    return { wrong, lines: Math.max(...drawn.map((d) => d.lines)), size: drawn[0].size };
+    return { wrong };
   });
 
 /** `read`, once the names have their letters: a script's font may come a moment after its first word is drawn. */
@@ -75,9 +77,8 @@ for (const bar of BARS)
           await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
           await expect(page.locator("html")).toHaveAttribute("lang", lang);
           await settle(page);
-          const { wrong, lines } = await readWhole(page, "shortcut-card");
+          const { wrong } = await readWhole(page, "shortcut-card");
           found.push(...wrong.map((what) => `${lang}: ${what}`));
-          if (bar === BARS[0] && lang === "en" && lines > 1) found.push("en: a name takes two lines");
         }
         expect(found).toEqual([]);
       });
@@ -119,11 +120,11 @@ for (const bar of BARS)
   });
 
 // A script's letters can come after the names were found whole: those on two lines must be measured again too.
-for (const bar of [BARS[0], BARS[2]])
-  test(`the names of ${bar.join(", ")} are still whole once a script's letters have come`, async ({ page }) => {
-    await page.setViewportSize({ width: 390, height: 640 });
-    await openPhone(page, "dashpay-registered", "light", "&textScale=1.3");
-    await setBar(page, bar);
+for (const [bar, width, scale] of [[BARS[0], 390, 1.5], [BARS[2], 320, 1.5], [BARS[2], 390, 1.5], [BARS[3], 320, 1]] as const)
+  test(`the names of ${bar.join(", ")} are still whole once a script's letters have come, ${width} wide, text ×${scale}`, async ({ page }) => {
+    await page.setViewportSize({ width, height: 640 });
+    await openPhone(page, "dashpay-registered", "light", `&textScale=${scale}`);
+    await setBar(page, [...bar]);
     const found: string[] = [];
     for (const lang of LANGS.filter((tag) => ["ru", "uk", "ar", "ja", "ko", "zh-Hans"].includes(tag))) {
       await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);

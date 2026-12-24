@@ -774,6 +774,11 @@
   white-space: normal;
 }
 
+/* Scripts without spaces: only where the name says so (U+200B), never inside スキャン. */
+[data-layout="compact"]:is(:lang(ja), :lang(ko), :lang(zh)) [data-wraps="words"] .shortcut-title {
+  word-break: keep-all;
+}
+
 [data-layout="compact"] [data-wraps="anywhere"] .shortcut-title {
   overflow-wrap: anywhere;
   hyphens: auto;
