@@ -428,11 +428,13 @@ for (const [width, height] of [[1280, 820], [920, 600]] as const)
       for (const [duffs, how] of [[0, "spendable"], [1_500_000, "spendable"], [3_100_000, "confirming"], [3_100_000, "spendable"]] as const) {
         await setDash(page, duffs, how);
         await expect(duffs === 3_100_000 ? create(page) : receive(page)).toBeVisible();
+        await fontsReady(page);
         expect(await overflow(page), `${tag} ${duffs} ${how}`).toEqual([]);
         at[`${duffs} ${how}`] = await places(page);
       }
       await setDash(page, 5_000_000, "locked");
       await expect(create(page)).toBeDisabled();
+      await fontsReady(page);
       expect(await overflow(page), `${tag} locked`).toEqual([]);
       at.locked = await places(page);
       for (const [state, where] of Object.entries(at)) expect(where, `${tag} ${state}`).toEqual(at["0 spendable"]);
