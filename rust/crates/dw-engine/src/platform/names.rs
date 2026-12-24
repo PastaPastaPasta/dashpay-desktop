@@ -602,7 +602,7 @@ pub(super) async fn lookup(
 async fn running_until(
     sdk: &dash_sdk::Sdk,
     normalized: &str,
-) -> Result<Option<u64>, dash_sdk::Error> {
+) -> Result<Option<u64>, PlatformError> {
     let now_ms = crate::events::unix_now().saturating_mul(1000);
     let contests = sdk
         .get_current_dpns_contests(Some(now_ms), None, None)
