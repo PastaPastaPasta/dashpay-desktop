@@ -215,6 +215,23 @@ test.describe("Repair", () => {
     await expect(page.getByTestId("repair-asset-locks-not-yet")).toHaveCount(0);
   });
 
+  test("a move to Platform whose own payment is in no block can be stopped, and nothing is paid", async ({ page }) => {
+    await open(page, "coinjoin-move");
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.fundUnknown = "recorded"));
+    await tools(page, "repair");
+    const row = page.getByTestId("repair-stuck-paddr/0/funding");
+    await expect(row).toContainText("Its payment isn't confirmed yet and may still go through. If it doesn't, stop it to get the coins back.");
+    await row.getByRole("button", { name: "Stop payment…" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Nothing is paid now.");
+    await page.getByTestId("repair-confirm-ok").click();
+    await expect(page.getByText("Enter your passphrase to continue.")).toBeVisible();
+    await expect(page.getByText("authorize this payment")).toHaveCount(0);
+    await authorize(page);
+    await expect(page.getByTestId("repair-outcome")).toContainText("Its coins come back once");
+    await expect(row).toContainText("Its payment was stopped, and DashPay Desktop is checking whether its coins can be used again.");
+    await expect(row.getByRole("button")).toBeDisabled();
+  });
+
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
     await open(page, "tools-stuck-funding");
     await tools(page, "repair");
