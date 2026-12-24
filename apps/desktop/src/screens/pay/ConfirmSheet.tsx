@@ -779,9 +779,11 @@ export function ConfirmSheet({
         return refused(e);
       }
     }
+    /** Dash moved for a payment that is then not sent: its result says where the Dash is. */
+    let moved = "";
     // Two sentences under the "Payment not sent" heading: the refusals that say "not sent" already
     // must not say it twice (Sol r1 #2).
-    const notSent = (text: string, error?: string) => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }) });
+    const notSent = (text: string, error?: string, afterMove = moved !== "") => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }), ...(afterMove && { moved: true }) });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
 
     if (tip) {
@@ -818,8 +820,6 @@ export function ConfirmSheet({
     // the Dash wallet's estimate of the same payment (`fundedPromise`).
     let promised = confirmed;
     let moveCost = 0;
-    /** Dash moved for a payment that is then not sent: its result says where the Dash is. */
-    let moved = "";
     if (funding && grant) {
       setFunded(true);
       try {
@@ -842,7 +842,7 @@ export function ConfirmSheet({
       } catch (e) {
         funding.giveUp?.();
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
-        if (e instanceof PayFundingRefused) notSent(e.text);
+        if (e instanceof PayFundingRefused) notSent(e.text, undefined, e.moved || moved !== "");
         else {
           const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
           notSent(o.text, o.error);
@@ -879,7 +879,7 @@ export function ConfirmSheet({
       await draft.abandon(d, prepared.handle);
       endLease();
       const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
-      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true });
+      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true, ...(moved && { moved: true }) });
       return;
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
