@@ -1364,6 +1364,7 @@ fn the_stores_block_spends_are_read_once_per_block() {
 
 /// The store writes a block's spends in its own task.
 fn wait_spend_stored(session: &NetworkSession, id: WalletId, coin: OutPoint) {
+    use platform_wallet::changeset::PlatformWalletPersistence;
     let persister = Arc::clone(&session.live().unwrap().persister);
     eventually("the store holds the spend", || {
         persister.flush(id.0).unwrap();
@@ -1465,6 +1466,31 @@ fn an_earlier_answer_at_the_tip_does_not_hide_a_spend_with_no_header() {
     assert_eq!(look(&[a]), [a]);
 }
 
+/// A coin not spent when the ChainLock came, before the scan reached the block
+/// that spends it, is asked about again once it has.
+#[test]
+fn a_spend_below_a_chainlock_is_seen_once_its_block_is_scanned() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let look = || engine.block_on(finally_spent(&session, id, &[a]));
+    let other = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: a,
+            ..Default::default()
+        }],
+        ..foreign()
+    };
+    let txs = vec![paid, other];
+    let last = (TIP + 2, dashcore::BlockHash::from_byte_array([2; 32]));
+    let spend = (TIP + 1, block_with(txs.clone()).block_hash());
+    header_chain(&session, &[spend, last]);
+    chain_lock(&engine, &session, id, last.0, last.1);
+    assert!(look().is_empty());
+    mined(&engine, &session, id, TIP + 1, txs);
+    wait_spend_stored(&session, id, a);
+    assert_eq!(look(), [a]);
+}
+
 /// Two looks at once each keep what the other read.
 #[test]
 fn looks_at_the_same_time_keep_each_others_answers() {
@@ -1509,9 +1535,13 @@ fn a_slow_look_does_not_replace_a_newer_answer() {
     }));
     let coins = [a];
     let mut slow = Box::pin(finally_spent(&session, id, &coins));
+    let reads = store_reads(&session);
     engine.block_on(async {
-        let first = std::future::poll_fn(|cx| Poll::Ready(slow.as_mut().poll(cx))).await;
-        assert!(first.is_pending());
+        while store_reads(&session) == reads {
+            let polled = std::future::poll_fn(|cx| Poll::Ready(slow.as_mut().poll(cx))).await;
+            assert!(polled.is_pending());
+            tokio::task::yield_now().await;
+        }
     });
     header_chain(&session, &chain);
     mined(&engine, &session, id, TIP + 2, vec![foreign()]);
