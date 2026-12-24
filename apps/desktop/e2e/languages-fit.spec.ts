@@ -6,6 +6,7 @@ import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
+import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
 import { STATES as SWEPT, type State } from "./sweepStates";
 
@@ -16,6 +17,7 @@ const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwF
 const openSync = async (page: Page) => (await page.getByTestId("status-sync").click(), page.getByTestId("sync-sheet").waitFor());
 const STATES: Record<string, State> = {
   ...SWEPT,
+  ...JOIN_STATES,
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
   "import-refused": {
     scenario: "funded",

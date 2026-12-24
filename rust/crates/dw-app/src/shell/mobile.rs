@@ -251,6 +251,10 @@ fn suspended(app: &AppHandle<Wry>) {
     // Never skipped for a command holding the session slot.
     if let Some(state) = app.try_state::<AppState>() {
         super::vault_lock::window_after_pause(&state, PRESENCE_EVENTS.load(Ordering::SeqCst));
+        // The OS may end the app from here on without another word.
+        if let Some(session) = state.session_for_lock() {
+            session.keep_rescan_progress();
+        }
     }
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).

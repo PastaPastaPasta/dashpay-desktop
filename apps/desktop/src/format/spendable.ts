@@ -10,6 +10,14 @@ export function pendingCoreDuffs(balance: Balances | null | undefined): number {
   return balance ? Math.max(0, balance.unconfirmed - Math.max(0, balance.restoreHeld)) : 0;
 }
 
+/** What an asset lock can spend of `coins` once it confirms: Dash someone sent and the wallet's own
+ * change alike, but no CoinJoin denomination and nothing locked, reserved or held back. */
+export function arrivingDuffs(coins: readonly Utxo[] | null | undefined): number {
+  const arrives = (c: Utxo) =>
+    c.confirmations === 0 && !c.instantLocked && !c.coinjoinDenominated && !c.userLocked && !c.reserved && !c.pendingUnproven && c.excluded === null;
+  return (coins ?? []).filter(arrives).reduce((n, c) => n + c.amount, 0);
+}
+
 export function pendingShortfall(needed: number, spendable: number, pending: number, format: (duffs: number) => string): string | null {
   return needed > spendable && needed <= spendable + pending
     ? t("common.fundsConfirming", { amount: format(pending) })
