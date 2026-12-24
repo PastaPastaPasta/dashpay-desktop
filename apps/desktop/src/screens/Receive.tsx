@@ -78,16 +78,46 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
   return username.data ?? last;
 }
 
+/** A watch-only (Trezor) wallet's address on a network the device knows: the line has its check button. */
+function useVerifies(walletId: string, network: NetworkInfo) {
+  const watchOnly = useWallets(false).data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
+  return !!watchOnly && (network.kind === "mainnet" || network.kind === "testnet");
+}
+
+/** A window's card while its address is read: what comes under the code with it, hidden, so it takes its room from
+ * the first frame and nothing moves when it comes. */
+function Room({ children }: { children: ReactNode }) {
+  return (
+    <div className="receive-room" aria-hidden="true" inert data-testid="receive-room">
+      {children}
+    </div>
+  );
+}
+
+/** Dash's and Platform's room: the address line, the buttons and the note. */
+function AddressRoom({ actions, note, verify = false }: { actions: string[]; note?: string; verify?: boolean }) {
+  const line = <p className="address-full">{"\u00a0"}</p>;
+  return (
+    <Room>
+      {verify ? <div className="receive-address-line">{line}<span className="receive-verify" /></div> : line}
+      <div className="card-actions">
+        {actions.map((label, i) => <DashButton key={i} variant="tintedBlue" tabIndex={-1}>{label}</DashButton>)}
+      </div>
+      {note && <p className="receive-note field-hint">{note}</p>}
+    </Room>
+  );
+}
+
 function ReceiveAddress({ walletId, address, network, request = false }: { walletId: string; address: string; network: NetworkInfo; request?: boolean }) {
   const backend = useBackend();
-  const watchOnly = useWallets(false).data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
+  const verifies = useVerifies(walletId, network);
   const t = useT();
   const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
   const [error, setError] = useState<string | null>(null);
   const value = request
     ? <CopyValue value={address} action={t("receive.copyAddress")} line />
     : <p className="address-full" data-testid="receive-address"><AddressLine address={address} /></p>;
-  if (!watchOnly || (network.kind !== "mainnet" && network.kind !== "testnet")) return value;
+  if (!verifies) return value;
   const verify = async () => {
     setState("waiting");
     setError(null);
@@ -150,20 +180,6 @@ function VerifyAddress({ walletId, address, network }: { walletId: string; addre
   );
 }
 
-/** What comes under the code with the address, unseen while it loads: in a one-column window it holds the room, in any
- * language, so nothing under the card moves (app.css, `.is-room`). */
-function AddressRoom({ actions, note }: { actions: string[]; note?: string }) {
-  return (
-    <>
-      <p className="address-full is-room" aria-hidden="true">{"\u00a0"}</p>
-      <div className="card-actions is-room" aria-hidden="true" inert>
-        {actions.map((label) => <DashButton key={label} variant="tintedBlue">{label}</DashButton>)}
-      </div>
-      {note && <p className="receive-note field-hint is-room" aria-hidden="true">{note}</p>}
-    </>
-  );
-}
-
 function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   const t = useT();
   const b = useBackend();
@@ -222,6 +238,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
     }
   };
   const compact = useCompact();
+  const verifies = useVerifies(walletId, network);
   const paidDuffs = paid.reduce((n, p) => n + p.duffs, 0);
   const settled = paid.length > 0 && paid.every((p) => reading.settled.has(p.txid));
   const qrBox = useRef<HTMLDivElement>(null);
@@ -252,6 +269,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
   }, [stuck]);
   return {
     ready: true,
+    reading: false,
     before: <>
       <h2 id="receive-address-title" className="card-title">
         {t("receive.dash.title")}
@@ -265,7 +283,7 @@ function useDashReceiveContent(walletId: string, network: NetworkInfo) {
           <div className="receive-qr">
             <QrPlaceholder size={QR_SIDE} testId="receive-loading" label={t("receive.dash.loading")} showLabel />
           </div>
-          {!compact && <AddressRoom actions={[t("receive.copyAddress"), t("receive.dash.copyLink"), t("receive.dash.newAddress")]} />}
+          {!compact && <AddressRoom verify={verifies} actions={[t("receive.copyAddress"), t("receive.dash.copyLink"), ...(device.info.capabilities.share ? [t("receive.share")] : []), t("receive.dash.newAddress")]} />}
         </>
       ) : (
         <>
@@ -449,6 +467,7 @@ function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabl
   if (off)
     return {
       ready: false,
+      reading: false,
       before: <>
         <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
         <p className="field-hint" role="status" data-testid="platform-receive-mainnet-off">
@@ -459,6 +478,7 @@ function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabl
     };
   return {
     ready: !address.isError && !!address.data,
+    reading: !address.isError && !address.data,
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.platform.title")}</h2>
       {address.isError ? (
@@ -470,7 +490,7 @@ function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabl
           <div className="receive-qr">
             <QrPlaceholder size={QR_SIDE} testId="platform-receive-loading" label={t("receive.platform.loading")} showLabel />
           </div>
-          {!compact && <AddressRoom actions={[t("receive.copyAddress")]} note={t("receive.platform.warning")} />}
+          {!compact && <AddressRoom actions={[t("receive.copyAddress"), ...(device.info.capabilities.share ? [t("receive.share")] : [])]} note={t("receive.platform.warning")} />}
         </>
       ) : (
         <>
@@ -512,7 +532,8 @@ function usePlatformReceiveContent(walletId: string, network: NetworkInfo, enabl
   };
 }
 
-function RequestForm({ walletId, network, onCreated, pool, available }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; pool: ReceivePool; available: boolean }) {
+/** `reading`: the address on show is still being read, so Create's wait is the card's, not a reason of its own. */
+function RequestForm({ walletId, network, onCreated, pool, available, reading: addressReading }: { walletId: string; network: NetworkInfo; onCreated: (r: ReceiveRequest) => void; pool: ReceivePool; available: boolean; reading: boolean }) {
   const t = useT();
   const b = useBackend();
   const client = useQueryClient();
@@ -757,7 +778,7 @@ function RequestForm({ walletId, network, onCreated, pool, available }: { wallet
             {t("receive.request.clear")}
           </DashButton>
         )}
-        <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "medium"} data-testid="request-create" disabled={!tappable} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
+        <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "medium"} data-testid="request-create" data-reading={(available ? waitingUsername : addressReading) || undefined} disabled={!tappable} why={!available ? t("receive.request.unavailable") : waitingUsername ? t("receive.request.loadingUsername") : t("receive.request.enterAmount")}>
           {t("receive.request.create")}
         </DashButton>
       </div>
@@ -1052,9 +1073,20 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
   const shieldedAddress = shieldedContent.address;
   const content = pool === "dash" ? dashContent : pool === "platform" ? platformContent : {
     ready: shieldedContent.ready,
+    reading: shieldedContent.loading,
     before: <>
       <h2 id="receive-address-title" className="card-title">{t("receive.shielded.title")}</h2>
-      {shieldedContent.before}
+      {!compact && shieldedContent.loading ? (
+        <>
+          <QrPlaceholder size={QR_SIDE} testId="shielded-receive-loading" label={shieldedContent.loadingLabel} showLabel />
+          <Room>
+            {shieldedContent.addressRoom}
+            <div className="receive-note field-hint">{shieldedContent.text}</div>
+            <div className="receive-note field-hint">{t("receive.shielded.tokenHint")}</div>
+            <DashButton variant="tintedBlue" size="small" tabIndex={-1}>{t("tokens.manage")}</DashButton>
+          </Room>
+        </>
+      ) : shieldedContent.before}
     </>,
     after: compact && shieldedAddress ? (
       // A phone draws the Shielded address as Dash's: whole, a tap copies it, Share under it.
@@ -1096,6 +1128,7 @@ export function ReceivePage({ walletId, network }: { walletId: string; network: 
                 network={network}
                 pool={pool}
                 available={content.ready}
+                reading={content.reading}
                 onCreated={(r) => {
                   close();
                   setShown(r);

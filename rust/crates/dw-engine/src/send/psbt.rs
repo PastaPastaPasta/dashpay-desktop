@@ -14,7 +14,7 @@ use rand::seq::SliceRandom;
 use dashcore::consensus::encode::serialize_hex;
 use dashcore::{Address, OutPoint, ScriptBuf, Transaction, TxIn, TxOut, Txid};
 use dw_psbt::{InputData, KeyPaths, PartiallySignedTransaction, Status};
-use dw_vault::{GrantKind, VaultError};
+use dw_vault::VaultError;
 use key_wallet::bip32::{DerivationPath, Fingerprint};
 use key_wallet::managed_account::address_pool::PublicKeyType;
 use key_wallet::wallet::managed_wallet_info::ManagedWalletInfo;
@@ -364,7 +364,7 @@ pub struct PsbtAnalysis {
     /// What leaves the wallet: its inputs minus the outputs paying it (the
     /// outputs not paying it plus the fee when every input is the wallet's;
     /// every output plus the fee without a wallet); `None` like `fee`. A
-    /// signing `Spend` grant must cover it.
+    /// signing `Payment` (or `Spend`) grant must cover it.
     pub total: Option<u64>,
     pub unsigned_inputs: u32,
     pub status: Status,
@@ -381,9 +381,9 @@ pub struct PsbtAnalysis {
 
 /// What the wallet knows about a PSBT: the derivation paths of the inputs
 /// it can sign, and which outputs pay it.
-struct Ownership {
+pub(super) struct Ownership {
     paths: KeyPaths,
-    outputs_mine: Vec<bool>,
+    pub(super) outputs_mine: Vec<bool>,
 }
 
 impl Ownership {
@@ -391,7 +391,7 @@ impl Ownership {
     /// previous transactions only, see [`dw_psbt::spent_output`]) minus the
     /// outputs paying it. With every input the wallet's this is the value
     /// sent to others plus the fee. `None` on overflow.
-    fn outflow(&self, psbt: &PartiallySignedTransaction) -> Option<u64> {
+    pub(super) fn outflow(&self, psbt: &PartiallySignedTransaction) -> Option<u64> {
         let spent = self.paths.keys().try_fold(0u64, |sum, &i| {
             sum.checked_add(dw_psbt::spent_output(psbt, i)?.value)
         })?;
@@ -406,7 +406,7 @@ impl Ownership {
     }
 }
 
-fn ownership(
+pub(super) fn ownership(
     info: &ManagedWalletInfo,
     psbt: &PartiallySignedTransaction,
     network: dashcore::Network,
@@ -735,7 +735,8 @@ impl NetworkSession {
     }
 
     /// "Sign Tx": signs every input the wallet owns with the vault and
-    /// returns the new PSBT. Needs a `Spend` grant for the wallet whose cap
+    /// returns the new PSBT. Needs a `Spend` grant for the wallet, or a
+    /// `Payment` one for this transaction ([`Self::psbt_terms`]), whose cap
     /// covers the wallet's net outflow (its inputs minus the outputs paying
     /// it: what it sends plus the fee), redeemed after the checks. Every
     /// amount comes from txid-verified previous transactions
@@ -764,9 +765,9 @@ impl NetworkSession {
             if dw_psbt::is_special(&psbt) {
                 return Err(PsbtFailure::from(dw_psbt::PsbtError::SpecialTransaction).into());
             }
+            let kind = this.psbt_grant_kind(&wallet_id, &grant_id, &psbt)?;
             if let Err(e @ (VaultError::NoVault | VaultError::Locked | VaultError::MixingOnly)) =
-                this.vault
-                    .check_grant(&grant_id, GrantKind::Spend, Some(&wallet_id.0))
+                this.vault.check_grant(&grant_id, kind, Some(&wallet_id.0))
             {
                 return Err(vault_failure(e));
             }
@@ -802,7 +803,7 @@ impl NetworkSession {
             )?;
             let vault = this.vault.clone();
             let signer = tokio::task::spawn_blocking(move || {
-                let token = vault.redeem_grant(&grant_id, GrantKind::Spend, Some(&wallet_id.0))?;
+                let token = vault.redeem_grant(&grant_id, kind, Some(&wallet_id.0))?;
                 let max_duffs = token.max_duffs().unwrap_or(0);
                 if outflow > max_duffs {
                     return Ok(Err(PsbtFailure::GrantExceeded { max_duffs }));

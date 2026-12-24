@@ -1,7 +1,7 @@
 #!/usr/bin/env bash
 # ci.yml, `changes`, on a push to main or on the schedule: prints `full` when this run is to run the full suite,
 # else `small` (docs/ci.md, "Main"). Merges set the pace, because GitHub starts this repository's scheduled runs
-# 4 to 15 hours late: the first merge at least four hours after the last full run started runs it. When that run
+# 4 to 15 hours late: the first merge at least eight hours after the last full run started runs it. When that run
 # failed, the next merge does, so the one that fixes main proves it. The schedule covers a commit that no merge
 # follows, and one that already passed the full suite is not run again. A re-run is always full: it may be of a full
 # run. Dispatched runs do not count, because main-result.yml does not report them.
@@ -31,7 +31,7 @@ decide() {
       if ran_full "$id"; then echo small; return 0; fi
     done
   fi
-  since=$(jq -rn 'now - 4 * 3600 | todate')
+  since=$(jq -rn 'now - 8 * 3600 | todate')
   # Newest first: the first full run that finished or is under way decides. A cancelled re-run counts as not passed:
   # the attempt before it may have been red.
   runs=$(gh api --paginate "$api/workflows/ci.yml/runs?branch=main&created=%3E%3D$since&per_page=100" \

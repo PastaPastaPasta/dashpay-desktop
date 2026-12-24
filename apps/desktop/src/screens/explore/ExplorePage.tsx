@@ -75,6 +75,7 @@ export function ExplorePage({ wallet, network }: { wallet: WalletSummary; networ
         <MyGiftCards
           wallet={wallet}
           network={network}
+          onBack={() => setMyCards(false)}
           onOtherStore={() => {
             setReopen((r) => ({ run: (r?.run ?? 0) + 1, everything: true }));
             setMyCards(false);

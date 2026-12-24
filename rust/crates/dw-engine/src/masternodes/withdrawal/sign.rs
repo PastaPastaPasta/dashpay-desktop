@@ -23,8 +23,8 @@ use dw_appdb::{SignedWithdrawal, WithdrawalKeyKind, WithdrawalRow, WithdrawalSta
 use dw_vault::WithdrawalKey;
 
 use super::check::{at_least, held, identity_of, look, look_until};
-use super::drive::window;
-use super::net::{Answer, MnWithdrawNet};
+use super::drive::window_of;
+use super::net::{Answer, MnWithdrawNet, Proved};
 use super::recheck::read_back;
 use super::{
     Alarm, Authorize, Env, WalletKeys, WithdrawalError, fault_after, fault_before, identity_lock,
@@ -141,7 +141,7 @@ async fn signed_and_sent(
     if seen.identity.read.height < floor_of(&records) {
         return Err(WithdrawalError::Pending);
     }
-    let plan = plan(net, keys, network, &identity, req).await?;
+    let plan = plan(net, keys, network, &seen.identity.read, req).await?;
     if let Some(reviewed) = &req.reviewed_payout
         && plan.expected.as_ref() != Some(reviewed)
     {
@@ -205,15 +205,17 @@ async fn plan(
     net: &impl MnWithdrawNet,
     keys: &impl WalletKeys,
     network: Network,
-    identity: &Identity,
+    read: &Proved<Option<Identity>>,
     req: &Request,
 ) -> Result<Plan, WithdrawalError> {
+    let (Some(identity), Some(window)) = (&read.value, window_of(read)) else {
+        return Err(WithdrawalError::NoIdentity);
+    };
     let (owner, payout) = held(keys, identity).await?;
     let (view, purpose, script, expected) = match req.key {
         WithdrawalKeyChoice::Owner => {
             let view = owner.ok_or(WithdrawalError::KeyMissing)?;
             // Drive's window must pay somewhere, or Drive refuses (F3).
-            let window = window(identity);
             let paid = window.script()?.clone();
             (view, Purpose::OWNER, None, Some(paid))
         }

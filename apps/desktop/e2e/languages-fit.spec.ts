@@ -1,14 +1,47 @@
+import { FIXTURE_FILES } from "../src/fixture/settings";
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import { test } from "@playwright/test";
+import { test, type Page } from "@playwright/test";
+import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { expectLanguagesFit } from "./languageFit";
-import { STATES } from "./sweepStates";
+import { STATES as SWEPT, type State } from "./sweepStates";
 
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
+
+const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+const STATES: Record<string, State> = {
+  ...SWEPT,
+  "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  "import-refused": {
+    scenario: "funded",
+    go: async (page) => {
+      await navigate(page, "settings");
+      await page.getByTestId("settings-tabs-backups").click();
+      await page.getByTestId("settings-import-file").click();
+      await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-inspect").click();
+      await page.getByTestId("settings-import-error").waitFor();
+    },
+  },
+  "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
+  "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
+  "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "sheet-withdraw-all-newer-platform": {
+    scenario: "mn-evonodes-keys",
+    clock: true,
+    go: async (page) => {
+      await page.getByTestId("sidebar-masternodes").click();
+      await page.evaluate(() => void (window.__dwFixture!.world.masternodes.newerPlatform = true));
+      await page.getByTestId("mn-summary-withdraw-all").click();
+      await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
+    },
+  },
+};
 
 const SIZES = [
   { width: 1280, height: 820 },

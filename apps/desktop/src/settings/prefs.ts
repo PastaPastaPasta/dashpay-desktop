@@ -8,6 +8,7 @@ import type { LaunchInfo, UiSettings } from "../api/generated/types";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { setGiftCardsDecided } from "../explore/removed";
 import { languageReady, resolveLanguage } from "../i18n";
+import { sellersRefused, setSellersRefused } from "../services/agreed";
 
 /** The per-network gift card provider lists: a change to one is a choice Spend & buy keeps. */
 const GIFT_KEYS = ["giftCardsNetworks", "ctxGiftCardsNetworks", "bitrefillGiftCardsNetworks", "cardsrelayGiftCardsNetworks"] as const;
@@ -56,7 +57,10 @@ export function savePrefs(backend: Backend, launch: LaunchInfo, patch: Partial<U
   return write.then(
     (prefs) => {
       settled();
-      decided.forEach(setGiftCardsDecided);
+      for (const net of decided) {
+        setGiftCardsDecided(net);
+        if (sellersRefused(net)) setSellersRefused(net, false);
+      }
       ui.set({ prefs, theme: launch.theme ?? prefs.theme });
       return prefs;
     },

@@ -2110,7 +2110,9 @@ fn bad_proposal(i: u32) -> GovernanceObject {
 
 /// Announces `h` as `h_kind`, never answers that `getdata`, and keeps
 /// delivering: every 200 ms it announces and sends a fresh invalid object
-/// (refused without penalty, but a delivery).
+/// (refused without penalty, but a delivery). It starts once it answered its
+/// own sync: one announced before belongs to the sync, which then fails if
+/// this peer is too slow to deliver it.
 async fn keepalive_peer(mock: MockPeer, h: [u8; 32], h_kind: u32) {
     let mut conn = mock.accept().await.unwrap();
     let item = InvItem {
@@ -2119,6 +2121,7 @@ async fn keepalive_peer(mock: MockPeer, h: [u8; 32], h_kind: u32) {
     };
     conn.send("inv", &encode_inv(&[item])).await.unwrap();
     let mut n = 0u32;
+    let mut answered = false;
     let mut tick = tokio::time::interval(Duration::from_millis(200));
     loop {
         tokio::select! {
@@ -2127,6 +2130,7 @@ async fn keepalive_peer(mock: MockPeer, h: [u8; 32], h_kind: u32) {
                 match msg.command.as_str() {
                     commands::MNGOVERNANCESYNC if msg.payload[..32] == [0; 32] => {
                         send_status(&mut conn, SSC_GOVOBJ, 0).await;
+                        answered = true;
                     }
                     commands::MNGOVERNANCESYNC if msg.payload[32..] != object_fetch_filter()[..] => {
                         send_status(&mut conn, SSC_GOVOBJ_VOTE, 0).await;
@@ -2144,7 +2148,7 @@ async fn keepalive_peer(mock: MockPeer, h: [u8; 32], h_kind: u32) {
                     _ => {}
                 }
             }
-            _ = tick.tick() => {
+            _ = tick.tick(), if answered => {
                 let b = bad_proposal(n);
                 n += 1;
                 let item = InvItem { kind: INV_GOVERNANCE_OBJECT, hash: b.hash() };

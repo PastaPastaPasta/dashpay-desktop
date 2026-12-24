@@ -23,6 +23,7 @@ use dw_engine::{
 use dw_vault::SignerError;
 
 use super::{AppError, ErrorCode, ErrorData, codes};
+use crate::api::vault::{GrantPurposeSpec, PaymentTarget};
 
 codes! {
     /// `SignerError`: the vault signer refused or failed. dw-ffi folds these
@@ -246,10 +247,24 @@ impl From<ConsoleFailure> for AppError {
                 }),
             ),
             F::NotAvailable(_) => (ConsoleCode::NotAvailable.into(), None),
-            F::AuthorizationRequired { purpose, wallet } => (
+            F::AuthorizationRequired {
+                purpose,
+                wallet,
+                payment,
+            } => (
                 ConsoleCode::AuthorizationRequired.into(),
                 Some(ErrorData::Authorize {
-                    purpose: Box::new(purpose.into()),
+                    purpose: Box::new(match payment {
+                        Some(p) => GrantPurposeSpec::Payment {
+                            max_duffs: purpose.quick_unlock_value().unwrap_or(0),
+                            to: PaymentTarget::Address {
+                                address: p.address,
+                                amount_duffs: p.amount,
+                                subtract_fee: p.subtract_fee,
+                            },
+                        },
+                        None => purpose.into(),
+                    }),
                     wallet_id: wallet.map(|w| w.to_string()),
                 }),
             ),

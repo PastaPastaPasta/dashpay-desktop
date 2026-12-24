@@ -125,7 +125,7 @@ test("two columns, from the first two-column width: a loading card keeps no room
       if (pool.toggle) await page.getByTestId(pool.toggle).click();
       await page.getByTestId(pool.loading).waitFor();
       expect(await page.locator(".receive-columns").evaluate((g) => getComputedStyle(g).gridTemplateColumns.split(" ").length), `${pool.card} ${width}`).toBe(2);
-      expect(await page.getByTestId(pool.card).evaluate((el) => [...el.querySelectorAll(".is-room")].map((room) => getComputedStyle(room).display)), `${pool.card} ${width}`).toEqual(Array(pool.toggle ? 3 : 2).fill("none"));
+      expect(await page.getByTestId(pool.card).evaluate((el) => getComputedStyle(el, "::after").content), `${pool.card} ${width}`).toBe("none");
     }
 });
 
@@ -136,6 +136,6 @@ test("an address that cannot be read: the card says so, and keeps no room for an
     await page.getByTestId("sidebar-receive").click();
     if (pool.toggle) await page.getByTestId(pool.toggle).click();
     await expect(page.getByTestId(pool.card).getByRole("alert")).toBeVisible();
-    await expect(page.getByTestId(pool.card).locator(".is-room"), pool.card).toHaveCount(0);
+    expect(await page.getByTestId(pool.card).evaluate((el) => getComputedStyle(el, "::after").content), pool.card).toBe("none");
   }
 });

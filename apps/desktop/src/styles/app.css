@@ -5493,16 +5493,12 @@ select.verbatim,
   justify-content: center;
 }
 
-/* One column (the grid above holds two from 2 × 340 + 16 px = 696): while the address loads, the card holds the
-   address line, button row and (Platform) note unseen, so they do not push the page down when they come. */
-.receive-card > .is-room {
+/* While the address is read (Receive.tsx `Room`): what comes with it, hidden, in the card's own flow. */
+.receive-room {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
   visibility: hidden;
-}
-
-@container receive (inline-size >= 696px) {
-  .receive-card > .is-room {
-    display: none;
-  }
 }
 
 :where(:root[data-layout="compact"]) .receive-columns > .receive-card > .shielded-receive-scan {
@@ -5598,9 +5594,10 @@ select.verbatim,
   }
 }
 
-/* The tile says why Copy link waits, so its reason line takes no room in the row; the button keeps it as its
-   description and title. */
-.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why {
+/* The tile says why Copy link waits; while the address or the username setting is read, Create gives no reason of its
+   own (`data-reading`). Their reason lines take no room in the row; the button keeps it as its description and title. */
+.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why,
+:where(:root:not([data-layout="compact"])) .request-form .card-actions > [data-reading] + .dash-button-why {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -12982,7 +12979,7 @@ details[open]:not(.row-menu) > summary::before,
 .connect-entry-scan {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
@@ -13816,11 +13813,6 @@ html[data-native-scan] .app-under-switch > * {
 
 .qr-sources.is-compact .dash-button {
   padding-inline: var(--dw-space-s);
-}
-
-/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
-.claim-qr-footer {
-  margin-top: var(--dw-space-m);
 }
 
 /* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window
