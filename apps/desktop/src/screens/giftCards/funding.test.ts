@@ -609,7 +609,7 @@ describe("a payment whose app closed while its Dash moved", () => {
       expect(waits?.fundedBy?.credits).toBeNull();
 
       kept.splice(0, 1, ...after);
-      const stale = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), waits!.fundedBy!, null, soon(), said, noWait, undefined, ORDER);
+      const stale = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), waits!.fundedBy!, null, Date.now() + 1_000, said, noWait, undefined, ORDER);
       await expect(stale).rejects.toMatchObject({ text: "The payment changed. Review it again." });
       expect((await review(a, noCoins, ORDER))?.fundedBy?.credits).toBe(ALL);
     }
