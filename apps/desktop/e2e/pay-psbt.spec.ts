@@ -48,7 +48,7 @@ async function enter(page: Page) {
 async function landsInPsbt(page: Page, from: number) {
   await expect(page.getByTestId("tools-tabs-psbt")).toHaveAttribute("aria-selected", "true");
   await expect(page.getByTestId("psbt-message")).toHaveText("The PSBT has been copied to the clipboard. You can also save it.");
-  await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50000000 tDASH to ${PAYEE}`);
+  await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50 tDASH to ${PAYEE}`);
   await expect(page.getByTestId("psbt-copy")).toBeEnabled();
   await expect(page.getByTestId("psbt-save")).toBeEnabled();
   expect(await copied(page)).toMatch(/^[A-Za-z0-9+/]+=*$/);
@@ -83,7 +83,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(sheet).toContainText("Nothing is signed or sent: this creates a PSBT");
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50000000");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.50");
     await expect(page.getByTestId("pay-confirm-unsigned")).toHaveClass(/dash-button-filledBlue/);
     expect(await seriousAxeViolations(page)).toEqual([]);
 

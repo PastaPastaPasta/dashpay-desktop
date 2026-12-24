@@ -114,7 +114,7 @@ function TradeActionsOf({
     </>
   ) : name.price !== null ? (
     <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy" disabled={trade.busy} onClick={show("buy")}>
-      {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
+      {t("marketplace.action.buy", { price: `${fmt.exact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
     </DashButton>
   ) : null;
   return (
@@ -181,7 +181,7 @@ export function MarketplaceDetail({
         {name.price != null && (
           <>
             <dt>{t("marketplace.detail.price")}</dt>
-            <dd>{fmt.compact(creditsToDuffs(name.price))} {fmt.name}</dd>
+            <dd>{fmt.exact(creditsToDuffs(name.price))} {fmt.name}</dd>
           </>
         )}
         {name.createdAtMs != null && (

@@ -11,7 +11,7 @@ import { useBackend, useLockStatus, useReceiveAddress } from "../../api/queries"
 import { ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
-import type { Display } from "../../format/display";
+import { fieldAmount, type Display } from "../../format/display";
 import { useT } from "../../i18n";
 import { canAttach, formatCredits, keyRoles, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useEvonodeCredits } from "../../masternodes/queries";
@@ -195,11 +195,11 @@ function RecordStatus({ record, history, shown, busy, update, historical = false
   return (
     <div className="mg-notice mg-notice-info" data-testid={`mn-withdraw-${record.state}`}>
       <strong role="status">{t(`${P}.status.${record.state}`)}{record.documentStatus && ` · ${t(`${P}.document.${record.documentStatus}`)}`}</strong>
-      <p>{shown.briefLine(record.expectedDuffs)} → <bdi className="mono">{record.paidTo ?? record.destination}</bdi></p>
+      <p>{shown.withUnit(record.expectedDuffs)} → <bdi className="mono">{record.paidTo ?? record.destination}</bdi></p>
       {record.state === "refused" && <p>{record.stateReason}</p>}
       {record.paidTo && record.paidTo !== record.destination && <p>{t(`${P}.redirected`)}</p>}
       {record.lateProofLink && <p>{record.lateProofLink === record.id ? t(`${P}.lateSelf`) : t(`${P}.lateProof`, {
-        payment: winner ? `${shown.briefLine(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
+        payment: winner ? `${shown.withUnit(winner.expectedDuffs)} → ${winner.paidTo ?? winner.destination ?? winner.id}` : record.lateProofLink,
       })}</p>}
       {open && <p>{t(`${P}.duplicate`)}</p>}
       {(settling || open) && (
@@ -337,7 +337,7 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
         <label className="mg-field">{t(`${P}.amount`, { unit: shown.name })}
           <input inputMode="decimal" data-testid="mn-withdraw-amount" value={amount} placeholder={shown.placeholder} onChange={(event) => setAmount(event.target.value)} />
         </label>
-        <DashButton variant="tintedBlue" size="small" data-testid="mn-withdraw-max" onClick={() => setAmount(shown.full(creditsToDuffs(quote.claimableCredits)))}>{t(`${P}.max`)}</DashButton>
+        <DashButton variant="tintedBlue" size="small" data-testid="mn-withdraw-max" onClick={() => setAmount(fieldAmount(shown, creditsToDuffs(quote.claimableCredits)))}>{t(`${P}.max`)}</DashButton>
       </div>
       {owner ? <div className="mg-field">{t(`${P}.fixed`)}<bdi className="mono">{destination.address}</bdi></div>
         : <PayoutAddress walletId={walletId} to={to} setTo={(value) => { setTo(value); setError(null); }} />}

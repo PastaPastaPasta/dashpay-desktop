@@ -33,7 +33,7 @@ test("a Core top-up shows the InstantSend funds that can fund it", async ({ page
     wallet.summary = { ...wallet.summary, balances };
     f.emit({ kind: "balances", network: "testnet", walletId: wallet.summary.walletId, balances });
   });
-  await expect(page.getByTestId("topup-source-core")).toContainText("0.45678912");
+  await expect(page.getByTestId("topup-source-core")).toContainText("0.4567");
 });
 
 async function openTopUp(page: Page, theme: Theme, nextTopUp?: "held" | "pending" | "failed", sendsActive = true) {
