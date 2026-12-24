@@ -35,8 +35,8 @@ export function tokenUnits(text: string, decimals: number): string | null {
   const typed = typedTokens(text);
   if (typed === null) return null;
   const [whole, places = ""] = typed.split(".");
-  // Zeros past the token's decimals say nothing more: "1.2340" is how 1.234 is written where points group.
-  const fraction = places.length > decimals ? places.replace(/0+$/, "").padEnd(decimals, "0") : places;
+  // Where points group, "1.2340" is how 1.234 is written: only there do zeros past the token's decimals count for nothing.
+  const fraction = places.length > decimals && amountSeparators().group === "." ? places.replace(/0+$/, "").padEnd(decimals, "0") : places;
   if (fraction.length > decimals) return null;
   const units = BigInt(whole + fraction.padEnd(decimals, "0"));
   return units > 0n && units < 1n << 64n ? String(units) : null;

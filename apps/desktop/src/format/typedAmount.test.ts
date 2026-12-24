@@ -91,6 +91,7 @@ describe("every reader of a typed amount", () => {
       ui.set({ prefs: { ...ui.get().prefs, language } });
     }
     expect(tokenUnits("1.234", 4)).toBe("12340");
+    expect([tokenUnits("10.000", 2), tokenUnits("1.000", 0)], "a thousand to some, more decimals than the token has").toEqual([null, null]);
   });
 
   it("the app's keypad adds no point to a pasted comma", () => {

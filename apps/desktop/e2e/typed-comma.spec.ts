@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { full } from "../src/format/amount";
 import { minorToDuffs } from "../src/format/fiat";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { fixtureUrl } from "./helpers";
 import { PAYEE } from "./wallet";
 
@@ -94,11 +95,45 @@ test("Receive's request and Activity's smallest amount take a comma", async ({ p
   await page.getByTestId("sidebar-receive").click();
   await page.getByTestId("request-amount").fill("0,25");
   await page.getByTestId("request-create").click();
-  await expect(page.getByTestId("receive-request-column")).toContainText("0.25");
+  await expect(page.getByTestId("request-uri")).toContainText("?amount=0.25");
+  await page.keyboard.press("Escape");
   await page.getByTestId("sidebar-activity").click();
   const min = page.getByTestId("tx-min-amount");
   await min.fill("1,000");
   await expect(min).toHaveAttribute("aria-invalid", "true");
   await min.fill("0,5");
   await expect(min).toHaveAttribute("aria-invalid", "false");
+});
+
+test("a token amount: Review names it as it is sent", async ({ page }) => {
+  await open(page, "dashpay-tokens");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
+  await page.getByTestId("pay-tokens").click();
+  const row = page.locator('[data-testid=tokens-row][data-token="GEMtokenFixture1111111111111111111111111111"]');
+  await row.getByTestId("tokens-shielded-balance").waitFor();
+  await row.click();
+  await page.getByTestId("token-send").click();
+  await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
+  await page.getByTestId("token-send-amount").fill("1,000");
+  await expect(page.getByTestId("token-send-review")).toBeDisabled();
+  await page.getByTestId("token-send-amount").fill("12,5");
+  await page.getByTestId("token-send-review").click();
+  await expect(page.getByTestId("token-send-sheet")).toContainText("12.5");
+  await expect(page.getByTestId("token-send-sheet")).not.toContainText("12,5");
+});
+
+test("a shared masternode's setup takes the share it says is left, in German", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await open(page, "sh-capability-active", "&lang=de");
+  await page.getByTestId("sidebar-masternodes").click();
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-start-continue").click();
+  await page.getByTestId("sh-setup-add").click();
+  await page.getByTestId("sh-setup-amount-0").fill("333,3333");
+  await page.getByTestId("sh-setup-amount-1").fill("333.333");
+  await page.getByTestId("sh-setup-amount-2").fill("");
+  const total = page.getByTestId("sh-setup-total");
+  await expect(total).toContainText("333.3337");
+  await page.getByTestId("sh-setup-amount-2").fill("333.3337");
+  await expect(total).not.toContainText("333");
 });
