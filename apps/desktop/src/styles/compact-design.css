@@ -2442,6 +2442,10 @@
     min-width: min-content;
   }
 
+  [data-layout="compact"] .page-overview .hero-band .hero-breakdown > .breakdown-room {
+    min-width: 0;
+  }
+
   [data-layout="compact"] .page-overview .hero-band .hero-breakdown > :is(.breakdown-cell, .breakdown-slot):first-child {
     border-radius: 0;
     border-start-start-radius: var(--ph-radius-card);
