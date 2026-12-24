@@ -90,6 +90,7 @@ test("a failed Platform-address pass of the wallet is never Synced", async ({ pa
 test("a DashPay start Platform left unanswered says it tries again, not at the next start", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-look-failed", "light"));
   await page.getByTestId("toolbar").waitFor();
+  await expect(page.getByTestId("dashpay-card")).toContainText("DashPay Desktop looks again shortly.");
   await expect(page.getByTestId("status-state")).toHaveText("Platform isn't synced yet");
   await page.getByTestId("status-sync").click();
   await expect(page.getByTestId("sync-item-platform")).toContainText("Not synced yet. It tries again shortly.");
@@ -101,6 +102,7 @@ test("Platform waits for the Dash network while that still syncs, and nothing re
   await page.getByTestId("status-sync").click();
   await expect(page.getByTestId("sync-item-core")).toContainText("Syncing…");
   await expect(page.getByTestId("sync-item-platform")).toContainText("Waiting for the Dash network");
+  await expect(page.getByTestId("dashpay-card")).toContainText("Waiting for the Dash network");
   await expect(page.getByTestId("sync-sheet")).not.toContainText(/tries again|finish/);
 });
 

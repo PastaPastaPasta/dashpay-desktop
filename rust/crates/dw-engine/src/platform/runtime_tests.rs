@@ -1,7 +1,7 @@
 //! Bring-up internals: the status mapping, the local markers and the
 //! cadence. The end-to-end behaviour is in `tests/e0_05_bringup.rs`.
 
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, Mutex, MutexGuard, OnceLock, Weak};
 use std::time::{Duration, Instant};
 
@@ -11,6 +11,7 @@ use platform_wallet::manager::startup::WalletStartupStatus;
 use zeroize::Zeroizing;
 
 use super::bringup::{CREATED_HERE_KEY, NO_IDENTITY_KEY};
+use super::errors::PlatformError;
 use super::runtime::{CONTACT_DRAIN_BACKOFF, TestPause, guard, prompt_free};
 use super::{PlatformCadence, SpvState, StartupStatus};
 use crate::{
@@ -219,12 +220,42 @@ fn the_cadence_paces_the_loops() {
     .unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(60));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
+    // The phone app comes back and leaves: the contest's pace stays.
+    for (visible, every) in [(true, 15), (false, 60)] {
+        s.set_window_visible(visible).unwrap();
+        let interval = manager.dashpay_sync().interval();
+        assert_eq!(interval, Duration::from_secs(every));
+        assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(60));
+    }
     s.set_platform_cadence(PlatformCadence::default()).unwrap();
     assert_eq!(manager.dashpay_sync().interval(), Duration::from_secs(15));
     assert_eq!(manager.dpns_sync().interval(), Duration::from_secs(600));
     // Nothing runs before SPV does.
     s.dashpay_sync_soon().unwrap();
     assert!(!manager.dashpay_sync().is_syncing());
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
+/// A balance that went stale meanwhile is refreshed when the user is back,
+/// not when they leave, nor at the next turn of the 60 s timer.
+#[test]
+fn coming_back_refreshes_a_stale_balance() {
+    let _serial = serial();
+    let dir = dw_testutil::private_tempdir();
+    let (engine, s, _) = started_with_identity(dir.path());
+    let refreshes = Arc::new(AtomicUsize::new(0));
+    let seen = Arc::clone(&refreshes);
+    *guard(&s.platform.balances.test_refresh) = Some(Arc::new(move |_, _| {
+        seen.fetch_add(1, Ordering::SeqCst);
+        Err(PlatformError::Unavailable)
+    }));
+    s.set_window_visible(false).unwrap();
+    std::thread::sleep(Duration::from_secs(1));
+    assert_eq!(refreshes.load(Ordering::SeqCst), 0, "left");
+    s.set_window_visible(true).unwrap();
+    wait_until("the refresh", Duration::from_secs(10), || {
+        refreshes.load(Ordering::SeqCst) > 0
+    });
     engine.block_on(engine.shutdown()).unwrap();
 }
 

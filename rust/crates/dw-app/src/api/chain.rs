@@ -19,7 +19,10 @@ use crate::dto::{NetworkInfo, SyncStatus, mirror_enum};
 use crate::ipc::commands;
 use crate::state::{AppState, parse_wallet_id};
 
-pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
+pub(crate) const EXCLUDED: &[(&str, &str)] = &[(
+    "NetworkSession::set_window_visible",
+    "internal: the phone apps' lifecycle events call it (shell::mobile)",
+)];
 
 /// A connected SPV peer. dash-spv reports only addresses: the other fields
 /// are `null`.

@@ -39,6 +39,7 @@ const inputs = (over: Partial<DashPayInfoInputs> = {}): DashPayInfoInputs => ({
   watchOnly: false,
   status: READY,
   sync: sync(),
+  awaitsNetwork: false,
   syncError: null,
   quorumSource: undefined,
   trustedOnly: false,
@@ -112,10 +113,14 @@ describe("the card's state (D2)", () => {
         state: "failed",
         tone: "danger",
         headline: COPY.lookFailed.title,
-        line: COPY.lookFailed.message,
+        line: startup === "partialAccountsPending" ? COPY.lookFailed.message : "DashPay Desktop looks again shortly.",
         // n7: a pass does not look for the identity again.
         syncNow: { disabled: true, note: INFO_COPY.heldNoIdentityYet },
       });
+      // Before masternode sync nothing on Platform can be verified, so it waits.
+      const waits = dashpayInfo(inputs({ sync: sync({ startup }), status: { kind: "startupIncomplete", startup }, awaitsNetwork: true }));
+      if (startup === "partialAccountsPending") expect(waits.state).toBe("failed");
+      else expect(waits, startup).toMatchObject({ state: "starting", tone: "neutral", headline: COPY.looking.title, line: "Waiting for the Dash network", syncNow: { disabled: true } });
       // The status unread: the bring-up's outcome decides (D7).
       expect(stateOf({ sync: sync({ startup }), status: undefined }), startup).toBe("failed");
     }

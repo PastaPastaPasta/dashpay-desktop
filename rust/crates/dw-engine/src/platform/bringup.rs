@@ -270,6 +270,14 @@ impl Looks {
         }
     }
 
+    /// Wallet `id` is brought up anew: from the first pause again, not the
+    /// one it had before it was closed.
+    pub(super) fn restart(&mut self, id: &WalletId) {
+        if let Some(look) = self.0.get_mut(id) {
+            *look = Look::new(1, look.at_sync);
+        }
+    }
+
     pub(super) async fn next(&self) {
         match self.0.values().map(|look| look.at).min() {
             Some(at) => tokio::time::sleep_until(at).await,
@@ -684,8 +692,7 @@ impl NetworkSession {
                 PlatformSignal::ContactAccountsQueued(id) => (vec![id], Job::Drain),
                 PlatformSignal::WalletAdded(id) | PlatformSignal::Readmit(id) => {
                     admitted.insert(id, this.platform.stamp());
-                    // Not at the pause it had before it was closed.
-                    looks.0.remove(&id);
+                    looks.restart(&id);
                     // Its open contests are adopted at once.
                     contests_at = Some(contests_floor.max(Instant::now()));
                     (vec![id], Job::BringUp)

@@ -3234,6 +3234,21 @@ fn an_unanswered_bring_up_runs_again_until_it_is_answered() {
         assert_eq!(at, [30, 90, 210, 450, 930, 1530, 2130, 2730]);
         assert_eq!(runs, 5);
 
+        // Readmitted, it is run again from the first pause, five times more.
+        looks.note(&s.platform, ids, true);
+        looks.restart(&behind_contacts);
+        let started = tokio::time::Instant::now();
+        let mut at = Vec::new();
+        while started.elapsed() < Duration::from_secs(3600) {
+            looks.next().await;
+            let due = looks.take_due(platform, &ids);
+            if due.contains(&behind_contacts) {
+                at.push(started.elapsed().as_secs());
+            }
+            looks.note(&s.platform, due, false);
+        }
+        assert_eq!(at, [30, 90, 210, 450, 930]);
+
         // Found unanswered after sync, then incomplete behind contact work,
         // as that wallet's bring-up would leave it: not run again.
         let mut late = Looks::default();

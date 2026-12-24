@@ -1531,15 +1531,36 @@ impl NetworkSession {
     /// Paces the loops (§3.2 "Cadence"); an unanswered bring-up is not run
     /// again by itself while hidden. Nothing in flight is touched, nor SPV.
     /// On the way back each loop is at the visible pace again at once
-    /// ([`Self::keep_pace`]).
+    /// ([`Self::keep_pace`]), and stale balances are refreshed.
+    ///
+    /// Only the phone apps report being hidden: a desktop wallet goes on in
+    /// the tray, its reruns at their growing pauses.
     pub fn set_platform_cadence(&self, cadence: PlatformCadence) -> Result<(), EngineError> {
+        self.change_cadence(|c| *c = cadence)
+    }
+
+    /// [`Self::set_platform_cadence`] for the window alone: a contest's last
+    /// hour goes on at its own pace.
+    pub fn set_window_visible(&self, visible: bool) -> Result<(), EngineError> {
+        self.change_cadence(|c| c.window_visible = visible)
+    }
+
+    fn change_cadence(&self, change: impl FnOnce(&mut PlatformCadence)) -> Result<(), EngineError> {
         let _op = self.try_enter()?;
         let manager = self.manager()?;
-        let before = std::mem::replace(&mut *guard(&self.platform.cadence), cadence);
+        let (before, cadence) = {
+            let mut cadence = guard(&self.platform.cadence);
+            let before = *cadence;
+            change(&mut cadence);
+            (before, *cadence)
+        };
         self.apply_cadence(&manager);
         self.platform.visible.send_replace(cadence.window_visible);
         if cadence.window_visible && !before.window_visible {
             self.platform.returns.fetch_add(1, Ordering::SeqCst);
+            if self.platform.is_running() {
+                self.kick_balance_pass();
+            }
             let dashpay = Arc::downgrade(&manager.dashpay_sync_arc());
             let last = dashpay.clone();
             self.keep_pace(
@@ -1569,7 +1590,9 @@ impl NetworkSession {
                         }
                     });
                     async move {
-                        let _ = pass.await;
+                        if let Err(e) = pass.await {
+                            tracing::warn!(error = %e, "a Platform address pass did not end");
+                        }
                     }
                 },
             );

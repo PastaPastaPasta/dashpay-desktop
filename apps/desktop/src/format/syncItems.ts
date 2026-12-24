@@ -41,7 +41,7 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
 
 /** Platform's and Shielded's answers verify only against the masternode list, which needs the headers
  * (the engine's `masternodes_synced`). The look through the wallet's blocks after it holds neither. */
-function awaitsMasternodes(sync: SyncStatus | undefined): boolean {
+export function awaitsMasternodes(sync: SyncStatus | undefined): boolean {
   if (!sync?.running) return true;
   return isSyncing(sync) && !(["headers", "masternodes"] as const).every((name) => sync.phases.some((p) => p.phase === name && p.done));
 }
@@ -55,7 +55,7 @@ export function besideNetwork(sync: SyncStatus | undefined, i: SyncItem | null):
 
 /** The bring-up outcomes Platform left unanswered: the engine runs it again by itself, at most ten
  * minutes apart (DASHPAY §3.2). */
-const PLATFORM_UNANSWERED: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"]);
+export const PLATFORM_UNANSWERED: ReadonlySet<StartupStatus> = new Set(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"]);
 
 /** The contacts' accounts, which the session goes on building after the bring-up ended (bringup.rs
  * `after_contact_accounts_queued`); `null` when the outcome is about something else. */
