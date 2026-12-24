@@ -313,6 +313,15 @@
   font-size: min(var(--dw-type-caption1-medium-size), max(11px, 3.3vw));
 }
 
+/* The top bar's title keeps clear of its buttons; Android's is larger. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .compact-topbar-title {
+  font-size: min(var(--ph-headline-size), 5.1vw);
+}
+
+[data-layout="compact"][data-os="android"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .compact-topbar > .compact-back + .compact-topbar-title {
+  font-size: min(calc(22rem / 16), 6.9vw);
+}
+
 /* The recovery phrase's one German word, with the row's chevron after it. */
 [data-layout="compact"]:lang(de) .page-settings .settings-card [data-testid$="-phrase"] > .ph-item-title {
   font-size: min(var(--dw-type-body-size), 5vw);
