@@ -290,6 +290,9 @@ fn coming_back_refreshes_a_stale_balance() {
     let _serial = serial();
     let dir = dw_testutil::private_tempdir();
     let (engine, s, _) = started_with_identity(dir.path());
+    wait_until("SPV", Duration::from_secs(30), || {
+        s.spv_state().unwrap() == SpvState::Running
+    });
     let refreshes = Arc::new(AtomicUsize::new(0));
     let seen = Arc::clone(&refreshes);
     *guard(&s.platform.balances.test_refresh) = Some(Arc::new(move |_, _| {
