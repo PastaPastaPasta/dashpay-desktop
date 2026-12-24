@@ -22,12 +22,19 @@ const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", the
   },
 });
 
+/** Two payments into Shielded whose Dash was used, with no sign that they arrived. */
+const unconfirmed = (name: string, open: (p: Page) => Promise<void>): Case => ({ name: `payment-unconfirmed-${name}`, scenario: "shielded-payment-unconfirmed", open });
+const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
   stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
   stuckAdd("repair-payment-stopped", "stopped"),
   stuckAdd("repair-coins-uncounted", "uncounted"),
+  unconfirmed("home", (p) => p.getByTestId("pending-unconfirmed").first().waitFor()),
+  unconfirmed("list", async (p) => void (await p.getByTestId("breakdown-shielded").tap(), await p.getByTestId("pending-unconfirmed-note").first().waitFor())),
+  unconfirmed("details", async (p) => void (await p.locator(UNCONFIRMED_ROW).first().tap(), await p.getByTestId("tx-detail-unconfirmed").waitFor())),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
