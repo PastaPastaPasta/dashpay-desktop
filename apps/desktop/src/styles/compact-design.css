@@ -715,7 +715,8 @@
    pixel too, and that is enough for an ellipsis. */
 [data-layout="compact"] .hero-sync-track {
   position: relative;
-  flex: 0 1000000 44px;
+  flex: 0 1000000 auto;
+  width: 44px;
   min-width: 0;
   height: 4px;
   overflow: hidden;

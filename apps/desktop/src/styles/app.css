@@ -972,7 +972,8 @@ select.verbatim,
 }
 
 .status-progress {
-  flex: 0 1000000 var(--dw-layout-status-progress-width);
+  flex: 0 1000000 auto;
+  width: var(--dw-layout-status-progress-width);
   min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
