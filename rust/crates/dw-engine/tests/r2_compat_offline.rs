@@ -306,6 +306,44 @@ fn test_qt_106_import_wallet_dat() {
     );
 }
 
+/// Looking at the file says it already, before a passphrase or a name is asked.
+#[test]
+fn test_qt_106_a_wallet_dat_dash_core_has_not_finished_is_told_from_a_damaged_one() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let not_flushed = |path: &Path| {
+        let inspected = inspect_wallet_file(path);
+        let imported = e.block_on(s.import_wallet_dat(path.into(), None, ImportOptions::default()));
+        for refused in [inspected.err(), imported.err()] {
+            assert!(
+                matches!(
+                    refused,
+                    Some(EngineError::Compat(CompatFailure::NotFlushed(_)))
+                ),
+                "{refused:?}"
+            );
+        }
+    };
+    let sqlite = dir.path().join("wallet.dat");
+    std::fs::copy(testdata("compat/walletdat/desc_plain.dat"), &sqlite).unwrap();
+    assert!(inspect_wallet_file(&sqlite).is_ok());
+    for beside in ["wallet.dat-wal", "wallet.dat-journal"] {
+        let log = dir.path().join(beside);
+        std::fs::write(&log, [1u8; 32]).unwrap();
+        not_flushed(&sqlite);
+        std::fs::remove_file(log).unwrap();
+    }
+    let legacy = dir.path().join("legacy.dat");
+    let mut bytes = std::fs::read(testdata("compat/walletdat/bdb_hd_plain.dat")).unwrap();
+    std::fs::write(&legacy, &bytes).unwrap();
+    assert!(inspect_wallet_file(&legacy).is_ok());
+    // The first page's log number, which Dash Core resets when it has written everything.
+    bytes[0] = 9;
+    std::fs::write(&legacy, &bytes).unwrap();
+    not_flushed(&legacy);
+}
+
 /// Dash Core v24.0.2 regtest wallets (`createwallet` with `descriptors=false`,
 /// `upgradetohd`, `encryptwallet`). The first receive addresses are the ones
 /// Core's `dumpwallet` recorded for `m/44'/1'/0'/0/0` and `/1`.
@@ -370,6 +408,166 @@ fn test_qt_106_import_dash_core_bdb() {
             "yfd64jEpzzTLrHnR1wq3iiYXh68AiU8mcw",
         ]
     );
+}
+
+/// Dash Core v24.0.7 regtest descriptor wallets: what is outside the HD
+/// chains is reported, and an address past the 1000-address lookahead is
+/// derived.
+#[test]
+fn test_qt_106_descriptor_wallet_reports_other_keys_and_covers_issued_addresses() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, Some(b"vault pass"));
+    e.block_on(s.vault_op(|v| v.unlock(b"vault pass", UnlockScope::Full)))
+        .unwrap();
+    let import = |file: &str| {
+        e.block_on(s.import_wallet_dat(
+            testdata(&format!("compat/walletdat/{file}")),
+            None,
+            ImportOptions::default(),
+        ))
+        .unwrap()
+    };
+    let migrated = import("desc_core24_migrated_loose_key.dat");
+    assert_eq!(
+        (migrated.keys_not_imported, migrated.scripts_not_imported),
+        (1, 0)
+    );
+    let multisig = import("desc_core24_multisig.dat");
+    assert_eq!(
+        (multisig.keys_not_imported, multisig.scripts_not_imported),
+        (0, 1)
+    );
+    let far = import("desc_core24_far.dat");
+    // Only a wallet past the lookahead can't be restored from its phrase.
+    let wallets = s.wallet_infos().unwrap();
+    let past = |id| {
+        let wallet = wallets.iter().find(|w| w.wallet_id == id);
+        wallet.unwrap().legacy_issued
+    };
+    assert!(!past(migrated.wallet_id));
+    assert!(!past(multisig.wallet_id));
+    assert!(past(far.wallet_id));
+    assert_eq!((far.keys_not_imported, far.scripts_not_imported), (0, 0));
+    let receive = receive_addresses(&e, &s, far.wallet_id, 5000);
+    assert_eq!(receive[1002], "ya5LLCdK6BHn5uGX15chNzwF2wkweL2YVt");
+    assert!(receive.len() >= 2003, "{}", receive.len());
+}
+
+/// `listdescriptors true` output of a wallet that handed out this many
+/// receive and change addresses. It has no labels.
+fn listdescriptors_with_next(receive: u32, change: u32) -> Zeroizing<Vec<u8>> {
+    let mut listed: serde_json::Value = serde_json::from_slice(
+        &std::fs::read(testdata("compat/listdescriptors_plain.json")).unwrap(),
+    )
+    .unwrap();
+    for d in listed["descriptors"].as_array_mut().unwrap() {
+        match d["internal"].as_bool() {
+            Some(false) => d["next_index"] = receive.into(),
+            Some(true) => d["next_index"] = change.into(),
+            None => {}
+        }
+    }
+    Zeroizing::new(serde_json::to_vec(&listed).unwrap())
+}
+
+/// Every export for Dash Core keeps the range an imported file handed out,
+/// also of addresses with no label and no payment.
+#[test]
+fn test_qt_109_exports_keep_the_range_dash_core_handed_out() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(&dir.path().join("a"));
+    let s = open(&e, None);
+    let json = listdescriptors_with_next(1500, 1200);
+    let id = e
+        .block_on(s.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()))
+        .unwrap()
+        .wallet_id;
+    let export = |format, name: &str| {
+        let path = dir.path().join(name);
+        let grant = reveal_grant(&e, &s, id, Credential::None);
+        e.block_on(s.export_for_core(id, format, path.clone(), grant))
+            .unwrap();
+        path
+    };
+    let dump = std::fs::read_to_string(export(CoreExportFormat::DumpWallet, "d.txt")).unwrap();
+    let dump = dw_compat::dump::parse(&dump).unwrap();
+    assert_eq!(dump.issued(), (1500, 1200));
+    let dat = export(CoreExportFormat::WalletDat, "wallet.dat");
+    let dat = dw_compat::walletdat::read_sqlite(&dat).unwrap();
+    assert_eq!(dat.hd_accounts(), [(0, 1500, 1200)]);
+    let json = std::fs::read(export(CoreExportFormat::ImportDescriptorsJson, "i.json")).unwrap();
+    let json: serde_json::Value = serde_json::from_slice(&json).unwrap();
+    assert_eq!(json[0]["next_index"], 1500);
+    assert_eq!(json[1]["next_index"], 1200);
+}
+
+/// A `dumpwallet` file's keys outside the keypool reach past the lookahead
+/// too, and its keypool is not taken as handed out.
+#[test]
+fn test_qt_107_dump_addresses_past_the_lookahead_are_covered() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let dump = std::fs::read_to_string(testdata("dumpwallet/dump_hd_basic.txt")).unwrap();
+    let import = |text: String| {
+        let path = dir.path().join("dump.txt");
+        std::fs::write(&path, text).unwrap();
+        e.block_on(s.import_dump_wallet(path, ImportOptions::default()))
+    };
+    let key = dump.lines().find(|l| l.contains("hdkeypath=")).unwrap();
+    let wif = key.split(' ').next().unwrap();
+    let with_key = |index: u32| {
+        let line = format!(
+            "{wif} 1970-01-01T00:00:01Z change=1 # addr=x hdkeypath=m/44'/1'/0'/1/{index}\n"
+        );
+        dump.replacen("# End of dump", &format!("{line}# End of dump"), 1)
+    };
+    let too_large = import(with_key(100_000));
+    assert!(
+        matches!(
+            too_large,
+            Err(EngineError::Compat(CompatFailure::WalletTooLarge))
+        ),
+        "{too_large:?}"
+    );
+    let second = import(dump.replacen(
+        "# internal chain counter: ",
+        "# internal chain counter: 1\n# external chain counter: 1\n# internal chain counter: ",
+        1,
+    ));
+    assert!(
+        matches!(
+            second,
+            Err(EngineError::Compat(CompatFailure::ExtraHdAccount {
+                account: 1
+            }))
+        ),
+        "{second:?}"
+    );
+    let parsed = dw_compat::dump::parse(&dump).unwrap();
+    let (external, internal) = parsed.issued();
+    assert_eq!((external, internal), (4, 2));
+    let id = import(with_key(1500)).unwrap().wallet_id;
+    assert_eq!(
+        stored_setting(&s, id, "bip44.legacy_issued").as_deref(),
+        Some("4,1501")
+    );
+    assert!(chain_addresses(&e, &s, id, AddressChain::Change, 5000).len() >= 2501);
+}
+
+/// The counters of `listdescriptors` output reach past the lookahead too.
+#[test]
+fn test_qt_108_listdescriptors_counters_past_the_lookahead_are_covered() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(dir.path());
+    let s = open(&e, None);
+    let json = listdescriptors_with_next(4, 1500);
+    let id = e
+        .block_on(s.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()))
+        .unwrap()
+        .wallet_id;
+    assert!(chain_addresses(&e, &s, id, AddressChain::Change, 5000).len() >= 2500);
 }
 
 fn regtest_address(phrase: &str, pass: &str, path: &str) -> String {
@@ -1088,6 +1286,9 @@ fn test_qt_109_exports_for_dash_qt_read_back() {
     assert!(dat_report.key_count > 0);
     let dat = dw_compat::walletdat::read_sqlite(&dat_path).unwrap();
     assert!(dat.is_descriptor_wallet());
+    // The lookahead of an unused wallet is not handed out.
+    assert_eq!(dat.hd_accounts(), [(0, 0, 0)]);
+    assert_eq!(dump.issued(), (0, 0));
     assert_eq!(
         dat.hd_root(None).unwrap().master_pubkey,
         hd.xprv

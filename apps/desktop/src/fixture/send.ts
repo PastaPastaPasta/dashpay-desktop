@@ -340,7 +340,7 @@ const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout =
 
 export function feePolicy(): FeePolicy {
   return {
-    source: "minimumRelay",
+    source: "recommended",
     minRelayPerKb: MIN_FEE_PER_KB,
     maxCustomPerKb: MAX_FEE_PER_KB,
     maxTxFee: MAX_TX_FEE,
@@ -868,30 +868,36 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           assetLockSpendable: isAssetLockSpendable(coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
-    coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
+    coin_selection_summary: ({ walletId, outpoints, recipients, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
       const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
-      const pay = payAmounts.reduce((n, a) => n + a, 0);
-      const bytes = sizeOf(usable.length, payAmounts.length + 1);
-      let txFee = feeFor(bytes, rateOf(fee));
-      let change = Math.max(0, amount - pay - txFee);
-      const changeToFee = allChangeToFee || (change > 0 && change < DUST);
-      if (changeToFee) {
-        txFee += change;
-        change = 0;
-      }
+      const pay = recipients.reduce((n, r) => n + r.amount, 0);
+      const subtract = recipients.some((r) => r.subtractFee);
+      const sized = (outputs: number) => {
+        const bytes = sizeOf(usable.length, outputs);
+        return { bytes, fee: feeFor(bytes, rateOf(fee)) };
+      };
+      // Before an amount: a payment and its change are assumed, and no change is said.
+      const outputs = pay === 0 ? Math.max(2, recipients.length + 1) : recipients.length;
+      const [without, withChange] = [sized(outputs), sized(outputs + 1)];
+      const left = pay === 0 ? without.fee : amount - pay;
+      // A recipient that pays the fee leaves all of the rest as change (plan.rs).
+      const change = left - (subtract ? 0 : withChange.fee);
+      const makesChange = pay > 0 && !allChangeToFee && change > DUST;
+      const bytes = makesChange ? withChange.bytes : without.bytes;
+      const txFee = makesChange ? withChange.fee : Math.max(left, without.fee);
       return {
         quantity: usable.length,
         amount,
         bytes,
         fee: txFee,
         afterFee: Math.max(0, amount - txFee),
-        change,
-        changeToFee,
-        insufficientFunds: amount < pay + txFee,
+        change: makesChange ? change : 0,
+        changeToFee: !makesChange && left > without.fee,
+        insufficientFunds: left < (subtract ? 0 : without.fee),
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
         unavailable: outpoints.filter((_, i) => !found[i]),
       };

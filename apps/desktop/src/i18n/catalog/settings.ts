@@ -153,7 +153,11 @@ export const settings = {
     showFolder: "Show Folder",
     /** A backup was written; `path` is its file. */
     backedUp: "The backup was written to {path}.",
-    "backedUp@mobile": "The backup was saved. Keep it with your recovery phrase: you need its passphrase to restore it.",
+    "backedUp@mobile": "The backup was saved. Keep the file safe: you need its passphrase to restore it.",
+    /** A phone whose share sheet can't tell whether the backup left (Android), over `savedIt`. */
+    backedUpUnsure: "Did you save the backup? The app can't tell. Keep the file safe: you need its passphrase to restore it.",
+    /** The share sheet closed and sent the backup nowhere: the sheet offers it again. */
+    backupNotSaved: "The backup wasn't saved outside the app. Try again and choose where to save it.",
     /** A phone's share sheet that can't tell whether the backup left (Android): the user says it did. */
     savedIt: "I saved it",
     /** Show Folder before any automatic backup made the folder. */
@@ -178,15 +182,19 @@ export const settings = {
     noAutomaticYet: "No automatic backup yet.",
     /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
     phraseOnly: "Your recovery phrase is this wallet's backup.",
-    keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
+    keysOnly: "Its backup is the file or keys you added it with. Keep them.",
     /** Under `keysOnly` on Settings ▸ Backups: that file or those keys are lost, and the wallet still opens. */
-    keysLost: "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It holds your private keys, so keep it safe.",
+    keysLost: "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It has no password: anyone who gets it can take your Dash.",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
     writeBackup: "Write backup",
     importFileTitle: "Import a wallet file",
     filePathLabel: "The file's full path",
+    enterFilePath: "Enter the file's full path.",
+    enterBackupPassphrase: "Enter the backup passphrase.",
+    /** For a Dash Core wallet.dat file. */
+    enterWalletDatPassphrase: "Enter the wallet.dat passphrase.",
     continue: "Continue",
     confirmingFile: "Confirm in file dialog…",
     confirmInDialog: "Confirm this file in the file dialog to continue.",
@@ -227,6 +235,8 @@ export const settings = {
       },
       summaryDumpWallet: "A Dash Core dumpwallet file.",
       summaryWalletDatEncrypted: "An encrypted Dash Core wallet.dat.",
+      /** A phone gets only a copy of the file: Dash Core's unwritten changes beside it, which stop a computer's import, can't be seen. */
+      walletDatCopy: "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.",
       summaryWalletDat: "A Dash Core wallet.dat.",
       summaryPsbt: "A partially signed transaction.",
       summaryUnknown: "An unknown file.",
@@ -247,8 +257,8 @@ export const settings = {
         other: "{count} address-book labels were not imported.",
       },
       scriptsNotImported: {
-        one: "{count} script was not imported.",
-        other: "{count} scripts were not imported.",
+        one: "{count} script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+        other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
       },
       invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
       invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",
@@ -347,10 +357,10 @@ export const settings = {
     removeConfirm: "Remove wallet",
     removeQuestion:
       "Remove {name} from this computer? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
-    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and extra recovery word, if you added one) or a backup.",
+    "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and extra recovery word, if you added one) or a backup you saved outside the app.",
     removeBackupQuestion:
       "Remove {name} from this computer? Only a backup made before removal, or the file or keys you added it with, can restore it.",
-    "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal, or the file or keys you added it with, can restore it.",
+    "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup you saved outside the app, or the file or keys you added it with, can restore it.",
     /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
     removePhraseOnlyQuestion: "Remove {name} from this device? Only its recovery phrase (and extra recovery word, if you added one) can bring it back.",
     /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
@@ -366,12 +376,13 @@ export const settings = {
     removeFundedTrezor: "The {amount} in {name} will stay accessible with your Trezor.",
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
-    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.",
+    "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) or a backup you saved outside the app can bring it back.",
     removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup made beforehand, or the file or keys you added it with, can bring these funds back.",
+    "removeFundedBackup@mobile": "{name} holds {amount}. Only a backup you saved outside the app, or the file or keys you added it with, can bring it back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
     removeKeepsBackups: "Its automatic backups stay on this computer.",
-    "removeKeepsBackups@mobile": "Its automatic backups stay on this device.",
+    "removeKeepsBackups@mobile": "Its automatic backups stay on this device, but the app can't restore it from them.",
     /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
     removeKeepsEarlier: "Its earlier backup files stay on this device.",
     removed: "{name} was removed.",
@@ -686,7 +697,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
       "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, from a backup you kept, or from the file or keys you added it with; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
-    "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase or a backup brings them back.",
+    "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase, a backup you saved outside the app, or the file or keys you added a wallet with, brings them back.",
     /** Every wallet here opens with this phone's PIN, biometric or lock: the backup files left in the app can't be opened from outside it. */
     wipePhraseOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase brings them back.",
     /** As above, where a wallet holds keys no phrase brings back. */
@@ -703,11 +714,12 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     deleting: "Deleting…",
     tryAgain: "Try again",
     wiped: "The wallets and the vault were deleted. Backups and exports were kept.",
+    "wiped@mobile": "The wallets and the vault were deleted.",
     /** Backups and exports are files the user chose to keep: the wipe leaves them (D27). */
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** A phone shows no folder: its backups live inside the app. */
-    "wipeKeeps@mobile": "Backups and exports on this device are kept.",
+    "wipeKeeps@mobile": "Backups in the app stay on this device, but the app can't restore a wallet from them.",
     /** `replacedVaultCopies`: a recovery with a recovery phrase kept the vault it replaced, and
      * deleting the vault keeps those copies. Shown only when there is one. */
     wipeKeepsCopies: {

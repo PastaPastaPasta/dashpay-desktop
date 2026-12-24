@@ -10,7 +10,7 @@ import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
 import { t } from "../i18n";
 import { en } from "../i18n/en";
-import { SHIPPED_LOCALES } from "../i18n/locales";
+import { TRANSLATED } from "../i18n/testing";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -301,10 +301,10 @@ describe("remove wallet", () => {
     const { wallets, security } = en.settings;
     const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs/.test(key));
     expect(ways.length).toBeGreaterThan(20);
-    for (const [key, text] of ways) expect(text, key).not.toMatch(/export/i);
-    for (const { tag, overrides } of SHIPPED_LOCALES)
+    for (const [key, text] of [...ways, ["keysOnly", en.settings.backups.keysOnly] as const]) expect(text, key).not.toMatch(/export/i);
+    for (const { tag, overrides } of TRANSLATED)
       for (const [key, text] of Object.entries(overrides))
-        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message)|dex\.unfinished\.needs)/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
+        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message|backups\.keysOnly$)|dex\.unfinished\.needs)/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {

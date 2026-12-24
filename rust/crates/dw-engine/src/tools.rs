@@ -808,6 +808,15 @@ impl NetworkSession {
         guard.is_some()
     }
 
+    /// The app may be ended soon and hear no more of it (a phone put it in
+    /// the background): what a running rescan has stored is noted now, so
+    /// the next start goes on from there. Does not wait for it.
+    pub fn keep_rescan_progress(&self) {
+        if let Ok(live) = self.live() {
+            live.replay.note(crate::replay_record::ReplayNote::Catchup);
+        }
+    }
+
     /// dash-qt `abortrescan`: every wallet's filter checkpoint goes back to
     /// where it was before the rescan (or stays where the rescan has got to
     /// when that is further), so the scan stops; what it found stays.

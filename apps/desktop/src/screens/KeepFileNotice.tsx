@@ -2,9 +2,9 @@ import { useEffect, useId } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import { useWallets } from "../api/queries";
 import { cameWithoutPhrase, forgetKeepFileRead, noteKeepFileRead, useKeepFileRead } from "../app/keepFile";
+import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { navigate } from "../app/ui";
-import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { DashButton } from "../components/basics";
 import { markRemoved } from "../components/leavingRows";
 import { WalletName, walletNamePart } from "../components/walletName";
@@ -28,8 +28,8 @@ export function KeepFileNotice() {
   useEffect(() => {
     for (const w of wallets ?? []) if (!cameWithoutPhrase(w)) forgetKeepFileRead(w.walletId);
   }, [wallets]);
-  // Where the app makes backup files, those bring a wallet back too.
-  const owed = usePhraseOnly() === true ? (wallets ?? []).filter((w) => cameWithoutPhrase(w) && !read.includes(w.walletId)) : [];
+  // A computer restores a wallet from its automatic backups; a phone cannot, and may make none.
+  const owed = device.info.mobile ? (wallets ?? []).filter((w) => cameWithoutPhrase(w) && !read.includes(w.walletId)) : [];
   const keyOf = (of: readonly WalletSummary[]) => of.map((w) => w.walletId).join(",");
   const title = (of: readonly WalletSummary[]) =>
     of.length === 1 ? tr.rich("home.keepFile.title", { wallet: walletNamePart(walletDisplayName(of[0])) }) : tr("home.keepFile.titleMany", { count: of.length });

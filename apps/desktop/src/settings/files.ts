@@ -148,6 +148,12 @@ export class BackupModel extends Model {
     return this.done?.shared === null && device.info.mobile;
   }
 
+  /** The user did not save it: the sheet offers it again, and the reminder stays. */
+  again() {
+    this.done = null;
+    this.changed();
+  }
+
   /** The user says the backup left the phone: the backup reminder is done. */
   savedIt() {
     if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
@@ -165,8 +171,11 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      const shared = this.done.shared;
+      const written = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
+      const shared = written.shared;
+      // The only copy is the one inside the app, which nobody can take out or restore from.
+      if (shared === false) this.error = t("settings.backups.backupNotSaved");
+      else this.done = written;
       if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
@@ -233,6 +242,10 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
       return { ...base, refusal: FilesText.unknownFile, summary: t("settings.backups.files.summaryUnknown") };
   }
 }
+
+/** Whether to say how a wallet.dat has to be copied: a computer reads it where it is and refuses one that Dash
+ * Core has not finished writing, a phone gets the file alone. */
+export const saysHowToCopy = (kind: WalletFileInfo["kind"]): boolean => !device.info.capabilities.fileManager && (kind === "walletDatSqlite" || kind === "walletDatBdb");
 
 /** What an import or a restore did, as the sheet reports it. */
 export interface ImportDone {
@@ -303,7 +316,7 @@ export class ImportFileModel extends Model {
     const fromDialog = this.isChosen(path);
     const p = fromDialog ? path : path.trim();
     if (!p) {
-      this.#fail("Enter the file's full path.");
+      this.#fail(t("settings.backups.enterFilePath"));
       return null;
     }
     this.path = p;
@@ -370,7 +383,7 @@ export class ImportFileModel extends Model {
   problem(passphrase: string | null, nameText: string): string | null {
     const plan = this.plan;
     if (!plan || plan.refusal) return plan?.refusal ?? null;
-    if (plan.passphrase && !passphrase) return `Enter the ${plan.passphrase.toLowerCase()}.`;
+    if (plan.passphrase && !passphrase) return t(plan.kind === "dwBackup" ? "settings.backups.enterBackupPassphrase" : "settings.backups.enterWalletDatPassphrase");
     if (plan.named && optionalName(nameText) === undefined) return nameRuleBroken(nameText);
     return null;
   }

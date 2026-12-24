@@ -7,7 +7,7 @@ import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 // A wallet from a file or keys, with no recovery phrase, on a phone whose PIN or lock opens it: the line
 // that says to keep the file is read once, at the end of the import or on Home (app/keepFile.ts).
 
-const TEXT = "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).";
+const TEXT = "Its backup is the file or keys you added it with. Keep them.";
 const notice = (page: Page) => page.getByTestId("keep-file-notice");
 const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("dashwallet.keep-file-read") ?? "[]") as string[]);
 
@@ -47,7 +47,7 @@ test("Backups says what to do when that file or those keys are lost", async ({ p
   await expect(lost).toHaveCount(0);
   await withoutPhrase(page, 1);
   await expect(lost).toHaveText(
-    "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It holds your private keys, so keep it safe.",
+    "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It has no password: anyone who gets it can take your Dash.",
   );
 });
 
@@ -169,11 +169,18 @@ test("imported keys whose end was never drawn are told of on Home", async ({ pag
   await expect(notice(page)).toBeVisible();
 });
 
-test("a wallet whose backups open with a passphrase, and one with its phrase, are not told of", async ({ page }) => {
+test("a wallet that a typed passphrase opens is told of too, and none is once their phrases bring them back", async ({ page }) => {
   await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
-  await withoutPhrase(page, 1);
   await settle(page);
-  await page.waitForTimeout(400);
+  await expect(notice(page)).toHaveCount(0);
+  await withoutPhrase(page, 1);
+  await expect(notice(page)).toBeVisible();
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const { summary } = world.wallets[0];
+    summary.hasMnemonic = true;
+    emit({ kind: "walletCreated", network: world.launch.network.dirName, walletId: summary.walletId });
+  });
   await expect(notice(page)).toHaveCount(0);
 });
 

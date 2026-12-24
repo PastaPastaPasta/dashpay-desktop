@@ -1,7 +1,7 @@
-// The wallets whose "keep the file" line someone has read and closed. Such a wallet comes back only from
-// the file or keys it was added with (`cameWithoutPhrase`): the page that ends its import says so, and Home
-// says it until then. What is kept is that it was read, never that it is owed, so an app that ended or
-// locked in the middle of an import owes it too, and a store that loses this says it once more.
+// The wallets whose "keep the file" line someone has read and closed. No recovery phrase brings such a wallet
+// back (`cameWithoutPhrase`): on a phone the page that ends its import says so, and Home says it until
+// then. What is kept is that it was read, never that it is owed, so an app that ended or locked in the middle
+// of an import owes it too, and a store that loses this says it once more.
 
 import { useSyncExternalStore } from "react";
 import type { WalletSummary } from "../api/generated/types";

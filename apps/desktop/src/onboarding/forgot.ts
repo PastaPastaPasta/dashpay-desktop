@@ -5,7 +5,7 @@
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import type { DeviceUnlockStatus } from "../api/generated/types";
-import { DEVICE_CREDENTIAL, isDeviceCredential, isPinCredential, pinCredential } from "../app/deviceUnlock";
+import { DEVICE_CREDENTIAL, isPinCredential, pinCredential } from "../app/deviceUnlock";
 import { t } from "../i18n";
 import { show } from "../i18n/core";
 import { failureText, listed, Model, type WalletChoice } from "./model";
@@ -63,7 +63,7 @@ export class ForgotPassphraseModel extends Model {
   error: string | null = null;
   /** Names of the wallets left watch-only by the recovery. */
   walletsWithoutSecrets: string[] = [];
-  /** The replaced vault is kept, and nothing said so yet: a reset to a PIN or the phone's lock keeps it always. */
+  /** The replaced vault is kept, as after every reset, and nothing said so yet. */
   oldVaultStays = false;
   #bip39 = "";
   #names = new Map<string, string>();
@@ -165,7 +165,7 @@ export class ForgotPassphraseModel extends Model {
       if (biometric && isPinCredential(passphrase)) await this.api.setPinBiometric?.(passphrase, true).catch(() => undefined);
       this.#dropSecrets();
       this.walletsWithoutSecrets = result.walletsWithoutSecrets.map((id) => nameOf(id, this.#names));
-      this.oldVaultStays = this.others.length === 0 && (isPinCredential(passphrase) || isDeviceCredential(passphrase));
+      this.oldVaultStays = this.others.length === 0;
       this.#go("done");
     } catch (e) {
       this.#dropSecrets();

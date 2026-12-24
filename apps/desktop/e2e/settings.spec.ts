@@ -744,6 +744,10 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-import-error")).toHaveText(/an HD account other than the first one.*an address from Receive in DashPay Desktop/);
     await expect(page.getByTestId("settings-import-error")).not.toContainText("same wallet");
     await expect(page.getByTestId("settings-import-error")).not.toContainText("cannot read this kind of file");
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatNonHd);
+    await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatNonHd);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-error")).toHaveText(/has no HD wallet.*send its funds to an address from Receive in DashPay Desktop/);
   });
 
   test("QT107_importADumpwalletFile", async ({ page }) => {

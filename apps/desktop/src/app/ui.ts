@@ -70,8 +70,9 @@ export interface AddContactIntent {
 export type Protection = "off" | "pending" | "on" | "failed" | "unavailable";
 
 /** `recoveryPhrase`: Show Recovery Phrase (U-02 D13); `unlock`: the full unlock from mixing only (D12);
- * `lostPin`: a new PIN for the open wallet whose key the phone lost. */
-export type Dialog = "openUri" | "lostPin" | "about" | "recoveryPhrase" | "unlock" | "savedLinks" | "sync" | "mnKeys";
+ * `lostPin`: a new PIN for the open wallet whose key the phone lost.
+ * `unsent`: a payment whose page went before it could say it was not sent (screens/pay/unsent.ts). */
+export type Dialog = "openUri" | "lostPin" | "unsent" | "about" | "recoveryPhrase" | "unlock" | "savedLinks" | "sync" | "mnKeys";
 
 /** Activity's filter from Masternodes (MG-10 §1.9): one node's payout txids, or coinbase income. */
 export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } | { kind: "generated" };
@@ -147,6 +148,8 @@ export interface UiState {
   /** Forgot passphrase is open (U-02 D11). Not a dialog: it starts on the lock screen and
    * stays open after the recovery unlocks the vault, to say what happened. */
   forgotPassphrase: boolean;
+  /** The lock screen's sheet for a wallet whose key the phone lost and that has no recovery phrase. */
+  startOver: boolean;
   /** Settings ▸ Wipe is open: onboarding stays closed while the wipe runs and while its sheet
    * reports a stop, so a vault that could not be deleted is said, not covered (U-04 D33). */
   wiping: boolean;
@@ -253,6 +256,7 @@ let state: UiState = {
   mnKeysRole: null,
   onboarding: false,
   forgotPassphrase: false,
+  startOver: false,
   wiping: false,
   switching: null,
   switchRefusal: null,

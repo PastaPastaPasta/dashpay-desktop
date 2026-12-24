@@ -861,7 +861,7 @@
   }
 }
 
-/* The cost, from the quote, in a card of its own; a shortfall under it in the danger colour. */
+/* The cost, from the quote, in a card of its own; what is missing likewise. */
 [data-layout="compact"] .page-joinDashPay .join-readiness {
   gap: var(--dw-space-s);
   margin-bottom: var(--dw-space-l);
@@ -881,18 +881,19 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .page-joinDashPay .join-shortfall {
-  background: var(--dw-role-danger-tint);
-}
-
-/* Create username is the one action, full width; an invitation is the quiet line under it. */
+/* Create username, or Receive Dash, is the one action, full width; an invitation is the quiet line under it. */
 [data-layout="compact"] .join-actions.action-bar {
   row-gap: var(--dw-space-xxs);
   padding-bottom: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .join-actions.action-bar > [data-testid="join-create"] {
+[data-layout="compact"] .join-actions.action-bar > :is([data-testid="join-create"], [data-testid="join-receive"]) {
   flex-basis: 100%;
+}
+
+[data-layout="compact"] :is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card));
+  color: var(--dw-role-text-on-hero);
 }
 
 [data-layout="compact"] .join-actions.action-bar > [data-testid="join-invitation"] {
@@ -1262,7 +1263,7 @@
   mask-composite: exclude;
 }
 
-[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"]) {
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"], [data-kind="found"]) {
   --rc-state: var(--dw-role-success);
   --rc-state-glyph: var(--rc-glyph-check);
 }

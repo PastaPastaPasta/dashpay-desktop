@@ -462,7 +462,7 @@ test("as More filters closes, its groups take no press; with reduced motion it o
   }
 });
 
-for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+for (const lang of ["en", "es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`${lang}: at 360 wide and text ×1.3 the row says More filters on one line, with its count too`, async ({ page }) => {
     await page.setViewportSize({ width: 360, height: 640 });
     await openPhone(page, "funded", "light", `&textScale=1.3&lang=${lang}`);

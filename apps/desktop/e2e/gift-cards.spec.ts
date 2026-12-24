@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectNoCreateUnsigned, expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -54,10 +54,6 @@ async function pickCountry(page: Page, code: string) {
 
 /** PiggyCards' sign-up in its account panel. */
 async function piggySignUp(page: Page, email = "fixture@example.invalid", checkDisabled = false) {
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").click();
-  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill(email);
   if (checkDisabled) await expect(page.getByRole("button", { name: "Send email code" })).toBeDisabled();
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
@@ -246,7 +242,7 @@ async function openConfirmation(page: Page) {
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");
@@ -524,10 +520,6 @@ test("a second account keeps the first one selectable, and each signup accepts t
   await openAccounts(page);
   const terms = page.getByLabel("I accept the PiggyCards terms and conditions");
   const signUp = async (email: string) => {
-    await page.getByLabel("First name").fill("Fixture");
-    await page.getByLabel("Last name").fill("Buyer");
-    await page.getByLabel("US state").click();
-    await page.getByTestId("gift-state-CA").click();
     await page.getByLabel("Email", { exact: true }).fill(email);
     await expect(terms).not.toBeChecked();
     await terms.check();

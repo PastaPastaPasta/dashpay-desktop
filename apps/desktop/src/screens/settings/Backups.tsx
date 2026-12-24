@@ -21,9 +21,9 @@ import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
+import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, saysHowToCopy, type ImportDone, type KeyKind } from "../../settings/files";
 import { needsItsKeys } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
@@ -224,7 +224,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         title={t("settings.backups.keep")}
         icon="backup"
         tone="gray"
-        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(), testId: `settings-backup-keep-${n}` }))}
+        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(formatLocale(undefined)), testId: `settings-backup-keep-${n}` }))}
         current={policy.data?.keep ?? -1}
         value={policy.data ? undefined : ""}
         onPick={choose}
@@ -339,7 +339,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   const client = useQueryClient();
   const lock = useLockStatus();
   const displayName = walletDisplayName(wallet);
-  const model = useKeptSheet({ kind: "backup", wallet }, () => new BackupModel(backend, () => backend.now()), (m) => m.working || m.done !== null);
+  const model = useKeptSheet({ kind: "backup", wallet }, () => new BackupModel(backend, () => backend.now()), (m) => m.working || m.done !== null || m.error !== null);
   useModel(model);
   const encrypted = lock.data?.encrypted !== false;
   useEffect(() => {
@@ -356,7 +356,11 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
     >
       {model.done ? (
         <>
-          <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
+          {model.unsure ? (
+            <p className="sheet-text" role="status" data-testid="settings-backup-unsure">{t("settings.backups.backedUpUnsure")}</p>
+          ) : (
+            <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
+          )}
           {device.info.capabilities.fileManager && (
             <dl className="detail-list card-l1">
               <DetailRow label={t("settings.backups.file")} testId="settings-backup-path">
@@ -377,6 +381,11 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
           >
             {model.unsure ? t("settings.backups.savedIt") : t("settings.backups.done")}
           </DashButton>
+          {model.unsure && (
+            <DashButton variant="tintedBlue" size="large" fill data-testid="settings-backup-again" onClick={() => model.again()}>
+              {t("settings.security.tryAgain")}
+            </DashButton>
+          )}
         </>
       ) : encrypted ? (
         <>
@@ -508,7 +517,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           )}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working || (!device.info.capabilities.fileManager && !model.isChosen(path))}>
             {confirming ? t("settings.backups.confirmingFile") : t("settings.backups.continue")}
           </DashButton>
         </form>
@@ -532,6 +541,11 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           ) : (
             <>
+              {saysHowToCopy(plan.kind) && (
+                <p className="form-hint" role="note" data-testid="settings-import-copy">
+                  {t("settings.backups.files.walletDatCopy")}
+                </p>
+              )}
               {plan.passphrase && (
                 <div className="form-field">
                   <CaptureGuard />

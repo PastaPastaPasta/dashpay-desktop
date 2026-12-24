@@ -116,6 +116,8 @@ function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
 export const nextRowAt = (p: PlatformWorld) => p.activity.reduce((at, a) => Math.max(at, a.at + 1), Math.floor(FIXTURE_NOW.getTime() / 1000));
 
 export interface PlatformWorld {
+  /** Platform does not answer what a registration paid from these addresses takes. */
+  quoteFails?: boolean;
   addresses: { address: string; credits: string }[];
   activity: PlatformActivity[];
   nextMove: MoveResult;
@@ -929,7 +931,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
     // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
-    world.pending.networkChoice = { chosen: network, saved: true };
+    if (!world.networkSwitch?.saveFails) world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },

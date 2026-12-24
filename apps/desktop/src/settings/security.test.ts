@@ -218,9 +218,8 @@ describe("wipe", () => {
     const id = before.walletsWithSecrets[0];
     await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "a new passphrase for the vault");
     expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
-    // The next reset is of the only wallet left with keys: nothing of that vault has to stay.
     await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "another passphrase for the vault");
-    expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
+    expect((await b.lockStatus()).replacedVaultCopies).toBe(2);
     expect(SecurityText.wipeKeepsCopies(1)).toBe(
       "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
     );

@@ -807,7 +807,7 @@ impl NetworkSession {
     /// (DEC-134): a refusal returns its error and every lease stays as it
     /// was. A correct one revokes every lease like any revoking call.
     /// The automatic backups follow: they stop opening with `old`
-    /// ([`Self::settle_old_copies`]).
+    /// ([`Self::make_old_copies_over`]).
     pub async fn change_passphrase(
         self: &Arc<Self>,
         old: Zeroizing<Vec<u8>>,

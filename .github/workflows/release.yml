@@ -90,7 +90,7 @@
 #
 # Those candidates also get the candidate update feed (decide: rc_feed; DW_RC_UPDATER=0 turns it off;
 # docs/release/updater.md): the build jobs pass DW_RC_UPDATER=1 to ci/github/tauri-build.sh, which embeds the
-# candidate feed URL (the app pins the candidate public key); macos-sign packs the notarized app into
+# candidate feed URL and the stable manifest URL (the app pins the keys of both); macos-sign packs the notarized app into
 # dashpay-desktop-<version>-macos-universal.app.tar.gz; and dashpay-desktop-rc-feed, in `release-signing`, signs it,
 # the AppImage and the NSIS installer with CI's candidate updater key into latest.json. The candidate's release
 # then carries those two files as well (10 assets), and latest.json also becomes candidate/latest.json on the branch
@@ -99,7 +99,8 @@
 # Caches: no job here restores or saves an Actions cache. Workflow runs on main write the repository's
 # caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
 # on the runner, scripts and actions included. So a poisoned entry would be built into a release that is
-# then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
+# then signed. Every build compiles from its checkout and the lockfiles (but for the pinned WebKitGTK, which the
+# `webkitgtk` job may take from an earlier run that built it, see there), and downloads protoc, the
 # Tenderdash sources, the .deb files, CycloneDX, the Android SDK pieces, Gradle and its dependencies afresh, each
 # checked against its pin (pinned-sources and linux-host-deps with `cache: 'false'`, android-sdk.sh,
 # android-gradle-setup.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
@@ -139,6 +140,11 @@ on:
   schedule:
     - cron: "47 2 * * *"
   workflow_dispatch:
+    inputs:
+      rebuild_webkitgtk:
+        description: Build WebKitGTK from source even when a verified artifact exists for the pinned inputs
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -196,6 +202,8 @@ jobs:
       - run: ci/github/linux-host-deps-test.sh
       - run: ci/github/linux-glibc-floor-test.sh
       - run: ci/github/webkitgtk-build-test.sh
+      - run: ci/github/release-webkitgtk-cache-test.sh
+      - run: ci/github/nightly-decide-test.sh
       - run: python3 -I ci/github/download-retries-test.py
       - run: ci/github/tauri-bundler-tools-test.sh
       - run: python3 -I ci/github/appimage-runtime-test.py
@@ -752,25 +760,75 @@ jobs:
   # The WebKitGTK the AppImage bundles (#2160): the pinned upstream (ci/github/webkitgtk.pin) built
   # on ubuntu-22.04, so it is current and still needs glibc 2.35 at most. Its own job, in parallel
   # with the macOS and Windows builds: the linux job below installs its /usr tree over 22.04's own
-  # WebKitGTK (2.50.4) before bundling. From source on every run, no Actions cache, as everywhere here.
+  # WebKitGTK (2.50.4) before bundling. No Actions cache is used: instead, a deterministic cache key
+  # over the pinned inputs (webkitgtk.pin, webkitgtk-build.sh, webkitgtk-gcc12-angle.patch) reuses
+  # an unexpired release.yml artifact from an ancestor of origin/main after verifying workflow
+  # provenance, pinned-file identity, SHA-256, tar path safety and check-stage (version + glibc 2.35).
+  # Any job of a run can upload an artifact of any name, so the SHA-256 must be the one that run's own
+  # webkitgtk job noted on itself (the step "Note what was built"), which no other job can write.
+  # Only source builds upload under the keyed artifact name (30-day retention), so cached runs never
+  # chain and WebKitGTK rebuilds fresh from source at least every 30 days.
   webkitgtk:
     name: WebKitGTK (pinned, Ubuntu 22.04)
     runs-on: ubuntu-22.04
     needs: decide
     if: ${{ needs.decide.outputs.build == 'true' && github.event_name != 'pull_request' }}
     timeout-minutes: 240
+    permissions:
+      actions: read
+      checks: read # what an earlier webkitgtk job noted
+      contents: read
+    outputs:
+      artifact_name: ${{ steps.build.outputs.artifact_name }}
+      cache_key: ${{ steps.build.outputs.cache_key }}
+      cache_hit: ${{ steps.build.outputs.cache_hit }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 0
           persist-credentials: false
-      - name: Free disk space
-        run: ci/github/linux-free-disk.sh
-      - name: Build the pinned WebKitGTK
-        run: ci/github/webkitgtk-build.sh build "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar"
+      - name: Restore verified WebKitGTK or build from source
+        id: build
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          REBUILD_WEBKITGTK: ${{ inputs.rebuild_webkitgtk == true && 'true' || 'false' }}
+        run: |
+          key=$(ci/github/webkitgtk-build.sh cache-key)
+          echo "webkitgtk cache key: $key"
+          out_dir="$RUNNER_TEMP/webkitgtk"
+          out_tar="$out_dir/webkitgtk-jammy.tar"
+          mkdir -p "$out_dir"
+          if [[ "$REBUILD_WEBKITGTK" != true ]] && ci/github/release-webkitgtk-cache.sh restore "$key" "$out_tar"; then
+            {
+              echo "cache_key=$key"
+              echo "cache_hit=true"
+              echo "artifact_name=webkitgtk-jammy"
+            } >> "$GITHUB_OUTPUT"
+          else
+            ci/github/linux-free-disk.sh
+            ci/github/webkitgtk-build.sh build "$out_tar"
+            (cd "$out_dir" && sha256sum webkitgtk-jammy.tar > webkitgtk-jammy.tar.sha256)
+            printf '%s\n' "$key" > "$out_dir/webkitgtk-jammy.key"
+            {
+              echo "cache_key=$key"
+              echo "cache_hit=false"
+              echo "artifact_name=$key"
+            } >> "$GITHUB_OUTPUT"
+          fi
+      # release-webkitgtk-cache.sh reads this title and message.
+      - name: Note what was built
+        if: ${{ steps.build.outputs.cache_hit == 'false' }}
+        env:
+          KEY: ${{ steps.build.outputs.cache_key }}
+        run: |
+          read -r sha _ < "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar.sha256"
+          echo "::notice title=webkitgtk-source-build::$KEY $sha"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
-          name: webkitgtk-jammy
+          name: ${{ steps.build.outputs.artifact_name }}
           path: ${{ runner.temp }}/webkitgtk/
+          retention-days: 30
           if-no-files-found: error
 
   # Ubuntu 22.04, not 24.04: the AppImage and .deb then need glibc 2.35 at most, so they start on Ubuntu
@@ -802,7 +860,7 @@ jobs:
       # libraries are kept aside first: the .deb's binary must import nothing they lack (below).
       - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
         with:
-          name: webkitgtk-jammy
+          name: ${{ needs.webkitgtk.outputs.artifact_name }}
           path: ${{ runner.temp }}/webkitgtk
       - name: Install the pinned WebKitGTK
         run: |

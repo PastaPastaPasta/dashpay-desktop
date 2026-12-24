@@ -8,7 +8,7 @@ import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 const GOES = "A swap may not be finished, and its details are deleted with the wallet. Copy them first.";
 const PHRASE = "Any Dash that still arrives here needs the recovery phrase.";
 const KEYS = "Any Dash that still arrives here needs the file or keys you added the wallet with.";
-const BACKUP = "Any Dash that still arrives here needs the recovery phrase or a backup.";
+const BACKUP = "Any Dash that still arrives here needs the recovery phrase or a backup you saved outside the app.";
 const PHONES = [
   { unlock: "pin", reach: PHRASE },
   { unlock: "pin-nobio", reach: PHRASE },
@@ -41,7 +41,7 @@ for (const { unlock, reach } of PHONES)
       await expect(note(page, sheet).locator("p")).toHaveText(`${GOES} ${reach}`);
       // The whole sheet speaks of one way back.
       if (reach === PHRASE) await expect(page.getByTestId(`settings-${sheet}-sheet`)).not.toContainText(/\ba backup\b/i);
-      else await expect(page.getByTestId(`settings-${sheet}-sheet`)).toContainText(/or a backup (can )?brings? (it|them) back/);
+      else await expect(page.getByTestId(`settings-${sheet}-sheet`)).toContainText(sheet === "remove" ? "or a backup you saved outside the app can bring it back" : ", a backup you saved outside the app, or");
     }
   });
 

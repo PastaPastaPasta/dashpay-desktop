@@ -5,7 +5,7 @@
 // of its own.
 
 import type { ShellTexts } from "../api/generated/types";
-import { t } from "../i18n";
+import { currentLanguage, isLoaded, loadLanguage, onLanguageRead, t } from "../i18n";
 import { device } from "./device";
 import { ui } from "./ui";
 
@@ -22,17 +22,28 @@ export function shellTexts(): ShellTexts {
   };
 }
 
-/** Sends the shell its words now and again after each change of language. Phones only. */
-export function installShellTexts() {
-  if (!device.info.mobile) return;
-  // `undefined`: nothing sent yet (`null` is the system's language).
-  let sent: string | null | undefined;
+/** Sends the shell its words now, after each change of language, and once a language's file has come: never the
+ * English that stands in for a language still being read, unless its file can't be. Phones only. Returns its stop. */
+export function installShellTexts(): () => void {
+  if (!device.info.mobile) return () => undefined;
+  // `undefined`: nothing sent yet.
+  let sent: string | undefined;
   const send = () => {
-    const { language } = ui.get().prefs;
-    if (language === sent) return;
-    sent = language;
-    void device.setShellTexts(shellTexts());
+    const language = currentLanguage();
+    const words = isLoaded(language) ? language.tag : `${language.tag} in English`;
+    if (words === sent) return;
+    if (isLoaded(language)) {
+      sent = words;
+      void device.setShellTexts(shellTexts());
+    } else
+      void loadLanguage(language).then(() => {
+        // Its file came: `onLanguageRead` has sent it. It did not: English, once.
+        if (currentLanguage() !== language || isLoaded(language) || words === sent) return;
+        sent = words;
+        void device.setShellTexts(shellTexts());
+      });
   };
-  ui.subscribe(send);
+  const stop = [ui.subscribe(send), onLanguageRead(send)];
   send();
+  return () => stop.forEach((off) => off());
 }

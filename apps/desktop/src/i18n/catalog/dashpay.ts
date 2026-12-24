@@ -41,6 +41,8 @@ export const dashpay = {
     scanPassphrase: "Quick unlock opened your wallet. Enter your wallet passphrase to find your DashPay account.",
     enterPassphrase: "Enter passphrase",
     lookFailed: { title: "Couldn't find your DashPay account", message: "DashPay Desktop looks again the next time it starts." },
+    /** Under `lookFailed`'s title when the app looks again by itself. */
+    looksAgainShortly: "DashPay Desktop looks again shortly.",
     unverified: { title: "Couldn't confirm your DashPay account", message: "Its keys could not be checked against this wallet's recovery phrase." },
     join: { title: "Get a DashPay username", message: "Pay friends by name instead of an address.", action: "Join DashPay" },
     joinWaiting: {
@@ -225,12 +227,17 @@ export const dashpay = {
       friends: { title: "Add friends and family", },
       profile: { title: "Add a photo and name", },
     },
-    shortfall: "You need at least {amount} to create a username.",
-    /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
-     * with its unit. */
-    shortfallBoth: "You need at least {amount} to create a username. Your Dash wallet has {core}. Your Shielded balance has {shielded}.",
-    /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
-    shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
+    /** No balance can pay, and the Dash wallet is empty. */
+    shortfall: "Add about {amount} to create a username.",
+    /** The Dash wallet holds some: `amount` is what is missing. */
+    shortfallMore: "Add about {amount} more to create a username.",
+    /** Discreet mode: `amount` is the price, whatever the wallet holds. */
+    shortfallDiscreet: "You need about {amount} to create a username.",
+    /** What is still confirming will be enough. */
+    shortfallArriving: "Your Dash is arriving. You can create a username once it confirms.",
+    /** The wallet's Dash would be enough, but the funding cannot spend it: `parts` says where it is
+     * ("0.05 tDASH locked", home.core.gap). */
+    shortfallHeld: "Your Dash can’t be used for this yet: {parts}.",
     create: "Create username",
     mixFirst: {
       title: "Mix Dash first",
@@ -363,6 +370,8 @@ export const dashpay = {
       unsettled: "An earlier shielded payment is still being checked. Try again when it is settled.",
       /** `unsettled` while what holds the payment back is a hold: no "Try again". */
       held: "Part of your Shielded balance is held by an earlier payment that may still go through. You can pay from Shielded once it settles.",
+      /** Dash the user moved into Shielded has not arrived there yet; it then rests (`resting`). */
+      arriving: "Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.",
       syncing: "Your shielded balance is still syncing.",
     },
     /** "Make your username private", the step before the name (C-funding F19; the iOS and Android
@@ -373,6 +382,7 @@ export const dashpay = {
       titleNoShielded: "Pay for your username",
       shieldedNote: "Helps hide the link between your funds and your username",
       coreNote: "Funds will be traceable to your username",
+      platformNote: "This payment will be public",
       advanced: "Advanced",
       shieldFirst: "Shield your funds first",
       withoutPrivacy: "Continue without privacy",
@@ -520,6 +530,12 @@ export const dashpay = {
       confirm: "Start a new registration",
       cancel: "Cancel",
     },
+    /** A start that found an identity made in another app from the same phrase, instead of paying. */
+    found: {
+      title: "You already have a DashPay identity",
+      name: "Your username is @{name}.",
+      text: "It was created in another app or before this wallet was restored. Nothing was paid.",
+    },
     /** Why a start, a resume or a name was refused. `wait` is a time ("5 minutes"). */
     startError: {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
@@ -527,6 +543,13 @@ export const dashpay = {
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
       fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
+      /** The same, for a registration that had already started. */
+      identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",
+      /** Shown once; the same button then goes on and pays. */
+      identityOutOfReach: "This recovery phrase already paid for a DashPay identity that can't be opened here. Nothing was paid yet. You can still create a new one, but you'll pay again.",
+      /** The same for an invitation, which pays for the new identity itself. */
+      identityOutOfReachClaim: "This recovery phrase already has a DashPay identity that can't be opened here. You can still use the invitation to create a new one.",
+      identityUnchecked: "DashPay Desktop couldn't check whether this wallet already has a DashPay identity. Nothing was paid. Try again.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
       grantExceeded: "The fee went above what you approved. Try again.",
       insufficientCredits: "The DashPay balance does not cover this username.",
@@ -969,19 +992,13 @@ export const dashpay = {
       open: "Have an invitation?",
       title: "Open an invitation",
       field: "Invitation link",
+      hint: "Paste the link you were sent.",
       refused: "This is not a DashPay invitation link.",
       cancel: "Cancel",
       ok: "Open invitation",
       qr: {
-        scan: "Scan QR",
-        description: "Scan the invitation's QR code with your camera, from your screen or from an image.",
-        descriptionCameraImage: "Scan the invitation's QR code with your camera or from an image.",
-        descriptionScreenImage: "Scan the invitation's QR code from your screen or from an image.",
-        descriptionImage: "Scan the invitation's QR code from an image.",
-        back: "Back",
-        screenShortcut: "Take a screenshot, then paste the QR image here.",
+        scan: "Or scan its QR code",
         invalid: "The QR code does not contain a valid DashPay invitation.",
-        unreadable: "The QR code could not be read. Try another image.",
       },
     },
     kept: "This claim may already be on the network, so it is not cancelled. Continue to finish it.",

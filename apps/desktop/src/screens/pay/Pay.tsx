@@ -71,6 +71,8 @@ import { TransferSheet } from "../TransferSheet";
 import { shieldedMostShort, useSendRouteQuote, useShieldedMost } from "../../api/queries";
 import { NotKept } from "../../app/KeptPage";
 import { SelectMenu } from "../../components/SelectMenu";
+import { useServiceAgreed } from "../../services/agreed";
+import { SwapServicesSheet } from "../services/ServicesSheet";
 
 type PickedPayee = { payee: Payee };
 
@@ -776,6 +778,9 @@ export function Pay({
       : targetWalletId !== null
         ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
         : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+  const summed = typeof duffs === "number" && more.every((r) => r.amount !== null)
+    ? [{ address: contact === null && address?.route === "core" ? address.address : null, amount: duffs, subtractFee }, ...more.map((r) => ({ address: r.recipient?.address ?? null, amount: r.amount!, subtractFee: r.subtractFee }))]
+    : [];
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
@@ -932,6 +937,10 @@ export function Pay({
   const [externalPick, setExternalFunds] = useState<FundsChoice>("auto");
   const externalFunds = usePayFunds(walletId, externalPick, externalOwn ?? undefined, external !== null && network.kind === "mainnet" && !watchOnly && !trezor, externalMaxBudget === null);
   const externalAvailable = externalFunds.available;
+  // Another coin's address reads prices from the swap services: Continue asks for them first, and until
+  // then its prices are still to come.
+  const swapAgreed = useServiceAgreed("swap");
+  const asksForSwap = external !== null && network.kind === "mainnet" && !trezor && !watchOnly && !swapAgreed;
   const externalAmount = useExternalPayAmount({
     walletId,
     externalKey: external ? `${external.address}:${external.externalAmount ?? ""}` : null,
@@ -939,7 +948,7 @@ export function Pay({
     carryDashText: amount.text.trim(),
     shown,
     catalog: dexCatalog.data,
-    catalogPending: dexCatalog.isLoading,
+    catalogPending: dexCatalog.isLoading || asksForSwap,
     asset: externalCatalogAsset,
     assetId: externalChoice?.assetId ?? "",
     assetSymbol: externalChoice?.symbol ?? "",
@@ -978,6 +987,8 @@ export function Pay({
       detail: undefined,
     }),
   };
+  const [askingSwap, setAskingSwap] = useState(false);
+  const externalReason = asksForSwap ? null : externalBlocked;
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
     navigate("swap", {
@@ -1056,7 +1067,8 @@ export function Pay({
         e.preventDefault();
         if (sheets.held) return;
         if (external) {
-          continueInDex();
+          if (asksForSwap) setAskingSwap(true);
+          else continueInDex();
         } else if (moveFirst) {
           return;
         } else if (routed) {
@@ -1200,7 +1212,7 @@ export function Pay({
             )}
             {(coinsChosen || (routeSource === "core" && routeCoinsShown)) && (
               <div className="pay-options" data-testid="pay-route-coins">
-                <RouteCoins walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={null} />
+                <RouteCoins walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} recipients={[]} />
               </div>
             )}
             {coreForm && (
@@ -1274,7 +1286,7 @@ export function Pay({
                     )}
                     {phoneSheet === "advanced" && !balance.active && (
                       <Sheet title={t("pay.form.advanced")} width="small" testId="pay-more-options" onClose={() => setPhoneSheet(null)}>
-                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} recipients={summed} />
                         {contact === null && (
                           <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                             setPhoneSheet(null);
@@ -1332,7 +1344,7 @@ export function Pay({
                 </div>
                 {!balance.active && (
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
-                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} recipients={summed} />
                     {contact === null && (
                       <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                         closeOptions();
@@ -1354,9 +1366,9 @@ export function Pay({
             {external ? (
               <div className="pay-footer" data-testid="pay-external-footer">
                 <div className="pay-footer-text" aria-live="polite">
-                  {externalBlocked && (
+                  {externalReason && (
                     <span className={externalQuiet ? "sr-only" : "field-hint"} id="pay-external-reason" role="status">
-                      {externalBlocked}
+                      {externalReason}
                     </span>
                   )}
                 </div>
@@ -1365,8 +1377,8 @@ export function Pay({
                   variant="filledBlue"
                   size="large"
                   data-testid="pay-continue-dex"
-                  disabled={externalBlocked !== null}
-                  why={externalBlocked ?? undefined}
+                  disabled={externalReason !== null}
+                  why={externalReason ?? undefined}
                   whyId="pay-external-reason"
                 >
                   {t("pay.external.continueInDex")}
@@ -1504,6 +1516,15 @@ export function Pay({
           setContactOffer(null);
           leaveFinishedFlow();
         }} />
+      )}
+      {askingSwap && (
+        <SwapServicesSheet
+          onAgreed={() => {
+            setAskingSwap(false);
+            continueInDex();
+          }}
+          onClose={() => setAskingSwap(false)}
+        />
       )}
       {duplicateAsk !== null && (
         <QuestionSheet

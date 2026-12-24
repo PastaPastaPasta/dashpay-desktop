@@ -46,7 +46,6 @@ describe("a backup handed to the share sheet", () => {
   it.each([
     [true, [A]],
     [null, [A]],
-    [false, []],
   ] as const)("shared %s: the reminder completes for %j", async (outcome, expected) => {
     fixture.world.settings.shareOutcome = outcome;
     const model = new BackupModel(b, () => AT);
@@ -54,6 +53,21 @@ describe("a backup handed to the share sheet", () => {
     expect(model.error).toBeNull();
     expect(model.done?.shared).toBe(outcome);
     expect(completed).toEqual(expected);
+  });
+
+  it("one that sent it nowhere: nothing is said to be saved, and it can be tried again", async () => {
+    fixture.world.settings.shareOutcome = false;
+    let at = AT;
+    const model = new BackupModel(b, () => at);
+    await model.backup(A, "Main", null, null);
+    expect(model.done).toBeNull();
+    expect(model.error).toBe("The backup wasn't saved outside the app. Try again and choose where to save it.");
+    expect(completed).toEqual([]);
+    fixture.world.settings.shareOutcome = true;
+    at = new Date(AT.getTime() + 1000);
+    await model.backup(A, "Main", null, null);
+    expect([model.error, model.done?.shared]).toEqual([null, true]);
+    expect(completed).toEqual([A]);
   });
 
   it("a phone that can't tell keeps the reminder until the user says it saved the file", async () => {
@@ -64,6 +78,10 @@ describe("a backup handed to the share sheet", () => {
       expect(model.done?.shared).toBeNull();
       expect(model.unsure).toBe(true);
       expect(completed).toEqual([]);
+      model.again();
+      expect([model.done, model.unsure, completed]).toEqual([null, false, []]);
+      await model.backup(A, "Main again", null, null);
+      expect(model.unsure).toBe(true);
       model.savedIt();
       expect(completed).toEqual([A]);
     });

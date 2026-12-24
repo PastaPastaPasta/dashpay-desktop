@@ -9,8 +9,8 @@
 # current result. Each red run in between goes on the issue once; without one, the issue is closed. Not a result:
 #   - a green run that skipped the proof job: a Release run that release-decide.sh deferred to a tag's run, or a CI run
 #     that ran the small suite or nothing;
-#   - a cancelled run, unless one of its jobs had already failed or timed out. The two jobs that sum up shards do not
-#     count here: they end red when their shards are cancelled;
+#   - a cancelled run, unless one of its jobs, or a step of one, had already failed or timed out. The jobs that sum up
+#     shards do not count here: they end red when their shards are cancelled;
 #   - a red run of CI's small suite that a newer small one passed.
 # While a run newer than the last green one is being re-run, or its re-run was cancelled, the issue is not closed: the
 # attempt before may have been red, and a new result is still to come.
@@ -41,16 +41,33 @@ jobs() {
   gh api "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" --jq "[.jobs[] | select($3)] | length" ||
     { echo "::error::could not list the jobs of $NAME run $1" >&2; return 1; }
 }
-red='.conclusion == "failure" or .conclusion == "timed_out"'
+red='.conclusion == "failure" or .conclusion == "timed_out" or (.conclusion == "cancelled" and any(.steps[]?; .conclusion == "failure"))'
 
-sums='.name == "Rust tests (Linux)" or .name == "UI tests (Playwright, axe)"'
+# ran_out <run> <attempt>: a line for each of its cancelled jobs that ran out of time. GitHub ends such a job as
+# cancelled, and the run with it when nothing else failed; only its note tells. The shortest limit is five minutes.
+ran_out() {
+  local ids id line late
+  ids=$(gh api "repos/$GH_REPO/actions/runs/$1/attempts/$2/jobs?per_page=100" --jq '.jobs[] | select(.conclusion == "cancelled"
+    and .started_at and .completed_at and (.completed_at | fromdate) - (.started_at | fromdate) >= 290)
+    | "\(.id) - [\(.name)](\(.html_url)) (ran out of time)"') || return 1
+  while read -r id line; do
+    [[ -n $id ]] || continue
+    late=$(gh api "repos/$GH_REPO/check-runs/$id/annotations?per_page=100" \
+      --jq 'any(.[]; .message | startswith("The job has exceeded the maximum execution time"))') || return 1
+    [[ $late != true ]] || echo "$line"
+  done <<<"$ids"
+}
+
+sums='.name == "Rust tests (Linux)" or .name == "Playwright / report" or .name == "UI tests (Playwright, axe)"'
 
 reds=() green='' small_green='' rerunning=''
 while read -r run attempt sha conclusion url; do
   if [[ $conclusion == null ]]; then rerunning=$url; continue; fi
   if [[ $conclusion == cancelled ]]; then
     n=$(jobs "$run" "$attempt" "($red) and ($sums | not)")
-    if [[ $n -eq 0 ]]; then
+    late=''
+    [[ $n -gt 0 ]] || late=$(ran_out "$run" "$attempt")
+    if [[ $n -eq 0 && -z $late ]]; then
       [[ $attempt -eq 1 ]] || rerunning=$url
       continue
     fi
@@ -90,6 +107,8 @@ for entry in "${reds[@]}"; do
   fi
   failed=$(gh api "repos/$GH_REPO/actions/runs/$run/attempts/$attempt/jobs?per_page=100" \
     --jq ".jobs[] | select($red) | \"- [\\(.name)](\\(.html_url))\"") || failed="(the failed jobs could not be listed)"
+  late=$(ran_out "$run" "$attempt") || late="(the jobs that ran out of time could not be listed)"
+  [[ -z $late ]] || failed+=${failed:+$'\n'}$late
   if [[ -z $green ]]; then
     batch="(no green $NAME run on main found)"
   else

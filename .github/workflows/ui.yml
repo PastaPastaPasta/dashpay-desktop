@@ -1,5 +1,5 @@
 # Chromium Playwright on pull requests that need it (ci/github/pr-jobs.sh, docs/ci.md, "Pull request checks"). In a workflow
-# of its own, so that marking a draft ready starts these tests and not the Rust suite again.
+# of its own, so that a push cancels and a re-run repeats these tests apart from the Rust suite.
 #
 # A draft does not run them. GitHub counts a skipped required check as passed, so the last job always runs, and on a draft
 # that needs the tests it goes by another name: the required check "UI tests (Playwright, axe)" is then missing, which

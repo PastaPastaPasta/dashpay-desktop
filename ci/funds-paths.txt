@@ -17,6 +17,8 @@ ci/github/funds-gate-test.py
 .github/workflows/release*.yml
 ci/release/**
 ci/github/release-*
+ci/github/webkitgtk-*
+ci/github/webkitgtk.pin
 scripts/sign-stable-release*.sh
 
 # What decides that a commit is tested: stable signing relies on these runs, and on the Platform fee tests.
@@ -24,13 +26,18 @@ scripts/sign-stable-release*.sh
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
+ci/github/nightly-decide*.sh
 ci/github/pr-jobs*.sh
+ci/github/rust-tests.sh
+ci/github/nextest-inventory.py
+rust/.config/nextest.toml
 ci/github/build-pool*.sh
 ci/github/pool-runner.sh
 ci/github/workflow-lint*
 .github/actions/pool-runner/**
 .github/workflows/playwright.yml
 .github/workflows/ui.yml
+.github/workflows/base-change.yml
 
 # Dependency pins: key-wallet, dash-spv, platform-wallet and the SDK sign, select coins and keep UTXOs
 # (dw-engine's own Cargo.toml is covered by the engine rule).
@@ -76,6 +83,8 @@ rust/bin/dwcli/**
 rust/crates/dw-fs/**
 rust/crates/dw-desktop/src/uri_schemes.rs
 rust/crates/dw-desktop/src/qr.rs
+rust/crates/dw-desktop/src/qr/**
+rust/vendor/rqrr/**
 
 # The console: sendtoaddress, walletpassphrase and the other RPC-style wallet commands.
 rust/crates/dw-console/**

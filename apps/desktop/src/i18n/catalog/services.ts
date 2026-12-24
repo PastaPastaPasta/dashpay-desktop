@@ -1,0 +1,25 @@
+import type { Tree } from "../core";
+
+export const services = {
+  continue: "Continue",
+  swap: {
+    title: "Who sees your swap",
+    detailsTitle: "Coins, amount and addresses",
+    details: "NEAR Intents sees them. When you sell, Maya can too.",
+    ipTitle: "Your IP address",
+    ip: "Both see it once you continue.",
+    publicTitle: "The swap is public",
+    public: "Anyone can link your Dash to the other address.",
+  },
+  giftCards: {
+    title: "Who sees your order",
+    emailTitle: "Your email",
+    email: "Goes to the seller you buy from.",
+    orderTitle: "Your order and payment",
+    order: "The same seller. Some also get a refund address.",
+    ipTitle: "Your IP address",
+    ip: "Every seller, even while you browse.",
+    ipBitrefill: "Every seller, even while you browse. Bitrefill also sees your country.",
+    choose: "Choose sellers",
+  },
+} satisfies Tree;

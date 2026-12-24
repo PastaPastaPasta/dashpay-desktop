@@ -185,7 +185,7 @@ for (const [width, height, scale] of SIZES)
 
 // The fee that refuses the amount is on its line, in every shipped language, at the narrowest phone and the
 // largest text: the figure (all eight decimals) and its unit are one, on one line, never cut.
-for (const lang of ["es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
+for (const lang of ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`not enough for the fee in ${lang} on a 360-wide phone at text size 1.3: the fee on one line`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 740 });
     const c: Case = { name: "fee", amount: "1", line: /./, coins: [{ amount: 100_000_000 }], lang };

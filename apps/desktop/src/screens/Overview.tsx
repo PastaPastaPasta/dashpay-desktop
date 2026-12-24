@@ -20,6 +20,7 @@ import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncomingTransfers, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { useStripFit } from "../components/adaptive";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { HideSwap } from "../components/HideSwap";
 import { POOL_ICON } from "../components/poolIcon";
@@ -308,6 +309,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const shieldedReadable = account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
+  const strip = useRef<HTMLDivElement>(null);
+  useStripFit(strip, shown.phone);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const captionedFor = (masked: boolean) => markAmounts(shown.phone, fmtFor(masked));
   const captioned = captionedFor(discreet);
@@ -529,7 +532,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         {fades ? <HideSwap hidden={discreet} layer="hero-sub-layer" shown={heroSub(false)} masked={heroSub(true)} /> : heroSub(discreet)}
       </div>
       {home && balances && slots.length > 0 && (
-        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
+        <div className="hero-breakdown" ref={strip} data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
             if (slot.kind === "room")

@@ -163,14 +163,14 @@ fn base_without_budget(outputs: &[usize]) -> usize {
 
 /// What [`plan`] computes for a fixed input set: the shapes with and
 /// without a change output.
-struct Shapes {
+pub(crate) struct Shapes {
     /// Size with the change output as an explicit output.
-    with_change: usize,
+    pub with_change: usize,
     /// Size with no change output.
-    without_change: usize,
+    pub without_change: usize,
 }
 
-fn shapes(outputs: &[usize], change_len: usize, inputs: usize) -> Shapes {
+pub(crate) fn shapes(outputs: &[usize], change_len: usize, inputs: usize) -> Shapes {
     let mut with = outputs.to_vec();
     with.push(change_len);
     Shapes {

@@ -444,7 +444,8 @@ frame fails), and a page load stops a scanner the page before it left open.
 
 Desktops, simulators without a camera, the web fixture build, and image/screen
 scans decode in Rust via `dw-desktop`: `rqrr`, then `rxing`'s port of
-ZXing-C++'s detector for dense codes photographed off a screen.
+ZXing-C++'s detector for dense codes photographed off a screen and pictures
+full of codes.
 
 To try it on the emulator, start it with `-camera-back virtualscene`, put a QR
 code on the wall with `adb emu virtualscene-image wall <png>` and walk there
@@ -467,13 +468,16 @@ picked. The copy may hold keys: it goes once the import ended or was given up
 (`forget_picked_file`), and at every start. One that cannot be deleted is tried
 again while the app runs. A document that sends nothing for a minute is given
 up; at most four such documents stay open until the app they come from answers.
+A `wallet.dat` comes without the journal Dash Core may still keep beside it,
+which stops a computer's import, so a phone says to close Dash Core before copying it.
 iOS's own copy goes as soon as it is open. The picker filters by type only for pictures: neither OS
 knows a type for `.dwbackup` or `.dat`, and what a file is its content tells.
 
-A wallet such a file or keys added without a recovery phrase comes back only from
-them where the phone's PIN or lock opens it, as no backup file is made. The page
-that ends the import says so and does not close before that is known; Home says it
-too until someone has closed that line (`src/app/keepFile.ts`). The app keeps on
+A wallet such a file or keys added without a recovery phrase: the page that ends
+the import says to keep them, and does not close before that is known. Home says
+it too until someone has closed that line (`src/app/keepFile.ts`), whatever opens
+the wallet: with a PIN or the phone's lock no backup file is made, and the
+automatic ones of a typed passphrase cannot be restored on the phone. The app keeps on
 the phone for which wallets it was closed, not for which it is owed, so an import
 that a lock, a link or the end of the app cut off owes it all the same.
 
@@ -501,11 +505,12 @@ completed (`true`/`false`); on Android nothing certain (`null`: the chooser
 reports only a picked target, may hear of one late, and never whether the
 target kept the file); `false` on both when the sheet could not be shown. An
 export the sheet surely did not send goes back to its choice and leaves no
-copy; one it may have sent shows the line to keep any copy safe. Only a backup
+copy; one it may have sent shows the line to keep any copy safe. A backup it
+surely did not send says so and can be tried again. Only a backup
 surely sent (`true`) completes the backup reminder on a phone (the file stays
 in the app's backups either way); on Android, where the sheet can't tell, the
-backup's done screen asks "I saved it", which completes the reminder, and its ×
-leaves the reminder open.
+backup's last screen asks whether it was saved: "I saved it" completes the
+reminder, "Try again" and its × leave it open.
 
 A plaintext key export is shared without copy actions where the platform
 allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal
@@ -717,8 +722,7 @@ The words come from the renderer's catalog: `app/shellTexts.ts` sends them
 (`device_set_texts`) at start and after each change of language, with
 `{amount}` and `{who}` left for the shell (the amount's decimal mark is "."
 in every language, as in the app). The shell holds no copy of its own and
-posts nothing before the texts arrive. The catalog's locales do not translate
-these keys yet, so they read in English for now.
+posts nothing before the texts arrive.
 
 A tap opens what the notification is about: the payment's details or the
 contact, in its wallet (`ShellEvent::Open`, `openTarget` in

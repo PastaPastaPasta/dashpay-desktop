@@ -2,7 +2,7 @@ import { expect, test, type Page } from "./base";
 import { FIXTURE_PASSPHRASE, SECOND_WALLET_ID } from "../../src/fixture/scenarios";
 import { FIXTURE_FILES, FIXTURE_RESTORE_BACKUP, FIXTURE_RESTORE_BACKUP_PASSPHRASE } from "../../src/fixture/settings";
 import { MAIN_PHRASE, SECOND_PHRASE } from "../../src/fixture/vault";
-import { trackPageErrors } from "../helpers";
+import { fixtureUrl, trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openPhone, protectWallet, pickDate } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
@@ -274,6 +274,51 @@ test("a wallet this phone can no longer open offers its recovery phrase, and no 
   await expect(page.getByTestId("lock-scan-pay")).toHaveCount(0);
 });
 
+for (const { wallet, tablet } of [
+  { wallet: "device", tablet: false },
+  { wallet: "device", tablet: true },
+  { wallet: "pin-nobio", tablet: false },
+  { wallet: "pin-nobio", tablet: true },
+])
+  test(`a locked ${wallet} wallet without a phrase, whose key ${tablet ? "a tablet" : "the phone"} lost, says what brings it back`, async ({ page }) => {
+    const lockIt = async (gone: boolean) => {
+      if (tablet) {
+        await page.setViewportSize({ width: 1024, height: 768 });
+        await page.goto(fixtureUrl("funded", "light", `&device=ios&unlock=${wallet}&prompt=cancel`));
+        await page.getByTestId("hero").waitFor();
+      } else await openPhone(page, "funded", "light", `&unlock=${wallet}&prompt=cancel`);
+      await page.evaluate((gone) => {
+        const phone = window.__dwFixture!.world.phone!;
+        phone.keyLost = gone;
+        phone.pinDestroyed = gone;
+        return (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("lock");
+      }, gone);
+      await page.getByTestId("lock-screen").waitFor();
+      await leaveAndReturn(page);
+    };
+    // Not while the wallet still opens: nobody should delete the app then.
+    await lockIt(false);
+    await expect(page.getByTestId(wallet === "device" ? "lock-device" : "lock-pin-key-1")).toBeVisible();
+    await expect(page.getByTestId("lock-start-over")).toHaveCount(0);
+    await lockIt(true);
+    await expect(page.getByTestId("lock-forgot")).toBeVisible();
+    const link = page.getByTestId("lock-start-over");
+    await expect(link).toHaveText("No recovery phrase?");
+    await expect(link).toBeInViewport({ ratio: 1 });
+    await link.tap();
+    const sheet = page.getByTestId("start-over");
+    await expect(sheet).toContainText("The file or keys you added it with bring it back");
+    // The way that deletes nothing first, and never without what deleting costs.
+    const text = await sheet.innerText();
+    const at = ["the recovery phrase of another wallet on this network", "but the file or keys outside DashPay, delete the app and install it again", "on Mainnet and Testnet"].map((part) => text.indexOf(part));
+    expect(at[0]).toBeGreaterThan(-1);
+    expect(at).toEqual([...at].sort((a, b) => a - b));
+    await page.getByTestId("start-over-close").tap();
+    await expect(sheet).toHaveCount(0);
+    await expect(page.getByTestId("lock-forgot")).toBeVisible();
+    expect(await lockState(page)).toBe("locked");
+  });
+
 test("Send on a device-protected wallet: no passphrase field; a cancelled prompt keeps the review, then it sends", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=device&prompt=cancel");
   await page.getByTestId("tab-money").tap();
@@ -333,6 +378,34 @@ test("welcome on a phone: light status-bar icons on its blue; a first run's Adva
   await expect(page.locator("html")).toHaveAttribute("data-status-bar", "dark");
 });
 
+test("welcome on a phone: Testnet whose choice could not be saved stays Testnet on Create", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  const activeNetwork = () =>
+    page
+      .evaluate(async () => {
+        const ipc = (window as unknown as { __TAURI_INTERNALS__?: { invoke(c: string, a: unknown): Promise<{ dirName: string } | null> } }).__TAURI_INTERNALS__;
+        return ipc ? ((await ipc.invoke("active_network", {}))?.dirName ?? null) : null;
+      })
+      .catch(() => null);
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = { saveFails: true }));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-network-testnet").tap();
+  await expect.poll(activeNetwork).toBe("testnet");
+  await expect(page.locator(".toast")).toContainText("The network choice could not be saved.");
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  await page.getByTestId("onboarding-advanced").tap();
+  await expect(page.getByTestId("onboarding-network-testnet")).toHaveAttribute("aria-checked", "true");
+  await page.getByTestId("onboarding-advanced-sheet").locator(".sheet-close").tap();
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = {}));
+  await page.getByTestId("onboarding-create").tap();
+  await expect(page.getByTestId("onboarding-choosePassphrase")).toBeVisible();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  expect(await activeNetwork()).toBe("testnet");
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+  expect(errors).toEqual([]);
+});
+
 test("onboarding: a brand welcome with one primary action, the network under Advanced", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await expect(page.getByTestId("onboarding")).toHaveAttribute("data-hero", "true");
@@ -353,6 +426,46 @@ test("a first run's Restore from a backup file opens Mainnet, then goes on to th
   await page.getByTestId("onboarding-restore-file").tap();
   await expect(page.getByTestId("restore-file-choose")).toBeVisible();
   expect(await chosen()).toBe(true);
+});
+
+test("a file is restored on Testnet when that choice could not be saved", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet", "light", "", "android");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = { saveFails: true }));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-network-testnet").tap();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  await page.evaluate(() => void (window.__dwFixture!.world.networkSwitch = {}));
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await expect(page.getByTestId("restore-file-choose")).toBeVisible();
+  await expect(page.getByTestId("onboarding-network-capsule")).toHaveText("TESTNET");
+  expect(await page.evaluate(() => window.__dwFixture!.world.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
+});
+
+test("a phone that picks a wallet.dat says how to copy it, and Continue waits for a file", async ({ page }) => {
+  const COPY = "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.";
+  const pick = (path: string) => page.evaluate((name) => void (window.__dwFixture!.world.tools.files.open = { name, data: "" }), path);
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await pick(FIXTURE_FILES.walletDat);
+  await page.getByTestId("restore-file-choose").tap();
+  await expect(page.getByTestId("restore-file-copy")).toHaveText(COPY);
+
+  await openPhone(page, "funded");
+  await fromMore(page, "settings-backups");
+  for (const [path, says] of [[FIXTURE_FILES.walletDatBdb, 1], [FIXTURE_FILES.dumpwallet, 0]] as const) {
+    await page.getByTestId("settings-import-file").tap();
+    const go = page.getByTestId("settings-import-inspect");
+    await expect(go).toBeDisabled();
+    await pick(path);
+    await page.getByTestId("settings-import-browse").tap();
+    await expect(go).toBeEnabled();
+    await go.tap();
+    await page.getByTestId("settings-import-run").waitFor();
+    await expect(page.getByTestId("settings-import-copy")).toHaveCount(says);
+    await page.getByTestId("settings-import-file-sheet").locator(".sheet-close").tap();
+  }
 });
 
 test("I4: Welcome shows the network once it is not Mainnet, the switch is a labelled radio group, and the recovery field is named by its label", async ({ page }) => {
@@ -413,7 +526,7 @@ const pickDump = (page: Page, hasMnemonic: boolean) =>
     },
     [FIXTURE_FILES.dumpwallet, hasMnemonic] as const,
   );
-const KEEP_FILE = "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).";
+const KEEP_FILE = "Its backup is the file or keys you added it with. Keep them.";
 
 /** Every `command` waits from now until the answer is called. */
 const holdRead = async (page: Page, command: "device_unlock_status" | "list_wallets") => {
@@ -447,7 +560,8 @@ test("a first run's PIN wallet from a file without a recovery phrase says to kee
 for (const { unlock, hasMnemonic, says } of [
   { unlock: "", hasMnemonic: false, says: 1 },
   { unlock: "", hasMnemonic: true, says: 0 },
-  { unlock: "&unlock=passphrase", hasMnemonic: false, says: 0 },
+  { unlock: "&unlock=passphrase", hasMnemonic: false, says: 1 },
+  { unlock: "&unlock=passphrase", hasMnemonic: true, says: 0 },
 ])
   test(`Import a wallet file ${says ? "says" : "does not say"} to keep the file: ${unlock ? "a passphrase" : "a PIN"}, ${hasMnemonic ? "with" : "without"} a phrase in it`, async ({ page }) => {
     await openPhone(page, "funded", "light", unlock);
@@ -500,29 +614,71 @@ for (const { what, start, run, sheet } of [
     await expect(page.getByTestId(sheet)).toHaveCount(0);
   });
 
-test("Import a wallet file says to keep the file until the phone says that the app makes backups of it", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&unlock=passphrase");
-  await fromMore(page, "settings-backups");
-  const says = await holdRead(page, "device_unlock_status");
-  await importDump(page);
-  await page.getByTestId("settings-import-run").tap();
-  await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE);
-  await says();
-  await expect(page.getByTestId("settings-import-keep-file")).toHaveCount(0);
-});
+const NO_LIST = {
+  "can't be read": (page: Page) => page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none")),
+  "never come": (page: Page) => holdRead(page, "list_wallets"),
+  "come without the new one": (page: Page) =>
+    page.evaluate(() => {
+      const known = window.__dwFixture!.world.wallets.map((w) => w.summary.walletId);
+      const tauri = (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string, ...rest: unknown[]) => Promise<unknown> } }).__TAURI_INTERNALS__;
+      const invoke = tauri.invoke;
+      tauri.invoke = async (c, ...rest) => {
+        const answer = await invoke(c, ...rest);
+        return c === "list_wallets" ? (answer as { walletId: string }[]).filter((w) => known.includes(w.walletId)) : answer;
+      };
+    }),
+};
+for (const unlock of ["", "&unlock=passphrase"])
+  for (const [how, list] of Object.entries(NO_LIST))
+    test(`Import a wallet file says to keep the file where the wallets ${how}: ${unlock ? "a passphrase" : "a PIN"}`, async ({ page }) => {
+      await openPhone(page, "funded", "light", unlock);
+      await fromMore(page, "settings-backups");
+      await importDump(page, true);
+      await list(page);
+      await page.getByTestId("settings-import-run").tap();
+      await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE, { timeout: 15_000 });
+      await page.getByTestId("settings-import-close").tap();
+      await expect(page.getByTestId("settings-import-file-sheet")).toHaveCount(0);
+    });
 
-for (const never of [false, true])
-  test(`Import a wallet file says to keep the file where the wallets ${never ? "never come" : "can't be read"}`, async ({ page }) => {
-    await openPhone(page, "funded");
-    await fromMore(page, "settings-backups");
-    await importDump(page, true);
-    if (never) await holdRead(page, "list_wallets");
-    else await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));
-    await page.getByTestId("settings-import-run").tap();
-    await expect(page.getByTestId("settings-import-keep-file")).toHaveText(KEEP_FILE, { timeout: 15_000 });
-    await page.getByTestId("settings-import-close").tap();
-    await expect(page.getByTestId("settings-import-file-sheet")).toHaveCount(0);
+for (const how of ["can't be read", "never come"] as const)
+  test(`a first run's wallet from a file says to keep the file where the wallets ${how}`, async ({ page }) => {
+    await openPhone(page, "no-wallet");
+    await page.getByTestId("onboarding-advanced").tap();
+    await page.getByTestId("onboarding-restore-file").tap();
+    await pickDump(page, true);
+    await page.getByTestId("restore-file-choose").tap();
+    await page.getByTestId("restore-file-restore").tap();
+    await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
+    await enterPin(page, "onboarding-pin", FIXTURE_PIN_DIGITS);
+    await NO_LIST[how](page);
+    await page.getByTestId("onboarding-biometric-no").tap();
+    await expect(page.getByTestId("onboarding-keep-file")).toHaveText(KEEP_FILE, { timeout: 15_000 });
   });
+
+test("a wallet.dat that Dash Core had not finished writing says to close Dash Core", async ({ page }) => {
+  const NOT_FLUSHED = "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.";
+  const pick = () =>
+    page.evaluate((path) => {
+      const { settings, tools } = window.__dwFixture!.world;
+      settings.files[path] = { ...settings.files[path], refusal: "compat.not_flushed" };
+      tools.files.open = { name: path, data: "" };
+    }, FIXTURE_FILES.walletDatBdb);
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await pick();
+  await page.getByTestId("restore-file-choose").tap();
+  await expect(page.getByTestId("restore-file-error")).toHaveText(NOT_FLUSHED);
+
+  await openPhone(page, "funded");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-import-file").tap();
+  await pick();
+  await page.getByTestId("settings-import-browse").tap();
+  await page.getByTestId("settings-import-inspect").tap();
+  await expect(page.getByTestId("settings-import-error")).toHaveText(NOT_FLUSHED);
+});
 
 test("phone Forgot PIN -> restore a backup file refuses unchosen paths and succeeds via the picker", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
