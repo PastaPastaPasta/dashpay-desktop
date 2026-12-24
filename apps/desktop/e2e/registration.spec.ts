@@ -3,6 +3,7 @@ import { expect, test, type Page } from "@playwright/test";
 // through recovery, which a worker loading this file alone would otherwise hit.
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { checkUsername } from "../src/fixture/registration";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seriousAxeViolations } from "./axe";
 import { foundElsewhere, payFrom, payFromDashWallet, platformRunFails, setShielded, shieldedRunFails } from "./dashpay";
 import { armed, artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, network, trackPageErrors, type Theme } from "./helpers";
@@ -652,6 +653,22 @@ for (const source of ["core", "shielded", "platform"] as const)
     await expect(page.getByTestId("registration-cost-details")).toBeFocused();
     expect(errors).toEqual([]);
   });
+
+test("an open contest with time left: the name step, the offer and Confirm say what is left, not a whole vote", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  const errors = await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await page.getByTestId("registration-name-field").fill("carol");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Someone else asked for this username. Needs a vote (5 days). Fee: about 0.25 tDASH.");
+  await page.getByTestId("registration-next").click();
+  await expect(page.getByTestId("instant-offer")).toContainText("Your username will be voted on for 5 days.");
+  await page.getByTestId("instant-offer-decline").click();
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 5 days. If someone else gets it or it's blocked, the payment isn't returned.");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
 
 test("IOS-068 failures: a retryable stop continues the same registration; a refused name keeps the identity and pays the next one from credits", async ({ page }) => {
   await open(page, "dashpay-no-identity");
