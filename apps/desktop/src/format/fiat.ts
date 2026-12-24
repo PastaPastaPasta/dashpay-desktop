@@ -5,6 +5,7 @@
 // Intl.NumberFormat). testdata/fiat_convert.json pins the rounding.
 
 import { isolated } from "./amount";
+import { typedAmount } from "./typedAmount";
 
 const DUFFS_PER_DASH = 100_000_000n;
 
@@ -76,7 +77,7 @@ export function minorToDuffs(minor: bigint, price: string, currency: string): bi
 /** Typed fiat text to minor units: digits with at most one "." and at most the currency's decimals;
  * spaces and thin spaces are ignored, as in DASH amounts. `null` when it is not such a number. */
 export function parseFiat(text: string, currency: string): bigint | null {
-  const t = text.replace(/[\s ]/g, "");
+  const t = (typedAmount(text) ?? "").replace(/[\s ]/g, "");
   const m = /^([0-9]*)(?:\.([0-9]*))?$/.exec(t);
   if (!m || t === "" || t === "." || m[1].length > 15) return null;
   const e = minorUnits(currency);

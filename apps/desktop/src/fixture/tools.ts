@@ -9,7 +9,7 @@ import type { AppError, AppEvent } from "../api/generated/commands";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, selfSpendFee } from "./coinjoin";
-import { classifyAddress, owns, refused } from "./send";
+import { classifyAddress, owns, paymentTerms, refused } from "./send";
 import { FUND_STEP } from "./pending";
 import { SHIELD_STEP } from "./shielded";
 import { FIXTURE_DATA_DIR } from "./settings";
@@ -411,13 +411,13 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
   function signPayment(world: World, walletId: string, psbt: string, grantId: string, device: boolean) {
     const payment = psbtOf(world, psbt);
     const analysis = analyze(world, deps, walletId, payment, psbt);
-    const auth = grant(world, grantId, walletId, ["spend"]);
-    if (!auth) throw fail("vault.grant_invalid", "grant invalid");
+    const auth = grant(world, grantId, walletId, ["payment"]);
+    if (!auth || auth.pays !== paymentTerms(world, walletId, { kind: "psbt", psbt })) throw fail("send.grant_invalid", "grant invalid");
     useGrant(world, grantId);
     if (device && analysis.signability !== "trezor") throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
     if (!device && (analysis.signability === "watchOnly" || analysis.signability === "trezor")) throw fail("psbt.watch_only", "the wallet holds no private keys");
     if (analysis.total === null) throw fail("psbt.fee_unknown", "fee unknown");
-    const cap = auth.grant.purpose.kind === "spend" ? auth.grant.purpose.maxDuffs : 0;
+    const cap = auth.grant.purpose.kind === "payment" ? auth.grant.purpose.maxDuffs : 0;
     if (analysis.total > cap) throw fail("psbt.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: analysis.total });
     if ((!device && analysis.signability !== "canSign") || payment.signedInputs === payment.inputs) return psbt;
     const signed = B64(atob(psbt) + "/signed");
@@ -621,7 +621,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
 
     // PSBT (QT-076…079)
     analyze_psbt: ({ walletId, psbt }, { world }) => analyze(world, deps, walletId, psbtOf(world, psbt), psbt),
-    // Signs every input the wallet holds the key of, under a `spend` grant covering the total.
+    // Signs every input the wallet holds the key of, under a `payment` grant covering the total.
     sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, false),
     trezor_sign_psbt: ({ walletId, psbt, grantId }, { world }) => signPayment(world, walletId, psbt, grantId, true),
     tx_message: ({ walletId, txid }, { world }) => world.tools.messages[`${walletId}:${txid}`] ?? null,

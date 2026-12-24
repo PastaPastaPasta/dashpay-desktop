@@ -31,7 +31,7 @@ use sha2::{Digest, Sha256};
 use zeroize::{Zeroize, Zeroizing};
 
 use crate::crypter::{self, MasterKeyRecord};
-use crate::descriptor::PkhDescriptor;
+use crate::descriptor::{HdChain, PkhDescriptor, is_single_key};
 
 /// `SQLite format 3\0`.
 pub const SQLITE_MAGIC: &[u8; 16] = b"SQLite format 3\0";
@@ -83,8 +83,8 @@ pub enum WalletDatError {
     TooManyPlainKeys,
     /// Legacy HD seed whose length the importer cannot store.
     SeedLength(usize),
-    /// A legacy wallet with more than [`MAX_LEGACY_CHAIN_KEYS`] keys on one
-    /// chain: read, and refused on purpose.
+    /// A wallet with more than [`MAX_LEGACY_CHAIN_KEYS`] keys on one chain:
+    /// read, and refused on purpose.
     RangeTooLarge,
     /// A legacy wallet with keys on an HD account other than 0.
     ExtraHdAccount(u32),
@@ -314,15 +314,20 @@ pub struct SqliteWallet {
     legacy: Option<LegacyChain>,
     crypted_keys: Vec<CryptedKey>,
     /// Plain or encrypted keys that are not listed as `hdpubkey`. An HD
-    /// chain does not make those keys derived from it.
+    /// chain does not make those keys derived from it. In a descriptor
+    /// wallet, the single-key descriptors outside the HD chains.
     pub loose_keys: u32,
+    /// A descriptor wallet's highest `next_index` of the receive and change
+    /// chains.
+    descriptor_issued: (u32, u32),
     /// HD public keys, with the account, change chain and address index
     /// Core stored beside them. The network is which BIP44 coin type
     /// derives them.
     hd_children: Vec<HdChild>,
     /// Persistent coin locks (`lockedutxo`), txid in internal byte order.
     pub locked_outpoints: Vec<([u8; 32], u32)>,
-    /// `cscript` and watch-only scripts, which the HD import leaves out.
+    /// `cscript` and watch-only scripts, and descriptors of anything but one
+    /// key (multisig), which the HD import leaves out.
     pub scripts: u32,
     /// `Some(true)` when the address book has a mainnet address.
     pub address_mainnet: Option<bool>,
@@ -415,31 +420,15 @@ impl SqliteWallet {
         self.descriptors.iter().find(|d| d.id == id)
     }
 
-    /// Highest `next_index` of the active descriptors: how many addresses of
-    /// a chain the wallet handed out.
-    pub fn next_index(&self) -> u32 {
-        if self.is_descriptor_wallet() {
-            return self
-                .descriptors
-                .iter()
-                .filter(|d| {
-                    Some(d.id) == self.active_external || Some(d.id) == self.active_internal
-                })
-                .map(|d| d.next_index.max(0) as u32)
-                .max()
-                .unwrap_or(0);
-        }
-        self.legacy
-            .as_ref()
-            .and_then(|c| c.accounts.values().map(|(ext, int)| (*ext).max(*int)).max())
-            .unwrap_or(0)
-    }
-
-    /// Legacy HD accounts as `(account, external counter, internal counter)`.
-    /// The counters are how many keys Core derived on each chain, keypool
-    /// included, kept apart so a restore does not treat them as one
-    /// lookahead.
+    /// HD accounts as `(account, external counter, internal counter)`, kept
+    /// apart so a restore does not treat them as one lookahead. A legacy
+    /// chain's counters are how many keys Core derived on each chain, keypool
+    /// included; a descriptor wallet's are how many addresses it handed out.
     pub fn hd_accounts(&self) -> Vec<(u32, u32, u32)> {
+        if self.is_descriptor_wallet() {
+            let (external, internal) = self.descriptor_issued;
+            return vec![(0, external, internal)];
+        }
         self.legacy
             .as_ref()
             .map(|c| {
@@ -1016,6 +1005,7 @@ fn empty_wallet() -> SqliteWallet {
         legacy: None,
         crypted_keys: Vec::new(),
         loose_keys: 0,
+        descriptor_issued: (0, 0),
         hd_children: Vec::new(),
         locked_outpoints: Vec::new(),
         scripts: 0,
@@ -1058,6 +1048,41 @@ fn finish(w: &mut SqliteWallet, gather: Gather) -> Result<(), WalletDatError> {
     // A key Core did not list as `hdpubkey` is not shown to be on the HD
     // chain, including when the file has no `hdpubkey` records at all.
     w.loose_keys = key_pubs.iter().filter(|p| !hd_pubs.contains(*p)).count() as u32;
+    if w.is_descriptor_wallet() {
+        sort_descriptors(w)?;
+    }
+    Ok(())
+}
+
+/// Tells the descriptors an import restores, the HD chains of the active
+/// receive descriptor's master key, from those it leaves out. Dash Core
+/// keeps a key imported or migrated from a non-HD wallet as a descriptor of
+/// its own.
+fn sort_descriptors(w: &mut SqliteWallet) -> Result<(), WalletDatError> {
+    let root = w
+        .external_descriptor()
+        .and_then(|d| PkhDescriptor::parse(&d.descriptor).ok())
+        .map(|d| d.key);
+    let (mut keys, mut scripts, mut issued) = (0u32, 0u32, (0u32, 0u32));
+    for d in &w.descriptors {
+        let chain = root
+            .as_ref()
+            .and_then(|root| HdChain::of(&d.descriptor, root));
+        let next = u32::try_from(d.next_index).unwrap_or(0);
+        match chain {
+            Some(HdChain::Receive) => issued.0 = issued.0.max(next),
+            Some(HdChain::Change) => issued.1 = issued.1.max(next),
+            Some(HdChain::CoinJoin) => {}
+            None if is_single_key(&d.descriptor) => keys = keys.saturating_add(1),
+            None => scripts = scripts.saturating_add(1),
+        }
+    }
+    if issued.0.max(issued.1) > MAX_LEGACY_CHAIN_KEYS {
+        return Err(WalletDatError::RangeTooLarge);
+    }
+    w.loose_keys = w.loose_keys.saturating_add(keys);
+    w.scripts = w.scripts.saturating_add(scripts);
+    w.descriptor_issued = issued;
     Ok(())
 }
 
@@ -1378,7 +1403,7 @@ fn valid_pubkey(pubkey: &[u8]) -> bool {
     ) && EcdsaPublicKey::from_bytes(pubkey).is_ok()
 }
 /// Most keys a legacy wallet may have derived on one HD chain, keypool
-/// included. The importer keeps the bound high enough for long-running
+/// included, or a descriptor wallet handed out. The importer keeps the bound high enough for long-running
 /// CoinJoin wallets while avoiding an unbounded address-pool allocation.
 pub const MAX_LEGACY_CHAIN_KEYS: u32 = 100_000;
 
@@ -1400,6 +1425,7 @@ pub struct ExportAddress {
     /// 0 is receive, 1 is change.
     pub chain: u32,
     pub index: u32,
+    /// Paid or handed out: the wallet's next address comes after it.
     pub used: bool,
 }
 
@@ -1462,7 +1488,7 @@ pub fn write_descriptor_wallet(
     let high_water = |chain: u32| -> i32 {
         addresses
             .iter()
-            .filter(|a| a.chain == chain)
+            .filter(|a| a.chain == chain && a.used)
             .map(|a| a.index.saturating_add(1))
             .max()
             .unwrap_or(0) as i32
@@ -1869,6 +1895,43 @@ mod tests {
         let (m, p) = root.mnemonic.as_ref().unwrap();
         assert!(m.starts_with(b"letter advice"));
         assert_eq!(&p[..], "pässwörd ñ \u{20ac} \u{1F511}".as_bytes());
+    }
+
+    /// Dash Core v24.0.7 files: an HD wallet with one imported key after
+    /// `migratewallet`, one with an imported 1-of-2 multisig, and one that
+    /// handed out 1003 receive addresses.
+    #[test]
+    fn a_descriptor_wallet_counts_what_is_outside_its_hd_chains() {
+        let facts = |name: &str| {
+            let w = read_sqlite(&vector(name)).unwrap();
+            (w.loose_keys, w.scripts, w.hd_accounts())
+        };
+        assert_eq!(
+            facts("desc_core24_migrated_loose_key.dat"),
+            (1, 0, vec![(0, 103, 101)])
+        );
+        assert_eq!(facts("desc_core24_multisig.dat"), (0, 1, vec![(0, 3, 1)]));
+        assert_eq!(facts("desc_core24_far.dat"), (0, 0, vec![(0, 1003, 0)]));
+        for plain in ["desc_plain.dat", "desc_encrypted.dat"] {
+            let (keys, scripts, _) = facts(plain);
+            assert_eq!((keys, scripts), (0, 0), "{plain}");
+        }
+    }
+
+    #[test]
+    fn a_descriptor_chain_past_the_import_range_is_refused() {
+        let mut w = read_sqlite(&vector("desc_plain.dat")).unwrap();
+        let external = w.active_external.unwrap();
+        let next = |w: &mut SqliteWallet, n: u32| {
+            let d = w.descriptors.iter_mut().find(|d| d.id == external);
+            d.unwrap().next_index = n as i32;
+            sort_descriptors(w)
+        };
+        assert_eq!(next(&mut w, MAX_LEGACY_CHAIN_KEYS), Ok(()));
+        assert_eq!(
+            next(&mut w, MAX_LEGACY_CHAIN_KEYS + 1),
+            Err(WalletDatError::RangeTooLarge)
+        );
     }
 
     #[test]
@@ -2382,7 +2445,7 @@ mod tests {
             let wallet = read_bdb_bytes(&built.bytes).unwrap();
             assert!(!wallet.encrypted(), "swap {swap}");
             assert!(!wallet.is_descriptor_wallet());
-            assert_eq!(wallet.next_index(), 2);
+            assert_eq!(wallet.hd_accounts(), [(0, 2, 1)]);
             assert_eq!(wallet.loose_keys, 2);
             assert_eq!(wallet.scripts, 2);
             assert_eq!(wallet.coinjoin_salt, Some([0xab; 32]));
@@ -2425,7 +2488,7 @@ mod tests {
         let (phrase, pass) = root.mnemonic.unwrap();
         assert_eq!(&phrase[..], PHRASE.as_bytes());
         assert_eq!(&pass[..], b"second");
-        assert_eq!(wallet.next_index(), 3);
+        assert_eq!(wallet.hd_accounts(), [(0, 3, 0)]);
     }
 
     #[test]
@@ -2454,7 +2517,7 @@ mod tests {
         let root = wallet.hd_root(None).unwrap();
         assert!(root.mnemonic.is_none());
         assert_eq!(root.hd_seed.unwrap().as_slice(), &seed);
-        assert_eq!(wallet.next_index(), 4);
+        assert_eq!(wallet.hd_accounts(), [(0, 1, 4)]);
     }
 
     #[test]
@@ -3331,12 +3394,20 @@ mod tests {
         let dir = tempfile::tempdir().unwrap();
         let path = dir.path().join("wallet.dat");
         let master = ExtendedPrivKey::new_master(dashcore::Network::Testnet, &[7u8; 64]).unwrap();
-        let addresses = vec![ExportAddress {
-            address: "yXfake".into(),
-            chain: 0,
-            index: 3,
-            used: true,
-        }];
+        let addresses = vec![
+            ExportAddress {
+                address: "yXfake".into(),
+                chain: 0,
+                index: 3,
+                used: true,
+            },
+            ExportAddress {
+                address: "yXunused".into(),
+                chain: 0,
+                index: 1003,
+                used: false,
+            },
+        ];
         let labels = vec![("yXfake".into(), "label".into(), "receive".into())];
         let (bytes, count): (Zeroizing<Vec<u8>>, u32) = write_descriptor_wallet(
             &master,
@@ -3347,12 +3418,12 @@ mod tests {
             &labels,
         )
         .unwrap();
-        assert_eq!(count, 1);
+        assert_eq!(count, 2);
         std::fs::write(&path, bytes.as_slice()).unwrap();
         let wallet = read_sqlite(&path).unwrap();
         assert!(wallet.is_descriptor_wallet());
         assert_eq!(wallet.descriptors.len(), 3);
-        assert_eq!(wallet.next_index(), 4, "receive high-water mark + 1");
+        assert_eq!(wallet.hd_accounts(), [(0, 4, 0)], "used addresses only");
         assert_eq!(wallet.address_book[0].label, "label");
         let root = wallet.hd_root(None).unwrap();
         assert_eq!(

@@ -151,7 +151,7 @@ export const STATES: Record<string, State> = {
     roots: CREATE,
     go: async (p) => {
       await toReview(p);
-      await p.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
+      await p.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 45_000));
       await p.getByTestId("create-passphrase").fill("demo");
       await p.getByTestId("create-pay").click();
       await expect(p.getByTestId("create-fee-changed")).toBeVisible();
@@ -284,7 +284,7 @@ test.describe("amounts keep their order under ar-XB", () => {
   test("a changed network fee and the new total", async ({ page }) => {
     await go(page);
     await toReview(page);
-    await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 4_500));
+    await page.evaluate(() => (window.__dwFixture!.world.governance.networkFee = 45_000));
     await page.getByTestId("create-passphrase").fill("demo");
     await page.getByTestId("create-pay").click();
     await inOrder(page.getByTestId("create-fee-changed"), "the changed fee");

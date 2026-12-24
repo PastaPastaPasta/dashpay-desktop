@@ -20,6 +20,7 @@ describe("reviewing a reward withdrawal", () => {
       target: { key: "owner", reviewedAddress: fixed.address },
     });
     expect(withdrawalRequest({ ...quote, ownerDestination: checking("owner_payout_p2sh") }, "owner", "2000000", "")).toBeNull();
+    expect(withdrawalRequest({ ...quote, ownerDestination: checking("unknown_protocol") }, "owner", "2000000", "")).toBeNull();
   });
 
   it("requires a held payout key, verified quote, recipient and in-range amount", () => {
@@ -91,5 +92,11 @@ describe("the owner-key withdrawal of an evonode whose payout is P2SH", () => {
     expect(note).toContain("Your rewards are safe on Platform.");
     expect(note).toContain("Change the registered payout address to a regular Dash address first");
     expect(payoutUnconfirmedRefusal(err("masternodes.withdrawal_destination_checking"), checking("owner_payout_p2sh"))).toBeNull();
+  });
+});
+
+describe("the owner-key withdrawal on a Platform newer than the app", () => {
+  it("asks for an update", () => {
+    expect(destinationNote(checking("unknown_protocol"))).toBe("Update DashPay Desktop to withdraw with the owner key. This version can't tell which address Platform will pay.");
   });
 });

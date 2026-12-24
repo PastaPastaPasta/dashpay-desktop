@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { fixtureUrl } from "./helpers";
+import { chooseCoin, fixtureUrl } from "./helpers";
 
 // A swap pays an address alone: a link with a tag or memo is refused, and the chains whose exchanges
 // need one say so wherever the destination is given.
@@ -58,7 +58,7 @@ test("Swap's destination step says so, and refuses a link with a tag", async ({ 
   await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
   await page.getByTestId("sidebar-swap").click();
   await page.getByTestId("dex-start-sell").click();
-  await page.getByTestId("dex-asset-XRP.XRP").click();
+  await chooseCoin(page, "dex-asset-XRP.XRP");
   await page.getByTestId("dex-sell-amount").fill("0.5");
   await page.getByTestId("dex-sell-next-dest").click();
   await expect(page.getByTestId("dex-no-memo")).toHaveText(NO_MEMO);

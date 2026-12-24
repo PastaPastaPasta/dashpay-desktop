@@ -239,7 +239,7 @@ impl Hooked {
     }
 
     /// Runs `during` while a quit (`Engine::shutdown`) has begun and is held
-    /// at its first step, before the leases drop: the Platform supervisor's
+    /// after its lock, before the session closes: the Platform supervisor's
     /// task, which the close cancels and awaits first
     /// (`PlatformRuntime::deactivate`), waits until `during` returns. The
     /// quit then completes.
@@ -1191,11 +1191,10 @@ fn a_pass_is_held_without_the_lease_while_a_spend_predates_the_hook() {
     });
 }
 
-/// Once the session's close has begun (a quit, held here before its leases
-/// drop) the hook refuses both ways, with the wallet's lease still held: a
-/// pass in flight re-sends nothing more (the stored spend keeps its
-/// attempts) and no new spend is accepted or written. So it does once the
-/// close has ended.
+/// Once a quit has begun (it locked; held here before the session closes)
+/// the hook refuses both ways, as closing: a pass in flight re-sends
+/// nothing more (the stored spend keeps its attempts) and no new spend is
+/// accepted or written. So it does once the close has ended.
 #[test]
 fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
     let h = Hooked::new();
@@ -1205,7 +1204,7 @@ fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
     assert_eq!(h.admit(SHIELDED_ACCOUNT, 1, h.st_hash(1)), Ok(()));
 
     h.during_a_held_quit(|| {
-        assert!(h.f.session.leases.background(&h.f.wallet).is_some());
+        assert!(h.f.session.leases.background(&h.f.wallet).is_none());
         let refused = h.admit(SHIELDED_ACCOUNT, 1, h.st_hash(1)).unwrap_err();
         assert!(refused.contains("closing"), "{refused}");
         let refused = h.dispatch(unsent).unwrap_err();
@@ -1219,8 +1218,7 @@ fn close_during_redrive_pass_admit_refuses_without_attempt_bump() {
 }
 
 /// A quit begun between the library's store of a spend (unsent, its note
-/// reserved) and the hook's answer: with the wallet's lease still held the
-/// hook refuses it and writes nothing. The library then retires its record,
+/// reserved) and the hook's answer: the hook refuses it and writes nothing. The library then retires its record,
 /// frees its note and fails its history row ([`refuse_undelivered`], staged
 /// here: no spend built in a test reaches the network's hook), so nothing
 /// was sent and nothing of it holds the wallet.
@@ -1238,7 +1236,7 @@ fn quit_between_h2_and_h1_refuses_and_settles_not_sent() {
         (store.set_pending_spend(id, &n, [0xa0; 32], [1; 32], Some(ANCHOR_HEIGHT))).unwrap();
     });
     h.during_a_held_quit(|| {
-        assert!(h.f.session.leases.background(&h.f.wallet).is_some());
+        assert!(h.f.session.leases.background(&h.f.wallet).is_none());
         let refused = h.dispatch(payload).unwrap_err();
         assert!(refused.contains("closing"), "{refused}");
         assert_eq!(h.artifact(1), None);

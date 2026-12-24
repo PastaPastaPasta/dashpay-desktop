@@ -4,7 +4,7 @@
 // One request at a time; the screen shows the prompt while `pending` is set.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus } from "../api/generated/types";
+import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus, PaymentTarget } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
 import type { ReviewAtPress } from "../components/sheet";
@@ -13,8 +13,9 @@ import type { ReviewAtPress } from "../components/sheet";
 type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "authorizePlatformSend" | "authorizeSet">>;
 
 /** A vault purpose. `handsOver`: a `platformOp` that gives away something the spending limit can't
- * count (a username, tokens), so it is asked for each time, as a payment over the limit is. */
-type VaultAsk = GrantPurposeSpec & { spendDuffs?: number; handsOver?: boolean };
+ * count (a username, tokens), so it is asked for each time, as a payment over the limit is. `pays`: the
+ * payment a move is for, approved with it under a grant of its own (`spendGrant`). */
+type VaultAsk = GrantPurposeSpec & { handsOver?: boolean; pays?: { maxDuffs: number; to: PaymentTarget } };
 
 /** What a grant is asked for: a vault purpose, or the quoted Platform send `operation`, whose
  * `platformOp` grant the engine sizes from the quote and binds to it: the only grant that send takes. */
@@ -23,8 +24,8 @@ export type GrantAsk = VaultAsk | { kind: "platformSend"; operation: string; cre
 
 export function grantPurposes(ask: VaultAsk): [GrantPurposeSpec] | [GrantPurposeSpec, GrantPurposeSpec] {
   if (ask.kind !== "platformOp") return [ask];
-  const { spendDuffs, handsOver: _, ...move } = ask;
-  return spendDuffs === undefined ? [move] : [move, { kind: "spend", maxDuffs: spendDuffs }];
+  const { pays, handsOver: _, ...move } = ask;
+  return pays === undefined ? [move] : [move, { kind: "payment", ...pays }];
 }
 
 /** Payments and Platform spends follow "Require authentication for every payment" (E0-13 D11);
@@ -35,7 +36,7 @@ export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth
   if (!lock.encrypted) return false;
   if (purpose.kind === "appConnect" || purpose.kind === "appDisconnect" || purpose.kind === "appSign") return true;
   if (purpose.kind === "platformOp" && purpose.handsOver) return true;
-  if (purpose.kind === "spend" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
+  if (purpose.kind === "spend" || purpose.kind === "payment" || purpose.kind === "platformOp" || purpose.kind === "platformSend" || purpose.kind === "shieldPayment") return paymentAuth || lock.state !== "unlocked";
   return lock.state !== "unlocked";
 }
 
