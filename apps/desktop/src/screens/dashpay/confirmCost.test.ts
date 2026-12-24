@@ -31,7 +31,7 @@ const PLATFORM: RegistrationQuote = {
   platform: { fundingCredits: "22000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "22481500000" },
 };
 
-const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null }));
+const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null, quoteError: null as unknown }));
 
 vi.mock("../../app/layout", async (original) => ({ ...(await original<object>()), useCompact: () => mock.compact }));
 vi.mock("../../api/queries", async (original) => ({
@@ -45,7 +45,7 @@ vi.mock("../../payments/coreGap", () => ({ useCoreGapText: () => null }));
 // Rendering to a string cannot make this read.
 vi.mock("../../transfer/shieldArriving", () => ({ useShieldArriving: () => null }));
 vi.mock("../../dashpay/queries", async (original) => {
-  const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: false, isSuccess: mock.quote !== undefined, error: null, refetch: () => undefined });
+  const read = () => ({ data: mock.quote, dataUpdatedAt: Date.now(), isError: mock.quoteError !== null, isSuccess: mock.quote !== undefined && mock.quoteError === null, error: mock.quoteError, refetch: () => undefined });
   return {
     ...(await original<object>()),
     useUsernameCheck: () => ({ data: { valid: true, normalized: "a11ce", contested: mock.contested, rules: [] } }),
@@ -65,11 +65,12 @@ const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&
 const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
-function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null) {
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null) {
   const wiz = new RegistrationWizard({} as never, "w");
   wiz.begin(mode);
   if (mode.kind === "core") wiz.setSource(source);
   wiz.setLabel("alice");
+  wiz.temporaryLabel = temporary;
   wiz.step = "confirm";
   wiz.error = error;
   const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
@@ -88,7 +89,7 @@ const CASES = [
 ] as const;
 
 describe.each([{ layout: "window", compact: false }, { layout: "phone", compact: true }])("Confirm on a $layout", ({ compact }) => {
-  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks" }));
+  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks", quoteError: null }));
 
   it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
     mock.quote = quote;
@@ -149,6 +150,31 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
       expect(confirm(mode, source, { code: "platform.unavailable", message: "", data: null })).toContain(`data-testid="registration-pay"`);
     },
   );
+
+  const SHORT = { denomination: "25000000000", readyAt: null, poolNotes: null, poolRequired: 250, change: null };
+  it.each([
+    { who: "Dash wallet short", mode: { kind: "core" }, source: "core", quote: { ...QUOTE, availableDuffs: 0 }, says: "registration-shortfall" },
+    { who: "Shielded short", mode: { kind: "core" }, source: "shielded", quote: { ...SHIELDED, readiness: { ...SHORT, checks: [{ check: "balance", ready: false }] } }, says: "registration-shielded-block" },
+    { who: "a cost that can't be read", mode: { kind: "core" }, source: "core", quote: undefined, quoteError: { code: "platform.unavailable", message: "", data: null }, says: "registration-quote-failed" },
+    {
+      who: "DashPay balance short",
+      mode: CREDITS,
+      source: "core",
+      temporary: "alice-77",
+      quote: undefined,
+      quoteError: { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } },
+      says: "registration-top-up",
+    },
+  ] as const)("$who: a closed vote asks for no Dash and offers nothing to pay with", ({ mode, source, quote, says, ...more }) => {
+    mock.quote = quote;
+    mock.quoteError = "quoteError" in more ? more.quoteError : null;
+    const temporary = "temporary" in more ? more.temporary : null;
+    expect(confirm(mode, source, null, temporary)).toContain(`data-testid="${says}"`);
+    const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null }, temporary);
+    expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
+    for (const gone of ["registration-shortfall", "registration-shielded-block", "registration-quote-failed", "registration-top-up", "registration-cost", "registration-from", "registration-pay-with"])
+      expect(html, gone).not.toContain(`data-testid="${gone}"`);
+  });
 
   it("an ordinary name says nothing of a vote", () => {
     mock.contested = false;

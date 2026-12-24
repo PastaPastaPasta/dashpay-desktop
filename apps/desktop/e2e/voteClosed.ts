@@ -77,7 +77,7 @@ export async function closesAtConfirm(page: Page, name: string, press: (testId: 
   await pay();
   await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
   await expect(page.getByTestId("registration-pay")).toHaveCount(0);
-  await expect(page.getByTestId("registration-confirm-contested")).toHaveCount(0);
+  for (const gone of ["registration-confirm-contested", "registration-cost", "registration-from"]) await expect(page.getByTestId(gone)).toHaveCount(0);
   await expect.poll(() => hiddenLines(page, "registration-error")).toEqual([]);
   if (fit) await fitsEach(page, "registration-error");
   expect(await page.evaluate(() => [window.__dwFixture!.world.dashpay.registrations.length, window.__dwFixture!.world.dashpay.assetLocks])).toEqual(before);
@@ -157,8 +157,12 @@ export async function anotherAfterPaying(page: Page, text: string, press: (testI
   const card = page.getByTestId("dashpay-card");
   await expect(card).toHaveAttribute("data-state", "noUsername");
   await expect(card).toContainText(text);
-  // Home's Send and Transfer are a few pixels too narrow for Russian and Ukrainian at 320 wide.
-  if (fit) await fitsEach(page, undefined, /^cut: shortcut-(send|transfer) /);
+  if (fit) {
+    // The card's text: Home's Send and Transfer are a few pixels too narrow for Russian and Ukrainian at 320 wide.
+    const others = await page.addStyleTag({ content: ".shortcut-title { display: none !important; }" });
+    await fitsEach(page);
+    await others.evaluate((el) => (el as Element).remove());
+  }
   await press("dashpay-card-action");
   await type(page, "wilma-78");
   await expect(page.getByTestId("registration-next")).toBeEnabled();

@@ -189,7 +189,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           <p className="registration-line">{REG_COPY.confirm.message}</p>
         </InfoTip>
       </p>
-      {quote.isError && (
+      {quote.isError && !closed && (
         <p className="registration-line registration-problem">
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
@@ -214,7 +214,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           )}
         </div>
       )}
-      {waitingForSync && (
+      {waitingForSync && !closed && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
           {REG_COPY.confirm.syncWait}
         </p>

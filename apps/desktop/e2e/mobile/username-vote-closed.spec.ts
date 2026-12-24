@@ -64,22 +64,27 @@ for (const [way, { scenario, paid, name }] of Object.entries(WAYS))
       await closesAtConfirm(page, "wilma", press(page), pay(page), true);
     });
 
-    if (paid !== null)
-      test(`a registration ${way} whose vote closed says what became of the money, in every language at ${width}x${height}`, async ({ page }, info) => {
-        test.slow();
-        // The next name is paid from the DashPay balance, as above.
-        info.annotations.push(UNNAMED);
-        await page.setViewportSize({ width, height });
-        for (const after of [false, true]) {
-          await openPhone(page, scenario, "light", "", osOf(info.project.name));
-          await name(page);
-          await start(page);
-          if (after) {
-            await closesAfterPaying(page, paid, true);
-            await anotherAfterPaying(page, paid, press(page), pay(page), true);
-          } else await stopsBeforePaying(page, press(page), true);
-        }
-      });
+    if (paid === null) continue;
+    test(`a registration ${way} that waited for a closed vote stops unpaid, in every language at ${width}x${height}`, async ({ page }, info) => {
+      test.slow();
+      await page.setViewportSize({ width, height });
+      await openPhone(page, scenario, "light", "", osOf(info.project.name));
+      await name(page);
+      await start(page);
+      await stopsBeforePaying(page, press(page), true);
+    });
+
+    test(`a registration ${way} whose vote closed says what became of the money, in every language at ${width}x${height}`, async ({ page }, info) => {
+      test.slow();
+      // The next name is paid from the DashPay balance, as above.
+      info.annotations.push(UNNAMED);
+      await page.setViewportSize({ width, height });
+      await openPhone(page, scenario, "light", "", osOf(info.project.name));
+      await name(page);
+      await start(page);
+      await closesAfterPaying(page, paid, true);
+      await anotherAfterPaying(page, paid, press(page), pay(page), true);
+    });
   }
 
 test("the wallet's own open vote is still answered, at no charge", async ({ page }, info) => {

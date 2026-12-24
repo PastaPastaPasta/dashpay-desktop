@@ -709,13 +709,16 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       )}
       {wiz.identityOnly ? <p className="registration-line verbatim">{t("dashpay.identityOnly.message")}</p> : <ChosenName label={wiz.label} />}
       <InstantConfirmation label={wiz.temporaryLabel} />
-      {/* In the vote line's place, where a phone's actions never cover it. */}
-      {closed && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <div className="registration-cost" data-testid="registration-cost">
-        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested && !closed} voteFor={voteFor} inputs={inputs} />
-      </div>
-      {compact && (wiz.mode.kind === "core" ? <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} /> : <FromRow value={t("dashpay.credits.title")} />)}
-      {waitingForSync && (
+      {/* In place of the cost, of what pays and of anything short: nobody pays for this name any more. */}
+      {closed ? (
+        <ErrorLine wiz={wiz} inputs={inputs} />
+      ) : (
+        <div className="registration-cost" data-testid="registration-cost">
+          <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
+        </div>
+      )}
+      {compact && !closed && (wiz.mode.kind === "core" ? <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} /> : <FromRow value={t("dashpay.credits.title")} />)}
+      {waitingForSync && !closed && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
         </p>
@@ -725,7 +728,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
-        {quoteShortfall !== null && (
+        {quoteShortfall !== null && !closed && (
           <DashButton variant="tintedBlue" data-testid="registration-top-up" disabled={waitingForSync || wiz.running !== null} onClick={() => setRequestedTopUp(quoteShortfall)}>
             {TOPUP_COPY.title}
           </DashButton>
