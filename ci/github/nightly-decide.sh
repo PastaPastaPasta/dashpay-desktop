@@ -39,12 +39,15 @@ if ! runs_json=$(gh api "repos/$repo/actions/workflows/nightly.yml/runs?head_sha
   emit true
 fi
 
-runs=$(jq -r --arg self "$self" '
+if ! runs=$(jq -r --arg self "$self" '
   [.workflow_runs[]
    | select(.event != "pull_request" and (.id | tostring) != $self)]
   | sort_by(.created_at) | reverse
   | .[] | "\(.status)\t\(.conclusion // "null")\t\(.id)\t\(.html_url // "")"
-' <<<"$runs_json")
+' <<<"$runs_json"); then
+  echo "::warning::nightly-decide: cannot parse the nightly.yml runs for $sha; running all suites" >&2
+  emit true
+fi
 
 if [[ -z "$runs" ]]; then
   echo "nightly-decide: no prior non-PR nightly.yml run for ${sha:0:12}; running all suites"
@@ -86,7 +89,7 @@ while IFS=$'\t' read -r status conclusion run_id html_url; do
       and ([$jobs[] | select((.name | startswith("Phone UI tests / ")) and .status == "completed" and .conclusion == "success")] | length) > 0
       and ([$jobs[] | select((.name | startswith("Phone UI tests / ")) and (.status != "completed" or .conclusion != "success"))] | length) == 0
       and ([$jobs[] | select(.status != "completed" or (.conclusion != "success" and .conclusion != "skipped"))] | length) == 0
-  ' <<<"$jobs_json")
+  ' <<<"$jobs_json") || full_green=false
 
   if [[ "$full_green" == true ]]; then
     echo "::notice::nightly-decide: commit ${sha:0:12} already passed full Nightly in run $run_id (${html_url:-no-url}); skipping duplicate run"

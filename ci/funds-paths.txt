@@ -24,6 +24,7 @@ scripts/sign-stable-release*.sh
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
+ci/github/nightly-decide*.sh
 ci/github/pr-jobs*.sh
 ci/github/rust-tests.sh
 ci/github/nextest-inventory.py

@@ -53,7 +53,7 @@ for f in "${pinned_files[@]}"; do
   }
 done
 
-if ! artifacts_json=$(gh api "repos/$repo/actions/artifacts?name=$key&per_page=30"); then
+if ! artifacts_json=$(gh api "repos/$repo/actions/artifacts?name=$key&per_page=100"); then
   echo "::warning::webkitgtk-cache: cannot list artifacts for $key; building from source" >&2
   exit 1
 fi
@@ -76,7 +76,7 @@ fi
 
 verify_candidate() {
   local art_id=$1 run_id=$2 head_sha=$3
-  local run_json path full_name event branch jobs_ok cdir zip_path expected_sha actual_sha got_key f have_blob
+  local run_json path full_name event branch jobs_ok job noted cdir zip_path expected_sha actual_sha got_key f have_blob
 
   if ! run_json=$(gh api "repos/$repo/actions/runs/$run_id"); then
     echo "webkitgtk-cache: skipping artifact $art_id (cannot read run $run_id)" >&2
@@ -117,7 +117,7 @@ verify_candidate() {
     fi
   done
 
-  if ! jobs_ok=$(gh api --paginate "repos/$repo/actions/runs/$run_id/jobs?per_page=100" \
+  if ! jobs_ok=$(gh api --paginate "repos/$repo/actions/runs/$run_id/jobs?filter=all&per_page=100" \
     --jq '.jobs[] | select(.name == "WebKitGTK (pinned, Ubuntu 22.04)" and .status == "completed" and .conclusion == "success") | .id'); then
     echo "webkitgtk-cache: skipping artifact $art_id (cannot read jobs of run $run_id)" >&2
     return 1
@@ -126,6 +126,15 @@ verify_candidate() {
     echo "webkitgtk-cache: skipping artifact $art_id (webkitgtk job in run $run_id did not succeed)" >&2
     return 1
   fi
+  # Any job of the run could have uploaded the artifact. Only the webkitgtk job can annotate itself.
+  noted=
+  for job in $jobs_ok; do
+    noted+=$(gh api "repos/$repo/check-runs/$job/annotations?per_page=100" \
+      --jq '.[] | select(.title == "webkitgtk-source-build") | .message')$'\n' || {
+      echo "webkitgtk-cache: skipping artifact $art_id (cannot read what job $job noted)" >&2
+      return 1
+    }
+  done
 
   cdir="$work/cand-$art_id"
   mkdir -p "$cdir"
@@ -176,6 +185,11 @@ PY
     "$cdir/extracted/webkitgtk-jammy.tar")
   if [[ "$actual_sha" != "$expected_sha" ]]; then
     echo "webkitgtk-cache: skipping artifact $art_id (tar sha256 $actual_sha != $expected_sha)" >&2
+    return 1
+  fi
+
+  if ! grep -qxF "$key $actual_sha" <<<"$noted"; then
+    echo "webkitgtk-cache: skipping artifact $art_id (no webkitgtk job of run $run_id noted building $actual_sha)" >&2
     return 1
   fi
 

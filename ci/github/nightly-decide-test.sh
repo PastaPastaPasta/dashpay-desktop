@@ -171,5 +171,21 @@ reset_api
 rm -f "$work/api/runs.json"
 expect "API failure fails open -> runs" true
 
+reset_api
+echo 'not json' > "$work/api/runs.json"
+expect "an unreadable answer fails open -> runs" true
+
+# A renamed job would quietly end the skipping: each name it wants is one of nightly.yml's.
+wanted=0
+while IFS= read -r name; do
+  wanted=$((wanted + 1))
+  case $name in
+    *", shard "*) name="${name%, shard *}, shard \${{ matrix.shard }} of 2" ;;
+    "Deep links ("*) name="Deep links (\${{ matrix.os }})" ;;
+  esac
+  grep -qxF "    name: $name" "$here/../../.github/workflows/nightly.yml" || { echo "FAIL: nightly.yml has no job named $name"; fail=1; }
+done < <(sed -n "/^required_jobs='/,/^]'/s/^  \"\(.*\)\",\{0,1\}$/\1/p" "$here/nightly-decide.sh")
+[[ $wanted == 12 ]] || { echo "FAIL: read $wanted required names, not 12"; fail=1; }
+
 [[ $fail == 0 ]] && echo "nightly-decide-test: ok"
 exit "$fail"

@@ -99,7 +99,8 @@
 # Caches: no job here restores or saves an Actions cache. Workflow runs on main write the repository's
 # caches, a tag's run reads main's, and restoring an entry extracts a tar archive that can write any path
 # on the runner, scripts and actions included. So a poisoned entry would be built into a release that is
-# then signed. Every build compiles from its checkout and the lockfiles, and downloads protoc, the
+# then signed. Every build compiles from its checkout and the lockfiles (but for the pinned WebKitGTK, which the
+# `webkitgtk` job may take from an earlier run that built it, see there), and downloads protoc, the
 # Tenderdash sources, the .deb files, CycloneDX, the Android SDK pieces, Gradle and its dependencies afresh, each
 # checked against its pin (pinned-sources and linux-host-deps with `cache: 'false'`, android-sdk.sh,
 # android-gradle-setup.sh). ci/github/workflow-lint.py enforces this, and that only the jobs in `release-signing`
@@ -763,6 +764,8 @@ jobs:
   # over the pinned inputs (webkitgtk.pin, webkitgtk-build.sh, webkitgtk-gcc12-angle.patch) reuses
   # an unexpired release.yml artifact from an ancestor of origin/main after verifying workflow
   # provenance, pinned-file identity, SHA-256, tar path safety and check-stage (version + glibc 2.35).
+  # Any job of a run can upload an artifact of any name, so the SHA-256 must be the one that run's own
+  # webkitgtk job noted on itself (the step "Note what was built"), which no other job can write.
   # Only source builds upload under the keyed artifact name (30-day retention), so cached runs never
   # chain and WebKitGTK rebuilds fresh from source at least every 30 days.
   webkitgtk:
@@ -773,6 +776,7 @@ jobs:
     timeout-minutes: 240
     permissions:
       actions: read
+      checks: read # what an earlier webkitgtk job noted
       contents: read
     outputs:
       artifact_name: ${{ steps.build.outputs.artifact_name }}
@@ -812,6 +816,14 @@ jobs:
               echo "artifact_name=$key"
             } >> "$GITHUB_OUTPUT"
           fi
+      # release-webkitgtk-cache.sh reads this title and message.
+      - name: Note what was built
+        if: ${{ steps.build.outputs.cache_hit == 'false' }}
+        env:
+          KEY: ${{ steps.build.outputs.cache_key }}
+        run: |
+          read -r sha _ < "$RUNNER_TEMP/webkitgtk/webkitgtk-jammy.tar.sha256"
+          echo "::notice title=webkitgtk-source-build::$KEY $sha"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: ${{ steps.build.outputs.artifact_name }}

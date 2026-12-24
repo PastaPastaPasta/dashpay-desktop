@@ -75,6 +75,8 @@ PY
 }
 
 make_zip "$work/good.zip" "fake-tar-bytes" "$key"
+make_zip "$work/other-tar.zip" "planted-tar-bytes" "$key"
+good_sha=$(python3 -I -c 'import hashlib; print(hashlib.sha256(b"fake-tar-bytes").hexdigest())')
 make_zip "$work/bad-sha.zip" "fake-tar-bytes" "$key" "0000000000000000000000000000000000000000000000000000000000000000"
 make_zip "$work/bad-key.zip" "fake-tar-bytes" "webkitgtk-jammy-2.54.5-fedcba9876543210"
 make_zip "$work/extra.zip" "fake-tar-bytes" "$key" "" "stray.txt"
@@ -112,6 +114,12 @@ case "$path" in
     [[ -f "$API/jobs-$id.json" ]] || exit 1
     body=$(cat "$API/jobs-$id.json")
     ;;
+  repos/*/check-runs/*/annotations*)
+    id=${path#repos/*/check-runs/}
+    id=${id%/annotations*}
+    [[ -f "$API/notes-$id.json" ]] || exit 1
+    body=$(cat "$API/notes-$id.json")
+    ;;
   repos/*/actions/runs/*)
     id=${path#repos/*/actions/runs/}
     [[ -f "$API/run-$id.json" ]] || exit 1
@@ -138,8 +146,9 @@ add_candidate() {
      "$work/api/artifacts.json" > "$work/api/a.tmp" && mv "$work/api/a.tmp" "$work/api/artifacts.json"
   jq -n --arg p "$wfpath" --arg r "dashpay/dashpay-desktop" --arg e "$event" --arg b "$branch" \
     '{path:$p, repository:{full_name:$r}, event:$e, head_branch:$b}' > "$work/api/run-$run.json"
-  jq -n --arg c "$concl" \
-    '{jobs:[{name:"WebKitGTK (pinned, Ubuntu 22.04)", status:"completed", conclusion:$c}]}' > "$work/api/jobs-$run.json"
+  jq -n --arg m "$key $good_sha" '[{title:"webkitgtk-source-build", message:$m}]' > "$work/api/notes-$run.json"
+  jq -n --arg c "$concl" --argjson id "$run" \
+    '{jobs:[{id:$id, name:"WebKitGTK (pinned, Ubuntu 22.04)", status:"completed", conclusion:$c}]}' > "$work/api/jobs-$run.json"
   cp "$zipf" "$work/api/zip-$art"
 }
 
@@ -207,6 +216,17 @@ reset_api
 add_candidate 26 115 "$base_sha" "2026-12-23T03:00:00Z" ".github/workflows/release.yml" "push" "v1.0.1-rc.1" "failure" "$work/good.zip"
 cat "$work/api/jobs-115.json" "$work/api/jobs-115.json" > "$work/api/j.tmp" && mv "$work/api/j.tmp" "$work/api/jobs-115.json"
 expect "a failed webkitgtk job is rejected when the jobs span two pages" miss
+
+reset_api
+add_candidate 27 116 "$base_sha" "2026-12-23T03:00:00Z" ".github/workflows/release.yml" "push" "v1.0.1-rc.1" "success" "$work/other-tar.zip"
+expect "a consistent artifact with a tar the webkitgtk job did not note is rejected" miss
+
+reset_api
+add_candidate 28 117 "$base_sha" "2026-12-23T03:00:00Z" ".github/workflows/release.yml" "push" "v1.0.1-rc.1" "success" "$work/good.zip"
+echo '[]' > "$work/api/notes-117.json"
+expect "an artifact from a run that reused a build is rejected" miss
+rm "$work/api/notes-117.json"
+expect "an artifact whose job's notes cannot be read is rejected" miss
 
 reset_api
 add_candidate 18 108 "$base_sha" "2026-12-23T03:00:00Z" ".github/workflows/release.yml" "push" "v1.0.1-rc.1" "success" "$work/bad-sha.zip"
