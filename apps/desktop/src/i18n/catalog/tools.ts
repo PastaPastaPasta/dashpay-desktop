@@ -300,6 +300,7 @@ export const tools = {
     sendBackAndPay: "Send back and pay {fee}",
     shieldMixed: "A move of mixed coins into Shielded may have been sent",
     shieldMain: "A move into Shielded may have been sent",
+    shieldPayment: "A payment to a Shielded address may have been sent",
     shieldRepairMixed: {
       one: "Repair sends the move's mixed coin ({total}) back to your wallet's main balance, at a network fee of {fee}. You can move Dash into Shielded again once that payment is confirmed.",
       other: "Repair sends the move's {count} mixed coins ({total}) back to your wallet's main balance, at a network fee of {fee}. You can move Dash into Shielded again once that payment is confirmed.",
@@ -339,6 +340,7 @@ export const tools = {
       spendUnsettled: "An earlier payment from this wallet is not confirmed yet.",
       ownLockUnfinalized: "A payment this move depends on isn't final on the network yet.",
       ownLockUnconfirmed: "Its own payment isn't confirmed yet.",
+      coinsChecked: "Its payment was stopped, and DashPay Desktop is checking whether its coins can be used again.",
       lockInputsSpent: "The coins this move spent are already spent.",
       unattributedLock: "A payment of this wallet may be this move's, and it is not matched to it.",
       noKnownLock: "No payment of this move is known, so nothing shows which coins to send back.",
@@ -376,6 +378,9 @@ export const tools = {
       /** Resolve abandoned the funding's own payment, which never settled: its coins come back after the rescan. */
       abandonedRetryLater:
         "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
+      /** The same for a payment to someone's Shielded address, which Finish transfers leaves alone. "Shielded" and "Resume" as on Home. */
+      abandonedPayment:
+        "DashPay Desktop stopped this payment, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. The recipient isn't paid until you then finish it: on Home, open Shielded and choose Resume.",
     },
   },
   addressBook: {

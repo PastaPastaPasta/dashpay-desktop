@@ -224,8 +224,11 @@ test.describe("Repair", () => {
     await row.getByRole("button", { name: "Stop payment…" }).click();
     await expect(page.getByRole("dialog")).toContainText("Nothing is paid now.");
     await page.getByTestId("repair-confirm-ok").click();
+    await expect(page.getByText("Enter your passphrase to continue.")).toBeVisible();
+    await expect(page.getByText("authorize this payment")).toHaveCount(0);
     await authorize(page);
     await expect(page.getByTestId("repair-outcome")).toContainText("Its coins come back once");
+    await expect(row).toContainText("Its payment was stopped, and DashPay Desktop is checking whether its coins can be used again.");
     await expect(row.getByRole("button")).toBeDisabled();
   });
 

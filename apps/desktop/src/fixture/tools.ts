@@ -529,7 +529,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
         ...(world.pending.platform?.fundUnknown === true ? [priced(FUND_STEP, false, mainBalanceCoins(w))] : []),
         // The wallet recorded its payment, which is in no block: only a stop is offered, then its coins are checked.
         ...(world.pending.platform?.fundUnknown === "recorded" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "ownLockUnconfirmed" as const, retryLater: true } }] : []),
-        ...(world.pending.platform?.fundUnknown === "stopped" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "notReady" as const, retryLater: true } }] : []),
+        ...(world.pending.platform?.fundUnknown === "stopped" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "coinsChecked" as const, retryLater: true } }] : []),
       ];
     },
     resolve_stuck_funding: ({ walletId, step, grant: grantId }, { world }) => {

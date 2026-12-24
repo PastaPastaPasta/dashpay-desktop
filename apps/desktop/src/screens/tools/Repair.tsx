@@ -21,7 +21,7 @@ import { formatLocale, useT } from "../../i18n";
 import { numberFormat } from "../../i18n/core";
 import { useModel } from "../../onboarding/model";
 import type { GrantModel } from "../../tools/grant";
-import { dateForHeight, heightForDate, isFund, isShield, isStoppable, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
+import { dateForHeight, heightForDate, isFund, isPayment, isShield, isStoppable, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
 import { Outcome, ToolCard, useReloadOnSync } from "./common";
 
 /** The rescan's progress is read this often while one runs (D10). */
@@ -95,7 +95,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
         : "";
     return (
       <li key={f.step} data-testid={`repair-stuck-${f.step}`}>
-        <span>{t("tools.repair.shieldLine", { what: isFund(f) ? RepairText.fund : RepairText.shield(f.repair?.mixed ?? false), detail })}</span>
+        <span>{t("tools.repair.shieldLine", { what: isFund(f) ? RepairText.fund : isPayment(f) ? RepairText.shieldPayment : RepairText.shield(f.repair?.mixed ?? false), detail })}</span>
         <DashButton
           variant="tintedBlue"
           size="small"

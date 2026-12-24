@@ -415,6 +415,17 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 1 } });
     expect(model.state.kind).toBe("done");
     expect(model.state).toMatchObject({ text: expect.stringContaining("Its coins come back once") });
+    expect(model.state).toMatchObject({ text: expect.stringContaining("Finish transfers.") });
+
+    // A payment to someone is not one Finish transfers finishes.
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.resolveStuck({ step: "shield/pay-ab/funding", state: "maybeSent", repair: null, blocked });
+    expect(model.state).toMatchObject({ kind: "done", text: expect.stringContaining("The recipient isn't paid until you then finish it: on Home, open Shielded and choose Resume.") });
+    expect(model.state).not.toMatchObject({ text: expect.stringContaining("Finish transfers") });
+    // Refused so where no stop was asked, it is a refusal as before.
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.resolveStuck({ step: "topup/0-0/funding", identityIndex: 0, identity: null, state: "maybeSent" });
+    expect(model.state.kind).toBe("failed");
 
     api.resolveStuckFunding.mockRejectedValueOnce(refused("spendUnsettled"));
     await model.resolveStuck(model.stuckShields[0]);
