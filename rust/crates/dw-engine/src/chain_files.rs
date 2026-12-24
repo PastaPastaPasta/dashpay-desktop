@@ -159,18 +159,22 @@ pub(crate) fn unless_held<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     }
 }
 
+/// Not for an error without a system's code: that is a refusal of our own.
 fn held(e: &io::Error) -> bool {
     const ERROR_SHARING_VIOLATION: i32 = 32;
-    e.kind() == io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+    (e.raw_os_error()).is_some_and(|code| {
+        e.kind() == io::ErrorKind::PermissionDenied || code == ERROR_SHARING_VIOLATION
+    })
 }
 
-fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-pub(crate) fn sync_dir(_dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
+    cut(dir, "chain_files.sync")?;
     #[cfg(unix)]
-    std::fs::File::open(_dir)?.sync_all()?;
+    std::fs::File::open(dir)?.sync_all()?;
     Ok(())
 }
 
