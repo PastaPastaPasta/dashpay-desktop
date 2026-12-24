@@ -5058,8 +5058,8 @@ fn a_new_pin_stays_due_when_the_entry_of_a_failed_one_is_lost_too() {
         .extend(seals.into_iter().filter(|l| l.starts_with("dw-pin-")));
     assert!(new_pin_due(&demo));
     demo.err(
-        "change_pin",
-        json!({ "oldPin": SHORT, "newPin": OTHER }),
+        "pin_to_passphrase",
+        json!({ "pin": SHORT, "newPassphrase": "a long new passphrase" }),
         "app.new_pin_unsaved",
     );
     std::fs::remove_dir(&blocker).unwrap();
