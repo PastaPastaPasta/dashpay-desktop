@@ -45,10 +45,10 @@ pub enum FilePurpose {
 }
 
 /// A dialog's words and filter.
-pub struct PurposeSpec {
-    pub open_title: &'static str,
-    pub save_title: &'static str,
-    pub filter: &'static str,
+pub struct PurposeSpec<Words = String> {
+    pub open_title: Words,
+    pub save_title: Words,
+    pub filter: Words,
     pub extensions: &'static [&'static str],
     /// `open_file` refuses a file of this many bytes or more.
     pub max_bytes: u64,
@@ -69,7 +69,19 @@ const MAX_OTHER_BYTES: u64 = 16 * 1024 * 1024;
 const MAX_AVATAR_FILE_BYTES: u64 = 5 << 20;
 
 impl FilePurpose {
+    /// Its dialog, in the user's language.
     pub fn spec(self) -> PurposeSpec {
+        let english = self.english();
+        PurposeSpec {
+            open_title: super::texts::say(english.open_title),
+            save_title: super::texts::say(english.save_title),
+            filter: super::texts::say(english.filter),
+            extensions: english.extensions,
+            max_bytes: english.max_bytes,
+        }
+    }
+
+    fn english(self) -> PurposeSpec<&'static str> {
         // dash-qt's titles and filters where it has the dialog.
         match self {
             FilePurpose::Psbt => PurposeSpec {
@@ -236,12 +248,12 @@ pub fn install<R: Runtime>(app: &AppHandle<R>) {
         let mut dialog = app
             .dialog()
             .file()
-            .set_title(super::texts::say(if request.save {
+            .set_title(if request.save {
                 spec.save_title
             } else {
                 spec.open_title
-            }))
-            .add_filter(super::texts::say(spec.filter), spec.extensions);
+            })
+            .add_filter(spec.filter, spec.extensions);
         if request.save {
             if let Some(name) = &request.suggested_name {
                 dialog = dialog.set_file_name(name);
