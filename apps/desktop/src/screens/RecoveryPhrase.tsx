@@ -33,12 +33,21 @@ function StepHeight({ ghost, children }: { ghost: ReactNode; children: ReactNode
   );
 }
 
+function OfWallet({ name }: { name: string }) {
+  return (
+    <p className="sheet-text" data-testid="recovery-of">
+      <WalletName name={name} />
+    </p>
+  );
+}
+
 /** The words step's frame with no word in it: the height the PIN step keeps, so Done's step does not
  * grow the sheet. Twelve places, the phrase's usual length. */
-function WordsGhost({ backup }: { backup: boolean }) {
+function WordsGhost({ backup, name }: { backup: boolean; name?: string }) {
   const t = useT();
   return (
     <>
+      {name && <OfWallet name={name} />}
       <p className="sheet-text">{RecoveryText.writeDown}</p>
       <PhraseGrid words={Array.from({ length: 12 }, () => "\u00a0")} testId="recovery-words-ghost" />
       <DashButton variant="filledBlue" size="large" fill tabIndex={-1}>
@@ -48,8 +57,9 @@ function WordsGhost({ backup }: { backup: boolean }) {
   );
 }
 
-/** `backup`: Home's or Security's "Back up your wallet": the phrase, then its check. */
-export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { walletId: string | null; backup?: boolean; onClose: () => void }) {
+/** `backup`: Home's or Security's "Back up your wallet": the phrase, then its check. `named`: not the
+ * phrase of the wallet shown, so its name stands over the words too. */
+export function RecoveryPhraseSheet({ walletId, backup = false, named = false, onClose }: { walletId: string | null; backup?: boolean; named?: boolean; onClose: () => void }) {
   const t = useT();
   const backend = useBackend();
   const newPinDue = useDeviceUnlock()?.newPinDue === true;
@@ -99,12 +109,8 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
             </>
           )}
           {model.step === "confirm" && (
-            <StepHeight ghost={compact ? <WordsGhost backup={model.backup} /> : null}>
-              {name && model.wallets.length > 1 && (
-                <p className="sheet-text">
-                  <WalletName name={name} />
-                </p>
-              )}
+            <StepHeight ghost={compact ? <WordsGhost backup={model.backup} name={named ? name : undefined} /> : null}>
+              {name && (named || model.wallets.length > 1) && <OfWallet name={name} />}
               <p className="sheet-warning" role="note">
                 {RecoveryText.warning}
               </p>
@@ -134,6 +140,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, onClose }: { wal
           )}
           {model.step === "shown" && (
             <>
+              {named && name && <OfWallet name={name} />}
               <p className="sheet-text">{RecoveryText.writeDown}</p>
               <PhraseGrid words={model.words} testId="recovery-words" />
               <PhraseCopy words={model.words} />

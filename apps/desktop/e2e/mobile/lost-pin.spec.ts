@@ -309,6 +309,40 @@ test("a wallet without a recovery phrase is told to keep its file or keys, and i
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("the phrase of a wallet that is not the one shown carries that wallet's name", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&unlock=pin-nobio");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, hasMnemonic: false };
+    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
+    world.phone!.pinInvalidated = true;
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  const other = await page.evaluate(() => window.__dwFixture!.world.wallets[1].summary.customName ?? window.__dwFixture!.world.wallets[1].summary.name);
+  // What is said is of the wallet shown; the phrase is the other one's, and says so.
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+  const show = page.getByTestId("lost-pin-new-phrase");
+  await expect(show).toHaveText(`Show recovery phrase ${other}`);
+  const digits = (await page.getByTestId("lost-pin-new-length").boundingBox())!;
+  expect((await show.boundingBox())!.height).toBe(digits.height);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await show.tap();
+  await expect(page.getByTestId("recovery-of").first()).toHaveText(other);
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+  await expect(page.getByTestId("recovery-of")).toHaveText(other);
+  const words = await page.getByTestId("recovery-words").locator(".phrase-word").allInnerTexts();
+  expect(words.join(" ")).toBe(SECOND_PHRASE);
+  await answerCheck(page, words);
+  // Written down, nothing of it is offered any more; the wallet shown keeps its own sentence.
+  await expect(sheet(page)).toBeVisible();
+  await expect(show).toHaveCount(0);
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+});
+
 test("a link that takes its place only puts it off", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();

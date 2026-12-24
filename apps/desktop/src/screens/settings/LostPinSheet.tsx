@@ -12,6 +12,7 @@ import { unwrittenPhrase, usePhraseBackups } from "../../app/phraseBackup";
 import { credentialChanged } from "../../app/useDeviceUnlock";
 import { NewPin } from "../../components/PinPad";
 import { Sheet } from "../../components/sheet";
+import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText } from "../../onboarding/model";
 import { needsItsKeys } from "../../settings/wallets";
@@ -34,8 +35,13 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   const backToPin = useCallback(() => setPhraseOf(null), []);
   // A wallet no phrase brings back whole (settings/wallets.ts): its file or keys are what to keep.
   const keysOnly = wallets?.some((w) => backups?.get(w.walletId) === "pending" && needsItsKeys(w)) === true;
-  const why = unwritten || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
-  const failed = unwritten ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
+  // The phrase still to be written down is another wallet's: it is named wherever it is offered and shown,
+  // and what is said of this wallet is its own.
+  const other = unwritten !== walletId ? wallets?.find((w) => w.walletId === unwritten) : undefined;
+  const own = wallets?.find((w) => w.walletId === walletId);
+  const ownKeys = !!other && !!own && backups?.get(own.walletId) === "pending" && needsItsKeys(own);
+  const why = (unwritten && !ownKeys) || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
+  const failed = unwritten && !ownKeys ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -54,7 +60,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
       setBusy(false);
     }
   };
-  if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup onClose={backToPin} />;
+  if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup named={phraseOf !== walletId} onClose={backToPin} />;
   return (
     <Sheet title={t("lock.pin.setNew")} width="small" testId="lost-pin" closable={!busy} onClose={onClose}>
       {/* As tall as the taller of its two texts, so the pad stays where it is. */}
@@ -66,7 +72,7 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
           {t(unsaved ? why : failed)}
         </p>
       </div>
-      <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} />
+      <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} phraseOf={other && walletDisplayName(other)} />
     </Sheet>
   );
 }
