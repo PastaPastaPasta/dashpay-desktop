@@ -1,0 +1,118 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { expectLanguagesFit, LANGS } from "../languageFit";
+import { expect, test, type Page } from "./base";
+import { fromMore, openPhone, settle } from "./phone";
+import { enterPin } from "./pin";
+import { navigate, ROUTES, type Case } from "./routeCases";
+import { SHOTS } from "./shotStates";
+
+// Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
+// size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
+
+/** Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) => Promise<void>): Case => ({
+  name,
+  scenario: "coinjoin-move",
+  open: async (p) => {
+    await p.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await fromMore(p, "tools-repair");
+    await p.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(p);
+  },
+});
+
+// Sheets with words of their own that no route opens.
+const SHEETS: Case[] = [
+  stuckAdd("repair-own-payment", "recorded"),
+  stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
+  stuckAdd("repair-payment-stopped", "stopped"),
+  { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
+  { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
+  { name: "invitation", scenario: "dashpay-no-identity", open: async (p) => void (await navigate(p, "joinDashPay"), await p.getByTestId("join-invitation").tap(), await p.getByTestId("claim-paste-field").waitFor()) },
+  { name: "wipe", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-wipe").tap(), await p.getByTestId("settings-wipe-keeps").waitFor()) },
+  { name: "remove-wallet", scenario: "two-wallets", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },
+  { name: "reset-keeps-old-vault", scenario: "two-wallets", extra: "&prompt=cancel&unlock=passphrase", open: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-forgot").tap(), await p.getByTestId("forgot-wallet").first().tap(), await p.getByTestId("forgot-keeps-old").waitFor()) },
+  { name: "set-pin", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-protection-advanced").tap(), await p.getByTestId("settings-use-pin").tap(), await p.getByTestId("settings-pin-keeps").waitFor()) },
+  {
+    name: "new-pin-not-saved",
+    extra: "&unlock=pin-nobio&keyGone=1",
+    open: async (p) => {
+      await p.getByTestId("lost-pin").waitFor();
+      await p.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = true));
+      await enterPin(p, "lost-pin-new", "246810");
+      await p.getByRole("heading", { name: "Confirm PIN" }).waitFor();
+      await enterPin(p, "lost-pin-new", "246810");
+      await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
+    },
+  },
+];
+
+const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" }))];
+
+for (const state of STATES)
+  for (const narrow of [false, true])
+    test(`${state.name} holds every language's text${narrow ? ", 360 wide at text size 1.3" : ""}`, async ({ page }, info) => {
+      test.slow();
+      if (narrow) await page.setViewportSize({ width: 360, height: 740 });
+      await openPhone(page, state.scenario ?? "funded", "light", `${state.extra}${narrow ? "&textScale=1.3" : ""}`, info.project.name.startsWith("android") ? "android" : "ios");
+      await state.open(page);
+      await settle(page);
+      const dir = process.env.DW_LANG_SHOTS ? join(process.env.DW_LANG_SHOTS, narrow ? "narrow" : "phone", state.name) : null;
+      if (dir) mkdirSync(dir, { recursive: true });
+      // There a history row's title beside a wide amount may break inside a word, or stop after its last line.
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined, narrow ? /^(broken word|cut lines): tx-.* span\.tx-row-title/ : undefined);
+    });
+
+// What text alone doesn't show: Swap's coin keeps its arrow beside it, on the row it takes, and the names of Buy's first two
+// steps are whole.
+test("Swap's coin keeps its arrow, and Buy's first two steps their names, in every language", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await navigate(page, "swap");
+  await page.getByTestId("dex-start-buy").tap();
+  const wrong: string[] = [];
+  const each = async (what: string, look: () => Promise<string | null>) => {
+    for (const lang of ["en", ...LANGS]) {
+      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      for (const width of [360, 390])
+        for (const scale of [1, 1.15, 1.3]) {
+          await page.setViewportSize({ width, height: 740 });
+          await page.evaluate((s) => document.documentElement.style.setProperty("--compact-text-scale", String(s)), scale);
+          await settle(page);
+          const said = await look();
+          if (said) wrong.push(`${lang} ${width} ×${scale} ${what}: ${said}`);
+        }
+    }
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+  };
+  const step = () =>
+    page.locator(".dex-step.is-active").evaluate((el) => {
+      const text = document.createRange();
+      text.selectNodeContents(el);
+      const [t, b] = [text.getBoundingClientRect(), el.getBoundingClientRect()];
+      return t.left < b.left - 0.5 || t.right > b.right + 0.5 || b.right > innerWidth - 8 || b.left < 8 ? `the step's name “${el.textContent}” is ${Math.round(t.width)} in ${Math.round(b.width)}` : null;
+    });
+  const coin = () =>
+    page.getByTestId("dex-asset-fold").evaluate((row) => {
+      const value = document.createRange();
+      value.selectNodeContents(row.querySelector(".ph-item-value")!);
+      const [v, a, r] = [value.getBoundingClientRect(), row.querySelector(".ph-item-chevron")!.getBoundingClientRect(), row.getBoundingClientRect()];
+      const [start, end] = [Math.min(v.left, a.left), Math.max(v.right, a.right)];
+      const gap = document.documentElement.dir === "rtl" ? v.left - a.right : a.left - v.right;
+      if (gap < 0 || gap > 24) return `the arrow is ${Math.round(gap)} px after the coin`;
+      if (a.top + a.height / 2 < v.top || a.top + a.height / 2 > v.bottom) return "the arrow is on another line";
+      return start < r.left - 0.5 || end > r.right + 0.5 ? "out of its row" : null;
+    });
+  await each("Bitcoin", coin);
+  await each("step 1", step);
+  await page.getByTestId("dex-buy-amount").fill("0.01");
+  await expect(page.getByTestId("dex-buy-next-refund")).toBeEnabled();
+  await page.getByTestId("dex-buy-next-refund").tap();
+  await each("step 2", step);
+  expect(wrong).toEqual([]);
+});

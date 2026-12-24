@@ -2,7 +2,7 @@
 
 These terms mean the same thing on every screen and in every language. Translators keep the
 **fixed** terms exactly as written, in Latin script. They translate the others, but always with the
-same word, and they note that word here under the language's section when the catalog is added.
+same word: `glossary/<language>.md` says which, with the language's form of address and its traps.
 
 | Term | Fixed | Meaning |
 |---|---|---|
@@ -13,7 +13,7 @@ same word, and they note that word here under the language's section when the ca
 | CoinJoin | yes | Dash's coin mixing, which makes a wallet's coins harder to trace. |
 | InstantSend | yes | Dash's near-instant, locked confirmation of a payment. |
 | Platform | yes | Dash Platform, the network layer that holds identities, usernames and credits. |
-| Shielded | yes | The private pool of Platform funds and its payments. |
+| Shielded | no | The private pool of Platform funds and its payments, in the words the official apps used. |
 | Mainnet, Testnet | no | The real Dash network, and the test network whose coins have no value. |
 | masternode | no | A server that holds 1,000 DASH as collateral and serves the network; it votes on proposals. |
 | evonode | no | A masternode that also serves Platform; it holds 4,000 DASH. |

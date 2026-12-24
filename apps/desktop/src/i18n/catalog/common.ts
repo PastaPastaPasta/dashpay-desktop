@@ -19,4 +19,6 @@ export const common = {
   invalidAmount: "Enter an amount in {unit}, for example {example}.",
   /** A read the engine ended without an answer (`platform.timeout`): the sheet stays open to try again. */
   tookTooLong: "That took too long. Try again.",
+  /** A label and what it says, side by side: "Refused: too late". The colon and its spaces are the language's own. */
+  labelled: "{label}: {value}",
 } as const satisfies Tree;

@@ -1,16 +1,16 @@
 import { expect, type Locator, type Page } from "@playwright/test";
 import { en } from "../src/i18n/en";
-import { SHIPPED_LOCALES } from "../src/i18n/locales";
+import { TRANSLATED } from "../src/i18n/testing";
 
 // The tax category labels in every language (e2e/mobile/tax-labels-fit.spec.ts, e2e/tax-labels-fit-window.spec.ts):
 // each label's text, read from its Range, in as many lines as English draws it and inside every box that clips it.
 
 export type TaxClass = "income" | "expense" | "transferIn" | "transferOut" | "internal";
 export const CLASSES: readonly TaxClass[] = ["income", "expense", "transferIn", "transferOut", "internal"];
-export const LANGS: readonly string[] = ["en", ...SHIPPED_LOCALES.map((l) => l.tag)];
+export const LANGS: readonly string[] = ["en", ...TRANSLATED.map((l) => l.tag)];
 
 export function taxLabel(lang: string, c: TaxClass): string {
-  const own = SHIPPED_LOCALES.find((l) => l.tag === lang)?.overrides[`activity.tax.${c}`];
+  const own = TRANSLATED.find((l) => l.tag === lang)?.overrides[`activity.tax.${c}`];
   return String(own ?? en.activity.tax[c]);
 }
 

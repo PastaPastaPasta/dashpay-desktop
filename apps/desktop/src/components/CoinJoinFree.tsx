@@ -47,8 +47,10 @@ export function CoinJoinFree({ text, onFree, testId, before }: { text: string; o
         onFree();
       }}
     >
-      <span className="coinjoin-free-figure">{text}</span>
-      <span className="coinjoin-free-label">{COINJOIN_FREE_ACTION.label}</span>
+      <span className="coinjoin-free-words">
+        <span className="coinjoin-free-figure">{text}</span>
+        <span className="coinjoin-free-label">{COINJOIN_FREE_ACTION.label}</span>
+      </span>
       <Chevron className="coinjoin-free-chevron" />
     </button>
   );
