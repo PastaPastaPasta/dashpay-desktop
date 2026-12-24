@@ -8403,7 +8403,7 @@ button.bell-row-open:focus-visible {
 .registration-live,
 .registration-form,
 .registration-cost,
-.registration-contested {
+.registration-status {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -8413,8 +8413,8 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
-/* A contested name: one line under its availability, with the ⓘ that explains voting. */
-.registration-contested {
+/* The name's one status line, with the ⓘ that explains voting for a voted name. */
+.registration-status {
   flex-direction: row;
   align-items: center;
   gap: var(--dw-space-xs);
@@ -8469,7 +8469,13 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-type-footnote-line);
 }
 
-.registration-availability[data-tone="ok"] {
+/* A voted name's fee keeps its room until it is known, so its arrival moves nothing. */
+.registration-availability[data-fee-room]::after {
+  content: attr(data-fee-room);
+  visibility: hidden;
+}
+
+.registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }
 
@@ -8512,8 +8518,59 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-.registration-contested .dash-button {
-  align-self: flex-start;
+/* It adds no height to the text line it sits on. */
+:where(.registration) .info-sheet-tip {
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: calc((24px - var(--dw-type-footnote-line)) / -2);
+  margin-inline-start: var(--dw-space-xxs);
+}
+
+/* The name a Confirm is about. */
+.registration-chosen {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  overflow-wrap: anywhere;
+}
+
+/* The vote and what a lost one costs: the one line that can cost money, never behind the ⓘ. */
+.registration-vote {
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+  overflow-wrap: anywhere;
+}
+
+.registration-cost-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.registration-offer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+.registration-offer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--dw-space-m);
+}
+
+.registration-offer-row > dd {
+  grid-column: 2;
+  margin: 0;
+  text-align: end;
 }
 
 .registration-fee {

@@ -102,7 +102,7 @@ test("a registration: Pay asks Face ID at once on its own page, and cancelled le
   await tab(page, "contacts");
   await page.getByTestId("join-create").tap();
   await page.getByTestId("registration-name-field").fill("satoshi-fan");
-  await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "ok");
+  await expect(page.getByTestId("registration-availability")).toHaveAttribute("data-tone", "vote");
   await page.getByTestId("registration-next").tap();
   const decline = page.getByTestId("instant-offer-decline");
   await expect(decline.or(page.getByTestId("registration-fee"))).toBeVisible();

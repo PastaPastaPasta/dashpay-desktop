@@ -129,7 +129,7 @@ the user finishes with "Choose a username" (DP1-09 D6).
 | Shielded: still syncing | "Your shielded balance is still syncing." |
 | Shielded: pool too small | "The shielded pool is too small for this right now. DashPay Desktop is checking that nothing was sent; do not start again until it says so." Then, once it is definitely unsent: "Nothing was paid. Try again later, or pay with your Dash wallet." |
 | Confirm, Platform | "About N Dash leaves your Platform balance: M for your identity and a network fee of about F. Your identity starts with M." (M is `funding_credits`, exact; F is `fee_credits`; N is M plus F. `debit_credits` is the grant's cap and is not shown.) |
-| Confirm, Shielded | "N Dash leaves your Shielded balance. The rest of the notes used returns to your Shielded balance after the next sync." |
+| Confirm, Shielded | Total N Dash, From Shielded. Behind Details: the fee, what stays in the DashPay balance, and "The rest of the notes used returns to your Shielded balance after the next sync." |
 | `registration.quote_changed` | "The cost changed. Review it and confirm again. Nothing was paid." |
 | `PaymentUnknown` | "We could not confirm the payment yet. DashPay Desktop keeps checking; do not start again. Nothing more is needed from you." Button: "Check again". |
 | `PaymentHeld` (F22) | "This payment hasn't gone through yet and still could. To free your Platform balance, move these credits to your Dash wallet; only one of the two can happen." Action: "Move to Dash wallet". |

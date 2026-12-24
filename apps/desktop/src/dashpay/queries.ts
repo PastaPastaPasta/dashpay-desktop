@@ -4,10 +4,11 @@
 
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
+import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
@@ -17,7 +18,7 @@ import { isSyncing, syncPercent } from "../format/sync";
 import type { PaySource, PayWithInputs } from "./payWith";
 import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
+import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
@@ -91,17 +92,17 @@ export function useNameChecks(walletId: string, label: string) {
   return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching };
 }
 
-/** How long the network votes on `label`, as the instant-username offer says it: the engine's
- * period from the name step's availability answer, else the network's table. It only subscribes
- * to that answer (no read of its own), which keeps it in the cache while Confirm shows. */
-export function useVoteFor(walletId: string, label: string, network: NetworkKind): string {
+/** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
+ * availability answer. It only subscribes to that answer (no read of its own), which keeps it in
+ * the cache while Confirm shows. */
+export function useVoteFor(walletId: string, label: string, network: NetworkKind): string | null {
   const b = useBackend();
   const availability = useQuery<NameAvailability>({
     queryKey: dashpayKeys.availability(walletId, label),
     queryFn: () => b.nameAvailability(walletId, label),
     enabled: false,
   }).data;
-  return voteDuration(network, availability?.kind === "available" ? availability.votePollMs : undefined);
+  return voteLeft(network, availability);
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its
@@ -134,6 +135,47 @@ export function useNameCredits(walletId: string, identity: string | null, label:
     enabled: identity !== null,
     retry: false,
   });
+}
+
+/** The least one address may give an identity create, in credits (dpp's `min_input_amount`). */
+const MIN_INPUT_CREDITS = 100_000n;
+
+/** What a name takes from the Platform balance, in duffs, by the refusal of one it cannot pay;
+ * `null` when the refusal says no price. One short of less than an address may give names only what
+ * the first address lacks (registration_platform.rs `register_inputs`). */
+export function refusedPrice(e: unknown): number | null {
+  if (!hasCode(e, "platform.insufficient_credits") || e.data?.kind !== "credits") return null;
+  const { needed, available } = e.data;
+  return BigInt(needed) - BigInt(available) > MIN_INPUT_CREDITS ? creditsToDuffsUp(needed) : null;
+}
+
+/** About what the voted name `label` costs, for the name step: the engine's own figure for the way
+ * it is paid, in duffs; `undefined` until it answers, `null` where the wallet pays nothing (an
+ * invitation), what pays is not chosen yet, or the read failed (also while it is read again). Its own read: Confirm still quotes what it asks the
+ * user to approve. */
+export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: boolean): number | null | undefined {
+  const b = useBackend();
+  const { walletId, mode } = wiz;
+  const identity = mode.kind === "credits" ? mode.identity : null;
+  const asks = enabled && (identity !== null || (mode.kind === "core" && wiz.source !== null));
+  const read = useQuery({
+    queryKey: [...dashpayKeys.quote(walletId), label, { votePrice: identity ?? wiz.source }],
+    queryFn: async () => {
+      if (identity !== null) return creditsToDuffsUp((await b.grantRequest(walletId, identity, { kind: "registerName", label })).maxCredits);
+      const quote = await b.registrationQuote(walletId, { ...wiz.request(), label }).catch((e) => {
+        const price = refusedPrice(e);
+        if (price === null) throw e;
+        return price;
+      });
+      if (typeof quote === "number") return quote;
+      if (quote.platform) return creditsToDuffsUp(quote.platform.debitCredits);
+      if (quote.readiness) return quote.readiness.denomination === null ? null : creditsToDuffs(quote.readiness.denomination);
+      return quote.lockDuffs;
+    },
+    enabled: asks,
+    retry: false,
+  });
+  return asks ? (read.data === undefined && read.errorUpdateCount === 0 ? undefined : (read.data ?? null)) : null;
 }
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the
