@@ -90,6 +90,9 @@ const CHANGE_SCRIPT_LEN: usize = 25;
 
 /// `CoinControlDialog::updateLabels` over the values of the selected coins
 /// that are still unspent. `fee_rate_per_kb` is the rate the payment pays.
+/// Unlike dash-qt's, the fee, the change and whether the coins pay are the
+/// plan's (`send::plan`): with too little left for a change output, the
+/// payment has none, and what is left is its fee.
 /// dash-qt's subtract-fee-from-amount adjustment is not applied: the summary
 /// describes the plain payment.
 pub(crate) fn summarize(
@@ -119,30 +122,23 @@ pub(crate) fn summarize(
     let mut bytes = INPUT_BYTES * quantity + OUTPUT_BYTES * outputs + OVERHEAD_BYTES;
     let rate = key_wallet::wallet::managed_wallet_info::fee::FeeRate::new(fee_rate_per_kb);
     let mut fee = fee_for(rate, bytes as usize).unwrap_or(u64::MAX);
-    let mut change: i128 = 0;
     if pay > 0 {
-        change = i128::from(amount) - i128::from(pay);
-        s.insufficient_funds = change < i128::from(fee);
-        if all_change_to_fee && change > 0 {
-            // CoinJoin page: every bit of change is paid as fee.
-            fee = fee.max(u64::try_from(change).unwrap_or(u64::MAX));
-            change = 0;
-            s.change_to_fee = true;
+        let left = amount.saturating_sub(pay);
+        // The CoinJoin page pays every bit of change as fee.
+        let change = (left.checked_sub(fee))
+            .filter(|c| !all_change_to_fee && *c > dust_threshold(CHANGE_SCRIPT_LEN));
+        if let Some(change) = change {
+            s.change = change;
         } else {
-            change -= i128::from(fee);
-        }
-        if change > 0 && (change as u64) < dust_threshold(CHANGE_SCRIPT_LEN) {
-            fee = fee.saturating_add(change as u64);
-            change = 0;
-            s.change_to_fee = true;
-        }
-        if change <= 0 {
             bytes -= OUTPUT_BYTES;
+            let least = fee_for(rate, bytes as usize).unwrap_or(u64::MAX);
+            s.insufficient_funds = amount < pay.saturating_add(least);
+            s.change_to_fee = left > least;
+            fee = left.max(least);
         }
     }
     s.bytes = u32::try_from(bytes).unwrap_or(u32::MAX);
     s.fee = fee;
-    s.change = u64::try_from(change.max(0)).unwrap_or(u64::MAX);
     s.after_fee = amount.saturating_sub(fee);
     s.fee_tolerance_per_input = (fee + bytes / 2).checked_div(bytes).unwrap_or(0);
     s

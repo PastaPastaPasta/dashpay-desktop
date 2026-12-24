@@ -169,7 +169,7 @@ out of the history.
 | Call | Kind | Semantics | Errors | Serves |
 |---|---|---|---|---|
 | `fee_policy()` | sync | `FeePolicy { source: MinimumRelay, min_relay_per_kb: 1000, max_custom_per_kb: 10_000_000, max_tx_fee: 10_000_000, max_broadcast_rate_per_kb: 10_000_000, targets }` with dash-qt's targets 2/4/6/12/24/48/144/504/1008 (§6). | — (`SendError` domain) | QT-057, QT-058 |
-| `coin_selection_summary(id, outpoints, pay_amounts, fee, all_change_to_fee)` | async | dash-qt panel values: `quantity, amount, bytes (148·in + 34·(out+1) + 10, −34 without change), fee, after_fee, change, change_to_fee, insufficient_funds, fee_tolerance_per_input, unavailable`. `unavailable` lists chosen coins that are spent or gone, for QT-074. Reads coins only. | `invalid_argument` (outpoint) | QT-072, QT-074 |
+| `coin_selection_summary(id, outpoints, pay_amounts, fee, all_change_to_fee)` | async | dash-qt panel values: `quantity, amount, bytes (148·in + 34·(out+1) + 10, −34 without change), fee, after_fee, change, change_to_fee, insufficient_funds, fee_tolerance_per_input, unavailable`. The fee, the change and `insufficient_funds` are the payment's (`send/plan.rs`), not dash-qt's: with too little left for a change output there is none, and what is left is the fee. `unavailable` lists chosen coins that are spent or gone, for QT-074. Reads coins only. | `invalid_argument` (outpoint) | QT-072, QT-074 |
 
 ### 2.4 Tools window (`tools.rs`) — owner R1
 

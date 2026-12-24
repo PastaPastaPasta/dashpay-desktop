@@ -875,23 +875,24 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = payAmounts.reduce((n, a) => n + a, 0);
-      const bytes = sizeOf(usable.length, payAmounts.length + 1);
-      let txFee = feeFor(bytes, rateOf(fee));
-      let change = Math.max(0, amount - pay - txFee);
-      const changeToFee = allChangeToFee || (change > 0 && change < DUST);
-      if (changeToFee) {
-        txFee += change;
-        change = 0;
-      }
+      const sized = (outputs: number) => {
+        const bytes = sizeOf(usable.length, outputs);
+        return { bytes, fee: feeFor(bytes, rateOf(fee)) };
+      };
+      const [without, withChange] = [sized(payAmounts.length), sized(payAmounts.length + 1)];
+      const left = amount - pay;
+      const makesChange = !allChangeToFee && left - withChange.fee > DUST;
+      const bytes = makesChange ? withChange.bytes : without.bytes;
+      const txFee = makesChange ? withChange.fee : Math.max(left, without.fee);
       return {
         quantity: usable.length,
         amount,
         bytes,
         fee: txFee,
         afterFee: Math.max(0, amount - txFee),
-        change,
-        changeToFee,
-        insufficientFunds: amount < pay + txFee,
+        change: makesChange ? left - txFee : 0,
+        changeToFee: !makesChange && left > without.fee,
+        insufficientFunds: left < without.fee,
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
         unavailable: outpoints.filter((_, i) => !found[i]),
       };

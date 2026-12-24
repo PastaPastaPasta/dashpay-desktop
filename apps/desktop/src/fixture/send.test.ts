@@ -271,6 +271,24 @@ describe("fixture send engine", () => {
     });
   });
 
+  it("says of chosen coins what the payment then does with them: short, without change, with change", async () => {
+    const coin = fixture.world.wallets[0].coins.find((u) => u.amount === 19_698_287)!;
+    const said = async (left: number) => {
+      const amount = coin.amount - left;
+      const s = await cmd.coinSelectionSummary(W, [coin.outpoint], [amount], { kind: "recommended", targetBlocks: 6 }, false);
+      const d = await draftFor(pay(amount));
+      await cmd.draftSetSource(d, { kind: "outpoints", outpoints: [coin.outpoint] });
+      const paid = await cmd.draftEstimate(d).then((e) => ({ fee: e.fee, change: e.change ?? 0 }), () => null);
+      return { short: s.insufficientFunds, said: { fee: s.fee, change: s.change }, paid };
+    };
+    expect(await said(19_199)).toEqual({ short: true, said: { fee: 19_200, change: 0 }, paid: null });
+    for (const left of [19_200, 20_000, 22_600, 23_146, 1_000_000]) {
+      const { short, said: s, paid } = await said(left);
+      expect(short, `${left} left`).toBe(false);
+      expect(s, `${left} left`).toEqual(paid);
+    }
+  });
+
   it("requires a passphrase for a spend grant while every payment needs authentication", async () => {
     await expect(cmd.authorize({ kind: "spend", maxDuffs: 1 }, W, { kind: "unencrypted" })).rejects.toMatchObject({ code: "vault.credential_required" });
     await expect(cmd.authorize({ kind: "platformOp", maxDuffs: 1, maxCredits: "1" }, W, { kind: "unencrypted" })).rejects.toMatchObject({
