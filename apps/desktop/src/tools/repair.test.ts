@@ -301,6 +301,10 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
       "Transaction ab, which this transfer depends on, isn't final on the network yet. Try again once it is.",
     );
     expect(stuckFundingText({ kind: "lockInputsSpent", txid: "cd" }, false)).toBe("These coins were already spent. If the payment (cd) went through, use Finish transfers.");
+    expect(stuckFundingText({ kind: "lockCoinsUncounted", txid: "cd" }, true)).toBe("The wallet doesn't count these coins yet. Restart DashPay Desktop, then try again.");
+    expect(shieldBlockedText({ reason: "coinsUncounted", retryLater: true })).toBe(
+      "Repair can't send these coins back yet: The wallet doesn't count them yet. Restart DashPay Desktop so that it does. Check again later.",
+    );
     expect(stuckFundingText({ kind: "lockAbandoned", txid: "cd" }, true)).toBe(
       "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
     );
