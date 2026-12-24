@@ -175,7 +175,7 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
       { ...a, credits: "1000000000" },
       { ...b, credits: "1000000000" },
     ];
-    await expect(cmd.registrationQuote(W, platformRequest(LABEL))).rejects.toMatchObject({ code: "platform.insufficient_credits", data: { kind: "credits" } });
+    await expect(cmd.registrationQuote(W, platformRequest(LABEL))).rejects.toMatchObject({ code: "platform.insufficient_credits", data: { kind: "credits", needed: "2481500000" } });
     // Input 0 above one input's reserve but not two's: planned again from the next address, alone.
     g.world.pending.platform!.addresses = [
       { ...a, credits: "125000000" },

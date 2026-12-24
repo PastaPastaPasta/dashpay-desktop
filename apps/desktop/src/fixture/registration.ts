@@ -400,14 +400,15 @@ const short = (needed: bigint, available: bigint) =>
   fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(needed), available: String(available) });
 
 /** input0.rs `plan` for `funding` with input 0 keeping `reserve`: the first funded address above
- * the reserve, then the later ones that hold at least an input's minimum. */
-function input0Plan(addresses: [string, bigint][], funding: bigint, reserve: bigint): PlanInput[] {
+ * the reserve, then the later ones that hold at least an input's minimum. A refusal says what the quote
+ * would: `funding` and the fee's `bound`. */
+function input0Plan(addresses: [string, bigint][], funding: bigint, reserve: bigint, bound: bigint): PlanInput[] {
   const funded = addresses.filter(([, c]) => c > 0n);
   const first = funded.findIndex(([, c]) => c > reserve);
   const usable = first < 0 ? [] : [funded[first], ...funded.slice(first + 1).filter(([, c]) => c >= MIN_INPUT)].slice(0, MAX_INPUTS);
   const held = usable.reduce((n, [, c]) => n + c, 0n);
   if (usable.length === 0 || funding > held - reserve) {
-    throw short(funding + reserve, usable.length === 0 ? funded.reduce((n, [, c]) => (c > n ? c : n), 0n) : held);
+    throw short(funding + bound, usable.length === 0 ? funded.reduce((n, [, c]) => (c > n ? c : n), 0n) : held);
   }
   const inputs: PlanInput[] = [];
   let left = funding;
@@ -433,7 +434,7 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
   const wanted = funding > MIN_IDENTITY_FUNDING ? funding : MIN_IDENTITY_FUNDING;
   const planned = (from: [string, bigint][], inputs: number) => {
     const reserve = FEE_BAND * registerFee(inputs);
-    const taken = input0Plan(from, wanted, reserve);
+    const taken = input0Plan(from, wanted, reserve, registerBound(inputs));
     return { taken, reserve };
   };
   // The grant covers the create's fee bound.
@@ -461,7 +462,7 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
     if (plan.taken.length < inputs) candidates = candidates.filter(([a]) => a >= plan.taken[0].address);
     const key = `${inputs}:${candidates.length}`;
     if (tried.has(key)) {
-      refusal = short(wanted + plan.reserve, ordered.reduce((n, [, c]) => n + c, 0n));
+      refusal = short(wanted + registerBound(inputs), ordered.reduce((n, [, c]) => n + c, 0n));
       break;
     }
     tried.add(key);
