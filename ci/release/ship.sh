@@ -80,15 +80,23 @@ api() {
 newest() {
   api "repos/$repo/actions/workflows/$1/runs?per_page=100&$2" \
     --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt) \(.display_title)\"" ||
-    { [[ $? -eq 44 ]] || exit 1; }
+    { [[ $? -ne 44 ]] || echo "::error::ship: $repo has no workflow $1" >&2; exit 1; }
 }
 waiting=()
-# start WHAT WORKFLOW REF QUERY JQ-CONDITION [-f k=v ...]: dispatches the workflow and waits until the run is listed, so that
-# the next call sees it and does not start a second one.
+# start WHAT WORKFLOW REF QUERY JQ-CONDITION SEEN [-f k=v ...]: dispatches the workflow and waits until the run is listed, so
+# that the next call sees it and does not start a second one. SEEN is the newest run that the caller knew, or empty: when
+# there is another one now, somebody else was faster, and nothing is started. Two people can still start one each in the same
+# second. Then the newest counts, as everywhere here, and the older one is named so that a person can reject or cancel it.
 start() {
-  local what=$1 workflow=$2 ref=$3 query=$4 condition=$5 before run n
-  shift 5
+  local what=$1 workflow=$2 ref=$3 query=$4 condition=$5 seen=$6 before run n twice
+  shift 6
   before=$(newest "$workflow" "$query" "$condition")
+  read -r _ _ n _ <<< "$before"
+  if [[ "${n:-}" != "$seen" ]]; then
+    say "somebody else has just started $what: $(url "$n")"
+    waiting+=("$what")
+    return
+  fi
   gh workflow run "$workflow" -R "$repo" --ref "$ref" "$@" > /dev/null || die "cannot start $what"
   for n in 1 2 3 4 5 6 7 8 9 10 11 12; do
     run=$(newest "$workflow" "$query" "$condition")
@@ -98,6 +106,11 @@ start() {
   done
   read -r _ _ n _ <<< "$run"
   say "started $what: $(url "$n")"
+  twice=$(api "repos/$repo/actions/workflows/$workflow/runs?per_page=100&$query" \
+    --jq "[.workflow_runs[] | select($condition) | select(.id < $n and (.status | IN(\"queued\", \"waiting\", \"pending\", \"requested\"))) | .id] | .[]") || die "cannot list the runs of $workflow"
+  for before in $twice; do
+    say "$what was started twice at the same time. Only $(url "$n") counts; reject or cancel $(url "$before")"
+  done
   waiting+=("$what")
 }
 
@@ -110,6 +123,9 @@ there=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags of t
 if [[ -z "$there" ]]; then
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || stop 11 "$tag does not exist yet. Choose a commit of main and name it: --commit <full SHA>"
   git merge-base --is-ancestor "$commit" refs/remotes/origin/main || die "$commit is not on main"
+  # Publishing runs the workflow of the tag. From an older commit, its runs would not be found by their title.
+  [[ "$(git show "$commit:.github/workflows/release-publish-signed.yml")" == *"from signing run"* ]] ||
+    die "$commit is from before the pre-release route: its release-publish-signed.yml cannot be followed. Choose a newer commit"
   require_newer "$tag"
   require_no_hold
   [[ "$(git show "$commit:rust/crates/dw-app/tauri.conf.json" | jq -r .version)" == "$version" ]] || die "the app's version at $commit is not $version"
@@ -166,7 +182,7 @@ if [[ -z "$release" ]]; then
     counted_run "$wf" "$sha"
     if [[ -z "$counted" ]]; then
       # None yet, or only the small suite that a merge ran.
-      start "$wf on $tag" "$wf" "$tag" "head_sha=$sha" '.event == "workflow_dispatch"'
+      start "$wf on $tag" "$wf" "$tag" "head_sha=$sha" '.event == "workflow_dispatch"' ""
     elif [[ "$counted" != completed* ]]; then
       waiting+=("$wf: $(url "${counted##* }")")
     elif [[ "$counted" != "completed success "* ]]; then
@@ -195,7 +211,7 @@ if [[ -z "$release" ]]; then
   read -r status conclusion signed _ title <<< "$line"
   if [[ -z "${signed:-}" || "$again" == sign && "$status" == completed ]]; then
     require_no_hold
-    start "the signing run" release-sign-stable.yml main "event=workflow_dispatch&branch=main" "$signing" \
+    start "the signing run" release-sign-stable.yml main "event=workflow_dispatch&branch=main" "$signing" "${signed:-}" \
       -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win" -f route=prerelease
     stop 11 "it needs the approval of the second account, for commit $sha. Its list: docs/release/STABLE-SIGNING.md, \"What the approver checks\""
   fi
@@ -230,7 +246,7 @@ if [[ -z "$release" ]]; then
     ((runs < 3)) || stop 1 "publishing failed $runs times: $(url "$published"). To try once more: --again publish"
   fi
   [[ -z "${published:-}" ]] || say "publishing failed and starts again where it stopped; the failed run: $(url "$published")"
-  start "the publication" release-publish-signed.yml "$tag" "branch=$tag&event=workflow_dispatch" "$publishing" \
+  start "the publication" release-publish-signed.yml "$tag" "branch=$tag&event=workflow_dispatch" "$publishing" "${published:-}" \
     -f tag="$tag" -f release_run_id="$build" -f sign_run_id="$signed"
   stop 10 "waiting for the publication"
 fi
@@ -245,7 +261,7 @@ if [[ "$latest" != "$tag" || "$page" != promoted ]]; then
     line=$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")
     read -r status conclusion id _ <<< "$line"
     if [[ -z "${id:-}" || "$again" == "$word" && "$status" == completed ]]; then
-      start "the $name" "$workflow" main "event=workflow_dispatch&branch=main" "$same" -f tag="$tag" -f sha="$sha" -f sums="$sums"
+      start "the $name" "$workflow" main "event=workflow_dispatch&branch=main" "$same" "${id:-}" -f tag="$tag" -f sha="$sha" -f sums="$sums"
     elif [[ "$status" != completed ]]; then
       waiting+=("the $name: $(url "$id")")
     elif [[ "$conclusion" != success ]]; then
@@ -266,8 +282,16 @@ if [[ "$latest" != "$tag" || "$page" != promoted ]]; then
 fi
 
 # --- the update from the version before
-before=$(api "repos/$repo/releases" --paginate --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name' |
-  { cat; echo "$tag"; } | sort -t. -k1.2,1n -k2,2n -k3,3n -u | awk -v t="$tag" '$0 == t { print prev; exit } { prev = $0 }') || die "cannot list the released versions"
+# The newest older one that counts as released for promote.sh too: one without an update manifest updates to nothing.
+full=$(api "repos/$repo/releases" --paginate --jq '.[] | select((.draft or .prerelease | not) and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))) | .tag_name') || die "cannot list the released versions"
+before='' file=$(mktemp)
+while read -r v; do
+  if [[ -z "$v" ]] || ! newer "$tag" "$v"; then continue; fi
+  api "repos/$repo/releases/tags/$v" > "$file" || die "cannot read the release $v"
+  if is_out "$file"; then before=$v; break; fi
+  say "no update test from $v: $why"
+done < <(sort -t. -k1.2,1nr -k2,2nr -k3,3nr <<< "$full")
+rm -f "$file"
 [[ -n "$before" ]] || stop 0 "$tag is released. No released version is older, so there is no update to test"
 git fetch --quiet origin "+refs/tags/$before:refs/tags/$before"
 old=$(git rev-parse "refs/tags/$before^{commit}")
@@ -278,7 +302,7 @@ for test in "macos-qa.yml|macOS" "linux-smoke.yml|Linux"; do
   line=$(newest "$workflow" "event=workflow_dispatch&branch=main" "$same")
   read -r status conclusion id _ <<< "$line"
   if [[ -z "${id:-}" || "$again" == update && "$status" == completed && "$conclusion" != success ]]; then
-    start "the $name update test" "$workflow" main "event=workflow_dispatch&branch=main" "$same" -f tag="$before" -f sha="$old" -f update_to="$version"
+    start "the $name update test" "$workflow" main "event=workflow_dispatch&branch=main" "$same" "${id:-}" -f tag="$before" -f sha="$old" -f update_to="$version"
   elif [[ "$status" != completed ]]; then
     waiting+=("the $name update test: $(url "$id")")
   elif [[ "$conclusion" != success ]]; then

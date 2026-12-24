@@ -30,12 +30,24 @@ git config user.email t@example.invalid
 git config gpg.format ssh
 git config user.signingkey "$base/key"
 git remote add origin "$base/origin"
-mkdir -p ci docs/release rust/crates/dw-app
+mkdir -p ci docs/release rust/crates/dw-app .github/workflows
+cp "$root/.github/workflows/release-publish-signed.yml" .github/workflows/
 cp -R "$root/ci/release" "$root/ci/github" ci/
 echo 'rust/crates/dw-app/format.rs FORMAT' > ci/release/stored-formats.txt
 echo 'const FORMAT: u32 = 1;' > rust/crates/dw-app/format.rs
 echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
-git add ci docs rust && git commit -q -m one && git tag v1.0.0
+echo 'run-name: Publish signed release' > .github/workflows/release-publish-signed.yml.new
+mv .github/workflows/release-publish-signed.yml "$base/publish.yml" && mv .github/workflows/release-publish-signed.yml.new .github/workflows/release-publish-signed.yml
+git add .github ci docs rust && git commit -q -m one && git tag v1.0.0
+echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
+echo 'What is new.' > docs/release/1.0.1-notes.md
+git add docs rust && git commit -q -m "the older publishing workflow"
+early=$(git rev-parse HEAD)
+git rm -q docs/release/1.0.1-notes.md
+mkdir -p docs/release
+echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
+cp "$base/publish.yml" .github/workflows/release-publish-signed.yml
+git add .github rust && git commit -q -m "the pre-release route"
 echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
 git add rust && git commit -q -m "no notes"
 bare=$(git rev-parse HEAD)
@@ -96,6 +108,10 @@ way() {
   ship --commit "$bare"
   check "a commit without release notes is refused before anything is tagged" 'says 1 "no docs/release/1.0.1-notes.md" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
   ship --commit "$(git rev-parse v1.0.0)"
+  check "a commit from before the pre-release route is refused" 'says 1 "is from before the pre-release route"'
+  ship --commit "$early"
+  check "also with the right version and notes, and nothing is tagged" 'says 1 "is from before the pre-release route" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  ship --commit "$(git rev-parse "$bare^")"
   check "a commit with another version is refused" 'says 1 "is not 1.0.1"'
   set_state '.issues["release-hold"] = [{number: 7}]'; ship --commit "$new"
   check "a hold stops it before the tag" 'says 1 "release-hold issues: 7" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
@@ -274,8 +290,48 @@ somebody_else() {
   check "but not one that somebody made a full release by hand" 'says 1 "never passed its gate. Take it back"'
   to_released; ended linux-smoke.yml success; ended macos-qa.yml success; set_state '(.releases[] | select(.tag_name == "v1.0.1")).name = "DashPay Desktop 1.0.1 (taken back)"'; ship
   check "a version whose title says that it was taken back is not released, whatever its page says" 'says 1 "Take it back again now: ci/release/promote.sh --take-back v1.0.1"'
+  git tag -f v0.9.0 v1.0.0 > /dev/null 2>&1; git push -q -f origin v0.9.0
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success
+  set_state '.releases |= map(if .tag_name == "v1.0.0" then ., (. + {id: 0, tag_name: "v0.9.0"}) | (if .tag_name == "v1.0.0" then .assets = [] else . end) else . end)'; ship
+  check "the update is tested from a version that has an update manifest" 'says 10 "no update test from v1.0.0" && [[ "$(last linux-smoke.yml .display_title)" == "Linux update test from v0.9.0 to v1.0.1" ]]'
   to_sign; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; ship
   check "and one that is not out yet cannot be released any more" 'says 1 "cannot be released any more"'
+}
+
+two_at_once() {
+  # A second person calls ship.sh right before each call of this one. What starts the signing is asked for once, unless both
+  # start it in the same moment; then the output names both.
+  to_windows; windows; cp -R "$FAKE" "$work/before"
+  MEANWHILE_CALL=0 ship; calls=$(cat "$FAKE/calls"); once=0 twice=0
+  for ((c = 1; c <= calls; c++)); do
+    rm -rf "$FAKE" && cp -R "$work/before" "$FAKE"; rm -f "$FAKE/calls"
+    printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/ship.sh v1.0.1 --repo o/r > '$FAKE/other.log' 2>&1 || true" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$c ship
+    case "$rc $(count release-sign-stable.yml)" in
+      "10 1" | "11 1") once=$((once + 1)) ;;
+      "11 2") if grep -q "was started twice at the same time" "$work/out"; then twice=$((twice + 1)); fi ;;
+      *) echo "call $c: $rc, $(count release-sign-stable.yml) runs" >> "$work/odd" ;;
+    esac
+  done
+  { cat "$work/odd" 2> /dev/null || true; echo "once $once, twice $twice of $calls"; } > "$work/out"
+  check "two at once: the signing is requested once, but for the one moment in which both start it, and that is said" \
+    '[[ ! -e "$work/odd" && $twice -eq 1 && $((once + twice)) -eq $calls ]]'
+}
+
+feed() {
+  # ci/github/stable-feed.sh: may the app say that nothing is published?
+  fresh; feed_says() { rc=0; ci/github/stable-feed.sh o/r > "$work/out" 2>&1 || rc=$?; }
+  manifest() { jq -n --arg f "$1" --arg t "$2" '{released: $f, expires: $t}' > "$FAKE/asset-7"; set_state '.releases[0].assets = [{id: 7, name: "stable-update.json"}, {id: 8, name: "stable-update.json.asc"}]'; }
+  manifest 2026-01-01T00:00:00Z 2999-01-01T00:00:00Z; feed_says
+  check "feed: a valid manifest is an update to find" '[[ $rc -eq 0 && "$(cat "$work/out")" == usable ]]'
+  manifest 2020-01-01T00:00:00Z 2021-01-01T00:00:00Z; feed_says
+  check "feed: an expired one is none" '[[ $rc -eq 0 ]] && grep -q "^none: the update manifest of v1.0.0 is valid from" "$work/out"'
+  set_state '.releases[0].assets = [{id: 7, name: "stable-update.json"}]'; feed_says
+  check "feed: nor is one without its signature" '[[ $rc -eq 0 ]] && grep -q "^none: v1.0.0 has no signed update manifest" "$work/out"'
+  set_state '.releases[0].prerelease = true'; feed_says
+  check "feed: with nothing Latest there is none" '[[ $rc -eq 0 ]] && grep -q "^none: no release is Latest" "$work/out"'
+  FAIL_READ=releases/latest feed_says
+  check "feed: no answer from GitHub is no answer" '[[ $rc -ne 0 ]] && ! grep -q "^none" "$work/out"'
 }
 
 signature_step() {
@@ -343,7 +399,7 @@ group() { # group NAME
   exit "$fail"
 }
 pids=()
-groups=(way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else signature_step)
+groups=(way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else two_at_once feed signature_step)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)

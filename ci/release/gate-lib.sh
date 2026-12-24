@@ -81,6 +81,39 @@ read_latest() {
 # newer A B: version A is newer than version B.
 newer() { [[ "$1" != "$2" && "$(printf '%s\n%s\n' "$1" "$2" | sort -t. -k1.2,1n -k2,2n -k3,3n | tail -1)" == "$1" ]]; }
 
+# is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
+# taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
+# (release-publish.sh, DW_ALLOW_UNSIGNED_STABLE) would leave installed copies without updates.
+is_out() {
+  local state
+  state=$(state_of < "$1") || die "cannot tell what the page of $(jq -r .tag_name "$1") says"
+  why=
+  case "$state" in
+    released | promoted) ;;
+    under-test | taken-back) why="its page or title says '$state': somebody made it a full release by hand, and it never passed its gate"; return 1 ;;
+    *) die "cannot tell what the page of $(jq -r .tag_name "$1") says" ;;
+  esac
+  jq -e '.author.login == "github-actions[bot]" and (["stable-update.json", "stable-update.json.asc"] - [.assets[].name] == [])' "$1" > /dev/null ||
+    { why="the workflow did not publish it with a signed update manifest"; return 1; }
+}
+# taken_back_since LATEST TAG: the versions between them that were taken back go to `back`, the oldest first. They may still be
+# installed.
+taken_back_since() {
+  back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
+    and (((.body // "") | test("(^|\n)<!-- taken-back -->")) or ((.name // "") | endswith("'"$title_mark"'")))) | .tag_name') ||
+    die "cannot list the versions that were taken back"
+  back=$(printf '%s\n' "$1" "$back" "$2" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
+    awk -v from="$1" -v to="$2" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
+}
+
+# baseline_of TAG: what the gate compares the stored formats of TAG with.
+baseline_of() {
+  local latest back
+  read_latest
+  taken_back_since "$latest" "$1"
+  echo "Latest ${latest:-nothing}, taken back ${back:-nothing}" | tr '\n' ' ' | sed 's/ $//'
+}
+
 # require_newer TAG: it is newer than the Latest release, whose tag goes to `latest`.
 require_newer() {
   read_latest

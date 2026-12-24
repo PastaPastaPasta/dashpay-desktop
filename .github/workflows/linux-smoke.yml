@@ -71,12 +71,9 @@ jobs:
           out=$RUNNER_TEMP/linux-smoke; mkdir -p "$out" "$RUNNER_TEMP/assets"
           echo "OUT=$out" >> "$GITHUB_ENV"
           [[ -z "$EXPECTED_SUMS" || -z "$UPDATE_TO" ]] || { echo "::error::a run with update_to tests only the update, so it is no app test of sums"; exit 1; }
-          # With no version released, as after the only one was taken back, the app must say that nothing is published. Only
-          # GitHub's own 404 allows that answer.
-          if ! gh api "repos/$REPO/releases/latest" --silent 2> "$RUNNER_TEMP/latest.err"; then
-            grep -q 'HTTP 404' "$RUNNER_TEMP/latest.err" || { cat "$RUNNER_TEMP/latest.err"; exit 1; }
-            echo "no release is Latest"; echo "NO_LATEST=1" >> "$GITHUB_ENV"
-          fi
+          # When no update can be found, as after the only version was taken back, the app must say that nothing is published.
+          feed=$(ci/github/stable-feed.sh "$REPO"); echo "stable updates: $feed"
+          [[ "$feed" == usable ]] || echo "NO_FEED=1" >> "$GITHUB_ENV"
           tag_sha=$(gh api "repos/$REPO/commits/$TAG" --jq .sha)
           [[ "$tag_sha" == "$EXPECTED_SHA" ]] || { echo "::error::$TAG points at $tag_sha, not $EXPECTED_SHA"; exit 1; }
           cd "$RUNNER_TEMP/assets"
@@ -127,7 +124,7 @@ jobs:
           ONLY: ${{ inputs.only }}
         run: |
           args=(--appimage "$APPIMAGE" --out "$OUT/flow" --version "${TAG#v}" --only "$ONLY")
-          [[ -z "${NO_LATEST:-}" ]] || args+=(--no-latest)
+          [[ -z "${NO_FEED:-}" ]] || args+=(--no-feed)
           if [[ -n "${NEW:-}" ]]; then args+=(--update-to "$NEW" --update-file "$NEW_FILE"); else args+=(--deb "$DEB"); fi
           python3 ci/linux-smoke/flow.py "${args[@]}"
       - name: Summary

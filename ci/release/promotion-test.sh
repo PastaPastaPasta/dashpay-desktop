@@ -432,13 +432,19 @@ not_released() {
   check "promote: a hold opened while the gate ran is seen before the write" 'refused "release-hold issues: 6" && [[ $(latest) == v1.0.0 && $(state .writes) -eq 14 ]]'
   # Latest is taken back after the gate compared the formats with it.
   good; promote v1.0.1; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"; n=$(state .writes)
-  MEANWHILE_CALL=0 run ci/release/promotion-gate.sh --tag v1.1.0 --repo o/r; at=$(($(cat "$FAKE/calls") + 2)); rm -f "$FAKE/calls"
+  MEANWHILE_CALL=0 run ci/release/promotion-gate.sh --tag v1.1.0 --repo o/r; at=$(($(cat "$FAKE/calls") + 3)); rm -f "$FAKE/calls"
   printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
   MEANWHILE_CALL=$((at + 1)) promote v1.1.0
   check "promote: Latest changed while the gate ran, so the formats were compared with another version" \
-    'refused "Latest changed from v1.0.1 to v1.0.0 while the gate ran" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 ]]'
+    'refused "changed from '"'Latest v1.0.1, taken back nothing' to 'Latest v1.0.0, taken back v1.0.1'"' while the gate ran" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 ]]'
   promote v1.1.0
   check "promote: run again, it goes through" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
+  # A version comes out and is taken back while the gate runs: Latest is the same before and after.
+  good; publish 1.1.0; tested 1.1.0; set_state "(.releases[0].published_at) = (now - 90000 | floor | todate)"
+  printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; { ci/release/promote.sh v1.0.1 --repo o/r && ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r; } > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+  MEANWHILE_CALL=8 promote v1.1.0
+  check "promote: a version that came out and was taken back meanwhile may be installed, so its formats count" \
+    'refused "taken back v1.0.1'"'"' while the gate ran" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 ]]'
 
 }
 

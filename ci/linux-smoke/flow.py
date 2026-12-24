@@ -38,6 +38,10 @@ class Failed(Exception):
     pass
 
 
+class TimedOut(Failed):
+    pass
+
+
 def until(what, seconds, probe, every=0.3):
     """The first true answer of `probe` within `seconds`."""
     end = time.monotonic() + seconds
@@ -46,7 +50,7 @@ def until(what, seconds, probe, every=0.3):
         if answer:
             return answer
         if time.monotonic() > end:
-            raise Failed(f"timed out after {seconds} s: {what}")
+            raise TimedOut(f"timed out after {seconds} s: {what}")
         time.sleep(every)
 
 
@@ -211,8 +215,9 @@ class Flow:
         self.args, self.out, self.results = args, args.out, {}
         self.fixture = json.loads((HERE.parent / "rc-smoke" / "testnet-restore.json").read_text())
 
-    def step(self, name, needs, app, body, shot=True):
-        """Runs `body` unless a step it needs did not pass. What it returns is the step's detail."""
+    def step(self, name, needs, app, body, shot=True, secret=False):
+        """Runs `body` unless a step it needs did not pass. What it returns is the step's detail. While a step is `secret`, a
+        recovery phrase can be on the screen: its failure leaves no picture, and only a text of ours."""
         if self.args.only and not re.fullmatch(self.args.only, name):
             return
         missing = [n for n in needs if self.results.get(n, ("",))[0] != "PASS"]
@@ -224,7 +229,9 @@ class Flow:
                 result, detail = "PASS", body() or ""
             except Exception as error:  # noqa: BLE001 - every kind of failure is a failed step
                 result, detail = "FAIL", f"{type(error).__name__}: {error}" if not isinstance(error, Failed) else str(error)
-            if shot and app():
+                if secret and not isinstance(error, TimedOut):
+                    detail = f"{type(error).__name__}, while a recovery phrase could be on the screen"
+            if shot and app() and (result == "PASS" or not secret):
                 app().shot(name)
         detail = re.sub(r"\s+", " ", detail).replace("|", "/")
         for word in (self.fixture["phrase"], PASS):
@@ -339,7 +346,7 @@ class Flow:
 
         self.step("deb-install", [], lambda: None, install)
         self.step("deb-first-start", ["deb-install"], lambda: app, start)
-        self.step("deb-create", ["deb-first-start"], lambda: app, lambda: self.create(app))
+        self.step("deb-create", ["deb-first-start"], lambda: app, lambda: self.create(app), secret=True)
         self.step("deb-lock", ["deb-create"], lambda: app, lock)
         self.step("deb-about", ["deb-create"], lambda: app, lambda: self.about(app))
         self.step("deb-updates", ["deb-about"], lambda: app, updates)
@@ -430,8 +437,8 @@ class Flow:
                                                                          app.text("settings-updates")))
             answer = app.text("settings-updates")
             if "No update information" in answer:
-                if self.args.no_latest and "-rc." not in self.args.version:
-                    return "says that nothing is published, and no release is Latest"
+                if self.args.no_feed and "-rc." not in self.args.version:
+                    return "says that nothing is published, and there is no stable update to find"
                 raise Failed(answer)
             if "update server" in answer:
                 raise Failed(answer)
@@ -450,7 +457,7 @@ class Flow:
             return f"ended {app.quit():.1f} s after Ctrl+Q"
 
         self.step("appimage-first-start", [], lambda: app, start)
-        self.step("appimage-restore", ["appimage-first-start"], lambda: app, restore)
+        self.step("appimage-restore", ["appimage-first-start"], lambda: app, restore, secret=True)
         self.step("appimage-sync", ["appimage-restore"], lambda: app, sync)
         self.step("appimage-receive", ["appimage-restore"], lambda: app, receive)
         self.step("appimage-send", ["appimage-sync", "appimage-receive"], lambda: app, send)
@@ -507,7 +514,7 @@ class Flow:
             return f"ended {app.quit():.1f} s after Ctrl+Q"
 
         self.step("update-first-start", [], lambda: app, start)
-        self.step("update-create", ["update-first-start"], lambda: app, lambda: self.create(app))
+        self.step("update-create", ["update-first-start"], lambda: app, lambda: self.create(app), secret=True)
         self.step("update-offer", ["update-create"], lambda: app, offer)
         self.step("update-install", ["update-offer"], lambda: app, install)
         self.step("update-restart", ["update-install"], lambda: app, restart)
@@ -537,7 +544,7 @@ def main():
     parser.add_argument("--update-to", default="")
     parser.add_argument("--update-file", type=pathlib.Path)
     parser.add_argument("--candidates", action="store_true")
-    parser.add_argument("--no-latest", action="store_true", help="GitHub says that no release is Latest")
+    parser.add_argument("--no-feed", action="store_true", help="there is no stable update to find (ci/github/stable-feed.sh)")
     parser.add_argument("--sync-seconds", type=int, default=1200)
     args = parser.parse_args()
     os.umask(0o077)  # the app refuses a data folder that others can read

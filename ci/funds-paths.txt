@@ -17,6 +17,8 @@ ci/github/funds-gate-test.py
 .github/workflows/release*.yml
 ci/release/**
 ci/github/release-*
+ci/github/retry.sh
+ci/github/stable-feed.sh
 scripts/sign-stable-release*.sh
 
 # The installed-app tests a release must pass to become Latest.

@@ -56,21 +56,6 @@ latest_is() { # GitHub can answer from before the change for a moment
   done
   return 1
 }
-# is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
-# taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
-# (release-publish.sh, DW_ALLOW_UNSIGNED_STABLE) would leave installed copies without updates.
-is_out() {
-  local state
-  state=$(state_of < "$1") || die "cannot tell what the page of $(jq -r .tag_name "$1") says"
-  why=
-  case "$state" in
-    released | promoted) ;;
-    under-test | taken-back) why="its page or title says '$state': somebody made it a full release by hand, and it never passed its gate"; return 1 ;;
-    *) die "cannot tell what the page of $(jq -r .tag_name "$1") says" ;;
-  esac
-  jq -e '.author.login == "github-actions[bot]" and (["stable-update.json", "stable-update.json.asc"] - [.assets[].name] == [])' "$1" > /dev/null ||
-    { why="the workflow did not publish it with a signed update manifest"; return 1; }
-}
 # What this script has just done itself. GitHub can answer from before a write for a moment, so these win over what it says.
 is_known_out=
 is_known_gone=
@@ -192,14 +177,14 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   settle
   exit 0
 fi
-read_latest
-before=$latest
+baseline=$(baseline_of "$tag")
 "$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
 # The gate takes a while. What can change by a click is asked once more, right before the write, and the page last of all.
 require_no_hold
 require_newer "$tag"
-# The gate compared the wallet's formats with that version. Another one can need the day's wait.
-[[ "$latest" == "$before" ]] || die "Latest changed from ${before:-nothing} to ${latest:-nothing} while the gate ran; run this again"
+# The gate compared the wallet's formats with those versions. Another one can need the day's wait.
+now=$(baseline_of "$tag")
+[[ "$now" == "$baseline" ]] || die "the versions to compare with changed from '$baseline' to '$now' while the gate ran; run this again"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
 state=$(state_of < "$work/release.json") || die "cannot tell what the page of $tag says"
 [[ "$state" == under-test && "$(jq .prerelease "$work/release.json")" == true ]] ||
