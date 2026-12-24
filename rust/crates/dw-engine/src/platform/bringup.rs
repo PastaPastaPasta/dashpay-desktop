@@ -684,7 +684,8 @@ impl NetworkSession {
     /// [`Self::start_spv`] for a test whose DAPI address answers nothing: the
     /// library's identity discovery fails at once, then waits 3 s and 8 s to
     /// ask again, before SPV starts. A bring-up cut short ends as that one
-    /// does, `PartialNoIdentity`.
+    /// does, `PartialNoIdentity`. The cap holds for every later bring-up of
+    /// the session, so this is not for a test whose Platform answers later.
     #[cfg(test)]
     pub(crate) async fn start_spv_unreachable(self: &Arc<Self>) -> Result<(), EngineError> {
         *guard(&self.platform.platform_budget) = Some(Duration::from_millis(200));

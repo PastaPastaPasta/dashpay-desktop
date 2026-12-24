@@ -71,12 +71,18 @@ fn run_share_in_a_subprocess<const SHARE: usize, const SHARES: usize>() {
     let (_, module) = module_path!().split_once("::").unwrap();
     let filter = format!("{module}::");
     let exe = std::env::current_exe().unwrap();
-    let listed = Command::new(&exe)
-        .args(["--ignored", "--list", &filter])
-        .output()
-        .unwrap();
-    assert!(listed.status.success(), "{listed:?}");
-    let listed = String::from_utf8(listed.stdout).unwrap();
+    let mut list = Command::new(&exe);
+    list.args(["--ignored", "--list", &filter]);
+    let (status, listed, stderr) = match run_child_with_deadline(list, SUBPROCESS_DEADLINE) {
+        Ok(res) => res,
+        Err((stdout, stderr)) => panic!(
+            "listing the crash-send cases timed out after {SUBPROCESS_DEADLINE:?}:\n{stdout}{stderr}"
+        ),
+    };
+    assert!(
+        status.success(),
+        "listing the crash-send cases exited with {status}:\n{listed}{stderr}"
+    );
     let mut cases: Vec<&str> = listed
         .lines()
         .filter_map(|l| l.strip_suffix(": test"))
