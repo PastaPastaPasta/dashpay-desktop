@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { isValidElement, type ReactNode } from "react";
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { asEnglish, faults, FIX, LOCALES, localeFaults, nativeFiles, PERMISSIONS, pluralForms, readState, sourceHash, staleKeys, type State } from "../../scripts/i18n-lib.mjs";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { byTag, LANGUAGES, loadLanguage, systemLanguage, t, type Language } from "./index";
@@ -9,6 +9,9 @@ import { flatten, type Message } from "./core";
 import { en } from "./en";
 import { SHIPPED_LOCALES } from "./locales";
 import { TRANSLATED } from "./testing";
+
+// Whole languages are compared: under a second alone, several on a busy machine.
+vi.setConfig({ testTimeout: 30_000 });
 
 const state = readState(SHIPPED_LOCALES.map((l) => l.tag));
 /** The languages held to everything English says. */

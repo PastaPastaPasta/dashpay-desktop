@@ -347,7 +347,7 @@ describe("other catalogs", () => {
   const marks = (m: string | object) =>
     [...new Set((typeof m === "string" ? [m] : Object.values(m)).flatMap((s: string) => s.match(/\{\w+\}|<\/?\w+>/g) ?? []))].sort();
 
-  it("use only English's placeholders and tags in each message", () => {
+  it("use only English's placeholders and tags in each message", { timeout: 30_000 }, () => {
     const english = flatten(en);
     for (const l of LANGUAGES)
       for (const [key, m] of l.messages) {
