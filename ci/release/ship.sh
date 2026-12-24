@@ -126,8 +126,12 @@ sha=$(git rev-parse "refs/tags/$tag^{commit}")
 [[ -z "$commit" || "$commit" == "$sha" ]] || die "$tag names $sha already, not $commit"
 
 release=$(api "repos/$repo/releases/tags/$tag") || { [[ $? -eq 44 ]] || exit 1; release=; }
-page=$(jq -r '.body // ""' <<< "${release:-null}" | python3 -I "$here/release-page.py" state)
-[[ "$page" != taken-back ]] || stop 1 "$tag was taken back and is not released again. Ship the fix as the next version"
+page=$(state_of <<< "${release:-null}") || die "cannot tell what the page of $tag says"
+if [[ "$page" == taken-back ]]; then
+  [[ "$(jq .prerelease <<< "$release")" == true ]] ||
+    stop 1 "$tag was taken back, but it is a full release and may be offered to installed copies. Take it back again now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
+  stop 1 "$tag was taken back and is not released again. Ship the fix as the next version"
+fi
 latest=
 read_latest
 if [[ -n "$latest" ]] && newer "$latest" "$tag"; then

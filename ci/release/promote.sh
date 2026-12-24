@@ -56,20 +56,12 @@ latest_is() { # GitHub can answer from before the change for a moment
   done
   return 1
 }
-# A version that is taken back says so in its title too. A promotion never writes the title, so the word stays when the
-# promotion's page goes over the warning.
-title_mark=" (taken back)"
-has_title_mark() { [[ "$(jq -r '.name // ""' "$1")" == *"$title_mark" ]]; }
-page_of() { jq -r '.body // ""' "$1" | python3 -I "$here/release-page.py" state; }
-state_of() { # state_of FILE: what the title and the page of the release in FILE say
-  if has_title_mark "$1"; then echo taken-back; else page_of "$1"; fi
-}
 # is_out FILE: does the full release in FILE count as released? Otherwise the reason goes to `why`. One that is under test or
 # taken back was made a full release by hand; one that the workflow did not publish with the signed update manifest
 # (release-publish.sh, DW_ALLOW_UNSIGNED_STABLE) would leave installed copies without updates.
 is_out() {
   local state
-  state=$(state_of "$1") || die "cannot tell what the page of $(jq -r .tag_name "$1") says"
+  state=$(state_of < "$1") || die "cannot tell what the page of $(jq -r .tag_name "$1") says"
   why=
   case "$state" in
     released | promoted) ;;
@@ -138,21 +130,26 @@ settle() {
 
 is_taken_back() { # reads the release again
   release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
-  [[ "$(page_of "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]] && has_title_mark "$work/release.json"
+  [[ "$(page_of < "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]] && has_title_mark < "$work/release.json"
+}
+# withdraw REASON [USE]: writes release.json's warning and title. One call.
+withdraw() {
+  local name
+  jq -r '.body // ""' "$work/release.json" |
+    python3 -I "$here/release-page.py" taken-back "$tag" --reason "$1" ${2:+--use "$2"} > "$work/page.md" || return 1
+  name=$(jq -r --arg t "$tag" 'if (.name // "") == "" then $t else .name end' "$work/release.json") || return 1
+  edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" --arg name "${name%"$title_mark"}$title_mark" \
+    '{prerelease: true, make_latest: "false", body: $body, name: $name}' || return 1
+  echo "promote: $tag is a pre-release again, with a warning on its page"
 }
 # take_back REASON: a promotion that read the page before this write can still write over it. So this ends only when the
 # warning stayed; and one that comes even later finds the title marked and calls this itself.
 take_back() {
-  local try yes no name
+  local try yes no
   for try in 1 2 3; do
     if ! is_taken_back; then
       newest_released "$tag"
-      jq -r '.body // ""' "$work/release.json" |
-        python3 -I "$here/release-page.py" taken-back "$tag" --reason "$1" ${newest:+--use "$newest"} > "$work/page.md"
-      name=$(jq -r --arg t "$tag" 'if (.name // "") == "" then $t else .name end' "$work/release.json")
-      edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" --arg name "${name%"$title_mark"}$title_mark" \
-        '{prerelease: true, make_latest: "false", body: $body, name: $name}'
-      echo "promote: $tag is a pre-release again, with a warning on its page"
+      withdraw "$1" "$newest" || die "GitHub refused to take $tag back, or answered with an error. It may still be offered to installed copies: run this again now"
     fi
     is_known_out=
     has_made_latest=0
@@ -204,7 +201,7 @@ require_newer "$tag"
 # The gate compared the wallet's formats with that version. Another one can need the day's wait.
 [[ "$latest" == "$before" ]] || die "Latest changed from ${before:-nothing} to ${latest:-nothing} while the gate ran; run this again"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
-state=$(state_of "$work/release.json") || die "cannot tell what the page of $tag says"
+state=$(state_of < "$work/release.json") || die "cannot tell what the page of $tag says"
 [[ "$state" == under-test && "$(jq .prerelease "$work/release.json")" == true ]] ||
   die "somebody changed the release $tag while its gate ran, and its page is '$state' now; look at it before you run this again"
 jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" promoted "$tag" --record "$work/record.md" > "$work/page.md"
@@ -212,8 +209,16 @@ failed=0
 edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' || failed=1
 # A write can be done although it was answered with an error.
 ((!failed)) || release "$tag" > "$work/edited.json" || die "the promotion failed, and $tag cannot be read; run this again"
-if has_title_mark "$work/edited.json"; then
-  take_back "A fault was found in it at the moment it was released. More will follow in the release notes of the next version."
+if has_title_mark < "$work/edited.json"; then
+  # It is out now. So this writes first, from the answer at hand, and asks GitHub nothing before that worked.
+  cp "$work/edited.json" "$work/release.json"
+  general="A fault was found in it at the moment it was released. More will follow in the release notes of the next version."
+  for try in 1 2 3 4 5; do
+    ! withdraw "$general" || break
+    [[ $try != 5 ]] || die "$tag was taken back while this promoted it, and it is Latest now: taking it back again failed five times. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
+    sleep "${DW_RETRY_SECONDS:-3}"
+  done
+  take_back "$general"
   die "$tag was taken back while this promoted it, so it is taken back again. Its page has a general reason now"
 fi
 ((!failed)) || die "GitHub answered the promotion with an error; run this again"

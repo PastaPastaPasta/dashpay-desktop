@@ -117,7 +117,9 @@ What it does, step by step, for when one has to be done by hand:
    are not offered it.
 5. **Test those files.** `ci/release/promotion-gate.sh --tag "$TAG" --repo "$R"` says what is missing and prints the
    command for each installed-app run (macOS, Windows, Linux). A run counts only for the checksum of `SHA256SUMS` in its
-   title. Anybody can run the gate: it only reads.
+   title. Anybody can run the gate: it only reads. While no version at all is Latest, the app tests accept that the app
+   finds nothing published. They then cannot tell a build with a wrong update address from a right one, so check by hand
+   that the next version after that one is offered.
 6. **Promote it**, from an up-to-date checkout of `main`: `ci/release/promote.sh "$TAG" --repo "$R"`. It refuses unless
    the gate passes. Then one call makes the release Latest and replaces the notice on its page by the gate's record: the
    checksum and every run the decision rests on.

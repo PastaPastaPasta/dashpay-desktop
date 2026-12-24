@@ -346,6 +346,29 @@ taken_back_meanwhile() {
   done
 }
 
+taken_back_at_the_write() {
+  # The worst moment: the take-back is done right before the promotion's write, which then makes the version Latest.
+  good; MEANWHILE_CALL=0 promote v1.0.1; at=$(cat "$FAKE/write-call")
+  back_at_write() { # back_at_write [VAR=VALUE...]
+    good; printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL STALE FAIL_AT FAIL FAIL_READ; ci/release/promote.sh --take-back v1.0.1 --reason '$bad' --repo o/r > '$FAKE/other.log' 2>&1" > "$FAKE/meanwhile"
+    run env MEANWHILE_CALL="$at" "$@" ci/release/promote.sh v1.0.1 --repo o/r
+  }
+  for old in 1 3 7 12; do
+    back_at_write STALE="$old"
+    check "taken back at the promotion's write, with $old old answers after it: it stays taken back" '[[ $rc -eq 1 ]] && undone'
+  done
+  for mode in before after; do
+    back_at_write FAIL_AT=17 FAIL="$mode"
+    check "taken back at the promotion's write, and the write that repairs it is answered with an error ($mode): tried again" '[[ $rc -eq 1 ]] && undone'
+  done
+  back_at_write FAIL_AT=16 FAIL=after
+  check "taken back at the promotion's write, which is answered with an error although it was done: it stays taken back" '[[ $rc -eq 1 ]] && undone'
+  for what in releases/tags releases/latest "releases --paginate"; do
+    back_at_write FAIL_READ="$what" FAIL_FROM=$((at + 1))
+    check "taken back at the promotion's write, and no $what can be read after it: it is withdrawn all the same" '[[ $rc -eq 1 ]] && undone'
+  done
+}
+
 promoted_meanwhile() {
   good; promote v1.0.1; page=$(rel v1.0.1 .body)
   good; MEANWHILE_CALL=0 promote --take-back v1.0.1 --reason "$bad"
@@ -439,7 +462,7 @@ group() { # group NAME: its cases in a copy of the repository
   exit "$fail"
 }
 pids=()
-groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taken_back_meanwhile promoted_meanwhile old_answers not_released taking_back_pages)
+groups=(publishing publishing_faults promotion_gate promotion_gate_rules promoting taking_back two_at_once taken_back_meanwhile taken_back_at_the_write promoted_meanwhile old_answers not_released taking_back_pages)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)
@@ -555,6 +578,12 @@ lines $'const FORMAT: &[u8] = &[1, 2];' $'pub(crate) const FORMAT: &[u8] = &[\n 
 check "stored constants: new line breaks and comments alone do not" '[[ $rc -eq 0 && ! -s "$work/out" ]]'
 lines $'const FORMAT: &str = "\nCREATE a;\nCREATE b;\n";' $'const FORMAT: &str = "\nCREATE a;\nCREATE c;\n";'
 check "stored constants: a semicolon in a text does not end one" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'mod a {\n    const FORMAT: u8 = 1;\n}\nmod b {\n    const FORMAT: u8 = 1;\n}' $'mod a {\n    const FORMAT: u8 = 1;\n}\nmod b {\n    const FORMAT: u8 = 2;\n}'
+check "stored constants: every one of that name in the file counts" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: &str = "a b";' $'const FORMAT: &str = "a  b";'
+check "stored constants: blanks inside a text count" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
+lines $'const FORMAT: [u8;\n    2] = {\n    /* const FORMAT: u8 = 1; */\n    let a = 1;\n    [a, 2]\n};' $'const FORMAT: [u8; 2] = {\n    let a = 1;\n    [a, 3]\n};'
+check "stored constants: neither a type, a comment nor a block ends one early" '[[ $rc -eq 0 ]] && grep -qx "rust/crates/dw-vault/src/file.rs FORMAT" "$work/out"'
 lines $'const FORMAT: &[u8] = &[1];' $'const FORMAT: &[u8] = &[\n    1,'
 check "stored constants: one that does not end is refused" 'refused "cannot read FORMAT in rust/crates/dw-vault/src/file.rs"'
 shape $'pub struct Stored {\n    a: u8, // last'

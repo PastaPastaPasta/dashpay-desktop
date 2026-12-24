@@ -54,30 +54,6 @@ definition() {
     END { if (on && !done) exit 1 }'
 }
 
-# constant NAME: the whole of the constant NAME from stdin, to its semicolon, on one line and without blanks, so that a new
-# line break alone is no change. Prints nothing when it is not there, and fails when it does not end.
-constant() {
-  awk -v name="$1" '
-    !on && $0 ~ "(^|[^A-Za-z0-9_])const " name ": " { on = 1 }
-    !on { next }
-    {
-      bare = $0
-      gsub(/\\./, "", bare)
-      quotes = gsub(/"/, "\"", bare)
-      if (!(open % 2) && !quotes) sub(/\/\/.*/, "")
-      gsub(/[[:space:]]+/, "")
-      all = all $0
-      open += quotes
-      if (!(open % 2) && /;(\/\/.*)?$/) { done = 1; exit }
-    }
-    END {
-      if (on && !done) exit 1
-      gsub(/,\]/, "]", all)
-      sub(/^.*const/, "const", all) # who may use it is no matter here
-      if (on) print all
-    }'
-}
-
 # What commit $1 has for the entry PATH ($2) and NAME ($3, may be empty). Nothing when it is not there.
 value() {
   local text
@@ -89,7 +65,7 @@ value() {
   text=$(git show "$1:$2") || die "cannot read $2 at $1"
   case $3 in
     type:*) definition "${3#type:}" <<< "$text" || die "cannot read ${3#type:} in $2 at $1 to its end" ;;
-    *) constant "$3" <<< "$text" || die "cannot read $3 in $2 at $1 to its end" ;;
+    *) python3 -I ci/release/rust-constant.py "$3" <<< "$text" || die "cannot read $3 in $2 at $1 to its end" ;;
   esac
 }
 

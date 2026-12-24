@@ -54,7 +54,7 @@ jq -e --arg t "$tag" '.tag_name == $t and .prerelease == true and .draft == fals
   die "the release $tag is not a published pre-release"
 [[ "$(jq -r .author.login "$work/release.json")" == "github-actions[bot]" ]] || die "the release $tag was not published by the workflow"
 [[ "$(jq .immutable "$work/release.json")" == true ]] || die "the release $tag is not immutable: its files could have been replaced"
-state=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
+state=$(state_of < "$work/release.json") || die "cannot tell what the page of $tag says"
 [[ "$state" == under-test ]] || die "the page of $tag is '$state', not that of a version under test"
 
 # Its files: GitHub's own checksum of each asset against the release's SHA256SUMS.

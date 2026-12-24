@@ -95,6 +95,34 @@ rust/crates/dw-engine/src/store_repair.rs type:DropRecord
 rust/crates/dw-engine/src/store_repair.rs type:RestoreRecord
 rust/crates/dw-engine/src/tx_actions.rs type:DropMark
 rust/crates/dw-engine/src/tx_actions.rs type:SavedLock
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:RegistrationRequest
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:ProTxTerms
+rust/crates/dw-engine/src/masternodes/shared_records.rs type:UpdateShareRequest
+rust/crates/dw-engine/src/masternodes/shared_records.rs type:KeyBase
+rust/crates/dw-engine/src/masternodes/shared/store.rs type:Recorded
+rust/crates/dw-engine/src/masternodes/shared/store.rs type:Approved
+rust/crates/dw-engine/src/masternodes/shared/recovery.rs type:LogEntry
+rust/crates/dw-engine/src/platform/app_connect.rs type:ConnectRecord
+rust/crates/dw-engine/src/platform/shielded.rs type:ShieldPayee
+rust/crates/dw-engine/src/governance/kept_votes.rs type:Kept
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:PlatformNodeChoice
+rust/crates/dw-engine/src/governance/kept_votes.rs type:State
+rust/crates/dw-engine/src/governance/records.rs type:MasternodeType
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:CollateralChoice
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:CollateralKind
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:EvonodeTerms
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:OperatorChoice
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:PayoutChoice
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:PlatformFacts
+rust/crates/dw-engine/src/masternodes/protx_records.rs type:VotingChoice
+rust/crates/dw-engine/src/masternodes/records.rs type:MasternodeType
+rust/crates/dw-engine/src/masternodes/shared/store.rs type:RecordedChange
+rust/crates/dw-engine/src/masternodes/shared_records.rs type:RewardChoice
+rust/crates/dw-engine/src/masternodes/shared_records.rs type:ShareTermsView
+rust/crates/dw-engine/src/platform/app_connect.rs type:DisconnectConflictInfo
+rust/crates/dw-engine/src/platform/app_connect.rs type:PendingDisconnect
+rust/crates/dw-engine/src/platform/app_connect.rs type:RecordState
+rust/crates/dw-engine/src/platform/app_connect.rs type:ResponseDelivery
 rust/crates/dw-engine/src/platform/shielded_move.rs type:StepNote
 rust/crates/dw-app/src/phrase_backup.rs type:PhraseBackup
 rust/crates/dw-engine/src/masternodes/shared_records.rs type:DissolveRequest
@@ -116,6 +144,11 @@ rust/crates/dw-engine/src/store_repair.rs type:LegacyRow
 rust/crates/dw-engine/src/store_repair.rs type:State
 rust/crates/dw-engine/src/store_repair.rs type:Verdict
 rust/crates/dw-engine/src/tx_actions.rs type:DropMarkCause
+
+# Left out on purpose, because their types change often and nothing is lost: settings.json, where a file that cannot be read
+# gives the default settings (settings.rs, read), and network.json, where the app asks for the network again
+# (network_choice.rs, read_network_choice). network-folders.json is a map of names without a type of ours
+# (network_folders.rs, Folders): look at it when that alias changes
 
 # Not stored: network protocols, transaction and message formats, builds, old formats that are only read, caches
 - rust/crates/dw-app/src/api/gift_cards/bitrefill.rs UNKNOWN_BARCODE_FORMAT
