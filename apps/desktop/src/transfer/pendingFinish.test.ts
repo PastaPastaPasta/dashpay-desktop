@@ -239,6 +239,10 @@ describe("safety", () => {
     expect(await list(shield())).toEqual(["a 100000000 true false", "a applied"]);
     answer = { kind: "refused", error: appError("x"), ran: true };
     expect(await list(shield({ txid: "b" }))).toEqual(["b 100000000 true false", "b null"]);
+    for (const [txid, state] of [["p", { kind: "proofWaiting" }], ["n", { kind: "notApplied", error: "x" }]] as const) {
+      answer = { kind: "ran", outcome: { txid, state } };
+      expect(await list(shield({ txid }))).toEqual([`${txid} 100000000 true false`, `${txid} ${state.kind}`]);
+    }
     expect(await list(shield({ txid: "c", consumptionUnknown: true }), shield({ txid: "d", recipient: "tdash1z" }))).toEqual([]);
     await finisher.byUser("shielded", "d", async () => applied as never);
     await finisher.byUser("shielded", "c", async () => applied as never);
