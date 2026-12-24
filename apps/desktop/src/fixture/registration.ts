@@ -391,8 +391,8 @@ export type PlatformCreateOutcome = "registered" | "unknown" | "held" | "paidFai
 /** What a Shielded-funded identity create comes to (C-funding F12): proved, unknown (waits),
  * executed without the identity (`registration.refunded`), its notes spent with no identity
  * (`registration.payment_consumed`), or spent by another device's create, whose identity the
- * wallet then finds (`registration.registered_elsewhere`). */
-export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed" | "elsewhere";
+ * wallet then finds, or does not (`registration.registered_elsewhere`). */
+export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed" | "elsewhere" | "notFound";
 
 const short = (needed: bigint, available: bigint) =>
   fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(needed), available: String(available) });
@@ -579,6 +579,7 @@ function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
   const found = dp.elsewhere;
   if (found === undefined) return;
   if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  if (found === "notFound") throw fail("registration.registered_elsewhere", "another device registered with this wallet's notes, and its identity is not found");
   dp.elsewhere = undefined;
   if (found === "outOfReach") throw fail("registration.identity_out_of_reach", "the wallet's phrase has an identity this wallet cannot find");
   dp.identities = [found];
@@ -1067,8 +1068,9 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         Object.assign(row, { waiting: "paymentUnknown", fundsCommitted: true });
         break;
       }
-      if (outcome === "refunded" || outcome === "consumed" || outcome === "elsewhere") {
-        const code = { refunded: "registration.refunded", consumed: "registration.payment_consumed", elsewhere: "registration.registered_elsewhere" }[outcome] as RegistrationFailure["code"];
+      if (outcome === "refunded" || outcome === "consumed" || outcome === "elsewhere" || outcome === "notFound") {
+        const code = { refunded: "registration.refunded", consumed: "registration.payment_consumed", elsewhere: "registration.registered_elsewhere", notFound: "registration.registered_elsewhere" }[outcome] as RegistrationFailure["code"];
+        if (outcome === "notFound") dp.elsewhere = "notFound";
         if (outcome === "elsewhere") {
           dp.identities = [createdIdentity(String(denomination - CREATE_CREDITS))];
           ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });

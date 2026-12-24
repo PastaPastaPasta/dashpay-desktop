@@ -4148,16 +4148,20 @@ fn a_lost_journal_does_not_undo_a_note_read_spent() {
 }
 
 /// A create named here and never sent clears its row, unless its identity was
-/// once proved present: another install's create of the same notes made it, so
-/// no second one is paid for, whatever a later read says.
+/// once proved present or a note of it spent: another install's create of the
+/// same notes made it, or may have, so no second one is paid for, whatever a
+/// later read says. Mutant: look at one of the two only.
 #[test]
-fn a_create_never_sent_does_not_clear_a_row_whose_identity_was_read_present() {
+fn a_create_never_sent_does_not_clear_a_row_whose_notes_were_taken() {
     let h = Hooked::new();
     let draft = h.shielded_row();
     let name = super::super::registration_flow::b58(&dpp::prelude::Identifier::new([0x44; 32]));
     h.set(dw_appdb::dp_registration_named(&name), "0");
     let ev = Evidence::default();
     assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Cleared);
+    h.set(format!("dp_registration_notes_spent/{name}"), "7");
+    assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Unknown);
+    h.forget_reads(&name);
     h.set(format!("dp_registration_identity_present/{name}"), "7");
     assert_eq!(h.evidence(draft, &name, &ev), ShieldedOutcome::Unknown);
     *ev.identity.lock().unwrap() = (true, 8);

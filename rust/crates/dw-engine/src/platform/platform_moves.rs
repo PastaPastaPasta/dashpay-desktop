@@ -3195,12 +3195,14 @@ async fn published_fallbacks(
     let prefix = dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX;
     let scope = dw_appdb::local_scope(&wallet.to_string());
     let id = wallet.to_string();
-    let (marked, given, rows) = session
+    // The rows first: a fallback is marked before its row is deleted or takes
+    // another, so one of the two reads has it whatever runs in between.
+    let (rows, given, marked) = session
         .appdb_op(move |db| {
             Ok((
-                db.settings_with_prefix(&scope, prefix)?,
-                db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?,
                 db.registration_rows(&id)?,
+                db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?,
+                db.settings_with_prefix(&scope, prefix)?,
             ))
         })
         .await

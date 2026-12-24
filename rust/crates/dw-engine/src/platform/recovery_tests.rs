@@ -330,6 +330,8 @@ struct Platform {
     discovered: Vec<([u8; 32], u32)>,
     /// That search leaves an index unanswered.
     search_incomplete: bool,
+    /// That search runs out of time once it stored what it found.
+    search_cut: bool,
     /// Labels a later bring-up (not the first) finds for an identity.
     replayed_names: Vec<([u8; 32], &'static str)>,
     /// (identity, contact) pairs the bring-up's DashPay pass establishes.
@@ -545,6 +547,7 @@ impl MockPlatform for Platform {
             Arc::clone(&self.discovery_stored),
             Flag(Arc::clone(&self.discovery_ended)),
         );
+        let cut = self.search_cut;
         Box::pin(async move {
             let _ended = ended;
             started.store(true, Ordering::SeqCst);
@@ -556,6 +559,9 @@ impl MockPlatform for Platform {
             stored.store(true, Ordering::SeqCst);
             if let Some(hold) = hold {
                 hold.notified().await;
+            }
+            if cut {
+                return Err(PlatformError::Timeout);
             }
             Ok(found.len())
         })
@@ -2081,21 +2087,27 @@ fn a_search_before_paying_needs_only_an_unlocked_vault() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
-/// A search with an index unanswered cannot say there is nothing more to find,
-/// so it fails, whether or not it found an identity; one it found is stored.
+/// A search with an index unanswered, or that ran out of time, cannot say there
+/// is nothing more to find, so it fails, whether or not it found an identity;
+/// one it found is stored. Mutant: answer with what it found.
 #[test]
-fn a_search_with_an_unanswered_index_fails_and_keeps_what_it_found() {
-    for found in [0, 1] {
+fn a_search_cut_short_fails_and_keeps_what_it_found() {
+    for (found, cut) in [(0, false), (1, false), (0, true), (1, true)] {
         let dir = dw_testutil::private_tempdir();
         let platform = Arc::new(Platform {
             discovered: vec![(ALICE, 3); found],
-            search_incomplete: true,
+            search_incomplete: !cut,
+            search_cut: cut,
             ..Platform::default()
         });
         let (engine, s) = session(dir.path(), Arc::clone(&platform));
         let id = restore(&engine, &s);
         let searched = engine.block_on(s.search_identities_of(id, 5));
-        assert_eq!(searched, Err(PlatformError::Unavailable));
+        let error = match cut {
+            true => PlatformError::Timeout,
+            false => PlatformError::Unavailable,
+        };
+        assert_eq!(searched, Err(error));
         let manager = s.manager().unwrap();
         let stored = engine.block_on(super::recovery::wallet_identities(&manager, id));
         assert_eq!(stored.len(), found, "stored");

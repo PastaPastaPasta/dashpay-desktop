@@ -143,6 +143,10 @@ fn an_identity_registered_elsewhere_and_not_found_lets_nothing_pay() {
     assert_eq!(f.engine.block_on(missed), Ok((5, 1)));
     let missed = registration_look::missed(&f.session, f.wallet, &made, 9);
     assert_eq!(f.engine.block_on(missed), Ok((5, 2)), "since the first");
+    // The scope a backup carries, so a restored wallet is held to it too.
+    let key = format!("dp_registration_elsewhere_missing/{made}");
+    let carried = f.appdb().setting(&f.wallet.to_string(), &key).unwrap();
+    assert_eq!(carried.as_deref(), Some("5 2"));
     let code = "registration.registered_elsewhere";
     for restarted in [false, true] {
         if restarted {

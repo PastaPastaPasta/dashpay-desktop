@@ -932,25 +932,30 @@ async fn evidence(
     let keys = (
         dw_appdb::dp_registration_named(identity),
         dw_appdb::dp_registration_dispatched(identity),
-        identity_present_key(identity),
+        [identity_present_key(identity), notes_spent_key(identity)],
     );
     let read = session
         .appdb_op(move |db| {
+            let mut kept = false;
+            for key in &keys.2 {
+                kept |= db.setting(&scope, key)?.is_some();
+            }
             Ok((
                 (db.setting(&scope, &keys.0)?, db.setting(&scope, &keys.1)?),
-                db.setting(&scope, &keys.2)?.is_some(),
+                kept,
             ))
         })
         .await;
-    let present = matches!(read, Ok((_, true)));
+    let taken = matches!(read, Ok((_, true)));
     let markers = read.map(|(markers, _)| markers);
     let restored = matches!(markers, Ok((None, _)));
     let artifact = create_artifact(&artifacts, &id).filter(|a| !(restored && left_behind(a)));
     let Some(artifact) = artifact else {
         return match markers {
-            // Not sent from here, but another install's create of the same
-            // notes may have made the identity.
-            Ok((Some(_), None)) if !present => Ok(ShieldedOutcome::Cleared),
+            // Not sent from here, but once its identity was read present or a
+            // note spent, another install's create of the same notes may have
+            // made the identity.
+            Ok((Some(_), None)) if !taken => Ok(ShieldedOutcome::Cleared),
             // Named on another install (a restore), or sent by a journal
             // that is lost: only the identity says.
             Ok(_) => without_artifact(session, wallet, net, ask, (identity, id), lease).await,

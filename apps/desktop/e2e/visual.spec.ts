@@ -767,6 +767,21 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
   refunded: { scenario: "dashpay-no-identity", reach: (page) => platformRunFails(page, "alice-77", "paidFailure") },
   "shielded-consumed": { scenario: "dashpay-no-identity", reach: (page) => shieldedRunFails(page, "alice-77", "consumed") },
   "shielded-elsewhere": { scenario: "dashpay-no-identity", reach: (page) => shieldedRunFails(page, "alice-77", "elsewhere") },
+  "shielded-not-found": { scenario: "dashpay-no-identity", reach: (page) => shieldedRunFails(page, "alice-77", "notFound") },
+  "start-not-found": {
+    scenario: "dashpay-no-identity",
+    reach: async (page) => {
+      await page.evaluate(() => (window.__dwFixture!.world.dashpay.elsewhere = "notFound"));
+      await page.getByTestId("join-create").click();
+      await payFromDashWallet(page);
+      await page.getByTestId("registration-name-field").fill("alice-77");
+      await expect(page.getByTestId("registration-next")).toBeEnabled();
+      await page.getByTestId("registration-next").click();
+      await authorize(page, page.getByTestId("registration-pay"));
+      await page.getByTestId("registration-error").waitFor();
+      await page.mouse.move(0, 0);
+    },
+  },
   "quote-changed": { scenario: "dashpay-no-identity", reach: (page) => platformRunFails(page, "alice-77", "replanRefused") },
   // PRODUCT #4: the welcome, after a new username's run to its end.
   welcome: {

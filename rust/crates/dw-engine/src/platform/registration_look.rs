@@ -62,10 +62,11 @@ const SEARCH_LASTS: u64 = 10 * 60;
 /// wallet's local scope of `app.sqlite`, by draft. Drafts are never reused.
 const FIRST_PREFIX: &str = "registration.first.";
 
-/// The `local:` keys, by identity, of when a search first missed one that
-/// another device registered with notes this wallet chose (Unix seconds), and
-/// how many have. Platform proved that it exists, and it leaves no lock a look
-/// could go by.
+/// The keys, by identity, of when a search first missed one that another
+/// device registered with notes this wallet chose (Unix seconds), and how many
+/// have. Platform proved that it exists, and it leaves no lock a look could go
+/// by. In the wallet's own scope, which a backup carries: a restored wallet must
+/// not pay for another either.
 const MISSED_PREFIX: &str = "dp_registration_elsewhere_missing/";
 
 /// What the look came to, short of an error.
@@ -91,7 +92,7 @@ pub(super) async fn missed(
     identity: &str,
     now: u64,
 ) -> Result<(u64, u32), PlatformError> {
-    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let scope = wallet.to_string();
     let key = format!("{MISSED_PREFIX}{identity}");
     (session.appdb_op(move |db| {
         let (since, searches) = (db.setting(&scope, &key)?)
@@ -115,7 +116,7 @@ async fn look_elsewhere<L: RegistrationLib>(
     wallet: WalletId,
     lib: &L,
 ) -> Result<Look, PlatformError> {
-    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let scope = wallet.to_string();
     let missed = (session.appdb_op(move |db| db.settings_with_prefix(&scope, MISSED_PREFIX)))
         .await
         .map_err(PlatformError::from)?;

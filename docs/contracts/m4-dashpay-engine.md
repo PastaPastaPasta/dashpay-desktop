@@ -6095,7 +6095,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     every network, mainnet included. Turned off in Settings (`platform.feature_off{feature: "shielded_registration"}`),
     the quote, the start, and the resume and funding step of a row not yet named are refused before any read, grant
     or write; a named row still settles by evidence. Every proved read of the wallet's Platform addresses names a
-    fallback a create published in a request of its own, so no node is shown it with the wallet's other addresses. While `spends_available` is false (item 111), a `Shielded`
+    fallback a create published in a request of its own, so from then on no node is shown it with the wallet's other
+    addresses; before that it is read with them, as any address of the account. While `spends_available` is false (item 111), a `Shielded`
     request's quote and start refuse `platform.unavailable` when the account's facts are read: after the label
     checks and the names' costs, before the readiness reads, the grant and the fallback (on a network where Platform
     is off or below activation, readiness reports that instead). The funding step refuses the same way before its

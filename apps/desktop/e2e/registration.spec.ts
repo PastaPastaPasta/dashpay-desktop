@@ -462,6 +462,33 @@ test("C-funding F12: Shielded funds another device registered with first show it
   expect(errors).toEqual([]);
 });
 
+test("C-funding F12: that identity not found, the page says so and offers no registration", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await shieldedRunFails(page, LABEL, "notFound");
+  await expect(screen(page)).toContainText("Registration failed");
+  await expect(page.getByTestId("registration-lines")).toContainText("You paid only once.");
+  await expect(page.getByTestId("registration-another")).toHaveCount(0);
+  await expect(page.getByTestId("registration-profile")).toHaveCount(0);
+  await page.getByTestId("registration-wallet").click();
+  await expect(page.getByTestId("page-home")).toBeVisible();
+  expect(errors).toEqual([]);
+});
+
+test("C-funding F12: while it is not found, every start is refused and nothing is paid", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await page.evaluate(() => {
+    window.__dwFixture!.world.dashpay.elsewhere = "notFound";
+  });
+  await payToTheEnd(page);
+  await expect(page.getByTestId("registration-error")).toContainText("You paid only once.");
+  await authorize(page, page.getByTestId("registration-pay"));
+  await expect(page.getByTestId("registration-error")).toContainText("You paid only once.");
+  expect(await assetLocks(page)).toBe(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.registrations.length)).toBe(0);
+  expect(errors).toEqual([]);
+});
+
 test("an identity made in another app is shown instead of a second one being paid for", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");
   await foundElsewhere(page);

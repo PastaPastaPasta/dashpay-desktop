@@ -15,7 +15,7 @@ import { messageTable, t } from "../i18n";
 import { listed } from "../network/choice";
 import { INSTANT_COPY, type TemporaryOutcome } from "./instantOffer";
 import { PAY_WITH_COPY } from "./payWith";
-import { awaitsContinue, checksAgain, COPY, failureText, heldWithBoth, stepOf, waitLine, withTable, type CardStep } from "./status";
+import { awaitsContinue, checksAgain, COPY, failureText, heldWithBoth, stepOf, waitLine, withTable, type CardStep, type StatusInputs } from "./status";
 import { platformHoldText } from "../api/platformHold";
 import { progressOffer } from "./alerts";
 
@@ -357,6 +357,9 @@ export interface ScreenInputs {
   /** What became of the row's temporary name (instantOffer.ts `temporaryOutcome`). */
   temporary?: TemporaryOutcome;
 }
+
+/** The wallet holds an identity: its summary is there, still to be read, or could not be read. */
+export const holdsIdentity = (i: Pick<StatusInputs, "main" | "mainUnread" | "mainFailed">) => i.main !== undefined || i.mainUnread === true || i.mainFailed === true;
 
 const act = (kind: ScreenActionKind, label: string): ScreenAction => ({ kind, label });
 

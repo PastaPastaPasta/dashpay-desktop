@@ -15,6 +15,7 @@ import {
   pendingModel,
   phoneOffer,
   REG_COPY,
+  holdsIdentity,
   screenModel,
   platformRefusalText,
   startErrorText,
@@ -345,6 +346,14 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
       lines: [t("dashpay.failure.registeredElsewhere")],
       actions: [{ kind: "wallet", label: "Go to wallet" }],
     });
+  });
+
+  it("C-funding F12: an identity whose summary is unread or can't be read is not said to be missing", () => {
+    const none = { main: undefined, mainUnread: false, mainFailed: false };
+    expect(holdsIdentity(none)).toBe(false);
+    expect(holdsIdentity({ main: undefined })).toBe(false);
+    expect(holdsIdentity({ ...none, mainUnread: true })).toBe(true);
+    expect(holdsIdentity({ ...none, mainFailed: true })).toBe(true);
   });
 
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {

@@ -928,7 +928,7 @@ fn notes_another_device_registered_with_end_the_row_and_bring_its_identity() {
     f.discard(&lib, draft).unwrap();
 
     lib.w().identities.clear();
-    let scope = dw_appdb::local_scope(&f.wallet.to_string());
+    let scope = f.wallet.to_string();
     let missed = format!("dp_registration_elsewhere_missing/{}", created());
     for (ago, searches, error) in [
         (3_500, 50, None),
