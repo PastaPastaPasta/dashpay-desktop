@@ -432,8 +432,8 @@ impl DashPay {
         identity: String,
         key: BearerSecret,
     ) -> Result<OldIdentityCheck, NameError> {
-        self.holds_recipient_seed()?;
         let recipient = parse_identity(&identity)?;
+        self.holds_recipient_seed()?;
         let (cancel, start) = read_handles();
         let read = self.on_wallet(move |session, manager, wallet| {
             abortable(start, async move {
@@ -461,8 +461,8 @@ impl DashPay {
         key: BearerSecret,
     ) -> Result<(), NameError> {
         self.session.refuse_platform_funds(self.wallet_id)?;
-        self.holds_recipient_seed()?;
         let recipient = parse_identity(&identity)?;
+        self.holds_recipient_seed()?;
         self.on_wallet(move |session, manager, wallet| async move {
             super::withdrawal::own(&wallet, recipient).await?;
             let network = session.network.core_network();
