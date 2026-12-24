@@ -767,6 +767,7 @@
 
 [data-layout="compact"] [data-wraps] .shortcut-title {
   max-width: 100%;
+  line-height: 1.3;
   text-wrap: balance;
   white-space: normal;
 }
@@ -776,8 +777,18 @@
   hyphens: auto;
 }
 
+/* Room for the longest name on the narrowest phone, 4 px from the next. */
 [data-layout="compact"] .shortcut-item {
   justify-content: flex-start;
+  padding-inline: 2px;
+}
+
+[data-layout="compact"] .shortcut-slots {
+  gap: var(--dw-space-xxs);
+}
+
+[data-layout="compact"] .shortcut-slot {
+  padding-inline: 1px;
 }
 
 /* The user's shortcut back where the Back up tile was, once the backup is made: it fades in,

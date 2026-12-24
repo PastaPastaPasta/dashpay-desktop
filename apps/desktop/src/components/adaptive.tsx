@@ -95,9 +95,13 @@ export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean
 /** The smallest a shortcut's name is drawn on a phone, in px. */
 const TITLE_SMALLEST = 11;
 
+/** How much larger two lines must let a row's names be, in px, to be worth more than one. */
+const TITLE_WORTH_WRAPPING = 2;
+
 /** A phone's row of shortcuts, each name on one line under its glyph: where one is wider than its tile, the row's names
- * step down together until all are whole (`--title-fit`). Where even the smallest is too wide they take a second line at a
- * space (`data-wraps="words"`), and only a single word too long for that is broken (`"anywhere"`). */
+ * step down together until all are whole (`--title-fit`). Where that makes them too small, or much smaller than two lines
+ * would, they may take a second line, at a space or a syllable (`data-wraps="words"`). Only a word too long for both is
+ * broken anywhere (`"anywhere"`): no shipped name is. */
 export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
   const fitted = useRef("");
   useLayoutEffect(() => {
@@ -119,17 +123,23 @@ export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) 
       el.style.removeProperty("--title-fit");
       delete el.dataset.wraps;
       const most = parseFloat(getComputedStyle(titles[0]).fontSize);
-      const stepDown = () => {
-        for (let size = most; size > TITLE_SMALLEST && !fits(); ) {
-          size = Math.max(size - 1, TITLE_SMALLEST);
-          el.style.setProperty("--title-fit", String(size / most));
+      /** The largest size at which all fit, as the row now lays them out; `null` where none does. */
+      const largest = () => {
+        el.style.removeProperty("--title-fit");
+        for (let size = most; ; size = Math.max(size - 1, TITLE_SMALLEST)) {
+          if (size < most) el.style.setProperty("--title-fit", String(size / most));
+          if (fits()) return size;
+          if (size <= TITLE_SMALLEST) return null;
         }
-        return fits();
       };
-      if (stepDown()) return;
-      el.style.removeProperty("--title-fit");
+      const one = largest();
+      if (one === most) return;
       el.dataset.wraps = "words";
-      if (!stepDown()) el.dataset.wraps = "anywhere";
+      const two = largest();
+      if (one !== null && (two === null || two - one <= TITLE_WORTH_WRAPPING)) {
+        delete el.dataset.wraps;
+        el.style.setProperty("--title-fit", String(one / most));
+      } else if (two === null) el.dataset.wraps = "anywhere";
     };
     fit();
     const seen = new ResizeObserver(fit);

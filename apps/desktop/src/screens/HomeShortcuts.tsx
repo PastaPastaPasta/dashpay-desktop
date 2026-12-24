@@ -78,6 +78,9 @@ function ShortcutIcon({ id }: { id: ShortcutId }) {
   );
 }
 
+/** A tile's name. WalletConnect is longer than a narrow phone's tile, and may take a second line between its two words. */
+const ShortcutName = ({ name }: { name: string }) => <span className="shortcut-title">{name.replace("WalletConnect", "Wallet\u200bConnect")}</span>;
+
 /** What decides which destinations this wallet has, read the way the shell reads it. */
 function useShortcutContext(walletId: string, network: NetworkInfo, shielded: boolean): ShortcutContext {
   const compact = useCompact();
@@ -291,7 +294,7 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
               onClick={() => (tile === "phrase" ? ui.set({ dialog: "recoveryPhrase", recoveryWallet: walletId, recoveryBackup: true }) : navigate("settings", { settingsTab: "backups" }))}
             >
               <ShortcutIcon id="backup" />
-              <span className="shortcut-title">{t("home.shortcuts.backupTile")}</span>
+              <ShortcutName name={t("home.shortcuts.backupTile")} />
             </button>
           ) : (
             <button
@@ -306,7 +309,7 @@ export function ShortcutCard({ walletId, network, shieldedActive, actions }: { w
               onClick={() => run(id)}
             >
               <ShortcutIcon id={id} />
-              <span className="shortcut-title">{shortcutTitle(t, id)}</span>
+              <ShortcutName name={shortcutTitle(t, id)} />
             </button>
           ),
         )}
@@ -425,7 +428,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
               aria-label={t("home.shortcuts.editor.slot", { position: i + 1, name: t("home.shortcuts.backupTile") })}
             >
               <ShortcutIcon id="backup" />
-              <span className="shortcut-title">{t("home.shortcuts.backupTile")}</span>
+              <ShortcutName name={t("home.shortcuts.backupTile")} />
             </button>
           ) : (
           <button
@@ -445,7 +448,7 @@ function ShortcutEditor({ walletId, ctx, bar, tile, held, initialSlot, onClose }
             }}
           >
             <ShortcutIcon id={id} />
-            <span className="shortcut-title">{shortcutTitle(t, id)}</span>
+            <ShortcutName name={shortcutTitle(t, id)} />
           </button>
           ),
         )}

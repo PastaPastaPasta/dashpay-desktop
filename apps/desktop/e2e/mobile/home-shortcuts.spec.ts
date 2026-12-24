@@ -10,19 +10,20 @@ const BARS = [
   ["receive", "send", "scan", "transfer"],
   ["payContact", "requestAmount", "swap", "stores"],
   ["atms", "buyDash", "shielded", "backup"],
-  ["activity", "lock", "coinJoin", "receive"],
+  ["activity", "lock", "coinJoin", "walletConnect"],
 ];
 
 /** Opens Home again with the bar as the user arranged it. */
 async function setBar(page: Page, bar: string[]) {
   await page.evaluate((ids) => {
     const { world } = window.__dwFixture!;
-    world.settings.ui = { ...world.settings.ui, homeShortcuts: { [world.wallets[0].summary.walletId]: ids } };
+    world.settings.ui = { ...world.settings.ui, homeShortcuts: { [world.wallets[0].summary.walletId]: ids }, walletConnectNetworks: [world.launch.network.dirName] };
     (window as unknown as { before?: true }).before = true;
     window.__dwFixture!.relaunch();
   }, bar);
   await page.waitForFunction(() => !(window as unknown as { before?: true }).before);
   await expect(page.locator('[data-testid="shortcut-card"] .shortcut-item')).toHaveCount(4);
+  for (const id of bar) await expect(page.getByTestId(`shortcut-${id}`)).toBeVisible();
 }
 
 /** What is wrong with the names in `row`, and each tile's smallest side. */
@@ -47,6 +48,7 @@ const read = (page: Page, row: string) =>
       const gap = Math.max(a.text.left, b.text.left) - Math.min(a.text.right, b.text.right);
       if (gap < 4) wrong.push(`${a.says} is ${Math.round(gap)} px from ${b.says}`);
     }));
+    if (el.dataset.wraps === "anywhere") wrong.push("a name is broken inside a word");
     if (new Set(drawn.map((d) => d.size)).size > 1) wrong.push("the names have different sizes");
     return { wrong, lines: Math.max(...drawn.map((d) => d.lines)), size: drawn[0].size };
   });
@@ -88,3 +90,20 @@ for (const width of [320, 390])
       }
       expect(found).toEqual([]);
     });
+
+// An iPhone's own font sets Cyrillic wider than the one here: “Відправити” by 4 %.
+for (const bar of BARS)
+  test(`the names of ${bar.join(", ")} are whole in a wider font too, 320 wide, text ×1.5`, async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 640 });
+    await openPhone(page, "dashpay-registered", "light", "&textScale=1.5");
+    await setBar(page, bar);
+    await page.addStyleTag({ content: ".shortcut-title { letter-spacing: 0.022em; }" });
+    const found: string[] = [];
+    for (const lang of ["en", ...LANGS]) {
+      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+      await expect(page.locator("html")).toHaveAttribute("lang", lang);
+      await settle(page);
+      found.push(...(await read(page, "shortcut-card")).wrong.map((what) => `${lang}: ${what}`));
+    }
+    expect(found).toEqual([]);
+  });
