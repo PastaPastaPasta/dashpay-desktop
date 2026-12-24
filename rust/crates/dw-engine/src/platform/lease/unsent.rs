@@ -20,7 +20,8 @@
 //!   signature ([`UNTRACKED_FOR`]). A lock any peer took is mined within
 //!   minutes, and the wallet, whose scan has reached the tip, would have
 //!   found it. Or another ChainLocked transaction spent one of its coins, so
-//!   it can never confirm.
+//!   it can never confirm: one the history holds, or one that pays nothing to
+//!   the wallet, which only the store's block spends name.
 //!
 //! A step whose call was killed between its first signature and its lock's
 //! record names no lock, so it holds no coin, but it too refuses every
@@ -43,10 +44,15 @@
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
 //! release an older build wrote is the device clock's alone.
 
+use std::collections::BTreeSet;
 use std::sync::Arc;
 use std::time::Duration;
 
-use dashcore::{OutPoint, Txid};
+use dashcore::{OutPoint, TxIn, Txid};
+use platform_wallet::changeset::{
+    AssetLockChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
+};
+use platform_wallet::{AssetLockFundingType, AssetLockStatus, TrackedAssetLock};
 
 use super::FlowOutcome;
 use super::call::CallPermit;
@@ -192,8 +198,15 @@ impl NetworkSession {
     /// that the synced chain shows were not (module doc), so their coins
     /// come back and the next funding goes through.
     pub(crate) async fn settle_unsent_fundings(&self, wallet: WalletId) {
-        if self.leases.unsent_steps(wallet).is_empty() || !self.leases.refresh_funding(wallet).await
-        {
+        // The library may have dropped a step's lock since the last read.
+        let standing = (self.leases).with_j(|i, _| !i.fence.funding_steps_of(&wallet).is_empty());
+        if !standing {
+            return;
+        }
+        if let Err(e) = self.drop_overtaken_locks(wallet).await {
+            tracing::warn!(wallet_id = %wallet, error = %e, "could not check the locks another payment may have overtaken");
+        }
+        if !self.leases.refresh_funding(wallet).await {
             return;
         }
         for found in self.leases.unsent_steps(wallet) {
@@ -210,6 +223,62 @@ impl NetworkSession {
                 );
             }
         }
+    }
+
+    /// Drops each unproved lock one of whose coins another final transaction
+    /// spent, as the library does while it holds the lock's payment
+    /// (`remove_tracked_asset_locks_for_swept`). It no longer holds a stopped
+    /// one, or one of an earlier run, and would keep the lock, which refuses
+    /// the next, for good.
+    async fn drop_overtaken_locks(&self, wallet: WalletId) -> Result<(), EngineError> {
+        let unproved = |l: &TrackedAssetLock| {
+            l.proof.is_none()
+                && matches!(
+                    l.status,
+                    AssetLockStatus::Built | AssetLockStatus::Broadcast
+                )
+                && matches!(
+                    l.funding_type,
+                    AssetLockFundingType::IdentityTopUp
+                        | AssetLockFundingType::AssetLockAddressTopUp
+                        | AssetLockFundingType::AssetLockShieldedAddressTopUp
+                )
+        };
+        let handle = self.wallet(&wallet).await?;
+        let any = (crate::wallet_read::info_of(&handle)
+            .await?
+            .tracked_asset_locks)
+            .values()
+            .any(unproved);
+        if !any {
+            return Ok(());
+        }
+        let spent = self.finally_spent(wallet, &handle).await;
+        let store = Arc::clone(&self.live()?.store);
+        let mut info = crate::wallet_read::info_mut_of(&handle).await?;
+        let removed: BTreeSet<OutPoint> = (info.tracked_asset_locks.values())
+            .filter(|l| {
+                let overtaken = |i: &TxIn| {
+                    (spent.get(&i.previous_output)).is_some_and(|by| *by != l.out_point.txid)
+                };
+                unproved(l) && l.transaction.input.iter().any(overtaken)
+            })
+            .map(|l| l.out_point)
+            .collect();
+        if removed.is_empty() {
+            return Ok(());
+        }
+        tracing::info!(wallet_id = %wallet, ?removed, "another payment spent these locks' coins");
+        let changes = PlatformWalletChangeSet {
+            asset_locks: Some(AssetLockChangeSet {
+                removed: removed.clone(),
+                ..Default::default()
+            }),
+            ..Default::default()
+        };
+        (store.store(wallet.0, changes)).map_err(|e| EngineError::Storage(e.to_string()))?;
+        (info.tracked_asset_locks).retain(|at, _| !removed.contains(at));
+        Ok(())
     }
 
     /// The chain's evidence that no lock of `found` was sent, or that none
@@ -240,16 +309,18 @@ impl NetworkSession {
             return Ok(false);
         }
         let handle = self.wallet(&wallet).await?;
+        let spent = self.finally_spent(wallet, &handle).await;
         let state = crate::wallet_read::info_of(&handle).await?;
         // The history keeps a ChainLocked transaction, key-wallet does not.
         let lost = |(lock, inputs): &(Txid, Vec<OutPoint>)| {
-            self.hub.history.read(&wallet, |txs| {
-                txs.iter().any(|(txid, e)| {
-                    txid != lock
-                        && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
-                        && crate::coins::tx_chain_locked(&state.core_wallet, txid)
+            (inputs.iter()).any(|i| spent.get(i).is_some_and(|spender| spender != lock))
+                || self.hub.history.read(&wallet, |txs| {
+                    txs.iter().any(|(txid, e)| {
+                        txid != lock
+                            && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
+                            && crate::coins::tx_chain_locked(&state.core_wallet, txid)
+                    })
                 })
-            })
         };
         let open: Vec<_> = found.locks.iter().filter(|lock| !lost(lock)).collect();
         drop(state);

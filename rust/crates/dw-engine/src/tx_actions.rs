@@ -6213,6 +6213,38 @@ impl NetworkSession {
         }
     }
 
+    /// The coins of `wallet` that a block under its ChainLock spent, each with
+    /// its spender, which the history lacks when it pays nothing to the wallet.
+    pub(crate) async fn finally_spent(
+        &self,
+        wallet: WalletId,
+        handle: &platform_wallet::PlatformWallet,
+    ) -> HashMap<OutPoint, Txid> {
+        let chainlock = match crate::wallet_read::info_of(handle).await {
+            Ok(info) => (info.core_wallet.metadata.last_applied_chain_lock.as_ref())
+                .map(|c| (c.block_height, c.block_hash)),
+            Err(_) => None,
+        };
+        let (Some(chainlock), Ok(live)) = (chainlock, self.live()) else {
+            return HashMap::new();
+        };
+        let persister = Arc::clone(&live.persister);
+        let read = tokio::task::spawn_blocking(move || {
+            persister.flush(wallet.0).ok()?;
+            persister.block_spent_outpoints(&wallet.0).ok()
+        });
+        let mut spends = read.await.ok().flatten().unwrap_or_default();
+        spends.retain(|_, spend| spend.height <= chainlock.0);
+        let heights = spends.values().map(|spend| spend.height).collect();
+        let Some(active) = self.headers_under(chainlock, heights).await else {
+            return HashMap::new();
+        };
+        (spends.into_iter())
+            .filter(|(_, spend)| active.get(&spend.height) == Some(&spend.block_hash))
+            .map(|(coin, spend)| (coin, spend.spender_txid))
+            .collect()
+    }
+
     /// `core_block_spends` for `wallet`: each coin a processed block spent,
     /// with that block's height and hash. Empty when the store cannot be read.
     async fn stored_block_spends(&self, wallet: WalletId) -> HashMap<OutPoint, (u32, BlockHash)> {
