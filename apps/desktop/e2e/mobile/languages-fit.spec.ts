@@ -1,7 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
-import { authorize } from "../helpers";
+import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
 import { expect, test } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
@@ -12,44 +11,18 @@ import { SHOTS } from "./shotStates";
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
 
-/** Join DashPay up to its payment, authorized. */
-async function payForName(p: Page) {
-  await p.getByTestId("tab-contacts").tap();
-  await p.getByTestId("join-create").tap();
-  await p.getByTestId("registration-name-field").fill("satoshi42");
-  await p.getByTestId("registration-next").tap();
-  await authorize(p, p.getByTestId("registration-pay"));
-}
-
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-next-start", scenario: "dashpay-seed-unverified", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "more-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").waitFor()) },
+  { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
   { name: "invitation", scenario: "dashpay-no-identity", open: async (p) => void (await navigate(p, "joinDashPay"), await p.getByTestId("join-invitation").tap(), await p.getByTestId("claim-paste-field").waitFor()) },
-  {
-    name: "registration-not-found",
-    scenario: "dashpay-no-identity",
-    open: async (p) => {
-      await p.evaluate(() => (window.__dwFixture!.world.dashpay.shieldedCreates = ["notFound"]));
-      await payForName(p);
-      await p.evaluate(() => {
-        const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
-        while (window.__dwFixture!.advanceRegistration(d));
-      });
-      await p.locator("[data-testid=registration-screen][data-kind=failed]").waitFor();
-    },
-  },
-  {
-    name: "registration-start-refused",
-    scenario: "dashpay-no-identity",
-    open: async (p) => {
-      await p.evaluate(() => (window.__dwFixture!.world.dashpay.elsewhere = "notFound"));
-      await payForName(p);
-      await p.getByTestId("registration-error").waitFor();
-    },
-  },
   { name: "wipe", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-wipe").tap(), await p.getByTestId("settings-wipe-keeps").waitFor()) },
   { name: "remove-wallet", scenario: "two-wallets", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },
   { name: "reset-keeps-old-vault", scenario: "two-wallets", extra: "&prompt=cancel&unlock=passphrase", open: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-forgot").tap(), await p.getByTestId("forgot-wallet").first().tap(), await p.getByTestId("forgot-keeps-old").waitFor()) },
@@ -68,7 +41,7 @@ const SHEETS: Case[] = [
   },
 ];
 
-const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" }))];
+const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" })), ...Object.entries(JOIN_STATES).map(([name, s]) => ({ name, scenario: s.scenario, extra: s.extra ?? "", open: s.go }))];
 
 for (const state of STATES)
   for (const narrow of [false, true])
@@ -80,8 +53,7 @@ for (const state of STATES)
       await settle(page);
       const dir = process.env.DW_LANG_SHOTS ? join(process.env.DW_LANG_SHOTS, narrow ? "narrow" : "phone", state.name) : null;
       if (dir) mkdirSync(dir, { recursive: true });
-      // There a history row's title beside a wide amount may break inside a word, or stop after its last line.
-      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined, narrow ? /^(broken word|cut lines): tx-.* span\.tx-row-title/ : undefined);
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined);
     });
 
 // What text alone doesn't show: Swap's coin keeps its arrow beside it, on the row it takes, and the names of Buy's first two

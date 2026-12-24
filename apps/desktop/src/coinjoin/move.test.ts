@@ -3,6 +3,7 @@
 // and the complete, partial and unknown outcomes; into Shielded, the drain's quote and grant, the
 // consolidation round above 50 coins, and the refusals of coins that are not ready.
 
+import { forgetShieldMoves, shieldArrivals } from "../shielded/arrivals";
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
@@ -315,6 +316,28 @@ describe("Move mixed coins to Shielded", () => {
       expect(heard).toHaveBeenCalledTimes(1);
     } finally {
       off();
+    }
+  });
+
+  it("is one move on its way to Shielded, worth what its quote says arrives, as any other", async () => {
+    const kept = () => shieldArrivals(W).moves.map(({ txid, duffs, state }) => ({ named: txid !== null, duffs, state }));
+    for (const [ends, state] of [["applied", "landed"], ["proofWaiting", "sent"], ["notApplied", "refused"], ["refused", null]] as const) {
+      forgetShieldMoves();
+      const fixture = installFixture({ scenario: "coinjoin-move" });
+      if (ends === "refused") fixture.world.coinjoin.drainUnknown = "next";
+      else fixture.world.pending.shielded!.shield = ends;
+      const api = new IpcBackend("fixture");
+      flow = new MoveMixedFlow(api, W);
+      flow.begin("shielded");
+      await until(() => flow.step !== "plan");
+      const duffs = Number(BigInt(flow.shieldQuote!.credits) / 1000n);
+      const send = api.shieldMixedCoins.bind(api);
+      vi.spyOn(api, "shieldMixedCoins").mockImplementation((...args) => {
+        expect(kept()).toEqual([{ named: false, duffs, state: "running" }]);
+        return send(...args);
+      });
+      await move();
+      expect(kept(), ends).toEqual(state === null ? [] : [{ named: true, duffs, state }]);
     }
   });
 
