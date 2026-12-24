@@ -860,7 +860,7 @@ export type CollateralStateName = { "kind": "known", outpoint: string, } | { "ki
 /**
  * `CompatFailure`: a Dash Core file or export failed.
  */
-export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
+export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.not_flushed";
 
 export type ConnectBinding = { index: number, primary: boolean, level: ConnectLevel, scope: ConnectScope, tokenCost: ConnectTokenCost, };
 
@@ -1485,6 +1485,11 @@ maps: boolean,
  * browses (a computer).
  */
 fileManager: boolean,
+/**
+ * `choose_file_path` and `open_file` hand back a file the app can read
+ * (a phone's copy of the document picked). Absent on a computer.
+ */
+filePicker?: boolean,
 /**
  * The app can start with the user's session.
  */

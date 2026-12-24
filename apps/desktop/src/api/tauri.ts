@@ -634,6 +634,7 @@ export class IpcBackend implements Backend {
   openFile = cmd.openFile;
   saveFileAs = cmd.saveFileAs;
   chooseFilePath = cmd.chooseFilePath;
+  forgetPickedFile = cmd.forgetPickedFile;
   governanceSyncEnabled = cmd.governanceSyncEnabled;
   governanceSetSyncEnabled = cmd.governanceSetSyncEnabled;
   governanceSyncState = cmd.governanceSyncState;

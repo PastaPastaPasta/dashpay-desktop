@@ -3,7 +3,7 @@
 #
 #   ci/github/android-apk-check.sh APK VERSION unsigned|signed
 #
-# Package org.dash.wallet.mobile, versionName VERSION, versionCode from ci/github/mobile-version.sh, minSdk 24, one
+# Package org.dash.wallet.mobile, versionName VERSION, versionCode from ci/github/mobile-version.sh, minSdk 29, one
 # native ABI (arm64-v8a) whose libdw_app.so carries VERSION (the engine's DW_BUILD_VERSION), every 64-bit native
 # library's ELF PT_LOAD segments 16 KB page-aligned (Android 15+ 16 KB devices), and either no signature at all
 # (unsigned) or one that apksigner verifies with the v2 scheme (signed; its certificate is printed). Uses aapt2 and
@@ -24,7 +24,7 @@ echo "$pkg"
 [[ "$pkg" == *" name='org.dash.wallet.mobile' "* ]] || fail "package is not org.dash.wallet.mobile"
 [[ "$pkg" == *" versionCode='$code' "* ]] || fail "versionCode is not $code"
 [[ "$pkg" == *" versionName='$version' "* ]] || fail "versionName is not $version"
-grep -qx "minSdkVersion:'24'" <<<"$badging" || fail "minSdkVersion is not 24"
+grep -qx "minSdkVersion:'29'" <<<"$badging" || fail "minSdkVersion is not 29"
 native=$(grep '^native-code:' <<<"$badging" || true)
 [[ "$native" == "native-code: 'arm64-v8a'" ]] || fail "native code is '${native#native-code: }', not arm64-v8a alone"
 grep -E "^(minSdkVersion|targetSdkVersion|native-code):" <<<"$badging"
