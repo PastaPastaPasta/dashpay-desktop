@@ -6,7 +6,9 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use dashcore::hashes::sha256;
-use dw_engine::platform::{PlatformError, ShieldedError, ShieldedInvoice, ShieldedSendOptions};
+use dw_engine::platform::{
+    PlatformError, ShieldedError, ShieldedInvoice, ShieldedSendOptions, ShieldedSpendState,
+};
 use dw_engine::{AddressChain, AddressFilter, DashNetwork, NetworkSession, WalletId};
 use dw_vault::{CREDITS_PER_DUFF, LockState};
 use zeroize::Zeroizing;
@@ -25,6 +27,8 @@ use crate::state::{AppState, parse_wallet_id};
 const SESSION: &str = "giftcards.session.cardsrelay";
 const ORDER: &str = "giftcards.cardsrelay.order.";
 const ORDER_PURPOSE: &str = "giftcards.cardsrelay.order";
+/// The address [`shielded_refund_address`] issued.
+const REFUND: &str = "giftcards.cardsrelay.refund";
 /// An access token lives 900 s; it is renewed a minute early.
 const ACCESS_SECS: u64 = 900;
 /// CardsRelay's payment window is 30 minutes; the wallet stops a first
@@ -319,6 +323,20 @@ impl<'a> CardsRelayContext<'a> {
             .into_iter()
             .find(|o| o.view.id == order_id)
             .ok_or_else(|| fail("This CardsRelay order is unavailable."))
+    }
+
+    async fn kept_refund_address(&self) -> Result<Option<String>, AppError> {
+        let rows = self.rows().await?;
+        let kept = rows.iter().find(|(key, _)| key == REFUND);
+        Ok(kept.and_then(|(_, sealed)| self.store.open_ctx(REFUND, sealed).ok()))
+    }
+
+    async fn keep_refund_address(&self, address: &str) -> Result<(), AppError> {
+        let sealed = self.store.seal_ctx(REFUND, &address)?;
+        self.session
+            .write_gift_card_rows(vec![(self.store.wallet(), REFUND.to_owned(), Some(sealed))])
+            .await
+            .map_err(|_| super::store::storage_error())
     }
 
     pub async fn save_order(&self, order: &StoredOrder) -> Result<(), AppError> {
@@ -703,34 +721,39 @@ fn price_limit(cents: u32, discount_bps: i32) -> u32 {
     u32::try_from(listed).unwrap_or(cents).max(cents)
 }
 
-/// Names the address [`shielded_refund_address`] issued.
+/// What the address book calls the address [`shielded_refund_address`] issued.
 const REFUND_LABEL: &str = "CardsRelay";
 
 /// The Core address a shielded order's refunds go to: one given to nobody but
 /// CardsRelay, so a refund doesn't link the card to an address this wallet
 /// shows others. Orders share it until something paid it, as each address
-/// issued counts against the wallet's gap; the wallet's current address when
-/// no more can be issued.
-async fn shielded_refund_address(context: &CardsRelayContext<'_>) -> Result<String, AppError> {
+/// issued counts against the wallet's gap, and beyond that while no other can
+/// be issued. `None` when none ever was and none can be.
+async fn shielded_refund_address(context: &CardsRelayContext<'_>) -> Result<Option<String>, AppError> {
     let wallet = context.store.wallet();
-    let unused = AddressFilter { chain: Some(AddressChain::Receiving), used: Some(false) };
-    let issued = context.session.addresses(wallet, unused).await?;
-    if let Some(kept) = issued.into_iter().find(|a| a.label.as_deref() == Some(REFUND_LABEL)) {
-        return Ok(kept.address);
+    let kept = context.kept_refund_address().await?;
+    if let Some(kept) = &kept {
+        let unused = AddressFilter { chain: Some(AddressChain::Receiving), used: Some(false) };
+        let unused = context.session.addresses(wallet, unused).await?;
+        if unused.iter().any(|a| a.address == *kept) {
+            return Ok(Some(kept.clone()));
+        }
     }
     match context.session.next_receive_address(wallet, Some(REFUND_LABEL.into())).await {
-        Err(dw_engine::EngineError::GapLimit) => {
-            Ok(context.session.current_receive_address(wallet).await?.address)
+        Err(dw_engine::EngineError::GapLimit) => Ok(kept),
+        issued => {
+            let address = issued?.address;
+            context.keep_refund_address(&address).await?;
+            Ok(Some(address))
         }
-        issued => Ok(issued?.address),
     }
 }
 
 /// Places an order for one card and keeps it in the wallet, unless it costs
 /// more than the listing says. Every refund of the order goes to this wallet:
 /// to its current receiving address, or for a shielded order to
-/// [`shielded_refund_address`]. An order CardsRelay takes no shielded payment
-/// for is placed as a Core one, and says so. A lost answer or a busy server is
+/// [`shielded_refund_address`]. An order that has none, or that CardsRelay
+/// takes no shielded payment for, is placed as a Core one, and says so. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
 /// second order for it.
 pub(super) async fn cardsrelay_purchase(
@@ -750,9 +773,16 @@ pub(super) async fn cardsrelay_purchase(
     let email = context.signed_in_session().await?.email;
     let listing = context.client.merchant(&merchant_id).await.map_err(CrError::into_app)?;
     let limit_cents = price_limit(cents, merchant_of(&listing, merchant_name.clone()).discount_bps);
-    let refund_address = match network {
-        CardsRelayNetwork::Core => context.session.current_receive_address(context.store.wallet()).await?.address,
+    let own = match network {
+        CardsRelayNetwork::Core => None,
         CardsRelayNetwork::Shielded => shielded_refund_address(&context).await?,
+    };
+    let (network, refund_address) = match own {
+        Some(address) => (network, address),
+        None => (
+            CardsRelayNetwork::Core,
+            context.session.current_receive_address(context.store.wallet()).await?.address,
+        ),
     };
     // One key per network: a refused order made nothing, and a key names one request.
     let keys = [idempotency_key()?, idempotency_key()?];
@@ -1150,20 +1180,20 @@ pub(super) async fn cardsrelay_pay_shielded(
         .shielded_send(invoice.address().to_owned(), credits, None, grant, options)
         .await;
     let recorded = session.invoice_payment(key).await.map_err(drop);
-    payment_outcome(recorded, sent.map(drop))
+    payment_outcome(recorded, sent.map(|o| o.state))
 }
 
 /// What a shielded payment came to, from the order's payment `recorded` after
-/// it. A recorded one is the payment whatever the send says of its result; the
-/// send's own refusal stands only where the order reads unpaid.
+/// it. It is sent only once Platform executed it, and the send's own refusal
+/// stands only where the order reads unpaid.
 fn payment_outcome(
     recorded: Result<Option<String>, ()>,
-    sent: Result<(), ShieldedError>,
+    sent: Result<ShieldedSpendState, ShieldedError>,
 ) -> Result<super::BroadcastOutcome, AppError> {
     match (recorded, sent) {
-        (Ok(Some(txid)), _) => Ok(super::BroadcastOutcome { txid }),
+        (Ok(Some(txid)), Ok(ShieldedSpendState::Done)) => Ok(super::BroadcastOutcome { txid }),
         (Ok(None), Err(e)) => Err(e.into()),
-        // It went, or may have, and nothing here says which transition.
+        // It may still go through, or nothing here says which transition went.
         (_, _) => Err(PlatformError::BroadcastUnknown { artifact: "shielded transfer".into() }.into()),
     }
 }

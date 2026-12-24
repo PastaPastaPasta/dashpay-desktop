@@ -1112,10 +1112,12 @@ impl NetworkSession {
                 Ok(None)
             })
             .await?;
-        Ok(match bound {
-            Some(bound) => crate::platform::shielded_invoice::payment(self, &wallets, bound).await,
-            None => None,
-        })
+        let bound = bound.map(|b| (invoice, b)).into_iter().collect();
+        Ok(
+            crate::platform::shielded_invoice::payments(self, &wallets, bound)
+                .await
+                .remove(&invoice),
+        )
     }
 
     fn invoice_wallets(&self) -> Result<Vec<WalletId>, EngineError> {
@@ -1170,15 +1172,7 @@ impl NetworkSession {
                 Ok(found)
             })
             .await?;
-        let mut paid = HashMap::new();
-        for (invoice, bound) in bound {
-            if let Some(payment) =
-                crate::platform::shielded_invoice::payment(self, &wallets, bound).await
-            {
-                paid.insert(invoice, payment);
-            }
-        }
-        Ok(paid)
+        Ok(crate::platform::shielded_invoice::payments(self, &wallets, bound).await)
     }
 
     /// A new draft whose coin control may spend `exempt` although tracked

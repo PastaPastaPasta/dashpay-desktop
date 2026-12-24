@@ -12,6 +12,7 @@
 //! another computer) or cannot be read counts as paid: an invoice is never
 //! offered for a second payment on a guess.
 
+use std::collections::{HashMap, HashSet};
 use std::sync::PoisonError;
 
 use dw_appdb::dispatch::{ArtifactOrigin, ArtifactStatus};
@@ -154,18 +155,28 @@ pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId, ke
     let bound = session
         .appdb_op(move |db| db.setting(INVOICE_SCOPE, &key))
         .await;
-    let Ok(Some(bound)) = bound else {
-        return;
+    let unread = |error: String| {
+        tracing::warn!(wallet_id = %wallet, error, "a failed shielded payment's records could not be read; its invoice stays paid");
     };
-    let Ok(artifacts) = session.leases.unarchived_shielded_artifacts(wallet).await else {
-        return;
+    let bound = match bound {
+        Ok(Some(bound)) => bound,
+        Ok(None) => return,
+        Err(e) => return unread(e.to_string()),
+    };
+    let artifacts = match session.leases.unarchived_shielded_artifacts(wallet).await {
+        Ok(artifacts) => artifacts,
+        Err(e) => return unread(e.to_string()),
     };
     let artifact = artifacts.into_iter().find(|a| {
         a.origin == ArtifactOrigin::Dispatched
             && (a.st_hash).is_some_and(|h| bound == format!("{PREFIX}{}", hex::encode(h)))
     });
-    let (Some(artifact), Ok(manager)) = (artifact, session.manager()) else {
+    let Some(artifact) = artifact else {
         return;
+    };
+    let manager = match session.manager() {
+        Ok(manager) => manager,
+        Err(e) => return unread(e.to_string()),
     };
     let (Some(coordinator), Some(st_hash)) =
         (manager.shielded_coordinator().await, artifact.st_hash)
@@ -174,8 +185,10 @@ pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId, ke
     };
     let subwallet = SubwalletId::new(wallet.0, artifact.source_account);
     let outcome = read_outcome(&*coordinator.store().read().await, subwallet, &artifact);
-    let Ok(Some((status @ ArtifactStatus::NotExecuted, disposition))) = outcome else {
-        return;
+    let (status, disposition) = match outcome {
+        Ok(Some((status @ ArtifactStatus::NotExecuted, disposition))) => (status, disposition),
+        Ok(_) => return,
+        Err(e) => return unread(e.to_string()),
     };
     let settled = (session.leases)
         .settle_shielded_artifact(wallet, st_hash, status, disposition, false)
@@ -185,27 +198,29 @@ pub(super) async fn settle_failed(session: &NetworkSession, wallet: WalletId, ke
     }
 }
 
-/// The payment a binding names: a Core txid as it is; a shielded transition's
-/// hash, or `None` once the journal reads it not executed.
-pub(crate) async fn payment(
+/// Of the payments the bindings `bound` name, those that stand: a Core txid as
+/// it is; a shielded transition's hash until the journal reads it not executed.
+pub(crate) async fn payments(
     session: &NetworkSession,
     wallets: &[WalletId],
-    bound: String,
-) -> Option<String> {
-    let Some(hash) = bound.strip_prefix(PREFIX) else {
-        return Some(bound);
-    };
-    for wallet in wallets {
-        let artifacts = session.leases.shielded_artifacts(*wallet).await;
-        let not_executed = artifacts.is_ok_and(|artifacts| {
-            artifacts.iter().any(|a| {
-                a.status == ArtifactStatus::NotExecuted
-                    && a.st_hash.is_some_and(|h| hex::encode(h) == hash)
-            })
-        });
-        if not_executed {
-            return None;
+    bound: HashMap<[u8; 32], String>,
+) -> HashMap<[u8; 32], String> {
+    let mut not_executed = HashSet::new();
+    if bound.values().any(|b| b.starts_with(PREFIX)) {
+        for wallet in wallets {
+            let artifacts = session.leases.shielded_artifacts(*wallet).await;
+            not_executed.extend(
+                (artifacts.into_iter().flatten())
+                    .filter(|a| a.status == ArtifactStatus::NotExecuted)
+                    .filter_map(|a| a.st_hash.map(hex::encode)),
+            );
         }
     }
-    Some(hash.to_owned())
+    (bound.into_iter())
+        .filter_map(|(invoice, bound)| match bound.strip_prefix(PREFIX) {
+            None => Some((invoice, bound)),
+            Some(hash) if not_executed.contains(hash) => None,
+            Some(hash) => Some((invoice, hash.to_owned())),
+        })
+        .collect()
 }

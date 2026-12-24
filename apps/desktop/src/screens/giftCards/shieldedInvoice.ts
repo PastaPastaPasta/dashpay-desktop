@@ -8,7 +8,7 @@ import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Backend } from "../../api/backend";
 import type { CardsRelayNetwork, GiftInvoice, NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
 import { CREDITS_PER_DUFF } from "../../api/pending";
-import { keys, useBackend, useShieldedStatus } from "../../api/queries";
+import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
 import { outsideShieldedSpend, shieldedErrorText, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import type { DirectPayment } from "../pay/model";
@@ -18,6 +18,8 @@ import { useFormats } from "../ShieldedSheet";
 /** What an order placed now may cost above its estimate, in percent: the seller's price for Dash is not this
  * wallet's, and an order Shielded then can't pay whole would have to be placed again. */
 const PRICE_ROOM_PERCENT = 5n;
+
+const withRoom = (needed: bigint): bigint => (needed * (100n + PRICE_ROOM_PERCENT)) / 100n;
 
 const creditsOf = (duffs: bigint): string => String(duffs * CREDITS_PER_DUFF);
 
@@ -31,11 +33,24 @@ export async function cardsrelayNetwork(api: Pick<Backend, "shieldedStatus" | "s
     if (!shieldedSends(await api.shieldedStatus(walletId))) return "core";
     // The seller's address comes with the order: the wallet's own is quoted, at the same fee.
     const { address } = await api.shieldedReceiveAddress(walletId);
-    await api.shieldedSendQuote(walletId, address, creditsOf((needed * (100n + PRICE_ROOM_PERCENT)) / 100n));
+    await api.shieldedSendQuote(walletId, address, creditsOf(withRoom(needed)));
     return "shielded";
   } catch {
     return "core";
   }
+}
+
+/** Whether `cardsrelayNetwork` will place an order of about `needed` duffs as `shielded` (`null`: nothing to
+ * place). It can where Shielded could not first move the same Dash to the Dash wallet: a small card's room
+ * for the price is less than the move's fee and the payment's. `undefined` while it is being read. */
+export function useShieldedPaysWhole(walletId: string, needed: bigint | null): boolean | undefined {
+  const wanted = needed !== null;
+  const status = useShieldedStatus(walletId, false, wanted);
+  const usable = shieldedSends(status.data ?? null);
+  const most = useShieldedMost(walletId, "send", wanted && usable);
+  if (!wanted) return false;
+  if (status.isPending || (usable && most.isPending)) return undefined;
+  return usable && !!most.data && BigInt(most.data.one) >= withRoom(needed) * CREDITS_PER_DUFF;
 }
 
 /** A Shielded send's quote as the review shows it. The quote's caps ride on it through the query cache. */

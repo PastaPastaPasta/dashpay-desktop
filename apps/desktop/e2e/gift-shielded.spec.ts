@@ -210,8 +210,36 @@ test("a Shielded payment not confirmed yet is never offered a second time", asyn
   await confirm(page);
   await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
   await expect.poll(() => made(page, ["cardsrelay_gift_card_pay_shielded"])).toHaveLength(1);
+  // Not "sent": Platform has not said so.
+  const result = page.getByTestId("pay-result");
+  await expect(result).toContainText("may have been sent");
+  await expect(result.getByTestId("pay-result-retry")).toHaveCount(0);
+  await result.getByTestId("pay-result-close").click();
+  await expect(result).toHaveCount(0);
+  await expect(page.getByTestId("gift-order-pane")).toContainText("may have been sent");
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
-  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+});
+
+test("a small card one Shielded send pays is offered where Shielded could not move the Dash first", async ({ page }) => {
+  // About 0.0124 DASH at $2,000. A move brings the payment's 0.002 for its fee too, so Shielded is short of that way alone.
+  await page.addInitScript(() => {
+    const at = setInterval(() => {
+      const s = window.__dwFixture?.world.pending.shielded;
+      if (!s) return;
+      s.balance = "1600000000";
+      clearInterval(at);
+    }, 5);
+  });
+  await cardsrelayOrder(page, "light", 0, "2000");
+  await expect(page.getByTestId("cardsrelay-refund-address")).toContainText("less the network fee");
+});
+
+test("Refresh asks for a Shielded order's quote again", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200");
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeEnabled();
+  const quotes = (await made(page, ["shielded_send_quote"])).length;
+  await page.getByTestId("gift-order-pane").getByRole("button", { name: "Refresh order" }).click();
+  await expect.poll(async () => (await made(page, ["shielded_send_quote"])).length).toBeGreaterThan(quotes);
 });
 
 test("a Shielded payment refused before it left says so, and the card can be paid again", async ({ page }) => {

@@ -963,6 +963,51 @@ fn a_shielded_purchase_names_its_network_and_a_refund_address_of_its_own() {
     assert_eq!(body["refundAddress"], order.refund_address.unwrap());
 }
 
+/// Issues receiving addresses until the wallet's gap is full, each named as
+/// the refund address is, and returns them.
+fn fill_gap(demo: &Demo, wallet: WalletId) -> Vec<String> {
+    let state = demo.state();
+    block(async {
+        let (session, _) = state.session_and_epoch().await.unwrap();
+        let mut issued = Vec::new();
+        loop {
+            match session.next_receive_address(wallet, Some(REFUND_LABEL.into())).await {
+                Ok(a) => issued.push(a.address),
+                Err(dw_engine::EngineError::GapLimit) => return issued,
+                Err(e) => panic!("{e}"),
+            }
+        }
+    })
+}
+
+#[test]
+fn a_shielded_order_never_names_an_address_others_may_know() {
+    let echo = || ok(format!("{ECHO}{}", shielded_fields()));
+    let (base, server) = mock(vec![listing(500), echo(), listing(500), echo()]);
+    let (demo, wallet, _) = wallet(base, false);
+    let first = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    let others = fill_gap(&demo, wallet);
+    assert!(!others.is_empty());
+    let again = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(again.network, CardsRelayNetwork::Shielded);
+    assert_eq!(again.refund_address, first.refund_address);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_shielded_purchase_with_no_refund_address_of_its_own_is_placed_as_a_core_order() {
+    let (base, server) = mock(vec![listing(500), ok(ECHO.into())]);
+    let (demo, wallet, _) = wallet(base, false);
+    let others = fill_gap(&demo, wallet);
+    let current = receive_address(&demo, wallet);
+    let order = buy(&demo, wallet, CardsRelayNetwork::Shielded).unwrap();
+    assert_eq!(order.network, CardsRelayNetwork::Core);
+    assert_eq!(order.refund_address.as_deref(), Some(current.as_str()));
+    assert!(!others.contains(&current));
+    let seen = server.join().unwrap();
+    assert!(seen[1].json().get("network").is_none());
+}
+
 #[test]
 fn a_core_order_answers_a_shielded_purchase() {
     let (base, server) = mock(vec![listing(500), ok(ECHO.into())]);
@@ -1110,14 +1155,22 @@ fn a_shielded_payment_that_did_not_leave_keeps_the_order_payable() {
 }
 
 #[test]
-fn a_shielded_payment_reads_unsent_only_when_the_order_reads_unpaid() {
+fn a_shielded_payment_reads_sent_once_executed_and_unsent_only_when_the_order_reads_unpaid() {
     let refused = || Err(ShieldedError::SpendRefused);
     let code = |recorded, sent| payment_outcome(recorded, sent).map(|o| o.txid).map_err(|e| e.code_str().to_owned());
     let paid = || Ok(Some(PAID_TXID.to_owned()));
-    assert_eq!(code(paid(), Ok(())), Ok(PAID_TXID.into()));
-    assert_eq!(code(paid(), refused()), Ok(PAID_TXID.into()));
+    let (done, pending) = (|| Ok(ShieldedSpendState::Done), || Ok(ShieldedSpendState::Pending));
+    assert_eq!(code(paid(), done()), Ok(PAID_TXID.into()));
     assert_eq!(code(Ok(None), refused()), Err("shielded.spend_refused".into()));
-    for (recorded, sent) in [(Err(()), Ok(())), (Err(()), refused()), (Ok(None), Ok(()))] {
+    let unknown = [
+        (paid(), pending()),
+        (paid(), refused()),
+        (Err(()), done()),
+        (Err(()), refused()),
+        (Ok(None), done()),
+        (Ok(None), pending()),
+    ];
+    for (recorded, sent) in unknown {
         assert_eq!(code(recorded, sent), Err("platform.broadcast_unknown".into()));
     }
 }

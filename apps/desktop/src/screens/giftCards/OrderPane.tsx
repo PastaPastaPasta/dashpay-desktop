@@ -3,7 +3,7 @@ import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { keys, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -1426,7 +1426,10 @@ function CardsRelayOrderPane({
 
       <OrderFooter
         refreshing={info.isFetching}
-        onRefresh={() => void info.refetch()}
+        onRefresh={() => {
+          void info.refetch();
+          void client.invalidateQueries({ queryKey: [...keys.coinsAll(walletId), "estimate"] });
+        }}
         canDelete={canDelete}
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}

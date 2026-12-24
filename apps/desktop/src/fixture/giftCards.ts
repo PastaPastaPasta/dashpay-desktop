@@ -9,6 +9,7 @@ import { SHIELDED_HANDLERS } from "./shielded";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const SHIELDED_ADDRESS = "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
+const MAINNET_SHIELDED_ADDRESS = "dash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s4l67rj";
 const VALUES = [2500, 5000, 10000];
 const BRANDS = [{ id: "45", name: "Hudson Market" }, { id: "88", name: "Pagebound Books" }];
 /** Each brand's own drawn logo (plainly made up); a brand without one shows its initials. */
@@ -622,7 +623,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         reason: null,
         network,
-        invoice: { address: network === "shielded" ? (mainnet ? SHIELDED_ADDRESS.slice(1) : SHIELDED_ADDRESS) : mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
+        invoice: { address: network === "shielded" ? (mainnet ? MAINNET_SHIELDED_ADDRESS : SHIELDED_ADDRESS) : mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
         refundAddress: mainnet ? "XpESxaUmonkq8RaLLp46Brx2K39ggQe226" : "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV",
@@ -702,8 +703,8 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       const spend = { walletId, to: order.invoice.address, credits: `${order.invoice.duffs}000`, memo: null, grant, confirmUnrecorded: false, tip: false };
       const { state } = SHIELDED_HANDLERS.shielded_send(spend as never, ctx) as ShieldedSpendOutcome;
       order.txid = "5e".repeat(32);
-      if (ctx.world.pending.shielded!.recordLost) throw { code: "platform.broadcast_unknown", message: "fixture: this payment left and its record is lost", data: { kind: "artifact", artifact: "shielded transfer" } } satisfies AppError;
-      if (state === "done") Object.assign(order, { paid: true, status: "fulfilled" });
+      if (ctx.world.pending.shielded!.recordLost || state !== "done") throw { code: "platform.broadcast_unknown", message: "fixture: this payment may have left", data: { kind: "artifact", artifact: "shielded transfer" } } satisfies AppError;
+      Object.assign(order, { paid: true, status: "fulfilled" });
       return { txid: order.txid };
     },
     // --- Bitrefill fixture handlers ---
