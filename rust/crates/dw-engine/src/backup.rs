@@ -60,7 +60,7 @@ pub const EXTENSION: &str = "dwbackup";
 /// The tag of a user's backup's staging file.
 const MANUAL_STAGING_TAG: &str = "dash-wallet-backup";
 /// Largest backup file read back.
-const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
+pub const MAX_FILE_BYTES: u64 = 1024 * 1024 * 1024;
 /// dw-appdb setting holding the automatic backup count.
 const KEEP_SETTING: &str = "backup.keep";
 /// dw-appdb setting, in a wallet's `local:` scope, holding when its latest

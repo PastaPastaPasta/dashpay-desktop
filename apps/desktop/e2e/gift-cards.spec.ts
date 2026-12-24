@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectNoCreateUnsigned, expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -242,7 +242,7 @@ async function openConfirmation(page: Page) {
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");

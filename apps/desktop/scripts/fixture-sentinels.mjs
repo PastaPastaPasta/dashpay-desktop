@@ -25,7 +25,9 @@
 // - minus GENERIC, fixture literals a production dependency holds too. Empty: an entry needs its
 //   reason, a generic shape (a power of two, a published PRNG constant, an alphabet;
 //   src/fixture/sentinels.test.ts) and a real collision, since check-bundle fails a production
-//   build that does not hold it.
+//   build that does not hold it;
+// - minus the engine's sentences the app knows (ENGINE_WORDS): the fixture writes in the engine's
+//   words, which the app has to recognise.
 //
 // Every fixture module and test-data file must contribute a sentinel (or be in NO_SENTINEL with a
 // reason), and a file in `src/fixture/` of any other type fails, so no fixture file goes unread.
@@ -62,6 +64,9 @@ export const MESSAGE_KEYS = "src/i18n/locales/sources.json";
 
 /** Every type of test data the sentinels read: its literals, as `literalsOf` gives a module's. */
 export const DATA_TYPES = { ".json": (text) => jsonLiterals(JSON.parse(text)) };
+
+/** Where the app holds sentences the engine writes: those of a signing request, which it recognises (dashpay/signText.ts). */
+export const ENGINE_WORDS = ["src/i18n/catalog/signing.ts"];
 
 /** Files in `src/fixture/` that are neither modules nor tests: test data no module imports (the
  * tests read it from disk), of a DATA_TYPES type. Sentinel sources all the same. */
@@ -194,6 +199,10 @@ async function derive(app) {
   const bySource = new Map();
   const bundled = new Set();
   const modules = [...fixtureModules(app)];
+  const literals = async (paths) => (await Promise.all(paths.map((path) => literalsOf(path)))).flatMap((l) => [...l]);
+  const engineWords = await literals(ENGINE_WORDS.map((f) => join(app, f)));
+  // Part of a sentence too: check-bundle finds a sentinel anywhere in a literal.
+  for (const l of await literals([...modules, ...fixtureTestData(app)])) if (engineWords.some((said) => said.includes(l))) generic.add(l);
   for (const path of [...modules, ...fixtureTestData(app)]) {
     const source = relative(app, path).split(sep).join("/");
     if (modules.includes(path)) bundled.add(source);

@@ -132,8 +132,8 @@ export class OnboardingModel extends Model {
   walletId: string | null = null;
   /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
   withBip39Passphrase = false;
-  /** How many wallets the file restored (a backup can hold several). */
-  restoredCount = 0;
+  /** The wallets the file restored (a backup can hold several). */
+  restoredIds: string[] = [];
   /** What a Dash Core file's import left out: keys outside its HD wallet, and scripts. */
   restoredSkipped: { keys: number; scripts: number } | null = null;
   failure: string | null = null;
@@ -658,7 +658,12 @@ export class OnboardingModel extends Model {
         this.#dropVaultChoice();
       }
     }
-    if (this.flow === "file") return this.#finishFile();
+    if (this.flow === "file") {
+      await this.#finishFile();
+      // As below: the PIN's vault is made, whatever the import did.
+      if (enrollWith && !this.#stale) void this.#enroll(enrollWith);
+      return;
+    }
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
       const id = this.flow === "hardware"
@@ -725,7 +730,7 @@ export class OnboardingModel extends Model {
       const { walletIds: ids, report } = file.done;
       this.#clear();
       this.walletId = ids[0];
-      this.restoredCount = ids.length;
+      this.restoredIds = ids;
       this.restoredSkipped = report && (report.keysNotImported > 0 || report.scriptsNotImported > 0) ? { keys: report.keysNotImported, scripts: report.scriptsNotImported } : null;
       this.#go("done");
     } else if (file.step === "done") {
@@ -866,7 +871,7 @@ export class OnboardingModel extends Model {
     this.#backupLater = false;
     this.account = null;
     this.#fileInputs = null;
-    this.restoredCount = 0;
+    this.restoredIds = [];
     this.restoredSkipped = null;
     this.file?.reset();
     this.#phrase = null;

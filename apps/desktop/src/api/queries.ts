@@ -13,6 +13,7 @@ import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
+import { shieldedRead } from "../shielded/arrivals";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
@@ -490,6 +491,7 @@ export async function takenRead<T extends { syncing: boolean; lastPassFailed: bo
   const prev = syncReads.get(key);
   if (value && (!prev || prev.takenAt <= takenAt)) {
     syncReads.set(key, { takenAt, syncing: value.syncing, lastPassFailed: value.lastPassFailed });
+    shieldedRead(key.slice(key.indexOf(":") + 1), takenAt, value);
     for (const f of syncReadListeners) f();
   }
   return value;

@@ -77,7 +77,7 @@
   font-weight: var(--ph-weight-semibold);
 }
 
-[data-layout="compact"] .phone-column > .phone-unlock {
+[data-layout="compact"] .phone-column > .phone-gone {
   margin-block: auto;
 }
 

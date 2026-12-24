@@ -5,9 +5,9 @@ app, for testers who want to try it before it reaches the stores:
 
 | File | What it is |
 | --- | --- |
-| `dashpay-mobile-X.Y.Z-rc.N-android-arm64.apk` | Android 7.0+ (API 24), 64-bit ARM phones. Signed with CI's **candidate** Android key. |
+| `dashpay-mobile-X.Y.Z-rc.N-android-arm64.apk` | Android 10+ (API 29), 64-bit ARM phones. Signed with CI's **candidate** Android key. |
 | `dashpay-mobile-X.Y.Z-rc.N-android-sbom-gradle.cdx.json` | CycloneDX SBOM of the Maven libraries inside that APK; it is published with the APK and only then. |
-| `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa` | iOS 15+, **unsigned**. Testers re-sign it with their own Apple ID. |
+| `dashpay-mobile-X.Y.Z-rc.N-ios-arm64.ipa` | iOS 18+, **unsigned**. Testers re-sign it with their own Apple ID. |
 
 All three are in `SHA256SUMS` and get a GitHub attestation like the desktop files, and the release notes get a "Phone
 test builds" section with one install line for each (`ci/github/release-publish.sh`, `phone_notes`). The builds open
