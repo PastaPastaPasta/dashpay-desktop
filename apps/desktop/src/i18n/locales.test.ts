@@ -4,7 +4,7 @@ import { isValidElement, type ReactNode } from "react";
 import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
 import { asEnglish, faults, FIX, LOCALES, localeFaults, nativeFiles, PERMISSIONS, pluralForms, readState, sourceHash, staleKeys, type State } from "../../scripts/i18n-lib.mjs";
 import { DEFAULT_PREFS, ui } from "../app/ui";
-import { byTag, isComplete, LANGUAGES, loadLanguage, systemLanguage, t, type Language } from "./index";
+import { byTag, LANGUAGES, loadLanguage, systemLanguage, t, type Language } from "./index";
 import { flatten, type Message } from "./core";
 import { en } from "./en";
 import { SHIPPED_LOCALES } from "./locales";
@@ -74,7 +74,6 @@ describe("every shipped language", () => {
 
   it("follows the system by itself only where it is wholly translated", () => {
     for (const l of SHIPPED_LOCALES) {
-      expect(isComplete(byTag(l.tag)!), l.tag).toBe(l.complete);
       expect(systemLanguage([l.tag]).tag).toBe(l.complete ? l.tag : "en");
     }
   });

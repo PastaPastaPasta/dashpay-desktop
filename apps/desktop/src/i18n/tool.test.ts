@@ -166,3 +166,12 @@ it("takes a merge that kept both sides' lines: export repairs the file, import a
   write(de, `<<<<<<< HEAD\n${read(de)}`);
   expect(i18n("export").said).toContain("merge conflict");
 });
+
+it("repairs the list of texts that stay English after such a merge too", () => {
+  const same = "src/i18n/locales/same.json";
+  const listed = JSON.parse(read(same));
+  write(same, read(same).replace(/\n}\n$/, '\n  "zz gone.key": true\n}\n'));
+  expect(() => JSON.parse(read(same))).toThrow();
+  expect(i18n("export").status).toBe(0);
+  expect(JSON.parse(read(same))).toMatchObject(listed);
+});

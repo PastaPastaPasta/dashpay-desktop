@@ -109,7 +109,7 @@ export function readEntries(file) {
   }
   // Written back, a text not read here would be gone: every line of a file that is no whole JSON has to be a text's.
   const unread = new Set(there.filter((key) => !(key in entries)));
-  if (broken) for (const line of text.split(/\r?\n/)) if (!/^\s*(?:[{}],?)?\s*$/.test(line) && !/^\s*"(?:[^"\\]|\\.)+"\s*:\s*(?:".*"|[\[{].*[\]}]),?\s*$/.test(line)) unread.add(line);
+  if (broken) for (const line of text.split(/\r?\n/)) if (!/^\s*(?:[{}],?)?\s*$/.test(line) && !/^\s*"(?:[^"\\]|\\.)+"\s*:\s*(?:".*"|true|[\[{].*[\]}]),?\s*$/.test(line)) unread.add(line);
   if (unread.size) throw new Error(`${file} holds ${unread.size} texts in another form than one a line, two spaces in: nothing is written. Bring the file back (git checkout -- ${file}), then run the command again`);
   return { entries, twice, broken };
 }
