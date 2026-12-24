@@ -194,7 +194,8 @@ export function fixtureSentinels(app) {
 async function derive(app) {
   const generated = await generatedLiterals(app);
   const messageKeys = new Set(Object.keys(JSON.parse(readFileSync(join(app, MESSAGE_KEYS), "utf8"))));
-  const errorTexts = (await Promise.all(ERROR_TEXTS.map((f) => literalsOf(join(app, f))))).flatMap((l) => [...l]);
+  // Their source: some phrases are held as regular expressions, which `literalsOf` leaves out.
+  const errorTexts = ERROR_TEXTS.map((f) => readFileSync(join(app, f), "utf8")).join("\n");
   const generic = new Set(GENERIC.map((g) => g.literal));
   const sentinels = new Map();
   const bySource = new Map();
@@ -203,7 +204,7 @@ async function derive(app) {
   for (const path of [...modules, ...fixtureTestData(app)]) {
     const source = relative(app, path).split(sep).join("/");
     if (modules.includes(path)) bundled.add(source);
-    const own = [...(await literalsOf(path))].filter((l) => distinctive(l) && !generated.has(l) && !messageKeys.has(l) && !errorTexts.some((said) => said.includes(l)) && !generic.has(l));
+    const own = [...(await literalsOf(path))].filter((l) => distinctive(l) && !generated.has(l) && !messageKeys.has(l) && !errorTexts.includes(l) && !generic.has(l));
     bySource.set(source, own);
     for (const literal of own) if (!sentinels.has(literal)) sentinels.set(literal, source);
     const exempt = source.slice("src/fixture/".length) in NO_SENTINEL;
