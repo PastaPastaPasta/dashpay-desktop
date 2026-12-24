@@ -39,6 +39,12 @@ vi.mock("../../components/basics", async (original) => {
   return { ...basics, DashButton };
 });
 
+/** A phone draws the phone layout. */
+vi.mock("../../app/layout", async (original) => {
+  const { device } = await import("../../app/device");
+  return { ...(await original<typeof import("../../app/layout")>()), useCompact: () => device.info.mobile };
+});
+
 const HELD = { held: [{ activityId: "h", transition: "1".repeat(64), credits: "30000000000" }], heldCredits: "30000000000" };
 const NO_SHIELDED = { balance: "0", notes: undefined, activity: [] };
 const SCANNING = { ...NO_SHIELDED, ready: false, scanning: true };
@@ -280,6 +286,51 @@ describe("F: a Platform read that failed says nothing about the balance", () => 
       expect(app.page()).toBe(before);
       clearMocks();
     }
+  });
+});
+
+describe("Platform can't be read until the Dash network has synced far enough to check its answers", () => {
+  const unchecked = (app: ReturnType<typeof start>) => {
+    const { status } = app.world.dashpay;
+    const quote = app.backend.registrationQuote.bind(app.backend);
+    app.world.dashpay.status = { kind: "noIdentity", reason: "waitingForSync" };
+    app.backend.registrationQuote = (w, r) => (r.funding.kind === "platformAddresses" ? Promise.reject(appError("platform.context_unavailable")) : quote(w, r));
+    return async () => {
+      app.world.dashpay.status = status;
+      await app.client.getQueryCache().find({ queryKey: keys.dashpayStatus(walletId) })!.fetch();
+    };
+  };
+
+  it("the page waits for the sync, and that refusal never counts as too little", async () => {
+    const app = start("empty-activity", NO_SHIELDED);
+    const synced = unchecked(app);
+    const html = await app.settled();
+    expect(has(html, "join-waiting")).toBe(true);
+    expect(has(html, "join-shortfall")).toBe(false);
+    expect(has(html, "join-receive")).toBe(false);
+    expect(off(html, "join-identity-only")).toBe(true);
+    await synced();
+    expect(waits(await app.settled())).toBe(true);
+  });
+
+  it("nor in the step, where nothing can be picked meanwhile", async () => {
+    const app = start("empty-activity", NO_SHIELDED);
+    unchecked(app);
+    app.step();
+    const html = await app.settled();
+    expect(kind(html)).toBe("sources");
+    expect(has(html, "registration-receive")).toBe(false);
+    expect(off(html, "registration-next")).toBe(true);
+  });
+
+  it("a wallet not looked through yet says it waits for the network, and offers no username", async () => {
+    const app = start("empty-activity", NO_SHIELDED);
+    app.world.dashpay.status = { kind: "startupIncomplete", startup: "discoveryFailed" };
+    app.world.sync = { ...app.world.sync, caughtUp: false, activePhase: "masternodes", phases: app.world.sync.phases.map((p) => (p.phase === "masternodes" ? { ...p, done: false } : p)) };
+    const html = await app.settled();
+    expect(html).toContain("Waiting for the Dash network");
+    expect(has(html, "join-create") || has(html, "join-receive")).toBe(false);
+    expect(app.quotes().filter((q) => q.state.dataUpdateCount + q.state.errorUpdateCount > 0)).toEqual([]);
   });
 });
 
@@ -641,6 +692,7 @@ describe("with balances hidden, no state of a wallet short of Dash gives an amou
             app.dash([...coins], sum(coins) - sum(unseen), sum(unseen));
             const page = await app.settled();
             if (discreet) expect(page).toContain(`<span data-testid="join-shortfall">${says.replace("MASK", mask)}`);
+            expect(page.includes("join-readiness card-l1"), "the window layout").toBe(!phone);
             seen.push(page);
             for (const identityOnly of [false, true]) {
               app.step(identityOnly);
