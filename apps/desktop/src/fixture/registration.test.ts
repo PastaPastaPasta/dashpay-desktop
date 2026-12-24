@@ -5,7 +5,7 @@
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import * as cmd from "../api/generated/commands";
-import { coreRequest, invitationRequest, platformRequest } from "../dashpay/wizard";
+import { coreRequest, invitationRequest, platformRequest, shieldedRequest } from "../dashpay/wizard";
 import { IDENTITY } from "./dashpay";
 import { installFixture, type FixtureHandle } from "./index";
 import { checkUsername, NAME_CREDITS, NEW_IDENTITY } from "./registration";
@@ -104,12 +104,17 @@ describe("a registration from the Platform balance (C-funding F4, F9, F10, F22)"
     expect(f.world.dashpay.assetLocks).toBe(0);
     expect(await cmd.dashpayStatus(W)).toEqual({ kind: "registering", draft });
     const phases: string[] = [];
-    while (f.advanceRegistration(draft)) phases.push((await rowOf(draft)).phase);
+    let started: string | null = null;
+    while (f.advanceRegistration(draft)) {
+      phases.push((await rowOf(draft)).phase);
+      started ??= f.world.dashpay.identities[0]?.balance ?? null;
+    }
     expect(phases).toEqual(["keysPrepared", "identityRegistered", "nameRequested", "nameRegistered", "done"]);
     expect(await rowOf(draft)).toMatchObject({ identity: NEW_IDENTITY, fundsCommitted: true });
-    // Input 0 gives the funding and the fee; the identity starts with the funding.
+    // Input 0 gives the funding and the fee; the identity starts with the funding, which pays the name.
     expect(BigInt(credits(f)[FIRST])).toBe(BigInt(before[FIRST]) - NAME_CREDITS - 41_500_000n);
-    expect(f.world.dashpay.identities[0].balance).toBe(String(NAME_CREDITS));
+    expect(started).toBe(String(NAME_CREDITS));
+    expect(f.world.dashpay.identities[0].balance).toBe("0");
     expect(await cmd.dashpayStatus(W)).toEqual({ kind: "ready", main: NEW_IDENTITY });
   });
 
@@ -261,6 +266,24 @@ describe("a run, step by step", () => {
     while (f.advanceRegistration(draft));
     expect(await rowOf(draft)).toMatchObject({ phase: "done", contestEndsAt: expect.any(Number) });
     expect(await cmd.dashpayStatus(W)).toMatchObject({ kind: "contestPending", label: "alice" });
+  });
+
+  it.each(["core", "platform", "shielded"] as const)("from %s, the new identity keeps what the quote said stays: its names are paid once, a refused one not", async (source) => {
+    for (const [label, temp, refused] of [[LABEL, null, false], ["alice", null, false], ["alice", "alice2", false], ["alice", "alice2", true]] as const) {
+      clearMocks();
+      const f = install();
+      f.world.dashpay.temporaryRefused = refused;
+      const p = f.world.pending;
+      if (source === "platform") p.platform!.addresses = p.platform!.addresses.map((a, i) => (i === 0 ? { ...a, credits: "100000000000" } : a));
+      const request = (q?: Awaited<ReturnType<typeof cmd.registrationQuote>>) =>
+        source === "core" ? coreRequest(label, temp) : source === "platform" ? platformRequest(label, q?.platform ?? undefined, temp) : shieldedRequest(label, q?.readiness?.denomination ?? undefined, temp);
+      const quote = await cmd.registrationQuote(W, request());
+      const draft = await cmd.startRegistration(W, request(quote), await grant(quote.grant.maxDuffs, quote.grant.maxCredits));
+      while (f.advanceRegistration(draft));
+      expect(await rowOf(draft)).toMatchObject({ phase: "done", failure: null });
+      const kept = BigInt(quote.remainingCredits) + (refused ? NAME_CREDITS : 0n);
+      expect((await cmd.identities(W))[0].balance, `${label} ${temp} ${refused}`).toBe(String(kept));
+    }
   });
 
   it("a name refused after the identity ends done with nameFailure; a retryable failure keeps the row for Continue", async () => {
@@ -568,8 +591,9 @@ describe("a temporary name beside a contested label (DP1-09 D4 reversed)", () =>
     install();
     const alone = await cmd.registrationQuote(W, contested(null));
     const both = await cmd.registrationQuote(W, contested("alice2"));
-    expect(alone.grant.maxCredits).toBe(String(NAME_CREDITS));
-    expect(both.grant.maxCredits).toBe(String(2n * NAME_CREDITS));
+    // The vote's fund, too.
+    expect(alone.grant.maxCredits).toBe("22000000000");
+    expect(both.grant.maxCredits).toBe("24000000000");
     expect(both.totalDuffs).toBe(alone.totalDuffs);
     // A plain label takes none (registration.rs `plan`).
     expect((await cmd.registrationQuote(W, coreRequest(LABEL, "alice2"))).grant.maxCredits).toBe(String(NAME_CREDITS));
