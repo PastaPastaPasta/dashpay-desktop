@@ -145,7 +145,16 @@ export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) 
     fit();
     const seen = new ResizeObserver(fit);
     for (const box of [el, ...titles]) seen.observe(box);
-    return () => seen.disconnect();
+    // Letters that come late change a name's width, but not the box of one on two lines.
+    const again = () => {
+      fitted.current = "";
+      fit();
+    };
+    document.fonts?.addEventListener("loadingdone", again);
+    return () => {
+      seen.disconnect();
+      document.fonts?.removeEventListener("loadingdone", again);
+    };
   });
 }
 
