@@ -63,7 +63,7 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
 }
 
 /** What the summary's kept room holds, unseen, while no coin is chosen. */
-const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, feeTolerancePerInput: 0, unavailable: [] };
+const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, refusal: null, feeTolerancePerInput: 0, unavailable: [] };
 
 function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
@@ -112,8 +112,8 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
       {!plain && (
         <>
           <CoinSummary summary={s ?? NO_SUMMARY} shown={shown} unseen={!s} />
-          <p className="form-problem coin-insufficient" data-testid="coin-insufficient" data-unseen={!s?.insufficientFunds || undefined}>
-            {t("pay.coins.insufficient")}
+          <p className="form-problem coin-insufficient" data-testid="coin-insufficient" data-unseen={!(s?.insufficientFunds || s?.refusal) || undefined}>
+            {s?.refusal ? t(`pay.error.${s.refusal}`) : t("pay.coins.insufficient")}
           </p>
         </>
       )}

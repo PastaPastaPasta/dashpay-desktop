@@ -823,7 +823,11 @@ change: number, changeToFee: boolean,
 /**
  * "Insufficient funds!".
  */
-insufficientFunds: boolean, feeTolerancePerInput: number,
+insufficientFunds: boolean,
+/**
+ * Why the coins cannot pay when more of them would not help.
+ */
+refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
  * Selected coins that are spent or gone (QT-074).
  */
@@ -5790,6 +5794,11 @@ export type SummaryRecipient = {
  * `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
  */
 address: string | null, amount: number, subtractFee: boolean, };
+
+/**
+ * Why a payment from the chosen coins is refused, other than for too little Dash.
+ */
+export type SummaryRefusal = "tooSmallAfterFee" | "txTooLarge";
 
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
