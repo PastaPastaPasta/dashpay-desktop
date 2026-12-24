@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { HOME } from "../src/fixture/masternodes";
+import { CLUB, HOME } from "../src/fixture/masternodes";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { SHIPPED_LOCALES } from "../src/i18n/locales";
 import { fixtureUrl } from "./helpers";
@@ -109,8 +109,8 @@ test("a choice made before the passphrase keeps its place as the review grows", 
   expect((await choice.boundingBox())!.y).toBe(before!.y);
 });
 
-test("a wallet without a passphrase reaches Send past the warning, not beside it", async ({ page }) => {
-  await page.addInitScript(() => {
+const withoutPassphrase = (page: Page) =>
+  page.addInitScript(() => {
     let fixture: typeof window.__dwFixture;
     Object.defineProperty(window, "__dwFixture", {
       configurable: true,
@@ -121,6 +121,21 @@ test("a wallet without a passphrase reaches Send past the warning, not beside it
       },
     });
   });
+
+test("a proposal's buttons keep their line with and without a passphrase to type", async ({ page }) => {
+  const line = async () => {
+    const { target, body } = await open(page, named("Create a proposal"));
+    const [b, t] = [(await body.boundingBox())!, (await target.boundingBox())!];
+    return { side: Math.round(b.x + b.width - t.x - t.width), below: Math.round(b.y + b.height - t.y - t.height) };
+  };
+  const typed = await line();
+  await withoutPassphrase(page);
+  expect(await line()).toEqual(typed);
+  await expect(page.locator(".pinned-foot")).toHaveCount(0);
+});
+
+test("a wallet without a passphrase reaches Send past the warning, not beside it", async ({ page }) => {
+  await withoutPassphrase(page);
   const { body, target, field } = await open(page, named("a key change"));
   await expect(field).toHaveCount(0);
   await expect(page.locator(".pinned-foot")).toHaveCount(0);
@@ -130,6 +145,92 @@ test("a wallet without a passphrase reaches Send past the warning, not beside it
   await expect(target).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("mn-change-pose")).toBeInViewport({ ratio: 1 });
 });
+
+for (const [wallet, extra] of [["a passphrase", ""], ["a PIN", "&device=ios&unlock=pin-nobio"]] as const)
+  test(`Dissolve asks nothing while its figures can't be read again, with ${wallet}`, async ({ page }) => {
+    const { target, field } = await open(page, named("a shared masternode's Dissolve"), extra);
+    if (extra === "") await field.fill("d");
+    await expect(target).toBeEnabled();
+    await page.evaluate(() => {
+      const fixture = window.__dwFixture!;
+      fixture.fail("mn_shared_preview_dissolve", "rpc");
+      fixture.emit({ kind: "masternodes", network: fixture.world.launch.network.dirName });
+    });
+    await expect(page.getByTestId("sh-dissolve-failed")).toBeVisible();
+    await expect(page.getByTestId("sh-dissolve-figures")).toHaveCount(0);
+    await expect(field).toHaveCount(0);
+    await expect(target).toHaveCount(0);
+  });
+
+test("a shared session whose terms changed leads past what changed to its passphrase", async ({ page }) => {
+  await page.clock.setFixedTime(FIXTURE_NOW);
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("sh-participant-approve-diff", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await masternodes(page);
+  await page.getByTestId("mn-shared").click();
+  await page.getByTestId("sh-in-progress").getByRole("button").first().click();
+  await expect(page.getByTestId("sh-diff")).toBeAttached();
+  await expect(page.locator(".pinned-foot")).toHaveCount(0);
+  await expect(page.locator('[data-testid="sh-session"] input[type="password"]')).not.toBeInViewport();
+});
+
+test("earlier withdrawals listed under the review leave the passphrase and the buttons in view", async ({ page }) => {
+  await page.addInitScript((hash) => {
+    let fixture: typeof window.__dwFixture;
+    Object.defineProperty(window, "__dwFixture", {
+      configurable: true,
+      get: () => fixture,
+      set: (f: NonNullable<typeof window.__dwFixture>) => {
+        f.world.masternodes.withdrawals = [1, 2, 3, 4, 5, 6].map((n) => ({
+          id: String(n).padStart(32, "0"), proTxHash: hash, key: "owner", credits: "42000000000", expectedDuffs: 41_999_000, destination: "yPayMn7qR2vWx9KfT4Mn7qR2vWx9KfT4Mn",
+          paidTo: "yPayMn7qR2vWx9KfT4Mn7qR2vWx9KfT4Mn", state: "done", stateReason: null, documentStatus: "complete", lateProofLink: null,
+        }));
+        fixture = f;
+      },
+    });
+  }, CLUB);
+  const { body, field } = await open(page, named("a rewards withdrawal"));
+  const earlier = body.locator("details");
+  await earlier.locator("summary").click();
+  await body.evaluate((b) => void (b.scrollTop = 0));
+  const top = await foot(body);
+  expect(top.missed, "at its top").toEqual([]);
+  await field.click();
+  await field.fill("d");
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const typed = await foot(body);
+  expect(typed.missed, "with the passphrase typed").toEqual([]);
+  expect(typed.places, "nothing moved under the pointer").toEqual(top.places);
+  // The review's last line, whole above the foot.
+  const [line, at] = await body.evaluate((b) => [b.querySelector(".mg-sheet-body > p.mg-small:not(.mg-flush)")!.getBoundingClientRect().bottom, b.querySelector(".pinned-foot")!.getBoundingClientRect().top]);
+  expect(line).toBeLessThanOrEqual(at + 1);
+  // The list can still be reached, and closing it changes nothing above.
+  await body.hover();
+  await page.mouse.wheel(0, 3000);
+  await expect(earlier.locator("summary")).toBeInViewport();
+});
+
+for (const os of ["ios", "android"] as const)
+  test(`a tablet (${os}) keeps its sheets as they were: nothing pinned, and the PIN step's words uncovered`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.setViewportSize({ width: 1024, height: 768 });
+    await page.goto(fixtureUrl("reg", "light", `&device=${os}&unlock=pin-nobio`));
+    await page.locator('[data-testid="toolbar"], [data-testid="compact-topbar"]').first().waitFor();
+    const register = await named("Register").go(page);
+    await expect(register).toBeEnabled({ timeout: 20_000 });
+    await expect(register).not.toHaveAttribute("data-arming");
+    await register.click();
+    const says = page.getByTestId("reg-pin-summary");
+    await expect(says).toBeVisible();
+    await page.evaluate(() => Promise.all(document.getAnimations().filter((a) => a.effect?.getTiming().iterations !== Infinity).map((a) => a.finished.catch(() => undefined))));
+    await expect(page.locator(".sheet-foot")).toHaveCount(0);
+    const covered = await says.evaluate((e) => {
+      const r = e.getBoundingClientRect();
+      return [r.top + 1, r.top + 5, r.bottom - 1].filter((y) => !e.contains(document.elementFromPoint(r.left + r.width / 2, y)));
+    });
+    expect(covered, "lines of what the PIN approves under something").toEqual([]);
+  });
 
 test("the registration's footer reaches the sheet's edge: nothing shows below it", async ({ page }) => {
   const { body } = await open(page, named("Register"));

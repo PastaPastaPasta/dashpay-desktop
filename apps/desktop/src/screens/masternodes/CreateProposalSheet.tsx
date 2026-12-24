@@ -597,7 +597,7 @@ export function CreateProposalSheet({
               </li>
             ))}
           </ol>
-          <div className={step === 3 ? "mg-step mg-create-review" : "mg-step"} data-testid={`create-step-${step}`}>
+          <div className={footed ? "mg-step mg-create-review" : "mg-step"} data-testid={`create-step-${step}`}>
             <h3 className="mg-step-title">{t(`masternodes.governance.createSheet.${current.heading}`)}</h3>
             {body}
             <p className="form-problem" role="alert" data-testid="create-general">

@@ -1,20 +1,30 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
-import { moreBelow } from "./sheet";
 
 /** Whether a sheet's foot can be pinned here: in a computer's window. */
 export function usePinsFeet(): boolean {
   return !useCompact() && !device.info.mobile;
 }
 
+/** How far `body` scrolls to show all that stands above `foot`: to its end (and what its size was rounded by), or until
+ * what follows the foot. */
+function endOf(foot: HTMLElement, body: HTMLElement): number {
+  const next = foot.nextElementSibling;
+  return next ? body.scrollTop + next.getBoundingClientRect().top - body.getBoundingClientRect().bottom : body.scrollHeight - body.clientHeight + 1;
+}
+
+/** Whether something is behind `foot`. */
+const covers = (foot: HTMLElement, body: HTMLElement) => body.scrollTop < endOf(foot, body) - 2;
+
 /** Keeps `foot`, the last part of a sheet's body (a passphrase and the actions), in view in a window, whatever the
  * sheet's length: what is above scrolls behind it (`.pinned-foot`). A sheet too long for the window opens at its end,
  * its last figures and warnings right above the foot, with what is above fading out under the title; it stays there as
  * a line comes or the window changes its size, until the user scrolls. Left to the browser, the field's focus chose the
  * place. A sheet that begins with a choice opens at its `top`, and shows its end once the foot's field is focused, and
- * again when a line comes with that field filled, so nobody confirms past a warning they have not seen. A phone lays its sheets out itself, and a tablet's, whose field
- * takes no focus, open at their top: nothing is pinned there, and this says so. */
+ * again as it is filled and when a line comes after that, so nobody confirms past a warning they have not seen. A phone
+ * lays its sheets out itself, and a tablet's, whose field takes no focus, open at their top: nothing is pinned there,
+ * and this says so. */
 export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, opens: "end" | "top" = "end"): boolean {
   const pinned = usePinsFeet() && wanted;
   const find = useRef(foot);
@@ -27,14 +37,14 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
     const body = el?.closest<HTMLElement>(".sheet-body");
     if (!el || !body) return;
     // A scroll of the user's is told a moment after it happened: one further up than this left it is theirs.
-    if (body.scrollTop < top.current - 1 && moreBelow(body)) atEnd.current = false;
-    const now = `${body.clientHeight} ${body.scrollHeight}`;
+    if (body.scrollTop < top.current - 1 && covers(el, body)) atEnd.current = false;
     const filled = opens === "top" && !!el.querySelector("input")?.value;
-    if ((atEnd.current || filled) && now !== size.current) body.scrollTop = body.scrollHeight;
+    const now = `${body.clientHeight} ${body.scrollHeight} ${filled}`;
+    if ((atEnd.current || filled) && now !== size.current) body.scrollTop = Math.max(body.scrollTop, endOf(el, body));
     size.current = now;
-    const over = moreBelow(body);
-    // A choice being made keeps its place as the sheet grows under it.
-    atEnd.current = !over && (opens === "end" || el.contains(document.activeElement));
+    const over = covers(el, body);
+    // A choice made before the passphrase keeps its place as the sheet grows under it.
+    atEnd.current = !over && (opens === "end" || atEnd.current || el.contains(document.activeElement));
     el.toggleAttribute("data-over", over);
     body.toggleAttribute("data-above", body.scrollTop > 1);
     top.current = body.scrollTop;
@@ -59,7 +69,7 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
     const reveal = ({ target }: FocusEvent) => {
       if (!(target instanceof HTMLElement)) return;
       if (el.contains(target)) {
-        if (opens === "top" && target instanceof HTMLInputElement) body.scrollTop = body.scrollHeight;
+        if (opens === "top" && target instanceof HTMLInputElement) body.scrollTop = endOf(el, body);
         return;
       }
       requestAnimationFrame(() => {

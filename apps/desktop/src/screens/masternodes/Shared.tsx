@@ -1129,7 +1129,8 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             </DashButton>
           </div>
         )}
-        <CredentialFoot c={credential} asks={asks}>
+        {/* The reply box stands between a warning and the passphrase: with one to read, the way to it leads past. */}
+        <CredentialFoot c={credential} asks={asks && sessionWarnings.length + diff.length + importWarnings.length === 0 && !refused}>
           {asks && <CredentialField c={credential} busy={busy} testId="sh-credential" />}
           <p className="form-problem" role="alert" data-testid="sh-error">
             {error}

@@ -281,7 +281,8 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
         <DoneFooter onClose={onClose} testId="sh-dissolve-done" />
       </div>
     );
-  const p = preview.data;
+  // Figures that could not be read again are not shown, so nothing is confirmed on them.
+  const p = preview.isError ? undefined : preview.data;
   const dust = p?.warnings.some((w) => w.kind === "actor_output_dust") ?? false;
   const back = p?.returns.find((r) => r.shareIndex === share)?.amount ?? 0;
   const held = new Set(mineOf(c).map((f) => f.index));
