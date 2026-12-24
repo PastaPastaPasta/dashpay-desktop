@@ -163,6 +163,20 @@ for (const theme of THEMES) {
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
+
+  test(`owner key alone on a newer Platform: the sheet asks for an update ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme);
+    await page.evaluate(() => { window.__dwFixture!.world.masternodes.newerPlatform = true; });
+    await page.getByTestId("mn-more").click();
+    await page.getByTestId("mn-more-add-keys").click();
+    await add(page, "owner");
+    await page.getByTestId("mn-withdraw-open").click();
+    await expect(page.getByTestId("mn-withdraw")).toContainText("Update DashPay Desktop to withdraw with the owner key.");
+    await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
+    await shot(page, "owner-newer-platform", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
 }
 
 test("a payout changed during review discards consent without submitting", async ({ page }) => {

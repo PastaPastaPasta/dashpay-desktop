@@ -520,6 +520,12 @@ export const dashpay = {
       confirm: "Start a new registration",
       cancel: "Cancel",
     },
+    /** A start that found an identity made in another app from the same phrase, instead of paying. */
+    found: {
+      title: "You already have a DashPay identity",
+      name: "Your username is @{name}.",
+      text: "It was created in another app or before this wallet was restored. Nothing was paid.",
+    },
     /** Why a start, a resume or a name was refused. `wait` is a time ("5 minutes"). */
     startError: {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
@@ -527,6 +533,13 @@ export const dashpay = {
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
       fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
+      /** The same, for a registration that had already started. */
+      identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",
+      /** Shown once; the same button then goes on and pays. */
+      identityOutOfReach: "This recovery phrase already paid for a DashPay identity that can't be opened here. Nothing was paid yet. You can still create a new one, but you'll pay again.",
+      /** The same for an invitation, which pays for the new identity itself. */
+      identityOutOfReachClaim: "This recovery phrase already has a DashPay identity that can't be opened here. You can still use the invitation to create a new one.",
+      identityUnchecked: "DashPay Desktop couldn't check whether this wallet already has a DashPay identity. Nothing was paid. Try again.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
       grantExceeded: "The fee went above what you approved. Try again.",
       insufficientCredits: "The DashPay balance does not cover this username.",
@@ -969,19 +982,13 @@ export const dashpay = {
       open: "Have an invitation?",
       title: "Open an invitation",
       field: "Invitation link",
+      hint: "Paste the link you were sent.",
       refused: "This is not a DashPay invitation link.",
       cancel: "Cancel",
       ok: "Open invitation",
       qr: {
-        scan: "Scan QR",
-        description: "Scan the invitation's QR code with your camera, from your screen or from an image.",
-        descriptionCameraImage: "Scan the invitation's QR code with your camera or from an image.",
-        descriptionScreenImage: "Scan the invitation's QR code from your screen or from an image.",
-        descriptionImage: "Scan the invitation's QR code from an image.",
-        back: "Back",
-        screenShortcut: "Take a screenshot, then paste the QR image here.",
+        scan: "Or scan its QR code",
         invalid: "The QR code does not contain a valid DashPay invitation.",
-        unreadable: "The QR code could not be read. Try another image.",
       },
     },
     kept: "This claim may already be on the network, so it is not cancelled. Continue to finish it.",
