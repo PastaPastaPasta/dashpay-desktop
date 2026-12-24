@@ -174,7 +174,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
     /** PiggyCards sells here once signed in: it lists US cards only. */
     piggyJoinable: piggySupported && !piggySignedIn && isUs,
     /** The directory's gift card stores are US ones: with another country chosen only a seller's own list counts. */
-    storesSellCards: isUs || !(piggyOn || ctxOn || bitrefillOn || cardsrelayOn),
+    storesSellCards: isUs,
     ctxSignedIn,
     bitrefillSignedIn,
     cardsrelaySignedIn,
@@ -451,7 +451,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
   const [accounts, setAccounts] = useState(false);
   const [again, setAgain] = useState<UnifiedMerchant | null>(null);
   const accountsButton = useRef<HTMLButtonElement>(null);
-  const { sellers, ask, none } = useGiftSellers(network);
+  const { sellers, missing, none } = useGiftSellers(network);
   const [refused, setRefused] = useState(false);
   const compact = useCompact();
   const { walletId } = wallet;
@@ -471,7 +471,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
     );
 
   // A card bought from a seller not agreed to can't be read: it asks rather than leave the card out.
-  const asking = ask && (none || !refused) && <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={none ? onBack : () => setRefused(true)} />;
+  const asking = missing && (none || !refused) && <GiftServicesSheet sellers={sellers} onAgreed={() => undefined} onClose={none ? onBack : () => setRefused(true)} />;
   if (none) return asking;
 
   const anySignedIn = c.piggySignedIn || c.ctxSignedIn || c.bitrefillSignedIn || c.cardsrelaySignedIn;
