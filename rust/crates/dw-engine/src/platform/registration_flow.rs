@@ -58,6 +58,7 @@ use dw_vault::LockState;
 use tokio::time::Instant;
 
 use super::contacts::Eligibility;
+use super::credit_costs;
 use super::errors::{
     ContactError, CreditsError, InvitationError, NameError, PlatformError, RegistrationError,
 };
@@ -73,6 +74,7 @@ use super::registration::{RegistrationWait, ShieldedFacts};
 use super::registration_ledger::{
     IndexOwner, Ledger, NoIndex, Owner, Reconcile, Standing, StepClaim, Taker, index_after,
 };
+use super::registration_look::{self, Look};
 use super::registration_platform::{self, RegisterPlan};
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
@@ -171,6 +173,11 @@ pub(crate) enum LockStatus {
     ChainLocked,
     Consumed,
     RecoveredFromChain,
+    /// A registration lock this app can make no identity from
+    /// ([`credit_costs::makes_no_identity`]), and whether it has its proof.
+    Unfit {
+        proved: bool,
+    },
 }
 
 impl LockStatus {
@@ -179,8 +186,21 @@ impl LockStatus {
     pub(crate) fn has_proof(self) -> bool {
         matches!(
             self,
-            Self::InstantSendLocked | Self::ChainLocked | Self::RecoveredFromChain
+            Self::InstantSendLocked
+                | Self::ChainLocked
+                | Self::RecoveredFromChain
+                | Self::Unfit { proved: true }
         )
+    }
+
+    /// The status of a lock no identity can be made from; a used one's stands.
+    pub(crate) fn unfit(self) -> Self {
+        match self {
+            Self::Consumed => self,
+            _ => Self::Unfit {
+                proved: self.has_proof(),
+            },
+        }
     }
 }
 
@@ -338,6 +358,12 @@ pub(crate) trait RegistrationLib: Send + Sync {
         &self,
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
+    /// Searches Platform for the seed's identities from index 0, until `gap`
+    /// indexes in a row are empty, and stores what it finds. `Err` when the
+    /// search could not be done: the vault needs the user, or Platform left a
+    /// read unanswered.
+    fn search_identities(&self, gap: u32)
+    -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// Tracks the registration lock at `outpoint`, which a row holds, at that
     /// row's `index`: the library refuses to register from a lock tracked at
     /// another (`asset_lock/orchestration.rs`
@@ -2089,6 +2115,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     fee_reserve_credits,
                     plan,
                 } => {
+                    if plan.is_none()
+                        && let Some(step) = self.look_first(row).await?
+                    {
+                        return Ok(step);
+                    }
                     let numbers = (funding_credits, fee_reserve_credits);
                     self.platform_fund(row, numbers, plan).await
                 }
@@ -2097,6 +2128,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     fallback,
                     identity,
                 } => {
+                    if identity.is_none()
+                        && let Some(step) = self.look_first(row).await?
+                    {
+                        return Ok(step);
+                    }
                     self.shielded_fund(row, (denomination, fallback), identity)
                         .await
                 }
@@ -2144,6 +2180,34 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             | PlatformError::ContextUnavailable => Step::Wait(RegistrationWait::Network),
             other => Step::Fail(other.code(), true),
         }
+    }
+
+    /// Whether an identity of the seed that the wallet did not know stops the
+    /// flow before it pays for another ([`registration_look`]): the step that
+    /// does.
+    async fn look_first(&self, row: &RegistrationRow) -> Result<Option<Step>, PlatformError> {
+        let (session, wallet) = (self.session, self.wallet);
+        let look = match registration_look::overtaken(session, wallet, self.lib, row.id).await? {
+            true => Ok(Look::Found),
+            false => registration_look::unknown_identity(session, wallet, self.lib).await,
+        };
+        Ok(match look {
+            Ok(Look::Clear) => None,
+            Ok(Look::OutOfReach) => Some(Step::Fail(
+                RegistrationError::IdentityOutOfReach.code(),
+                true,
+            )),
+            Ok(Look::Found) => {
+                let claim = matches!(interpret(row), Ok((_, Funding::Invitation { .. })));
+                let code = match claim {
+                    true => InvitationError::AlreadyHasIdentity.code(),
+                    false => RegistrationError::IdentityFound.code(),
+                };
+                Some(Step::Fail(code, false))
+            }
+            Err(e @ PlatformError::Storage { .. }) => return Err(e),
+            Err(e) => Some(self.failed(&e)),
+        })
     }
 
     /// The funding hold as a step ([`hold_step`]).
@@ -2216,6 +2280,9 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 InvitationError::AlreadyHasIdentity.code(),
                 false,
             ));
+        }
+        if let Some(step) = self.look_first(row).await? {
+            return Ok(step);
         }
         self.assign_index(row).await
     }
@@ -2414,8 +2481,14 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             // takes a new index rather than a second lock for it.
             IndexOwner::Taken => return self.assign_index(row).await,
             // What is at the index cannot be attributed yet: it waits for
-            // "Finish transfers".
-            IndexOwner::Unknown => return Ok(Step::Wait(ledger.unattributed_wait(row))),
+            // "Finish transfers", unless its identity exists.
+            IndexOwner::Unknown => {
+                let stop = self.look_first(row).await?;
+                return Ok(stop.unwrap_or(Step::Wait(ledger.unattributed_wait(row))));
+            }
+        }
+        if let Some(step) = self.look_first(row).await? {
+            return Ok(step);
         }
         // P2b's permit refuses a step its marker says may be out: the
         // backstop of the standing above.
@@ -4044,24 +4117,31 @@ impl RegistrationLib for PwLib {
             l.funding_type == AssetLockFundingType::IdentityRegistration
                 && lock_status(&l.status).has_proof()
         };
+        let least = credit_costs::registration_least(&self.session);
         let used = match locks.iter().any(restored) {
             true => super::restored_locks::used(&self.session, self.wallet_id).await,
             false => HashSet::new(),
         };
         (locks.into_iter())
-            .map(|l| LockInfo {
-                outpoint: l.out_point,
-                registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
-                identity_index: l.identity_index,
-                account: l.account_index,
-                amount: l.amount,
-                status: match lock_status(&l.status) {
+            .map(|l| {
+                let status = match lock_status(&l.status) {
                     _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
                     LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
                         LockStatus::Broadcast
                     }
                     status => status,
-                },
+                };
+                LockInfo {
+                    outpoint: l.out_point,
+                    registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
+                    identity_index: l.identity_index,
+                    account: l.account_index,
+                    amount: l.amount,
+                    status: match credit_costs::makes_no_identity(&l, least) {
+                        true => status.unfit(),
+                        false => status,
+                    },
+                }
             })
             .collect()
     }
@@ -4346,6 +4426,11 @@ impl RegistrationLib for PwLib {
         let id = identity_for(outpoint);
         let fetched = dpp::identity::Identity::fetch(&self.sdk, id).await?;
         Ok(fetched.map(|i| b58(&i.id())))
+    }
+
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        let searched = self.session.search_identities_of(self.wallet_id, gap);
+        searched.await.map(|_| ())
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

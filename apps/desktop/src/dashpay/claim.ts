@@ -180,5 +180,6 @@ export function claimErrorText(e: unknown, amount: (duffs: number) => string): s
   if (hasCode(e, "invitation.already_has_identity")) return CLAIM_COPY.hasIdentity;
   if (hasCode(e, "name.unavailable_for_invite")) return CLAIM_COPY.name.contestedRefused;
   if (hasCode(e, "registration.funding_insufficient")) return t("dashpay.claim.notCovered");
+  if (hasCode(e, "registration.identity_out_of_reach")) return t("dashpay.registration.startError.identityOutOfReachClaim");
   return startErrorText(e, amount);
 }

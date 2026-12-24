@@ -4,10 +4,10 @@
 
 import { hasCode } from "../api/backend";
 import type { MasternodeRow, MnWithdrawal, MnWithdrawalKey, MnWithdrawalQuote, MnWithdrawalRequest } from "../api/generated/types";
-import { withdrawalRequest } from "./withdraw";
+import { withdrawalRequest, type WithdrawCheckingReason } from "./withdraw";
 
 /** Why an evonode with a key here is left out. */
-export type SkipReason = "below_minimum" | "open" | "refused" | "checking" | "p2sh" | "unverified" | "failed";
+export type SkipReason = "below_minimum" | "open" | "refused" | "checking" | "p2sh" | "update" | "unverified" | "failed";
 
 export type Entry =
   | { kind: "ready"; row: MasternodeRow; quote: MnWithdrawalQuote; key: MnWithdrawalKey }
@@ -30,6 +30,9 @@ export const holdsRewards = (row: MasternodeRow): boolean => row.kind === "evono
 /** Whether the page offers Withdraw all rewards beside its summary: two such rows or more. */
 export const offersWithdrawAll = (rows: readonly MasternodeRow[]): boolean => candidates(rows).length >= 2;
 
+/** The reasons a destination still checks that the row names; any other reads "checking". */
+const NAMED: Partial<Record<WithdrawCheckingReason, SkipReason>> = { owner_payout_p2sh: "p2sh", unknown_protocol: "update", unverified: "unverified" };
+
 const NOT_AN_EVONODE = ["masternodes.no_identity", "masternodes.withdrawal_shared", "masternodes.not_evonode", "masternodes.not_found"] as const;
 
 const destinationOf = (quote: MnWithdrawalQuote, key: MnWithdrawalKey) => (key === "owner" ? quote.ownerDestination : quote.payoutDestination);
@@ -48,8 +51,7 @@ export function entryOf(row: MasternodeRow, read: { quote: MnWithdrawalQuote } |
   const key = held.find((candidate) => destinationOf(quote, candidate)?.kind === "fixed");
   if (!key) {
     const destination = destinationOf(quote, held[0]);
-    const reason = destination?.kind !== "checking" ? "checking" : destination.reason === "owner_payout_p2sh" ? "p2sh" : destination.reason === "unverified" ? "unverified" : "checking";
-    return { kind: "skipped", row, reason };
+    return { kind: "skipped", row, reason: (destination?.kind === "checking" && NAMED[destination.reason]) || "checking" };
   }
   return { kind: "ready", row, quote, key };
 }
