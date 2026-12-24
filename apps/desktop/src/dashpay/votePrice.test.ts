@@ -69,6 +69,21 @@ it("is none once its read failed, and while it is read again: the name step's em
   expect(read()).toBeNull();
 });
 
+it("is none where a Shielded quote answers with no amount to pay", () => {
+  const client = new QueryClient();
+  client.setQueryData([...dashpayKeys.quote("w"), "diana", { votePrice: "shielded" }], null);
+  const wiz = new RegistrationWizard({} as never, "w");
+  wiz.begin({ kind: "core" });
+  wiz.setSource("shielded");
+  let got: number | null | undefined;
+  const Read = () => {
+    got = useVotePrice(wiz, "diana", true);
+    return null;
+  };
+  renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(Read)));
+  expect(got).toBeNull();
+});
+
 it("is what a refusal for too little Platform balance says the name takes, but not what only its first address lacks", () => {
   const refused = (needed: string, available: string): AppError => ({ code: "platform.insufficient_credits", message: "m", data: { kind: "credits", needed, available } });
   expect(refusedPrice(refused("22481500000", "10000000000"))).toBe(22_481_500);
