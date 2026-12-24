@@ -754,8 +754,8 @@ fn price_at(cents: u32, discount_bps: i32) -> u32 {
 }
 
 /// Places an order for one card and keeps it in the wallet, unless the
-/// listing now saves less than the `discount_bps` the user was shown or the
-/// order costs more than that. Every refund of the order goes to this
+/// listing now saves less than the `discount_bps` the user was shown, or the
+/// order costs more than that or gives neither its price nor that saving. Every refund of the order goes to this
 /// wallet's current receiving address. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
 /// second order for it.
@@ -823,7 +823,7 @@ pub(super) async fn cardsrelay_purchase(
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
     }
-    if !created.costs_at_most(limit_cents) {
+    if !created.costs_at_most(limit_cents) || !(created.states_price() || created.savings >= Some(discount_bps.into())) {
         return Err(fail(CARD_PRICE_CHANGED));
     }
     let network = context.session.network().core_network();
