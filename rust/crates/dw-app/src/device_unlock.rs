@@ -1295,15 +1295,12 @@ impl DeviceUnlock {
                         ..PinState::default()
                     },
                 };
-                let biometric = self
-                    .slot(dir, SlotKind::PinBiometric, vault_id)
-                    .await
-                    .ok()
-                    .flatten();
-                let biometric_present = if state.destroyed {
-                    Some(false)
-                } else {
-                    present(biometric.as_ref()).await
+                let biometric = self.slot(dir, SlotKind::PinBiometric, vault_id).await;
+                let biometric_present = match biometric {
+                    _ if state.destroyed => Some(false),
+                    Ok(slot) => present(slot.as_ref()).await,
+                    Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(false),
+                    Err(_) => None,
                 };
                 return Ok(DeviceUnlockStatus {
                     available: availability.available(),

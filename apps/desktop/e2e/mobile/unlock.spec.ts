@@ -310,7 +310,7 @@ for (const { wallet, tablet } of [
     await expect(sheet).toContainText("The file or keys you added it with bring it back");
     // The way that deletes nothing first, and never without what deleting costs.
     const text = await sheet.innerText();
-    const at = ["the recovery phrase of another wallet in this app", "delete the app and install it again", "on Mainnet and Testnet"].map((part) => text.indexOf(part));
+    const at = ["the recovery phrase of another wallet on this network", "but the file or keys outside DashPay, delete the app and install it again", "on Mainnet and Testnet"].map((part) => text.indexOf(part));
     expect(at[0]).toBeGreaterThan(-1);
     expect(at).toEqual([...at].sort((a, b) => a - b));
     await page.getByTestId("start-over-close").tap();

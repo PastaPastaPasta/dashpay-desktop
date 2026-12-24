@@ -298,8 +298,8 @@ export const onboarding = {
     open: "No recovery phrase?",
     needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
     /** The way that deletes nothing comes first. */
-    byPhrase: "Do you have the recovery phrase of another wallet in this app? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
-    how: "If you have no recovery phrase at all, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
+    how: "If you have no recovery phrase at all, but the file or keys outside DashPay, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen, on a phone under Advanced options. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
     removes: "Deleting the app removes everything in it, on Mainnet and Testnet: wallets, masternode keys, backups, gift cards and unfinished swaps. Don't delete it unless you can bring back every wallet in it.",
   },
   recovery: {

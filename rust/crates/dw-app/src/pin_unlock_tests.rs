@@ -3427,6 +3427,14 @@ fn a_wallet_is_not_lost_while_its_biometric_item_cannot_be_read() {
     assert_eq!(lost_and_biometric(), (json!(false), json!(false)));
     store.unreadable.lock().unwrap().clear();
     assert_eq!(lost_and_biometric(), (json!(false), json!(true)));
+    // Nor while the file that names the item can't be read.
+    let index = session_dir(&demo).join("pin-biometric.json");
+    let aside = index.with_extension("aside");
+    std::fs::rename(&index, &aside).unwrap();
+    std::fs::create_dir(&index).unwrap();
+    assert_eq!(lost_and_biometric(), (json!(false), json!(false)));
+    std::fs::remove_dir(&index).unwrap();
+    std::fs::rename(&aside, &index).unwrap();
     store.entries.lock().unwrap().remove(&biometric);
     assert_eq!(lost_and_biometric(), (json!(true), json!(false)));
 }
