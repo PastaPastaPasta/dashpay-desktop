@@ -1326,6 +1326,39 @@ fn an_overtaken_registrations_payment_is_not_given_up() {
     assert!(held.is_some_and(|e| !e.is_abandoned()));
 }
 
+/// While a lock stays unproved, quotes and looks read the store's block spends
+/// once per block, not each time, and a spend that comes with a block is seen.
+#[test]
+fn the_stores_block_spends_are_read_once_per_block() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+    let session = super::reopen(&engine, session);
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    header_chain(&session, &[(TIP, before)]);
+    chain_lock(&engine, &session, id, TIP, before);
+    let reads = || (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst);
+    settle_at_tip(&engine, &session, id, TIP);
+    let first = reads();
+    assert!(first > 0, "never read");
+    for _ in 0..3 {
+        settle_at_tip(&engine, &session, id, TIP);
+    }
+    assert_eq!(reads(), first, "read again with no new block");
+    assert_eq!(status(&session, id, step), Some(DispatchState::WillBeSent));
+    sent_elsewhere(&engine, &session, id, paid, a);
+    assert!(reads() > first);
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+}
+
 /// Another device sends the whole of `coin`, an output of `paid`, away, in a
 /// block that is then ChainLocked, not the wallet's first. Returns the block's
 /// transactions.

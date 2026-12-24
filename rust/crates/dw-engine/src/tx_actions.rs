@@ -2232,6 +2232,29 @@ fn taken_dismissals(
         .collect()
 }
 
+/// What [`NetworkSession::finally_spent`] last read for a wallet: at which
+/// ChainLock and processed height, for which coins, and those spent.
+pub(crate) struct FinalSpends {
+    at: (u32, BlockHash, u32),
+    asked: HashSet<OutPoint>,
+    spent: HashMap<OutPoint, Txid>,
+}
+
+impl FinalSpends {
+    fn spent_of(&self, coins: &HashSet<OutPoint>) -> HashMap<OutPoint, Txid> {
+        (self.spent.iter())
+            .filter(|(coin, _)| coins.contains(coin))
+            .map(|(coin, spender)| (*coin, *spender))
+            .collect()
+    }
+}
+
+fn lock_known(
+    known: &std::sync::Mutex<HashMap<WalletId, FinalSpends>>,
+) -> std::sync::MutexGuard<'_, HashMap<WalletId, FinalSpends>> {
+    known.lock().unwrap_or_else(|p| p.into_inner())
+}
+
 /// Whether a stored block spend of one of `tx`'s inputs is in a block
 /// `proof` shows final (#1231).
 fn input_spent_final(tx: &Transaction, proof: &ChainProof) -> bool {
@@ -6225,39 +6248,66 @@ impl NetworkSession {
 
     /// Those of `coins` that a block under the wallet's ChainLock spent, each
     /// with its spender, which the history lacks when it pays nothing to the
-    /// wallet.
+    /// wallet. The store reads them only whole, a row for each coin the wallet
+    /// ever spent, so an answer is remembered until the next block or ChainLock.
     pub(crate) async fn finally_spent(
         &self,
         wallet: WalletId,
         handle: &platform_wallet::PlatformWallet,
         coins: &HashSet<OutPoint>,
     ) -> HashMap<OutPoint, Txid> {
-        let chainlock = match crate::wallet_read::info_of(handle).await {
-            Ok(info) => (info.core_wallet.metadata.last_applied_chain_lock.as_ref())
-                .map(|c| (c.block_height, c.block_hash)),
+        let at = match crate::wallet_read::info_of(handle).await {
+            Ok(info) => {
+                let core = &info.core_wallet;
+                (core.metadata.last_applied_chain_lock.as_ref())
+                    .map(|c| (c.block_height, c.block_hash, core.last_processed_height()))
+            }
             Err(_) => None,
         };
-        let (Some(chainlock), Ok(live)) = (chainlock, self.live()) else {
+        let (Some(at), Ok(live)) = (at, self.live()) else {
             return HashMap::new();
         };
+        let mut asked = coins.clone();
+        {
+            let known = lock_known(&self.hub.final_spends);
+            if let Some(known) = known.get(&wallet).filter(|known| known.at == at) {
+                if coins.is_subset(&known.asked) {
+                    return known.spent_of(coins);
+                }
+                asked.extend(&known.asked);
+            }
+        }
+        #[cfg(test)]
+        (self.hub.final_spend_reads).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let persister = Arc::clone(&live.persister);
         let read = tokio::task::spawn_blocking(move || {
             persister.flush(wallet.0).ok()?;
             persister.block_spent_outpoints(&wallet.0).ok()
         });
-        let mut spends = read.await.ok().flatten().unwrap_or_default();
-        spends.retain(|coin, spend| coins.contains(coin) && spend.height <= chainlock.0);
-        if spends.is_empty() {
-            return HashMap::new();
-        }
-        let heights = spends.values().map(|spend| spend.height).collect();
-        let Some(active) = self.headers_under(chainlock, heights).await else {
+        let Ok(Some(mut spends)) = read.await else {
             return HashMap::new();
         };
-        (spends.into_iter())
-            .filter(|(_, spend)| active.get(&spend.height) == Some(&spend.block_hash))
-            .map(|(coin, spend)| (coin, spend.spender_txid))
-            .collect()
+        spends.retain(|coin, spend| asked.contains(coin) && spend.height <= at.0);
+        let mut spent = HashMap::new();
+        if !spends.is_empty() {
+            let heights = spends.values().map(|spend| spend.height).collect();
+            let Some(active) = self.headers_under((at.0, at.1), heights).await else {
+                return HashMap::new();
+            };
+            // A block the headers don't hold yet, or no longer: ask again.
+            if (spends.values()).any(|s| active.get(&s.height) != Some(&s.block_hash)) {
+                asked.retain(|coin| !spends.contains_key(coin));
+            }
+            spent = (spends.into_iter())
+                .filter(|(_, spend)| active.get(&spend.height) == Some(&spend.block_hash))
+                .map(|(coin, spend)| (coin, spend.spender_txid))
+                .collect();
+            asked.extend(spent.keys());
+        }
+        let known = FinalSpends { at, asked, spent };
+        let answer = known.spent_of(coins);
+        lock_known(&self.hub.final_spends).insert(wallet, known);
+        answer
     }
 
     /// `core_block_spends` for `wallet`: each coin a processed block spent,
