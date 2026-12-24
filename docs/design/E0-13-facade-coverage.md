@@ -369,8 +369,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::rebind_lease` | dw-engine/src/platform/lease/session.rs | excluded (identity): internal: takes the engine's owning `Lease`, which a host never holds (`beginFlow` returns only its id); a host recovers a `needsGrant` lease with `endFlow` and `beginFlow` (m4 §1) |
 | `NetworkSession::receive_requests` | dw-engine/src/receive.rs | `receive_requests` |
 | `NetworkSession::receive_username` | dw-engine/src/receive.rs | `receive_username` |
-| `NetworkSession::recover_vault` | dw-engine/src/keys.rs | `recover_with_mnemonic` |
-| `NetworkSession::recover_with_device_secret` | dw-engine/src/keys.rs | `recover_with_device`, `recover_with_pin` |
+| `NetworkSession::recover_vault` | dw-engine/src/keys.rs | `recover_with_device`, `recover_with_mnemonic`, `recover_with_pin` |
 | `NetworkSession::relock_after` | dw-engine/src/keys.rs | `unlock_for` |
 | `NetworkSession::relock_pending` | dw-engine/src/keys.rs | `relock_pending` |
 | `NetworkSession::remove_wallet` | dw-engine/src/wallets.rs | `remove_wallet` |
@@ -503,7 +502,6 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::authorize` | dw-vault/src/vault.rs | `authorize`, `authorize_platform_send` |
 | `Vault::authorize_set` | dw-vault/src/vault.rs | `authorize_set` |
 | `Vault::backup_bundle` | dw-vault/src/vault/compat.rs | excluded (vault): internal: backup bundles are written by the engine's backup scheduler |
-| `Vault::bundle_is_current` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine proves a wallet's current backup before an older copy goes |
 | `Vault::change_passphrase` | dw-vault/src/vault.rs | excluded (vault): internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134) |
 | `Vault::check_grant` | dw-vault/src/vault.rs | excluded (vault): internal: the engine checks a grant before it spends or signs |
 | `Vault::check_lost_passphrase_change` | dw-vault/src/vault.rs | `replace_lost_pin` |
@@ -561,16 +559,13 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::purge_expired_grants` | dw-vault/src/vault.rs | excluded (vault): internal: the engine purges grants on its own events |
 | `Vault::quick_unlock_policy` | dw-vault/src/vault.rs | `quick_unlock_policy` |
 | `Vault::read_stashed_invitation` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's invitation status and claim read the stashed link in place (DP5-02 D13); never handed to a host |
-| `Vault::recover_to_typed_passphrase` | dw-vault/src/vault.rs | `recover_with_mnemonic` |
-| `Vault::recover_with_mnemonic` | dw-vault/src/vault.rs | `recover_with_device`, `recover_with_pin` |
+| `Vault::recover_with_mnemonic` | dw-vault/src/vault.rs | `recover_with_device`, `recover_with_mnemonic`, `recover_with_pin` |
 | `Vault::redeem_grant` | dw-vault/src/vault.rs | excluded (vault): internal: the engine redeems the grants the commands pass it |
 | `Vault::redeem_grant_holding_key` | dw-vault/src/vault.rs | excluded (vault): internal: the engine's contact-request writes redeem their grant through it (DP2-02); the grant comes from `authorize` as for any write |
 | `Vault::remove_quick_unlock` | dw-vault/src/vault.rs | `enroll_biometric_unlock`, `remove_biometric_unlock`, `remove_quick_unlock`, `unlock_with_biometrics` |
-| `Vault::replaced_vault_ids` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine knows by them the automatic backups of a vault a reset replaced |
 | `Vault::require_signing_window_heartbeat` | dw-vault/src/vault.rs | excluded (vault): internal: the app requires the sleep watcher's beats for every vault it opens |
 | `Vault::reseal_backup_bundle` | dw-vault/src/vault/copies.rs | excluded (vault): internal: after a passphrase change the engine makes the automatic backups over for the new passphrase |
 | `Vault::retain_stashed_link_holds` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's bring-up keeps only the open claims' link holds (DP5-03 D12); never a host's |
-| `Vault::retire_replaced_copies` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine deletes a replaced vault file once this vault holds all of it; `Vault::status` counts what is left (`replacedVaultCopies`) |
 | `Vault::retry_device_removals` | dw-vault/src/vault/device.rs | excluded (vault): internal: network session startup retries removal of retired device credentials |
 | `Vault::return_window_charge` | dw-vault/src/vault.rs | excluded (vault): internal: a Shielded move gives back to the signing window what it did not send |
 | `Vault::reveal_mnemonic` | dw-vault/src/vault.rs | `reveal_mnemonic` |

@@ -140,7 +140,10 @@ export const onboarding = {
       one: "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core.",
       other: "{count} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.",
     },
-    scriptsSkipped: { one: "1 script was not imported.", other: "{count} scripts were not imported." },
+    scriptsSkipped: {
+      one: "1 script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+      other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
+    },
   },
   working: {
     title: "Adding the wallet",
@@ -279,7 +282,7 @@ export const onboarding = {
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
     keepsOldVault: { one: "Its keys stay in the old vault on this computer, locked as before.", other: "Their keys stay in the old vault on this computer, locked as before." },
     "keepsOldVault@mobile": { one: "Its keys stay in the old vault on this device, locked as before.", other: "Their keys stay in the old vault on this device, locked as before." },
-    /** After a reset of the only wallet to a PIN or the phone's lock. */
+    /** After a reset of the only wallet. */
     oldVaultStays: "The old vault stays on this device, locked as before.",
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
@@ -397,13 +400,13 @@ export const onboarding = {
       file_unreadable: "The file could not be read. Check the path.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
-      no_hd_chain: "This file has no HD wallet: DashPay Desktop imports HD wallets only.",
+      no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open the wallet in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",
       watch_only: "A watch-only wallet has no keys to export.",
       too_many_plain_keys: "This wallet.dat has more standalone keys than DashPay Desktop can check. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      wallet_too_large: "This wallet.dat uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      extra_hd_account: "This wallet.dat uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      wallet_too_large: "This wallet uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      extra_hd_account: "This wallet uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       wrong_passphrase: "The passphrase does not open this wallet.dat.",
     },
   },

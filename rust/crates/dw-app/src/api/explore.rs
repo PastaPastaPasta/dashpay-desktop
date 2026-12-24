@@ -255,11 +255,20 @@ impl Explore {
             .map_err(|e| AppError::invalid_argument(e.to_string()))
     }
 
-    async fn logo(&self, net: ExploreNet, merchant_id: String) -> Result<Option<String>, AppError> {
+    /// The logos of `url`'s host: the directory's own, CTX's with `ctx`, PiggyCards' with `piggy`.
+    fn logos_at(&self, url: &Url, ctx: bool, piggy: bool) -> Option<&Logos> {
+        self.logos
+            .iter()
+            .zip([true, ctx, piggy])
+            .find(|((host, _), may_read)| *may_read && host.allows(url))
+            .map(|((_, logos), _)| logos)
+    }
+
+    async fn logo(&self, net: ExploreNet, merchant_id: String, ctx: bool, piggy: bool) -> Result<Option<String>, AppError> {
         let id = merchant_id.clone();
         let Some(raw) = self.query(net, move |s| s.logo_url(&id)).await? else { return Ok(None) };
         let Ok(url) = Url::parse(raw.trim()) else { return Ok(None) };
-        let Some((_, logos)) = self.logos.iter().find(|(host, _)| host.allows(&url)) else { return Ok(None) };
+        let Some(logos) = self.logos_at(&url, ctx, piggy) else { return Ok(None) };
         logos.merge_sources(HashMap::from([(merchant_id.clone(), url)])).await;
         let client = self.client()?;
         Ok(logos
@@ -505,16 +514,17 @@ commands! {
         explore(&state.data_root).query(net, |s| s.territories()).await
     }
 
-    /// A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+    /// A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+    /// card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
     #[facade()]
-    fn explore_logo(state, merchant_id: String) -> Option<String> {
+    fn explore_logo(state, merchant_id: String, ctx: bool, piggy: bool) -> Option<String> {
         checked_id(&merchant_id)?;
         let net = net_of(&state.window_network());
         let ex = explore(&state.data_root);
         if !ex.consented() {
             return Ok(None);
         }
-        ex.logo(net, merchant_id).await
+        ex.logo(net, merchant_id, ctx, piggy).await
     }
 
     /// Opens a merchant's or ATM's website, phone number or directions in the
@@ -556,6 +566,19 @@ commands! {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn a_sellers_logo_host_waits_for_the_users_agreement() {
+        let dir = tempfile::tempdir().unwrap();
+        let ex = explore(dir.path());
+        let at = |raw: &str, ctx, piggy| ex.logos_at(&Url::parse(raw).unwrap(), ctx, piggy).is_some();
+        let own = "https://storage.googleapis.com/dash-wallet-firebase.appspot.com/explore/a.png";
+        let ctx = "https://ctx-spend.s3.us-west-2.amazonaws.com/0/abc";
+        let piggy = "https://piggy.cards/image/a.png";
+        assert!(at(own, false, false));
+        assert!(at(ctx, true, false) && !at(ctx, false, true));
+        assert!(at(piggy, false, true) && !at(piggy, true, false));
+    }
 
     #[test]
     fn websites_are_checked_and_completed() {

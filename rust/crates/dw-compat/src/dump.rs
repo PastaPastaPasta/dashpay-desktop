@@ -54,6 +54,29 @@ pub struct DumpHeader {
     pub best_block_time: String,
 }
 
+impl DumpFile {
+    /// How far account 0's receive and change chains were handed out: one
+    /// past the last key of each that is not in the keypool. The header's
+    /// counters include the keypool.
+    pub fn issued(&self) -> (u32, u32) {
+        let mut issued = (0, 0);
+        for key in self.keys.iter().filter(|k| k.role != KeyRole::Reserve) {
+            let mut steps = key.hdkeypath.as_deref().unwrap_or_default().rsplit('/');
+            let index = steps.next().and_then(|s| s.parse::<u32>().ok());
+            let (Some(index), chain) = (index, steps.next()) else {
+                continue;
+            };
+            let last = match chain {
+                Some("0") => &mut issued.0,
+                Some("1") => &mut issued.1,
+                _ => continue,
+            };
+            *last = index.saturating_add(1).max(*last);
+        }
+        issued
+    }
+}
+
 /// One HD account's chain counters, or Core's "missing account" marker.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum HdAccount {

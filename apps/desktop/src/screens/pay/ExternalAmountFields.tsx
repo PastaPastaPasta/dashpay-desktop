@@ -271,7 +271,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = shown.invalidAmount;
       line = t("pay.amountLine.enterInUnit", { unit: shown.name });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     }
   } else if (unit === "fiat") {
     if (!pricing.fiatPrice) {
@@ -289,7 +289,7 @@ export function useExternalPayAmount({
       } else if (parsed.kind === "invalid") {
         error = ENTRY_TEXT.invalid(pricing.fiatCurrency);
         line = t("pay.amountLine.enterInCurrency", { currency: pricing.fiatCurrency });
-        typingPrefix = text.trim() === ".";
+        typingPrefix = /^[.,]$/.test(text.trim());
       } else if (parsed.kind === "tooLarge") {
         error = ENTRY_TEXT.tooLarge;
         line = t("pay.amountLine.tooLargeToConvert");
@@ -304,7 +304,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = t("pay.external.invalidAssetAmount", { symbol: pricing.assetSymbol });
       line = t("pay.amountLine.enterInUnit", { unit: pricing.assetSymbol });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     } else if (parsed.kind === "ok") {
       normalizedAssetAmount = parsed.normalized;
     }

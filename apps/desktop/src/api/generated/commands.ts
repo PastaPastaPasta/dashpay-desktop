@@ -122,7 +122,6 @@ import type {
   GiftCardProduct,
   GiftOrder,
   GiftOrderDetails,
-  GiftSignup,
   GiftStoredAccount,
   GovernanceClock,
   GovernanceInfo,
@@ -4762,8 +4761,8 @@ export function giftCardAccounts(walletId: string): Promise<Array<GiftStoredAcco
  * Creates a PiggyCards account and starts email verification if
  * required, once the buyer accepted PiggyCards' terms and conditions.
  */
-export function giftCardSignup(walletId: string, info: GiftSignup, termsAccepted: boolean): Promise<GiftAccount> {
-  return invoke<GiftAccount>("gift_card_signup", { walletId, info, termsAccepted });
+export function giftCardSignup(walletId: string, email: string, termsAccepted: boolean): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_signup", { walletId, email, termsAccepted });
 }
 
 /**
@@ -5302,10 +5301,11 @@ export function exploreTerritories(): Promise<Array<string>> {
 }
 
 /**
- * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+ * card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
  */
-export function exploreLogo(merchantId: string): Promise<string | null> {
-  return invoke<string | null>("explore_logo", { merchantId });
+export function exploreLogo(merchantId: string, ctx: boolean, piggy: boolean): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId, ctx, piggy });
 }
 
 /**
@@ -6158,7 +6158,7 @@ export type CommandArgs = {
   refresh_rates: {  };
   gift_card_account: { walletId: string };
   gift_card_accounts: { walletId: string };
-  gift_card_signup: { walletId: string; info: GiftSignup; termsAccepted: boolean };
+  gift_card_signup: { walletId: string; email: string; termsAccepted: boolean };
   gift_card_open_terms: {  };
   gift_card_verify_email: { walletId: string; code: string };
   gift_card_sign_in: { walletId: string; account: string | null };
@@ -6231,7 +6231,7 @@ export type CommandArgs = {
   explore_atms: { query: AtmQuery };
   explore_places: { text: string };
   explore_territories: {  };
-  explore_logo: { merchantId: string };
+  explore_logo: { merchantId: string; ctx: boolean; piggy: boolean };
   explore_open: { kind: RowKind; id: number; action: ExploreAction };
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };

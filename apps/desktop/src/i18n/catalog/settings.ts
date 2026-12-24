@@ -245,8 +245,8 @@ export const settings = {
         other: "{count} address-book labels were not imported.",
       },
       scriptsNotImported: {
-        one: "{count} script was not imported.",
-        other: "{count} scripts were not imported.",
+        one: "{count} script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+        other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
       },
       invalidSeedHex: "Enter a 64-byte HD seed (128 hexadecimal digits).",
       invalidXprv: "This is not an extended private key (tprv or xprv) of this network.",

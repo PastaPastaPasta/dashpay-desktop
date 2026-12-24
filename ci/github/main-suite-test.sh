@@ -15,7 +15,7 @@ set -euo pipefail
 case $2 in
   */jobs\?*) id=${2#*/runs/}; file=$FAKE/jobs-${id%%/*} ;;
   *status=success*) file=$FAKE/tested ;;
-  *created=*) file=$FAKE/recent ;;
+  *created=*) file=$FAKE/recent; echo "$2" > "$FAKE/asked" ;;
   *) exit 1 ;;
 esac
 jq -r "$4" "$file"
@@ -34,7 +34,7 @@ echo '{"jobs":[{"name":"Rust tests (Linux), library shard 1 of 3","conclusion":n
 for id in 1 2 3; do cp "$work/full" "$work/jobs-$id"; done
 for id in 11 12; do cp "$work/small" "$work/jobs-$id"; done
 
-suite() { # suite <name> <want> <event> "<runs of the last four hours>" "<green runs of this commit>"
+suite() { # suite <name> <want> <event> "<runs of the last eight hours>" "<green runs of this commit>"
   local got
   # shellcheck disable=SC2086
   runs $4 > "$work/recent"
@@ -43,8 +43,11 @@ suite() { # suite <name> <want> <event> "<runs of the last four hours>" "<green 
   got=$(GITHUB_EVENT_NAME=$3 "$here/main-suite.sh" 2> /dev/null)
   if [[ $got == "$2" ]]; then echo "ok: $1"; else echo "FAIL: $1: expected $2, got $got"; fail=1; fi
 }
-suite "a push after four hours without a full run" full push "" ""
-suite "only small runs in the last four hours" full push "11:push:success 12:push:failure" ""
+suite "a push after eight hours without a full run" full push "" ""
+asked=$(sed -E 's/.*created=%3E%3D([^&]*).*/\1/' "$work/asked")
+hours=$(jq -rn --arg t "$asked" '(now - ($t | fromdate)) / 3600 * 10 | round / 10')
+if [[ $hours == 8 ]]; then echo "ok: it reads eight hours of runs"; else echo "FAIL: it reads $hours hours of runs, not 8"; fail=1; fi
+suite "only small runs in the last eight hours" full push "11:push:success 12:push:failure" ""
 suite "a full run is under way" small push "11:push:success 2:push:null" ""
 suite "the last full run passed" small push "2:schedule:success" ""
 suite "the last full run failed" full push "2:push:failure" ""

@@ -36,7 +36,7 @@ const OWN_STATE_FILES: [(&str, &[&str]); 7] = [
     ),
     ("send/approval.rs", &["self.state()"]),
     ("send/contact.rs", &["self.state()"]),
-    ("send/mod.rs", &["self.state()"]),
+    ("send/mod.rs", &["self.state()", "this.state()"]),
     ("send/psbt.rs", &["this.state()"]),
 ];
 
