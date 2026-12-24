@@ -433,7 +433,7 @@ fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
     let menu = Menu::new(app)?;
     let mut shown: Vec<Retitle> = Vec::new();
     let (mut lock, mut discreet) = (None, None);
-    for (title, entries) in bar(mac) {
+    for (at, (title, entries)) in bar(mac).into_iter().enumerate() {
         let mut sub = SubmenuBuilder::new(app, say(title));
         for entry in entries {
             sub = match entry {
@@ -472,8 +472,13 @@ fn layout<R: Runtime>(app: &AppHandle<R>, mac: bool) -> tauri::Result<Menu<R>> {
         }
         let sub = sub.build()?;
         menu.append(&sub)?;
+        let within = menu.clone();
         shown.push(Arc::new(move || {
             let _ = sub.set_text(say(title));
+            // GTK draws a title in the bar once: put in again, it is drawn anew.
+            if cfg!(target_os = "linux") && within.remove(&sub).is_ok() {
+                let _ = within.insert(&sub, at);
+            }
         }));
     }
     follow("bar", shown);
