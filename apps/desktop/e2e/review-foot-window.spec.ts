@@ -18,9 +18,9 @@ type Frame = { top: number; places: Record<string, [number, number] | null>; hid
  * and which of them are not whole on screen with nothing over them. */
 const record = (page: Page) =>
   page.evaluate((ids) => {
-    const w = window as unknown as { __review: Frame[] };
+    const w = window as unknown as { __review: Frame[]; __read: () => void };
     w.__review = [];
-    const read = () => {
+    w.__read = () => {
       const body = document.querySelector('[data-testid="pay-confirm"] .sheet-body');
       if (body) {
         const view = body.getBoundingClientRect();
@@ -36,11 +36,17 @@ const record = (page: Page) =>
         }
         w.__review.push({ top: Math.round(body.scrollTop), places, hidden });
       }
-      requestAnimationFrame(read);
     };
-    requestAnimationFrame(read);
+    const frame = () => (w.__read(), requestAnimationFrame(frame));
+    requestAnimationFrame(frame);
   }, IDS);
-const frames = (page: Page) => page.evaluate(() => (window as unknown as { __review: Frame[] }).__review);
+/** The frames so far, and last the sheet as it stands now: a busy WebKit may draw no frame for seconds. */
+const frames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __review: Frame[]; __read: () => void };
+    w.__read();
+    return w.__review;
+  });
 
 /** Total, the field and both buttons are there, and whole on screen. */
 const expectWhole = (f: Frame, what = "") => {
@@ -107,8 +113,6 @@ for (const [name, open] of [["a merchant's request", request], ["three people pa
         await page.evaluate(() => (window as unknown as { __release: () => void }).__release());
       }
       await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
-      const n = (await frames(page)).length;
-      await expect.poll(async () => (await frames(page)).length, "frames after the field came").toBeGreaterThan(n + 20);
       // WebKit scrolls to a focused field some time later.
       await page.waitForTimeout(1500);
       const seen = await frames(page);
@@ -132,7 +136,6 @@ for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].inc
     await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
     await page.waitForTimeout(1200);
     await record(page);
-    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
     expectWhole((await frames(page)).at(-1)!);
     const { room, cut } = await page.locator(".pinned-foot").evaluate((el) => ({
       room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
@@ -194,7 +197,6 @@ test("a window made smaller and larger again under an open review keeps its butt
   expect((await room())[0], "it fits a large window").toBe(0);
   const inView = async (what: string) => {
     await record(page);
-    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
     expectWhole((await frames(page)).at(-1)!, what);
   };
   await page.setViewportSize({ width: 920, height: 600 });

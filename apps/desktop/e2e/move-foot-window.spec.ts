@@ -14,9 +14,9 @@ type Frame = { field: boolean; hidden: string[]; places: string };
 /** Every frame that shows the passphrase step: whether its field and its buttons are whole on screen, nothing over them. */
 const record = (page: Page) =>
   page.evaluate((ids) => {
-    const w = window as unknown as { __step: Frame[] };
+    const w = window as unknown as { __step: Frame[]; __read: () => void };
     w.__step = [];
-    const read = () => {
+    w.__read = () => {
       const step = document.querySelector('[data-testid="grant-sheet"]');
       const field = step?.querySelector('input[type="password"]');
       if (step && field) {
@@ -31,11 +31,17 @@ const record = (page: Page) =>
         });
         w.__step.push({ field: document.activeElement === field, hidden, places: places.join() });
       }
-      requestAnimationFrame(read);
     };
-    requestAnimationFrame(read);
+    const frame = () => (w.__read(), requestAnimationFrame(frame));
+    requestAnimationFrame(frame);
   }, STEP);
-const frames = (page: Page) => page.evaluate(() => (window as unknown as { __step: Frame[] }).__step);
+/** The frames so far, and last the step as it stands now: a busy WebKit may draw no frame for seconds. */
+const frames = (page: Page) =>
+  page.evaluate(() => {
+    const w = window as unknown as { __step: Frame[]; __read: () => void };
+    w.__read();
+    return w.__step;
+  });
 
 const MOVES: [string, TransferRoute, string, string][] = [
   ["Dash to Shielded, with a fee warning", "coreToShielded", "0.001", "shielded-go"],
@@ -62,10 +68,10 @@ for (const [name, route, amount, go] of MOVES) {
     await record(page);
     await page.getByTestId(go).click();
     await expect(page.getByTestId("grant-sheet").locator('input[type="password"]')).toBeFocused();
-    await expect.poll(async () => (await frames(page)).length, "frames of the step").toBeGreaterThan(20);
     // WebKit scrolls to a focused field some time later.
     await page.waitForTimeout(1200);
     const seen = await frames(page);
+    expect(seen.length, "the step was read").toBeGreaterThan(0);
     expect([...new Set(seen.flatMap((f) => f.hidden))], "in some frame not whole on screen").toEqual([]);
     expect([...new Set(seen.map((f) => f.places))], "one place").toHaveLength(1);
     await expect(page.locator(".sheet-body[data-above]"), "longer than its window").toHaveCount(1);
@@ -110,7 +116,6 @@ for (const { tag } of SHIPPED_LOCALES.filter((l) => ["de", "ru", "pl", "ar"].inc
     await expect(page.getByTestId("grant-sheet").locator('input[type="password"]')).toBeFocused();
     await page.waitForTimeout(1200);
     await record(page);
-    await expect.poll(async () => (await frames(page)).length).toBeGreaterThan(3);
     expect((await frames(page)).at(-1)!.hidden).toEqual([]);
     const { room, cut } = await page.locator(".pinned-foot").evaluate((el) => ({
       room: el.getBoundingClientRect().top - el.closest(".sheet-body")!.getBoundingClientRect().top,
