@@ -171,7 +171,8 @@ impl TxDraft {
 
     /// The terms of the payment the draft makes as it stands, for its
     /// approval. Reads which change address is the wallet's; nothing is
-    /// planned, signed or reserved.
+    /// signed or reserved. The fee taken out of the amount takes a plan, and
+    /// without one there are no terms, for the reason `estimate` gives.
     pub async fn terms(self: &Arc<Self>) -> Result<PaymentTerms, EngineError> {
         let state = self.state().clone();
         if state.recipients.is_empty() {
@@ -188,10 +189,10 @@ impl TxDraft {
             }
         };
         let asked: u64 = state.recipients.iter().map(|r| r.amount).sum();
-        // Of the state the id is of, whatever the draft says meanwhile. Coins
-        // that don't suffice are the prepare's to refuse.
+        // Of the state the id is of, whatever the draft says meanwhile. What
+        // the payee would get is not known without a plan: no terms then.
         let amount = match state.recipients.iter().any(|r| r.subtract_fee) {
-            true => (self.estimate_as(Some(state.clone())).await).map_or(asked, |e| e.total_sent),
+            true => self.estimate_as(Some(state.clone())).await?.total_sent,
             false => asked,
         };
         let address = |a: &Address| PaymentPayee::Address(a.to_string());
@@ -294,7 +295,7 @@ impl NetworkSession {
             let outflow = owned
                 .outflow(&psbt)
                 .ok_or(super::psbt::PsbtFailure::FeeUnknown)?;
-            let paid: Vec<_> = (psbt.unsigned_tx.output.iter())
+            let paid: Vec<&dashcore::TxOut> = (psbt.unsigned_tx.output.iter())
                 .zip(&owned.outputs_mine)
                 .filter(|(_, mine)| !**mine)
                 .map(|(o, _)| o)
@@ -304,11 +305,18 @@ impl NetworkSession {
                 0 => outflow,
                 paid => paid.min(outflow),
             };
+            // A data output that takes Dash is one more to share the amount
+            // with, after those it pays; on its own it is nobody to name.
+            let mut named = paid;
+            named.retain(|o| o.value > 0 || !o.script_pubkey.is_op_return());
+            named.sort_by_key(|o| o.script_pubkey.is_op_return());
+            if named.iter().all(|o| o.script_pubkey.is_op_return()) {
+                named.clear();
+            }
             Ok(PaymentTerms {
                 id: psbt_id(network, &wallet, &psbt),
                 wallet,
-                payees: (paid.iter())
-                    .filter(|o| !o.script_pubkey.is_op_return())
+                payees: (named.iter())
                     .map(|o| {
                         PaymentPayee::Address(
                             Address::from_script(&o.script_pubkey, network)

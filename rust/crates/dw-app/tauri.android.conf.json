@@ -11,7 +11,10 @@
     ]
   },
   "bundle": {
-    "resources": []
+    "resources": [],
+    "android": {
+      "minSdkVersion": 29
+    }
   },
   "plugins": {
     "deep-link": {

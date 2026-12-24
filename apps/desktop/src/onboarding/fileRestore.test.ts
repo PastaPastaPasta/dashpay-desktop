@@ -1,6 +1,7 @@
 // Restore from a file during setup: a backup or a Dash Core file instead of a phrase. The vault's
 // passphrase comes last, as a phrase restore's does, and nothing is read or stored before Restore.
 
+import { pinCredential } from "../app/pin";
 import { describe, expect, it, vi } from "vitest";
 import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { CoreImportReport, ImportOptions, WalletFileInfo } from "../api/generated/types";
@@ -78,8 +79,27 @@ describe("onboarding: restore from a file", () => {
     expect(files.restores).toEqual([{ path: BACKUP, passphrase: BACKUP_PASS, vault: "unlocked" }]);
     expect(model.step).toBe("done");
     expect(model.walletId).toBe(WALLET_A);
-    expect(model.restoredCount).toBe(2);
+    expect(model.restoredIds).toHaveLength(2);
     expect(model.keepsVaultChoice).toBe(false);
+  });
+
+  it("a phone's PIN and the Face ID asked for with it are on after the restore, and also when the file is refused", async () => {
+    for (const passphrase of [BACKUP_PASS, "wrong"]) {
+      const world = new FakeWorld();
+      world.status = status({ state: "noVault", encrypted: false });
+      const enrolled: string[] = [];
+      Object.assign(world, { setPinBiometric: async (pin: string) => void enrolled.push(pin) });
+      const { model } = make(world);
+      await model.startFileRestore();
+      await model.file!.inspect(BACKUP);
+      await model.restoreFromFile(passphrase, "");
+      await model.choosePin("258036", true);
+      expect(enrolled).toEqual([]);
+      await model.answerBiometric(true);
+      expect(model.step).toBe(passphrase === BACKUP_PASS ? "done" : "restoreFile");
+      expect(world.creates).toEqual([pinCredential("258036")]);
+      expect(enrolled).toEqual([pinCredential("258036")]);
+    }
   });
 
   it("a wrong backup passphrase goes back to the file with the vault kept; the next try restores", async () => {

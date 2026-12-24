@@ -2,15 +2,18 @@ import { useCallback, useSyncExternalStore } from "react";
 import type { BitrefillMerchant } from "../../api/generated/types";
 import { giftFavoritesKey, readGiftFavorites, writeGiftFavorites } from "../../app/walletLocalState";
 import { useGiftCountry } from "./country";
-import { cleanOrderMerchantName, merchantMatchKey, type UnifiedMerchant, type UnifiedOrder } from "./model";
+import { BESIDE, cleanOrderMerchantName, merchantMatchKey, type UnifiedMerchant, type UnifiedOrder } from "./model";
 
-// Only Bitrefill and PiggyCards split same-name products into separate rows. The first
+// Bitrefill and PiggyCards split same-name products into separate rows. The first
 // one in stock gets the bare catalog key, so that key cannot identify either product.
+// A CardsRelay card beside one in another currency keeps its name's key without the suffix.
+const storeKey = (merchant: UnifiedMerchant) => `merchant:${merchant.key.replace(BESIDE, "")}`;
+
 function favoriteKeys(merchant: UnifiedMerchant): string[] {
   const keys: string[] = [];
   if (merchant.bitrefill) keys.push(`bitrefill:${encodeURIComponent(merchant.bitrefill.id)}`);
   if (merchant.piggy) keys.push(`piggy:${encodeURIComponent(merchant.piggy.brand.id)}`);
-  if (merchant.ctx || merchant.cardsrelayOffers.length) keys.push(`merchant:${merchant.key}`);
+  if (merchant.ctx || merchant.cardsrelayOffers.length) keys.push(storeKey(merchant));
   return keys;
 }
 
@@ -21,7 +24,7 @@ function matchesFavorite(entry: string, keys: string[], merchant: UnifiedMerchan
   const saved = entry.split("|");
   // Follow the product if it moved to a separate row. If it left the catalog,
   // the CTX or CardsRelay offer still identifies the store.
-  const store = `merchant:${merchant.key}`;
+  const store = storeKey(merchant);
   if (keys.includes(store) && saved.includes(store) && saved.some((id) => id.startsWith("bitrefill:"))) {
     return !merchant.otherBitrefillIds?.some((id) => saved.includes(`bitrefill:${encodeURIComponent(id)}`));
   }
@@ -54,7 +57,7 @@ export function merchantSections(
       const key = merchantMatchKey(cleanOrderMerchantName(order.merchantName));
       const merchant = order.bitrefillId
         ? merchants.find((m) => m.bitrefill?.id === order.bitrefillId)
-        : merchants.find((m) => m.key === key);
+        : merchants.find((m) => (m.key === key || m.key === key + BESIDE) && m.currency === order.currency);
       if (!merchant || merchant.currency !== order.currency || pinnedKeys.has(merchant.key)) continue;
       pinned.push(merchant);
       pinnedKeys.add(merchant.key);
@@ -125,7 +128,7 @@ export function migrateGiftFavorites(key: string, merchants: readonly UnifiedMer
   // one of them has since gone out of stock and no longer has a catalog row.
   const ambiguous = new Set(bitrefill.filter((m) => !m.inStock).map((m) => merchantMatchKey(m.name)));
   for (const m of merchants) {
-    if (m.key.includes("#")) ambiguous.add(m.key.split("#")[0]);
+    if (m.key.includes("#") && !m.key.endsWith(BESIDE)) ambiguous.add(m.key.split("#")[0]);
   }
   const next = new Set(previous);
   for (const entry of legacy) {

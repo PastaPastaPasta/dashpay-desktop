@@ -778,6 +778,9 @@ export function Pay({
       : targetWalletId !== null
         ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
         : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+  const summed = typeof duffs === "number" && more.every((r) => r.amount !== null)
+    ? [{ address: contact === null && address?.route === "core" ? address.address : null, amount: duffs, subtractFee }, ...more.map((r) => ({ address: r.recipient?.address ?? null, amount: r.amount!, subtractFee: r.subtractFee }))]
+    : [];
   const rowsSettled = more.every((r) => r.settled);
   const moreRecipients = more.every((r) => r.recipient !== null) ? more.map((r) => r.recipient!) : null;
   const spec = draftSpec(recipient, advanced, multi ? (rowsSettled ? moreRecipients : null) : []);
@@ -1209,7 +1212,7 @@ export function Pay({
             )}
             {(coinsChosen || (routeSource === "core" && routeCoinsShown)) && (
               <div className="pay-options" data-testid="pay-route-coins">
-                <RouteCoins walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} payAmount={null} />
+                <RouteCoins walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} recipients={[]} />
               </div>
             )}
             {coreForm && (
@@ -1283,7 +1286,7 @@ export function Pay({
                     )}
                     {phoneSheet === "advanced" && !balance.active && (
                       <Sheet title={t("pay.form.advanced")} width="small" testId="pay-more-options" onClose={() => setPhoneSheet(null)}>
-                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                        <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} recipients={summed} />
                         {contact === null && (
                           <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                             setPhoneSheet(null);
@@ -1341,7 +1344,7 @@ export function Pay({
                 </div>
                 {!balance.active && (
                   <div className="pay-options-panel" id={`${instance}-advanced`} role="group" aria-labelledby={`${instance}-advanced-toggle`} data-testid="pay-more-options" hidden={!optionsShown}>
-                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} payAmount={typeof duffs === "number" && more.every((r) => r.amount !== null) ? [duffs, ...more.map((r) => r.amount!)] : null} />
+                    <CoinControl trezor={trezor} walletId={walletId} network={network} advanced={advanced} onChange={setAdvanced} fee={estimate.data && spec ? estimate.data.fee : null} recipients={summed} />
                     {contact === null && (
                       <UnsignedPsbt watchOnly={unsignedOnly} why={reviewBlockedReason(ready, [addrError, inputProblem, fieldError("address"), amount.fiat.error, amount.error, fieldError("amount"), max.error, general], !!spec)} onCreate={() => {
                         closeOptions();

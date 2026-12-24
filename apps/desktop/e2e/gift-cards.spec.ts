@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectNoCreateUnsigned, expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, pauseSoon, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -242,7 +242,7 @@ async function openConfirmation(page: Page) {
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");
@@ -848,6 +848,7 @@ test("a CTX order this wallet can't pay says so, with no new price to buy", asyn
 });
 
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
+  test.slow(); // the whole purchase comes first: up to 30 s in a busy WebKit
   await page.clock.install();
   await signIn(page, "dark");
   await page.getByTestId("sidebar-settings").click();
@@ -871,9 +872,12 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
   await expect(page.getByTestId("gift-fulfilling")).toContainText("Payment sent — issuing your gift card");
 
-  // At 7 seconds, progress bar reaches ~90%.
+  // At 7 seconds, progress bar reaches ~90%. The page's clock stands still meanwhile: running on, it left the 90 after 0.2 s.
+  await pauseSoon(page);
   await page.clock.fastForward(7_000);
-  await expect(page.getByTestId("gift-fulfilling-bar")).toHaveAttribute("aria-valuenow", "90");
+  const bar = async () => Number(await page.getByTestId("gift-fulfilling-bar").getAttribute("aria-valuenow"));
+  await expect.poll(bar).toBeGreaterThanOrEqual(90);
+  expect(await bar(), "not done yet").toBeLessThanOrEqual(98);
 
   // Past 30 seconds, the grace window finishes and shows the delayed processing follow-up.
   await page.clock.fastForward(24_000);

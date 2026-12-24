@@ -293,7 +293,8 @@ button.explore-row:hover {
   line-height: var(--dw-type-footnote-line);
 }
 
-.explore-buy .explore-row-sub {
+.explore-buy .explore-row-sub,
+.explore-row-sub.is-whole {
   display: block;
   -webkit-line-clamp: none;
 }
@@ -695,6 +696,7 @@ button.explore-row:hover {
 }
 
 .explore-seller {
+  flex-wrap: wrap;
   justify-content: space-between;
 }
 
@@ -732,6 +734,7 @@ button.explore-row:hover {
 .explore-seller-end {
   display: flex;
   flex: none;
+  margin-inline-start: auto;
   align-items: center;
   gap: var(--dw-space-xs);
 }
