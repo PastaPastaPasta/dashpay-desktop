@@ -47,7 +47,7 @@ export function Checkout({
   const [relayError, setRelayError] = useState<string | null>(null);
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id), network, order.expiresAt, { provider: "piggy", order: order.id, duffs: invoice.duffs });
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id), network, order.expiresAt, { purchase: { provider: "piggy", order: order.id, duffs: invoice.duffs } });
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {

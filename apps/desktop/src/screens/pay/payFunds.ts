@@ -107,7 +107,7 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
   const b: Backend = useBackend();
   const client = useQueryClient();
   const fmt = useFormats(network);
-  const both = useShieldedFunding(walletId, draft, network, expiresAt, moved);
+  const both = useShieldedFunding(walletId, draft, network, expiresAt, { moved });
   const live = useRef({ draft, both, expiresAt, fmt, moved });
   live.current = { draft, both, expiresAt, fmt, moved };
   /** The draft holds to the coins of a move until its next estimate. */

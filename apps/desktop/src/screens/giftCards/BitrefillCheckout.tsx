@@ -45,7 +45,7 @@ export function BitrefillCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, "bitrefill"), network, order.expiresAt, { provider: "bitrefill", order: order.id, duffs: invoice.duffs });
+  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, "bitrefill"), network, order.expiresAt, { purchase: { provider: "bitrefill", order: order.id, duffs: invoice.duffs } });
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);
   useEffect(() => {
