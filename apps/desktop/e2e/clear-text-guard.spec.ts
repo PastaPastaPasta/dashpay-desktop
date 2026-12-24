@@ -50,6 +50,26 @@ for (const [name, { scenario, field, text, open }] of Object.entries(FIELDS)) {
     await expect(page.getByTestId(field)).toHaveValue(text);
   });
 
+  test(`${name}: an OS without such a protection shows it`, async ({ page }) => {
+    await start(page);
+    await page.evaluate(() => (window.__dwFixture!.world.captureUnavailable = true));
+    await page.getByTestId(field).fill(text);
+    await expect.poll(() => dots(page)).toBe(false);
+  });
+
+  test(`${name}: emptied and filled again, a secret is dots until the window is protected again`, async ({ page }) => {
+    await start(page);
+    await page.getByTestId(field).fill(text);
+    await expect.poll(() => dots(page)).toBe(false);
+    await page.getByTestId(field).fill("");
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.shellSync?.secretShown)).toBe(false);
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("shell_sync"));
+    await page.getByTestId(field).fill(text);
+    expect(await dots(page)).toBe(true);
+    await release.evaluate((f) => f());
+    await expect.poll(() => dots(page)).toBe(false);
+  });
+
   test(`${name}: a secret stays dots when the window can't be protected now`, async ({ page }) => {
     await start(page);
     await page.evaluate(() => window.__dwFixture!.fail("shell_sync", "none"));
