@@ -115,7 +115,7 @@ export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) 
         const tile = getComputedStyle(title.parentElement!);
         const room = px(tile.width) - px(tile.paddingInlineStart) - px(tile.paddingInlineEnd) - px(tile.borderInlineStartWidth) - px(tile.borderInlineEndWidth);
         const { width, height, lineHeight } = getComputedStyle(title);
-        return px(width) <= room + 0.1 && (title.scrollWidth <= title.clientWidth || title.scrollWidth <= room) && px(height) < 2.5 * px(lineHeight);
+        return px(width) <= room + 0.1 && px(height) < 2.5 * px(lineHeight);
       });
     const fit = () => {
       const now = [el.clientWidth, getComputedStyle(document.documentElement).fontSize, ...titles.map((title) => title.textContent)].join("|");
@@ -145,16 +145,7 @@ export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) 
     fit();
     const seen = new ResizeObserver(fit);
     for (const box of [el, ...titles]) seen.observe(box);
-    // Letters that come late change a name's width, but not the box of one on two lines.
-    const again = () => {
-      fitted.current = "";
-      fit();
-    };
-    document.fonts?.addEventListener("loadingdone", again);
-    return () => {
-      seen.disconnect();
-      document.fonts?.removeEventListener("loadingdone", again);
-    };
+    return () => seen.disconnect();
   });
 }
 

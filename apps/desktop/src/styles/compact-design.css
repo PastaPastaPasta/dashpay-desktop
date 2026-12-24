@@ -765,7 +765,9 @@
   line-height: var(--ph-footnote-line);
 }
 
+/* Never narrower than its longest word, so that useTitleFit sees one that is too long, its letters come late or not. */
 [data-layout="compact"] [data-wraps] .shortcut-title {
+  min-width: min-content;
   max-width: 100%;
   line-height: 1.3;
   text-wrap: balance;

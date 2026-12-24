@@ -53,6 +53,16 @@ const read = (page: Page, row: string) =>
     return { wrong, lines: Math.max(...drawn.map((d) => d.lines)), size: drawn[0].size };
   });
 
+/** `read`, once the names have their letters: a script's font may come a moment after its first word is drawn. */
+async function readWhole(page: Page, row: string) {
+  let now = await read(page, row);
+  for (let tries = 0; now.wrong.length > 0 && tries < 15; tries++) {
+    await page.waitForTimeout(100);
+    now = await read(page, row);
+  }
+  return now;
+}
+
 for (const bar of BARS)
   for (const width of [320, 360, 390])
     for (const scale of [1, 1.3, 1.5])
@@ -65,7 +75,7 @@ for (const bar of BARS)
           await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
           await expect(page.locator("html")).toHaveAttribute("lang", lang);
           await settle(page);
-          const { wrong, lines } = await read(page, "shortcut-card");
+          const { wrong, lines } = await readWhole(page, "shortcut-card");
           found.push(...wrong.map((what) => `${lang}: ${what}`));
           if (bar === BARS[0] && lang === "en" && lines > 1) found.push("en: a name takes two lines");
         }
@@ -86,7 +96,7 @@ for (const [width, scale, bar] of [320, 390].flatMap((w) => [1, 1.5].flatMap((s)
       await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
       await settle(page);
-      found.push(...(await read(page, "shortcut-slots")).wrong.map((what) => `${lang}: ${what}`));
+      found.push(...(await readWhole(page, "shortcut-slots")).wrong.map((what) => `${lang}: ${what}`));
     }
     expect(found).toEqual([]);
   });
@@ -103,7 +113,7 @@ for (const bar of BARS)
       await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
       await expect(page.locator("html")).toHaveAttribute("lang", lang);
       await settle(page);
-      found.push(...(await read(page, "shortcut-card")).wrong.map((what) => `${lang}: ${what}`));
+      found.push(...(await readWhole(page, "shortcut-card")).wrong.map((what) => `${lang}: ${what}`));
     }
     expect(found).toEqual([]);
   });
