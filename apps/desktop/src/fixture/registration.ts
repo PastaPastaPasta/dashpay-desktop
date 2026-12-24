@@ -340,6 +340,7 @@ function shieldedDenomination(credits: bigint): bigint {
 /** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
  * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
+  if (s?.quoteFails) throw fail("platform.unavailable", "the Shielded balance could not be read");
   const { contested, credits } = shieldedNameCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
   const denomination = readiness.denomination === null ? 0n : BigInt(readiness.denomination);

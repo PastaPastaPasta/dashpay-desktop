@@ -78,6 +78,16 @@ export const JOIN_STATES: Record<string, { scenario: string; extra?: string; go:
       await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
     },
   },
+  "join-step-shielded-unread": {
+    scenario: "dashpay-no-identity-mainnet",
+    go: async (page) => {
+      await setDash(page, 0);
+      await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.quoteFails = true));
+      await join(page);
+      await press(page)("join-create");
+      await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.");
+    },
+  },
   "registration-not-found": {
     scenario: "dashpay-no-identity",
     go: async (page) => {

@@ -10,7 +10,7 @@ import { newPlatformWorld } from "../fixture/pending";
 import { newShieldedWorld, type ShieldedWorld } from "../fixture/shielded";
 import { FIXTURE_NOW, secs } from "../fixture/wallet";
 import { dashpayKeys, platformSourceOf } from "./queries";
-import { READINESS_FAILED } from "./status";
+import { READINESS_FAILED, SHIELDED_NOT_OFFERED } from "./status";
 import { LIVE_SOURCES, PAY_WITH_COPY, PRIVACY_COPY, payWithRows, platformFunds, platformReason, privacyHeading, privacyStep, shieldedReason, type PayWithInputs, type PaySource } from "./payWith";
 
 const amount = (duffs: number) => `${duffs / 1e8} Dash`;
@@ -275,7 +275,7 @@ describe("Make your username private (F19, mobile parity)", () => {
   it("with the Dash wallet short too, never suggests shielding: Platform pays, or nothing can", () => {
     const poor = { core: { availableDuffs: 0, totalDuffs: 3_002_260 }, readiness: readiness("balance"), shieldedDuffs: 0 };
     const refused = { error: appError("platform.insufficient_credits", { kind: "credits", needed: "1", available: "0" }) };
-    for (const i of [poor, { ...poor, core: { availableDuffs: 1_500_000, totalDuffs: 3_002_260 }, shieldedDuffs: 2_000_000 }, { ...poor, readiness: READINESS_FAILED }, { ...poor, live: new Set<PaySource>(["core", "shielded"]) }, { ...poor, live: new Set<PaySource>(["core"]) }]) {
+    for (const i of [poor, { ...poor, core: { availableDuffs: 1_500_000, totalDuffs: 3_002_260 }, shieldedDuffs: 2_000_000 }, { ...poor, readiness: SHIELDED_NOT_OFFERED }, { ...poor, live: new Set<PaySource>(["core", "shielded"]) }, { ...poor, live: new Set<PaySource>(["core"]) }]) {
       const s = step({ ...i, platform: refused });
       expect(s.kind).toBe("short");
       expect(privacyHeading(s)).toEqual({ title: "Pay for your username" });
@@ -288,6 +288,13 @@ describe("Make your username private (F19, mobile parity)", () => {
     expect(step({ ...poor, readiness: null }).kind).toBe("loading");
     // A Platform balance that could not be read is no refusal: both, and why neither can pay now.
     expect(sources({ ...poor, platform: { error: appError("platform.unavailable") } })).toMatchObject({ rows: [{ source: "core" }, { source: "platform", reason: "Dash Platform did not answer. Try again." }], preselect: null });
+    // Nor is a Shielded one: it is listed with that, beside whatever can pay.
+    const unread = { ...poor, readiness: READINESS_FAILED };
+    const why = { source: "shielded", reason: "Dash Platform did not answer. Try again." };
+    expect(sources({ ...unread, platform: refused })).toMatchObject({ rows: [why, { source: "core" }], preselect: null });
+    expect(sources(unread)).toMatchObject({ rows: [why, { source: "platform" }], preselect: null });
+    expect(sources({ ...unread, platform: { error: appError("platform.unavailable") } }).rows.map((r) => r.source)).toEqual(["shielded", "core", "platform"]);
+    expect(step({ ...unread, platform: refused, live: new Set<PaySource>(["core"]) }).kind).toBe("short");
     // Enough in Shielded that has to wait: the wait, with nothing to shield or pay from the Dash wallet.
     for (const check of ["rested", "poolSize", "noUnsettledSpend"] as const) expect(tip({ ...poor, readiness: readiness(check, 1_700_000_000), shieldedDuffs: 2e8, platform: refused }).corePays).toBe(false);
     expect(tip({ readiness: readiness("balance"), shieldedDuffs: 0 }).corePays).toBe(true);

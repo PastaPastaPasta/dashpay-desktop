@@ -25,7 +25,7 @@ import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, usePlatformSource, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuoteRead } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
 import { foundModel, holdsIdentity, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
-import { COPY, isWaitingForSync, JOIN_COPY, joinModel, shieldedFunds, shortfallRoom, type CardActionKind, type Funds } from "../../dashpay/status";
+import { COPY, isWaitingForSync, JOIN_COPY, joinModel, READINESS_FAILED, shieldedFunds, shortfallRoom, type CardActionKind, type Funds } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
@@ -227,7 +227,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const [roomKept, setRoomKept] = useState(false);
   if (!roomKept && (shortfall !== null || join?.open === "unknown")) setRoomKept(true);
   // Shielded funds that will pay, or may: resting, on their way, held by an earlier payment, or not scanned yet.
-  const showReadiness = join !== null && (funds.shielded === "yes" || funds.shielded === "unknown" || pools.shieldedHold !== null);
+  const showReadiness = join !== null && readiness !== READINESS_FAILED && (funds.shielded === "yes" || funds.shielded === "unknown" || pools.shieldedHold !== null);
   const receiveDash = tr("dashpay.topUp.shortfall.receive");
   const receives = shortfall?.kind === "add";
   // Enough is there or on its way: Create username waits for it, and keeps the focus meanwhile.
