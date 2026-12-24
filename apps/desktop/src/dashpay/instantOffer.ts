@@ -55,10 +55,10 @@ export function voteDuration(network: NetworkKind, ms?: number | null): string {
 }
 
 /** How long the vote on a name runs from now: a whole vote for one nobody asked for yet, an open
- * contest's time left; `null` when that is not known. */
+ * contest's time left; `null` when that is not known, or when nobody new gets in. */
 export function voteLeft(network: NetworkKind, availability: NameAvailability | undefined, now = Date.now() / 1000): string | null {
   if (availability?.kind === "available") return voteDuration(network, availability.votePollMs);
-  if (availability?.kind === "contestOpen" && availability.endsAt !== null && availability.endsAt > now) return spanLong(availability.endsAt - now);
+  if (availability?.kind === "contestOpen" && availability.joinable && availability.endsAt !== null && availability.endsAt > now) return spanLong(availability.endsAt - now);
   return null;
 }
 

@@ -1,0 +1,118 @@
+// A username vote takes new contenders only at its start: what the name step, Confirm and a stopped or paid
+// registration say once it is closed, or could not be read, whatever pays.
+
+import { describe, expect, it } from "vitest";
+import type { AppError, NameAvailability, RegistrationStatus, UsernameCheck } from "../api/generated/types";
+import { claimErrorText } from "./claim";
+import { voteLeft } from "./instantOffer";
+import { availabilityLine, canChoose, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
+
+const CLOSED = "The vote on this username is closed. Choose another one.";
+const UNCHECKED = "The vote on this username couldn't be checked. Try again.";
+const NOTHING_PAID = "The vote on this username is closed. Nothing was paid. Choose another one.";
+
+const NOW = 1_800_000_000;
+const check = (contested: boolean): UsernameCheck => ({ valid: true, normalized: "x", contested, rules: [] });
+const contest = (joinable: boolean | null, endsAt: number | null = NOW + 86_400): NameAvailability => ({ kind: "contestOpen", endsAt, contenders: 1, joinable });
+const amount = (duffs: number) => `${duffs}`;
+const error = (code: AppError["code"]): AppError => ({ code, message: "", data: null });
+
+const row = (r: Partial<RegistrationStatus>): RegistrationStatus => ({
+  draft: "1",
+  phase: "failed",
+  identityOnly: false,
+  label: "alice",
+  temporaryLabel: null,
+  identity: null,
+  txid: null,
+  waiting: null,
+  holdsKey: false,
+  running: false,
+  fundsCommitted: false,
+  contestEndsAt: null,
+  failure: null,
+  nameFailure: null,
+  profileFailure: null,
+  invitation: null,
+  fromPlatform: false,
+  fromShielded: false,
+  createdAt: 0,
+  updatedAt: 0,
+  ...r,
+});
+const I: ScreenInputs = { contestPending: false, contestEndsAt: null, date: String, amount, discreet: false };
+const INVITATION = { linkId: "l", inviter: null, requestFailure: null };
+
+describe("the name step", () => {
+  const vote = { duration: "2 weeks", fee: "0.25 DASH" };
+
+  it("a closed vote, or one that is over: no way on, and neither its length nor its fee", () => {
+    for (const closed of [contest(false), contest(false, null)]) {
+      expect(availabilityLine(check(true), closed, false, undefined, vote)).toEqual({ text: CLOSED, tone: "problem" });
+      expect(canChoose(check(true), closed, false)).toBe(false);
+      expect(voteLeft("mainnet", closed, NOW)).toBeNull();
+    }
+  });
+
+  it("a vote that could not be read: no way on until it is", () => {
+    const unread: NameAvailability[] = [contest(null, null), { kind: "unknown" }];
+    for (const a of unread) {
+      expect(availabilityLine(check(true), a, false, undefined, vote), a.kind).toEqual({ text: UNCHECKED, tone: "problem" });
+      expect(canChoose(check(true), a, false), a.kind).toBe(false);
+    }
+  });
+
+  it("an open vote, and the wallet's own: as before", () => {
+    expect(availabilityLine(check(true), contest(true), false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 DASH.");
+    expect(canChoose(check(true), contest(true), false)).toBe(true);
+    expect(voteLeft("mainnet", contest(true), NOW)).toBe("1 day");
+  });
+
+  it("an ordinary name nobody could look up goes on, as before", () => {
+    expect(availabilityLine(check(false), { kind: "unknown" }, false)?.text).toBe("Could not check availability. You can still continue.");
+    expect(canChoose(check(false), { kind: "unknown" }, false)).toBe(true);
+  });
+});
+
+describe("a refusal before anything is paid", () => {
+  it("Confirm says so, whatever pays", () => {
+    const e = error("name.contest_open");
+    for (const fromPlatform of [false, true]) expect(startErrorText(e, amount, false, fromPlatform)).toBe(NOTHING_PAID);
+    expect(claimErrorText(e, amount)).toBe(NOTHING_PAID);
+    expect(startErrorText(error("platform.unavailable"), amount)).toBe("Could not reach the Dash network. Try again.");
+  });
+
+  it("a registration that waited says why it stopped, and offers another username", () => {
+    const why = {
+      "name.contest_open": NOTHING_PAID,
+      "name.taken": "This username was taken. Nothing was paid.",
+      "name.locked": "This username is blocked. Nothing was paid.",
+    };
+    for (const paidFrom of [{}, { fromPlatform: true }, { fromShielded: true }, { invitation: INVITATION }])
+      for (const [code, text] of Object.entries(why)) {
+        const failure = { phase: "keysPrepared" as const, code, retryable: false, needed: null, available: null };
+        const m = screenModel(row({ ...paidFrom, failure }), I);
+        expect(m).toMatchObject({ kind: "failed", lines: [text] });
+        expect(m.actions).toEqual([{ kind: "another", label: "Choose another username" }]);
+      }
+  });
+});
+
+describe("a vote that closed after the payment", () => {
+  const lines = (r: Partial<RegistrationStatus>) => screenModel(row({ phase: "done", identity: "A", nameFailure: "name.contest_open", fundsCommitted: true, ...r }), I).lines[0];
+  const late = "@alice could not be registered. The vote closed before your request arrived.";
+
+  it("says where the user's payment is", () => {
+    for (const paid of [{ txid: "f0" }, { fromPlatform: true }, { fromShielded: true }])
+      expect(lines(paid)).toBe(`${late} Your payment, less fees, is in your DashPay balance.`);
+  });
+
+  it("an invitation's is not the user's payment", () => {
+    expect(lines({ invitation: INVITATION })).toBe(`${late} What the invitation paid, less fees, is in your DashPay balance.`);
+  });
+
+  it("claims no payment where there was none: a name for an identity the wallet had", () => {
+    expect(lines({ temporaryLabel: "alice2", fundsCommitted: false })).toBe(late);
+    expect(nameFailureText("name.contest_open")).toBe("The vote closed before your request arrived.");
+  });
+});

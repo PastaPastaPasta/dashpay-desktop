@@ -36,7 +36,7 @@ import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
 import { holdsImage, imageOf } from "./ConnectAppSheet";
-import { ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, VoteLine } from "./Registration";
+import { ChooseAnother, ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, useVoteClosed, VoteLine } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -173,13 +173,15 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
+  const closed = useVoteClosed(wiz, walletId);
   // First on a phone, where the actions could cover it.
-  const vote = contested && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />;
+  const vote = contested && !closed && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
       <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
       <InstantConfirmation label={wiz.temporaryLabel} />
+      {closed && <ErrorLine wiz={wiz} inputs={inputs} />}
       {compact && vote}
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
@@ -217,21 +219,25 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {REG_COPY.confirm.syncWait}
         </p>
       )}
-      <ErrorLine wiz={wiz} inputs={inputs} />
+      {!closed && <ErrorLine wiz={wiz} inputs={inputs} />}
       <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
         </DashButton>
-        <DashButton
-          variant="filledBlue"
-          data-testid="registration-pay" arm
-          aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
-          disabled={disabled}
-          onClick={() => !disabled && quote.data && void wiz.confirm(quote.data)}
-        >
-          {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
-          {CLAIM_COPY.confirm.claim}
-        </DashButton>
+        {closed ? (
+          <ChooseAnother wiz={wiz} />
+        ) : (
+          <DashButton
+            variant="filledBlue"
+            data-testid="registration-pay" arm
+            aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
+            disabled={disabled}
+            onClick={() => !disabled && quote.data && void wiz.confirm(quote.data)}
+          >
+            {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
+            {CLAIM_COPY.confirm.claim}
+          </DashButton>
+        )}
       </ActionBar>
       <CredentialPlace grants={wiz.grants} />
       <GrantSheet grants={wiz.grants} />

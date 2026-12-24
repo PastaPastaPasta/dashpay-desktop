@@ -8475,6 +8475,11 @@ button.bell-row-open:focus-visible {
   visibility: hidden;
 }
 
+/* "Try again" sits under the line it is about, no wider than its words. */
+.registration-recheck {
+  align-self: flex-start;
+}
+
 .registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }

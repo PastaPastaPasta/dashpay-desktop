@@ -56,6 +56,7 @@ vi.mock("../../dashpay/queries", async (original) => {
     usePlatformSource: () => undefined,
     useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
     useVoteFor: () => mock.voteFor,
+    useVoteReread: () => undefined,
   };
 });
 
@@ -64,12 +65,13 @@ const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&
 const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
-function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core") {
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null) {
   const wiz = new RegistrationWizard({} as never, "w");
   wiz.begin(mode);
   if (mode.kind === "core") wiz.setSource(source);
   wiz.setLabel("alice");
   wiz.step = "confirm";
+  wiz.error = error;
   const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
   return renderToStaticMarkup(
     mode.kind === "invitation"
@@ -134,6 +136,19 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     mock.quote = { ...QUOTE, contested: false };
     expect(confirm({ kind: "core", identityOnly: true })).not.toContain("registration-cost-details");
   });
+
+  it.each([...CASES, { who: "invitation", mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])(
+    "$who: once the vote is closed, says nothing was paid and offers another username in place of paying",
+    ({ mode, source, quote }) => {
+      mock.quote = quote;
+      const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null });
+      expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
+      expect(html).toMatch(/data-testid="registration-choose-another"[^>]*>Choose another username</);
+      expect(html).not.toContain(`data-testid="registration-pay"`);
+      expect(html).not.toContain("registration-confirm-contested");
+      expect(confirm(mode, source, { code: "platform.unavailable", message: "", data: null })).toContain(`data-testid="registration-pay"`);
+    },
+  );
 
   it("an ordinary name says nothing of a vote", () => {
     mock.contested = false;

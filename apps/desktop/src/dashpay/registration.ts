@@ -143,6 +143,14 @@ function voteText({ duration, fee }: VoteTerms): string {
   return fee === null ? vote : `${vote} ${voteFeeText(fee)}`;
 }
 
+/** Whether a voted name can be asked for, as the engine's start decides it before anything is paid:
+ * `closed` when its vote takes no one new or is over, `unchecked` when that could not be read
+ * (`contested`: a name nobody could look up may need a vote); `open` for any other name. */
+export function voteEntry(availability: NameAvailability | undefined, contested: boolean): "open" | "closed" | "unchecked" {
+  if (availability?.kind === "contestOpen") return availability.joinable === null ? "unchecked" : availability.joinable ? "open" : "closed";
+  return availability?.kind === "unknown" && contested ? "unchecked" : "open";
+}
+
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
  * never that it is simply available. */
@@ -155,10 +163,12 @@ export function availabilityLine(
 ): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
+  const entry = voteEntry(availability, check.contested);
+  if (entry !== "open") return { text: t(`dashpay.registration.availability.${entry === "closed" ? "voteClosed" : "voteUnchecked"}`), tone: "problem" };
   if (vote !== null) {
     if (availability.kind === "available") return { text: voteText(vote), tone: "vote" };
-    if (availability.kind === "contestOpen" || availability.kind === "unknown")
-      return { text: `${t(`dashpay.registration.availability.${availability.kind}`)} ${voteText(vote)}`, tone: "vote" };
+    if (availability.kind === "contestOpen")
+      return { text: `${t("dashpay.registration.availability.contestOpen")} ${voteText(vote)}`, tone: "vote" };
   }
   switch (availability.kind) {
     case "available":
@@ -181,10 +191,11 @@ export function availabilityLine(
   }
 }
 
-/** D3: Continue on a valid label the network did not refuse. */
+/** D3: Continue on a valid label the network did not refuse; for one it votes on, only while the vote
+ * was read and can be joined. */
 export function canChoose(check: UsernameCheck | undefined, availability: NameAvailability | undefined, pending: boolean): boolean {
   if (!check?.valid || pending || !availability) return false;
-  return availability.kind === "available" || availability.kind === "contestOpen" || availability.kind === "unknown";
+  return (availability.kind === "available" || availability.kind === "contestOpen" || availability.kind === "unknown") && voteEntry(availability, check.contested) === "open";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -380,13 +391,21 @@ export const holdsIdentity = (i: Pick<StatusInputs, "main" | "mainUnread" | "mai
 
 const act = (kind: ScreenActionKind, label: string): ScreenAction => ({ kind, label });
 
+/** What paid for the row's identity, which holds it, less the fees, as its DashPay balance once its
+ * name is refused (the vote's fund is only taken with the name); `null` when the row paid for none. */
+export function paidBy(row: RegistrationStatus): "wallet" | "invitation" | null {
+  if (row.invitation) return "invitation";
+  return row.txid !== null || row.fromPlatform || row.fromShielded ? "wallet" : null;
+}
+
 /** R10: why a name step refused for good (m4 §2.2 "Settled after the identity"). */
-export function nameFailureText(code: string): string {
+export function nameFailureText(code: string, paid: ReturnType<typeof paidBy> = null): string {
   switch (code) {
     case "name.taken":
       return t("dashpay.registration.nameFailure.taken");
     case "name.contest_open":
-      return t("dashpay.registration.nameFailure.contestOpen");
+      if (paid === null) return t("dashpay.registration.nameFailure.contestOpen");
+      return t(paid === "invitation" ? "dashpay.registration.nameFailure.contestOpenInvitation" : "dashpay.registration.nameFailure.contestOpenPaid");
     case "name.locked":
       return t("dashpay.registration.nameFailure.locked");
     case "name.invalid":
@@ -433,7 +452,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     if (row.nameFailure) {
       const actions = [act("another", REG_COPY.nameFailed.another)];
       if (row.nameFailure === "platform.insufficient_credits" && row.identity) actions.unshift(act("reviewName", REG_COPY.nameFailed.review));
-      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure))], actions, {
+      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure, paidBy(row)))], actions, {
         step: null,
       });
     }

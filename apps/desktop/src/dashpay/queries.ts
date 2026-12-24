@@ -3,7 +3,7 @@
 // (`useDashPayShell`).
 
 import { useEffect, useMemo } from "react";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
@@ -89,7 +89,7 @@ export function useNameChecks(walletId: string, label: string) {
   // A failed lookup is "could not check": the start decides (D3). While the typing settles the
   // answer is `pending`, which every reader checks first.
   const answer = availability.isError ? ({ kind: "unknown" } as const) : availability.data;
-  return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching };
+  return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching, recheck: () => void availability.refetch() };
 }
 
 /** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
@@ -103,6 +103,14 @@ export function useVoteFor(walletId: string, label: string, network: NetworkKind
     enabled: false,
   }).data;
   return voteLeft(network, availability);
+}
+
+/** `closed`: a refusal said nobody new gets into the vote on `label`, so the name step's answer about it is old. */
+export function useVoteReread(walletId: string, label: string, closed: boolean) {
+  const client = useQueryClient();
+  useEffect(() => {
+    if (closed) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
+  }, [client, closed, walletId, label]);
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its

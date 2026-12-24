@@ -295,7 +295,7 @@ describe("D4 steps and D5 failure copy", () => {
     // Credits are not Dash: no amounts for them.
     expect(failureText(failure("platform.insufficient_credits", { needed: "5", available: "1" }), amount)).toBe("The DashPay balance does not cover the username.");
     expect(failureText(failure("platform.grant_exceeded"), amount)).toBe("The fee went above what you approved.");
-    expect(failureText(failure("name.taken"), amount)).toBe("It stopped with name.taken.");
+    expect(failureText(failure("name.invalid"), amount)).toBe("It stopped with name.invalid.");
     // C-funding F10: a paid failure from the Platform balance; another source's has no copy yet.
     expect(failureText(failure("registration.refunded", { retryable: false }), amount, false, true)).toBe(
       "The username couldn't be created. A fee and a penalty were taken from your Platform balance; the rest is untouched.",

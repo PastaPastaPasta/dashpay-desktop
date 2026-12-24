@@ -25,7 +25,7 @@ import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
 import { placePageFocus } from "../../app/currentPage";
 import { known } from "../../format/homeBalance";
-import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor, useVotePrice } from "../../dashpay/queries";
+import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVoteFor, useVotePrice, useVoteReread } from "../../dashpay/queries";
 import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
@@ -42,6 +42,7 @@ import {
   REG_COPY,
   RULE_TEXT,
   startErrorText,
+  voteEntry,
   voteFeeText,
   type ScreenActionKind,
   type ScreenModel,
@@ -216,7 +217,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   // The engine checks the label as given; the host trims it.
   const label = wiz.label.trim();
   const ownIdentity = wiz.mode.kind === "credits" ? wiz.mode.identity : undefined;
-  const { check, availability, pending } = useNameChecks(walletId, label);
+  const { check, availability, pending, recheck } = useNameChecks(walletId, label);
   // An instant username (DP1-10 D13) is never one the network votes on, nor is a name an
   // invitation cannot pay a vote for (DP5-03 D15).
   const instant = wiz.mode.kind === "credits" && wiz.mode.instant === true;
@@ -226,9 +227,19 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   const refused = (instant || limited) && check?.contested === true;
   const ok = canChoose(check, availability, pending) && !refused;
   const voted = ok && check?.contested === true;
+  const unchecked = !pending && !refused && check?.valid === true && voteEntry(availability, check.contested) === "unchecked";
   const voteFor = voteLeft(network, availability);
   const price = useVotePrice(wiz, label, voted);
-  const line = availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price == null ? null : inputs.amount(price) } : null);
+  // The re-check keeps its button, and so the focus, until the answer is in.
+  const [rechecked, setRechecked] = useState<string | null>(null);
+  const retries = unchecked || (pending && rechecked === label);
+  useEffect(() => {
+    if (retries || rechecked === null) return;
+    setRechecked(null);
+    if (focusIsLost(field.current)) placePageFocus(field.current);
+  }, [retries, rechecked, field]);
+  // The line under it says why this name can't be chosen here at all.
+  const line = refused && voteEntry(availability, true) !== "open" && !pending ? null : availabilityLine(check, availability, pending, ownIdentity, voted ? { duration: voteFor, fee: price == null ? null : inputs.amount(price) } : null);
   const passed = (rule: keyof typeof RULE_TEXT) => check?.rules.find((r) => r.rule === rule)?.passed;
   const stepTitle = instant ? REG_COPY.name.instantTitle : extra ? REG_COPY.name.addTitle : REG_COPY.name.title;
   const cancel = () => {
@@ -287,6 +298,21 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             </button>
           )}
         </div>
+        {retries && (
+          <DashButton
+            variant="tintedBlue"
+            size="small"
+            className="registration-recheck"
+            data-testid="registration-recheck"
+            onClick={() => {
+              if (pending) return;
+              setRechecked(label);
+              recheck();
+            }}
+          >
+            {INSTANT_COPY.retry}
+          </DashButton>
+        )}
         {refused && (
           <p className="registration-line registration-problem" role="alert" data-testid="registration-instant-only">
             {limited ? CLAIM_COPY.name.contestedRefused : REG_COPY.name.instantOnly}
@@ -613,6 +639,23 @@ function CostParts({ parts, inputs }: { parts: PhoneOffer; inputs: StatusInputs 
   );
 }
 
+/** Confirm was refused because nobody new gets the name any more: the name step reads its vote again. */
+export function useVoteClosed(wiz: RegistrationWizard, walletId: string): boolean {
+  const closed = hasCode(wiz.error, "name.contest_open");
+  useVoteReread(walletId, wiz.label, closed);
+  return closed;
+}
+
+/** What Confirm offers then, in place of paying. */
+export function ChooseAnother({ wiz }: { wiz: RegistrationWizard }) {
+  useT();
+  return (
+    <DashButton variant="filledBlue" data-testid="registration-choose-another" onClick={() => wiz.chooseAnother()}>
+      {REG_COPY.failed.another}
+    </DashButton>
+  );
+}
+
 /** Step 2 (IOS-067): the cost in Dash (D2) from the wallet's coins, or the identity's credits (D6). */
 function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
@@ -646,6 +689,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount).shortfall === null && block === null);
   const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null;
+  const closed = useVoteClosed(wiz, walletId);
   useFocusFallback(wiz, () => title.current, wiz.wedge !== null || (identity !== null && shortfall !== null));
   const pay = async () => {
     if (disabled) return;
@@ -663,8 +707,10 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       )}
       {wiz.identityOnly ? <p className="registration-line verbatim">{t("dashpay.identityOnly.message")}</p> : <ChosenName label={wiz.label} />}
       <InstantConfirmation label={wiz.temporaryLabel} />
+      {/* In the vote line's place, where a phone's actions never cover it. */}
+      {closed && <ErrorLine wiz={wiz} inputs={inputs} />}
       <div className="registration-cost" data-testid="registration-cost">
-        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
+        <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested && !closed} voteFor={voteFor} inputs={inputs} />
       </div>
       {compact && (wiz.mode.kind === "core" ? <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} /> : <FromRow value={t("dashpay.credits.title")} />)}
       {waitingForSync && (
@@ -672,7 +718,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
         </p>
       )}
-      {shortfall === null && <ErrorLine wiz={wiz} inputs={inputs} />}
+      {shortfall === null && !closed && <ErrorLine wiz={wiz} inputs={inputs} />}
       <ActionBar className="registration-actions" data-gives-way>
         <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
           {REG_COPY.confirm.back}
@@ -682,16 +728,20 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
             {TOPUP_COPY.title}
           </DashButton>
         )}
-        <DashButton
-          variant="filledBlue"
-          data-testid="registration-pay" arm
-          aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
-          disabled={disabled}
-          onClick={pay}
-        >
-          {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
-          {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
-        </DashButton>
+        {closed ? (
+          <ChooseAnother wiz={wiz} />
+        ) : (
+          <DashButton
+            variant="filledBlue"
+            data-testid="registration-pay" arm
+            aria-describedby={waitingForSync ? `${id}-sync-wait` : undefined}
+            disabled={disabled}
+            onClick={pay}
+          >
+            {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
+            {identity !== null ? REG_COPY.confirm.register : REG_COPY.confirm.pay}
+          </DashButton>
+        )}
       </ActionBar>
       {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
       <CredentialPlace grants={wiz.grants} />

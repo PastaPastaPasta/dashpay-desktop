@@ -307,6 +307,13 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
+    // Asked for just before the row pays: a name refused here is not paid for.
+    case "name.contest_open":
+      return t("dashpay.registration.startError.contestOpen");
+    case "name.taken":
+      return t("dashpay.failure.nameTaken");
+    case "name.locked":
+      return t("dashpay.failure.nameLocked");
     case "registration.identity_found":
       return t("dashpay.registration.startError.identityFound");
     case "registration.identity_out_of_reach":

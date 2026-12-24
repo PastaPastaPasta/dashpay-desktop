@@ -62,7 +62,7 @@ const read = (afterSecs: number, s: Partial<IdentitySummary> = {}, temporary: Na
 
 describe("voteLeft: how long a name's vote runs from now", () => {
   const NOW = 1_800_000_000;
-  const open = (endsAt: number | null) => ({ kind: "contestOpen" as const, endsAt, contenders: 1 });
+  const open = (endsAt: number | null) => ({ kind: "contestOpen" as const, endsAt, contenders: 1, joinable: true });
 
   it("a name nobody asked for: a whole vote", () => {
     expect(voteLeft("mainnet", { kind: "available", contested: true, votePollMs: 1_209_600_000 }, NOW)).toBe("2 weeks");

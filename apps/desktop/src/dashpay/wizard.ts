@@ -328,6 +328,16 @@ export class RegistrationWizard extends Model {
     this.changed();
   }
 
+  /** From Confirm back to the name, its instant username dropped: the vote on it closed meanwhile. */
+  chooseAnother() {
+    this.step = "name";
+    this.temporaryLabel = null;
+    this.error = null;
+    this.wedge = null;
+    this.grants.cancel();
+    this.changed();
+  }
+
   /** The page shows `draft`, the registration the status says goes on: its result then stays
    * shown until Done, as this session's own does. */
   adopt(draft: string) {
