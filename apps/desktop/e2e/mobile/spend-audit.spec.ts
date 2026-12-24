@@ -46,6 +46,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test("the ResizeObserver loop guard hears a forced loop", async ({ page }) => {
+  test.slow(); // a WebKit just started may draw no frame for many seconds, and no observer runs without one
   await openPhone(page, "funded", "light", "", os());
   await page.evaluate(() => {
     const box = document.createElement("div");
@@ -57,10 +58,9 @@ test("the ResizeObserver loop guard hears a forced loop", async ({ page }) => {
     }).observe(box);
   });
   const seen = resizeLoops.get(page)!;
-  await expect.poll(() => seen.length).toBeGreaterThan(0);
-  await page.waitForTimeout(300);
-  expect(seen.some((m) => m.startsWith("window error: ")), `heard as the window's error event: ${seen.join(" | ")}`).toBe(true);
-  seen.length = 0;
+  await expect.poll(() => seen.join(" | "), { message: "heard as the window's error event", timeout: 60_000 }).toContain("window error: ");
+  // These were forced: the check after the test gets a list of its own, which none that comes late is added to.
+  resizeLoops.set(page, []);
 });
 
 async function phone(page: Page, scenario = "funded", extra = "&network=mainnet") {
