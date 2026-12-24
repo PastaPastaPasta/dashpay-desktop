@@ -473,6 +473,7 @@ for (const from of [844, 915])
 // A block above the pad that changes while the sheet slides is measured where the slide has it, a hair beside where it
 // ends: the review still scrolls to the whole pixel, and nothing of what goes under the facts shows below them.
 test("measured at any point of the sheet's slide, the review leaves nothing showing under its facts", async ({ page }, info) => {
+  test.slow(); // it steps through the whole slide: more than 30 s in a WebKit just started
   await longReview(page, 360, 640, "&safeTop=24&safeBottom=16", os(info.project.name), { mixed: true, amount: "1.05", scale: "1" });
   await page.waitForTimeout(1000);
   const shows = await page.evaluate(async () => {

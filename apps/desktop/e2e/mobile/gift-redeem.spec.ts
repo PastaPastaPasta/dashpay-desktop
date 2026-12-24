@@ -38,6 +38,9 @@ async function bitrefillPaid(page: Page, theme: "light" | "dark", noBarcode = fa
   await pay(page);
 }
 
+// Each test buys a card first: with its pictures more than 30 s in a WebKit just started.
+test.slow();
+
 async function pay(page: Page) {
   await page.getByTestId("gift-quote-submit").tap();
   await page.getByRole("button", { name: "Continue to Pay" }).tap();

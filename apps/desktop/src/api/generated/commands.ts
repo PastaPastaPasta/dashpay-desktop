@@ -2660,8 +2660,8 @@ export function creditsResumeTopUp(walletId: string, txid: string, grant: string
 }
 
 /**
- * Resolves the pending top-up `txid` whose consumption is unknown (the
- * user saw its credits arrive): it no longer blocks the identity's
+ * Settles the pending top-up `txid`, whose credits the user saw arrive,
+ * once Platform proves it used: it no longer blocks the identity's
  * top-ups.
  */
 export function creditsResolveTopUp(walletId: string, txid: string): Promise<null> {
@@ -3114,8 +3114,9 @@ export function shieldMixedQuote(walletId: string): Promise<MixedShieldQuote> {
 }
 
 /**
- * The wallet's moves into Shielded whose payment may have been sent,
- * each with what Tools ▸ Repair would spend to settle it.
+ * The wallet's moves into Shielded and to its Platform address whose
+ * payment may have been sent, each with what Tools ▸ Repair would spend
+ * to settle it.
  */
 export function stuckShieldFundings(walletId: string): Promise<Array<StuckShieldFunding>> {
   return invoke<Array<StuckShieldFunding>>("stuck_shield_fundings", { walletId });
@@ -3810,6 +3811,16 @@ export function saveFileAs(purpose: FilePurpose, suggestedName: string, data: st
  */
 export function chooseFilePath(purpose: FilePurpose, save: boolean, suggestedName: string | null): Promise<string | null> {
   return invoke<string | null>("choose_file_path", { purpose, save, suggestedName });
+}
+
+/**
+ * Deletes a phone's copy of a file it picked (`choose_file_path`'s
+ * answer), once its import ended or was given up. One that cannot be
+ * deleted is an error and is tried again while the app runs, and at the
+ * next start. Nothing on a computer, which made no copy.
+ */
+export function forgetPickedFile(path: string): Promise<null> {
+  return invoke<null>("forget_picked_file", { path });
 }
 
 /**
@@ -6046,6 +6057,7 @@ export type CommandArgs = {
   open_file: { purpose: FilePurpose };
   save_file_as: { purpose: FilePurpose; suggestedName: string; data: string };
   choose_file_path: { purpose: FilePurpose; save: boolean; suggestedName: string | null };
+  forget_picked_file: { path: string };
   screen_scan_mode: {  };
   scan_qr_file: {  };
   scan_qr_image: { data: string };
@@ -6684,6 +6696,7 @@ export type CommandResults = {
   open_file: OpenedFile | null;
   save_file_as: string | null;
   choose_file_path: string | null;
+  forget_picked_file: null;
   screen_scan_mode: ScreenScanMode;
   scan_qr_file: Array<string> | null;
   scan_qr_image: Array<string>;
@@ -7324,6 +7337,7 @@ export const COMMANDS: Record<CommandName, string> = {
   open_file: "files",
   save_file_as: "files",
   choose_file_path: "files",
+  forget_picked_file: "files",
   screen_scan_mode: "scan",
   scan_qr_file: "scan",
   scan_qr_image: "scan",
@@ -7732,6 +7746,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
+  "compat.not_flushed",
   "backup.vault_locked",
   "backup.passphrase_required",
   "backup.wrong_passphrase",

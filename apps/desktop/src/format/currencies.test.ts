@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { afterEach, describe, expect, it } from "vitest";
 import { currencyMark, currencyName, NAMED_CURRENCIES } from "./currencies";
-import { isLocalCurrency } from "./fiat";
+import { isLocalCurrency, REGION_CURRENCY } from "./fiat";
 
 const rates = resolve(import.meta.dirname, "../../../../rust/crates/dw-engine/tests/fixtures/rates");
 const ctx = JSON.parse(readFileSync(resolve(rates, "ctx.json"), "utf8")) as { baseCurrency: string; quoteCurrency: string }[];
@@ -30,6 +30,12 @@ describe("currencies the sources quote", () => {
   it("lists only real money: no crypto, metals or units of account", () => {
     expect(quoted.length).toBeGreaterThan(150);
     for (const code of ["APE", "BCH", "BTC", "PAX", "SOL", "XAU", "XRP", "CLF", "XDR"]) expect(quoted, code).not.toContain(code);
+  });
+
+  it("holds every currency a region starts prices in", () => {
+    const both = new Set(bitpay.data.map((r) => r.code).filter((code) => quoted.includes(code)));
+    for (const [region, code] of Object.entries(REGION_CURRENCY)) expect(quoted, region).toContain(code);
+    for (const region of ["RE", "JE", "GL", "LI", "GI", "VC", "NU"]) expect(both.has(REGION_CURRENCY[region]), region).toBe(true);
   });
 
   it("each has a name and a mark that is not a stray letter, with no help from the webview's ICU", () => {

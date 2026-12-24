@@ -630,8 +630,8 @@ commands! {
         Ok(dashpay.resume_top_up(txid, grant).await?.into())
     }
 
-    /// Resolves the pending top-up `txid` whose consumption is unknown (the
-    /// user saw its credits arrive): it no longer blocks the identity's
+    /// Settles the pending top-up `txid`, whose credits the user saw arrive,
+    /// once Platform proves it used: it no longer blocks the identity's
     /// top-ups.
     #[facade("DashPay::resolve_top_up")]
     fn credits_resolve_top_up(state, wallet_id: String, txid: String) -> () {
@@ -1278,8 +1278,9 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.shield_mixed_quote().await?.into())
     }
 
-    /// The wallet's moves into Shielded whose payment may have been sent,
-    /// each with what Tools ▸ Repair would spend to settle it.
+    /// The wallet's moves into Shielded and to its Platform address whose
+    /// payment may have been sent, each with what Tools ▸ Repair would spend
+    /// to settle it.
     #[facade("DashPay::stuck_shield_fundings")]
     fn stuck_shield_fundings(state, wallet_id: String) -> Vec<StuckShieldFunding> {
         let stuck = state.dashpay(&wallet_id).await?.stuck_shield_fundings().await?;

@@ -292,6 +292,16 @@ export const onboarding = {
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
   },
+  /** A phone that lost a wallet's key, and no recovery phrase to restore it with. */
+  startOver: {
+    /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
+    open: "No recovery phrase?",
+    needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
+    /** The way that deletes nothing comes first. */
+    byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
+    how: "If you have no recovery phrase at all, but the file or keys outside DashPay, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen, on a phone under Advanced options. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    removes: "Deleting the app removes everything in it, on Mainnet and Testnet: wallets, masternode keys, backups, gift cards and unfinished swaps. Don't delete it unless you can bring back every wallet in it.",
+  },
   recovery: {
     title: "Recovery phrase",
     warning: "Keep these words secret.",
@@ -394,12 +404,14 @@ export const onboarding = {
       pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {
-      corrupt: "The file is damaged.",
+      corrupt: "The file is damaged or incomplete. Keep it. If you have the original, close Dash Core, then copy the original again.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
       "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
+      "file_unreadable@mobile": "The file could not be read.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
+      not_flushed: "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.",
       no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open the wallet in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",

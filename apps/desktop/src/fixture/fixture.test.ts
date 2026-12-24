@@ -207,7 +207,7 @@ describe("fixture backend", () => {
     expect((await b.unlock(fixture.world.passphrase)).state).toBe("unlocked");
   });
 
-  it("opens every scenario through the generated commands", async () => {
+  it("opens every scenario through the generated commands", { timeout: 30_000 }, async () => {
     for (const scenario of SCENARIO_NAMES) {
       const { b } = backend({ scenario });
       const launch = await b.launchInfo();

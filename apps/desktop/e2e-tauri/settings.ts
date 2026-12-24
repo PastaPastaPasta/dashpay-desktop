@@ -156,7 +156,7 @@ async function main() {
     const row = `settings-wallet-${main.walletId.slice(0, 8)}`;
     await poll(SYNC_TIMEOUT_MS, `the balance (${AMOUNT} DASH) through SPV`, async () => {
       const title = await wd.script<string>(`return document.querySelector('[data-testid="hero-amount"] .amount')?.title || ""`);
-      return title.includes("1.50000000") ? title : undefined;
+      return title.includes("1.50") ? title : undefined;
     });
     await wd.screenshot("01-home");
     step(`unlocked; ${main.name} holds ${AMOUNT} DASH through SPV`);
@@ -174,11 +174,11 @@ async function main() {
     });
     await wd.screenshot("02-general");
     await wd.press(tid("sidebar-home"));
-    await waitText(tid("hero-amount"), /^1500\.000\s?mtDASH$/, "1500.000 mtDASH on Home");
+    await waitText(tid("hero-amount"), /^1500\.00\s?mtDASH$/, "1500.00 mtDASH on Home");
     await wd.press(tid("sidebar-pay"));
     if (!(await checked("pay-subtract-fee"))) throw new Error("Pay does not start with Subtract fee");
     await waitText(`${tid("pay-address-form")}`, /Amount \(mtDASH\)/, "the amount field in mtDASH");
-    step("General: Dark, mDASH with 3 digits (Home 1500.000 mtDASH), Pay starts with Subtract fee; ui_settings agrees");
+    step("General: Dark, mDASH with 3 digits (Home 1500.00 mtDASH), Pay starts with Subtract fee; ui_settings agrees");
 
     // ---- Security: change passphrase, payment authentication, autohide (QT-111, IOS-016, IOS-020)
     await tab("security");
@@ -265,7 +265,7 @@ async function main() {
       throw new Error(`settings.json after the run: ${JSON.stringify(saved)}`);
     await launch();
     await unlock(NEW_PASSPHRASE);
-    // Decimal places pads shown amounts only; the discreet mask keeps two.
+    // Decimal places changes shown amounts only; the discreet mask keeps two.
     await waitText(tid("hero-amount"), /^#\.##\s?mtDASH$/, "the balance hidden at start (#.## mtDASH)");
     if ((await wd.script<string>("return document.documentElement.dataset.theme ?? ''")) !== "dark") throw new Error("the relaunch is not dark");
     const after = await loadStates();

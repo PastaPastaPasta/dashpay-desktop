@@ -822,9 +822,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
-  // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
+  // The decimals past the second are drawn smaller, as Home's balance, and trailing zeros left off.
   const exact = display.full(shown.duffs, shown.signed);
-  const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
+  const digits = phoneDigits(exact);
   const summaryRef = useRef<HTMLDivElement>(null);
   useHeadingFits(summaryRef, `${discreet ? display.masked() : `${estimatedCredit ? "≈ " : ""}${exact}`} ${unit}`);
   return (

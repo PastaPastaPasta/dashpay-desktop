@@ -12,13 +12,14 @@ use dw_vault::{Credential, GrantPurpose};
 use platform_wallet::key_wallet_manager::WalletInterface;
 
 use super::own_spend_disk_tests::{
-    Accept, COIN, FUNDED_AT, TIP, assert_funding_refused, chain_lock, foreign, own_scripts, send,
-    spendable, start_spv, wait_stored, wallet_funded_unmined,
+    Accept, COIN, FUNDED_AT, TIP, assert_funding_refused, chain_lock, eventually, foreign,
+    fresh_address, header_chain, own_scripts, send, spendable, start_spv, wait_stored,
+    wallet_funded_unmined,
 };
 use super::{block_with, mempool, mined};
 use crate::platform::lease::{FlowOutcome, FundingKey, StoredLock, StuckFundingRefusal};
 use crate::platform::{DispatchState, FlowKind};
-use crate::send::CoinSource;
+use crate::send::{CoinSource, SendFailure};
 use crate::session::NetworkSession;
 use crate::{Engine, EngineError, WalletId};
 
@@ -65,47 +66,17 @@ fn stuck_on(
         }))
         .unwrap();
     let step = format!("registration/{draft}/funding");
-    let grant = (session.vault())
-        .authorize(
-            GrantPurpose::PlatformOp {
-                max_duffs: 10_000_000,
-                max_credits: 0,
-            },
-            Some(&id.0),
-            Credential::None,
-        )
-        .unwrap()
-        .id;
-    let lease =
-        (engine.block_on(session.begin_lease(id, FlowKind::Registration, &[grant]))).unwrap();
-    let fence = engine.block_on(session.coin_fence(id)).unwrap();
-    let key = FundingKey {
-        funding_type: platform_wallet::AssetLockFundingType::IdentityRegistration,
-        identity_index: 0,
-        account: 0,
-    };
-    let permit = engine
-        .block_on(session.funding_call_permit(
-            &lease,
-            "create_funded_asset_lock_proof",
-            1_000_000,
-            step.clone(),
-            key,
-            fence,
-        ))
-        .unwrap();
-    let sighash = [0x42; 32];
-    permit.note_signed(sighash);
-    session.leases.record_signed_locks(
+    signed_by(
+        engine,
+        session,
         id,
-        &[StoredLock {
-            txid: lock.txid(),
-            inputs: lock.input.iter().map(|i| i.previous_output).collect(),
-            sighashes: Some(vec![sighash]),
-            built: true,
-        }],
+        lock,
+        (
+            &step,
+            FlowKind::Registration,
+            platform_wallet::AssetLockFundingType::IdentityRegistration,
+        ),
     );
-    assert_eq!(permit.finish(false), FlowOutcome::MaybeSent);
     let row = platform_wallet::TrackedAssetLock {
         operation_id: None,
         shielded_recipient: None,
@@ -130,6 +101,56 @@ fn stuck_on(
     .unwrap();
     refresh(engine, session, id);
     step
+}
+
+/// A call of funding `step`, of `flow`, signed `lock` and failed.
+fn signed_by(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    lock: &Transaction,
+    (step, flow, funding_type): (&str, FlowKind, platform_wallet::AssetLockFundingType),
+) {
+    let grant = (session.vault())
+        .authorize(
+            GrantPurpose::PlatformOp {
+                max_duffs: 10_000_000,
+                max_credits: 0,
+            },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    let lease = (engine.block_on(session.begin_lease(id, flow, &[grant]))).unwrap();
+    let fence = engine.block_on(session.coin_fence(id)).unwrap();
+    let key = FundingKey {
+        funding_type,
+        identity_index: 0,
+        account: 0,
+    };
+    let permit = engine
+        .block_on(session.funding_call_permit(
+            &lease,
+            "create_funded_asset_lock_proof",
+            1_000_000,
+            step.to_owned(),
+            key,
+            fence,
+        ))
+        .unwrap();
+    let sighash = [0x42; 32];
+    permit.note_signed(sighash);
+    session.leases.record_signed_locks(
+        id,
+        &[StoredLock {
+            txid: lock.txid(),
+            inputs: lock.input.iter().map(|i| i.previous_output).collect(),
+            sighashes: Some(vec![sighash]),
+            built: true,
+        }],
+    );
+    assert_eq!(permit.finish(false), FlowOutcome::MaybeSent);
 }
 
 fn refresh(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) {
@@ -256,8 +277,21 @@ fn resolve_abandons_the_recorded_lock_and_signs_nothing() {
     let (_dir, engine, session, id, step, lock, a, _paid) = recorded_stuck_lock();
     assert_funding_refused(&engine, &session, id, lock.txid());
     let before = super::balances(&session, id);
+    // The listing says that Resolve will abandon it, and abandons nothing.
+    let listed = || match engine.block_on(session.stuck_funding_draft(id, &step)) {
+        Err(EngineError::StuckFunding(refusal)) => refusal,
+        other => panic!("{:?}", other.map(drop)),
+    };
+    let own = StuckFundingRefusal::OwnLockUnconfirmed(lock.txid());
+    assert_eq!([listed(), listed()], [own, own]);
+    assert!(
+        !(session.hub.history.get(&id, &lock.txid()))
+            .unwrap()
+            .is_abandoned()
+    );
 
     phase_one(&engine, &session, id, &step, lock.txid());
+    assert_eq!(listed(), StuckFundingRefusal::LockAbandoned(lock.txid()));
     assert!(
         (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned()),
         "the lock is abandoned"
@@ -396,6 +430,134 @@ fn resolve_after_the_rescan_sends_the_locks_coins_back() {
         ),
         "{closed:?}"
     );
+}
+
+/// A move whose own payment was stopped may still go through, so no other of
+/// its kind is let through in its place: not right after the stop, nor once
+/// its coins are back for Repair, which nothing else may spend, nor after a
+/// restart and any time, which would show that one the wallet never saw was
+/// not sent. Repair's payment of the coins to the wallet is what ends it, as
+/// only one of the two can confirm.
+#[test]
+fn a_stopped_move_is_not_made_again_while_its_payment_may_go_through() {
+    use crate::platform::{platform_fund, shielded_pool};
+    use platform_wallet::AssetLockFundingType as T;
+    for (step, flow, funding_type) in [
+        (
+            "paddr/0/funding",
+            FlowKind::PlatformAddressFund,
+            T::AssetLockAddressTopUp,
+        ),
+        (
+            "shield/0/funding",
+            FlowKind::Shield,
+            T::AssetLockShieldedAddressTopUp,
+        ),
+    ] {
+        let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+        let a = OutPoint::new(paid.txid(), 0);
+        let lock = send(
+            &engine,
+            &session,
+            id,
+            CoinSource::Outpoints(vec![a]),
+            COIN / 2,
+            false,
+        );
+        mempool(&engine, &session, id, &lock);
+        wait_stored(&session, id, &[lock.txid()]);
+        start_spv(&engine, &session);
+        signed_by(&engine, &session, id, &lock, (step, flow, funding_type));
+        refresh(&engine, &session, id);
+        let refused = |session: &NetworkSession, when: &str| {
+            let next = match flow {
+                FlowKind::Shield => shielded_pool::next_step(session, id),
+                _ => platform_fund::next_step(session, id),
+            };
+            let code = next.map_err(|e| e.code());
+            assert_eq!(code, Err("platform.broadcast_unknown"), "{step} {when}");
+        };
+        phase_one(&engine, &session, id, step, lock.txid());
+        refused(&session, "right after the stop");
+        rescan_back(&engine, &session, id, &paid);
+        let repair = engine.block_on(session.stuck_funding_draft(id, step));
+        assert!(repair.is_ok(), "Repair can send its coin back");
+        assert!(!spendable(&engine, &session, id, a), "nothing else can");
+        refused(&session, "with its coin back");
+
+        let session = super::reopen(&engine, session);
+        refresh(&engine, &session, id);
+        let now = crate::events::unix_now();
+        session.leases.set_release_at(id, step, now - 30 * 86_400);
+        {
+            let mut tracker = session.hub.tracker();
+            tracker.set_tip_height(TIP);
+            tracker.set_tip_time(TIP, Some(now));
+        }
+        engine.block_on(session.settle_unsent_fundings(id));
+        refused(&session, "a month after a restart");
+        assert!(!spendable(&engine, &session, id, a), "still Repair's");
+    }
+}
+
+/// A lock an earlier session recorded, which only the history still holds, is
+/// stopped like any other.
+#[test]
+fn a_recorded_lock_can_be_stopped_after_a_restart() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "paddr/0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+    let call = (step, FlowKind::PlatformAddressFund, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+
+    let session = super::reopen(&engine, session);
+    refresh(&engine, &session, id);
+    start_spv(&engine, &session);
+    let listed = engine.block_on(session.stuck_funding_draft(id, step));
+    assert!(
+        matches!(
+            &listed,
+            Err(EngineError::StuckFunding(StuckFundingRefusal::OwnLockUnconfirmed(t)))
+                if *t == lock.txid()
+        ),
+        "{:?}",
+        listed.map(drop)
+    );
+    phase_one(&engine, &session, id, step, lock.txid());
+    let stopped = session.hub.history.get(&id, &lock.txid());
+    assert!(stopped.is_some_and(|e| e.is_abandoned()));
+}
+
+/// The stop asks for a grant of one duff, less than any fee: should the coins
+/// be back already, nothing is sent, and the next Repair works.
+#[test]
+fn a_stop_that_comes_late_pays_nothing() {
+    let (_dir, engine, session, id, step, lock, _a, paid) = recorded_stuck_lock();
+    phase_one(&engine, &session, id, &step, lock.txid());
+    rescan_back(&engine, &session, id, &paid);
+    let grant = (session.vault())
+        .authorize(
+            GrantPurpose::Spend { max_duffs: 1 },
+            Some(&id.0),
+            Credential::None,
+        )
+        .unwrap()
+        .id;
+    let refused = engine.block_on(session.resolve_stuck_funding(id, step.clone(), grant));
+    assert!(
+        matches!(
+            &refused,
+            Err(EngineError::Send(SendFailure::GrantExceeded { .. }))
+        ),
+        "{refused:?}"
+    );
+    assert!(session.leases.call_step(id, &step).self_spends.is_empty());
+    resolve(&engine, &session, id, &step).unwrap();
 }
 
 /// A resume of the lock between the phases: the catch-up resends it,
@@ -624,4 +786,346 @@ fn stuck_funding_repair_excludes_inputs_held_by_another_pending_lock() {
         ),
         "expected LockInputsSpent when only shared input remains, got {refused:?}"
     );
+}
+
+/// Tracks `lock` as `Broadcast`, unproved, in the wallet's state and its store.
+fn track(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    lock: &Transaction,
+    funding_type: platform_wallet::AssetLockFundingType,
+) {
+    use platform_wallet::changeset::{
+        AssetLockChangeSet, AssetLockEntry, PlatformWalletChangeSet, PlatformWalletPersistence,
+    };
+    let row = platform_wallet::TrackedAssetLock {
+        operation_id: None,
+        shielded_recipient: None,
+        out_point: OutPoint::new(lock.txid(), 0),
+        transaction: lock.clone(),
+        account_index: 0,
+        funding_type,
+        identity_index: 0,
+        amount: lock.output[0].value,
+        status: platform_wallet::AssetLockStatus::Broadcast,
+        proof: None,
+    };
+    let changes = PlatformWalletChangeSet {
+        asset_locks: Some(AssetLockChangeSet {
+            asset_locks: [(row.out_point, AssetLockEntry::from(&row))].into(),
+            removed: Default::default(),
+        }),
+        ..Default::default()
+    };
+    (session.live().unwrap().store)
+        .store(id.0, changes)
+        .unwrap();
+    let s = Arc::clone(session);
+    let tracked = session.on_runtime(async move {
+        let w = s.wallet(&id).await?;
+        (w.state_mut().await.tracked_asset_locks).insert(row.out_point, row);
+        Ok(())
+    });
+    engine.block_on(tracked).unwrap();
+}
+
+fn tracked(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, lock: Txid) -> bool {
+    let s = Arc::clone(session);
+    let read = session.on_runtime(async move {
+        let w = s.wallet(&id).await?;
+        let state = w.state().await;
+        Ok((state.tracked_asset_locks).contains_key(&OutPoint::new(lock, 0)))
+    });
+    engine.block_on(read).unwrap()
+}
+
+/// A top-up whose lock the wallet tracks, in memory and on disk, and whose only
+/// coin another device of the same phrase spends after a restart, with change or
+/// without: once that is ChainLocked its row is gone and the step reads not sent,
+/// so the next top-up is let through. `stopped`: Repair stopped it first.
+fn overtaken(with_change: bool, stopped: bool) {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+    refresh(&engine, &session, id);
+    assert_eq!(status(&session, id, step), Some(DispatchState::WillBeSent));
+    if stopped {
+        start_spv(&engine, &session);
+        phase_one(&engine, &session, id, step, lock.txid());
+    }
+    let session = super::reopen(&engine, session);
+    refresh(&engine, &session, id);
+    assert!(tracked(&engine, &session, id, lock.txid()));
+
+    let to = match with_change {
+        true => fresh_address(&engine, &session, id).script_pubkey(),
+        false => foreign().output[0].script_pubkey.clone(),
+    };
+    let other = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: a,
+            ..Default::default()
+        }],
+        output: vec![dashcore::TxOut {
+            value: COIN - 1_000,
+            script_pubkey: to,
+        }],
+        ..foreign()
+    };
+    let txs = vec![paid, other];
+    let block = block_with(txs.clone()).block_hash();
+    let [before, after, replaced] =
+        [1, 2, 3].map(|n| dashcore::BlockHash::from_byte_array([n; 32]));
+    let headers = |spent| {
+        header_chain(
+            &session,
+            &[(TIP, before), (TIP + 1, spent), (TIP + 2, after)],
+        )
+    };
+    headers(block);
+    chain_lock(&engine, &session, id, TIP, before);
+    mined(&engine, &session, id, TIP + 1, txs);
+    mined(&engine, &session, id, TIP + 2, vec![foreign()]);
+    let settled = || {
+        settle_at_tip(&engine, &session, id, TIP + 2);
+        status(&session, id, step)
+    };
+    let open = Some(DispatchState::WillBeSent);
+    assert_eq!(settled(), open, "mined, not ChainLocked");
+
+    if !with_change {
+        headers(replaced);
+    }
+    chain_lock(&engine, &session, id, TIP + 2, after);
+    if !with_change {
+        assert_eq!(
+            settled(),
+            open,
+            "its block is on no chain the wallet follows"
+        );
+        headers(block);
+    }
+    let signing = engine.block_on(session.coin_fence(id)).unwrap();
+    assert_eq!(settled(), open, "another payment may be signed now");
+    drop(signing);
+    assert_eq!(settled(), Some(DispatchState::NotSent));
+    assert!(!tracked(&engine, &session, id, lock.txid()));
+}
+
+/// Settles what the chain settles, with the wallet caught up at `tip`, now.
+fn settle_at_tip(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, tip: u32) {
+    {
+        let mut tracker = session.hub.tracker();
+        tracker.set_tip_height(tip);
+        tracker.set_tip_time(tip, Some(crate::events::unix_now()));
+    }
+    (session.hub).update_wallet_state(id, |s| (s.synced_height, s.scan_target) = (tip, tip));
+    engine.block_on(session.settle_unsent_fundings(id));
+}
+
+/// The block that spent the coin may be the lock's own.
+#[test]
+fn a_top_up_whose_own_lock_spent_its_coin_is_never_read_as_not_sent() {
+    for row in [true, false] {
+        let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+        let coins = CoinSource::Outpoints(vec![OutPoint::new(paid.txid(), 0)]);
+        let lock = send(&engine, &session, id, coins, COIN / 2, false);
+        mempool(&engine, &session, id, &lock);
+        wait_stored(&session, id, &[lock.txid()]);
+        let step = "topup/0-0/funding";
+        let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+        let call = (step, FlowKind::TopUp, funding_type);
+        signed_by(&engine, &session, id, &lock, call);
+        if row {
+            track(&engine, &session, id, &lock, funding_type);
+        }
+        let session = super::reopen(&engine, session);
+        let (txid, txs) = (lock.txid(), vec![paid, lock]);
+        let block = block_with(txs.clone()).block_hash();
+        header_chain(&session, &[(TIP + 1, block)]);
+        mined(&engine, &session, id, TIP + 1, txs);
+        chain_lock(&engine, &session, id, TIP + 1, block);
+        settle_at_tip(&engine, &session, id, TIP + 1);
+        assert_eq!(tracked(&engine, &session, id, txid), row);
+        let open = match row {
+            true => DispatchState::WillBeSent,
+            false => DispatchState::MaybeSent,
+        };
+        assert_eq!(status(&session, id, step), Some(open));
+    }
+}
+
+#[test]
+fn a_tracked_top_up_whose_coin_was_spent_elsewhere_ends_by_itself() {
+    overtaken(true, false);
+}
+
+/// The same while the app runs: the library drops the lock with its payment and
+/// records nothing of the other one. After a restart only the store's block
+/// spends say what became of the coin.
+#[test]
+fn a_top_up_overtaken_before_the_restart_ends_after_it() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+
+    let other = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: a,
+            ..Default::default()
+        }],
+        ..foreign()
+    };
+    let other_id = other.txid();
+    let txs = vec![paid, other];
+    let block = block_with(txs.clone()).block_hash();
+    header_chain(&session, &[(TIP + 1, block)]);
+    mined(&engine, &session, id, TIP + 1, txs);
+    eventually("the lock's row goes", || {
+        !tracked(&engine, &session, id, lock.txid())
+    });
+    chain_lock(&engine, &session, id, TIP + 1, block);
+
+    let session = super::reopen(&engine, session);
+    header_chain(&session, &[(TIP + 1, block)]);
+    assert!(session.hub.history.get(&id, &other_id).is_none());
+    settle_at_tip(&engine, &session, id, TIP + 1);
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+}
+
+/// The other payment took the whole coin and pays nothing back to the wallet.
+#[test]
+fn a_tracked_top_up_whose_whole_coin_was_sent_elsewhere_ends_by_itself() {
+    overtaken(false, false);
+}
+
+#[test]
+fn a_stopped_top_up_whose_coin_was_spent_elsewhere_ends_by_itself() {
+    overtaken(false, true);
+}
+
+/// A registration's lock is its row's to settle, never dropped here.
+#[test]
+fn a_registrations_overtaken_lock_is_kept() {
+    let (_dir, engine, session, id, _step, lock, a, paid) = recorded_stuck_lock();
+    let session = super::reopen(&engine, session);
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityRegistration;
+    track(&engine, &session, id, &lock, funding_type);
+    sent_elsewhere(&engine, &session, id, paid, a);
+    assert!(tracked(&engine, &session, id, lock.txid()));
+}
+
+/// The other coin of an overtaken lock stays with the payment, which the
+/// session keeps (`drop_dead_unmined`: its drop would free a coin). Once the
+/// lock is dropped, Activity can abandon it, and the coin comes back.
+#[test]
+fn the_other_coin_of_an_overtaken_top_up_comes_back() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+    let coins = CoinSource::Outpoints(vec![a, b]);
+    let lock = send(&engine, &session, id, coins, COIN * 3 / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+    let session = super::reopen(&engine, session);
+    start_spv(&engine, &session);
+    assert_funding_refused(&engine, &session, id, lock.txid());
+    let txs = sent_elsewhere(&engine, &session, id, paid, a);
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+    assert!(!spendable(&engine, &session, id, b), "B is offered");
+
+    engine
+        .block_on(session.abandon_transaction(id, lock.txid()))
+        .unwrap();
+    for height in FUNDED_AT..=TIP {
+        mined(&engine, &session, id, height, vec![foreign()]);
+    }
+    mined(&engine, &session, id, TIP + 1, txs);
+    assert!(session.hub.rescan_held(&id).is_empty(), "still held");
+    // key-wallet credits a coin that became final in this session only at a load.
+    let session = super::reopen(&engine, session);
+    assert!(spendable(&engine, &session, id, b), "B is not offered");
+    assert!(!spendable(&engine, &session, id, a), "A was spent");
+}
+
+/// While a lock stays unproved, quotes and looks read the store's block spends
+/// once per block, not each time, and a spend that comes with a block is seen.
+#[test]
+fn the_stores_block_spends_are_read_once_per_block() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "topup/0-0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::IdentityTopUp;
+    let call = (step, FlowKind::TopUp, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    track(&engine, &session, id, &lock, funding_type);
+    let session = super::reopen(&engine, session);
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    header_chain(&session, &[(TIP, before)]);
+    chain_lock(&engine, &session, id, TIP, before);
+    let reads = || (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst);
+    settle_at_tip(&engine, &session, id, TIP);
+    let first = reads();
+    assert!(first > 0, "never read");
+    for _ in 0..3 {
+        settle_at_tip(&engine, &session, id, TIP);
+    }
+    assert_eq!(reads(), first, "read again with no new block");
+    assert_eq!(status(&session, id, step), Some(DispatchState::WillBeSent));
+    sent_elsewhere(&engine, &session, id, paid, a);
+    assert!(reads() > first);
+    assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+}
+
+/// Another device sends the whole of `coin`, an output of `paid`, away, in a
+/// block that is then ChainLocked, not the wallet's first. Returns the block's
+/// transactions.
+fn sent_elsewhere(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    paid: Transaction,
+    coin: OutPoint,
+) -> Vec<Transaction> {
+    let other = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: coin,
+            ..Default::default()
+        }],
+        ..foreign()
+    };
+    let txs = vec![paid, other];
+    let block = block_with(txs.clone()).block_hash();
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    header_chain(session, &[(TIP, before), (TIP + 1, block)]);
+    chain_lock(engine, session, id, TIP, before);
+    mined(engine, session, id, TIP + 1, txs.clone());
+    chain_lock(engine, session, id, TIP + 1, block);
+    settle_at_tip(engine, session, id, TIP + 1);
+    txs
 }

@@ -166,7 +166,7 @@ function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; 
     <>
       <input
         type="checkbox"
-        aria-label={t("components.coins.use", { amount: shown.compact(u.amount), unit: shown.name, party: u.label || shortAddress(u.address) })}
+        aria-label={t("components.coins.use", { amount: shown.exact(u.amount), unit: shown.name, party: u.label || shortAddress(u.address) })}
         checked={on}
         disabled={why !== null && !on}
         aria-describedby={held ? heldId : undefined}
@@ -204,7 +204,7 @@ function GroupRow({ g, shown, selected, detail }: { g: CoinGroup; shown: Display
         <GroupCheck g={g} selected={selected} detail={detail} />
       </td>
       <td className="num">
-        <bdi dir="ltr">{shown.compact(g.total)}</bdi>
+        <bdi dir="ltr">{shown.exact(g.total)}</bdi>
       </td>
       <td>{g.label}</td>
       <td className="mono" title={g.address}>
@@ -236,7 +236,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
 export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Props) {
   const t = useT();
   const unit = shown.name;
-  const amount = (u: Utxo) => <bdi dir="ltr">{shown.compact(u.amount)}</bdi>;
+  const amount = (u: Utxo) => <bdi dir="ltr">{shown.exact(u.amount)}</bdi>;
   // Coin control is where the exact figure is the point: every coin on a phone shows all its
   // decimals and the unit, each figure ending where the longest one ends, so their decimal points line up.
   const compact = useCompact();

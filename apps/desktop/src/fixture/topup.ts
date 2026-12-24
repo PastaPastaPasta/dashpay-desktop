@@ -30,6 +30,8 @@ export interface CreditsWorld {
   contest: ContestStatus | null;
   /** `broadcastUnknown`: the next funding's outcome is unknown, so its step is left stuck. */
   next: TopUpState["kind"] | "broadcastUnknown";
+  /** What Platform's proved state says of a pending lock when "Credits arrived" asks. */
+  proves: "used" | "unused" | "nothing";
   /** Locks funded so far: each gets its own txid. */
   locks: number;
   /** DP6-02: Platform's withdrawal documents of the wallet's identities, newest first. */
@@ -47,6 +49,7 @@ export const newCreditsWorld = (patch: Partial<CreditsWorld> = {}): CreditsWorld
   stuck: [],
   contest: null,
   next: "applied",
+  proves: "used",
   locks: 0,
   withdrawals: [],
   nextWithdraw: "applied",
@@ -405,6 +408,11 @@ export function topUpHandlers(d: TopUpDeps): Handlers {
       const c = creditsOf(d.dashpay(ctx.world, walletId));
       const row = c.pending.find((p) => p.txid === txid && p.proved);
       if (!row) throw fail("invalid_argument", "no pending top-up of that txid is proved", { kind: "reason", reason: "no pending top-up of that txid is proved" });
+      if (c.proves === "nothing") throw fail("platform.unavailable", "fixture: no proved state");
+      if (c.proves === "unused") {
+        c.pending = c.pending.map((p) => (p === row ? { ...p, consumptionUnknown: false } : p));
+        throw fail("credits.top_up_pending", "a top-up is pending", { kind: "txid", txid });
+      }
       c.pending = c.pending.filter((p) => p !== row);
       changed(ctx, walletId);
       return null;
