@@ -2,7 +2,7 @@
 // parity ID, plus the D11 warning about the other wallets.
 
 import { describe, expect, it } from "vitest";
-import { ForgotPassphraseModel, ForgotText } from "./forgot";
+import { ForgotPassphraseModel, ForgotText, opensWithTyped } from "./forgot";
 import { PassphraseText } from "./passphrase";
 import { appError, FakeWorld, PHRASE, status, summary, WALLET_A, WALLET_B } from "./testWorld";
 import { DEVICE_CREDENTIAL } from "../app/deviceUnlock";
@@ -56,6 +56,14 @@ describe("forgot passphrase view model", () => {
     expect(ForgotText.walletsWithoutSecrets(["Main", "Savings"])).toMatch(/: Main \S+ Savings\./);
   });
 
+  it("only a vault that opened with a typed passphrase can be opened after the reset", () => {
+    expect(opensWithTyped(null, false)).toBe(true);
+    expect(opensWithTyped({ pin: false, protected: false }, true)).toBe(true);
+    expect(opensWithTyped({ pin: true, protected: false }, true)).toBe(false);
+    expect(opensWithTyped({ pin: false, protected: true }, true)).toBe(false);
+    expect(opensWithTyped(null, true), "the phone has not answered").toBe(false);
+  });
+
   it("a phone-lock recovery sends the device marker, and a closed prompt goes back to the phrase", async () => {
     const w = world([WALLET_A]);
     const model = await loaded(w);
@@ -72,6 +80,7 @@ describe("forgot passphrase view model", () => {
     await model.useDeviceLock();
     expect(model.step).toBe("done");
     expect(w.recoveries.map((r) => r.newPassphrase)).toEqual([DEVICE_CREDENTIAL, DEVICE_CREDENTIAL]);
+    expect(model.oldVaultStays).toBe(true);
   });
 
   it("a phone-lock recovery that needs a restart first says so, and does not send the user back to the phrase", async () => {

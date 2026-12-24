@@ -1,6 +1,6 @@
 // Tools ▸ PSBT (QT-076…080): load a PSBT from a file (D2) or a pasted base64 text (D16), or the
 // one Pay's Create Unsigned made (D18); dash-qt's PSBT Operations lines and status; Sign under a
-// spend grant (D17), Broadcast, Copy and Save….
+// payment grant (D17), Broadcast, Copy and Save….
 
 import { useEffect, useId, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
