@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération ou une sauvegarde.",
   "dex.unfinished.needsPhrase@mobile": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération ou une sauvegarde que vous avez enregistrée hors de l’application.",
   "dex.unfinished.needsPhraseOnly": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération.",
-  "dex.unfinished.needsPhraseOrKeys": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération de leur portefeuille. Pour un portefeuille que sa phrase ne peut pas restaurer entièrement, il faut le fichier ou les clés avec lesquels vous l’avez ajouté.",
+  "dex.unfinished.needsPhraseOrKeys": "Pour accéder aux Dash qui arriveraient encore ici, il faut la phrase de récupération de leur portefeuille. Pour un portefeuille que sa phrase ne peut pas restaurer entièrement, il faut le fichier ou les clés avec lesquels vous l’avez ajouté, ou une exportation pour Dash Core.",
   "explore.atm.buy": "Acheter des Dash",
   "explore.atm.buyAndSell": "Achat et vente",
   "explore.atm.sell": "Vendre des Dash",

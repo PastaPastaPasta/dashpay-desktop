@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "Do monet Dash, które jeszcze tu dotrą, potrzebna będzie fraza odzyskiwania lub kopia zapasowa.",
   "dex.unfinished.needsPhrase@mobile": "Do monet Dash, które jeszcze tu dotrą, potrzebna będzie fraza odzyskiwania lub kopia zapasowa zapisana poza aplikacją.",
   "dex.unfinished.needsPhraseOnly": "Do monet Dash, które jeszcze tu dotrą, potrzebna będzie fraza odzyskiwania.",
-  "dex.unfinished.needsPhraseOrKeys": "Do monet Dash, które jeszcze tu dotrą, potrzebna będzie fraza odzyskiwania ich portfela. Dla portfela, którego fraza nie przywróci w całości, potrzebny będzie plik lub klucze, z którymi go dodano.",
+  "dex.unfinished.needsPhraseOrKeys": "Do monet Dash, które jeszcze tu dotrą, potrzebna będzie fraza odzyskiwania ich portfela. Dla portfela, którego fraza nie przywróci w całości, potrzebny będzie plik lub klucze, z którymi go dodano, albo eksport dla Dash Core.",
   "explore.atm.buy": "Kup Dash",
   "explore.atm.buyAndSell": "Kupno i sprzedaż",
   "explore.atm.sell": "Sprzedaj Dash",

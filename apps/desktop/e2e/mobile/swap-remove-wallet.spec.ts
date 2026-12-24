@@ -54,7 +54,7 @@ test("a wallet with no phrase is told the file or keys it was added with", async
 });
 
 for (const [name, first, second, reach] of [
-  ["both have swaps", ["sell-swapping"], ["buy-swapping"], `Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with.`],
+  ["both have swaps", ["sell-swapping"], ["buy-swapping"], `Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.`],
   ["only the one with a phrase has", ["sell-swapping"], ["buy-completed"], PHRASE],
   ["only the one without has", ["sell-completed"], ["buy-swapping"], KEYS],
 ] as const)

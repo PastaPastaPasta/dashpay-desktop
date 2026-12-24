@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase oder ein Backup.",
   "dex.unfinished.needsPhrase@mobile": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase oder ein Backup, das du außerhalb der App gespeichert hast.",
   "dex.unfinished.needsPhraseOnly": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase.",
-  "dex.unfinished.needsPhraseOrKeys": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase der jeweiligen Wallet. Für eine Wallet, die sich mit ihrer Phrase nicht vollständig wiederherstellen lässt, brauchst du die Datei oder die Schlüssel, mit denen du sie hinzugefügt hast.",
+  "dex.unfinished.needsPhraseOrKeys": "Für Dash, das hier noch ankommt, brauchst du die Wiederherstellungsphrase der jeweiligen Wallet. Für eine Wallet, die sich mit ihrer Phrase nicht vollständig wiederherstellen lässt, brauchst du die Datei oder die Schlüssel, mit denen du sie hinzugefügt hast, oder einen Export für Dash Core.",
   "explore.atm.buy": "Dash kaufen",
   "explore.atm.buyAndSell": "Kaufen und verkaufen",
   "explore.atm.sell": "Dash verkaufen",

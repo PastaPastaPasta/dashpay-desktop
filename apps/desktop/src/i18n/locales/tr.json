@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "Buraya hâlâ gelecek Dash için kurtarma sözcük grubu veya bir yedek gerekir.",
   "dex.unfinished.needsPhrase@mobile": "Buraya hâlâ gelecek Dash için kurtarma sözcük grubu veya uygulamanın dışına kaydettiğiniz bir yedek gerekir.",
   "dex.unfinished.needsPhraseOnly": "Buraya hâlâ gelecek Dash için kurtarma sözcük grubu gerekir.",
-  "dex.unfinished.needsPhraseOrKeys": "Buraya hâlâ gelecek Dash için kendi cüzdanının kurtarma sözcük grubu gerekir. Sözcük grubunun tamamen geri getiremediği bir cüzdan için onu eklediğiniz dosya veya anahtarlar gerekir.",
+  "dex.unfinished.needsPhraseOrKeys": "Buraya hâlâ gelecek Dash için kendi cüzdanının kurtarma sözcük grubu gerekir. Sözcük grubunun tamamen geri getiremediği bir cüzdan için onu eklediğiniz dosya veya anahtarlar ya da Dash Core için bir dışa aktarma gerekir.",
   "explore.atm.buy": "Dash satın al",
   "explore.atm.buyAndSell": "Alım ve satım",
   "explore.atm.sell": "Dash sat",

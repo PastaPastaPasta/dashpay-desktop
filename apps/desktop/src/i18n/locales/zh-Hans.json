@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "之后到达这里的 Dash 需要助记词或备份才能取用。",
   "dex.unfinished.needsPhrase@mobile": "之后到达这里的 Dash 需要助记词或您保存在应用之外的备份才能取用。",
   "dex.unfinished.needsPhraseOnly": "之后到达这里的 Dash 需要助记词才能取用。",
-  "dex.unfinished.needsPhraseOrKeys": "之后到达这里的 Dash 需要其所属钱包的助记词才能取用。如果某个钱包无法用助记词完整找回，则需要添加它时使用的文件或密钥。",
+  "dex.unfinished.needsPhraseOrKeys": "之后到达这里的 Dash 需要其所属钱包的助记词才能取用。如果某个钱包无法用助记词完整找回，则需要添加它时使用的文件或密钥，或为 Dash Core 导出的文件。",
   "explore.atm.buy": "购买 Dash",
   "explore.atm.buyAndSell": "买卖",
   "explore.atm.sell": "出售 Dash",

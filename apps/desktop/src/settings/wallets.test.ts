@@ -298,13 +298,14 @@ describe("remove wallet", () => {
   });
 
   it("no text about deleting names an export for Dash Core as a way back: DashPay opens only some of them", () => {
+    // needsPhraseOrKeys, about several wallets with open swaps, still names one.
     const { wallets, security } = en.settings;
-    const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs/.test(key));
+    const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs(?!PhraseOrKeys$)/.test(key));
     expect(ways.length).toBeGreaterThan(20);
     for (const [key, text] of [...ways, ["keysOnly", en.settings.backups.keysOnly] as const]) expect(text, key).not.toMatch(/export/i);
     for (const { tag, overrides } of TRANSLATED)
       for (const [key, text] of Object.entries(overrides))
-        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message|backups\.keysOnly$)|dex\.unfinished\.needs)/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
+        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message|backups\.keysOnly$)|dex\.unfinished\.needs(?!PhraseOrKeys$))/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {

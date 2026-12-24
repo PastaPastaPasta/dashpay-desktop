@@ -2134,7 +2134,7 @@
   "dex.unfinished.needsPhrase": "今後ここに届くDashを使うには、復元フレーズまたはバックアップが必要です。",
   "dex.unfinished.needsPhrase@mobile": "今後ここに届くDashを使うには、復元フレーズか、アプリの外に保存したバックアップが必要です。",
   "dex.unfinished.needsPhraseOnly": "今後ここに届くDashを使うには、復元フレーズが必要です。",
-  "dex.unfinished.needsPhraseOrKeys": "今後ここに届くDashを使うには、そのウォレットの復元フレーズが必要です。フレーズで完全に復元できないウォレットには、追加に使ったファイルかキーが必要です。",
+  "dex.unfinished.needsPhraseOrKeys": "今後ここに届くDashを使うには、そのウォレットの復元フレーズが必要です。フレーズで完全に復元できないウォレットには、追加に使ったファイルかキー、またはDash Core用のエクスポートが必要です。",
   "explore.atm.buy": "Dashを購入",
   "explore.atm.buyAndSell": "購入と売却",
   "explore.atm.sell": "Dashを売却",
