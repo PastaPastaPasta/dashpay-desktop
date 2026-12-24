@@ -79,10 +79,10 @@ async fn counting_pending<F: std::future::Future>(fut: F, _: &Uncounted) -> F::O
 /// and are on file. Restored and imported wallets get the library's
 /// `DEFAULT_STARTUP_BUDGET` (20 s).
 pub const CREATED_HERE_BUDGET: Duration = Duration::from_secs(3);
-/// How often masternode sync runs an unanswered bring-up (strict trust):
-/// the look at sync and five more on the held-flow backoff, about a quarter
-/// of an hour in all.
-const LOOKS_AFTER_SYNC: u32 = 6;
+/// How often [`Looks`] runs a bring-up again whose identity scan stayed
+/// incomplete while contact work outranks that status: about a quarter of an
+/// hour in all. Such a rerun holds fundings that nothing holds before it.
+const LOOKS_BEHIND_CONTACTS: u32 = 5;
 /// How long past the budget the engine waits before it stops waiting: the
 /// library bounds its awaits by the budget, not its synchronous work (the
 /// vault's derivations, a few milliseconds each).
@@ -210,6 +210,8 @@ enum Job {
     /// The bring-up again, which a flow held on its outcome asked for
     /// ([`PlatformSignal::RetryStartup`]).
     Retry,
+    /// The bring-up again, a while after it stayed unanswered ([`Looks`]).
+    Look,
     Unlock,
     /// The contact-crypto drain after a sync queued an account build
     /// ([`PlatformSignal::ContactAccountsQueued`]).
@@ -219,6 +221,88 @@ enum Job {
     Names(u64),
     /// A contest watch pass (`contest_watch.rs`).
     Contests,
+}
+
+/// The wallets whose bring-up Platform left unanswered: each runs again on
+/// the held-flow backoff, from 30 s to at most every ten minutes, until it
+/// is answered.
+#[derive(Default)]
+pub(super) struct Looks(HashMap<WalletId, Look>);
+
+struct Look {
+    /// The number of the next rerun.
+    nth: u32,
+    at: tokio::time::Instant,
+    /// Added after the bring-up masternode sync ran.
+    at_sync: bool,
+}
+
+impl Look {
+    fn new(nth: u32, at_sync: bool) -> Self {
+        let pause = super::runtime::startup_retry_pause(nth);
+        let at = tokio::time::Instant::now() + pause;
+        Self { nth, at, at_sync }
+    }
+
+    /// Whether a bring-up that ended as `s` runs again. A scan incomplete
+    /// behind contact work does only after masternode sync, and
+    /// [`LOOKS_BEHIND_CONTACTS`] times.
+    fn wanted(&self, s: &DashPayStartup) -> bool {
+        let unanswered = s.startup.awaits_rerun() && s.startup != StartupStatus::NotRun;
+        let behind_contacts = self.at_sync && self.nth <= LOOKS_BEHIND_CONTACTS;
+        !s.read_only && (unanswered || s.identity_scan_incomplete && behind_contacts)
+    }
+}
+
+impl Looks {
+    /// Adds those of `ids` left unanswered and takes out the others.
+    pub(super) fn note(
+        &mut self,
+        platform: &super::runtime::PlatformRuntime,
+        ids: impl IntoIterator<Item = WalletId>,
+        at_sync: bool,
+    ) {
+        for id in ids {
+            let look = self.0.remove(&id).unwrap_or_else(|| Look::new(1, at_sync));
+            if platform.startup_of(&id).is_some_and(|s| look.wanted(&s)) {
+                self.0.insert(id, look);
+            }
+        }
+    }
+
+    /// Wallet `id` is brought up anew: from the first pause again, not the
+    /// one it had before it was closed.
+    pub(super) fn restart(&mut self, id: &WalletId) {
+        if let Some(look) = self.0.get_mut(id) {
+            *look = Look::new(1, look.at_sync);
+        }
+    }
+
+    pub(super) async fn next(&self) {
+        match self.0.values().map(|look| look.at).min() {
+            Some(at) => tokio::time::sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// Those due now, each with its next rerun a longer pause away; without
+    /// the wallets no longer `open` and those settled since.
+    pub(super) fn take_due(
+        &mut self,
+        platform: &super::runtime::PlatformRuntime,
+        open: &[WalletId],
+    ) -> Vec<WalletId> {
+        self.0.retain(|id, look| {
+            open.contains(id) && platform.startup_of(id).is_some_and(|s| look.wanted(&s))
+        });
+        let now = tokio::time::Instant::now();
+        let due = self.0.iter_mut().filter(|(_, look)| look.at <= now);
+        due.map(|(id, look)| {
+            *look = Look::new(look.nth + 1, look.at_sync);
+            *id
+        })
+        .collect()
+    }
 }
 
 impl NetworkSession {
@@ -424,7 +508,7 @@ impl NetworkSession {
         }
         let mut shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
         if !self
-            .names_passes(&manager, wallets, epoch, &mut cancel)
+            .names_passes(&manager, wallets.clone(), epoch, &mut cancel)
             .await
         {
             return;
@@ -439,10 +523,14 @@ impl NetworkSession {
         // could verify. Masternode sync runs it again for each wallet it left
         // unanswered.
         let mut synced = self.trust.subscribe_synced();
-        let mut look_again = self.trust.requires_spv();
-        // A rerun that still found Platform unanswered runs again later.
-        let (mut looks, mut look_at) = (0u32, tokio::time::Instant::now());
-        let mut looking = std::collections::HashSet::new();
+        let mut look_at_sync = self.trust.requires_spv();
+        // One that still finds Platform unanswered runs again later, while a
+        // window is visible.
+        let mut visible = self.platform.visible.subscribe();
+        let mut looks = Looks::default();
+        if !look_at_sync {
+            looks.note(&self.platform, wallets, false);
+        }
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         #[cfg(test)]
@@ -490,60 +578,44 @@ impl NetworkSession {
                     shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
                     continue;
                 }
-                () = async {
-                    counting_pending(until(&mut synced, |s| *s), &awaits_sync).await;
-                    tokio::time::sleep_until(look_at).await;
-                }, if look_again => {
+                () = counting_pending(until(&mut synced, |s| *s), &awaits_sync), if look_at_sync => {
                     let Some(this) = session.upgrade() else { return };
-                    if looks == 0 {
-                        this.kick_protocol_refresh();
-                    }
-                    // The first look reruns what a bring-up before sync left
-                    // unanswered; later ones only what still awaits a rerun,
-                    // or left identity indexes unanswered behind contact
-                    // work that outranks that status.
-                    let rerun = |s: &DashPayStartup| {
-                        if looks == 0 {
-                            s.startup.is_incomplete()
-                        } else {
-                            (s.startup.awaits_rerun() && s.startup != StartupStatus::NotRun)
-                                || s.identity_scan_incomplete
-                        }
-                    };
-                    if looks == 0 {
-                        looking = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
-                    }
-                    let mut ids = Vec::new();
-                    for id in manager.wallet_ids().await.into_iter().map(WalletId) {
-                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(&s));
-                        if unanswered && looking.contains(&id) {
-                            ids.push(id);
-                        }
-                    }
-                    looking = ids.iter().copied().collect();
-                    looks += 1;
-                    if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
-                        look_again = false;
-                        #[cfg(test)]
-                        looks_ended.fetch_add(1, Ordering::SeqCst);
-                        continue;
-                    }
+                    look_at_sync = false;
+                    this.kick_protocol_refresh();
+                    let unverifiable =
+                        std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
+                    let all: Vec<_> =
+                        manager.wallet_ids().await.into_iter().map(WalletId).collect();
+                    let mut ids = all.clone();
+                    ids.retain(|id| {
+                        unverifiable.contains(id)
+                            && (this.platform.startup_of(id))
+                                .is_none_or(|s| !s.read_only && s.startup.is_incomplete())
+                    });
                     let stamp = this.platform.stamp();
                     admitted.extend(ids.iter().map(|id| (*id, stamp)));
-                    if !this
-                        .for_wallets(&manager, ids.clone(), Job::BringUp, Instant::now(), &mut cancel)
-                        .await
-                    {
+                    if !this.look(&manager, ids, Job::BringUp, epoch, &mut cancel).await {
                         return;
                     }
-                    // Contacts it found after SPV's first filter scan.
-                    for id in &ids {
-                        this.reconcile_rescan(&manager, *id).await;
-                    }
-                    if !this.names_passes(&manager, ids, epoch, &mut cancel).await {
+                    looks.note(&this.platform, all, true);
+                    #[cfg(test)]
+                    looks_ended.fetch_add(1, Ordering::SeqCst);
+                    continue;
+                }
+                () = async {
+                    looks.next().await;
+                    until(&mut visible, |v| *v).await;
+                } => {
+                    let Some(this) = session.upgrade() else { return };
+                    let open: Vec<_> =
+                        manager.wallet_ids().await.into_iter().map(WalletId).collect();
+                    let ids = looks.take_due(&this.platform, &open);
+                    let stamp = this.platform.stamp();
+                    admitted.extend(ids.iter().map(|id| (*id, stamp)));
+                    if !this.look(&manager, ids.clone(), Job::Look, epoch, &mut cancel).await {
                         return;
                     }
-                    look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
+                    looks.note(&this.platform, ids, false);
                     #[cfg(test)]
                     looks_ended.fetch_add(1, Ordering::SeqCst);
                     continue;
@@ -624,6 +696,7 @@ impl NetworkSession {
                 PlatformSignal::ContactAccountsQueued(id) => (vec![id], Job::Drain),
                 PlatformSignal::WalletAdded(id) | PlatformSignal::Readmit(id) => {
                     admitted.insert(id, this.platform.stamp());
+                    looks.restart(&id);
                     // Its open contests are adopted at once.
                     contests_at = Some(contests_floor.max(Instant::now()));
                     (vec![id], Job::BringUp)
@@ -635,6 +708,9 @@ impl NetworkSession {
             if matches!(job, Job::Unlock) {
                 this.kick_dashpay_sync(&manager);
             }
+            if !look_at_sync {
+                looks.note(&this.platform, wallets.iter().copied(), false);
+            }
             // A drain discovers no identities.
             if !done
                 || (!matches!(job, Job::Drain)
@@ -645,6 +721,28 @@ impl NetworkSession {
                 return;
             }
         }
+    }
+
+    /// Runs `job`, a bring-up again, for `ids`, with what follows one after
+    /// SPV's first filter scan. `false` when cancelled.
+    async fn look(
+        self: &Arc<Self>,
+        manager: &Arc<Manager>,
+        ids: Vec<WalletId>,
+        job: Job,
+        epoch: u64,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> bool {
+        if !self
+            .for_wallets(manager, ids.clone(), job, Instant::now(), cancel)
+            .await
+        {
+            return false;
+        }
+        for id in &ids {
+            self.reconcile_rescan(manager, *id).await;
+        }
+        self.names_passes(manager, ids, epoch, cancel).await
     }
 
     /// Runs the names pass (recovery pass 2) of every wallet whose identities
@@ -789,7 +887,9 @@ impl NetworkSession {
             let task = set.spawn(async move {
                 match job {
                     Job::BringUp => this.bring_up_wallet(&manager, id, since, false).await,
-                    Job::Retry => this.bring_up_wallet(&manager, id, since, true).await,
+                    Job::Retry | Job::Look => {
+                        this.bring_up_wallet(&manager, id, since, true).await;
+                    }
                     Job::Unlock => this.after_unlock(&manager, id).await,
                     Job::Drain => this.after_contact_accounts_queued(&manager, id).await,
                     Job::Names(epoch) => this.names_pass(&manager, id, epoch).await,
@@ -831,7 +931,7 @@ impl NetworkSession {
                         tracing::warn!(wallet_id = %id, error = %e, "a wallet's Platform task panicked");
                         // A names or contest pass leaves the bring-up's
                         // answer standing.
-                        if matches!(job, Job::BringUp | Job::Retry | Job::Unlock)
+                        if matches!(job, Job::BringUp | Job::Retry | Job::Look | Job::Unlock)
                             && let Some(entry) = self.platform.write_startup().get_mut(&id)
                         {
                             entry.startup = StartupStatus::NotRun;
@@ -854,10 +954,10 @@ impl NetworkSession {
     /// file. Its budget, counted from `since`, bounds all of it, the reads
     /// and the key acquisition included (review r1 M3).
     ///
-    /// `rerun`: a flow held on the last outcome asked for it. Nothing waits
-    /// for SPV then, so it gets the library's budget even for a wallet
-    /// created here, and it runs whatever Platform proved before: the flow
-    /// needs this session's answer.
+    /// `rerun`: a flow held on the last outcome asked for it, or a later look
+    /// ([`Looks`]). Nothing waits for SPV then, so it gets the library's
+    /// budget even for a wallet created here, and it runs whatever Platform
+    /// proved before: the flow needs this session's answer.
     async fn bring_up_wallet(
         self: &Arc<Self>,
         manager: &Manager,

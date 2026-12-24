@@ -4,7 +4,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPaySyncStatus, ShieldedSyncInfo, SyncStatus } from "../api/generated/types";
-import { barSync, coreItem, itemText, platformItem, shieldedItem, type SyncItem } from "./syncItems";
+import { barSync, besideNetwork, coreItem, itemText, platformItem, shieldedItem, type SyncItem } from "./syncItems";
 import { percentText } from "./sync";
 
 const caughtUp: SyncStatus = {
@@ -83,8 +83,8 @@ describe("the status bar", () => {
   // Review: Platform is done only once the wallet's own address pass succeeded, not after any pass.
   it("never says Platform is done while the wallet's address pass failed, until one succeeds", () => {
     const failed = platform({ addresses: "failed" });
-    expect(bar(failed, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
-    expect(row(platformItem(failed))).toBe("The last pass failed. It tries again shortly.");
+    expect(bar(failed, shielded())).toEqual({ text: "Platform isn't synced yet", percent: null, button: "incomplete" });
+    expect(row(platformItem(failed))).toBe("Not synced yet. It tries again shortly.");
     expect(["pending", "failed", "done"].map((addresses) => bar(platform({ addresses: addresses as DashPaySyncStatus["addresses"] }), shielded()).button)).toEqual(["syncing", "incomplete", "synced"]);
   });
 
@@ -99,9 +99,15 @@ describe("the status bar", () => {
   it("never says Synced while a Platform bring-up stopped short", () => {
     for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const) {
       const p = platform({ startup });
-      expect(bar(p, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
-      expect(row(platformItem(p))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
+      expect(bar(p, shielded())).toEqual({ text: "Platform isn't synced yet", percent: null, button: "incomplete" });
     }
+  });
+
+  it("sends nobody to a restart while the app tries again by itself", () => {
+    for (const startup of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"] as const) {
+      expect(row(platformItem(platform({ startup })))).toBe("Not synced yet. It tries again shortly.");
+    }
+    expect(row(platformItem(platform({ startup: "seedBindingUnverified" })))).toBe("Not synced yet. It tries again the next time you start DashPay Desktop.");
   });
 
   // The session goes on building the contacts' accounts: a restart only begins that again.
@@ -109,12 +115,12 @@ describe("the status bar", () => {
     const contacts = (pendingContactCrypto: number, contactsPaused = false) => platform({ startup: "partialAccountsPending", pendingContactCrypto, contactsPaused });
     expect(bar(contacts(56), shielded())).toEqual({ text: "Syncing Platform…", percent: null, button: "syncing" });
     expect(row(platformItem(contacts(56)))).toBe("Setting up contacts (56 left)");
-    expect(bar(contacts(2, true), shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
+    expect(bar(contacts(2, true), shielded())).toEqual({ text: "Platform isn't synced yet", percent: null, button: "incomplete" });
     expect(row(platformItem(contacts(2, true)))).toBe("2 contacts aren't set up yet. It tries again in a few minutes.");
     expect(row(platformItem(contacts(1, true)))).toBe("1 contact isn't set up yet. It tries again in a few minutes.");
     // All built, and the pass that says so runs, or failed.
     expect(row(platformItem(contacts(0)))).toBe("Syncing…");
-    expect(row(platformItem(contacts(0, true)))).toBe("The last pass failed. It tries again shortly.");
+    expect(row(platformItem(contacts(0, true)))).toBe("Not synced yet. It tries again shortly.");
     expect(platformItem(contacts(56), false, "locked")?.state).toBe("unlock");
     expect(platformItem(contacts(56), false, "unlockedMixingOnly")?.state).toBe("unlockFully");
   });
@@ -124,8 +130,8 @@ describe("the status bar", () => {
     for (const lock of ["locked", "unlockedMixingOnly"] as const) {
       const at = (addresses: DashPaySyncStatus["addresses"]) => platformItem(platform({ startup: "partialAccountsPending", pendingContactCrypto: 3, addresses }), false, lock);
       const button = (addresses: DashPaySyncStatus["addresses"]) => barSync(caughtUp, [coreItem(caughtUp), at(addresses), shieldedItem(shielded())]);
-      expect(button("failed")).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
-      expect(row(at("failed"))).toBe("The last pass failed. It tries again shortly.");
+      expect(button("failed")).toEqual({ text: "Platform isn't synced yet", percent: null, button: "incomplete" });
+      expect(row(at("failed"))).toBe("Not synced yet. It tries again shortly.");
       expect(button("pending").button).toBe("syncing");
       expect(row(at("done"))).toBe(lock === "locked" ? "Unlock to sync" : "Unlock fully to sync");
     }
@@ -141,12 +147,12 @@ describe("the status bar", () => {
       const locked = platformItem(platform({ startup: "seedBindingUnverified", pendingContactCrypto: 74 }), false, lock);
       expect(locked?.state).toBe("incomplete");
     }
-    expect(row(unverified(74, true))).toBe("Didn't finish. It tries again the next time you start DashPay Desktop.");
+    expect(row(unverified(74, true))).toBe("Not synced yet. It tries again the next time you start DashPay Desktop.");
   });
 
   it("never says Synced after an established account's last pass failed, until one succeeds", () => {
-    expect(bar(platform(), shielded({ lastPassFailed: true }))).toEqual({ text: "Shielded sync didn't finish", percent: null, button: "incomplete" });
-    expect(row(shieldedItem(shielded({ lastPassFailed: true })))).toBe("The last pass failed. It tries again shortly.");
+    expect(bar(platform(), shielded({ lastPassFailed: true }))).toEqual({ text: "Shielded isn't synced yet", percent: null, button: "incomplete" });
+    expect(row(shieldedItem(shielded({ lastPassFailed: true })))).toBe("Not synced yet. It tries again shortly.");
     expect(bar(platform(), shielded({ lastPassFailed: false })).button).toBe("synced");
   });
 
@@ -170,7 +176,7 @@ describe("the status bar", () => {
   it("shows why a Shielded pass was held, even before the account is established", () => {
     const reason = "Shielded sync is paused because imported spend history could not be read or saved.";
     const held = shielded({ established: false, lastPassFailed: true, lastPassFailureReason: reason });
-    expect(bar(platform(), held)).toEqual({ text: "Shielded sync didn't finish", percent: null, button: "incomplete" });
+    expect(bar(platform(), held)).toEqual({ text: "Shielded isn't synced yet", percent: null, button: "incomplete" });
     expect(row(shieldedItem(held))).toBe(reason);
     expect(bar(platform(), { ...held, syncing: true }).button).toBe("syncing");
   });
@@ -229,8 +235,8 @@ describe("a sync the bar does not wait on", () => {
       expect(row(platformItem(pending, false, lock))).toBe("Syncing…");
       expect(bar(pending, shielded()).button).toBe("syncing");
       const failed = platform({ startup: "identityUnsettled", addresses: "failed" });
-      expect(row(platformItem(failed, false, lock))).toBe("The last pass failed. It tries again shortly.");
-      expect(bar(failed, shielded())).toEqual({ text: "Platform sync didn't finish", percent: null, button: "incomplete" });
+      expect(row(platformItem(failed, false, lock))).toBe("Not synced yet. It tries again shortly.");
+      expect(bar(failed, shielded())).toEqual({ text: "Platform isn't synced yet", percent: null, button: "incomplete" });
     }
     const done = platform({ startup: "identityUnsettled", addresses: "done" });
     expect(row(platformItem(done, false, "unlockedMixingOnly"))).toBe("Unlock fully to sync");
@@ -255,6 +261,52 @@ describe("a sync the bar does not wait on", () => {
     const p = platform({ platformEnabled: false, startup: "notRun", addresses: "pending" });
     expect(platformItem(p)).toBeNull();
     expect(bar(p, shielded({ active: false, account: null }))).toEqual({ text: "Up to date", percent: null, button: "synced" });
+  });
+});
+
+// Owner, 12-23: "didn't finish" beside a network at 82% reads as a fault, though Platform only waits for it.
+describe("a sync that stopped short while the Dash network still syncs", () => {
+  const at = (headers: boolean, masternodes: boolean): SyncStatus => ({
+    ...caughtUp,
+    caughtUp: false,
+    phases: [
+      { phase: "headers", currentHeight: 100, targetHeight: 100, done: headers },
+      { phase: "masternodes", currentHeight: 100, targetHeight: 100, done: masternodes },
+      { phase: "filters", currentHeight: 50, targetHeight: 100, done: false },
+    ],
+  });
+  const beside = (i: SyncItem | null, sync: SyncStatus = at(true, false)) => besideNetwork(sync, i);
+  const short = [
+    ...(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const).map((startup) => platformItem(platform({ startup }))),
+    platformItem(platform({ addresses: "failed" })),
+    shieldedItem(shielded({ lastPassFailed: true })),
+  ];
+
+  it("waits for the network's headers and masternode list", () => {
+    for (const i of short) {
+      for (const sync of [at(true, false), at(false, true), { ...caughtUp, running: false }]) expect(row(beside(i, sync))).toBe("Waiting for the Dash network");
+      expect(row(besideNetwork(undefined, i))).toBe("Waiting for the Dash network");
+    }
+  });
+
+  // The look through the wallet's blocks can take hours, and Platform is tried again meanwhile. The
+  // phases of a synced wallet are short for a moment at each new block.
+  it("says that it tries again once those are in, while the wallet's blocks are looked through and after", () => {
+    for (const i of short) for (const sync of [at(true, true), caughtUp, { ...at(false, false), caughtUp: true }]) {
+      expect(beside(i, sync)).toBe(i);
+      expect(row(beside(i, sync))).toMatch(/^Not synced yet\. It tries again/);
+    }
+  });
+
+  it("leaves a sync that is done, runs, waits for an unlock or could not be read as it is", () => {
+    for (const i of [platformItem(platform()), platformItem(platform({ startup: "starting" })), platformItem(platform({ startup: "identityUnsettled" })), platformItem(undefined, true), null]) expect(beside(i)).toBe(i);
+  });
+
+  it("keeps the contacts left to set up, and a reason of Shielded's own", () => {
+    const contacts = platformItem(platform({ startup: "partialAccountsPending", pendingContactCrypto: 2, contactsPaused: true }));
+    const held = shieldedItem(shielded({ lastPassFailed: true, lastPassFailureReason: "Shielded sync is paused." }));
+    expect(beside(contacts)).toBe(contacts);
+    expect(beside(held)).toBe(held);
   });
 });
 

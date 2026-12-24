@@ -196,6 +196,11 @@ pub(crate) struct PlatformRuntime {
     /// names them ([`Self::preparing`]).
     bring_up_waiters: AtomicUsize,
     cadence: Mutex<PlatformCadence>,
+    /// `cadence.window_visible`, to wait on.
+    pub(super) visible: watch::Sender<bool>,
+    /// The returns to visible so far: each ends the tasks
+    /// [`NetworkSession::keep_pace`] started for the one before.
+    returns: Arc<AtomicU64>,
     pub(super) lock: watch::Sender<LockView>,
     /// Each wallet's bring-up or unlock task in flight, ended when the
     /// wallet is removed or closed.
@@ -712,6 +717,8 @@ impl PlatformRuntime {
             startup_seen: watch::Sender::new(0),
             bring_up_waiters: AtomicUsize::new(0),
             cadence: Mutex::new(PlatformCadence::default()),
+            visible: watch::channel(PlatformCadence::default().window_visible).0,
+            returns: Arc::default(),
             lock: watch::Sender::new(LockView {
                 prompt_free: prompt_free(lock),
                 locks: 0,
@@ -1015,6 +1022,8 @@ impl PlatformRuntime {
             true
         });
         if changed && ready {
+            // Now, not when the supervisor gets to it.
+            self.contact_drains_unlocked();
             self.signal(PlatformSignal::Unlocked);
         }
     }
@@ -1171,8 +1180,8 @@ impl PlatformRuntime {
 
     /// `hold`, a read of wallet `id`'s funding hold, after asking for the
     /// bring-up's rerun ([`Self::retry_startup`]) when it is
-    /// [`RegistrationWait::Startup`]: nothing else runs it again before the
-    /// next start.
+    /// [`RegistrationWait::Startup`]: by itself it runs again only later
+    /// (`bringup.rs` `Looks`).
     pub(crate) fn ask_on_startup_hold(
         &self,
         id: WalletId,
@@ -1525,17 +1534,113 @@ impl NetworkSession {
         ])
     }
 
-    /// Paces the loops (§3.2 "Cadence"). A window becoming visible also runs
-    /// a DashPay pass at once.
+    /// Paces the loops (§3.2 "Cadence"); an unanswered bring-up is not run
+    /// again by itself while hidden. Nothing in flight is touched, nor SPV.
+    /// On the way back each loop is at the visible pace again at once
+    /// ([`Self::keep_pace`]), and stale balances are refreshed.
+    ///
+    /// Only the phone apps report being hidden: a desktop wallet goes on in
+    /// the tray, its reruns at their growing pauses.
     pub fn set_platform_cadence(&self, cadence: PlatformCadence) -> Result<(), EngineError> {
         let _op = self.try_enter()?;
         let manager = self.manager()?;
-        let before = std::mem::replace(&mut *guard(&self.platform.cadence), cadence);
+        let before = {
+            let mut now = guard(&self.platform.cadence);
+            let before = *now;
+            let contest_ending_soon = cadence.contest_ending_soon.or(before.contest_ending_soon);
+            *now = PlatformCadence {
+                contest_ending_soon,
+                ..cadence
+            };
+            before
+        };
         self.apply_cadence(&manager);
+        self.platform.visible.send_replace(cadence.window_visible);
         if cadence.window_visible && !before.window_visible {
-            self.kick_dashpay_sync(&manager);
+            self.platform.returns.fetch_add(1, Ordering::SeqCst);
+            if self.platform.is_running() {
+                self.kick_balance_pass();
+            }
+            let dashpay = Arc::downgrade(&manager.dashpay_sync_arc());
+            let last = dashpay.clone();
+            self.keep_pace(
+                (DASHPAY_VISIBLE, DASHPAY_HIDDEN),
+                move || Some(last.upgrade()?.last_sync_unix_seconds()),
+                move || {
+                    let dashpay = dashpay.upgrade();
+                    async move {
+                        if let Some(dashpay) = dashpay {
+                            dashpay.sync_now().await;
+                        }
+                    }
+                },
+            );
+            let addresses = Arc::downgrade(&manager.platform_address_sync_arc());
+            let last = addresses.clone();
+            let rt = self.rt.clone();
+            self.keep_pace(
+                (PLATFORM_ADDRESSES_VISIBLE, PLATFORM_ADDRESSES_HIDDEN),
+                move || Some(last.upgrade()?.last_sync_unix_seconds()),
+                move || {
+                    let (addresses, rt) = (addresses.upgrade(), rt.clone());
+                    // The library's pass is not `Send`.
+                    let pass = tokio::task::spawn_blocking(move || {
+                        if let Some(addresses) = addresses {
+                            rt.block_on(addresses.sync_now());
+                        }
+                    });
+                    async move {
+                        if let Err(e) = pass.await {
+                            tracing::warn!(error = %e, "a Platform address pass did not end");
+                        }
+                    }
+                },
+            );
         }
         Ok(())
+    }
+
+    /// A loop takes a new interval only with its next sleep, so one that fell
+    /// asleep at its hidden pace would stay slow for that long on the way
+    /// back. Until then this runs a pass whenever one is due at the visible
+    /// pace, however often the user comes and goes; one that did not complete
+    /// is run again only that pace later.
+    /// `last`: when the last pass ended, `None` once the session is gone.
+    pub(super) fn keep_pace<F: Future<Output = ()> + Send>(
+        &self,
+        (every, asleep): (Duration, Duration),
+        last: impl Fn() -> Option<Option<u64>> + Send + 'static,
+        run: impl Fn() -> F + Send + 'static,
+    ) {
+        let mut visible = self.platform.visible.subscribe();
+        let loops_on = Arc::clone(&self.platform.loops_on);
+        let returns = Arc::clone(&self.platform.returns);
+        let this_return = returns.load(Ordering::SeqCst);
+        self.rt.spawn(async move {
+            let awake = tokio::time::Instant::now() + asleep;
+            let mut failed = None;
+            while let Some(before) = last() {
+                let since = Duration::from_secs(unix_now().saturating_sub(before.unwrap_or(0)));
+                // At least a second: a pass already running leaves `before` as it is.
+                let due = if failed == Some(before) {
+                    every
+                } else {
+                    every.saturating_sub(since).max(Duration::from_secs(1))
+                };
+                let hidden = super::bringup::until(&mut visible, |v| !*v);
+                if tokio::time::timeout(due, hidden).await.is_ok()
+                    || tokio::time::Instant::now() >= awake
+                    || !loops_on.load(Ordering::Acquire)
+                    || returns.load(Ordering::SeqCst) != this_return
+                {
+                    return;
+                }
+                if last() == Some(before) {
+                    run().await;
+                    failed = Some(before);
+                }
+            }
+        });
     }
 
     /// Runs a DashPay pass now, in the background (§3.2: Contacts or the
@@ -1594,11 +1699,13 @@ impl NetworkSession {
         } else {
             DASHPAY_HIDDEN
         });
-        manager.dpns_sync().set_interval(if c.contest_ending_soon {
-            MARKETPLACE_ENDING
-        } else {
-            MARKETPLACE
-        });
+        manager
+            .dpns_sync()
+            .set_interval(if c.contest_ending_soon == Some(true) {
+                MARKETPLACE_ENDING
+            } else {
+                MARKETPLACE
+            });
         manager
             .platform_address_sync()
             .set_interval(if c.window_visible {
