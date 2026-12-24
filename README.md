@@ -1,3 +1,3 @@
 Screenshots for dashpay-desktop #2848, fixture data.
-before: 524147bd235a4f98c54778dadccfb6fceb1c4b20
-after: 6403341df66f4889c2501ef1934a4caeb28fd235
+before: 4dff85b45d7b509c22d939c534c1cd90d5aa9e43
+after: abb7da9fb2083488b7100d3a78c818e9128c8753
