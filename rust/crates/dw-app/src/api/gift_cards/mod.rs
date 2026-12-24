@@ -1201,18 +1201,29 @@ fn company_words(raw: &str) -> Option<String> {
 
     let coded = |w: &str| {
         let (letter, digit) = (|c: char| c.is_ascii_alphabetic(), |c: char| c.is_ascii_digit());
-        w.is_ascii()
-            && (w.len() > 40
-                || w.contains(['@', '_'])
-                || (w.len() > 11 && w.contains(letter) && w.contains(digit))
-                || (w.len() > 11 && w.contains(letter) && !w.contains(|c: char| c.is_ascii_lowercase()))
-                || w.matches('.').count() > 2)
+        w.len() > 40
+            || w.contains(['@', '_'])
+            || (w.len() > 11 && w.contains(letter) && w.contains(digit))
+            || (w.len() > 11 && w.contains(letter) && !w.contains(|c: char| c.is_ascii_lowercase()))
+            || w.matches('.').count() > 2
     };
     let tag = plain.split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!'));
-    // A link would read as a place to pay.
-    let address = |w: &str| w.split_once('/').is_some_and(|(host, _)| host.contains('.'));
-    let link = plain.contains("://") || words.iter().any(|w| w.to_lowercase().starts_with("www.") || address(w));
-    let raw_data = tag || link || plain.contains(['{', '}', '|', '\\', '`']) || plain.starts_with('[') || words.iter().any(|w| coded(w));
+    // A link, or a bare host name, would read as a place to pay.
+    let host = |w: &str| {
+        let labels: Vec<&str> = w.split(['/', ':', '?', '#']).next().unwrap_or_default().split('.').collect();
+        labels.len() > 1
+            && labels.iter().all(|label| !label.is_empty() && label.bytes().all(|b| b.is_ascii_alphanumeric() || b == b'-'))
+            && labels.last().is_some_and(|top| top.len() > 1 && top.bytes().all(|b| b.is_ascii_alphabetic()))
+    };
+    // Each run of ASCII by itself: text in another script may touch it.
+    let runs = plain
+        .split(|c: char| !c.is_ascii() || c == ' ')
+        .map(|run| run.trim_matches(|c: char| c.is_ascii_punctuation()));
+    let raw_data = tag
+        || plain.contains("://")
+        || plain.contains(['{', '}', '|', '\\', '`'])
+        || plain.starts_with('[')
+        || runs.clone().any(|run| coded(run) || host(run));
 
     let lower = plain.to_lowercase();
     let not_letter = |c: char| !c.is_alphabetic();

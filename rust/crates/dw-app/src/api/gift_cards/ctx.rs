@@ -746,7 +746,7 @@ mod tests {
     fn only_words_a_person_can_use_are_quoted() {
         for said in [
             "Out of stock.", "Merchant not found", "Limit reached: 2 cards per day", "Ausverkauft bis Montag",
-            "商品が売り切れです", "Limit 2 cards per day/person.", "Expired", "Minimum: 5", "Amount must be >= 10", "Amount must be < 500",
+            "商品が売り切れです", "Limit 2 cards per day/person.", "Minimum is 5.50 USD per card.", "残高は5.50ドルです", "Expired", "Minimum: 5", "Amount must be >= 10", "Amount must be < 500",
         ] {
             assert_eq!(company_words(said).as_deref(), Some(said));
         }
@@ -758,6 +758,9 @@ mod tests {
             "<b>out of stock</b>", "at Object.run (C:\\srv\\app.js)", "invalid token eyJhbGciOiJIUzI1NiJ9",
             "Card code ABCD-1234-EFGH already used", "No account for someone@example.com",
             "Pay at https://pay.example/dash", "Pay at pay.example/dash", "See www.shop.example for help",
+            "Pay at pay.example", "Pay at pay.example/.", "Go to shop.pay.example:8080 to pay",
+            "お問い合わせはsomeone@example.comまで", "カードABCD-1234-EFGHは使用済みです", "支払いはpay.exampleで",
+            "Код ABCD1234EFGH5678 уже использован",
         ] {
             assert_eq!(company_words(nothing), None, "{nothing}");
         }
