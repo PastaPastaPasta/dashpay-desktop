@@ -44,7 +44,7 @@
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
 //! release an older build wrote is the device clock's alone.
 
-use std::collections::BTreeSet;
+use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
@@ -245,15 +245,25 @@ impl NetworkSession {
                 )
         };
         let handle = self.wallet(&wallet).await?;
-        let any = (crate::wallet_read::info_of(&handle)
-            .await?
-            .tracked_asset_locks)
-            .values()
-            .any(unproved);
-        if !any {
+        let coins: HashSet<OutPoint> = {
+            let info = crate::wallet_read::info_of(&handle).await?;
+            let locks = info.tracked_asset_locks.values().filter(|l| unproved(l));
+            (locks.flat_map(|l| &l.transaction.input))
+                .map(|i| i.previous_output)
+                .collect()
+        };
+        if coins.is_empty() {
             return Ok(());
         }
-        let spent = self.finally_spent(wallet, &handle).await;
+        let spent = self.finally_spent(wallet, &handle, &coins).await;
+        if spent.is_empty() {
+            return Ok(());
+        }
+        // The store takes a removal while another funding call has signed and
+        // not recorded its lock for that lock lost: such a call holds the fence.
+        let Some(_fence) = self.try_coin_fence(wallet).await? else {
+            return Ok(());
+        };
         let store = Arc::clone(&self.live()?.store);
         let mut info = crate::wallet_read::info_mut_of(&handle).await?;
         let removed: BTreeSet<OutPoint> = (info.tracked_asset_locks.values())
@@ -309,7 +319,10 @@ impl NetworkSession {
             return Ok(false);
         }
         let handle = self.wallet(&wallet).await?;
-        let spent = self.finally_spent(wallet, &handle).await;
+        let coins = (found.locks.iter())
+            .flat_map(|(_, inputs)| inputs.iter().copied())
+            .collect();
+        let spent = self.finally_spent(wallet, &handle, &coins).await;
         let state = crate::wallet_read::info_of(&handle).await?;
         // The history keeps a ChainLocked transaction, key-wallet does not.
         let lost = |(lock, inputs): &(Txid, Vec<OutPoint>)| {

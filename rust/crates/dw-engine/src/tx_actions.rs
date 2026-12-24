@@ -6213,12 +6213,14 @@ impl NetworkSession {
         }
     }
 
-    /// The coins of `wallet` that a block under its ChainLock spent, each with
-    /// its spender, which the history lacks when it pays nothing to the wallet.
+    /// Those of `coins` that a block under the wallet's ChainLock spent, each
+    /// with its spender, which the history lacks when it pays nothing to the
+    /// wallet.
     pub(crate) async fn finally_spent(
         &self,
         wallet: WalletId,
         handle: &platform_wallet::PlatformWallet,
+        coins: &HashSet<OutPoint>,
     ) -> HashMap<OutPoint, Txid> {
         let chainlock = match crate::wallet_read::info_of(handle).await {
             Ok(info) => (info.core_wallet.metadata.last_applied_chain_lock.as_ref())
@@ -6234,7 +6236,10 @@ impl NetworkSession {
             persister.block_spent_outpoints(&wallet.0).ok()
         });
         let mut spends = read.await.ok().flatten().unwrap_or_default();
-        spends.retain(|_, spend| spend.height <= chainlock.0);
+        spends.retain(|coin, spend| coins.contains(coin) && spend.height <= chainlock.0);
+        if spends.is_empty() {
+            return HashMap::new();
+        }
         let heights = spends.values().map(|spend| spend.height).collect();
         let Some(active) = self.headers_under(chainlock, heights).await else {
             return HashMap::new();

@@ -1544,8 +1544,8 @@ async fn may_pass<L: RegistrationLib>(
         return Err(RegistrationError::NotSynced);
     }
     for &(draft, at) in passed {
-        let since = at.and_then(|at| session.leases.since_release(at));
-        let wait = since.map(|since| PAST_UNKNOWN_FUNDING_AFTER.saturating_sub(since));
+        let wait =
+            at.and_then(|at| (session.leases).left_since_release(at, PAST_UNKNOWN_FUNDING_AFTER));
         if wait != Some(0) {
             return Err(RegistrationError::FundingUnknownRecent {
                 draft: draft.to_string(),

@@ -597,6 +597,13 @@ impl TxEntry {
     /// Abandoned as Dash Core counts it: the user's abandon stands only
     /// while the transaction is in no block and not InstantSend-locked
     /// (`status_of`'s `Abandoned`; a lock outranks the abandon).
+    pub(crate) fn is_abandoned(&self) -> bool {
+        self.abandoned
+            && self.context.block_info().is_none()
+            && !self.instant_locked
+            && !matches!(self.context, TransactionContext::InstantSend(_))
+    }
+
     /// How far it is from its ChainLock, for Repair
     /// ([`crate::coins::unsettled_spends`]); `None` once it has it, or
     /// abandoned.
@@ -610,13 +617,6 @@ impl TxEntry {
             TransactionContext::Mempool if self.instant_locked => Some(S::InstantSend),
             TransactionContext::Mempool => Some(S::Mempool),
         }
-    }
-
-    pub(crate) fn is_abandoned(&self) -> bool {
-        self.abandoned
-            && self.context.block_info().is_none()
-            && !self.instant_locked
-            && !matches!(self.context, TransactionContext::InstantSend(_))
     }
 }
 

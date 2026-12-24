@@ -180,12 +180,35 @@ fn dec197_a_clock_far_ahead_does_not_end_the_wait() {
     let views = Views::new(&f.session.leases, f.wallet);
     views.set_released(a, f.session.leases.release_time());
     assert_eq!(left(0), Some(HOUR));
+    chain_at(&f, 1000, tip - 30);
+    assert_eq!(left(0), Some(HOUR + 30), "a block dated before its parent");
     chain_at(&f, 1001, tip + HOUR - 60);
     assert_eq!(left(HOUR - 60), Some(60));
     f.session.hub.tracker().set_tip_height(1002);
     assert_eq!(left(HOUR - 60), Some(60), "its time is not read yet");
     chain_at(&f, 1002, tip + HOUR);
     start_past(&f, &lib, &past).unwrap();
+}
+
+/// A clock that was a day ahead at the release and is right now: the wait
+/// named is the one left.
+#[test]
+fn dec197_a_corrected_clock_names_the_wait_that_is_left() {
+    let mut f = fixture(false);
+    let (a, _, lib) = wedged(&mut f);
+    let now = crate::events::unix_now();
+    chain_at(&f, 1000, now);
+    let views = Views::new(&f.session.leases, f.wallet);
+    views.set_released(a, now + 24 * HOUR);
+    let refused = start_past(&f, &lib, &[a.to_string()]);
+    assert!(
+        matches!(
+            &refused,
+            Err(RegistrationError::FundingUnknownRecent { wait_secs: Some(w), .. })
+                if (25 * HOUR - 60..=25 * HOUR).contains(w)
+        ),
+        "{refused:?}"
+    );
 }
 
 /// A release an earlier version wrote by such a clock alone, later than any
