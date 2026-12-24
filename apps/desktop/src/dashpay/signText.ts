@@ -3,9 +3,9 @@
 // its English is the pattern the sentence is known by. The app that asks chooses names, notes and data: a placeholder
 // takes only what the engine can put there, never the rest of a sentence, and a line of which any part is not known is
 // shown whole as the engine wrote it. signText.test.ts holds the catalog to the engine's source.
-import { t, type Key } from "../i18n";
+import { currentLanguage, t, type Key } from "../i18n";
 import { en } from "../i18n/en";
-import { flatten } from "../i18n/core";
+import { flatten, isolated } from "../i18n/core";
 
 const escaped = (text: string) => text.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
 
@@ -15,6 +15,7 @@ export const WORDED: Record<string, string> = {
   "actions.deleteIndexOnly": "Delete {type} index-only document",
   "keys.addTransfer": "Adds a TRANSFER key that can transfer or withdraw credits from this identity, and send your tokens.",
   "labels.deposit": "Contest deposit",
+  "values.poolIfAvailable": "IfAvailable",
   "actions.numberedDeposit": "#{position}: {action} with a {amount} contest deposit",
   "actions.deposit": "Pays a {amount} contest deposit from this identity's credits. It is not refunded.",
 };
@@ -100,8 +101,9 @@ const amount = (value: string) => among(value, ["units", "unitsOnly", "each", "p
 /** `english`, as the engine wrote it, in the app's language; `null` unless all of it is known. */
 export const translated = (english: string): string | null => known(english, SENTENCES);
 
-/** `translated`, or the engine's own words: what a request does is never left out. */
-export const signText = (english: string): string => translated(english) ?? english;
+/** `translated`, or the engine's own words: what a request does is never left out. Set apart, so that English keeps its
+ * order in a right-to-left language. */
+export const signText = (english: string): string => translated(english) ?? (currentLanguage().dir === "rtl" ? isolated(english) : english);
 
 /** The rows whose values the engine words, beside amounts. In every other row the value is a name, an ID, a figure or
  * the app's own text (a public note), and stays as it is. */
@@ -118,6 +120,8 @@ const WORDS: Record<string, readonly string[]> = {
   destination: ["payoutAddress"],
   shieldedRecipient: ["opaque"],
   payout: ["scheduled", "regular", "once"],
+  pooling: ["poolNever", "poolIfAvailable", "poolStandard"],
+  feePot: ["potOwner", "potModerators"],
 };
 const AMOUNTS = ["budget", "newBudget", "amount", "totalAmount", "deposit", "price", "shieldAmount", "tokenAmount", "agreedPrice", "unitPrice", "from"];
 

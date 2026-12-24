@@ -62,24 +62,29 @@ const fill = (literal: string): string[] => {
 const forms = (text: string) => [text, `#3: ${text}`];
 const labels = PATTERNS.filter(({ key }) => key.startsWith("labels."));
 const values = PATTERNS.filter(({ key }) => key.startsWith("values."));
+/** Rows whose value is a Rust enum's own name: the source holds the call, not the words. */
+const DEBUG: Record<string, string[]> = { "t.pooling()": ["Never", "IfAvailable", "Standard"], "t.pot()": ["Owner", "Moderators"] };
 const isRow = (text: string) => [...labels, ...values].some(({ pattern }) => pattern.test(text));
 
 describe("the signing sheet's sentences", () => {
   it("cover everything the engine writes on it", () => {
     // Names of the protocol and of transitions, notation, and the parts that HELD puts into sentences.
     const parts = new Set([...HELD.does, ...HELD.what, ...HELD.who, ...HELD.SALE, ...HELD.per, "tokens of this contract"]);
-    const NOT_SHOWN = /^[a-z_]+$|^[A-Z0-9_]+$|^[{}\w.:$0]*$|^\{whole\}|^\{\} DASH$|DASH$|truncated|^script:|^\(invalid\)$|^\{[^}]*\}( tokens| \{per\})?$|^“\{\}”$|^\{[^}]*\} \{\} \(\{amount\} base units\)$|^ with a |^your \{|^\{tokens\} of another|credits\)$/;
+    const NOT_SHOWN = /^[a-z_]+$|^[A-Z0-9_]+$|^[{}\w.:$0]*$|^\{whole\}|^\{\} DASH$|^\{\} \(\{credits\} credits\)$|truncated|^script:|^\(invalid\)$|^\{[^}]*\}( tokens| \{per\})?$|^“\{\}”$|^\{[^}]*\} \{\} \(\{amount\} base units\)$|^ with a |^your \{|^\{tokens\} of another/;
     expect(HELD.does.length).toBeGreaterThan(5);
     const missed = literals.filter((l) => /[A-Za-z]{2}/.test(l) && !parts.has(l) && !NOT_SHOWN.test(l) && !filled(l).some((text) => translated(text) !== null || isRow(text)));
     expect(missed, "Add them to i18n/catalog/signing.ts, word for word.").toEqual([]);
     // Every power of a key, in both sentences that name one.
     for (const text of literals.filter((l) => l.includes("{does}")).flatMap(filled)) expect(translated(text), text).not.toBeNull();
+    // Every value written as a Rust enum's name.
+    expect([...describing.matchAll(/format!\("\{:\?\}", ([^)]*\))\)/g)].map((m) => m[1]).toSorted()).toEqual(Object.keys(DEBUG).toSorted());
+    for (const word of Object.values(DEBUG).flat()) expect(isRow(word), word).toBe(true);
   });
 
   it("hold nothing the engine no longer writes, and leave no doubt which one it wrote", () => {
     const said = new Map<string, string>();
     const texts = literals.flatMap(filled);
-    for (const text of [...texts, "Removes the address people pay you at. Edits your DashPay profile", "#3: Edits your DashPay profile", `#3: Create note document with a ${DASH} contest deposit`]) {
+    for (const text of [...texts, ...Object.values(DEBUG).flat(), "Removes the address people pay you at. Edits your DashPay profile", "#3: Edits your DashPay profile", `#3: Create note document with a ${DASH} contest deposit`]) {
       const found = PATTERNS.filter(({ key, pattern }) => key !== "joined" && !key.startsWith("labels.") && !(key === "actions.numbered" && / contest deposit$/.test(text)) && pattern.test(text)).map(({ key }) => key);
       expect(found.length, `${text}: ${found}`).toBeLessThanOrEqual(1);
       for (const { key, pattern } of PATTERNS) if (pattern.test(text)) said.set(key, text);

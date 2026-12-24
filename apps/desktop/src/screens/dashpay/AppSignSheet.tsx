@@ -78,14 +78,17 @@ function FieldRows({ fields, testId, item }: { fields: SignField[]; testId: stri
   if (fields.length === 0) return null;
   return (
     <dl className="detail-list connect-terms" data-testid={testId}>
-      {fields.map((f, i) => (
-        <div key={`${f.label}-${i}`} className="detail-row">
-          <dt className="detail-label">{signField(f, item).label}</dt>
-          <dd className={f.mono ? "detail-value mono" : "detail-value"}>
-            <bdi dir={f.mono ? "ltr" : "auto"}>{signField(f, item).value}</bdi>
-          </dd>
-        </div>
-      ))}
+      {fields.map((f, i) => {
+        const { label, value } = signField(f, item);
+        return (
+          <div key={`${f.label}-${i}`} className="detail-row">
+            <dt className="detail-label">{label}</dt>
+            <dd className={f.mono ? "detail-value mono" : "detail-value"}>
+              <bdi dir={f.mono ? "ltr" : "auto"}>{value}</bdi>
+            </dd>
+          </div>
+        );
+      })}
     </dl>
   );
 }
@@ -110,6 +113,10 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
   const shown = useDisplay(network);
   const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
   const sheet = flow.sheet!;
+  const summary = signText(sheet.summary);
+  const price = sheet.summaryAmount ?? "";
+  // A name the app chose can read like the amount, and languages order the two differently: then neither is marked.
+  const marked = summary.indexOf(price) === summary.lastIndexOf(price) ? price : "";
   const who = sheet.username ? `@${sheet.username} (${shortId(sheet.identity)})` : shortId(sheet.identity);
   return (
     <form
@@ -120,8 +127,8 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         void flow.approve();
       }}
     >
-      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(signText(sheet.summary), "", undefined, sheet.summaryAmount ?? "")}>
-        {signText(sheet.summary)}
+      <p className="sign-summary" data-testid="sign-summary" {...summaryMark(summary, "", undefined, marked)}>
+        {summary}
       </p>
       {sheet.warnings.length > 0 && (
         <div className="sign-warnings" data-testid="sign-warnings">

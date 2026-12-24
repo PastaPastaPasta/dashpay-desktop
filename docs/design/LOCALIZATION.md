@@ -244,6 +244,8 @@ Documented English changes (copy fixes made on purpose, not by a conversion):
 
 - Messages that arrive from the engine or the network as text rather than a code: an `AppError`'s
   `message`, a node's reject reason, peer and governance text, a proposal's name and URL.
+  What an app asks to sign is: the app knows the engine's sentences by their English (`dashpay/signText.ts`,
+  `catalog/signing.ts`), and one it doesn't know stays as the engine wrote it.
 - Log text, `debug.log`, and the console under Tools.
 - Data: names, usernames, addresses, transaction ids, paths, currency codes, units, and each language's
   own name in the picker.

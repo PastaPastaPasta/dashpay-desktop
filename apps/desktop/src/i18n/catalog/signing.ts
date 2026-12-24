@@ -98,6 +98,13 @@ export const signing = {
     scheduled: "Scheduled",
     regular: "Regular",
     once: "Once per identity",
+    /** Of `labels.pooling`: whether Platform pays this withdrawal together with others. */
+    poolNever: "Never",
+    poolIfAvailable: "If available",
+    poolStandard: "Standard",
+    /** Of `labels.feePot`: whose share of a contract's fees is claimed. */
+    potOwner: "Owner",
+    potModerators: "Moderators",
   },
   keys: {
     add: "Add key #{id}",
