@@ -436,7 +436,6 @@ export function SpendTab({
       signInOffers={joinOffers}
     />
   );
-  const countryChoices = catalog.on ? SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` })) : null;
   if (!split && buyPane) return <div className={nameCut ? "explore-buying is-name-cut" : "explore-buying"}>{buyPane}</div>;
   return (
     <div className={split ? "explore-split" : "explore-stack"}>
@@ -476,7 +475,7 @@ export function SpendTab({
       )}
       {accountsOpen && <GiftAccountsSheet wallet={wallet} catalog={catalog} onClose={() => setAccountsOpen(false)} />}
       {placeOpen && <PlaceSheet net={net} onPick={() => setMapBounds(null)} onClose={() => setPlaceOpen(false)} />}
-      {filtersOpen && <FilterSheet net={net} scope={scope} value={filters} countries={countryChoices} onApply={setFilters} onClose={() => setFiltersOpen(false)} />}
+      {filtersOpen && <FilterSheet net={net} scope={scope} value={filters} onApply={setFilters} onClose={() => setFiltersOpen(false)} />}
     </div>
   );
 }
@@ -525,11 +524,10 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
   );
 }
 
-function FilterSheet({ net, scope, value, countries, onApply, onClose }: {
+function FilterSheet({ net, scope, value, onApply, onClose }: {
   net: string;
   scope: MerchantScope;
   value: SpendFilters;
-  countries: { value: string; label: string }[] | null;
   onApply: (f: SpendFilters) => void;
   onClose: () => void;
 }) {
@@ -592,12 +590,10 @@ function FilterSheet({ net, scope, value, countries, onApply, onClose }: {
             />
           </div>
         )}
-        {countries && (
-          <div className="explore-filter-group">
-            <span className="explore-field-label">{t("giftCards.countryLabel")}</span>
-            <DropdownField value={where} options={countries} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
-          </div>
-        )}
+        <div className="explore-filter-group">
+          <span className="explore-field-label">{t("giftCards.countryLabel")}</span>
+          <DropdownField value={where} options={SUPPORTED_COUNTRIES.map((c) => ({ value: c.code, label: `${c.name} (${c.currency})` }))} onPick={setWhere} label={t("giftCards.countryLabel")} testId="gift-country-select" />
+        </div>
         <div className="sheet-actions">
           <DashButton variant="tintedGray" onClick={() => setF(DEFAULT_SPEND_FILTERS)}>
             {t("explore.filters.reset")}
