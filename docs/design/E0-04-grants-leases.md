@@ -552,7 +552,7 @@ Mode B has no registered journal entries, so it derives every status from three 
 | Repair's self-spend of one of the lock's inputs is ChainLocked | `NotSent` (it can no longer confirm) |
 | a matching row is `InstantSendLocked`, `ChainLocked`, `Consumed` or `RecoveredFromChain` | `Sent` |
 | a matching row is `Built` or `Broadcast`, with or without a marker | `WillBeSent` (the catch-up and the deferred resume resend it) |
-| no row, and the marker records a definite resolution: the call released no signature, or the pin's `Rejected` arm untracked the row before any send (Mode B at the pin: the first only, §2a.6) | `NotSent` |
+| no row, and the marker records a definite resolution: the call released no signature, or the pin's `Rejected` arm untracked the row before any send (§2a.6) | `NotSent` |
 | no marker and no matching row: the call never started | `None`: an asset lock never registered, so a second funding is allowed (§16.6); `MaybeSent` for a registration while an unattributed row may be its lock (§2a.6) |
 | anything else: a marker, no row, no definite resolution | `MaybeSent`, possibly indefinitely |
 
@@ -940,11 +940,26 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   next signature fails and ends the call, which releases it. The first `coinjoin_status` of a wallet (no cached
   status yet) waits for a held fence. Repair's self-spend reads its coin list under one fence and prepares under another: a coin locked in
   between is refused by the prepare (`send.outpoint_unavailable`), not signed.
-- §2a.5 row 4's second resolution, "the pin's `Rejected` arm untracked the row before any send", is not implemented
-  (review M-2): the pin offers no signal for it, and "no tracked row" alone is not `NotSent` (a sweep or a wallet's
-  removal leaves the same state). A funding call rejected not-ready after signing reads `MaybeSent`; Repair's
-  self-spend resolves it, its signed lock's inputs held for it meanwhile (O-2). **Residual:** a second wallet
-  instance on the same seed can still spend them (fail closed: Repair refuses `lock_inputs_spent`).
+- §2a.5 row 4's second resolution, "the pin's `Rejected` arm untracked the row before any send", is implemented in
+  `lease/unsent.rs`. The pin's signal is `PlatformWalletError::TransactionBroadcast` (its broadcaster took nothing, the
+  row is deleted, the inputs are free), and it counts only when the wallet, read again, tracks no lock of the step in
+  memory or on disk ("no tracked row" alone is not `NotSent`: a sweep or a wallet's removal leaves the same state). The
+  call then ends `Cancelled` and its `NotSent` row supersedes the marker with its signed lock. A registration clears the
+  lock's outpoint from its row first.
+- A step an earlier process left possibly sent, its lock recorded and tracked nowhere, is settled by the chain
+  (`settle_unsent_fundings`): SPV synced, the wallet scanned to the tip and the tip a day past the signature, the lock's
+  transaction never seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked
+  transaction. It runs before each quote and funding, and in the background while the session is open: each minute, and
+  up to an hour apart while a step stays. A lock a peer took is mined within minutes, so what is left is a peer that
+  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197. A
+  top-up is settled by the ChainLocked spend alone, after which no coin of its lock is left for Repair's self-spend
+  either; the day's wait leaves it to Repair. That spend counts too when the wallet recorded the lock as sent: the
+  library drops the lock's row when the block arrives (`remove_tracked_asset_locks_for_swept`), and the engine drops the
+  row of a payment that Repair stopped or an earlier run sent, which the library no longer holds
+  (`drop_overtaken_locks`). One that pays nothing to
+  the wallet is in no history; the store's block spends name it, read under the ChainLock on the current header chain.
+  Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
+  can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).
   That only strands the step's row until the next pass; it never double-pays, since the library re-reserves the
   inputs of the rows it knows for its own coin selection.
@@ -980,9 +995,15 @@ row. `CallPermit::funding_signer` refuses a permit of no funding step (`StepKeyM
 exists without a marker to record against. Every current and future producer of a lock inherits the rule, since
 none signs without this signer. `derive_step` (`mode_b.rs`) reads the absence of a record as `NotSent` only with no
 release row (`CallStepInfo::released`, loaded from disk); Repair's tombstone `NotSent` rests on a recorded lock,
-since Repair refuses `NoKnownLock` without one. **Liveness cost:** a call that released a signature and failed before its store (the vault
-locked mid-build, the library's build failing after signing) reads `MaybeSent` with no known lock, and Repair
-refuses (`NoKnownLock`): the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
+since Repair refuses `NoKnownLock` without one. A build the vault locked under ends `Cancelled`: refused an input, no
+transaction of the call can be complete, since each signature commits to every input and the call signs nothing more;
+refused the credit key, asked for after the inputs, the library's builder drops the signed transaction before it is
+tracked or sent (`SignatureCount::incomplete`). A key refused once the build has its credit key says nothing about the
+lock, and the call still reads `MaybeSent`. **Liveness cost:** a call that released a signature and failed otherwise,
+or was killed, before its store reads `MaybeSent` with no known lock, and Repair refuses (`NoKnownLock`). A top-up, a
+shield or a Platform address fund passes such a step of an earlier process once the synced chain is an hour past the
+release (`lease/unsent.rs`): it holds no coin, and a lock that the one unstored path below sent is mined by then and
+found by the scan: an add or a shield is listed as unfinished, a top-up once Platform proves it unused. For a registration the user starts a new draft. Repair adoption of a registration lock is deferred (DEC-198):
 at the pin the credit key is the next pool address, chosen after signing and persisted best-effort, so a lock can't
 be tied to its step; the Q15 wedge exits through DEC-197's start override; BL-108 tracks the pin change. **Not
 prevented at the pin:** the send itself. A removal of

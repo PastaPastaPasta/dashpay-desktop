@@ -31,6 +31,7 @@ pub(crate) mod repair;
 pub(crate) mod resume;
 pub(crate) mod session;
 pub(crate) mod table;
+pub(crate) mod unsent;
 
 #[cfg(test)]
 mod bl76_tests;

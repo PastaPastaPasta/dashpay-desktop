@@ -458,13 +458,14 @@ impl From<engine::ShieldOutcome> for ShieldOutcome {
     }
 }
 
-/// A move into Shielded (a shield or a move of mixed coins) whose payment
-/// may have been sent: it refuses every later one until it settles or
-/// Tools ▸ Repair resolves it (`resolveStuckFunding` with `step`).
+/// A move into Shielded (a shield or a move of mixed coins) or an "Add
+/// from Dash wallet" whose payment may have been sent: it refuses every
+/// later one of its kind until it settles or Tools ▸ Repair resolves it
+/// (`resolveStuckFunding` with `step`).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct StuckShieldFunding {
-    /// `shield/<k>/funding`.
+    /// `shield/<k>/funding` or `paddr/<k>/funding`.
     pub step: String,
     /// `maybeSent` or `willBeSent`.
     pub state: DispatchStateName,
@@ -493,6 +494,12 @@ pub enum ShieldRepairBlockedReason {
     /// A spend of the wallet's coins is not ChainLocked yet.
     SpendUnsettled,
     OwnLockUnfinalized,
+    /// The move's own payment is recorded and in no block yet: Repair's
+    /// resolve stops it, with nothing paid, and its coins come back.
+    OwnLockUnconfirmed,
+    /// Its payment was stopped: Repair waits until its coins are found
+    /// unspent by the rescan.
+    CoinsChecked,
     /// The coins the move's payment spends are already spent.
     LockInputsSpent,
     /// A payment of the wallet may be the move's and is not matched yet.
@@ -516,11 +523,11 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
         use dw_engine::{CoinJoinFailure, EngineError as E, SendFailure};
         let reason = match e {
             E::StuckFunding(r) => match r {
-                R::RowsUnknown | R::CallRunning | R::JournalUnavailable | R::LockAbandoned(_) => {
-                    B::NotReady
-                }
+                R::RowsUnknown | R::CallRunning | R::JournalUnavailable => B::NotReady,
+                R::LockAbandoned(_) => B::CoinsChecked,
                 R::SpendUnsettled(_) => B::SpendUnsettled,
                 R::OwnLockUnfinalized(_) => B::OwnLockUnfinalized,
+                R::OwnLockUnconfirmed(_) => B::OwnLockUnconfirmed,
                 R::LockInputsSpent(_) | R::MissesSignedLock(_) => B::LockInputsSpent,
                 R::UnattributedLock(_) => B::UnattributedLock,
                 R::NoKnownLock | R::NoMarker => B::NoKnownLock,
@@ -533,6 +540,9 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
             _ => B::Other,
         };
         let retry_later = match e {
+            // The engine passes such a step itself: an hour after it, once
+            // the app started again.
+            E::StuckFunding(R::NoKnownLock) => true,
             E::StuckFunding(r) => r.retry_later(),
             E::CoinJoin(CoinJoinFailure::MoveRunning) => true,
             _ => false,
@@ -1115,7 +1125,10 @@ mod tests {
         });
         let wire = json!({ "kind": "quotedAll", "coinSet": quote.coin_set });
         let amount: FundAmount = serde_json::from_value(wire).unwrap();
-        assert_eq!(engine::FundAmount::from(amount), engine::FundAmount::QuotedAll { coin_set });
+        assert_eq!(
+            engine::FundAmount::from(amount),
+            engine::FundAmount::QuotedAll { coin_set }
+        );
     }
 
     /// Repair's listing says why it refuses a move without naming a
@@ -1134,6 +1147,16 @@ mod tests {
             (
                 EngineError::StuckFunding(R::OwnLockUnfinalized(txid)),
                 "ownLockUnfinalized",
+                true,
+            ),
+            (
+                EngineError::StuckFunding(R::OwnLockUnconfirmed(txid)),
+                "ownLockUnconfirmed",
+                true,
+            ),
+            (
+                EngineError::StuckFunding(R::LockAbandoned(txid)),
+                "coinsChecked",
                 true,
             ),
             (

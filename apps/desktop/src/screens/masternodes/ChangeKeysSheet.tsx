@@ -245,7 +245,7 @@ export function ChangeKeysSheet({
                 ])}
                 <dt>{t(`${P}.review.fee`)}</dt>
                 <dd data-testid="mn-change-review-fee">
-                  <AmountText text={shown.compact(current.fee)} unitName={shown.name} />
+                  <AmountText text={shown.exact(current.fee)} unitName={shown.name} />
                 </dd>
               </dl>
               <p className="mg-muted mg-small mg-flush" data-testid="mn-change-signer">

@@ -27,7 +27,8 @@
 //!   top-up then pends on its identity, until a proved read says otherwise;
 //!   an unused registration gets its row, as "Finish transfers" gives it one.
 //!   One proved used is recorded for good and never read again. One partly
-//!   used is left to "Finish transfers".
+//!   used is left to "Finish transfers". A pending top-up of this install is
+//!   read too: one a stop cut off after Platform took it settles itself.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -110,7 +111,7 @@ impl IdentityChecks {
         Arc::clone(all.entry(wallet).or_default())
     }
 
-    /// The restored identity locks Platform proved unused in this session.
+    /// The identity locks Platform proved unused in this session.
     pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).unused).clone()
     }
@@ -560,8 +561,21 @@ pub(super) async fn record_used(session: &NetworkSession, wallet: WalletId, at: 
     }
 }
 
-/// Reads Platform's proved state of the first of `locks`, every restored lock
-/// not known to be used, that no recent read answered, and keeps what it
+/// Platform just proved the lock `at` unused.
+pub(super) fn note_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).insert(at);
+}
+
+/// Platform reports the lock `at` taken, without a proof: an earlier proof
+/// that it was unused may be out of date.
+pub(super) fn forget_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).remove(&at);
+}
+
+/// Reads Platform's proved state of the first of `locks`, every lock
+/// [`step`] asks about, that no recent read answered, and keeps what it
 /// says; whether that changed what is known. `None` when every one is
 /// answered. An unanswered read changes nothing: a lock known to be unused
 /// stays so.
@@ -575,11 +589,12 @@ pub(super) async fn check_next(
     guard(&checks.unused).retain(|at| locks.contains(at));
     let at = checks.kind.first_due(locks)?;
     let read = lib.spent(at).await;
-    tracing::info!(wallet_id = %wallet, %at, ?read, "a restored identity lock was checked");
+    tracing::info!(wallet_id = %wallet, %at, ?read, "an identity lock was checked");
     let changed = match read {
         SpentRead::Unread => false,
         SpentRead::Unspent => guard(&checks.unused).insert(at),
         SpentRead::Consumed => {
+            topup::settle_own(session, wallet, at.txid).await;
             record_used(session, wallet, at).await;
             guard(&checks.unused).remove(&at);
             true
@@ -593,7 +608,7 @@ pub(super) async fn check_next(
     Some(changed)
 }
 
-/// Restored locks not known to be finished.
+/// Identity locks not known to be finished.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Restored {
     /// Those with their proof: an apply could take them now.
@@ -640,7 +655,7 @@ async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> S
         };
     }
     registration::drop_unfinishable(session, wallet, lib).await;
-    let top_ups = topup::restored(session, wallet, lib).await;
+    let top_ups = topup::to_check(session, wallet, lib).await;
     let registrations = registration::restored_free(session, wallet, lib).await;
     let waiting = found.waiting || top_ups.waiting || registrations.waiting;
     let locks = [top_ups.proved, registrations.proved].concat();

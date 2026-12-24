@@ -858,6 +858,11 @@ pub(crate) struct SessionHub {
     pub(crate) pause_resend: Mutex<Option<Arc<crate::coins::TestPause>>>,
     #[cfg(test)]
     pub(crate) pause_rebroadcast_rearm: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// The last answer of [`crate::NetworkSession::finally_spent`] per wallet.
+    pub(crate) final_spends: Mutex<HashMap<WalletId, crate::tx_actions::FinalSpends>>,
+    /// Tests: how often it read the store.
+    #[cfg(test)]
+    pub(crate) final_spend_reads: std::sync::atomic::AtomicUsize,
     /// Tests: each txid an abandon stopped dash-spv rebroadcasting, with
     /// whether its abandon mark was already written then.
     #[cfg(test)]
@@ -1268,6 +1273,9 @@ impl SessionHub {
             pause_resend: Mutex::new(None),
             #[cfg(test)]
             pause_rebroadcast_rearm: Mutex::new(None),
+            final_spends: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            final_spend_reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             stopped_rebroadcasts: Mutex::new(Vec::new()),
             #[cfg(test)]

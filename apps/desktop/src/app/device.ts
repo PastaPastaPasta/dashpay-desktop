@@ -82,6 +82,9 @@ export interface DeviceInfo {
   /** The OS's text size as a factor of its default (1.3 at 130 %), where the shell reads one. The
    * phone layout's type scales by it. */
   textScale?: number;
+  /** The system's region (`DE`), where the shell reads it: WebKit names the page another one for a
+   * language it ships no such locale of. Read through `regionLocale` (i18n). */
+  region?: string;
   capabilities: DeviceCapabilities;
 }
 
@@ -228,7 +231,8 @@ export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clip
   const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
   const biometricKind = info.biometricKind ? { biometricKind: info.biometricKind } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
+  const region = info.region ? { region: info.region } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, ...region, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */

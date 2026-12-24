@@ -7,7 +7,7 @@ import { Said } from "../api/errorText";
 import { t } from "../i18n";
 import type { MasternodeDetail, MasternodeOverview, MasternodePayout, MasternodeRow } from "../api/generated/types";
 import { CLUB, HOME, newMasternodesWorld, OFFICE, OLD } from "../fixture/masternodes";
-import { compact } from "../format/amount";
+import { exact } from "../format/amount";
 import { nodeName, voteRows } from "../governance/model";
 import { nodeNameParts } from "../governance/nodeName";
 import {
@@ -57,11 +57,11 @@ const pay = (txid: string, amount: number, unattributed: boolean): MasternodePay
 
 describe("formatCredits", () => {
   it("shows the Dash value of the credits through the Dash formatter", () => {
-    const dash = (d: number) => compact(d, false);
+    const dash = (d: number) => exact(d, false);
     expect(formatCredits("100000000000", dash)).toBe("1.00");
     expect(formatCredits("42000000000", dash)).toBe("0.42");
     expect(formatCredits("999", dash)).toBe("0.00");
-    expect(formatCredits("100000000000", (d) => compact(d, false, "mDASH"))).toBe(compact(100_000_000, false, "mDASH"));
+    expect(formatCredits("100000000000", (d) => exact(d, false, "mDASH"))).toBe(exact(100_000_000, false, "mDASH"));
     expect(formatCredits("100000000000", (d) => `${d} duffs`)).toBe("100000000 duffs");
   });
 });
