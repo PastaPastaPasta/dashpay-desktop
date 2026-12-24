@@ -3818,6 +3818,45 @@ fn an_untagged_or_older_record_reads_unreadable_and_its_notes_move_again() {
     }
 }
 
+/// A record that is not text reads unreadable, and stops the payments of its
+/// own gift card order alone.
+#[test]
+fn a_record_that_is_not_text_fails_its_own_order_alone() {
+    use super::super::incoming::PurchaseIntent;
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = tagged(
+        &fx,
+        &record_of(&notes, 7 * DASH, &[StepNote::Done, StepNote::Planned]),
+    );
+    let purchase = PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    };
+    record.purchase = Some(purchase.into());
+    let lib = wallet_of(notes);
+    put_as_is(&fx, &record);
+    let path = fx.s.data_dir().join(dw_appdb::APP_DB_FILE);
+    let db = rusqlite::Connection::open(path).unwrap();
+    let sql = "UPDATE settings_kv SET value = CAST(X'FF' AS TEXT) WHERE key = 'shielded-move:feed'";
+    assert_eq!(db.execute(sql, []).unwrap(), 1);
+
+    let read = |order: &str| {
+        let dashpay = fx.s.dashpay(fx.wallet);
+        (fx.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+    };
+    let refused = read("7").unwrap_err();
+    assert!(refused.to_string().contains("unreadable"), "{refused}");
+    assert!(read("8").unwrap().is_empty());
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |s, _| async move {
+        moves::stop_for_purchase(&s, wallet, "piggy", "8").await
+    })
+    .unwrap();
+    assert_unreadable(&fx, &lib, "feed");
+}
+
 /// A record whose step count or totals are out of bounds reads unreadable,
 /// even under the wallet's own tag: its sums never overflow, and it never
 /// runs.

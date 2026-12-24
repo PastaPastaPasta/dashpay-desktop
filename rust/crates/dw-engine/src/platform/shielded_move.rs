@@ -1226,9 +1226,9 @@ pub(crate) async fn records(
     let scope = scope(wallet);
     let rows = session
         .appdb_op(move |db| {
-            let rows = db.settings_with_prefix(&scope, MOVE_PREFIX)?;
-            let left = db.settings_with_prefix(&scope, LEFT_PREFIX)?;
-            let forged = db.settings_with_prefix(&scope, FORGED_PREFIX)?;
+            let rows = db.settings_with_prefix_lossy(&scope, MOVE_PREFIX)?;
+            let left = db.settings_with_prefix_lossy(&scope, LEFT_PREFIX)?;
+            let forged = db.settings_with_prefix_lossy(&scope, FORGED_PREFIX)?;
             let purchases = db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)?;
             Ok((rows, left, forged, purchases))
         })
@@ -1236,7 +1236,7 @@ pub(crate) async fn records(
         .map_err(engine)?;
     let (rows, left, forged, purchases) = rows;
     let mut purchases: HashMap<String, MovePurchase> = purchases_of(purchases);
-    let ids = |rows: Vec<(String, String)>, prefix: &str| -> HashSet<String> {
+    let ids = |rows: Vec<(String, Option<String>)>, prefix: &str| -> HashSet<String> {
         (rows.into_iter())
             .map(|(k, _)| k[prefix.len()..].to_owned())
             .collect()
@@ -1245,7 +1245,8 @@ pub(crate) async fn records(
     let mut all = Records::default();
     for (key, raw) in rows {
         let id = &key[MOVE_PREFIX.len()..];
-        match readable(id, raw, forged.contains(id)) {
+        // One that is not text is as unreadable as any other, and fails no other.
+        match readable(id, raw.unwrap_or_default(), forged.contains(id)) {
             Ok(mut stored) => {
                 stored.record.purchase = purchases.remove(id);
                 all.known.push(stored);
@@ -1361,23 +1362,26 @@ async fn record(
 ) -> Result<Result<Stored, Other>, ShieldedError> {
     let (scope, key) = (scope(wallet), key_of(id));
     let forged = format!("{FORGED_PREFIX}{id}");
-    let (value, forged, purchases) = session
+    let (rows, forged, purchases) = session
         .appdb_op(move |db| {
             Ok((
-                db.setting(&scope, &key)?,
+                db.settings_with_prefix_lossy(&scope, &key)?,
                 db.setting(&scope, &forged)?,
                 db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)?,
             ))
         })
         .await
         .map_err(engine)?;
-    let raw = value.ok_or_else(|| PlatformError::InvalidArgument {
+    let value = rows.into_iter().find(|(k, _)| *k == key_of(id));
+    let (_, raw) = value.ok_or_else(|| PlatformError::InvalidArgument {
         detail: "no such shielded move".into(),
     })?;
-    Ok(readable(id, raw, forged.is_some()).map(|mut stored| {
-        stored.record.purchase = purchases_of(purchases).remove(id);
-        stored
-    }))
+    Ok(
+        readable(id, raw.unwrap_or_default(), forged.is_some()).map(|mut stored| {
+            stored.record.purchase = purchases_of(purchases).remove(id);
+            stored
+        }),
+    )
 }
 
 /// Writes `after` in place of the record stored as `before` (`None`: a new
