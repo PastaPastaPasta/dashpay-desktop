@@ -14,7 +14,7 @@ export type Frame = { at: number; t: number; filled: number; count: string | nul
  * first frame (the entry empty and a shake running; -1 before it), `at` the page's clock, `title` the
  * pad's or its sheet's heading, `ended` that the browser has told of the shake's end (a busy WebKit does so a
  * frame or two after the shake has stopped) or, should it never, that the app's own limit of 400 ms (PinPad.tsx) is
- * past: by a timer set after the app's and for longer, so that it runs after it however late both are. */
+ * past: by a timer that starts where the app's ends, so that a busy page is behind with both. */
 export async function startFrames(page: Page, pad: string, status: string) {
   await page.evaluate(
     ({ pad, status }) => {
@@ -42,7 +42,7 @@ export async function startFrames(page: Page, pad: string, status: string) {
         const at = performance.now();
         if (shaking && dots.getAttribute("data-count") === "0" && w.__t0 === null) {
           w.__t0 = at;
-          setTimeout(() => (ended = true), 500);
+          setTimeout(() => setTimeout(() => (ended = true), 100), 400);
         }
         w.__f.push({
           at,
@@ -73,9 +73,10 @@ export async function startFrames(page: Page, pad: string, status: string) {
   );
 }
 
-/** The frames so far; after a shake, once one is drawn past its end, which a busy browser may do late. */
-export async function stopFrames(page: Page) {
-  await page
+/** The frames so far; after a shake, once one is drawn past its end, which a busy browser may do late (`now`: at once,
+ * the shake still running). */
+export async function stopFrames(page: Page, now = false) {
+  if (!now) await page
     .waitForFunction(() => {
       const w = window as unknown as { __f: Frame[]; __t0: number | null };
       return w.__t0 === null || w.__f.at(-1)?.ended;
@@ -228,11 +229,12 @@ export const release = (page: Page, pad: string) =>
 export async function shootStrip(page: Page, dir: string, tag: string) {
   await page.evaluate(() => void ((window as unknown as { __dwHold400: boolean }).__dwHold400 = true));
   await refuse(page, "lock-pin", "lock-error");
-  await stopFrames(page);
+  await stopFrames(page, true);
   mkdirSync(dir, { recursive: true });
-  const held: unknown[] = [];
+  const held: Awaited<ReturnType<typeof holdAt>>[] = [];
   for (const ms of [0, 120, 240]) {
     held.push(await holdAt(page, "lock-pin", ms));
+    expect(held.at(-1)!.held, `the shake, held at ${ms} ms`).not.toBeNull();
     await page.screenshot({ path: join(dir, `${tag}-${ms}.png`) });
   }
   const boxes = await page.evaluate(() => {

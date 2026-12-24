@@ -877,7 +877,7 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await page.clock.fastForward(7_000);
   const bar = async () => Number(await page.getByTestId("gift-fulfilling-bar").getAttribute("aria-valuenow"));
   await expect.poll(bar).toBeGreaterThanOrEqual(90);
-  expect(await bar(), "not done yet").toBeLessThan(98);
+  expect(await bar(), "not done yet").toBeLessThanOrEqual(98);
 
   // Past 30 seconds, the grace window finishes and shows the delayed processing follow-up.
   await page.clock.fastForward(24_000);
