@@ -248,6 +248,7 @@ describe("event bridge", () => {
     const stops = [
       observe(mnKeys.quote("w", "behind"), waiting),
       observe(mnKeys.quote("w", "unverified"), { payoutDestination: { kind: "checking", reason: "unverified" } }),
+      observe(mnKeys.quote("w", "newer"), { ownerDestination: { kind: "checking", reason: "unknown_protocol" } }),
       observe(mnKeys.quote("w", "ready"), { ownerDestination: { kind: "fixed", address: "fixed" } }),
       observe(mnKeys.quote("w", "held"), { ownerDestination: { kind: "checking", reason: "owner_payout_p2sh" } }),
       observe(mnKeys.credits("behind"), { credits: "0" }),
@@ -256,8 +257,9 @@ describe("event bridge", () => {
     await vi.waitFor(() => {
       expect(client.getQueryData(mnKeys.quote("w", "behind"))).toEqual({});
       expect(client.getQueryData(mnKeys.quote("w", "unverified"))).toEqual({});
+      expect(client.getQueryData(mnKeys.quote("w", "newer"))).toEqual({});
     });
-    expect(read).toHaveBeenCalledTimes(2);
+    expect(read).toHaveBeenCalledTimes(3);
     stops.forEach((stop) => stop());
   });
 

@@ -2997,6 +2997,7 @@ dependencies = [
  "grovedb-commitment-tree",
  "hex",
  "image",
+ "integer-encoding",
  "key-wallet",
  "libc",
  "md-5",
