@@ -114,13 +114,13 @@ struct StoredSession {
 }
 
 const PRICE_CHANGED: &str = "CardsRelay changed this order's price.";
+const CARD_PRICE_CHANGED: &str = "CardsRelay changed this card's price. Check the new one and try again.";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct StoredOrder {
     pub view: CardsRelayOrder,
     pub email: String,
-    /// The most the order may cost, in US cents: the card's value, or what
-    /// the listing asks where it sells above it.
+    /// The most the order may cost, in US cents: the price the user was shown.
     #[serde(default)]
     pub limit_cents: Option<u32>,
 }
@@ -747,16 +747,15 @@ fn savings_in(details: &cardsrelay::MerchantDetails, lo: u32, hi: u32) -> Vec<Ca
     savings
 }
 
-/// The most a `cents` card may cost: its value, or the listing's price where
-/// that is higher.
-fn price_limit(cents: u32, discount_bps: i32) -> u32 {
-    let listed = (i64::from(cents) * (10_000 - i64::from(discount_bps)) + 9_999) / 10_000;
-    u32::try_from(listed).unwrap_or(cents).max(cents)
+/// What a `cents` card costs at `discount_bps`, rounded up.
+fn price_at(cents: u32, discount_bps: i32) -> u32 {
+    let price = (i64::from(cents) * (10_000 - i64::from(discount_bps)) + 9_999) / 10_000;
+    u32::try_from(price).unwrap_or(cents)
 }
 
-/// Places an order for one card and keeps it in the wallet, unless it costs
-/// more than the listing says or the listing now saves less than the
-/// `discount_bps` the user was shown. Every refund of the order goes to this
+/// Places an order for one card and keeps it in the wallet, unless the
+/// listing now saves less than the `discount_bps` the user was shown or the
+/// order costs more than that. Every refund of the order goes to this
 /// wallet's current receiving address. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
 /// second order for it.
@@ -770,7 +769,7 @@ pub(super) async fn cardsrelay_purchase(
 ) -> Result<CardsRelayOrder, AppError> {
     checked_id(&merchant_id)?;
     let merchant_name = checked_name(&merchant_name)?;
-    if cents == 0 || cents > cardsrelay::MAX_CENTS {
+    if cents == 0 || cents > cardsrelay::MAX_CENTS || clamp_bps(discount_bps.into()) != discount_bps {
         return Err(fail("Choose a valid gift card amount."));
     }
     let context = CardsRelayContext::open(state, wallet_id).await?;
@@ -780,9 +779,9 @@ pub(super) async fn cardsrelay_purchase(
     let saving = listed.savings.iter().find(|s| (s.min..=s.max).contains(&cents));
     let saving = saving.map_or(listed.discount_bps, |s| s.discount_bps);
     if saving < discount_bps {
-        return Err(fail("CardsRelay changed this card's price. Check the new one and try again."));
+        return Err(fail(CARD_PRICE_CHANGED));
     }
-    let limit_cents = price_limit(cents, saving);
+    let limit_cents = price_at(cents, discount_bps).min(price_at(cents, saving).max(cents));
     let refund_address = context
         .session
         .current_receive_address(context.store.wallet())
@@ -819,9 +818,11 @@ pub(super) async fn cardsrelay_purchase(
             .as_deref()
             .is_none_or(|c| !c.eq_ignore_ascii_case("USD"))
         || created.refund_address.as_deref() != Some(refund_address.as_str())
-        || !created.costs_at_most(limit_cents)
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
+    }
+    if !created.costs_at_most(limit_cents) {
+        return Err(fail(CARD_PRICE_CHANGED));
     }
     let network = context.session.network().core_network();
     let invoice = created

@@ -579,6 +579,12 @@ fn each_amount_of_a_range_has_its_own_saving() {
     ]));
     let m = merchant_of(&airline, "AirlineGift".into());
     assert_eq!(savings(&m), vec![(2000, 64_000, -150), (64_001, 187_999, 160), (188_000, 250_000, -150)]);
+    let beyond = merchant_of(
+        &details(json!([{ "min": "20", "max": "2500", "bps": 160 }, { "min": "3000", "max": "4000", "bps": -900 }])),
+        "Beyond".into(),
+    );
+    assert_eq!(savings(&beyond), vec![(2000, 250_000, 160)], "a band outside the card's range changes nothing in it");
+    assert_eq!(beyond.discount_bps, 160);
     let gap = details(json!([{ "min": "100", "max": "200", "bps": 300 }, { "min": "300", "max": "oops", "bps": 100 }]));
     assert_eq!(
         savings(&merchant_of(&gap, "Gap".into())),
@@ -847,14 +853,14 @@ fn an_invoice_cardsrelay_adds_later_is_kept_while_the_quote_is_open() {
     server.join().unwrap();
 }
 
-/// An order may cost the card's value, or what the listing asks where that
-/// is more; a dearer one is not kept, so nothing can pay it.
+/// An order may cost what the user was shown and no more, even when that is
+/// below the card's value; a dearer one is not kept, so nothing can pay it.
 #[test]
-fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
+fn a_purchase_dearer_than_the_price_shown_is_refused_and_not_kept() {
     for (saving, price, kept) in [
         (500, "23.75", true),
-        (500, "25.00", true),
-        (500, "25.01", false),
+        (500, "23.76", false),
+        (500, "25.00", false),
         (500, "250.00", false),
         (500, "1,250.00", false),
         (500, "", true),
@@ -867,7 +873,7 @@ fn a_purchase_dearer_than_the_card_and_its_listing_is_refused_and_not_kept() {
         let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, saving as i32));
         match bought {
             Ok(order) => assert!(kept && order.invoice.is_some(), "{saving} {price}"),
-            Err(e) => assert!(!kept && e.message == "CardsRelay returned an order that differs from the one asked for.", "{saving} {price}: {}", e.message),
+            Err(e) => assert!(!kept && e.message == CARD_PRICE_CHANGED, "{saving} {price}: {}", e.message),
         }
         assert_eq!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().len(), usize::from(kept));
         server.join().unwrap();
@@ -892,10 +898,15 @@ fn a_purchase_is_held_to_the_rate_of_its_own_amount() {
     };
     assert!(buy(mixed(-150, 160), "24.60", 160).is_ok());
     assert!(buy(mixed(-150, 160), "25.01", 160).is_err(), "the other amount's premium allows nothing here");
+    assert!(buy(mixed(160, 160), "25.01", -150).is_err(), "a premium shown earlier allows no more than the card once it is gone");
     assert!(buy(mixed(160, -150), "25.38", -150).is_ok());
     let moved = buy(mixed(160, -150), "25.38", 160).err().unwrap();
     assert!(moved.message.contains("changed this card's price"), "{}", moved.message);
     assert!(buy(mixed(-150, 300), "24.25", 160).is_ok(), "a better rate than shown is fine");
+    for shown in [10_000, -10_000, i32::MIN] {
+        let refused = buy(mixed(160, 160), "24.60", shown).err().unwrap();
+        assert!(refused.message.contains("valid gift card amount"), "{shown}: {}", refused.message);
+    }
 }
 
 /// CardsRelay sends the price only later: a dearer one is not kept, and a
