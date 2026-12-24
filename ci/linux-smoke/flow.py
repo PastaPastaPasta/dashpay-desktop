@@ -150,8 +150,9 @@ class App:
         time.sleep(0.3)
 
     def click_text(self, scope, text):
-        """The control in `scope` with exactly this text, by a mark: its own test id may repeat."""
-        until(f"{text!r} to click", 15, lambda: self.js(
+        """The control in `scope` with exactly this text, by a mark: its own test id may repeat. The text can be a word of a
+        recovery phrase, so no message has it."""
+        until(f"the control of {scope} with the wanted text", 15, lambda: self.js(
             "document.querySelectorAll('[data-qa]').forEach(e=>e.removeAttribute('data-qa'));"
             "const e=[...document.querySelectorAll(arguments[0])].find(e=>e.innerText.trim()==arguments[1]&&!e.disabled);"
             "if(!e)return false;e.setAttribute('data-qa','1');return true", scope, text))

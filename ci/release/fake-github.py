@@ -7,6 +7,7 @@ immutable, Latest falls back to the newest full release (by our IDs; GitHub goes
 published without make_latest=false becomes Latest. STALE=N: the N reads of releases after a write answer from before it.
 After every write it appends the state of Latest to $FAKE/history.
 
+Lists of runs start with the newest, and times are whole seconds: all runs that are dispatched here start in the same one.
 A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
 
 `gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
@@ -143,7 +144,7 @@ def dispatch(args):
     db["runs"].setdefault(workflow, []).append({
         "id": db["next"], "event": "workflow_dispatch", "status": "queued", "conclusion": None, "run_attempt": 1, "head_branch": ref,
         "display_title": title(workflow, inputs, ref), "inputs": inputs, "head_sha": db["heads"][ref],
-        "created_at": f"2026-01-05T00:00:00.{db['next']:04}Z"})
+        "created_at": "2026-01-05T00:00:00Z"})
     state_file.write_text(json.dumps(db))
 
 
@@ -153,7 +154,7 @@ def listed(runs, query):
         field = {"branch": "head_branch", "event": "event", "head_sha": "head_sha"}.get(key)
         if field:
             runs = [r for r in runs if r.get(field) == value]
-    return runs
+    return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
 
 
 def main():
@@ -282,8 +283,9 @@ def main():
                     r.update(status="queued", conclusion=None, run_attempt=r["run_attempt"] + 1)
         state_file.write_text(json.dumps(db))
     elif parts[:2] == ["actions", "runs"]:
-        out = {"jobs": [{"name": n, "conclusion": "success"} for n in
-                        ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)")]}
+        run = next((r for runs in db["runs"].values() for r in runs if str(r["id"]) == parts[2]), {})
+        out = {"jobs": [{"name": n, "conclusion": "success"} for n in run.get(
+            "jobs", ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"))]}
     elif parts[:2] == ["git", "tags"]:
         out = {"verification": {"verified": bool(db.get("verified"))}}
     elif parts[0] == "git":

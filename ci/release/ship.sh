@@ -75,11 +75,12 @@ api() {
   rm -f "$err"
   die "GitHub does not answer: gh api $1"
 }
+# GitHub's times are whole seconds, so the ID decides between two runs of the same one.
 # newest WORKFLOW QUERY JQ-CONDITION: the newest such run as "status conclusion id attempt title", or nothing. Always assigned to a
 # variable first: bash ignores a failure inside <<< "$(...)" or [[ $(...) ]], and no answer would pass for no run.
 newest() {
   api "repos/$repo/actions/workflows/$1/runs?per_page=100&$2" \
-    --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt) \(.display_title)\"" ||
+    --jq "[.workflow_runs[] | select($3)] | sort_by(.created_at, .id) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.run_attempt) \(.display_title)\"" ||
     { [[ $? -ne 44 ]] || echo "::error::ship: $repo has no workflow $1" >&2; exit 1; }
 }
 waiting=()
@@ -118,14 +119,19 @@ git fetch --quiet origin '+refs/heads/main:refs/remotes/origin/main'
 git diff --quiet refs/remotes/origin/main -- ci/release && [[ -z "$(git status --porcelain -- ci/release)" ]] ||
   die "ci/release differs from main: run this from an up-to-date checkout of main"
 
+# has_route COMMIT: publishing runs the workflow of the tag. From an older commit, its runs would not be found by their title.
+has_route() {
+  local text
+  text=$(git show "$1:.github/workflows/release-publish-signed.yml") || die "cannot read release-publish-signed.yml at $1"
+  [[ "$text" == *"from signing run"* ]]
+}
+
 # --- tag
 there=$(git ls-remote origin "refs/tags/$tag") || die "cannot read the tags of the remote"
 if [[ -z "$there" ]]; then
   [[ "$commit" =~ ^[0-9a-f]{40}$ ]] || stop 11 "$tag does not exist yet. Choose a commit of main and name it: --commit <full SHA>"
   git merge-base --is-ancestor "$commit" refs/remotes/origin/main || die "$commit is not on main"
-  # Publishing runs the workflow of the tag. From an older commit, its runs would not be found by their title.
-  [[ "$(git show "$commit:.github/workflows/release-publish-signed.yml")" == *"from signing run"* ]] ||
-    die "$commit is from before the pre-release route: its release-publish-signed.yml cannot be followed. Choose a newer commit"
+  has_route "$commit" || die "$commit is from before the pre-release route: its release-publish-signed.yml cannot be followed. Choose a newer commit"
   require_newer "$tag"
   require_no_hold
   [[ "$(git show "$commit:rust/crates/dw-app/tauri.conf.json" | jq -r .version)" == "$version" ]] || die "the app's version at $commit is not $version"
@@ -161,6 +167,7 @@ fi
 
 # --- build, sign, publish: until the pre-release is there
 if [[ -z "$release" ]]; then
+  has_route "$sha" || stop 1 "$tag is on $sha, from before the pre-release route: ship it the older way (docs/release/STABLE-SIGNING.md)"
   line=$(newest release.yml "branch=$tag&event=push&head_sha=$sha" "true")
   read -r status conclusion build attempt _ <<< "$line"
   if [[ -z "${build:-}" ]]; then
@@ -182,7 +189,10 @@ if [[ -z "$release" ]]; then
     counted_run "$wf" "$sha"
     if [[ -z "$counted" ]]; then
       # None yet, or only the small suite that a merge ran.
-      start "$wf on $tag" "$wf" "$tag" "head_sha=$sha" '.event == "workflow_dispatch"' ""
+      # One that was dispatched on this commit but does not count, for example from a branch, is no reason to wait.
+      line=$(newest "$wf" "head_sha=$sha" '.event == "workflow_dispatch"')
+      read -r _ _ id _ <<< "$line"
+      start "$wf on $tag" "$wf" "$tag" "head_sha=$sha" '.event == "workflow_dispatch"' "${id:-}"
     elif [[ "$counted" != completed* ]]; then
       waiting+=("$wf: $(url "${counted##* }")")
     elif [[ "$counted" != "completed success "* ]]; then

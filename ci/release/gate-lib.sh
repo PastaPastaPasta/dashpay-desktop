@@ -13,7 +13,7 @@ counted_run() {
   local wf=$1 runs run missing older=
   local full_ci='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
   runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$2&per_page=100" \
-    --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
+    --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at, .id) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
     die "cannot list the $wf runs on $2"
   counted=${runs%%$'\n'*}
   if [[ "$wf" == ci.yml ]]; then

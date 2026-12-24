@@ -92,7 +92,7 @@ apps=()
 app_test() { # app_test WORKFLOW TITLE COMMAND
   local want="$2 of $tag, SHA256SUMS $sums" run status conclusion rid head
   run=$(gh api "repos/$repo/actions/workflows/$1/runs?event=workflow_dispatch&branch=main&per_page=100" \
-    --jq "[.workflow_runs[] | select(.display_title == \"$want\")] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.head_sha)\"") ||
+    --jq "[.workflow_runs[] | select(.display_title == \"$want\")] | sort_by(.created_at, .id) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.head_sha)\"") ||
     die "cannot list the runs of $1"
   read -r status conclusion rid head <<< "${run:-none none none none}"
   [[ "$status $conclusion" == "completed success" ]] ||

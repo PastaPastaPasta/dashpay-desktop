@@ -259,6 +259,10 @@ no_answer() {
 }
 
 somebody_else() {
+  fresh; set_state ".runs[\"ci.yml\"] += [{id: 40, event: \"workflow_dispatch\", head_branch: \"fix/x\", head_sha: \"$new\", status: \"completed\", conclusion: \"success\", run_attempt: 1, created_at: \"2026-01-04T00:00:00Z\", display_title: \"x\", jobs: [\"Rust tests (Linux)\"]}]"; ship --commit "$new"
+  check "a green CI run from a branch, without all of its jobs, does not count, and a full one is started" 'says 10 "started ci.yml on v1.0.1" && [[ $(count ci.yml) == 2 ]]'
+  fresh; git tag -s -m x v1.0.1 "$early"; git push -q origin v1.0.1; set_state ".heads[\"v1.0.1\"] = \"$early\""; ship
+  check "a tag from before the pre-release route goes the older way, and nothing is started for it" 'says 1 "ship it the older way" && [[ $(state "[.runs[] | length] | add") == 0 ]]'
   fresh; ship --commit "$new"; build completed '"cancelled"'; ship
   check "a build that somebody cancelled is not re-run" "says 1 \"the build ended 'cancelled'\" && [[ \$(last release.yml .run_attempt) == 1 ]]"
   to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml cancelled; ship
@@ -314,6 +318,10 @@ two_at_once() {
     esac
   done
   { cat "$work/odd" 2> /dev/null || true; echo "once $once, twice $twice of $calls"; } > "$work/out"
+  to_windows; windows; ship; gh workflow run release-sign-stable.yml --ref main -f tag=v1.0.1 -f tag_sha="$new" -f release_run_id=50 -f windows_sig_ref="$(printf 'c%.0s' $(seq 40))" -f route=prerelease
+  ended release-sign-stable.yml success; ship; newer_one=$rc; cp "$work/out" "$work/newer"
+  check "two at once: when the newer of two requests of one second is approved, it goes on with that one" \
+    '[[ $newer_one -eq 10 ]] && grep -q "waiting for the publication" "$work/newer" && [[ $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
   check "two at once: the signing is requested once, but for the one moment in which both start it, and that is said" \
     '[[ ! -e "$work/odd" && $twice -eq 1 && $((once + twice)) -eq $calls ]]'
 }
