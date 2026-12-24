@@ -893,10 +893,12 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       // A recipient that pays the fee leaves all of the rest as change (plan.rs).
       const change = left - (subtract ? 0 : withChange.fee);
       const wouldMakeChange = pay > 0 && !allChangeToFee && change > DUST;
-      const insufficientFunds = left < (subtract ? 0 : without.fee);
+      // As plan.rs: more coins than one transaction takes, once they cover the amount.
+      const tooMany = pay > 0 && left >= 0 && usable.length > MAX_INPUTS;
+      const insufficientFunds = !tooMany && left < (subtract ? 0 : without.fee);
       const share = wouldMakeChange ? withChange.fee : Math.max(0, without.fee - left);
       const paid = paidAmounts(recipients.map((r) => ({ amount: r.amount, subtractFeeFromAmount: r.subtractFee })), share);
-      const refusal = insufficientFunds || pay === 0 ? null : usable.length > MAX_INPUTS ? "txTooLarge" : recipients.some((r, i) => r.subtractFee && paid[i] < DUST) ? "tooSmallAfterFee" : null;
+      const refusal = tooMany ? "txTooLarge" : insufficientFunds || pay === 0 ? null : recipients.some((r, i) => r.subtractFee && paid[i] < DUST) ? "tooSmallAfterFee" : null;
       const makesChange = wouldMakeChange && refusal === null;
       const bytes = makesChange ? withChange.bytes : without.bytes;
       const txFee = makesChange ? withChange.fee : refusal ? without.fee : Math.max(left, without.fee);
