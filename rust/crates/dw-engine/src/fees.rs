@@ -1,9 +1,9 @@
 //! Fee policy and dash-qt's coin-control summary (QT-057, QT-058, QT-072,
 //! QT-074; docs/contracts/m2-engine.md §2.3).
 //!
-//! SPV has no fee estimator: every confirmation target pays the minimum relay
-//! fee (DESIGN-opus §1.14). The policy says so (`FeeSource::MinimumRelay`)
-//! instead of inventing per-target rates.
+//! SPV has no fee estimator: every confirmation target pays one fixed rate,
+//! [`RECOMMENDED_FEE_PER_KB`], well above the minimum relay fee. The policy
+//! says so (`FeeSource::MinimumRelay`) instead of inventing per-target rates.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -11,7 +11,7 @@ use std::sync::Arc;
 use dashcore::OutPoint;
 
 use crate::send::plan::{dust_threshold, fee_for};
-use crate::send::{FeeMode, MAX_FEE_PER_KB, MAX_TX_FEE, MIN_FEE_PER_KB};
+use crate::send::{FeeMode, MAX_FEE_PER_KB, MAX_TX_FEE, MIN_FEE_PER_KB, RECOMMENDED_FEE_PER_KB};
 use crate::{EngineError, NetworkSession, WalletId};
 
 /// dash-qt's confirmation targets, in blocks (`confTargets` in
@@ -24,7 +24,7 @@ pub const MAX_BROADCAST_RATE_PER_KB: u64 = 10_000_000;
 /// Where the recommended rates come from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeeSource {
-    /// Every target pays the minimum relay fee (SPV).
+    /// Every target pays the same fixed rate (SPV).
     MinimumRelay,
     /// A dashd `estimatesmartfee` data source (not available in M2).
     NodeEstimate,
@@ -46,7 +46,7 @@ pub struct FeePolicy {
     pub targets: Vec<FeeTarget>,
 }
 
-/// The SPV fee policy: every dash-qt target at the minimum relay fee.
+/// The SPV fee policy: every dash-qt target at the recommended rate.
 pub fn fee_policy() -> FeePolicy {
     FeePolicy {
         source: FeeSource::MinimumRelay,
@@ -58,7 +58,7 @@ pub fn fee_policy() -> FeePolicy {
             .iter()
             .map(|&target_blocks| FeeTarget {
                 target_blocks,
-                duffs_per_kb: MIN_FEE_PER_KB,
+                duffs_per_kb: RECOMMENDED_FEE_PER_KB,
             })
             .collect(),
     }
@@ -234,7 +234,7 @@ mod tests {
     use super::*;
 
     #[test]
-    fn test_qt_057_policy_lists_dash_qt_targets_at_the_relay_fee() {
+    fn test_qt_057_policy_lists_dash_qt_targets_at_the_recommended_rate() {
         let p = fee_policy();
         assert_eq!(p.source, FeeSource::MinimumRelay);
         assert_eq!(
@@ -244,7 +244,7 @@ mod tests {
                 .collect::<Vec<_>>(),
             FEE_TARGETS
         );
-        assert!(p.targets.iter().all(|t| t.duffs_per_kb == 1000));
+        assert!(p.targets.iter().all(|t| t.duffs_per_kb == 100_000));
         assert_eq!(p.min_relay_per_kb, 1000);
         assert_eq!(p.max_tx_fee, 10_000_000);
         assert_eq!(p.max_broadcast_rate_per_kb, 10_000_000);

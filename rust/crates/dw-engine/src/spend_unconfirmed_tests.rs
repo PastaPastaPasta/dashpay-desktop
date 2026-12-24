@@ -307,7 +307,7 @@ fn automatic_selection_takes_trusted_then_own_and_leaves_received_to_coin_contro
 }
 
 /// A gift card paid with the Shielded balance: the unshield brings the
-/// payment and 2,000 duffs for its fee, and all of it goes to the seller or
+/// payment and 200,000 duffs for its fee, and all of it goes to the seller or
 /// the fee. A small trusted coin of an earlier purchase is offered first and
 /// still not spent with it.
 #[test]
@@ -316,7 +316,7 @@ fn a_payment_from_its_unshield_leaves_no_small_coin_and_spends_no_old_one() {
     let old = funding(11, &[fresh_address(&engine, &session, id)], 1_774);
     mempool(&engine, &session, id, &old);
     instant_lock(&engine, &session, id, &old);
-    let amount = UNLOCKED - 2_000;
+    let amount = UNLOCKED - 200_000;
     let (draft, plain) = prepare(
         &engine,
         &session,
@@ -327,7 +327,7 @@ fn a_payment_from_its_unshield_leaves_no_small_coin_and_spends_no_old_one() {
         &Arc::new(Accept::default()),
     );
     let plain = plain.unwrap();
-    assert_eq!(plain.summary().outputs.len(), 2, "change of 1,774 duffs");
+    assert_eq!(plain.summary().outputs.len(), 2, "change of 177,400 duffs");
     engine.block_on(draft.abandon(plain)).unwrap();
 
     draft.small_change_to_fee();
@@ -346,7 +346,7 @@ fn a_payment_from_its_unshield_leaves_no_small_coin_and_spends_no_old_one() {
     let spent: Vec<OutPoint> = summary.inputs.iter().map(|i| i.outpoint).collect();
     assert_eq!(spent, vec![OutPoint::new(unshield.txid(), 0)]);
     assert_eq!(summary.outputs.len(), 1, "{summary:?}");
-    assert_eq!((summary.total_sent, summary.fee), (amount, 2_000));
+    assert_eq!((summary.total_sent, summary.fee), (amount, 200_000));
 }
 
 /// An asset unlock the wallet's journal names no move for (a peer can relay

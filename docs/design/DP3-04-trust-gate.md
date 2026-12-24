@@ -57,7 +57,7 @@ A contact payment, in `prepare_contact` (DP3-01 D4's order, with the gate added)
 
 1. the watch-only check and the live payee check (relation, channel), as before;
 2. **the payment lock** (`check_payment_lock`), moved ahead of the wait so that a locked contact refuses at once;
-3. **the gate's wait** (§3). It runs after the passphrase (the host authorized the `Spend` grant before `prepare`)
+3. **the gate's wait** (§3). It runs after the passphrase (the host authorized the `Payment` grant before `prepare`)
    and before anything is taken: no coin fence (so other sends of the wallet are not held), no grant redeemed (a
    refusal keeps it for a retry within its life), no address reserved. 60 s is half the default grant life
    (`DEFAULT_GRANT_TTL_SECS`, 120 s), so a grant authorized just before `prepare` outlives the wait;
