@@ -941,6 +941,7 @@
   "it network.regtest": true,
   "it network.testnet": true,
   "it onboarding.file.path": true,
+  "it onboarding.hardware.accounts.named": true,
   "it onboarding.hardware.name": true,
   "it pay.coins.feeCustom": true,
   "it pay.confirm.feeRateValue": true,
