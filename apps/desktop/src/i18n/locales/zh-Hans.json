@@ -2821,6 +2821,7 @@
   "lock.pin.current": "当前 PIN 码",
   "lock.pin.enter": "输入 PIN 码",
   "lock.pin.forgot": "忘记 PIN 码？",
+  "lock.pin.keepKeys": "另外，请妥善保管您添加此钱包时使用的文件或密钥。",
   "lock.pin.lastTries": {"other":"还可尝试 {count} 次，之后需要助记词"},
   "lock.pin.lost": "没有 PIN 码，此钱包将无法再打开。请立即设置，并抄下您的助记词。",
   "lock.pin.lostBackedUp": "没有 PIN 码，钱包锁定后，此手机将无法再打开它。",

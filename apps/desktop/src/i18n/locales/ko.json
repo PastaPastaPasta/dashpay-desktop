@@ -2821,6 +2821,7 @@
   "lock.pin.current": "현재 PIN",
   "lock.pin.enter": "PIN 입력",
   "lock.pin.forgot": "PIN을 잊으셨나요?",
+  "lock.pin.keepKeys": "이 지갑을 추가할 때 사용한 파일이나 키도 버리지 말고 보관하세요.",
   "lock.pin.lastTries": {"other":"남은 시도 {count}회, 이후에는 복원 문구 필요"},
   "lock.pin.lost": "PIN이 없으면 이 지갑을 다시 열 수 없습니다. 지금 PIN을 설정하고 복원 문구를 적어 두세요.",
   "lock.pin.lostBackedUp": "PIN이 없으면 지갑이 잠긴 후 이 휴대전화에서는 다시 열 수 없습니다.",

@@ -2821,6 +2821,7 @@
   "lock.pin.current": "cda1a7d3c7",
   "lock.pin.enter": "a06b08bdf9",
   "lock.pin.forgot": "7586d7f670",
+  "lock.pin.keepKeys": "b1b91caff6",
   "lock.pin.lastTries": "5f8a69e081",
   "lock.pin.lost": "94fb553644",
   "lock.pin.lostBackedUp": "7b8a908583",

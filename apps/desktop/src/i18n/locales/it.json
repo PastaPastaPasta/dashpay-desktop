@@ -2821,6 +2821,7 @@
   "lock.pin.current": "PIN attuale",
   "lock.pin.enter": "Inserisci il PIN",
   "lock.pin.forgot": "PIN dimenticato?",
+  "lock.pin.keepKeys": "Conserva anche il file o le chiavi con cui hai aggiunto questo portafoglio.",
   "lock.pin.lastTries": {"one":"Ultimo tentativo, poi serve la frase","other":"{count} tentativi, poi serve la frase"},
   "lock.pin.lost": "Senza un PIN questo portafoglio non si aprirà più. Impostalo ora e annota la frase di recupero.",
   "lock.pin.lostBackedUp": "Senza un PIN, una volta bloccato il portafoglio, questo telefono non potrà più aprirlo.",

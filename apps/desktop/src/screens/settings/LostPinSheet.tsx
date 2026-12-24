@@ -35,12 +35,14 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   const backToPin = useCallback(() => setPhraseOf(null), []);
   // The phrase still to be written down is another wallet's: it is named wherever it is offered and shown.
   const other = unwritten !== walletId ? wallets?.find((w) => w.walletId === unwritten) : undefined;
-  // The wallet shown, where no phrase brings it back whole (settings/wallets.ts): its file or keys are what to keep.
+  // The wallet shown, where no phrase brings it back whole (settings/wallets.ts): its file or keys are to be
+  // kept whatever becomes of its phrase, which may still be to write down as well.
   const own = wallets?.find((w) => w.walletId === walletId);
-  const keysOnly = !!own && backups?.get(own.walletId) === "pending" && needsItsKeys(own);
-  const byPhrase = !!unwritten && !(other && keysOnly);
-  const why = byPhrase || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
+  const keepsKeys = !!own && needsItsKeys(own);
+  const byPhrase = !!unwritten && !(other && keepsKeys);
+  const why = byPhrase || !backups || !wallets ? "lock.pin.lost" : keepsKeys ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
   const failed = byPhrase ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
+  const said = (key: typeof why | typeof failed) => (keepsKeys && key !== "lock.pin.lostKeysOnly" ? `${t(key)} ${t("lock.pin.keepKeys")}` : t(key));
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -65,10 +67,10 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
       {/* As tall as the taller of its two texts, so the pad stays where it is. */}
       <div className="lost-pin-why">
         <p key={failures} className="sheet-text" role={unsaved ? "alert" : undefined} data-testid="lost-pin-why">
-          {t(unsaved ? failed : why)}
+          {said(unsaved ? failed : why)}
         </p>
         <p className="sheet-text" aria-hidden="true">
-          {t(unsaved ? why : failed)}
+          {said(unsaved ? why : failed)}
         </p>
       </div>
       <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} phraseOf={other && walletDisplayName(other)} />

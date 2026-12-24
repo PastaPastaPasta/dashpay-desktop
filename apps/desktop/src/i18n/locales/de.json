@@ -2821,6 +2821,7 @@
   "lock.pin.current": "Aktuelle PIN",
   "lock.pin.enter": "PIN eingeben",
   "lock.pin.forgot": "PIN vergessen?",
+  "lock.pin.keepKeys": "Bewahre auch die Datei oder die Schlüssel auf, mit denen du diese Wallet hinzugefügt hast.",
   "lock.pin.lastTries": {"one":"Noch {count} Versuch, dann brauchst du die Phrase","other":"Noch {count} Versuche, dann brauchst du die Phrase"},
   "lock.pin.lost": "Ohne PIN lässt sich diese Wallet nicht mehr öffnen. Lege sie jetzt fest und schreibe deine Wiederherstellungsphrase auf.",
   "lock.pin.lostBackedUp": "Ohne neue PIN kann dieses Telefon die Wallet nach dem Sperren nicht mehr öffnen.",

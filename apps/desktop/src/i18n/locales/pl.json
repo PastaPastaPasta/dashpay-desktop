@@ -2821,6 +2821,7 @@
   "lock.pin.current": "Obecny PIN",
   "lock.pin.enter": "Wpisz PIN",
   "lock.pin.forgot": "Nie pamiętasz PIN-u?",
+  "lock.pin.keepKeys": "Zachowaj też plik lub klucze, z którymi ten portfel został dodany.",
   "lock.pin.lastTries": {"one":"Ostatnia próba, potem potrzebna fraza","few":"{count} próby, potem potrzebna fraza","many":"{count} prób, potem potrzebna fraza","other":"{count} próby, potem potrzebna fraza"},
   "lock.pin.lost": "Bez PIN-u tego portfela nie da się już otworzyć. Ustaw go teraz i zapisz frazę odzyskiwania.",
   "lock.pin.lostBackedUp": "Bez PIN-u ten telefon nie otworzy już portfela po jego zablokowaniu.",

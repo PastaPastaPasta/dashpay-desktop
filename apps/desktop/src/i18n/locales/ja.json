@@ -2821,6 +2821,7 @@
   "lock.pin.current": "現在のPIN",
   "lock.pin.enter": "PINを入力",
   "lock.pin.forgot": "PINを忘れましたか？",
+  "lock.pin.keepKeys": "このウォレットの追加に使ったファイルやキーも、捨てずに保管してください。",
   "lock.pin.lastTries": {"other":"あと{count}回間違えると、復元フレーズが必要になります"},
   "lock.pin.lost": "PINがないと、このウォレットは二度と開けなくなります。今すぐPINを設定し、復元フレーズを書き留めてください。",
   "lock.pin.lostBackedUp": "PINがないと、ウォレットがロックされた後、このスマートフォンでは二度と開けません。",

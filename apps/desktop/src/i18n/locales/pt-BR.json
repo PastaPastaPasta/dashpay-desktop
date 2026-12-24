@@ -2821,6 +2821,7 @@
   "lock.pin.current": "PIN atual",
   "lock.pin.enter": "Digite o PIN",
   "lock.pin.forgot": "Esqueceu o PIN?",
+  "lock.pin.keepKeys": "Guarde também o arquivo ou as chaves com que você adicionou esta carteira.",
   "lock.pin.lastTries": {"one":"{count} tentativa; depois, só com a frase","other":"{count} tentativas; depois, só com a frase"},
   "lock.pin.lost": "Sem um PIN, esta carteira não abrirá novamente. Defina-o agora e anote sua frase de recuperação.",
   "lock.pin.lostBackedUp": "Sem um PIN, este telefone não conseguirá abrir a carteira novamente depois que ela for bloqueada.",

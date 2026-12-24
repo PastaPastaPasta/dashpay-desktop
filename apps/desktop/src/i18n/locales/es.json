@@ -2821,6 +2821,7 @@
   "lock.pin.current": "PIN actual",
   "lock.pin.enter": "Introduce el PIN",
   "lock.pin.forgot": "¿Olvidaste el PIN?",
+  "lock.pin.keepKeys": "Conserva también el archivo o las claves con que añadiste esta billetera.",
   "lock.pin.lastTries": {"one":"Último intento; luego necesitas tu frase","other":"{count} intentos; luego necesitas tu frase"},
   "lock.pin.lost": "Sin un PIN, esta billetera no volverá a abrirse. Créalo ahora y anota tu frase de recuperación.",
   "lock.pin.lostBackedUp": "Sin un PIN, este teléfono no podrá volver a abrir la billetera cuando se bloquee.",

@@ -2821,6 +2821,7 @@
   "lock.pin.current": "Mevcut PIN",
   "lock.pin.enter": "PIN girin",
   "lock.pin.forgot": "PIN’i mi unuttunuz?",
+  "lock.pin.keepKeys": "Bu cüzdanı eklerken kullandığınız dosya veya anahtarları da saklayın.",
   "lock.pin.lastTries": {"one":"Son deneme, sonra sözcük grubunuz gerekir","other":"{count} deneme, sonra sözcük grubunuz gerekir"},
   "lock.pin.lost": "PIN olmadan bu cüzdan bir daha açılamaz. Şimdi bir PIN belirleyin ve kurtarma sözcük grubunuzu yazın.",
   "lock.pin.lostBackedUp": "PIN olmadan, cüzdan kilitlendikten sonra bu telefon onu bir daha açamaz.",

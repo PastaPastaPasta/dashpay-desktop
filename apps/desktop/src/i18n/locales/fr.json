@@ -2821,6 +2821,7 @@
   "lock.pin.current": "Code PIN actuel",
   "lock.pin.enter": "Saisissez le code PIN",
   "lock.pin.forgot": "Code PIN oublié ?",
+  "lock.pin.keepKeys": "Conservez aussi le fichier ou les clés avec lesquels vous avez ajouté ce portefeuille.",
   "lock.pin.lastTries": {"one":"Encore {count} essai, puis il faudra votre phrase","other":"{count} essais, puis il faudra votre phrase"},
   "lock.pin.lost": "Sans code PIN, ce portefeuille ne s’ouvrira plus. Définissez-le maintenant et notez votre phrase de récupération.",
   "lock.pin.lostBackedUp": "Sans code PIN, une fois le portefeuille verrouillé, ce téléphone ne pourra plus l’ouvrir.",
