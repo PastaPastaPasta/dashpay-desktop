@@ -1584,10 +1584,12 @@ select.verbatim,
 
 /* The own profile's row: a chevron after what trails it says the row leads to My profile. */
 .contacts-me .contact-row {
-  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+  /* What trails the name wraps past 40% of the row: a longer language keeps the name in sight. */
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) fit-content(40%) auto;
 }
 
 .contacts-me .contacts-me-action {
+  text-align: end;
   color: var(--dw-role-text-link);
 }
 
@@ -4809,7 +4811,9 @@ select.verbatim,
   outline: none;
 }
 
+/* A name a hair too wide for its card ("Экранированный") takes a little of the padding, not a second line. */
 .pay-from-name {
+  margin-inline-end: calc(-1 * var(--dw-space-xs));
   overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
@@ -10716,7 +10720,8 @@ details[open]:not(.row-menu) > summary::before,
 /* A masternode or proposal row: Activity's .tx-row with a two-line trailing column. */
 .mg-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  /* What trails a row wraps past 38%, so a longer language leaves its name room. */
+  grid-template-columns: 30px minmax(0, 1fr) fit-content(38%);
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
@@ -10730,7 +10735,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-row-wide {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(38%);
 }
 
 .mg-row[aria-current="true"] {
@@ -10747,6 +10752,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-row-trailing {
   align-items: flex-end;
+  text-align: end;
 }
 
 .mg-row-title {
@@ -10758,14 +10764,14 @@ details[open]:not(.row-menu) > summary::before,
   white-space: nowrap;
 }
 
+/* The lines beside and under a row's name say facts (the amount, the vote, the address): they wrap, never cut. */
 .mg-row-sub,
 .mg-row-meta {
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .mg-row .mg-votebar {
@@ -10782,11 +10788,6 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-pane p {
-  overflow-wrap: anywhere;
-}
-
-.mg-name-row .mg-row-sub {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -10808,7 +10809,8 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-facts {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  /* A label's longest word widens the column in a longer language. */
+  grid-template-columns: minmax(132px, min-content) minmax(0, 1fr);
   gap: var(--dw-space-xs) var(--dw-space-m);
   margin: 0;
   font-size: var(--dw-type-footnote-size);
@@ -10847,8 +10849,8 @@ details[open]:not(.row-menu) > summary::before,
 
 /* Lines in two columns: the wallet's masternodes and their last votes. */
 .mg-roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--dw-space-xs) var(--dw-space-l);
   margin: 0;
   padding: 0;
@@ -10857,8 +10859,10 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* Two to a line; one whose longest word needs more takes a line of its own. */
 .mg-roles li {
   display: flex;
+  flex: 0 1 calc((100% - var(--dw-space-l)) / 2);
   align-items: baseline;
   gap: var(--dw-space-xs);
 }
@@ -11068,6 +11072,11 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+/* Room for the title's descenders (Arabic's reach furthest). */
+.mg-clock-title + .mg-cycle {
+  margin-top: var(--dw-space-xs);
 }
 
 .mg-cycle {
@@ -11815,6 +11824,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-roles-votes {
+  display: grid;
+  flex-wrap: nowrap;
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -12497,10 +12508,12 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-tertiary);
 }
 
-@media (max-width: 720px) {
+/* The icon over the word before the longest one ("Экранированный") would break beside it. */
+@media (max-width: 860px) {
   :where(:root:not([data-layout="compact"])) .receive-selector button {
     flex-direction: column;
     gap: var(--dw-space-xxs);
+    padding-inline: 0;
   }
 }
 

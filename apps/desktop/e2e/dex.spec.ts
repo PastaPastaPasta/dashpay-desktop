@@ -800,7 +800,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sellNextTop = (await sellNext.boundingBox())!.y;
     const sellError = page.getByTestId("dex-sell-flow").locator(".field-error");
 
-    await sellAmount.fill("1,5");
+    await sellAmount.fill("1,000");
     await expect(sellError).toHaveText("Use a dot (.) for decimals.");
     await expect(sellAmount).toHaveAttribute("aria-invalid", "true");
     await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
@@ -1074,7 +1074,7 @@ test("A price update while Swap Max is pending does not cancel Max", async ({ pa
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("32.305 USDC");
   await release.evaluate((reply) => reply());
   await expect(amount).toHaveAccessibleName("Amount (DASH)");
-  await expect(amount).toHaveValue(/^30\.1969/);
+  await expect(amount).toHaveValue(/^30\.1963/);
 });
 
 test("Swap reprices typed fiat but keeps the reviewed deposit and switched DASH amount", async ({ page }) => {

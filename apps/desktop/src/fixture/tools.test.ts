@@ -197,7 +197,7 @@ describe("fixture Sign/Verify", () => {
 });
 
 describe("fixture PSBT", () => {
-  it("analyzes, signs under a spend grant covering the total, and broadcasts", async () => {
+  it("analyzes, signs under a grant for that PSBT covering the total, and broadcasts", async () => {
     const a = await cmd.analyzePsbt(W, FIXTURE_PSBT.unsigned);
     expect(a).toMatchObject({ status: "needsSignatures", signability: "canSign", unsignedInputs: 2, fee: 226, total: 150_000_226 });
     expect((await cmd.analyzePsbt(null, FIXTURE_PSBT.unsigned)).signability).toBe("noWallet");
@@ -205,9 +205,9 @@ describe("fixture PSBT", () => {
     expect(await code(cmd.analyzePsbt(W, "bm90IGEgcHNidA=="))).toBe("psbt.invalid");
     expect(await code(cmd.broadcastPsbt(FIXTURE_PSBT.unsigned, null))).toBe("psbt.not_complete");
 
-    const short = await cmd.authorize({ kind: "spend", maxDuffs: a.total! - 1 }, W, PASS);
+    const short = await cmd.authorize({ kind: "payment", maxDuffs: a.total! - 1, to: { kind: "psbt", psbt: FIXTURE_PSBT.unsigned } }, W, PASS);
     expect(await code(cmd.signPsbt(W, FIXTURE_PSBT.unsigned, short.id))).toBe("psbt.grant_exceeded");
-    const grant = await cmd.authorize({ kind: "spend", maxDuffs: a.total! }, W, PASS);
+    const grant = await cmd.authorize({ kind: "payment", maxDuffs: a.total!, to: { kind: "psbt", psbt: FIXTURE_PSBT.unsigned } }, W, PASS);
     const signed = await cmd.signPsbt(W, FIXTURE_PSBT.unsigned, grant.id);
     expect(await cmd.analyzePsbt(W, signed)).toMatchObject({ status: "complete", unsignedInputs: 0 });
     expect(await cmd.broadcastPsbt(signed, null)).toMatch(/^[0-9a-f]{64}$/);

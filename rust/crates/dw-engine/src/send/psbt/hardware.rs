@@ -359,8 +359,8 @@ impl NetworkSession {
             let _op = this.enter().await?;
             let key = this.hardware_key(id).await?;
             let epoch = this.vault.epoch();
-            this.vault
-                .check_grant(&grant_id, GrantKind::Spend, Some(&id.0))?;
+            let kind = this.psbt_grant_kind(&id, &grant_id, &psbt)?;
+            this.vault.check_grant(&grant_id, kind, Some(&id.0))?;
             dw_hw::validate_shape(&psbt)?;
             check_fee(&psbt, &dw_psbt::analyze(&psbt, key.network))?;
             let wallet = this.wallet(&id).await?;
@@ -387,7 +387,7 @@ impl NetworkSession {
             operation.check_active()?;
             let max_duffs = this
                 .vault
-                .redeem_grant(&grant_id, GrantKind::Spend, Some(&id.0))?
+                .redeem_grant(&grant_id, kind, Some(&id.0))?
                 .max_duffs()
                 .unwrap_or(0);
             if outflow > max_duffs {
