@@ -126,7 +126,7 @@ export const tools = {
       seedBindingUnverified: "Failed: keys not confirmed",
       identityScanIncomplete: "Incomplete: the identity scan did not finish",
       identityUnsettled: "Waiting for an unlock",
-      looksAgainNextStart: "It looks again the next time the wallet starts.",
+      looksAgainShortly: "It looks again shortly.",
     },
     loops: {
       identitySync: "Identities loop",

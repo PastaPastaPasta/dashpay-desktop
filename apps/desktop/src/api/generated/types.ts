@@ -441,7 +441,12 @@ export type BitrefillOrder = { id: string, merchantId: string, merchantName: str
 /**
  * True when the wallet could not read whether this order already has a recorded payment.
  */
-paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+paymentUnknown: boolean,
+/**
+ * The country the card works in; `None` when Bitrefill didn't say, or
+ * for an order an earlier version kept.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type BitrefillOrderDetails = { order: BitrefillOrder,
 /**
@@ -513,7 +518,12 @@ export type CardsRelayMerchant = { id: string, name: string, values: Array<numbe
 /**
  * The card is issued a little after payment, not at once.
  */
-delayed: boolean, range: boolean, };
+delayed: boolean, range: boolean,
+/**
+ * The countries the card works in, as two-letter codes; `GLOBAL` for
+ * any. Empty when CardsRelay doesn't say.
+ */
+countries: Array<string>, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -527,7 +537,12 @@ paymentCents: number | null, discountBps: number | null, status: CardsRelayOrder
 /**
  * Where CardsRelay sends any refund of this order.
  */
-refundAddress: string | null, createdAt: number, expiresAt: number, };
+refundAddress: string | null,
+/**
+ * The country the card works in, or `GLOBAL` for any; `None` when
+ * CardsRelay didn't say.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
@@ -845,7 +860,7 @@ export type CollateralStateName = { "kind": "known", outpoint: string, } | { "ki
 /**
  * `CompatFailure`: a Dash Core file or export failed.
  */
-export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
+export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.not_flushed";
 
 export type ConnectBinding = { index: number, primary: boolean, level: ConnectLevel, scope: ConnectScope, tokenCost: ConnectTokenCost, };
 
@@ -1471,6 +1486,11 @@ maps: boolean,
  */
 fileManager: boolean,
 /**
+ * `choose_file_path` and `open_file` hand back a file the app can read
+ * (a phone's copy of the document picked). Absent on a computer.
+ */
+filePicker?: boolean,
+/**
  * The app can start with the user's session.
  */
 launchAtLogin: boolean,
@@ -1537,7 +1557,12 @@ textScale?: number,
  * What the phone's biometric reads (iOS: Face ID or Touch ID), where the
  * shell knows; the renderer names the biometric by it.
  */
-biometricKind?: BiometricKind, };
+biometricKind?: BiometricKind,
+/**
+ * The region set in the system (`DE`), where the web view does not tell
+ * it ([`system_region`]).
+ */
+region?: string, };
 
 /**
  * The OS the app runs on.
@@ -5787,6 +5812,15 @@ state: DispatchStateName, };
  * Why a proposal whose fee confirmed is not submitted (yet).
  */
 export type SubmitWaitName = "noPeerAccepted" | "syncDisabled" | "notSynced";
+
+/**
+ * A recipient of the payment coin control sums up, as far as it is entered.
+ */
+export type SummaryRecipient = {
+/**
+ * `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+ */
+address: string | null, amount: number, subtractFee: boolean, };
 
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**

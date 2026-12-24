@@ -452,7 +452,7 @@ phone_notes() {
   echo "against SHA256SUMS, or with \`gh attestation verify <file> --repo $repo\`. More: docs/release/MOBILE-CANDIDATES.md."
   echo
   if ((has_apk)); then
-    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 7.0 or later. Open the file on the phone"
+    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 10 or later. Open the file on the phone"
     echo "  and allow your browser or file manager to install unknown apps (or \`adb install -r $apk_name\`). It is signed"
     echo "  with the candidate key, certificate SHA-256 \`$android_cert\`: every candidate is, so a later one installs"
     echo "  over this one and keeps your wallet. Do not uninstall to update: uninstalling deletes the wallet."
@@ -463,7 +463,7 @@ phone_notes() {
     echo "- **Android**: no APK in this candidate: its build or signing job failed."
   fi
   if ((has_ipa)); then
-    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 15 or later, **unsigned**. Install it by"
+    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 18 or later, **unsigned**. Install it by"
     echo "  re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app"
     echo "  stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data."
     echo "  On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."

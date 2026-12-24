@@ -55,6 +55,9 @@ pub enum CompatFailure {
     UnsupportedFormat(String),
     /// The file parses only partly, or its keys disagree with each other.
     Corrupt(String),
+    /// A wallet.dat Dash Core has not finished writing: it is running, or
+    /// the file was copied while it ran.
+    NotFlushed(String),
     /// An encrypted wallet.dat needs its passphrase.
     PassphraseRequired,
     WrongPassphrase,
@@ -90,6 +93,7 @@ impl std::fmt::Display for CompatFailure {
             Self::FileUnreadable(d) => write!(f, "file unreadable: {d}"),
             Self::UnsupportedFormat(d) => write!(f, "unsupported format: {d}"),
             Self::Corrupt(d) => write!(f, "corrupt: {d}"),
+            Self::NotFlushed(d) => write!(f, "not flushed: {d}"),
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
@@ -294,7 +298,12 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
                 },
                 // Legacy records in a SQLite file (`createfromdump
                 // -format=sqlite`) are refused as the import refuses them.
-                Err(e @ (WalletDatError::RangeTooLarge | WalletDatError::ExtraHdAccount(_))) => {
+                Err(
+                    e @ (WalletDatError::RangeTooLarge
+                    | WalletDatError::ExtraHdAccount(_)
+                    | WalletDatError::NotFlushed(_)
+                    | WalletDatError::Corrupt(_)),
+                ) => {
                     return Err(walletdat_failure(e));
                 }
                 _ => WalletFileKind::Unknown,
@@ -314,9 +323,7 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
     if start.starts_with(b"# Wallet dump created by") {
         let bytes = read_file(path, MAX_DUMP_BYTES)?;
         let text = String::from_utf8_lossy(&bytes);
-        let Ok(dump) = dump::parse(&text) else {
-            return Ok(WalletFileKind::Unknown);
-        };
+        let dump = dump::parse(&text).map_err(|e| CompatFailure::Corrupt(e.to_string()))?;
         let hd = dump.hd.as_ref();
         return Ok(WalletFileKind::DumpWallet {
             network: dump_network(&dump).map(network_of),
@@ -1226,6 +1233,7 @@ fn walletdat_failure(e: WalletDatError) -> EngineError {
         WalletDatError::Unreadable(d) => CompatFailure::FileUnreadable(d),
         WalletDatError::Unsupported(d) => CompatFailure::UnsupportedFormat(d),
         WalletDatError::Corrupt(d) => CompatFailure::Corrupt(d),
+        WalletDatError::NotFlushed(d) => CompatFailure::NotFlushed(d),
         WalletDatError::PassphraseRequired => CompatFailure::PassphraseRequired,
         WalletDatError::WrongPassphrase => CompatFailure::WrongPassphrase,
         WalletDatError::NoHdChain => CompatFailure::NoHdChain,
@@ -2389,6 +2397,19 @@ mod tests {
         assert!(matches!(
             inspect_wallet_file(&testdata("compat")),
             Err(EngineError::Compat(CompatFailure::FileUnreadable(_)))
+        ));
+    }
+
+    /// A dump whose transfer broke off is damaged, not a wallet to import.
+    #[test]
+    fn inspecting_a_dump_that_was_cut_off_returns_its_error() {
+        let dir = dw_testutil::private_tempdir();
+        let whole = std::fs::read(testdata("dumpwallet/dump_loose_keys.txt")).unwrap();
+        let cut = dir.path().join("cut.txt");
+        std::fs::write(&cut, &whole[..whole.len() * 3 / 4]).unwrap();
+        assert!(matches!(
+            inspect_wallet_file(&cut),
+            Err(EngineError::Compat(CompatFailure::Corrupt(_)))
         ));
     }
 

@@ -37,6 +37,52 @@ test("the confirm's Details open over it; Send, the total and the header stay pu
   expect(await boxes(page, confirmIds)).toEqual(before);
 });
 
+// A PIN wallet without its biometric: the last digit sends, so the second tap of a double tap that closes Details
+// over the pad is not one.
+test("a double tap that closes the confirm's Details over the PIN pad types no last digit", async ({ page }, info) => {
+  // A phone whose pad reaches above Details.
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio", os(info.project.name));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  for (const k of "0.25") await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+  await page.getByTestId("pay-fee-line").waitFor();
+  await page.getByTestId("pay-continue").tap();
+  await expect(page.getByTestId("pay-confirm-pin-key-1")).toBeEnabled({ timeout: 15_000 });
+  await settle(page);
+  for (const d of "12345") await page.getByTestId(`pay-confirm-pin-key-${d}`).tap();
+  const dots = page.getByTestId("pay-confirm-pin-dots");
+  await expect(dots).toHaveAttribute("data-count", "5");
+  await page.getByTestId("pay-confirm-details").tap();
+  const details = page.getByTestId("pay-confirm-details-sheet");
+  await details.waitFor();
+  await settle(page);
+  await page.waitForTimeout(700);
+  const at = await page.evaluate(() => {
+    const over = (el: Element) => {
+      const r = el.getBoundingClientRect();
+      return { x: r.x + r.width / 2, y: r.y + r.height / 2 };
+    };
+    const keys = [...document.querySelectorAll('[data-testid^="pay-confirm-pin-key-"]')];
+    const close = over(document.querySelector('[data-testid="pay-confirm-details-sheet"] .sheet-close')!);
+    const under = keys.find((k) => {
+      const r = k.getBoundingClientRect();
+      return close.x > r.left && close.x < r.right && close.y > r.top && close.y < r.bottom;
+    });
+    return under ? close : keys.map(over).find(({ x, y }) => document.elementFromPoint(x, y)?.className === "sheet-scrim");
+  });
+  expect(at, "a key of the pad under Details' close or the dimming").toBeTruthy();
+  await page.touchscreen.tap(at!.x, at!.y);
+  await page.touchscreen.tap(at!.x, at!.y);
+  await expect(details).toHaveCount(0);
+  await page.waitForTimeout(700);
+  await expect(dots).toHaveAttribute("data-count", "5");
+  expect(await page.evaluate(() => window.__dwFixture!.calls)).not.toContain("authorize");
+  await page.getByTestId("pay-confirm-pin-key-6").tap();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+});
+
 test("a transaction's Details open over it; the amount, the notes and Details stay put", async ({ page }, info) => {
   await openPhone(page, "funded", "light", "", os(info.project.name));
   await openActivity(page);

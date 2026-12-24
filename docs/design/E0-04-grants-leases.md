@@ -1144,7 +1144,7 @@ pub fn authorize_set(&self, purposes: &[GrantPurpose], wallet: Option<&WalletId>
   wallet binding and TTL.
 - If the vault holds no full-scope key, each grant carries its own copy of the unwrapped key, as single grants do.
 - Every purpose must be allowed for the credential, or nothing is issued.
-- "Accept and pay" (DASHPAY §2.3) asks for `[PlatformOp{0, accept_cost}, Spend{amount + fee}]` and gets one prompt.
+- "Accept and pay" (DASHPAY §2.3) asks for `[PlatformOp{0, accept_cost}, Payment{amount + fee}]` and gets one prompt.
 
 ### 3.4 Caps the vault enforces
 
@@ -1189,8 +1189,8 @@ passphrase on a Mac with Touch ID. DEC-67 accepted Q21: `QuickUnlock` may issue 
 - **One combined value.** A grant's value is `max_duffs + ceil(max_credits / CREDITS_PER_DUFF)`, where
   `CREDITS_PER_DUFF` is Platform's fixed rate of 1000. It must be at most `spend_limit_duffs`.
 - **Over the whole set** (review Opus r2 5e). `authorize_set` with `QuickUnlock` sums the values of every grant in
-  the set, the `Spend` grants' `max_duffs` included, and checks that one sum against the limit. So "Accept and pay"
-  (a `PlatformOp` for the accept plus a `Spend` for the payment) can reach the limit once, not about twice (model
+  the set, the `Spend` and `Payment` grants' `max_duffs` included, and checks that one sum against the limit. So "Accept and pay"
+  (a `PlatformOp` for the accept plus a `Payment` for the payment) can reach the limit once, not about twice (model
   `quickunlock_sum`).
 - **Freshness.** The passphrase must have been entered within `PASSPHRASE_MAX_AGE_SECS`, as for `Spend`.
 
@@ -1248,7 +1248,7 @@ struct LeaseEntry {                      // inside LeaseTable, under J
 |---|---|---|---|
 | `Funding{max_duffs}` | `PlatformOp.max_duffs` | `PlatformFunding{remaining}` | wallet debit of the Core transaction |
 | `Credits{max_credits}` | `PlatformOp.max_credits` | `PlatformIdentity` | credit cost of the state transition |
-| `Spend{max_duffs}` | `Spend` | the `Spend` signer, for `TxDraft` (DP3-01) | wallet debit of the Core transaction |
+| `Spend{max_duffs}` | `Spend`, `Payment` | the `Spend` signer, for `TxDraft` (DP3-01) | wallet debit of the Core transaction |
 | `Crypto` | any `PlatformOp` | `DashPayCrypto` | never hands off |
 
 - **Wallet debit:** the sum of the wallet-owned input values minus the outputs that pay the wallet, which is m1's

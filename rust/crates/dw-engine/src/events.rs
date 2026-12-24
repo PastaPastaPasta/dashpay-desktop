@@ -1043,6 +1043,7 @@ impl Drop for AbandonBatch<'_> {
             done
         };
         if done {
+            self.hub.note_unheld(self.wallet);
             self.hub.mark_drops(self.wallet);
         }
     }
@@ -1879,6 +1880,21 @@ impl SessionHub {
     /// Installs the session's replay records (once).
     pub(crate) fn attach_replay(&self, replay: &Arc<crate::replay_record::ReplayRecords>) {
         let _ = self.replay.set(Arc::downgrade(replay));
+    }
+
+    /// The replay record of `wallet` may end now
+    /// ([`crate::replay_record::ReplayNote::Unheld`]).
+    fn note_unheld(&self, wallet: WalletId) {
+        if let Some(replay) = self.replay.get().and_then(std::sync::Weak::upgrade) {
+            replay.note(crate::replay_record::ReplayNote::Unheld(wallet));
+        }
+    }
+
+    /// `wallet` is open: spends no longer wait for that
+    /// ([`WalletState::loading`]).
+    pub(crate) fn note_opened(&self, wallet: WalletId) {
+        self.update_wallet_state(wallet, |s| s.loading = false);
+        self.note_unheld(wallet);
     }
 
     /// Sets what starts a wallet's duplicate-coin reconcile (once).
@@ -3636,8 +3652,13 @@ impl SessionHub {
                 if scanning && !self.scanning(&id) {
                     self.mark_drops(id);
                 }
-                if let Some(rescan) = self.rescan().as_mut() {
+                let back = self.rescan().as_mut().is_some_and(|rescan| {
+                    let replaying = rescan.replaying(&id);
                     rescan.note_height(&id, *height);
+                    replaying && !rescan.replaying(&id)
+                });
+                if back {
+                    self.note_unheld(id);
                 }
                 // A rescan's last height may change no balance: its holds
                 // are settled once the rescan has noted it (`crate::rescan_hold`).
