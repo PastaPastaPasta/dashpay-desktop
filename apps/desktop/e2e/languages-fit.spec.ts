@@ -30,8 +30,8 @@ const STATES: Record<string, State> = {
   },
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
-  "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,
