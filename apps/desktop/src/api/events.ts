@@ -331,7 +331,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         predicate: (query) => {
           const quote = query.state.data as MnWithdrawalQuote | undefined;
           return [quote?.ownerDestination, quote?.payoutDestination].some((destination) =>
-            destination?.kind === "checking" && (destination.reason === "platform_behind" || destination.reason === "unverified"));
+            destination?.kind === "checking" && ["platform_behind", "unverified", "unknown_protocol"].includes(destination.reason));
         },
       }, { cancelRefetch: false });
     }
