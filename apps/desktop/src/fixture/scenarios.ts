@@ -2554,6 +2554,7 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
+  "dashpay-seed-unverified": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "seedBindingUnverified" }),
   // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
   // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts

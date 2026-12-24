@@ -43,7 +43,7 @@ import { replaceWalletConnectProposals } from "./walletconnect";
 import { FIXTURE_NOW } from "./wallet";
 import { pageLanded } from "../app/shellBridge";
 import { ui } from "../app/ui";
-import { isLanguage } from "../i18n";
+import { isLanguage, loadLanguage } from "../i18n";
 import { FIXTURE_DATA_DIR, isLanguageTag } from "./settings";
 import { trezorPromptsFor } from "./trezor";
 import { forgetPricesDefault } from "../fiat/consent";
@@ -176,7 +176,7 @@ export interface FixtureHandle {
   /** Every pending WalletConnect proposal goes away and a different dapp proposes. */
   replaceWalletConnectProposals(): void;
   /** The app's language as Settings ▸ General sets it, with no navigation: what is open stays open. */
-  setLanguage(tag: string | null): void;
+  setLanguage(tag: string | null): Promise<void>;
   /** Makes `command` reject with a sample of `cls` from now on (`null` clears it). */
   fail(command: CommandName, cls: ErrorClass | null): void;
   /** Holds the next call of `command`: it answers from the world as it is when called, a result
@@ -519,7 +519,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       replaceWalletConnectProposals(world);
       void emit(SHELL_EVENT, { kind: "walletConnectChanged" } satisfies ShellEvent);
     },
-    setLanguage: (language) => ui.set({ prefs: { ...ui.get().prefs, language } }),
+    setLanguage: (language) => {
+      ui.set({ prefs: { ...ui.get().prefs, language } });
+      return loadLanguage();
+    },
     fail: (command, cls) => (cls ? failures.set(command, cls) : failures.delete(command)),
     hold: startHold,
     holdMoveSettlement: () => {
