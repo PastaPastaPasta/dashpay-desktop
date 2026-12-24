@@ -328,12 +328,15 @@ describe("enough: never asks for Dash once the move is on its way, and then pays
     expect(said).toEqual(["unknown"]);
   });
 
-  it("is drawn again when the 20 minutes end by time alone", async () => {
+  it("is drawn again when the 20 minutes end by time alone, with nothing polled", async () => {
     await open();
-    await land(ENOUGH);
+    const reads = vi.spyOn(backend, "shieldedSyncInfo");
+    // A call that never returns.
+    await act(async () => void shieldSending("w", ENOUGH));
     await wait(ARRIVING_MS - 60_000);
     expect(said).toEqual(["no", "unknown"]);
-    await wait(60_000);
+    expect(reads).not.toHaveBeenCalled();
+    await wait(61_000);
     expect(said).toEqual(["no", "unknown", "no"]);
   });
 });

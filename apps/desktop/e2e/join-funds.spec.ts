@@ -275,24 +275,17 @@ test("a lock the wallet finishes by itself falls short: Receive Dash stays thoug
   expect(errors).toEqual([]);
 });
 
-test("while the coins are read, the button is off and no line says to add Dash that is already there", async ({ page }) => {
-  const errors = trackPageErrors(page);
-  await page.goto(fixtureUrl("empty-activity", "light", "&hold=utxos"));
-  await page.getByTestId("toolbar").waitFor();
-  await page.evaluate(() => {
-    const f = window.__dwFixture!;
-    const w = f.world.wallets[0];
-    w.summary = { ...w.summary, balances: { ...w.summary.balances!, confirmed: 0, unconfirmed: 3_100_000, total: 3_100_000 } };
-    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: w.summary.balances });
-  });
-  await joinPage(page);
+test("while the coins are first read, the button is off and no line says to add Dash", async ({ page }) => {
+  const errors = await open(page, "empty-activity", "&hold=utxos");
   const seen = await recordFirstButton(page);
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "utxos").length)).toBeGreaterThan(0);
+  await andRead(page, ["registration_quote"], () => page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+  }));
   await expect(create(page)).toBeDisabled();
   await expect(shortfall(page)).toHaveCount(0);
-  await setDash(page, 3_100_000, "confirming");
   await page.evaluate(() => window.__dwFixture!.release("utxos"));
-  await expect(shortfall(page)).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
+  await expect(shortfall(page)).toHaveText("Add about 0.031 tDASH to create a username.");
   expect(await seen()).toEqual([expect.stringContaining("Receive Dash")]);
   expect(errors).toEqual([]);
 });

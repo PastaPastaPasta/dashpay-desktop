@@ -196,7 +196,10 @@ export async function lockFinishesAndIsFound(page: Page, duffs: number) {
   const calls = (name: string) => page.evaluate((n) => window.__dwFixture!.calls.filter((c) => c === n).length, name);
   const finish = await page.evaluateHandle(() => window.__dwFixture!.hold("resume_shield"));
   await page.evaluate((duffs) => {
-    const s = window.__dwFixture!.world.pending.shielded!;
+    const { world } = window.__dwFixture!;
+    const s = world.pending.shielded!;
+    // No payment asks for the passphrase: the wallet may finish it.
+    world.paymentAuth = false;
     s.shield = "applied";
     s.pendingShields = [{ txid: "c".repeat(64), duffs, proved: true, consumptionUnknown: false }];
   }, duffs);
@@ -242,7 +245,7 @@ export async function recordFirstButton(page: Page) {
   await page.evaluate(() => {
     const seen: string[] = [];
     let frame = 0;
-    (window as unknown as { __button: () => string[] }).__button = () => (cancelAnimationFrame(frame), seen);
+    (window as unknown as { __button: () => string[] }).__button = () => (cancelAnimationFrame(frame), look(), cancelAnimationFrame(frame), seen);
     const look = () => {
       const b = document.querySelector<HTMLButtonElement>(".join-actions > .dash-button");
       if (b && !b.disabled) {
