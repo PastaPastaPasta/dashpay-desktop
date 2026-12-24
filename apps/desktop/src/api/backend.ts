@@ -539,7 +539,7 @@ export interface Backend {
   marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName>;
   /** What a private key of another identity can do for its usernames, before one moves to `identity`. */
   oldIdentityCheck(walletId: string, identity: string, key: string): Promise<OldIdentityCheck>;
-  /** Moves a username to this wallet's `identity`, signed with a private key of the identity that owns it. */
+  /** Moves a username to this wallet's `identity` from `from`, the identity the check named, signed with a private key of it. */
   oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null>;
   // Platform tokens in the wallet's Shielded account and on identities.
   /** Each token on the wallet's list with `identity`'s proved balance (`null` when unproved). */
