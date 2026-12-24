@@ -2,11 +2,12 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
-import { expect, test } from "./base";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
+import { askToSign, SIGN_STATES } from "../signSheets";
 
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
@@ -39,6 +40,7 @@ const SHEETS: Case[] = [
       await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
     },
   },
+  ...Object.entries(SIGN_STATES).map(([name, sheet]) => ({ name, scenario: "dashpay-registered", open: (page: Page) => askToSign(page, sheet) })),
 ];
 
 const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" })), ...Object.entries(JOIN_STATES).map(([name, s]) => ({ name, scenario: s.scenario, extra: s.extra ?? "", open: s.go }))];

@@ -8,6 +8,7 @@ import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
+import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
 
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
@@ -51,6 +52,7 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
 };
 
 const SIZES = [
