@@ -102,8 +102,9 @@ expect "another dependency does not" "fees=false crates=" rust/Cargo.toml 's/ser
 FUNDS_FULL_SUITE=true expect "the funds switch runs everything on a funds path" "rust=true ui=true crates=" rust/crates/dw-units/src/lib.rs 's/x/y/'
 
 # A draft starts none of the jobs that `changes` picks (docs/ci.md, "Drafts"): each one's `if` says so.
-picked=$(awk '/^  [a-z][a-z0-9-]*:$/ { job = $1; picked = 0 } /^    needs: changes$/ { picked = 1 }
-  picked && /^    if:/ { getline next_line; print job, $0, next_line; picked = 0 }' "$here/../../.github/workflows/ci.yml")
+picked=$(awk '/^  [a-z][a-z0-9-]*:$/ { if (picked) print job, cond; job = $1; cond = "no if"; picked = 0 }
+  /^    needs: \[?changes\]?$/ { picked = 1 } /^    if:/ { cond = $0; if (/>-$/) { getline; cond = $0 } }
+  END { if (picked) print job, cond }' "${CI_YML:-$here/../../.github/workflows/ci.yml}")
 [[ $(wc -l <<< "$picked") -ge 8 ]] || { echo "FAIL: found too few jobs that ci.yml picks"; fail=1; }
 while IFS= read -r job; do
   if [[ $job == *"!github.event.pull_request.draft && "* || $job == *"!cancelled() && github.event_name != 'pull_request' && "* ]]; then
