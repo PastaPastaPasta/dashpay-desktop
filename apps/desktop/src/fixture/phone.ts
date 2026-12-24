@@ -245,6 +245,8 @@ export function phraseBackupFacts(world: World): Record<string, "verified" | "pe
  * phrase is backed up. Before the one-time migration a wallet with no record reads as backed up
  * here, as the migration records it at start; dw-app itself waits until it is recorded. */
 export function pinLastDestroys(world: World): boolean {
+  // Nor by a check it can't save now.
+  if (world.phone?.recordFull && world.phraseBackupsSaved) return false;
   const ids = world.lock.walletsWithSecrets;
   const facts = phraseBackupFacts(world);
   return ids.length > 0 && ids.every((id) => (facts[id] ?? "verified") === "verified");

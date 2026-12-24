@@ -1180,8 +1180,8 @@ export const HANDLERS: Handlers = {
     if (!check) throw fail("invalid_argument", "no such phrase check");
     const all = check.phrase.split(" ");
     if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i].trim().toLowerCase())) throw fail("invalid_argument", "the words do not match the phrase");
-    if (check.walletId) recordPhraseBackup(world, check.walletId, "verified");
-    else checks.generated[check.phrase] = true;
+    if (!check.walletId) return (checks.generated[check.phrase] = true);
+    recordPhraseBackup(world, check.walletId, "verified");
     return !world.phone?.recordFull;
   },
   adopt_phrase_backups: ({ later }, { world }) => {
