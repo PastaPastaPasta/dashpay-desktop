@@ -593,7 +593,7 @@ test("IOS-068 contested: I accept before paying, then voting has begun", async (
   await chooseName(page, "alice");
   await expect(page.getByTestId("registration-fee")).toHaveText("0.2500226 tDASH");
   await expect(page.getByTestId("registration-confirm-contested")).toBeVisible();
-  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 1 hour 30 minutes. If you lose, the payment isn't returned.");
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the payment isn't returned.");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
   await complete(page, await draftOf(page));
@@ -639,7 +639,7 @@ for (const source of ["core", "shielded", "platform"] as const)
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
     expect(await boxes()).toEqual(waiting);
     await expect(page.getByRole("dialog")).toHaveCount(0);
-    await expect(vote).toHaveText("Goes to a vote for 1 hour 30 minutes. If you lose, the payment isn't returned.");
+    await expect(vote).toHaveText("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the payment isn't returned.");
     await expect(vote).toBeInViewport({ ratio: 1 });
     await expect(page.getByTestId("registration-confirm")).not.toContainText("can't be changed");
     const details = await openDetails(page);

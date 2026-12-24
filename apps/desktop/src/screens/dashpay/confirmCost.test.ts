@@ -58,8 +58,8 @@ vi.mock("../../dashpay/queries", async (original) => {
 });
 
 const inputs = { amount: (duffs: number) => `${duffs / 1e8} tDASH`, discreet: false, status: { kind: "noIdentity", reason: null } } as unknown as StatusInputs;
-const LOST_PAYMENT = "Goes to a vote for 2 weeks. If you lose, the payment isn&#x27;t returned.";
-const LOST_FEE = "Goes to a vote for 2 weeks. If you lose, the voting fee isn&#x27;t returned.";
+const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the payment isn&#x27;t returned.";
+const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
 function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core") {

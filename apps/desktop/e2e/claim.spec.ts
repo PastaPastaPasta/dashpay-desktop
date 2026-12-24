@@ -159,7 +159,7 @@ test("contested invitation offers an instant username by default and pays for bo
 
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
-  await expect(page.getByTestId("registration-confirm-contested")).toHaveText(/^Goes to a vote for .+\. If you lose, the voting fee isn't returned\.$/);
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText(/^Goes to a vote for .+\. If someone else gets it or it's blocked, the voting fee isn't returned\.$/);
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
   const row = await lastRow(page);

@@ -157,7 +157,7 @@ test("contested extra username: shows voting notice, contest-fund credit preview
   await page.getByTestId("instant-offer-decline").click();
   await expect(page.getByTestId("registration-step")).toHaveText("Step 2 of 2");
   await expect(page.getByTestId("registration-cost")).toContainText("0.22 tDASH");
-  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 1 hour 30 minutes. If you lose, the voting fee isn't returned.");
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the voting fee isn't returned.");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
 

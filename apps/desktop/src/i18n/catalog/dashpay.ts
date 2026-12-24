@@ -425,9 +425,9 @@ export const dashpay = {
       },
       fee: "Username fee",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
-      vote: "Goes to a vote for {duration}. If you lose, the payment isn't returned.",
+      vote: "Goes to a vote for {duration}. If someone else gets it or it's blocked, the payment isn't returned.",
       /** The same where the vote takes its fee alone: from the DashPay balance, or an invitation. */
-      voteFee: "Goes to a vote for {duration}. If you lose, the voting fee isn't returned.",
+      voteFee: "Goes to a vote for {duration}. If someone else gets it or it's blocked, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
       sourceEstimate: "Estimated fee. The final amount is confirmed after you choose a username.",

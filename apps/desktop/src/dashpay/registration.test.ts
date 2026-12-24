@@ -133,8 +133,8 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
   });
 
   it("a voted name's one line: the vote and what a lost one costs, a new identity's payment or the voting fee alone", () => {
-    expect(REG_COPY.confirm.vote(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If you lose, the payment isn't returned.");
-    expect(REG_COPY.confirm.voteFee(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If you lose, the voting fee isn't returned.");
+    expect(REG_COPY.confirm.vote(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the payment isn't returned.");
+    expect(REG_COPY.confirm.voteFee(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the voting fee isn't returned.");
   });
 
   it("a phone's card: the name's price, the network fee and the total, and the contact requests its credit pays for", () => {

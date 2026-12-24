@@ -192,7 +192,7 @@ test.describe("the join price", () => {
     await expect((await costDetails(page)).getByTestId("registration-name-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();
     await expect(page.getByTestId("registration-confirm-contested")).toHaveText(
-      "Goes to a vote for 2 weeks. If you lose, the payment isn't returned.",
+      "Goes to a vote for 2 weeks. If someone else gets it or it's blocked, the payment isn't returned.",
     );
     await expect(page.getByTestId("registration-accept")).toHaveCount(0);
     await expect(page.getByTestId("registration-pay")).toBeEnabled();

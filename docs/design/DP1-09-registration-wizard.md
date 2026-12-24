@@ -85,7 +85,7 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
    Continue follows D3.
 2. **Confirm** (`registration-confirm`): the username, the total from `registration_quote` for that label (D2), "From"
    and the balance that pays, and for a contested label one highlighted line, never behind the ⓘ: "Goes to a vote for
-   {duration}. If you lose, the payment isn't returned." ({duration} is an open contest's time left, else the vote
+   {duration}. If someone else gets it or it's blocked, the payment isn't returned." ({duration} is an open contest's time left, else the vote
    period the instant-username offer gives, `voteLeft`). From the DashPay balance or an invitation it is "the voting
    fee isn't returned": the vote's fund is spent whatever the result, but nothing else was paid for an identity. The
    price and network fee, what stays in the DashPay balance, what returns to Shielded, and "A username can't be
