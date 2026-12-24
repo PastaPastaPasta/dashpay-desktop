@@ -560,13 +560,13 @@
   min-width: 0;
 }
 
-/* At a large text size View swap goes under the amounts. */
+/* View swap goes under the amounts where it would part one from its unit. */
 [data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-swap"] .tx-detail-contact {
   flex-wrap: wrap;
 }
 
 [data-layout="compact"] [data-testid="tx-detail"] [data-testid="tx-detail-swap"] .tx-detail-contact-names {
-  flex-basis: 9em;
+  flex-basis: 10.5em;
 }
 
 /* A swap's name holds its amount: at a large text size it takes a second line, never an ellipsis. */

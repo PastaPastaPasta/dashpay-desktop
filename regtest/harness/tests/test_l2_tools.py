@@ -308,7 +308,7 @@ def test_fee_policy_is_honest_and_min_relay_is_accepted(main, regtest_node, fund
     out = main.run("fees")
     policy = fields(main.line("policy", out))
     assert policy == {
-        "source": "MinimumRelay", "min": "1000", "max_custom": "10000000",
+        "source": "Recommended", "min": "1000", "max_custom": "10000000",
         "max_fee": "10000000", "max_rate": "10000000",
     }, policy
     targets = [fields(line) for line in out if line.startswith("target ")]

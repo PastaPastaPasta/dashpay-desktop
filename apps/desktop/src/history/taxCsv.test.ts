@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { DEFAULT_PREFS, ui } from "../app/ui";
 import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
+import { loadLanguage } from "../i18n";
 import type { HistoryRequest, TxNote, TxRow, TxStatusKindName, TxTypeName } from "../api/generated/types";
 import { defaultTaxClass, taxClassOf, taxClassTitle } from "./taxCategory";
 import { allHistory, dashText, exportTax, fiatValue, taxBitCsv, taxFileName, taxReportCsv, utcText } from "./taxCsv";
@@ -103,7 +104,7 @@ describe("tax export values", () => {
 describe("the tax files in another language", () => {
   afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
 
-  it("keep their categories in English while the app's labels are translated", () => {
+  it("keep their categories in English while the app's labels are translated", async () => {
     const rows = [
       row("sendToSelf", -1_000, { txid: TX(1), fee: 1_000 }),
       row("recvWithAddress", 5, { txid: TX(2) }),
@@ -113,6 +114,7 @@ describe("the tax files in another language", () => {
     ];
     for (const language of ["de", "ar"] as const) {
       ui.set({ prefs: { ...DEFAULT_PREFS, language } });
+      await loadLanguage();
       expect(taxClassTitle("internal")).not.toBe("Internal");
       expect(lines(taxReportCsv(rows, undefined)).slice(1).map((l) => l.split(",")[1])).toEqual(['"Internal"', '"Income"', '"Expense"', '"Transfer In"', '"Transfer Out"']);
       expect(lines(taxBitCsv(rows, undefined)).slice(1).map((l) => l.split(",")[1])).toEqual(['"Expense"', '"Income"', '"Expense"', '"Transfer In"', '"Transfer Out"']);

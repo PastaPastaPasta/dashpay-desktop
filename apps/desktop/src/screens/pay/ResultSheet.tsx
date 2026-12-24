@@ -38,12 +38,14 @@ export function ResultSheet({
   onRetry,
   onDone,
   onReview,
+  away = false,
 }: {
   /** Who was paid, as the review named them (the phone's sent state says it under the amount). */
   to?: string | null;
   outcome: Outcome;
   network: NetworkInfo;
-  draft: DraftApi;
+  /** Repeats an unknown payment's broadcast; `null` where it is never tried again. */
+  draft: Pick<DraftApi, "broadcast" | "sentNote"> | null;
   returnFocus: () => HTMLElement | null;
   /** A Try again is running, perhaps from before a lock. */
   retrying: boolean;
@@ -54,6 +56,8 @@ export function ResultSheet({
   onDone: (show: boolean) => void;
   /** Opens the review again with a new estimate, for a payment that changed before it was signed. */
   onReview?: () => void;
+  /** Its page is gone: there is no payment to go back to. */
+  away?: boolean;
 }) {
   const t = useT();
   const [running, setRunning] = useState(false);
@@ -72,7 +76,7 @@ export function ResultSheet({
 
   const retryButton = useRef<HTMLButtonElement>(null);
   const retry = async () => {
-    if (!canRetry || busy) return;
+    if (!canRetry || busy || !draft) return;
     const settle = onRetry();
     if (!settle) return;
     if (retryButton.current === document.activeElement) retryButton.current?.closest<HTMLElement>('[role="dialog"]')?.focus();
@@ -202,7 +206,7 @@ export function ResultSheet({
             </DashButton>
           ) : (
             <DashButton variant="filledBlue" size="large" data-testid="pay-result-back" data-autofocus onClick={() => onDone(false)}>
-              {t("pay.result.back")}
+              {away ? t("pay.result.close") : t("pay.result.back")}
             </DashButton>
           ))}
       </div>

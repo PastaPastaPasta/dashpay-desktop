@@ -18,6 +18,7 @@ import { home } from "./catalog/home";
 import { lock } from "./catalog/lock";
 import { marketplace } from "./catalog/marketplace";
 import { masternodes } from "./catalog/masternodes";
+import { native } from "./catalog/native";
 import { network } from "./catalog/network";
 import { notifications } from "./catalog/notifications";
 import { onboarding } from "./catalog/onboarding";
@@ -67,4 +68,5 @@ export const en = {
   masternodes,
   tools,
   transfer,
+  native,
 } as const satisfies Tree;
