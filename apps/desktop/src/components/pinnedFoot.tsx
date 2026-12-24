@@ -32,22 +32,27 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
   const atEnd = useRef(opens === "end");
   const size = useRef("");
   const top = useRef(0);
+  const end = useRef(0);
   const place = useCallback(() => {
     const el = find.current();
     const body = el?.closest<HTMLElement>(".sheet-body");
     if (!el || !body) return;
-    // A scroll of the user's is told a moment after it happened: one further up than this left it is theirs.
+    // At the end, what comes is followed; a choice made before the passphrase keeps its place as the sheet grows under it.
+    const follows = opens === "end" || atEnd.current || el.contains(document.activeElement);
+    // A scroll of the user's is told a moment after it happened: one away from where this left it is theirs, up, or down
+    // to where the end was.
     if (body.scrollTop < top.current - 1 && covers(el, body)) atEnd.current = false;
+    else if (body.scrollTop > top.current + 1 && body.scrollTop >= end.current - 2) atEnd.current = follows;
     const filled = opens === "top" && !!el.querySelector("input")?.value;
     const now = `${body.clientHeight} ${body.scrollHeight} ${filled}`;
     if ((atEnd.current || filled) && now !== size.current) body.scrollTop = Math.max(body.scrollTop, endOf(el, body));
     size.current = now;
     const over = covers(el, body);
-    // A choice made before the passphrase keeps its place as the sheet grows under it.
-    atEnd.current = !over && (opens === "end" || atEnd.current || el.contains(document.activeElement));
+    atEnd.current = !over && follows;
     el.toggleAttribute("data-over", over);
     body.toggleAttribute("data-above", body.scrollTop > 1);
     top.current = body.scrollTop;
+    end.current = endOf(el, body);
   }, [opens]);
   useLayoutEffect(() => {
     const el = find.current();
@@ -86,6 +91,7 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
       atEnd.current = opens === "end";
       size.current = "";
       top.current = 0;
+      end.current = 0;
       el.classList.remove("pinned-foot");
       el.removeAttribute("data-over");
       body.removeAttribute("data-above");
