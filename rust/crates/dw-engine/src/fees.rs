@@ -205,9 +205,10 @@ pub(crate) fn asset_lock_fee_bound(inputs: usize) -> u64 {
 
 impl NetworkSession {
     /// The coin-control summary for `outpoints` paying `recipients` at `fee`,
-    /// with change to `change_address` or the wallet's own (QT-072/074); an
-    /// address that is no Dash address counts as the wallet's. Selected coins that are no longer unspent coins of
-    /// the wallet are listed in `unavailable` and left out of the sums.
+    /// with change to `change_address` or the wallet's own (QT-072/074). An
+    /// address that is no Dash address counts as an ordinary (P2PKH) one.
+    /// Selected coins that are no longer unspent coins of the wallet are
+    /// listed in `unavailable` and left out of the sums.
     pub async fn coin_selection_summary(
         self: &Arc<Self>,
         wallet_id: WalletId,

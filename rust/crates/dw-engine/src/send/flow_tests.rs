@@ -3090,7 +3090,6 @@ fn the_coin_summary_says_what_the_estimate_of_two_coins_and_two_recipients_does(
 fn the_coin_summary_says_what_the_drafts_estimate_does() {
     use crate::SummaryRecipient;
     use dashcore::address::Payload;
-    use dashcore::hashes::Hash;
     let f = fixture(false);
     let coin = f.credit(1, COIN);
     let script = dashcore::Address::new(
