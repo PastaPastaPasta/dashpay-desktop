@@ -543,6 +543,45 @@ fn small_change_is_fee_where_the_draft_says_so() {
     assert_eq!(custom.change, Some(177_400));
 }
 
+/// To the duff: the renderer counts on it to move no more Dash for a gift card
+/// whose own move already pays (funding.ts `coinsPay`).
+#[test]
+fn a_payment_without_change_takes_its_exact_fee() {
+    const AMOUNT: u64 = 12_345_678;
+    let estimate = |coins: &[u64]| {
+        let f = fixture(false);
+        for (seed, value) in (1..).zip(coins) {
+            f.credit(seed, *value);
+        }
+        let draft = f.draft(vec![pay(FOREIGN, AMOUNT)]);
+        draft.small_change_to_fee();
+        f.engine
+            .block_on(draft.estimate())
+            .map(|e| (e.fee, e.change, e.input_count))
+    };
+    let half = AMOUNT / 2;
+    let exact: [(&[u64], u64, u32); 4] = [
+        (&[AMOUNT], 19_200, 1),
+        (&[AMOUNT - half, half], 34_000, 2),
+        (&[AMOUNT - 190_000, 190_000], 34_000, 2),
+        // Coins that bring no more than they cost to spend stay out.
+        (&[AMOUNT, 14_800, 1_000], 19_200, 1),
+    ];
+    for (coins, fee, inputs) in exact {
+        let mut coins = coins.to_vec();
+        coins[0] += fee;
+        assert_eq!(estimate(&coins).unwrap(), (fee, None, inputs), "{coins:?}");
+        coins[0] -= 1;
+        assert!(
+            matches!(
+                send_failure(estimate(&coins)),
+                SendFailure::AmountWithFeeExceedsBalance { .. }
+            ),
+            "{coins:?}"
+        );
+    }
+}
+
 #[test]
 fn subtract_fee_and_coin_control() {
     let f = fixture(false);

@@ -50,6 +50,14 @@ export const feeBeyondRoom = (inputs: number, outputs = 1): number => Math.max(0
 /** The most coins one payment spends (dw-engine `MAX_INPUTS`). */
 const MAX_INPUTS = 500;
 
+/** Whether coins of `duffs` pay `amount` to `outputs` recipients, to the duff as the engine plans a payment without
+ * change (dw-engine `a_payment_without_change_takes_its_exact_fee`; to a script address it is 200 duffs less). One
+ * that brings no more than it costs to spend stays out. */
+export function coinsPay(duffs: number[], amount: number, outputs: number): boolean {
+  const worth = duffs.map((d) => d - INPUT_FEE).filter((d) => d > 0).sort((a, b) => b - a);
+  return worth.slice(0, MAX_INPUTS).reduce((sum, d) => sum + d, 0) >= amount + outputs * OUTPUT_FEE + 10 * FEE_PER_BYTE;
+}
+
 /** How many quotes size the move: a flat fee on the way is covered by the second. */
 const QUOTE_ROUNDS = 4;
 
@@ -246,10 +254,10 @@ export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | 
 
 export const isFinal = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLocked;
 
-/** How many coins the engine may pick for a payment now. */
-const spendableCoins = async (api: Pick<Backend, "utxos" | "spendUnconfirmedChange">, walletId: string): Promise<number> => {
+/** The coins the engine may pick for a payment now, in duffs. */
+const spendableCoins = async (api: Pick<Backend, "utxos" | "spendUnconfirmedChange">, walletId: string): Promise<number[]> => {
   const anyOwn = await api.spendUnconfirmedChange().catch(() => true);
-  return (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !c.receivedUnconfirmed && (anyOwn || isFinal(c))).length;
+  return (await api.utxos(walletId, { includeLocked: false, fullyMixedOnly: false, minConfirmations: null })).filter((c) => c.spendable && !c.receivedUnconfirmed && (anyOwn || isFinal(c))).map((c) => c.amount);
 };
 
 /** The estimate of a payment the Dash wallet refused as short (`refusal`) and the Shielded balance
@@ -260,12 +268,13 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const amount = fundableAmount(spec);
   const named = amount === null ? null : paymentShortfall(refusal, amount);
   if (amount === null || named === null) return null;
-  const landing = (made ?? []).filter((m) => m.arriving).length;
-  // The Dash wallet's own coins, where the refusal names no fee for them. A small change is not counted on, but
-  // may be a part of the order's own move, in before the rest.
-  const held = named.needed === BigInt(amount) && (counted(named) > 0n || (landing > 0 && named.available > 0n)) ? await spendableCoins(api, walletId).catch(() => null) : 0;
-  const coins = counted(named) > 0n ? held : 0;
-  if (coins === null) return null;
+  const parts = (made ?? []).filter((m) => m.arriving).map((m) => m.brings);
+  const landing = parts.length;
+  // The Dash wallet's own coins count where the refusal names no fee for them.
+  const unnamed = named.needed === BigInt(amount) && counted(named) > 0n;
+  const held = unnamed || landing > 0 ? await spendableCoins(api, walletId).catch(() => null) : [];
+  if (unnamed && held === null) return null;
+  const coins = unnamed ? held!.length : 0;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
   const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
   let short = shortWith(Math.max(landing, 1));
@@ -275,13 +284,10 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const onWay = made ? coming(made) : arriving(walletId, short.available);
   const ofOrder = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
-  // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee.
-  const paysWith = (duffs: bigint, inputs: number | null): boolean => {
-    if (landing === 0 || inputs === null) return false;
-    const fee = named.needed === BigInt(amount) ? feeOf(inputs + landing, 1 + spec.more.length) : landing * INPUT_FEE;
-    return duffs + BigInt(onWay) >= named.needed + BigInt(fee);
-  };
-  const pays = paysWith(counted(named), coins) || paysWith(named.available, held);
+  // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee. A part
+  // that landed since the refusal is in both lists: all there was then has to pay too.
+  const pay = (duffs: number[]) => coinsPay(duffs, amount, 1 + spec.more.length);
+  const pays = landing > 0 && pay([...(held ?? []), ...parts]) && pay([Number(named.available) + onWay]);
   if (pays || rest() <= 0n) return fundedEstimate(amount, short, null, mixed, onWay, ofOrder);
   // What it holds may pay with it: nothing more moves on a guess.
   if (held === null) return null;
@@ -434,7 +440,7 @@ export async function shieldedAdds(api: Pick<Backend, "shieldedStatus" | "shield
     if (most <= 0n) return 0;
     const { expectedDuffs, transitions } = await api.shieldedMoveQuote(walletId, "core", String(most * CREDITS_PER_DUFF));
     // Each transition's arrival is rounded down to a duff on its own, so a move sized for the same Dash can need a duff more for each.
-    const beyond = feeBeyondRoom((alone ? 0 : await spendableCoins(api, walletId)) + transitions);
+    const beyond = feeBeyondRoom((alone ? 0 : (await spendableCoins(api, walletId)).length) + transitions);
     return Math.max(0, (expectedDuffs ?? 0) - transitions - FEE_ROOM - beyond);
   } catch {
     return 0;

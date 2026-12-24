@@ -6,7 +6,7 @@ import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
+import { coinsPay, comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -34,8 +34,8 @@ const feeShort = (available: number) => appError("send.amount_with_fee_exceeds_b
 const status = (over: Partial<ShieldedStatus> = {}) => ({ active: true, ready: true, spendsAvailable: true, balance: "125000000000", ...over }) as ShieldedStatus;
 const paid: TxEstimate = { fee: 374, sizeBytes: 374, inputCount: 2, change: 1_600, totalSent: INVOICE, leftOver: 0, waitsForIncoming: false, spendsFullyMixed: false };
 const mixing = (fullyMixed: number) => ({ state: "idle", balances: { fullyMixed } }) as unknown as CoinJoinStatus;
-/** `n` coins the Dash wallet can spend. */
-const coins = (n: number) => Array.from({ length: n }, () => ({ spendable: true })) as unknown as Utxo[];
+/** `n` coins the Dash wallet can spend, `all` duffs together. */
+const coins = (n: number, all = 0) => Array.from({ length: n }, () => ({ spendable: true, amount: all / n })) as unknown as Utxo[];
 const moved = (state: "done" | "pending" | "stopped", movedCredits = "0") =>
   ({ view: { id: null, to: "core", address: "yOwn", credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
 
@@ -639,7 +639,7 @@ describe("a payment whose app closed while its Dash moved", () => {
   });
 
   /** A Dash wallet that pays once it holds the invoice and the fee, and refuses as the engine does. */
-  const FEE = 22_600;
+  const FEE = 19_200;
   const wallet = (holds: number) => {
     const w = {
       holds,
@@ -697,8 +697,9 @@ describe("a payment whose app closed while its Dash moved", () => {
   });
 
   it("asks for no small move more where what is on its way pays the fee, though not all of the room", async () => {
-    // The first part is in and the refusal names the fee now, 22,600 the first review did not know of.
+    // The first part is in and the refusal names the fee now, which the first review did not know of.
     const { a, kept } = await closedOnItsMove();
+    vi.mocked(a.utxos).mockResolvedValue(coins(1, INVOICE + 10_000));
     Object.assign(kept[0], { brings: INVOICE + 10_000, arriving: false });
     kept.push({ ...ORDER, brings: FEE_ROOM - 10_000, arriving: true });
     const w = wallet(INVOICE + 10_000);
@@ -707,9 +708,46 @@ describe("a payment whose app closed while its Dash moved", () => {
     const less = await closedOnItsMove();
     less.kept[0].brings -= 190;
     expect((await review(less.a, noCoins))?.fundedBy?.credits).toBeNull();
-    // Less than the fee: the rest is moved.
-    less.kept[0].brings = INVOICE + 20_000;
-    expect((await review(less.a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - 20_000);
+  });
+
+  it("moves nothing more where what is on its way pays the fee to the duff, and the rest where it is one duff short", async () => {
+    const { a, kept } = await closedOnItsMove();
+    vi.mocked(a.utxos).mockResolvedValue([]);
+    kept[0].brings = INVOICE + FEE - 1;
+    expect((await review(a, noCoins))?.fundedBy?.arrives).toBe(FEE_ROOM - FEE + 1);
+    kept[0].brings = INVOICE + FEE;
+    const w = wallet(0);
+    const again = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
+    expect(again.fundedBy).toMatchObject({ credits: null, cost: 0 });
+    expect(again.fee).toBe(FEE);
+    await expect(send(a, w, again, soon(), async () => lands(w, kept[0]))).resolves.toEqual({ estimate: paid, cost: 0 });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("counts the fee of each coin that pays with it to the duff, and of none the engine leaves out", async () => {
+    const { a, kept } = await closedOnItsMove();
+    const asks = async (held: number[], parts: number[]) => {
+      const available = held.reduce((sum, d) => sum + d, 0);
+      vi.mocked(a.utxos).mockResolvedValue(held.flatMap((d) => coins(1, d)));
+      kept.splice(0, kept.length, ...parts.map((brings) => ({ ...ORDER, brings, arriving: true })));
+      return (await review(a, appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available })))?.fundedBy?.credits !== null;
+    };
+    const two = INVOICE + 34_000;
+    expect(await asks([], [9_000_000, two - 9_000_000])).toBe(false);
+    expect(await asks([], [9_000_000, two - 9_000_001])).toBe(true);
+    expect(await asks([5_000_000], [two - 5_000_000])).toBe(false);
+    expect(await asks([5_000_000], [two - 5_000_001])).toBe(true);
+    expect(await asks([190_000], [two - 190_000])).toBe(false);
+    expect(await asks([190_000], [two - 190_001])).toBe(true);
+    expect(await asks([14_800, 1_000], [INVOICE + FEE])).toBe(false);
+    expect(await asks([14_800, 1_000], [INVOICE + FEE - 1])).toBe(true);
+    // A part that landed between the two reads is in both: it pays once.
+    vi.mocked(a.utxos).mockResolvedValue(coins(1, 9_000_000));
+    kept.splice(0, kept.length, { ...ORDER, brings: 9_000_000, arriving: true });
+    expect((await review(a, noCoins))?.fundedBy?.credits).not.toBeNull();
+    // No payment spends more than 500 coins.
+    expect(coinsPay(Array<number>(500).fill(100_000), 500 * 85_200 - 4_400, 1)).toBe(true);
+    expect(coinsPay(Array<number>(501).fill(100_000), 500 * 85_200 - 4_399, 1)).toBe(false);
   });
 
   it("asks for no second move where the small last part of its move is in before the rest", async () => {
@@ -719,11 +757,11 @@ describe("a payment whose app closed while its Dash moved", () => {
     kept.push({ ...ORDER, brings: MOVED - last, arriving: true });
     const w = wallet(last);
     // The same Dash in coins that cost more to spend than they bring does not pay, and coins that can't be read may.
-    vi.mocked(a.utxos).mockResolvedValue(coins(20));
+    vi.mocked(a.utxos).mockResolvedValue(coins(20, last));
     expect((await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER)).fundedBy?.credits).toEqual(expect.any(String));
     vi.mocked(a.utxos).mockRejectedValueOnce(new Error("unread"));
     await expect(estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER)).rejects.toMatchObject({ code: "send.amount_exceeds_balance" });
-    vi.mocked(a.utxos).mockResolvedValue(coins(1));
+    vi.mocked(a.utxos).mockResolvedValue(coins(1, last));
     const again = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
     expect(again.fundedBy).toMatchObject({ credits: null, cost: 0 });
     expect(again.fee).toBe(FEE_ROOM);
