@@ -7743,6 +7743,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
+  "compat.not_flushed",
   "backup.vault_locked",
   "backup.passphrase_required",
   "backup.wrong_passphrase",

@@ -136,8 +136,8 @@ fn lsn_is_reset(page: &[u8], swap: bool) -> Result<(), WalletDatError> {
     if file == 0 && off == 1 {
         Ok(())
     } else {
-        Err(corrupt(
-            "wallet file is not flushed; close Dash Core and import again",
+        Err(WalletDatError::NotFlushed(
+            "close Dash Core and import again".into(),
         ))
     }
 }

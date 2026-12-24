@@ -350,7 +350,7 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
     setOpening(true);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
-  const keepFile = useKeysAreItsBackup(model.restoredIds, model.madeWithPin);
+  const keepFile = useKeysAreItsBackup(model.restoredIds);
   const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
   const opened = useRef(false);
   useEffect(() => {

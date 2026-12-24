@@ -55,6 +55,9 @@ pub enum CompatFailure {
     UnsupportedFormat(String),
     /// The file parses only partly, or its keys disagree with each other.
     Corrupt(String),
+    /// A wallet.dat Dash Core has not finished writing: it is running, or
+    /// the file was copied while it ran.
+    NotFlushed(String),
     /// An encrypted wallet.dat needs its passphrase.
     PassphraseRequired,
     WrongPassphrase,
@@ -90,6 +93,7 @@ impl std::fmt::Display for CompatFailure {
             Self::FileUnreadable(d) => write!(f, "file unreadable: {d}"),
             Self::UnsupportedFormat(d) => write!(f, "unsupported format: {d}"),
             Self::Corrupt(d) => write!(f, "corrupt: {d}"),
+            Self::NotFlushed(d) => write!(f, "not flushed: {d}"),
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
@@ -1224,6 +1228,7 @@ fn walletdat_failure(e: WalletDatError) -> EngineError {
         WalletDatError::Unreadable(d) => CompatFailure::FileUnreadable(d),
         WalletDatError::Unsupported(d) => CompatFailure::UnsupportedFormat(d),
         WalletDatError::Corrupt(d) => CompatFailure::Corrupt(d),
+        WalletDatError::NotFlushed(d) => CompatFailure::NotFlushed(d),
         WalletDatError::PassphraseRequired => CompatFailure::PassphraseRequired,
         WalletDatError::WrongPassphrase => CompatFailure::WrongPassphrase,
         WalletDatError::NoHdChain => CompatFailure::NoHdChain,

@@ -73,6 +73,9 @@ pub enum WalletDatError {
     Unsupported(String),
     /// A record does not parse or keys do not match.
     Corrupt(String),
+    /// Dash Core has written changes that this file does not hold yet: it
+    /// is running, or did not close the wallet.
+    NotFlushed(String),
     /// Encrypted wallet and no passphrase given.
     PassphraseRequired,
     /// The passphrase does not decrypt the master key.
@@ -96,6 +99,7 @@ impl std::fmt::Display for WalletDatError {
             Self::Unreadable(d) => write!(f, "unreadable: {d}"),
             Self::Unsupported(d) => write!(f, "unsupported: {d}"),
             Self::Corrupt(d) => write!(f, "corrupt: {d}"),
+            Self::NotFlushed(d) => write!(f, "not flushed: {d}"),
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
@@ -903,11 +907,11 @@ fn pending_log(path: &Path) -> Option<PathBuf> {
 
 /// Opens `path` read-only and immutable and reads the records an import
 /// needs. Fails with `Unsupported` for a SQLite file that is not a wallet,
-/// and with `Unreadable` while a non-empty `-wal` or `-journal` file sits
+/// and with `NotFlushed` while a non-empty `-wal` or `-journal` file sits
 /// next to it (close Dash Core first).
 pub fn read_sqlite(path: &Path) -> Result<SqliteWallet, WalletDatError> {
     if let Some(log) = pending_log(path) {
-        return Err(WalletDatError::Unreadable(format!(
+        return Err(WalletDatError::NotFlushed(format!(
             "{} holds changes not yet written to the wallet file; close Dash Core (or let it shut \
              down cleanly) and import again",
             log.file_name()
@@ -2147,7 +2151,7 @@ mod tests {
         assert!(read_sqlite(&path).is_ok());
         std::fs::write(&wal, [1u8; 32]).unwrap();
         match read_sqlite(&path) {
-            Err(WalletDatError::Unreadable(d)) => assert!(d.contains("wallet.dat-wal"), "{d}"),
+            Err(WalletDatError::NotFlushed(d)) => assert!(d.contains("wallet.dat-wal"), "{d}"),
             other => panic!("expected the -wal to be reported, got {other:?}"),
         }
     }
@@ -2771,7 +2775,10 @@ mod tests {
         let pagesize = 4096;
         let last = file.len() / pagesize - 1;
         file[last * pagesize] = 9;
-        assert!(crate::bdb::read_pairs(&file).is_err());
+        assert!(matches!(
+            crate::bdb::read_pairs(&file),
+            Err(WalletDatError::NotFlushed(_))
+        ));
     }
 
     #[test]

@@ -109,6 +109,7 @@ codes! {
         TooManyPlainKeys = "compat.too_many_plain_keys",
         WalletTooLarge = "compat.wallet_too_large",
         ExtraHdAccount = "compat.extra_hd_account",
+        NotFlushed = "compat.not_flushed",
     }
 }
 
@@ -381,6 +382,7 @@ impl From<CompatFailure> for AppError {
             F::FileUnreadable(_) => (CompatCode::FileUnreadable.into(), None),
             F::UnsupportedFormat(_) => (CompatCode::UnsupportedFormat.into(), None),
             F::Corrupt(_) => (CompatCode::Corrupt.into(), None),
+            F::NotFlushed(_) => (CompatCode::NotFlushed.into(), None),
             F::PassphraseRequired => (CompatCode::PassphraseRequired.into(), None),
             F::WrongPassphrase => (CompatCode::WrongPassphrase.into(), None),
             F::NoHdChain => (CompatCode::NoHdChain.into(), None),
@@ -657,6 +659,7 @@ mod tests {
                 "compat.unsupported_format",
             ),
             (CompatFailure::Corrupt(s()), "compat.corrupt"),
+            (CompatFailure::NotFlushed(s()), "compat.not_flushed"),
             (
                 CompatFailure::PassphraseRequired,
                 "compat.passphrase_required",

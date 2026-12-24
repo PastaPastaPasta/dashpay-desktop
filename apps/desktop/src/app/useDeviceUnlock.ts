@@ -188,14 +188,12 @@ export function usePhraseOnly(): boolean | null {
 /** How long a page waits for the wallets just added; then they count as unknown. */
 const ADDED_WALLETS_WAIT_MS = 10_000;
 
-/** One of `walletIds`, just added on a phone, comes back only from the file or keys it was added with: its
- * phrase does not bring all of it back, and no backup file is made of it ([`usePhraseOnly`]). `null` while
- * the wallets are read: nobody may leave the page yet. What stays unknown then counts as `true`: a wallet
- * the list lacks, a list that failed or never came, a phone that has not said how the wallets open now (what it said
- * before a new PIN is not about it) or cannot say it (`null`). `pinJustSet`: they open with a PIN set just now. */
-export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = false): boolean | null {
+/** Whether the file or keys that `walletIds` were just added with on a phone must be kept: `false` only once the
+ * wallets, read afresh, say that a recovery phrase brings each of them back. `null` while they are read: nobody
+ * may leave the page yet. What stays unknown then counts as `true`: a wallet the list lacks, a list that failed or
+ * never came. */
+export function useKeysAreItsBackup(walletIds: readonly string[]): boolean | null {
   const backend = useBackend();
-  const unlock = useDeviceUnlockQuery();
   const asked = device.info.mobile && walletIds.length > 0;
   // A read of its own: the list on screen may still be the one from before the import.
   const list = useQuery({ queryKey: ["addedWallets", ...walletIds], queryFn: () => backend.listWallets(), staleTime: 0, gcTime: 0, enabled: asked });
@@ -208,9 +206,7 @@ export function useKeysAreItsBackup(walletIds: readonly string[], pinJustSet = f
   if (!asked) return false;
   if (list.isPending && !late) return null;
   const covered = (id: string) => list.data?.some((w) => w.walletId === id && (w.watchOnly || (w.hasMnemonic && !w.legacyIssued))) === true;
-  if (walletIds.every(covered)) return false;
-  const said = unlock.isFetchedAfterMount && !unlock.isError ? unlock.data : undefined;
-  return pinJustSet || said == null || said.protected || said.pin === true;
+  return !walletIds.every(covered);
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

@@ -113,7 +113,7 @@ export interface FixtureFile {
   wallets?: { walletId: string; name: string; phrase: string | null }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
-  refusal?: "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
+  refusal?: "compat.not_flushed" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
   /** What a Dash Core import reports for it. */
   report?: Pick<CoreImportReport, "labelsImported" | "labelsNotImported" | "keysNotImported" | "scriptsNotImported">;
 }
