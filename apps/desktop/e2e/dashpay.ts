@@ -10,6 +10,7 @@ export const CARDS: Record<string, { scenario: string; extra?: string; title: st
   looking: { scenario: "dashpay-starting", title: "Looking for your DashPay account…", chip: null },
   notStarted: { scenario: "dashpay-not-started", title: "DashPay has not started", chip: null },
   unlockToLook: { scenario: "dashpay-identity-unsettled", title: "Unlock to find your DashPay account", chip: null },
+  waitsForNetwork: { scenario: "platform-waits-for-network", title: "Looking for your DashPay account…", chip: null },
   lookFailed: { scenario: "dashpay-look-failed", title: "Couldn't find your DashPay account", chip: null },
   // No chip: Home's card and the sidebar are the ways in.
   join: { scenario: "dashpay-no-identity", title: "Get a DashPay username", chip: null },

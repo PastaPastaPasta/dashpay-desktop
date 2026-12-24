@@ -41,6 +41,8 @@ export const dashpay = {
     scanPassphrase: "Quick unlock opened your wallet. Enter your wallet passphrase to find your DashPay account.",
     enterPassphrase: "Enter passphrase",
     lookFailed: { title: "Couldn't find your DashPay account", message: "DashPay Desktop looks again the next time it starts." },
+    /** Under `lookFailed`'s title when the app looks again by itself. */
+    looksAgainShortly: "DashPay Desktop looks again shortly.",
     unverified: { title: "Couldn't confirm your DashPay account", message: "Its keys could not be checked against this wallet's recovery phrase." },
     join: { title: "Get a DashPay username", message: "Pay friends by name instead of an address.", action: "Join DashPay" },
     joinWaiting: {

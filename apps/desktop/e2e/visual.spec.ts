@@ -127,7 +127,7 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
   // Every sync the user waits on: the bar while Shielded's first scan runs, Sync progress then and
   // once synced, a failed pass, and Receive's Shielded tab with its address while syncing and locked.
   "status-shielded-syncing": { scenario: "shielded-syncing", go: (page) => expect(page.getByTestId("status-state")).toHaveText("Syncing Shielded…") },
-  "status-shielded-incomplete": { scenario: "shielded-pass-failed", go: (page) => expect(page.getByTestId("status-state")).toHaveText("Shielded sync didn't finish") },
+  "status-shielded-incomplete": { scenario: "shielded-pass-failed", go: (page) => expect(page.getByTestId("status-state")).toHaveText("Shielded isn't synced yet") },
   "sync-items-syncing": {
     scenario: "shielded-syncing",
     go: async (page) => {
@@ -142,12 +142,19 @@ const LATER: Record<string, { scenario: string; go: (page: Page) => Promise<void
       await expect(page.getByTestId("sync-item-shielded")).toContainText("Done");
     },
   },
-  "status-platform-incomplete": { scenario: "platform-addresses-failed", go: (page) => expect(page.getByTestId("status-state")).toHaveText("Platform sync didn't finish") },
+  "status-platform-incomplete": { scenario: "platform-addresses-failed", go: (page) => expect(page.getByTestId("status-state")).toHaveText("Platform isn't synced yet") },
   "sync-items-failed": {
     scenario: "shielded-pass-failed",
     go: async (page) => {
       await page.getByTestId("status-sync").click();
-      await expect(page.getByTestId("sync-item-shielded")).toContainText("The last pass failed");
+      await expect(page.getByTestId("sync-item-shielded")).toContainText("Not synced yet");
+    },
+  },
+  "sync-items-network": {
+    scenario: "platform-waits-for-network",
+    go: async (page) => {
+      await page.getByTestId("status-sync").click();
+      await expect(page.getByTestId("sync-item-platform")).toContainText("Waiting for the Dash network");
     },
   },
   "sync-items-unread": {

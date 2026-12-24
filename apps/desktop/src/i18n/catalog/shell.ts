@@ -119,8 +119,8 @@ export const shell = {
     syncingPlatform: "Syncing Platform…",
     /** The status bar's state while the network is up to date and Shielded's first scan runs. */
     syncingShielded: "Syncing Shielded…",
-    platformIncomplete: "Platform sync didn't finish",
-    shieldedIncomplete: "Shielded sync didn't finish",
+    platformIncomplete: "Platform isn't synced yet",
+    shieldedIncomplete: "Shielded isn't synced yet",
     /** Platform's or Shielded's sync status could not be read. */
     platformUnread: "Couldn't check Platform's sync",
     shieldedUnread: "Couldn't check Shielded's sync",
@@ -154,12 +154,14 @@ export const shell = {
       unlock: "Unlock to sync",
       unlockFully: "Unlock fully to sync",
       watchOnly: "Not available in a watch-only wallet",
-      platformIncomplete: "Didn't finish. It tries again the next time you start DashPay Desktop.",
+      /** Platform or Shielded until the Dash network has synced far enough for them. */
+      network: "Waiting for the Dash network",
+      platformIncomplete: "Not synced yet. It tries again the next time you start DashPay Desktop.",
       /** The contacts' payment accounts, built one by one after Platform answered. */
       contacts: { one: "Setting up contacts ({count} left)", other: "Setting up contacts ({count} left)" },
       contactsPaused: { one: "{count} contact isn't set up yet. It tries again in a few minutes.", other: "{count} contacts aren't set up yet. It tries again in a few minutes." },
       /** A failed Shielded or Platform-address pass: the next one retries it. */
-      shieldedIncomplete: "The last pass failed. It tries again shortly.",
+      shieldedIncomplete: "Not synced yet. It tries again shortly.",
       unread: "Couldn't check this sync. It tries again shortly.",
     },
     phase: {

@@ -40,7 +40,7 @@ describe("fixture DashPay card (DP6-03)", () => {
     clearMocks();
     installFixture({ scenario });
     const [wallet, status, sync, trustedOnly] = await Promise.all([cmd.walletInfo(W), cmd.dashpayStatus(W), cmd.dashpaySyncStatus(W), cmd.trustedQuorumsOnly()]);
-    return dashpayInfo({ noWallet: false, watchOnly: wallet.watchOnly, status, sync, syncError: null, quorumSource: undefined, trustedOnly, now: 0 }).state;
+    return dashpayInfo({ noWallet: false, watchOnly: wallet.watchOnly, status, sync, awaitsNetwork: false, syncError: null, quorumSource: undefined, trustedOnly, now: 0 }).state;
   }
 
   it("each state has its scenario", async () => {
