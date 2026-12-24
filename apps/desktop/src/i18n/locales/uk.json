@@ -2313,6 +2313,7 @@
   "giftCards.buyAgain": "Купити ще раз",
   "giftCards.cancelDeleteOrder": "Скасувати",
   "giftCards.card": "Подарункова картка",
+  "giftCards.cardTerms": "Умови",
   "giftCards.cardValue": "Номінал картки",
   "giftCards.cardsrelay.account": "Вхід виконано: {email}",
   "giftCards.cardsrelay.barcode": "Штрихкод",

@@ -2313,6 +2313,7 @@
   "giftCards.buyAgain": "再次购买",
   "giftCards.cancelDeleteOrder": "取消",
   "giftCards.card": "礼品卡",
+  "giftCards.cardTerms": "条款和条件",
   "giftCards.cardValue": "卡片面值",
   "giftCards.cardsrelay.account": "已以 {email} 登录",
   "giftCards.cardsrelay.barcode": "条形码",

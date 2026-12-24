@@ -2313,6 +2313,7 @@
   "giftCards.buyAgain": "Tekrar al",
   "giftCards.cancelDeleteOrder": "İptal",
   "giftCards.card": "Hediye kartı",
+  "giftCards.cardTerms": "Hüküm ve koşullar",
   "giftCards.cardValue": "Kart değeri",
   "giftCards.cardsrelay.account": "Giriş yapılan hesap: {email}",
   "giftCards.cardsrelay.barcode": "Barkod",

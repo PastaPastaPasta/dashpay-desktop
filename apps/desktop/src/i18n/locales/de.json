@@ -2313,6 +2313,7 @@
   "giftCards.buyAgain": "Erneut kaufen",
   "giftCards.cancelDeleteOrder": "Abbrechen",
   "giftCards.card": "Geschenkkarte",
+  "giftCards.cardTerms": "AGB",
   "giftCards.cardValue": "Kartenwert",
   "giftCards.cardsrelay.account": "Angemeldet als {email}",
   "giftCards.cardsrelay.barcode": "Barcode",
