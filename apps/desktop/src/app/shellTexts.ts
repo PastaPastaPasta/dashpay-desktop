@@ -35,6 +35,16 @@ export function shellTexts(): ShellTexts {
 /** Sends the shell its words now, after each change of language, and once a language's file has come: never the
  * English that stands in for a language still being read, unless its file can't be. Returns its stop. */
 export function installShellTexts(): () => void {
+  // One at a time: two changes in a row reach the shell in their order.
+  let telling: Promise<unknown> | null = null;
+  const tell = () => {
+    const texts = shellTexts();
+    const now = telling === null ? device.setShellTexts(texts) : telling.then(() => device.setShellTexts(texts));
+    telling = now;
+    void now.finally(() => {
+      if (telling === now) telling = null;
+    });
+  };
   // `undefined`: nothing sent yet.
   let sent: string | undefined;
   const send = () => {
@@ -43,13 +53,13 @@ export function installShellTexts(): () => void {
     if (words === sent) return;
     if (isLoaded(language)) {
       sent = words;
-      void device.setShellTexts(shellTexts());
+      tell();
     } else
       void loadLanguage(language).then(() => {
         // Its file came: `onLanguageRead` has sent it. It did not: English, once.
         if (currentLanguage() !== language || isLoaded(language) || words === sent) return;
         sent = words;
-        void device.setShellTexts(shellTexts());
+        tell();
       });
   };
   const stop = [ui.subscribe(send), onLanguageRead(send)];

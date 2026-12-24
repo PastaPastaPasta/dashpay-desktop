@@ -1000,7 +1000,7 @@ for (const theme of FUNCTIONAL_THEMES)
     await expect(refresh).toBeEnabled();
     await page.evaluate(() => void (window.__dwFixture!.world.bitrefillRefusal = "Please pay again"));
     await refresh.click();
-    await expect(order.getByRole("alert")).toHaveText("Bitrefill hat die Anfrage abgelehnt. Prüfe die Angaben und versuche es erneut.");
+    await expect(order.getByRole("alert")).toHaveText("Bitrefill konnte die Anfrage nicht abschließen. Versuche es erneut.");
   });
 
 test("Bitrefill OAuth sign-in removes guest email prompt and merges with CTX in US", async ({ page }) => {

@@ -50,6 +50,7 @@ import {
   withSubtractFee,
   contactRefusal,
   orderNotSent,
+  orderRefusal,
   PayFundingRefused,
 } from "./model";
 import { t } from "../../i18n";
@@ -953,6 +954,23 @@ describe("a payment refused after its Dash moved", () => {
     expect(movedNote(taken, moved)).toBe("");
     // A gift card's order that may have been paid is to be checked first, never paid again.
     expect(movedNote(err("invalid_argument"), moved, orderNotSent())).toBe("");
+    // Whatever the order's own refusal says: it can come after the order was paid.
+    for (const message of [
+      "This CTX order is no longer awaiting payment. Refresh its status.",
+      "The gift card quote expired. Get a new quote before paying.",
+      "The payment differs from the gift card invoice.",
+      "CTX declined the request.",
+      "Could not reach Bitrefill. Check your connection and try again.",
+      "Something no one wrote words for.",
+    ]) {
+      const refused = { ...err("invalid_argument"), message };
+      const { text } = notSentOutcome(refused, () => orderRefusal(refused, "main"), orderNotSent());
+      expect(`${text}${movedNote(refused, moved, text)}`, message).toBe(orderNotSent());
+    }
+    const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
+    const { text } = notSentOutcome(started, () => orderRefusal(started, "main"), orderNotSent());
+    expect(text).toMatch(/^A payment for this order was already started\./);
+    expect(movedNote(started, moved, text)).toBe("");
     // No Dash moved for it.
     expect(movedNote(err("uri.payment_request_expired"), "")).toBe("");
   });

@@ -242,12 +242,13 @@ Documented English changes (copy fixes made on purpose, not by a conversion):
 
 ## Not translated
 
-- Messages that arrive from the engine or the network as text rather than a code: an `AppError`'s
-  `message`, a node's reject reason, peer and governance text, a proposal's name and URL.
+- Text from the network or a company: a node's reject reason, peer and governance text, a proposal's name and URL, a gift
+  card company's own reason (quoted beside the app's sentence). An `AppError`'s `message` is never shown: `api/errorText.ts`
+  has the app's words for every code and for the sentences the engine writes, and `errorText.test.ts` finds new ones.
 - Log text, `debug.log`, and the console under Tools.
 - Data: names, usernames, addresses, transaction ids, paths, currency codes, units, and each language's
   own name in the picker.
-- The native menus, the tray, the file dialogs' titles and the dialogs of a window that cannot draw, which
-  dw-app builds in Rust, and macOS's camera sentence (the desktop's `Info.plist`).
+- macOS's camera sentence (the desktop's `Info.plist`). The menus, the tray, the file dialogs and the dialogs of a launch
+  that cannot go on are translated (`catalog/native.ts`, `shell/texts.rs`), from the second launch on where they come first.
 
 The release notes say the translations are machine-made and that corrections are welcome as pull requests.

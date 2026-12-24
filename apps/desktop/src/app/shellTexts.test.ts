@@ -86,6 +86,21 @@ describe("what the shell is sent", () => {
     expect(sent).toEqual(["Someone", "Alguien"]);
   });
 
+  it("comes one after the other, the last language last", async () => {
+    add({ ...own("xx-new", async () => ({})), messages: new Map([["notifications.event.someone", "Alguien"]]), file: undefined } as unknown as Language);
+    use("en");
+    const sent: string[] = [];
+    const done: (() => void)[] = [];
+    installDeviceBridge({ info: webDeviceInfo("Mozilla/5.0 (iPhone; CPU iPhone OS 26_0 like Mac OS X) Mobile/15E148", ""), setShellTexts: (texts: ShellTexts) => new Promise((ok) => (sent.push(texts.someone), done.push(ok))) });
+    stop = installShellTexts();
+    use("xx-new");
+    await settle();
+    expect(sent).toEqual(["Someone"]);
+    done[0]();
+    await settle();
+    expect(sent).toEqual(["Someone", "Alguien"]);
+  });
+
   it("is English while a language's file can't be read, and its own words once it can", async () => {
     let broken = true;
     const error = vi.spyOn(console, "error").mockImplementation(() => undefined);

@@ -346,7 +346,7 @@ CardsRelay is busy. Try again in {} seconds.
 CardsRelay returned an unexpected response.
     CardsRelay gave an answer DashPay Desktop can't read. Try again later.
 That code is not right. {left} {} left.
-    That code is not right.
+    That code is not right. 12 tries left.
 That code is not right.
     That code is not right.
 That code expired. Ask for a new code.
@@ -362,11 +362,11 @@ CardsRelay refused this wallet's refund address.
 CardsRelay refused the order details.
     CardsRelay declined the request. Check the details and try again.
 The amount is below this card's minimum of ${}.
-    The amount is below this card's minimum.
+    The amount is below this card's minimum of $12.
 The amount is below this card's minimum.
     The amount is below this card's minimum.
 The amount is above this card's maximum of ${}.
-    The amount is above this card's maximum.
+    The amount is above this card's maximum of $12.
 The amount is above this card's maximum.
     The amount is above this card's maximum.
 This card is sold out. Choose another amount.

@@ -757,6 +757,7 @@ mod tests {
             "connect ECONNREFUSED 10.0.0.1:443", r#"{"code": "sold out"}"#, "[object Object]",
             "<b>out of stock</b>", "at Object.run (C:\\srv\\app.js)", "invalid token eyJhbGciOiJIUzI1NiJ9",
             "Card code ABCD-1234-EFGH already used", "No account for someone@example.com",
+            "Pay at https://pay.example/dash", "See www.shop.example for help",
         ] {
             assert_eq!(company_words(nothing), None, "{nothing}");
         }

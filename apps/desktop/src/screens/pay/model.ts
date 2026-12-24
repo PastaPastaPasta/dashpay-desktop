@@ -776,14 +776,18 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
  * to do, never the title again. Any other code reads `general`. */
 const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "order", "contactPrepare"]);
 
-/** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
- * accept may have gone out, so it speaks of money only). */
 /** What Pay itself says of a refused payment to a contact, or `null` where only the app's general words would be left:
  * its prepare sends nothing, whatever failed, and then says so (`contactPrepareNotSent`). */
 export const contactRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH", syncing = true): string | null => contactDataText(e, syncing) ?? sendErrorText(e, chain, unit)?.text ?? null;
+/** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
+ * accept may have gone out, so it speaks of money only). */
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
 /** A gift card order's payment refused before its hand-off: it may have been paid before. */
 export const orderNotSent = () => NOT_SENT_TEXT.order;
+/** What the app says of a gift card order's refused payment, or `null` for `orderNotSent`: the order's own refusals (it
+ * waits for no payment any more, its quote expired, the company declined) can come after it was paid, so none of them may
+ * be followed by "nothing was paid" (`movedNote`). */
+export const orderRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH"): string | null => (hasCode(e, "invalid_argument") && !alreadyPaid(e) ? null : failureText(e, chain, unit));
 export const NOT_SENT_KEY: Readonly<Record<string, keyof typeof NOT_SENT_TEXT>> = {
   "send.no_peers": "noPeers",
   "send.broadcast_rejected": "rejected",

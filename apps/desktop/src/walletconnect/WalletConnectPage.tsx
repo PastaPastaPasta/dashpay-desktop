@@ -19,7 +19,6 @@ import {
   methodDisplayName,
   peerInitial,
   verifyStatusText,
-  
   walletConnectNetworkSupported,
 } from "./model";
 import "./walletconnect.css";

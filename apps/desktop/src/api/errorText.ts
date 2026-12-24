@@ -286,11 +286,14 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter"][] = [
   [/(?<provider>CardsRelay) can't take Dash payments|Dash payment is currently unavailable for this (?<other>Bitrefill) card/, "errors.provider.noDash"],
   [/Unlock the wallet to use( Bitrefill| CTX| CardsRelay)? gift cards/, "errors.giftCards.unlock"],
   [/Request an email code first/, "errors.giftCards.requestCode"],
+  [/That code is not right\. (?<count>\d+) \S+ left/, "errors.giftCards.codeWrongLeft"],
   [/That code is not right/, "errors.giftCards.codeWrong"],
   [/That code expired/, "errors.giftCards.codeExpired"],
   [/Too many wrong codes/, "errors.giftCards.codeTries"],
   [/Enter the 6-digit code/, "errors.giftCards.enterCode"],
   [/Enter a valid email address/, "errors.giftCards.email"],
+  [/The amount is below this card's minimum of (?<amount>\$[\d.]*\d)/, "errors.giftCards.minimumOf"],
+  [/The amount is above this card's maximum of (?<amount>\$[\d.]*\d)/, "errors.giftCards.maximumOf"],
   [/The amount is below this card's minimum/, "errors.giftCards.minimum"],
   [/The amount is above this card's maximum/, "errors.giftCards.maximum"],
   [/This merchant doesn't sell that amount|Choose an available gift card amount|This gift card value is unavailable/, "errors.giftCards.otherAmount"],
@@ -332,15 +335,18 @@ export function detailText(detail: string, companySays: string | null = null): s
     const { other, ...named } = found.groups ?? {};
     const provider = named.provider ?? other;
     if (key === "errors.provider.declined" && companySays) return t("errors.provider.declinedSaying", { provider, said: companySays });
-    return t(key as "errors.provider.busy", { ...named, provider } as never);
+    return t(key as "errors.provider.busy", { ...named, provider, ...(named.count && { count: Number(named.count) }) } as never);
   }
   return null;
 }
 
+/** Which of DETAILS a refused argument is. */
+const detailKey = (e: unknown) => (isAppError(e) && e.code === "invalid_argument" ? DETAILS.find(([words]) => words.test(e.message))?.[1] : undefined);
+
 const PAID: readonly string[] = ["pay.error.orderStarted", "pay.error.swapSent", "errors.mayBeSent"];
 
 /** An order or a swap refused because a payment for it already went, or may have: it must not be paid again. */
-export const alreadyPaid = (e: unknown): boolean => isAppError(e) && e.code === "invalid_argument" && PAID.includes(DETAILS.find(([words]) => words.test(e.message))?.[1] ?? "");
+export const alreadyPaid = (e: unknown): boolean => PAID.includes(detailKey(e) ?? "");
 
 /** Whether `e` says more than that something went wrong: a screen that knows what became of the money says that instead. */
 export const saysWhy = (e: unknown): boolean => e instanceof Said || (isAppError(e) && (e.code === "invalid_argument" ? detailText(e.message) !== null : errorKey(e.code) !== null));
@@ -352,6 +358,10 @@ export const errorMessage = (e: unknown, fallback?: string): string => say(e, fa
 /** `errorMessage`, and beside it what a gift card company itself says of its refusal. Only where nothing is paid yet
  * (signing in, the catalog, placing an order): on an order's own screens its "pay again" would be read as the app's. */
 export const companyMessage = (e: unknown, fallback: string): string => say(e, fallback, true);
+
+/** `errorMessage` where an order that may be paid is read or acted on: "the company declined, try again" would sound as if
+ * its payment had failed, so `fallback` says what did not work. */
+export const orderMessage = (e: unknown, fallback: string): string => (detailKey(e) === "errors.provider.declined" ? fallback : errorMessage(e, fallback));
 
 function say(e: unknown, fallback: string | undefined, quote: boolean): string {
   if (e instanceof Said) return e.message;

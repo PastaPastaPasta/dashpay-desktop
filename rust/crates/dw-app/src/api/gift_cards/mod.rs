@@ -1207,7 +1207,9 @@ fn company_words(raw: &str) -> Option<String> {
                 || w.matches('.').count() > 2)
     };
     let tag = plain.split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!'));
-    let raw_data = tag || plain.contains(['{', '}', '|', '\\', '`']) || plain.starts_with('[') || words.iter().any(|w| coded(w));
+    // A link would read as a place to pay.
+    let link = plain.contains("://") || words.iter().any(|w| w.to_lowercase().starts_with("www."));
+    let raw_data = tag || link || plain.contains(['{', '}', '|', '\\', '`']) || plain.starts_with('[') || words.iter().any(|w| coded(w));
 
     let lower = plain.to_lowercase();
     let not_letter = |c: char| !c.is_alphabetic();

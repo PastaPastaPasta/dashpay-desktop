@@ -478,7 +478,7 @@ export function announcement(view: CoinJoinView): string {
   return running || !view.line ? view.title : t("coinjoin.announcement", { title: view.title, line: view.line });
 }
 
-/** What a refused settings write says (D11): the engine's `invalid_argument` names the field. */
+/** What a refused settings write says (D11): why, where the app has words for it. */
 export function settingsFailureText(e: unknown): string {
   if (hasCode(e, "invalid_argument")) return CoinJoinText.notSaved(errorMessage(e));
   return failureText(e);

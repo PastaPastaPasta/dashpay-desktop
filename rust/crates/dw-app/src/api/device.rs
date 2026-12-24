@@ -259,8 +259,13 @@ commands! {
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
         #[cfg(desktop)]
-        crate::shell::texts::set(&state.data_root, texts.native.clone());
-        native(state.shell.device(), move |d| d.set_texts(texts)).await
+        let root = state.data_root.clone();
+        native(state.shell.device(), move |d| {
+            #[cfg(desktop)]
+            crate::shell::texts::set(&root, texts.native.clone());
+            d.set_texts(texts)
+        })
+        .await
     }
 
     /// Starts the phone's native live QR scanner preview behind the transparent
