@@ -42,7 +42,7 @@ test("Wipe wallet names the keys too where a wallet holds some no phrase brings 
   });
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
-  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back");
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, or the file or keys you added a wallet with, brings them back");
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
 });
 

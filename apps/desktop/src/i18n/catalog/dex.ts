@@ -197,9 +197,9 @@ export const dex = {
     /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
     needsPhraseOnly: "Any Dash that still arrives here needs the recovery phrase.",
     /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
-    needsKeysOnly: "Any Dash that still arrives here needs the file or keys you added the wallet with, or an export for Dash Core.",
+    needsKeysOnly: "Any Dash that still arrives here needs the file or keys you added the wallet with.",
     /** As above, wallets of both kinds, or one whose phrase is not known: right for each of them. */
-    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.",
+    needsPhraseOrKeys: "Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with.",
     copy: "Copy swap details",
   },
 } as const satisfies Tree;

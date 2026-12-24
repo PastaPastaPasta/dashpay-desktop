@@ -7,7 +7,7 @@ import { fromMore, horizontalOverflow, openPhone, settle } from "./phone";
 // lock protects the wallet.
 const GOES = "A swap may not be finished, and its details are deleted with the wallet. Copy them first.";
 const PHRASE = "Any Dash that still arrives here needs the recovery phrase.";
-const KEYS = "Any Dash that still arrives here needs the file or keys you added the wallet with, or an export for Dash Core.";
+const KEYS = "Any Dash that still arrives here needs the file or keys you added the wallet with.";
 const BACKUP = "Any Dash that still arrives here needs the recovery phrase or a backup.";
 const PHONES = [
   { unlock: "pin", reach: PHRASE },
@@ -54,7 +54,7 @@ test("a wallet with no phrase is told the file or keys it was added with", async
 });
 
 for (const [name, first, second, reach] of [
-  ["both have swaps", ["sell-swapping"], ["buy-swapping"], `Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.`],
+  ["both have swaps", ["sell-swapping"], ["buy-swapping"], `Any Dash that still arrives here needs its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with.`],
   ["only the one with a phrase has", ["sell-swapping"], ["buy-completed"], PHRASE],
   ["only the one without has", ["sell-completed"], ["buy-swapping"], KEYS],
 ] as const)

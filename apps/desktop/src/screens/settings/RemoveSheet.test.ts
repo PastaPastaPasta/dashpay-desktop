@@ -61,7 +61,7 @@ describe("Remove wallet on a funded wallet", () => {
 
   it("follows the question's recovery material", () => {
     const balances = { ...EMPTY, confirmed: 100_000_000, total: 100_000_000 };
-    expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup or export made beforehand can bring these funds back\.$/);
+    expect(funded(render({ row: { ...ROW, hasMnemonic: false }, balances }))).toMatch(/only a wallet backup made beforehand can bring these funds back\.$/);
     const watch = funded(render({ row: { ...ROW, watchOnly: true, hasMnemonic: false }, balances }));
     expect(watch).toBe("Wallet 1 watches 1.00 tDASH. Removing it does not move these funds: their keys are not on this computer.");
   });

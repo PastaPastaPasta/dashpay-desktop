@@ -55,8 +55,8 @@ describe("unfinished swaps", () => {
     expect(said([phrase, keys], false)).toBe("a backup made before.");
     // A wallet the phone's PIN, biometric or lock protects: no backup file is a way back.
     expect(said([phrase], true)).toBe("the recovery phrase.");
-    for (const w of [keys, core]) expect(said([w], true)).toBe("the file or keys you added the wallet with, or an export for Dash Core.");
-    for (const ws of [[phrase, keys], [unknown]]) expect(said(ws, true)).toBe("its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with, or an export for Dash Core.");
+    for (const w of [keys, core]) expect(said([w], true)).toBe("the file or keys you added the wallet with.");
+    for (const ws of [[phrase, keys], [unknown]]) expect(said(ws, true)).toBe("its wallet's recovery phrase. A wallet its phrase can't fully bring back needs the file or keys you added it with.");
     for (const only of [true, false]) {
       expect(reachKey([wallet({ watchOnly: true }), wallet({ trezor: true })], only)).toBeNull();
       expect(reachKey([], only)).toBeNull();

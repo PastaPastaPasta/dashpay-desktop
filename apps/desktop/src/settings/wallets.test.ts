@@ -9,6 +9,7 @@ import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as
 import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
 import { t } from "../i18n";
+import { en } from "../i18n/en";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -285,14 +286,21 @@ describe("remove wallet", () => {
       for (const text of said(over)) expect(text).not.toMatch(/backup/i);
     for (const text of said({})) expect(text).toMatch(/Only its recovery phrase \(and extra recovery word, if you added one\) can bring it back\./);
     for (const over of [{ hasMnemonic: false }, { legacyIssued: true }])
-      for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with, or an export for Dash Core, can bring all of it back\./);
-    expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, an export for Dash Core, or the file or keys you added it with can bring it back\./);
+      for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with can bring all of it back\./);
+    expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, or the file or keys you added it with, can bring it back\./);
     // Wipe names those keys too, and not for a wallet that holds none.
     expect([{}, { watchOnly: true, hasMnemonic: false }, { hasMnemonic: false }, { legacyIssued: true }].map((over) => needsItsKeys({ ...row, ...over }))).toEqual([false, false, true, true]);
     // A wallet with a typed passphrase, and one that signs elsewhere, keep their own words.
     expect(removeQuestionKey(row)).toBe("settings.wallets.removeQuestion");
     expect(removeQuestionKey({ ...row, watchOnly: true }, true)).toBe("settings.wallets.removeWatchOnlyQuestion");
     expect(removeQuestionKey({ ...row, trezor: true }, true)).toBe("settings.wallets.removeTrezorQuestion");
+  });
+
+  it("no text about deleting names an export for Dash Core as a way back: DashPay opens only some of them", () => {
+    const { wallets, security } = en.settings;
+    const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs/.test(key));
+    expect(ways.length).toBeGreaterThan(20);
+    for (const [key, text] of ways) expect(text, key).not.toMatch(/export/i);
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {
