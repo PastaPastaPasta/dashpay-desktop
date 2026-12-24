@@ -983,14 +983,38 @@ fn pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
     )
 }
 
-/// Whether the PIN of `pin` is gone for good: only ever on a backed-up wallet.
+/// [`pin_cap`] for what deletes a key: a phrase check that was passed but not saved is saved first.
+/// What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one the
+/// phone lost. While it can't be saved, nothing is destroyed.
+fn saved_pin_cap(session: &NetworkSession, limit: &PinLimit<'_>) -> crate::pin_unlock::Cap {
+    let cap = pin_cap(session);
+    if cap == crate::pin_unlock::Cap::Destroys
+        && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), limit)
+    {
+        // At every PIN entry, a payment's too: `phrase_backup::confirm` warned of it once.
+        tracing::debug!(error = %e, "a phrase backup is not saved: nothing is destroyed");
+        return crate::pin_unlock::Cap::Waits;
+    }
+    cap
+}
+
+/// [`saved_pin_cap`] for what only reads, which saves nothing: a check that is not saved yet lets nothing
+/// be destroyed, so a biometric item that still opens the wallet is offered.
+fn told_pin_cap(session: &NetworkSession) -> crate::pin_unlock::Cap {
+    if crate::phrase_backup::has_unsaved(session.data_dir()) {
+        return crate::pin_unlock::Cap::Waits;
+    }
+    pin_cap(session)
+}
+
+/// Whether the PIN of `pin` is gone for good: only ever on a backed-up wallet, and once that is saved.
 /// Read under the [`PinLimit`].
-async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, _limit: &PinLimit<'_>) -> Result<bool, AppError> {
-    pin_reads_destroyed(state, session, pin).await
+async fn pin_is_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot, limit: &PinLimit<'_>) -> Result<bool, AppError> {
+    Ok(saved_pin_cap(session, limit) == crate::pin_unlock::Cap::Destroys && pin_reads_destroyed(state, session, pin).await?)
 }
 
 async fn pin_reads_destroyed(state: &AppState, session: &NetworkSession, pin: &Slot) -> Result<bool, AppError> {
-    let cap = pin_cap(session);
+    let cap = told_pin_cap(session);
     Ok(cap == crate::pin_unlock::Cap::Destroys && state.device.pin_state(pin, cap).await?.destroyed)
 }
 
@@ -1197,16 +1221,7 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
-    let mut cap = pin_cap(session);
-    // What a destroyed PIN goes by must outlive this process: a restart would take the PIN for one
-    // the phone lost.
-    if cap == crate::pin_unlock::Cap::Destroys
-        && let Err(e) = crate::phrase_backup::save_unsaved(session.data_dir(), turn.limit())
-    {
-        // At every PIN entry, a payment's too: `phrase_backup::confirm` warned of it once.
-        tracing::debug!(error = %e, "a phrase backup is not saved: this attempt destroys nothing");
-        cap = crate::pin_unlock::Cap::Waits;
-    }
+    let cap = saved_pin_cap(session, turn.limit());
     match state.device.pin_attempt(&turn, &slot, pin, cap).await {
         Ok(secret) => {
             state.device.release_new_pin();
@@ -1535,7 +1550,7 @@ async fn device_unlock_status_of(
             vault.vault_id(),
             status.encrypted,
             status.quick_unlock_enrolled,
-            pin_cap(session),
+            told_pin_cap(session),
         )
         .await?;
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
@@ -3064,7 +3079,7 @@ commands! {
         let _changes = state.device.changes().await;
         settled(&state, &session).await?;
         let slot = pin_slot(&state, &session).await?.ok_or_else(pin_not_protected)?;
-        if !state.device.pin_state(&slot, pin_cap(&session)).await?.invalidated {
+        if !state.device.pin_state(&slot, told_pin_cap(&session)).await?.invalidated {
             return Err(pin_required());
         }
         let (secret, _) = pin_biometric_secret(&state, &session, prompt).await?;

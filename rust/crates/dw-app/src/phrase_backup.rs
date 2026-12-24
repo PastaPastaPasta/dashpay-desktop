@@ -218,9 +218,14 @@ fn update(
     Ok(facts)
 }
 
+/// Whether [`confirm`] passed a check that is not saved yet.
+pub(crate) fn has_unsaved(dir: &Path) -> bool {
+    unsaved().contains_key(dir)
+}
+
 /// Saves what [`confirm`] could not, if anything.
 pub(crate) fn save_unsaved(dir: &Path, limit: &PinLimit<'_>) -> Result<(), String> {
-    if !unsaved().contains_key(dir) {
+    if !has_unsaved(dir) {
         return Ok(());
     }
     update(dir, limit, |_| {}).map(drop)

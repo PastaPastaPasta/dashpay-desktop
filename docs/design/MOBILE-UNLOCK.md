@@ -801,12 +801,13 @@ can be asked for it any more. It is shown only while a new PIN is due and that w
 recorded as not backed up, both read before the phone's lock is asked and again after it, under the PIN
 limit's lock. The phone's lock is asked each time, right before; a phone that has none is held to the
 rule of a new PIN (below), no looser. In every other state the phrase stays behind the PIN. The view is
-the usual one: capture protection first, no copy on a phone, dropped from the page when it closes or
+the usual one, with the wallet's name over the words where it is not the wallet shown: capture protection first, no copy on a phone, dropped from the page when it closes or
 goes to its check, and no word of it logged.
 
 Its check passed, the wallet counts as backed up, also when the disk is full: the fact then lives in
 memory until a later save takes it along (`phrase_backup::UNSAVED`), and the sheet says that it was not
-saved. The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was shown the phrase could set
+saved. Until then it destroys nothing: neither wrong PINs nor a lost PIN key take the PIN or its biometric
+item with them (`saved_pin_cap`). The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was shown the phrase could set
 one already, so writing it down takes nothing more. That ends when a new PIN is in force or a credential
 opens the vault, and it never outweighs `phraseOnly`.
 

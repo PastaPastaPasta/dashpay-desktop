@@ -2936,6 +2936,60 @@ fn a_phrase_backup_that_is_not_saved_lets_no_wrong_pin_destroy() {
     assert!(saved().contains("verified"));
 }
 
+/// The phone lost only the PIN's key, and the phrase check that was passed is not saved: the
+/// biometric item still opens the wallet, stays, and sets a new PIN. Once the check is saved, the
+/// lost PIN counts as destroyed, as on any backed-up wallet.
+#[test]
+fn a_phrase_backup_that_is_not_saved_keeps_the_biometric_item() {
+    for resets in [true, false] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        unlock_pin(&demo, PIN).unwrap();
+        demo.ok(
+            "set_pin_biometric",
+            json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+        );
+        let by_biometric = || {
+            demo.call(
+                "unlock_with_biometrics",
+                json!({ "mixingOnly": false, "prompt": prompt() }),
+            )
+        };
+        with_record_failing(&demo, || {
+            back_up(&demo, &wallet, &mnemonic);
+            demo.ok("lock", json!({}));
+            let seal = (pin_entries(&store).into_iter())
+                .find(|l| l.starts_with("dw-pin-"))
+                .unwrap();
+            store.entries.lock().unwrap().remove(&seal);
+            // The lock screen offers it.
+            let status = demo.ok("device_unlock_status", json!({}));
+            assert_eq!(
+                (&status["biometricUnlock"], &status["keyLost"]),
+                (&json!(true), &json!(false)),
+                "{status}"
+            );
+            assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+            demo.ok("lock", json!({}));
+            assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+            assert!(has_biometric_item(&store));
+            if resets {
+                demo.ok(
+                    "reset_pin_with_biometric",
+                    json!({ "newPin": NEW_PIN, "prompt": prompt() }),
+                );
+            }
+            demo.ok("lock", json!({}));
+        });
+        if resets {
+            assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+        } else {
+            assert_eq!(code(&by_biometric().unwrap_err()), "app.pin_destroyed");
+            assert!(!has_biometric_item(&store));
+        }
+    }
+}
+
 /// Where `demo` keeps the record of what was backed up.
 fn backup_record(demo: &Demo) -> std::path::PathBuf {
     let state = demo.handle().state::<AppState>();
