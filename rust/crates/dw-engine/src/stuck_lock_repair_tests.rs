@@ -1306,13 +1306,15 @@ fn a_stopped_payments_coin_spent_elsewhere_is_called_spent() {
     }
 }
 
-/// An overtaken registration's payment stays with its lock, whose row settles it.
+/// The background look leaves an overtaken registration's payment alone, as its
+/// lock is still tracked: its row settles it. With two coins, as the session
+/// drops one that leaves no coin over anyway (`drop_dead_unmined`).
 #[test]
 fn an_overtaken_registrations_payment_is_not_given_up() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
-    let a = OutPoint::new(paid.txid(), 0);
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
     let built = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
-    let lock = asset_lock(&engine, &session, id, &[a], built);
+    let lock = asset_lock(&engine, &session, id, &[a, b], built);
     mempool(&engine, &session, id, &lock);
     wait_stored(&session, id, &[lock.txid()]);
     let registration = platform_wallet::AssetLockFundingType::IdentityRegistration;
