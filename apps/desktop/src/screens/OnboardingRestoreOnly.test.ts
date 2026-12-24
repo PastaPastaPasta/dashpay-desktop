@@ -67,7 +67,8 @@ describe("the restore-only Welcome (Q107 C1)", () => {
       const html = renderWelcome(false, add);
       expect(html).not.toContain('data-testid="onboarding-welcome-text"');
       for (const id of ["onboarding-restore", ...OTHER_WAYS]) expect(html, id).toContain(`data-testid="${id}"`);
-      expect(html).not.toContain('data-testid="onboarding-advanced"');
+      if (add) expect(html).not.toContain('data-testid="onboarding-advanced"');
+      else expect(html).toContain('data-testid="onboarding-advanced"');
       expect(html).not.toContain('data-testid="onboarding-24-words"');
       expect(html).not.toContain(escaped(RESTORE_ONLY_HW));
       expect(html).not.toContain(escaped(RESTORE_ONLY_ADD_HW));
