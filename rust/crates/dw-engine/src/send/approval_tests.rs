@@ -305,6 +305,16 @@ fn a_transactions_amount_holds_what_a_data_output_takes() {
     psbt.unsigned_tx.output.reverse();
     psbt.outputs.reverse();
     assert_eq!(of(&psbt).payees, said.payees);
+    // With no payee beside it, it is nobody to name.
+    let mut only_data = psbt.clone();
+    for o in &mut only_data.unsigned_tx.output {
+        if o.value == AMOUNT {
+            o.script_pubkey = dashcore::ScriptBuf::new_op_return(&[8]);
+        }
+    }
+    let nobody = of(&only_data);
+    assert!(nobody.payees.is_empty(), "{nobody:?}");
+    assert_eq!((nobody.amount, nobody.most), (said.amount, said.most));
     let data = psbt.unsigned_tx.output.first_mut().unwrap();
     data.value = 0;
     assert_eq!(of(&psbt).payees, before.payees);
