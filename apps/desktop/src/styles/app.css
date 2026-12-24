@@ -1015,7 +1015,7 @@ select.verbatim,
   }
 
   .status-progress {
-    min-width: var(--dw-space-m);
+    min-width: var(--dw-space-xs);
   }
 }
 
