@@ -428,10 +428,12 @@ export const onlyLocalCompletionRemains = (row: RegistrationStatus): boolean =>
 export const isExistingNamePair = (row: RegistrationStatus): boolean =>
   row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
 
-/** Why the identity still has no username, where its registration was paid for and the vote on its name closed first. */
+/** Why the identity still has no username, where its registration was paid for and the vote on its name closed first;
+ * `null` once another registration asked for a name for it. */
 export function closedVoteLine(rows: RegistrationStatus[] | undefined, identity: string | null): string | null {
-  const row = rows?.findLast((r) => r.identity === identity && r.phase === "done" && r.nameFailure === "name.contest_open" && paidBy(r) !== null);
-  return row ? REG_COPY.nameFailed.message(row.label, nameFailureText("name.contest_open", paidBy(row))) : null;
+  const row = rows?.findLast((r) => r.identity === identity);
+  if (row?.phase !== "done" || row.nameFailure !== "name.contest_open" || paidBy(row) === null) return null;
+  return REG_COPY.nameFailed.message(row.label, nameFailureText(row.nameFailure, paidBy(row)));
 }
 
 /** The screen for `row` (the design's R1–R11). */

@@ -109,21 +109,26 @@ describe("a vote that closed after the payment", () => {
 
   it("says where the user's payment is", () => {
     for (const paid of [{ txid: "f0" }, { fromPlatform: true }, { fromShielded: true }])
-      expect(lines(paid)).toBe(`${late} Your payment, less fees, is in your DashPay balance.`);
+      expect(lines(paid)).toBe(`${late} Your payment, less fees, went to your DashPay balance.`);
   });
 
   it("an invitation's is not the user's payment", () => {
-    expect(lines({ invitation: INVITATION })).toBe(`${late} What the invitation paid, less fees, is in your DashPay balance.`);
+    expect(lines({ invitation: INVITATION })).toBe(`${late} What the invitation paid, less fees, went to your DashPay balance.`);
   });
 
   it("the identity's card still says it once the page was left, until it has a name", () => {
     const paid = row({ phase: "done", identity: "A", nameFailure: "name.contest_open", fundsCommitted: true, fromShielded: true });
-    const text = `${late} Your payment, less fees, is in your DashPay balance.`;
+    const text = `${late} Your payment, less fees, went to your DashPay balance.`;
     expect(closedVoteLine([paid], "A")).toBe(text);
     expect(closedVoteLine([paid], "B")).toBeNull();
     expect(closedVoteLine(undefined, "A")).toBeNull();
     expect(closedVoteLine([{ ...paid, nameFailure: "name.taken" }], "A")).toBeNull();
     expect(closedVoteLine([{ ...paid, fromShielded: false }], "A")).toBeNull();
+    // A later attempt at another name for it, whatever became of that one.
+    const next = { ...paid, draft: "2", label: "bob", temporaryLabel: "bob-77", fromShielded: false, nameFailure: null };
+    expect(closedVoteLine([paid, next], "A")).toBeNull();
+    expect(closedVoteLine([paid, { ...next, nameFailure: "name.contest_open" }], "A")).toBeNull();
+    expect(closedVoteLine([paid, { ...next, identity: "B" }], "A")).toBe(text);
   });
 
   it("claims no payment where there was none: a name for an identity the wallet had", () => {

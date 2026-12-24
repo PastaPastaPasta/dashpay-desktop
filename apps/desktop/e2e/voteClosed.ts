@@ -88,8 +88,8 @@ export async function closesAtConfirm(page: Page, name: string, press: (testId: 
 }
 
 const LATE = "The vote closed before your request arrived.";
-export const PAID = `${LATE} Your payment, less fees, is in your DashPay balance.`;
-export const INVITED = `${LATE} What the invitation paid, less fees, is in your DashPay balance.`;
+export const PAID = `${LATE} Your payment, less fees, went to your DashPay balance.`;
+export const INVITED = `${LATE} What the invitation paid, less fees, went to your DashPay balance.`;
 
 /** The registration just started stops, not paid yet, as its paying step stops it: it had waited, and the name is gone. */
 export async function stopsBeforePaying(page: Page, press: (testId: string) => Promise<void>, fit = false) {

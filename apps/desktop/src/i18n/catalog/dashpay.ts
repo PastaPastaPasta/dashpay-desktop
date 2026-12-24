@@ -516,10 +516,11 @@ export const dashpay = {
       taken: "Username was taken by another user.",
       /** The vote on the name, which the sentence before names. */
       contestOpen: "The vote closed before your request arrived.",
-      /** The same after a payment for the new identity, which now holds it as its DashPay balance. */
-      contestOpenPaid: "The vote closed before your request arrived. Your payment, less fees, is in your DashPay balance.",
+      /** The same after a payment for the new identity, whose DashPay balance it went to. Home still says it once some
+       * of it was spent, so never that it is there now. */
+      contestOpenPaid: "The vote closed before your request arrived. Your payment, less fees, went to your DashPay balance.",
       /** The same when an invitation paid for the new identity. */
-      contestOpenInvitation: "The vote closed before your request arrived. What the invitation paid, less fees, is in your DashPay balance.",
+      contestOpenInvitation: "The vote closed before your request arrived. What the invitation paid, less fees, went to your DashPay balance.",
       locked: "The network blocked this username.",
       invalid: "This username is not valid.",
       credits: "The DashPay balance did not cover it.",
