@@ -77,6 +77,7 @@ impl FromStr for AccountPath {
         let steps = text.strip_prefix("m/").ok_or(Error::InvalidPath)?;
         let steps = steps
             .split('/')
+            .take(MAX_STEPS + 1)
             .map(|step| {
                 let digits = step.strip_suffix('\'');
                 let index = digits.unwrap_or(step);
@@ -176,6 +177,7 @@ mod tests {
             "m/2147483648",
             "m/99999999999'",
             "m/1/2/3/4/5/6/7",
+            "m/1/2/3/4/5/6/7/8",
         ] {
             assert_eq!(
                 text.parse::<AccountPath>(),

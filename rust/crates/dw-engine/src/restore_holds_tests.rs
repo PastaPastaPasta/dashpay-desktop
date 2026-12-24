@@ -2226,6 +2226,10 @@ fn trezor_accounts_at_other_paths_are_wallets_of_their_own() {
                 .block_on(session.current_receive_address(id))
                 .unwrap();
             assert_eq!(received.address, first, "{text}");
+            assert_eq!(
+                received.derivation_path.trim_start_matches("m/"),
+                format!("{text}/0/0").trim_start_matches("m/")
+            );
             (text, id, account)
         })
         .collect();
@@ -2296,6 +2300,9 @@ fn a_damaged_trezor_path_is_refused() {
             engine.block_on(session.device_account(id)),
             Err(EngineError::Hardware(e)) if e == refused
         ));
+        engine
+            .block_on(session.current_receive_address(id))
+            .unwrap();
     }
 }
 

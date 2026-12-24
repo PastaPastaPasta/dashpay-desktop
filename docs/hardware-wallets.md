@@ -49,7 +49,7 @@ From `rust/`, run `cargo test --locked -p dw-hw`. For the opt-in test, use an is
 
 - **T1B1 1.12.1, 1.14.2 and 1.14.3:** set the fixture PIN to `1234`, enable passphrases and restart the emulator locked. With the emulator listening on loopback ports 21324/21325, run `DW_TREZOR_EMULATOR_PORT=21324 DW_TREZOR_LOCKED_ONE=1 cargo test --locked -p dw-hw -- --include-ignored`. This also exercises cancellation, pairing and then signing in a fresh hidden-wallet session, a mismatched account and a 128-input payment. For a fixture without a PIN or passphrase, omit `DW_TREZOR_LOCKED_ONE`.
 - **T2T1 2.13.1:** use no PIN or passphrase, start with `TREZOR_UDP_PORT=24524` (debug port 24525) and run `cargo test --locked -p dw-hw -- --include-ignored`.
-- **Custom paths:** run `emulator_other_accounts` twice, with the emulator's safety checks set to Strict and to Prompt. Strict covers other Dash accounts and the refusal of a custom path; Prompt covers pairing, a message and a payment at custom paths. Tested on T1B1 1.12.1 and 1.14.3 and T2T1 2.9.0 and 2.13.1.
+- **Custom paths:** run `cargo test --locked -p dw-hw emulator_other_accounts -- --ignored` twice, with the emulator's safety checks set to Strict and to Prompt. Strict covers other Dash accounts and the refusal of a custom path; Prompt covers pairing, a message and a payment at custom paths. Tested on T1B1 1.12.1 and 1.14.3 and T2T1 2.9.0 and 2.13.1.
 
 Before release, check both models over physical USB on Linux, Windows and macOS with testnet funds:
 

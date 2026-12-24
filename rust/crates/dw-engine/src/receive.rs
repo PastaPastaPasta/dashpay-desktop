@@ -141,14 +141,23 @@ fn current_receiving<'v>(
         .ok_or(EngineError::GapLimit)
 }
 
-fn pool_addresses(pool: &AddressPool, chain: AddressChain) -> Vec<PoolAddress> {
+/// The addresses of `pool`, at the paths the paired Trezor of `device` has them.
+fn pool_addresses(
+    pool: &AddressPool,
+    chain: AddressChain,
+    device: Option<&dw_hw::AccountPath>,
+    network: dashcore::Network,
+) -> Vec<PoolAddress> {
     pool.addresses()
         .values()
         .map(|a| PoolAddress {
             address: a.address.clone(),
             chain,
             index: a.index,
-            path: a.path.to_string(),
+            path: match device {
+                Some(device) => device.on_device(a.path.clone(), network).to_string(),
+                None => a.path.to_string(),
+            },
             state: a.state,
         })
         .collect()
@@ -314,6 +323,9 @@ impl NetworkSession {
     }
 
     async fn pool_view(&self, wallet: WalletId) -> Result<PoolView, EngineError> {
+        // A damaged path stops the device, not receiving.
+        let device = self.trezor_path(wallet).await.ok().flatten();
+        let network = self.network.core_network();
         let manager = self.manager()?;
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
@@ -333,8 +345,18 @@ impl NetworkSession {
             ..
         } = account.managed_account_type()
         {
-            addresses.extend(pool_addresses(external_addresses, AddressChain::Receiving));
-            addresses.extend(pool_addresses(internal_addresses, AddressChain::Change));
+            addresses.extend(pool_addresses(
+                external_addresses,
+                AddressChain::Receiving,
+                device.as_ref(),
+                network,
+            ));
+            addresses.extend(pool_addresses(
+                internal_addresses,
+                AddressChain::Change,
+                device.as_ref(),
+                network,
+            ));
         }
         // An excluded coin (`crate::withhold`) counts in no balance.
         let excluded = self.hub.excluded_coins(wallet, &info.core_wallet);

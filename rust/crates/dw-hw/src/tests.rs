@@ -1,6 +1,7 @@
 use super::*;
 use std::net::UdpSocket;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
@@ -13,6 +14,9 @@ pub(crate) fn account() -> Account {
     )
     .unwrap()
 }
+
+/// The emulator tests share one device.
+static DEVICE: Mutex<()> = Mutex::new(());
 
 pub(crate) struct Emulator {
     channel: UdpSocket,
@@ -125,6 +129,7 @@ impl Link for Emulator {
 #[test]
 #[ignore = "requires a local T1B1 or T2T1 emulator with the all x12 test mnemonic"]
 fn emulator() {
+    let _device = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
     let first = AccountPath::first(Network::Testnet).unwrap();
     if std::env::var_os("DW_TREZOR_LOCKED_ONE").is_some() {
         for prompt in [Prompt::Pin, Prompt::PairPassphrase] {
@@ -310,6 +315,7 @@ fn addresses_of_a_custom_path_carry_it_to_the_device() {
 #[test]
 #[ignore = "requires a local T1B1 or T2T1 emulator with the all x12 test mnemonic"]
 fn emulator_other_accounts() {
+    let _device = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
     let network = Network::Testnet;
     let strict = {
         let mut probe = Wire::new(Emulator::at_port(Emulator::port()));

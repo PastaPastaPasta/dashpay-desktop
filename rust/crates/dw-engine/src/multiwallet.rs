@@ -866,9 +866,16 @@ impl NetworkSession {
             let loaded = live.manager.get_wallet(&id.0).await.is_some();
             if loaded || live.store.is_unloaded(&id.0) {
                 // Earlier releases stored paired accounts as ordinary xpub imports.
-                if paired && loaded && this.device_account_key(id).await.is_ok_and(|held| held == key) {
-                    this.appdb_op(write_pairing).await?;
-                    return Ok(id);
+                // One of a later account keeps it in another slot: `Unsupported`.
+                if paired && loaded {
+                    match this.device_account_key(id).await {
+                        Ok(held) if held == key => {
+                            this.appdb_op(write_pairing).await?;
+                            return Ok(id);
+                        }
+                        Ok(_) | Err(EngineError::Hardware(crate::HardwareError::Unsupported)) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
                 return Err(EngineError::WalletAlreadyExists(id.to_string()));
             }
