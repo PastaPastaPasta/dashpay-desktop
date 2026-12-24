@@ -125,8 +125,8 @@ pub enum UpdateAvailability {
     /// A macOS app run from its disk image or a translocated path, which it
     /// cannot replace: it has to be moved to Applications first.
     MoveToApplications,
-    /// A release candidate on the stable track: the build reads only the
-    /// candidate feed, which the user has not opted in to.
+    /// A release candidate on the stable track whose build reads only the
+    /// candidate feed (it pins no owner key).
     NoStableFeed,
 }
 
@@ -221,7 +221,7 @@ pub fn movable_only(exe: &Path) -> bool {
 /// endpoint, and no `pubkey`: the stable track trusts only the owner's
 /// OpenPGP key, and the candidate track sets its own key. The shipped config
 /// has no endpoint; `tauri-build.sh` adds the stable feed on a stable tag
-/// and the candidate feed on a release candidate. The stable feed counts
+/// and both feeds on a release candidate. The stable feed counts
 /// only while the build pins the owner key ([`owner_keys`]). Android and
 /// iOS read none: their app stores update them.
 pub fn build_channels(config: &tauri::Config) -> Channels {
@@ -318,10 +318,11 @@ pub fn is_offered(current: &Version, release: &Version) -> bool {
     is_offered_on(UpdateChannel::Stable, current, release)
 }
 
-/// A release is offered on `channel` when it is newer than this build and
-/// on that track: a stable release on the stable track, a release candidate
-/// `X.Y.Z-rc.N` on the candidate track. The candidate key is CI's, so it
-/// never offers a stable version. Nothing older or equal is ever offered.
+/// A release from `channel`'s feed is offered when it is newer than this
+/// build and of that feed's kind: a stable release from the stable feed, a
+/// release candidate `X.Y.Z-rc.N` from the candidate feed. The candidate key
+/// is CI's, so its feed never offers a stable version. Nothing older or
+/// equal is ever offered.
 pub fn is_offered_on(channel: UpdateChannel, current: &Version, release: &Version) -> bool {
     let on_track = match channel {
         UpdateChannel::Stable => release.pre.is_empty(),
@@ -432,14 +433,14 @@ pub(crate) type BoxFuture<'a, T> = Pin<Box<dyn Future<Output = T> + Send + 'a>>;
 /// Called with the bytes received so far and the total, when known.
 pub(crate) type Progress<'a> = &'a (dyn Fn(u64, Option<u64>) + Send + Sync);
 
+/// A feed's answer: the release it offers, if any.
+type Answer = Result<Option<Arc<dyn Release>>, AppError>;
+
 /// Where updates come from: the plugin in the app, a fake in tests.
 pub(crate) trait Feed: Send + Sync {
-    /// The newest release offered on `channel`, if any, from that track's
-    /// feed and checked with that track's key.
-    fn check(
-        &self,
-        channel: UpdateChannel,
-    ) -> BoxFuture<'_, Result<Option<Arc<dyn Release>>, AppError>>;
+    /// The release `channel`'s own feed offers, if any, checked with that
+    /// feed's key.
+    fn check(&self, channel: UpdateChannel) -> BoxFuture<'_, Answer>;
     /// Ends the app through its quit path and starts the installed one.
     fn restart(&self);
     /// Shows the main window again, which the Windows installer's hook hid.
@@ -589,7 +590,8 @@ impl Updates {
         })
     }
 
-    /// Asks the feed of the user's track once, for at most 30 s. While a
+    /// Asks the feeds of the user's track once, for at most 30 s: the stable
+    /// one, and on the candidate track the candidate one too. While a
     /// check, download or install is under way, or once an update is
     /// installed, it fetches nothing and returns the status. A failed check
     /// leaves the status as it was. `app.updates_unavailable` when the build
@@ -616,14 +618,15 @@ impl Updates {
                 prev_channel,
             )
         };
-        let found = tokio::time::timeout(self.check_timeout, feed.check(channel))
-            .await
-            .unwrap_or_else(|_| {
-                Err(AppError::app(
-                    AppCode::UpdateCheck,
-                    "the update check timed out",
-                ))
-            });
+        let found = if channel == UpdateChannel::Candidate && self.channels.stable {
+            let (stable, candidate) = tokio::join!(
+                self.ask(feed, UpdateChannel::Stable),
+                self.ask(feed, UpdateChannel::Candidate)
+            );
+            newest(stable, candidate)
+        } else {
+            self.ask(feed, channel).await
+        };
         let mut s = self.session();
         match found {
             Ok(Some(release)) => {
@@ -645,6 +648,19 @@ impl Updates {
             }
         }
         Ok(self.status_of(&s, preferred))
+    }
+
+    /// One feed's answer. Each has its own time limit, so a feed that stalls
+    /// does not lose what the other one offers.
+    async fn ask(&self, feed: &dyn Feed, channel: UpdateChannel) -> Answer {
+        tokio::time::timeout(self.check_timeout, feed.check(channel))
+            .await
+            .unwrap_or_else(|_| {
+                Err(AppError::app(
+                    AppCode::UpdateCheck,
+                    "the update check timed out",
+                ))
+            })
     }
 
     /// Downloads, verifies and installs the offered `version`: the one the
@@ -803,6 +819,24 @@ impl Updates {
             }
             phase => Err(state_error(format!("restart in {phase:?}"))),
         }
+    }
+}
+
+/// The newer of what the two feeds offer. A feed that failed does not hide
+/// the other's offer; without one its failure stands, because "up to date"
+/// would be a guess.
+fn newest(stable: Answer, candidate: Answer) -> Answer {
+    let version = |r: &Arc<dyn Release>| Version::parse(&r.version()).ok();
+    match (stable, candidate) {
+        (Ok(Some(s)), Ok(Some(c))) => Ok(Some(if version(&c) > version(&s) { c } else { s })),
+        (Ok(Some(offer)), other) | (other, Ok(Some(offer))) => {
+            if let Err(e) = other {
+                tracing::warn!(code = e.code_str(), "one of the update feeds failed");
+            }
+            Ok(Some(offer))
+        }
+        (Err(e), _) | (_, Err(e)) => Err(e),
+        (Ok(None), Ok(None)) => Ok(None),
     }
 }
 
@@ -1008,10 +1042,7 @@ impl<R: Runtime> PluginFeed<R> {
 }
 
 impl<R: Runtime> Feed for PluginFeed<R> {
-    fn check(
-        &self,
-        channel: UpdateChannel,
-    ) -> BoxFuture<'_, Result<Option<Arc<dyn Release>>, AppError>> {
+    fn check(&self, channel: UpdateChannel) -> BoxFuture<'_, Answer> {
         Box::pin(async move {
             if channel == UpdateChannel::Stable {
                 let keys = owner_keys().map_err(|e| rejected(e.clone()))?;
