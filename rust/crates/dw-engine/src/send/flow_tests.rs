@@ -4371,34 +4371,40 @@ fn a_removed_wallets_last_batch_does_not_end_the_record_of_its_next_import() {
 
 /// The note of a wallet's last batch is being applied, and that takes long. It
 /// goes on once the same wallet is imported again and has scanned past the
-/// target of its new record: that stays.
+/// target of its new record: that stays, also when the wallet was closed and
+/// opened in between.
 #[test]
 fn a_batch_applied_after_its_wallet_was_imported_again_ends_no_record() {
-    let f = fixture(false);
-    f.credit(1, COIN);
-    f.spv_starts();
-    f.scan_to(1_000);
-    f.rescan(100).unwrap();
-    let records = f.records();
-    let pause = Arc::new(crate::coins::TestPause::default());
-    *records.pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
-    f.advance(1_001);
-    f.commit(1_001).unwrap();
-    eventually("the commit's pause", || {
-        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
-    });
-    assert!(!f.session.rescan_running());
-    (f.engine)
-        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
-        .unwrap();
-    assert_eq!(f.import_again().unwrap(), f.wallet);
-    f.advance(500);
-    f.rescan(100).unwrap();
-    f.advance(501);
-    let before = f.engine.block_on(records.get(f.wallet)).unwrap();
-    assert!(before.is_some_and(|r| r.target == 500));
-    pause.release.notify_one();
-    assert_eq!(f.record(), before);
+    for reopened in [false, true] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let records = f.records();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *records.pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        eventually("the commit's pause", || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!f.session.rescan_running());
+        (f.engine)
+            .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+            .unwrap();
+        assert_eq!(f.import_again().unwrap(), f.wallet);
+        f.advance(500);
+        f.rescan(100).unwrap();
+        if reopened {
+            f.reopen_wallet();
+        }
+        f.advance(501);
+        let before = f.engine.block_on(records.get(f.wallet)).unwrap();
+        assert!(before.is_some_and(|r| r.target == 500));
+        pause.release.notify_one();
+        assert_eq!(f.record(), before, "reopened: {reopened}");
+    }
 }
 
 /// Two wallets rescan, and one is closed: its start follows what is stored,
