@@ -3201,7 +3201,7 @@ fn a_payments_prompt_says_what_its_review_says_the_payee_gets() {
     tauri::async_runtime::block_on(async {
         let session = demo.state().session().await.unwrap();
         let id = crate::state::parse_wallet_id(&wallet).unwrap();
-        dw_engine::test_support::credit_confirmed_coin(&session, id, 1, 200_000_000)
+        dw_engine::test_support::credit_coin_with_its_transaction(&session, id, 1, 200_000_000)
             .await
             .unwrap();
     });
