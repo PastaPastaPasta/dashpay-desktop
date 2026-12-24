@@ -311,7 +311,7 @@ export const onboarding = {
     whichWallet: "Which wallet's recovery phrase do you want to see?",
     show: "Show recovery phrase",
     backedUp: "Backed up",
-    /** The words were right, but that could not be saved. */
+    /** In the recovery phrase's sheet, after its word check: the words were right, but that could not be saved. */
     unsaved: "Your recovery phrase counts as backed up, but that couldn't be saved. You may be asked to back it up again later.",
     bip39: "This wallet also uses a BIP39 passphrase. You need it with the recovery phrase to restore the wallet.",
     "bip39@mobile": "This wallet also needs your extra word. You need it with your recovery phrase to restore the wallet.",

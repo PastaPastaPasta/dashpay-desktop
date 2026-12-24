@@ -759,6 +759,8 @@ function issuePhraseCheck(world: World, phrase: string, walletId: string | null)
 }
 
 export function recordPhraseBackup(world: World, walletId: string, state: "verified" | "pending") {
+  // What a full disk did not take counts until the app closes; the next record that is saved takes it along.
+  world.phraseBackupsSaved = world.phone?.recordFull ? (world.phraseBackupsSaved ?? { ...world.phraseBackups }) : undefined;
   world.phraseBackups = { ...world.phraseBackups, [walletId]: state };
 }
 

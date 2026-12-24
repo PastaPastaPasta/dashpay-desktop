@@ -93,9 +93,9 @@ export const lock = {
     lostKeysOnly: "This wallet won't open again without one. Keep the file or keys you added it with.",
     /** The same once no phrase is left to write down. */
     lostBackedUp: "Without one, this phone can't open the wallet again after it locks.",
-    /** Never sends the user out of the app: the wallet could lock meanwhile, and nothing opens it then. */
+    /** In the open wallet's new-PIN sheet, in place of its sentence. Never sends the user out of the app: the wallet could lock meanwhile, and nothing opens it then. */
     unsaved: "The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one.",
-    /** The same while its recovery phrase can still be written down here. */
+    /** The same, in that sheet too, while its recovery phrase can still be written down there. */
     unsavedPhrase: "The new PIN wasn't saved. Stay in the app and try again, or write down your recovery phrase before the wallet locks.",
     /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
     lostFirst: "The phone lost this wallet's key. Set a new PIN first.",

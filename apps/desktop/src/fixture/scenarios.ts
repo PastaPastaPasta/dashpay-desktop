@@ -141,6 +141,8 @@ export interface World {
   phrases: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
+  /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */
+  phraseBackupsSaved?: Record<string, "verified" | "pending">;
   /** Each wallet's extra word (BIP39 passphrase), by wallet id; none when missing. */
   bip39Passphrases?: Record<string, string>;
   /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
