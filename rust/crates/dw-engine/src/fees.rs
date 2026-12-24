@@ -90,9 +90,9 @@ const CHANGE_SCRIPT_LEN: usize = 25;
 
 /// `CoinControlDialog::updateLabels` over the values of the selected coins
 /// that are still unspent. `fee_rate_per_kb` is the rate the payment pays.
-/// Unlike dash-qt's, the fee, the change and whether the coins pay are the
-/// plan's (`send::plan`): with too little left for a change output, the
-/// payment has none, and what is left is its fee.
+/// Unlike dash-qt's, for P2PKH recipients the fee, the change and whether the
+/// coins pay are the plan's (`send::plan`): with too little left for a change
+/// output, the payment has none, and what is left is its fee.
 /// dash-qt's subtract-fee-from-amount adjustment is not applied: the summary
 /// describes the plain payment.
 pub(crate) fn summarize(

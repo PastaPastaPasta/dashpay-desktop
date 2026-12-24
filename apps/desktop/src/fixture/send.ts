@@ -879,8 +879,10 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         const bytes = sizeOf(usable.length, outputs);
         return { bytes, fee: feeFor(bytes, rateOf(fee)) };
       };
-      const [without, withChange] = [sized(payAmounts.length), sized(payAmounts.length + 1)];
-      const left = amount - pay;
+      // Before an amount: a payment and its change are assumed, and no change is said.
+      const outputs = pay === 0 ? Math.max(2, payAmounts.length + 1) : payAmounts.length;
+      const [without, withChange] = [sized(outputs), sized(outputs + 1)];
+      const left = pay === 0 ? without.fee : amount - pay;
       const makesChange = !allChangeToFee && left - withChange.fee > DUST;
       const bytes = makesChange ? withChange.bytes : without.bytes;
       const txFee = makesChange ? withChange.fee : Math.max(left, without.fee);

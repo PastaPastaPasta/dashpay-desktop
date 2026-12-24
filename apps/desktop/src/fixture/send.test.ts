@@ -281,6 +281,8 @@ describe("fixture send engine", () => {
       const paid = await cmd.draftEstimate(d).then((e) => ({ fee: e.fee, change: e.change ?? 0 }), () => null);
       return { short: s.insufficientFunds, said: { fee: s.fee, change: s.change }, paid };
     };
+    const before = await cmd.coinSelectionSummary(W, [coin.outpoint], [], { kind: "recommended", targetBlocks: 6 }, false);
+    expect(before).toMatchObject({ bytes: 226, fee: 22_600, afterFee: coin.amount - 22_600, change: 0, changeToFee: false, insufficientFunds: false });
     expect(await said(19_199)).toEqual({ short: true, said: { fee: 19_200, change: 0 }, paid: null });
     for (const left of [19_200, 20_000, 22_600, 23_146, 1_000_000]) {
       const { short, said: s, paid } = await said(left);
