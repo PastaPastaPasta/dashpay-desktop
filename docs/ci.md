@@ -456,7 +456,9 @@ python3 -I ci/github/drain-batch.py land "$prs" 123456789
 
 Any other merge to `main` while a batch is being tested invalidates that staged result. Re-stage the same heads from
 that new tip and dispatch CI again before landing. The train never freezes `main`, and other merges never wait for a
-batch test or lock. They may land independently, which is why `land` rechecks that `main` is still the tested base.
+batch test. During the short `land` window, every maintainer merge writer must honor `drain-lock/main` and refuse to
+land while another writer holds it. The drain advances that lease after each merged prefix and stops safely if the
+lease or `main` changes. A writer that cannot take or honor this lease must not merge until the lease is gone.
 
 **Recovery.** Creating the temporary branch `drain-lock/main` serializes land operations.
 After a hard stop, remove a stale lock only after verifying the writer has stopped and checking the statuses below. GitHub's PR merge API pins the head but cannot atomically pin the base or

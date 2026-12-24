@@ -24,6 +24,7 @@ class Train(unittest.TestCase):
     def setUp(self):
         self.base = BASE
         self.recorded_base = BASE
+        self.lock = None
         self.heads = HEADS.copy()
         self.writes = []
         self.files = ["docs/ci.md"]
@@ -69,6 +70,16 @@ class Train(unittest.TestCase):
     def api(self, path, method="GET", **data):
         if method != "GET":
             self.writes.append((path, data))
+            if path == "git/refs" and data.get("ref") == "refs/heads/drain-lock/main":
+                self.lock = data["sha"]
+                return {"object": {"sha": self.lock}}
+            if path == "git/refs/heads/drain-lock/main" and method == "PATCH":
+                self.assertEqual(data, {"sha": self.base, "force": False})
+                self.lock = data["sha"]
+                return {"object": {"sha": self.lock}}
+            if path == "git/refs/heads/drain-lock/main" and method == "DELETE":
+                self.lock = None
+                return None
             if path == "merges":
                 if data["base"].startswith("drain-preview/"):
                     sha = "merge" + str(HEADS.index(data["head"]) + 1)
@@ -87,6 +98,8 @@ class Train(unittest.TestCase):
             return None
         if path.startswith("git/commits/"):
             return self.commits[path.split("/")[-1]]
+        if path == "git/ref/heads/drain-lock/main":
+            return {"object": {"sha": self.lock}}
         if path.startswith("git/ref/heads/"):
             return {"object": {"sha": self.base if path.endswith("/main") else "stage2"}}
         return {"actions/runs/5": self.run, "actions/variables/DW_DRAIN_BATCH": {"value": "on"}}[path]
@@ -123,6 +136,10 @@ class Train(unittest.TestCase):
         self.assertEqual(paths.count("statuses/" + HEADS[1]), 1)
         self.assertIn("pulls/1/merge", paths)
         self.assertIn("pulls/2/merge", paths)
+        self.assertEqual([data["sha"] for path, data in self.writes
+                          if (path == "git/refs/heads/drain-lock/main"
+                              or (path == "git/refs" and data.get("ref") == "refs/heads/drain-lock/main"))
+                          and "sha" in data], [BASE, "merge1", "merge2"])
 
     def test_stale_recorded_base_is_allowed(self):
         self.recorded_base = "old-main"

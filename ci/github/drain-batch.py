@@ -241,6 +241,10 @@ def merge_members(numbers, base, heads, trees, run_id, run):
             require(result["merged"] is True, f"GitHub refused #{number}")
             verify_merge(result["sha"], base, head, tree)
             base = result["sha"]
+            # Advance the lease with the tested prefix before considering the
+            # next member. Other merge writers must observe this ref while the
+            # landing operation is in progress.
+            api("git/refs/heads/drain-lock/main", "PATCH", sha=base, force=False)
             print(f"Merged #{number} at {base}", flush=True)
         except (Exception, KeyboardInterrupt):
             api(path, "POST", state="failure", context="drain-batch", description="Batch interrupted, re-test")
