@@ -117,7 +117,8 @@ describe("sending", () => {
     expect(sendProblem(ready)).toBeNull();
     expect(sendProblem({ ...ready, source: "identity" })).toBe("unavailableSource");
     expect(sendProblem({ ...ready, recipient: "XnotShielded" })).toBe("invalidRecipient");
-    expect(sendProblem({ ...ready, amount: "1,5" })).toBe("invalidAmount");
+    expect(sendProblem({ ...ready, amount: "1,000" })).toBe("invalidAmount");
+    expect(sendProblem({ ...ready, amount: "1,5" })).toBeNull();
     // shieldedBalance already leaves out the 1 token a pending spend holds.
     expect(sendProblem({ ...ready, amount: "3" })).toBeNull();
     expect(sendProblem({ ...ready, amount: "3.00000001" })).toBe("insufficient");
