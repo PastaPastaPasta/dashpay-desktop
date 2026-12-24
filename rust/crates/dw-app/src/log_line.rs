@@ -682,7 +682,7 @@ pub(crate) mod tests {
     }
 
     /// Those the log file keeps.
-    fn kept(log: impl FnOnce()) -> Vec<String> {
+    pub(crate) fn kept(log: impl FnOnce()) -> Vec<String> {
         lines_of(crate::FILE_LOG_FILTER, log)
     }
 

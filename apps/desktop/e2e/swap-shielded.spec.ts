@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 
 // A swap's deposit and a merchant's payment request paid by a wallet whose Dash wallet falls short and
@@ -384,4 +385,115 @@ test("a payment request is paid from the balance picked", async ({ page }) => {
   await confirm(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", ...AUTH])).toEqual(["authorize"]);
+});
+
+/** The wallet locks by itself, and is unlocked again. */
+async function lockAndUnlock(page: Page) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.lock = { ...f.world.lock, encrypted: true, state: "locked" };
+    f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "locked" });
+  });
+  await expect(page.getByTestId("lock-field")).toBeVisible();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-field").press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+}
+
+const SWAP_UNSENT = "Nothing was swapped. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the swap again to send it.";
+const REQUEST_UNSENT = "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.";
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`a swap a lock cut short says so after the unlock, and the next one spends the Dash that moved (${theme})`, async ({ page }) => {
+    await sell(page, theme, 0);
+    await page.getByTestId("dex-sell-amount").fill("0.5");
+    await toReview(page);
+    await page.getByTestId("dex-sell-confirm").click();
+    await confirm(page);
+    await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending…");
+    await lockAndUnlock(page);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Payment not sent");
+    await expect(page.getByTestId("pay-result-text")).toHaveText(SWAP_UNSENT);
+    await expect(page.getByTestId("pay-result-back")).toHaveText("Close");
+    await page.getByTestId("pay-result-back").click();
+    await expect(result).toHaveCount(0);
+    await reaches(page, 50_200_000);
+
+    await page.getByTestId("sidebar-swap").click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("0.5");
+    await toReview(page);
+    await page.getByTestId("dex-sell-confirm").click();
+    // The deposit's own fee, and no move's.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+    await confirm(page);
+    await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+    expect(await made(page, ["unshield_to_core"])).toHaveLength(1);
+    await expect(result).toHaveCount(0);
+  });
+}
+
+test("a payment request a lock cut short says so after the unlock, once", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await page.getByTestId("pay-request-review").click();
+  await confirm(page);
+  await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
+  await lockAndUnlock(page);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(REQUEST_UNSENT);
+  // Locked again with it unread: said again, not lost.
+  await lockAndUnlock(page);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(REQUEST_UNSENT);
+  await page.getByTestId("pay-result-back").click();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await reaches(page, 15_200_000);
+  await page.getByTestId("pay-request-review").click();
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+  await confirm(page);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
+  expect(await made(page, ["unshield_to_core"])).toHaveLength(1);
+});
+
+test("a swap left while its Dash moves says on another page that it was not sent", async ({ page }) => {
+  await page.clock.install();
+  await sell(page, "light", 0);
+  await page.getByTestId("dex-sell-amount").fill("0.5");
+  await page.clock.fastForward(1_000);
+  await toReview(page);
+  await page.getByTestId("dex-sell-confirm").click();
+  await page.clock.fastForward(1_000);
+  await confirm(page);
+  await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("pay-confirm")).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await page.clock.fastForward(11 * 60_000);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(`The payment could not be sent in time. ${SWAP_UNSENT}`);
+  await page.getByTestId("pay-result-back").click();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).toBeVisible();
+  expect(await made(page, ["dex_sell_broadcast"])).toEqual([]);
+});
+
+test("a swap whose page a link took while its Dash moves says at once that it was not sent", async ({ page }) => {
+  await sell(page, "light", 0);
+  await page.getByTestId("dex-sell-amount").fill("0.5");
+  await toReview(page);
+  await page.getByTestId("dex-sell-confirm").click();
+  await confirm(page);
+  await expect.poll(() => made(page, ["unshield_to_core"])).toHaveLength(1);
+  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: "XNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null, memo: null }, username: null }]));
+  await expect(page.getByTestId("pay-address")).toHaveCount(1);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(SWAP_UNSENT);
+  await page.getByTestId("pay-result-back").click();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await expect(page.getByTestId("pay-address")).toBeVisible();
 });

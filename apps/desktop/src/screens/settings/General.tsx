@@ -15,7 +15,7 @@ import { NetworkPicker, useNetworkPicker } from "../../components/networkPicker"
 import { networkName } from "../../network/choice";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { QuestionSheet, Sheet } from "../../components/sheet";
-import { byTag, LANGUAGES, systemLanguage, systemLanguages, useT } from "../../i18n";
+import { byTag, formatLocale, LANGUAGES, systemLanguage, systemLanguages, useT } from "../../i18n";
 import { unitDecimals } from "../../format/amount";
 import { DECIMAL_PLACES, decimalPlaces, UNIT_OF } from "../../format/display";
 import { failureText } from "../../onboarding/model";
@@ -502,7 +502,7 @@ function DustCard() {
       </SwitchRow>
       <ChoiceOnPhone
         title={t("settings.general.dustThreshold")}
-        choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString() }), testId: `settings-dust-${n}` }))}
+        choices={dustChoices(current ?? DEFAULT_DUST).map((n) => ({ value: n, label: t("settings.general.dustDuffs", { amount: n.toLocaleString(formatLocale(undefined)) }), testId: `settings-dust-${n}` }))}
         current={current ?? DEFAULT_DUST}
         onPick={(n) => {
           setTurning(true);

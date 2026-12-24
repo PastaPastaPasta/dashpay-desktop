@@ -63,6 +63,11 @@
   white-space: nowrap;
 }
 
+/* A window's bar has the height for a second line; a phone's tiles keep one. */
+:where(:root:not([data-layout="compact"])) .shortcut-title {
+  white-space: normal;
+}
+
 /* The Edit button: a narrow column at the bar's end, set off by a hairline. */
 .shortcut-edit {
   position: relative;

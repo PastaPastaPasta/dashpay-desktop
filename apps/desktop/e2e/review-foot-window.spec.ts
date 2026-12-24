@@ -221,3 +221,42 @@ test("a window made smaller and larger again under an open review keeps its butt
   await expect(page.locator("html")).toHaveAttribute("data-layout", "compact");
   await expect(page.locator(".pinned-foot, .sheet-body[data-above]")).toHaveCount(0);
 });
+
+test("Details takes the focus in view, never behind the buttons", async ({ page }, info) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await (await request(page)).click();
+  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+  await page.waitForTimeout(1200);
+  await page.locator('[data-testid="pay-confirm"] .sheet-body').evaluate((b) => void (b.scrollTop = 0));
+  await expect.poll(() => paint(page)).toBe("solid");
+  await page.keyboard.press(info.project.name === "webkit" ? "Alt+Shift+Tab" : "Shift+Tab");
+  const details = page.getByTestId("pay-confirm-details");
+  await expect(details).toBeFocused();
+  await expect.poll(async () => { const [d, f] = [await details.boundingBox(), await page.locator(".pinned-foot").boundingBox()]; return d!.y + d!.height <= f!.y + 1; }, "above the buttons").toBe(true);
+});
+
+test("Details opens over the review and closes again: the passphrase and the buttons keep their place, in view", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await (await request(page)).click();
+  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+  await page.waitForTimeout(1200);
+  await record(page);
+  const places = async () => (await frames(page)).at(-1)!;
+  const before = await places();
+  expectWhole(before);
+  await page.getByTestId("pay-confirm-details").click();
+  const sheet = page.getByTestId("pay-confirm-details-sheet");
+  await expect(sheet).toBeVisible();
+  await page.waitForTimeout(600);
+  expect((await places()).places, "under Details").toEqual(before.places);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await page.waitForTimeout(600);
+  const after = await places();
+  expectWhole(after, "Details closed");
+  expect(after.places).toEqual(before.places);
+});

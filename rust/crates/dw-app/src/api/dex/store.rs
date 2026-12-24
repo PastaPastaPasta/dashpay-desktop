@@ -15,6 +15,16 @@ fn storage_error() -> AppError {
     fail("Could not read or save Dash DEX orders.")
 }
 
+/// An order that was not saved, for the log: what asked says only that a quote
+/// or a swap failed. A vault that is locked, or open for mixing only, is no fault.
+fn not_saved(e: AppError) -> AppError {
+    let code = e.code_str();
+    if !code.ends_with("locked") && code != "vault.mixing_only" {
+        crate::ipc::log_failure("dex_order_save", code);
+    }
+    storage_error()
+}
+
 #[derive(Clone)]
 pub(super) struct DexStore {
     session: Arc<NetworkSession>,
@@ -68,18 +78,17 @@ impl DexStore {
         let plain = serde_json::to_vec(order).map_err(|_| storage_error())?;
         let this = self.clone();
         let sealed = tauri::async_runtime::spawn_blocking(move || {
-            let bytes = this
-                .session
+            this.session
                 .vault()
                 .seal_wallet_data(&this.wallet.0, ORDER_PURPOSE, &plain)
-                .map_err(|_| storage_error())?;
-            String::from_utf8(bytes).map_err(|_| storage_error())
         })
         .await
-        .map_err(|_| storage_error())??;
+        .map_err(|_| storage_error())?
+        .map_err(|e| not_saved(e.into()))?;
+        let sealed = String::from_utf8(sealed).map_err(|_| storage_error())?;
         self.session
             .write_dex_rows(vec![(self.wallet, key, Some(sealed))])
             .await
-            .map_err(|_| storage_error())
+            .map_err(|e| not_saved(e.into()))
     }
 }
