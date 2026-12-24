@@ -803,6 +803,7 @@ impl NativeDevice for Phone {
                 }
                 tauri_plugin_dw_device::NativeBiometric::Other => None,
             }),
+            region: super::device::system_region(),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,

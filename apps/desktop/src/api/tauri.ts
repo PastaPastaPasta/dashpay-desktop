@@ -3,7 +3,7 @@ import { listen } from "@tauri-apps/api/event";
 import type { Backend } from "./backend";
 import { absentAsUnavailable, orAbsent, orUnavailable } from "./pending";
 import { runTrezorOperation, type TrezorPromptApi } from "./trezorPrompt";
-import { formatLocale, systemRegionLocale } from "../i18n";
+import { formatLocale, regionLocale } from "../i18n";
 import * as cmd from "./generated/commands";
 import type { AppEvent, ShellEvent } from "./generated/commands";
 import type { AddressPurposeName, AppError, ChosenNetwork, CredentialSpec, DisplayUnit, LockStatus, FeeMode, GrantPurposeSpec, OutPoint, JsonValue } from "./generated/types";
@@ -100,7 +100,7 @@ export class IpcBackend implements Backend {
   }
 
   get regionLocale(): string | undefined {
-    return this.baseLocale ?? systemRegionLocale();
+    return this.baseLocale ?? regionLocale();
   }
 
   launchInfo = () => cmd.launchInfo();

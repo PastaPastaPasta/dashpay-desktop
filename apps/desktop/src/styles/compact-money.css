@@ -168,7 +168,8 @@
 }
 
 /* One ring, the control's: the input inside it draws no field of its own when focused (B-10). */
-[data-layout="compact"] .form-field .pay-recipient-control.pay-recipient-control > input:focus {
+[data-layout="compact"] .form-field .pay-recipient-control.pay-recipient-control > input:focus,
+[data-layout="compact"] .form-field .gift-amount-input-wrap.gift-amount-input-wrap > input:focus {
   border-color: transparent;
   background: transparent;
   box-shadow: none;

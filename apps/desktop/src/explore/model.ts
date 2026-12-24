@@ -3,7 +3,7 @@
 
 import { addressLines } from "../format/addressLines";
 import type { AtmFilter, AtmQuery, Bounds, BuyProvider, ExploreSort, MerchantQuery, MerchantScope, MerchantSummary, PaymentFilter, ProviderOffer } from "../api/generated/types";
-import { systemRegionLocale } from "../i18n";
+import { regionLocale } from "../i18n";
 import type { UnifiedMerchant } from "../screens/giftCards/model";
 
 export type DistanceUnit = "km" | "mi";
@@ -12,7 +12,7 @@ const KM_PER_MI = 1.609344;
 /** Regions that give road distances in miles. */
 const MILE_REGIONS = new Set(["US", "GB", "LR", "MM"]);
 
-export function distanceUnit(locale: string | undefined = systemRegionLocale()): DistanceUnit {
+export function distanceUnit(locale: string | undefined = regionLocale()): DistanceUnit {
   if (!locale) return "km";
   try {
     return MILE_REGIONS.has(new Intl.Locale(locale).region ?? "") ? "mi" : "km";
