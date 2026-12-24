@@ -161,6 +161,11 @@ can redirect payouts or rotate keys; MG-05 D2, #2224) are never issued by quick 
 `PlatformOp{0, 0}`, of value 0, gives a flow contact crypto (never a signature) even at a spend limit of 0, as
 DEC-67 intends for Touch ID DashPay writes.
 
+**A payment's terms.** `authorize` takes them from its draft (`TxDraft.terms`), its PSBT or its address. A draft whose fee
+comes out of the amount has none while it can't be planned: `authorize` then fails with the plan's `send.*` error and nothing
+is approved. So a payment approved before its Dash has arrived (a swap, gift card or payment request paid from another
+balance) never takes its fee out of the amount.
+
 **Using a grant.** The call a grant authorizes redeems it (consumes it) and names the wallet it acts on:
 `TxDraft.prepare` (`Payment`, or `Spend` from dwcli except to a contact; the draft's wallet), `sign_message` (`SignMessage`), `remove_wallet` (`Wipe`),
 `reveal_mnemonic` (`RevealSecret`), `encrypt` (`ChangeCredential`). A grant of another purpose or for
