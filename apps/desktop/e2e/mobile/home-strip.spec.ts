@@ -88,7 +88,9 @@ for (const width of [320, 360])
         const shown = await page.getByTestId("hero-breakdown").innerText();
         for (const hidden of [true, false]) {
           await page.getByTestId("compact-discreet").tap();
+          await expect(page.getByTestId("compact-discreet")).toHaveAttribute("aria-pressed", String(hidden));
           await expect(page.getByTestId("hide-leaving")).toHaveCount(0);
+          if (hidden) expect(await page.getByTestId("hero-breakdown").innerText()).not.toBe(shown);
           await settle(page);
           found.push(...(await read(page)).wrong.map((what) => `${hidden ? "hidden" : "shown again"} in ${unit}: ${what}`));
         }
