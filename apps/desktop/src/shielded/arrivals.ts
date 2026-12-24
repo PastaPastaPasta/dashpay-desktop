@@ -96,7 +96,8 @@ export function shieldFinishing(walletId: string, lock: { txid: string; duffs: n
   return (came) => {
     // One being checked may have landed long ago: the balance may hold it already.
     if (came === "applied" && !lock.checking) put(walletId, txid, txid, "landed", duffs);
-    // A refused one that got past the refusal goes on by itself again.
+    // A refused one that got past the refusal is on its way again. The app does not try it by itself after
+    // the user's own Finish: with its proof in, it waits for the user to finish it.
     else if (waits || (came === "proofWaiting" && !lock.checking)) put(walletId, txid, txid, "sent", duffs);
   };
 }

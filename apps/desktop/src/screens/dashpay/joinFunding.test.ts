@@ -28,6 +28,17 @@ vi.mock("react", async (original) => {
   return { ...react, default: { ...react, useSyncExternalStore }, useSyncExternalStore };
 });
 
+/** What each button drawn last does when it is pressed, by its test id. */
+const press = vi.hoisted(() => new Map<string, () => void>());
+vi.mock("../../components/basics", async (original) => {
+  const basics = await original<typeof import("../../components/basics")>();
+  const DashButton: typeof basics.DashButton = (props) => {
+    press.set((props as { "data-testid"?: string })["data-testid"] ?? "", () => props.onClick?.({} as never));
+    return basics.DashButton(props);
+  };
+  return { ...basics, DashButton };
+});
+
 const HELD = { held: [{ activityId: "h", transition: "1".repeat(64), credits: "30000000000" }], heldCredits: "30000000000" };
 const NO_SHIELDED = { balance: "0", notes: undefined, activity: [] };
 const SCANNING = { ...NO_SHIELDED, ready: false, scanning: true };
@@ -37,6 +48,7 @@ const coin = (amount: number, over: Partial<Utxo> = {}): Utxo => ({
   userLocked: false, reserved: false, label: null, isChange: false, isCoinbase: false, coinjoinDenominated: false, coinjoinRounds: null, spendable: true, assetLockSpendable: true, excluded: null,
   pendingUnproven: false, receivedUnconfirmed: false, ...over,
 });
+const LOCKED = { userLocked: true, spendable: false, assetLockSpendable: false } as const;
 const UNSEEN = { confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false } as const;
 
 function start(scenario: "empty" | "empty-activity", shielded: Record<string, unknown> = {}, opened: "open" | "again" = "open") {
@@ -153,7 +165,7 @@ describe("B: with Platform empty too, held or unscanned Shielded funds ask for n
 
 describe("C: Dash the wallet has but this cannot spend is named, on the page and the step", () => {
   for (const [name, coins, says] of [
-    ["locked", [coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], "0.05 tDASH locked"],
+    ["locked", [coin(5_000_000, LOCKED)], "0.05 tDASH locked"],
     ["reserved", [coin(5_000_000, { reserved: true, spendable: false, assetLockSpendable: false })], "0.05 tDASH reserved"],
   ] as const)
     it(name, async () => {
@@ -177,7 +189,7 @@ describe("C: Dash the wallet has but this cannot spend is named, on the page and
 
   it("too little even so: what to add", async () => {
     const app = start("empty-activity");
-    app.dash([coin(500_000, { userLocked: true, spendable: false, assetLockSpendable: false })], 500_000);
+    app.dash([coin(500_000, LOCKED)], 500_000);
     expect(await app.settled()).toContain("Add about 0.031 tDASH to create a username.");
   });
 });
@@ -511,7 +523,7 @@ describe("the wording around what is arriving and held", () => {
     for (const [coins, says, receives, unconfirmed] of [
       [[], "Add about 0.031 tDASH to create a username.", true, 0],
       [[coin(3_100_000, UNSEEN)], "Your Dash is arriving.", false, 3_100_000],
-      [[coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], "Your Dash can’t be used for this yet: 0.05 tDASH locked", false, 0],
+      [[coin(5_000_000, LOCKED)], "Your Dash can’t be used for this yet: 0.05 tDASH locked", false, 0],
     ] as const) {
       const app = start("empty-activity");
       const total = coins.reduce((n, c) => n + c.amount, 0);
@@ -548,12 +560,33 @@ describe("the wording around what is arriving and held", () => {
     }
   });
 
+  it("the waiting button does nothing when it is pressed, on the page and in the step", async () => {
+    for (const coins of [[coin(3_100_000, UNSEEN)], [coin(5_000_000, LOCKED)]]) {
+      const app = start("empty-activity");
+      const total = coins.reduce((n, c) => n + c.amount, 0);
+      const arrives = coins[0].confirmations === 0;
+      app.dash(coins, arrives ? 0 : total, arrives ? total : 0);
+      const wizard = wizardFor(app.backend, walletId);
+      expect(off(await app.settled(), "join-create")).toBe(true);
+      press.get("join-create")!();
+      expect(wizard.step).toBeNull();
+      expect(ui.get().route).toBe("joinDashPay");
+      app.step();
+      expect(off(await app.settled(), "registration-next")).toBe(true);
+      press.get("registration-next")!();
+      expect(wizard.step).toBe("source");
+      expect(ui.get().route).toBe("joinDashPay");
+      wizard.close();
+      clearMocks();
+    }
+  });
+
   it("on a phone the line gives its amounts their unit, as a window's does", async () => {
     const { mobile } = device.info;
     device.info.mobile = true;
     try {
       const app = start("empty-activity");
-      app.dash([coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], 5_000_000);
+      app.dash([coin(5_000_000, LOCKED)], 5_000_000);
       const says = "Your Dash can’t be used for this yet: 0.05 tDASH locked.";
       expect(await app.settled()).toContain(says);
       app.step();
@@ -579,6 +612,52 @@ describe("the wording around what is arriving and held", () => {
   it("the line's room holds what names the Dash that can't be used, before there is any", async () => {
     expect(await start("empty-activity").settled()).toMatch(/join-shortfall-room">Your Dash can’t be used for this yet: 0.031 tDASH locked\./);
   });
+});
+
+describe("with balances hidden, no state of a wallet short of Dash gives an amount it holds", () => {
+  const states: [string, Utxo[], says: string][] = [
+    ["short", [], "You need about 0.031 tDASH to create a username."],
+    ["some", [coin(1_234_567)], "You need about 0.031 tDASH to create a username."],
+    ["some, more arriving", [coin(734_511), coin(512_377, UNSEEN)], "You need about 0.031 tDASH to create a username."],
+    ["arriving", [coin(3_712_345, UNSEEN)], "Your Dash is arriving."],
+    ["held", [coin(5_432_198, LOCKED)], "Your Dash can’t be used for this yet: MASK locked."],
+  ];
+  /** Every amount in the page's text and attributes, but the price. */
+  const figures = (html: string) => (html.replace(/ (d|viewBox|points|transform|style|width|height|class|id|x\d?|y\d?|r|cx|cy|stroke-width|src|href)="[^"]*"/g, "").match(/\d+[.,]\d+/g) ?? []).filter((n) => n !== "0.031");
+
+  for (const phone of [false, true])
+    for (const [name, coins, says] of states)
+      it(`${name}, on a ${phone ? "phone" : "window"}`, async () => {
+        const { mobile } = device.info;
+        device.info.mobile = phone;
+        const mask = phone ? "••••" : "#.##";
+        try {
+          for (const discreet of [true, false]) {
+            const seen: string[] = [];
+            ui.set({ discreet });
+            const app = start("empty-activity");
+            const sum = (of: Utxo[]) => of.reduce((n, c) => n + c.amount, 0);
+            const unseen = coins.filter((c) => c.confirmations === 0);
+            app.dash([...coins], sum(coins) - sum(unseen), sum(unseen));
+            const page = await app.settled();
+            if (discreet) expect(page).toContain(`<span data-testid="join-shortfall">${says.replace("MASK", mask)}`);
+            seen.push(page);
+            for (const identityOnly of [false, true]) {
+              app.step(identityOnly);
+              const step = await app.settled();
+              expect(kind(step)).toBe("short");
+              seen.push(step);
+              wizardFor(app.backend, walletId).close();
+            }
+            if (discreet && name === "arriving") expect(seen[2]).toContain(`data-testid="registration-no-funds">${mask} is still confirming.`);
+            if (discreet) for (const html of seen) expect(figures(html)).toEqual([]);
+            else expect(seen.flatMap(figures).length > 0, "a shown amount is found").toBe(coins.length > 0);
+            clearMocks();
+          }
+        } finally {
+          device.info.mobile = mobile;
+        }
+      });
 });
 
 describe("an identity without a username, by its own price", () => {
