@@ -372,6 +372,10 @@ impl OrderResponse {
         self.payment_urls.get("DASH.DASH").map(String::as_str)
     }
 
+    pub fn states_price(&self) -> bool {
+        self.payment_fiat_amount.as_deref().is_some_and(|raw| !raw.trim().is_empty())
+    }
+
     /// The order costs no more than `limit_cents`. An amount CardsRelay leaves
     /// out is not held against it; one that cannot be read is.
     pub fn costs_at_most(&self, limit_cents: u32) -> bool {

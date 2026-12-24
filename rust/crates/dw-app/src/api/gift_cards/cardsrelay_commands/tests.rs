@@ -901,6 +901,26 @@ fn a_purchase_dearer_than_the_price_shown_is_refused_and_not_kept() {
     }
 }
 
+/// An order that leaves its price out must confirm the saving shown.
+#[test]
+fn an_order_without_a_price_is_kept_only_with_the_saving_shown() {
+    for (price, saving, kept) in [
+        (json!(null), json!(500), true),
+        (json!(" "), json!(600), true),
+        (json!(null), json!(499), false),
+        (json!(""), json!(null), false),
+    ] {
+        let order = json!({ "paymentFiatAmount": price, "savings": saving });
+        let (base, server) = mock(vec![listing(500), (200, format!("{ECHO}{order}"))]);
+        let (demo, wallet, _) = wallet(base, false);
+        let state = demo.state();
+        let bought = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 2500, 500));
+        assert_eq!(bought.err().map(|e| e.message), (!kept).then(|| CARD_PRICE_CHANGED.to_owned()), "{order}");
+        assert_eq!(block(cardsrelay_orders(&state, &wallet.to_string())).unwrap().len(), usize::from(kept), "{order}");
+        server.join().unwrap();
+    }
+}
+
 /// An amount CardsRelay stopped selling is said so, not called a new price,
 /// and no order is asked for.
 #[test]
