@@ -729,7 +729,7 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
 | `PlatformIdentity` | `m/9'/c'/5'/0'/0'/i'/k'` | state transitions: identity create/update, DPNS, documents, contactInfo |
 | `DashPayCrypto` | `m/9'/c'/15'/…` (DIP-15 receiving xpubs, DIP-14 256-bit children), `m/9'/c'/16'/…` (auto-accept xpub and export), the BIP44 account-0 xpub (seed binding), ECDH and the `accountReference` mask with the identity keys `m/9'/c'/5'/0'/0'/i'/k'`, and exactly the contactInfo children `65536'`/`65537'` under the identity-auth root; **never signs** (E0-03; see `m1-engine.md` §2.2) | drains, request send and accept |
 | `PlatformFunding{max_duffs}` | BIP44, BIP32 and DashPay-receiving inputs, plus asset-lock credit keys `m/9'/c'/5'/{1',2',3'}/…` and the top-up account xpub `m/9'/c'/5'/2'/i'`; capped | registration, top-up (invitation creation in X3) |
-| `Spend{max_duffs}` (exists) | as today | contact payments |
+| `Payment{max_duffs, payment}` | as `Spend`, for the one payment it names | contact payments |
 
 The identity scan's master key (`VaultScanKey`, the `ScanKeyResolver` of §3.2) is not a scope: `Vault::scan_key`
 releases it only under a redeemed `IdentityScan` grant, which the unattended bring-up authorizes without a prompt in

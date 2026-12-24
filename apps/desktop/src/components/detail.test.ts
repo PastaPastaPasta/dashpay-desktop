@@ -114,6 +114,7 @@ describe("Identifier and CopyValue middle truncation", () => {
     };
     const draft: DraftApi = {
       estimate: vi.fn(),
+      open: vi.fn(),
       prepare: vi.fn(),
       broadcast: vi.fn(),
       abandon: vi.fn(),

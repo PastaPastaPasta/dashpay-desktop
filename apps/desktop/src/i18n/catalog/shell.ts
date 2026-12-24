@@ -160,7 +160,7 @@ export const shell = {
       /** The contacts' payment accounts, built one by one after Platform answered. */
       contacts: { one: "Setting up contacts ({count} left)", other: "Setting up contacts ({count} left)" },
       contactsPaused: { one: "{count} contact isn't set up yet. It tries again in a few minutes.", other: "{count} contacts aren't set up yet. It tries again in a few minutes." },
-      /** A failed Shielded or Platform-address pass: the next one retries it. */
+      /** Under Shielded and under Platform: a failed Shielded or Platform-address pass, or a DashPay start Platform left unanswered. Tried again by itself. */
       shieldedIncomplete: "Not synced yet. It tries again shortly.",
       unread: "Couldn't check this sync. It tries again shortly.",
     },

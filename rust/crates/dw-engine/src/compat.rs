@@ -1464,6 +1464,67 @@ pub(crate) fn publish_new_private(dest: &Path, bytes: &[u8], tag: &str) -> std::
     publish_staged(&staging_path(dest, tag)?, dest, bytes)
 }
 
+/// Puts `bytes` in place of the file `dest`, which must still hold `was`: a
+/// stop or a failure at any step leaves the one or the other there, whole.
+/// Staged beside it, synced, read back, and its folder synced, before it
+/// takes the name.
+pub(crate) fn replace_private(
+    dest: &Path,
+    was: &[u8],
+    bytes: &[u8],
+    tag: &str,
+) -> std::io::Result<()> {
+    let dir = dest.parent().unwrap_or(Path::new("."));
+    let staging = staging_path(dest, tag)?;
+    let holds = |path: &Path, want: &[u8]| {
+        let mut found = Vec::with_capacity(want.len());
+        std::io::Read::read_to_end(&mut dw_fs::open_regular_read(path)?, &mut found)?;
+        if found == want {
+            return Ok(());
+        }
+        Err(std::io::Error::other(
+            "a file changed while it was replaced",
+        ))
+    };
+    write_new_private_io(&staging, bytes)?;
+    let replaced = holds(&staging, bytes)
+        .and_then(|()| sync_dir(dir))
+        .and_then(|()| holds(dest, was))
+        .and_then(|()| replace_fault(dir, false))
+        .and_then(|()| rename_over(&staging, dest));
+    if let Err(e) = replaced {
+        let _ = std::fs::remove_file(&staging);
+        return Err(e);
+    }
+    replace_fault(dir, true)?;
+    sync_dir(dir)
+}
+
+#[cfg(windows)]
+fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    dw_fs::rename_write_through(from, to, true)
+}
+
+#[cfg(not(windows))]
+fn rename_over(from: &Path, to: &Path) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+/// The fault point `backup.replace` before or `after` [`replace_private`]'s
+/// rename.
+#[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+fn replace_fault(dir: &Path, after: bool) -> std::io::Result<()> {
+    use dw_appdb::fault::{Stage, hit};
+    let stage = if after { Stage::After } else { Stage::Before };
+    hit(dir, "backup.replace", stage).map_err(std::io::Error::other)
+}
+
+#[cfg(not(all(debug_assertions, any(test, feature = "fault-inject"))))]
+#[inline(always)]
+fn replace_fault(_dir: &Path, _after: bool) -> std::io::Result<()> {
+    Ok(())
+}
+
 /// The staging file of `dest`: `.<tag>.tmp-<pid>-<16 hex digits>` in its
 /// folder, short whatever `dest`'s name.
 pub(crate) fn staging_path(dest: &Path, tag: &str) -> std::io::Result<PathBuf> {

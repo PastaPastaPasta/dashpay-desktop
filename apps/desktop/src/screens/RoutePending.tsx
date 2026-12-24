@@ -2,6 +2,7 @@
 // recipient, its own sheet (Finish where only the user can, Cancel, Dismiss once it ended), the Dash
 // balance sheet's Finish for one waiting on the user, and Home's one line for one in trouble.
 
+import { sendWords } from "../components/sendWords";
 import { summaryMark } from "../components/stepSummary";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -123,7 +124,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             onClick={() => {
               onFinishing();
               // This row is not the flow's review: its PIN step says what the row does.
-              void flow.finish(v, { head: tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tail: tr("components.pinStep.tail.send", { who: v.recipient }) }).then((done) => {
+              void flow.finish(v, sendWords(fmt.duffs(v.amountDuffs), v.recipient)).then((done) => {
                 if (done) device.haptic("success");
                 return client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
               });

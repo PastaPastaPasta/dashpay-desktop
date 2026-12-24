@@ -3,6 +3,7 @@
 // routed by destination. The confirm starts it and its sheet follows it to Sent; left before it
 // lands, a route lives in history (RoutePending.tsx).
 
+import { sendWords } from "../../components/sendWords";
 import { summaryMark } from "../../components/stepSummary";
 import { tipName, type TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode } from "react";
@@ -215,7 +216,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   // before the list is read.
   const resume = async (v: SendRouteView) => {
     // Its progress view is no review: its PIN step says what the payment does, as Home's row does.
-    const paid = await flow.finish(v, { head: t("components.pinStep.action.send", { amount: pay.duffs(v.amountDuffs) }), tail: t("components.pinStep.tail.send", { who: v.recipient }) });
+    const paid = await flow.finish(v, sendWords(pay.duffs(v.amountDuffs), v.recipient));
     if (paid) client.setQueryData<SendRouteView[]>(keys.sendRoutes(walletId), (all) => all?.map((r) => (r.id === paid.id ? paid : r)));
     after();
   };

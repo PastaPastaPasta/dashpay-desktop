@@ -12,7 +12,7 @@ import { goBack, openKey, usePageStack, useSubPageTitle, type StackKey } from ".
 import { useBackend } from "../api/queries";
 import { navigate, openExplore, openPayForm, openScanner, ui, useUi, type ExploreTabId, type SettingsTab, type ToolsTab } from "../app/ui";
 import { transferFor } from "../transfer/model";
-import { useT, type Translate } from "../i18n";
+import { isLoaded, useT, type Translate } from "../i18n";
 import { walletAvatarLetter } from "../format/walletName";
 import { Avatar } from "../screens/contacts/Avatar";
 import { resetMore } from "../screens/moreSection";
@@ -180,7 +180,7 @@ function scrollPageToTop() {
 
 /** True while every tab's label fits its tab whole; the bar then shows them, else glyphs alone on
  * every tab (a large text size on a narrow phone), so no label is ever cut and the bar stays even. */
-function useLabelsFit() {
+function useLabelsFit(language: string, loaded: boolean) {
   const bar = useRef<HTMLElement>(null);
   const [fit, setFit] = useState(true);
   useLayoutEffect(() => {
@@ -203,13 +203,13 @@ function useLabelsFit() {
       observer.disconnect();
       document.fonts?.removeEventListener("loadingdone", check);
     };
-  }, []);
+  }, [language, loaded]);
   return { bar, fit };
 }
 
 export function TabBar({ joined, requests, moreBadge, onMoney }: { joined: boolean; requests: number; moreBadge: number; onMoney: () => void }) {
-  const labels = useLabelsFit();
   const t = useT();
+  const labels = useLabelsFit(t.language.tag, isLoaded(t.language));
   const stack = usePageStack();
   const root = stack[0];
   const contacts: StackKey = joined ? "contacts" : "joinDashPay";

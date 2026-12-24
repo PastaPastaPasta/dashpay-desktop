@@ -161,6 +161,8 @@ export interface World {
   grants: FixtureGrant[];
   /** `begin_flow`'s lease ids (`lease-` and 32 hex digits) to their `Lease.id` in `leases`. */
   flowLeases: Record<string, string>;
+  /** The payment each lease made from a `payment` grant signs, by lease id. */
+  leasePays: Record<string, string>;
   /** Grant and lease ids issued so far: they are drawn from it, so runs repeat. */
   issued: number;
   /** `dispatch_status` by artifact. */
@@ -310,6 +312,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** A `payment` grant's payment (`paymentTerms`): it signs no other. */
+  pays?: string;
   /** Issued by the post-unlock window, no credential given. */
   unasked?: boolean;
 }
@@ -496,6 +500,7 @@ function base(theme: ThemeName | null, variant: HistoryVariant = "default", plai
     leases: [],
     grants: [],
     flowLeases: {},
+    leasePays: {},
     issued: 0,
     dispatch: {},
     lastLockReport: null,
@@ -2550,6 +2555,7 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
+  "dashpay-seed-unverified": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "seedBindingUnverified" }),
   // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
   // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts

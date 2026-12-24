@@ -106,6 +106,7 @@ test("Forgot passphrase -> restore a backup file goes through the confirmation d
   await page.getByTestId("forgot-new-repeat").fill("brand new passphrase");
   await page.getByTestId("forgot-new-submit").click();
   await expect(page.getByTestId("forgot-done")).toBeVisible();
+  await expect(page.getByTestId("forgot-old-stays")).toHaveText("The old vault stays on this device, locked as before.");
   await page.getByTestId("forgot-close").click();
   await expect(page.getByTestId("toolbar")).toBeVisible();
 
