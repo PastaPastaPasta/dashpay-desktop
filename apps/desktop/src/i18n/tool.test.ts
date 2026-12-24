@@ -131,6 +131,27 @@ it("keeps translations across a typo's fix, and says so when an export already d
   expect(i18n("keep", "common.cancel")).toMatchObject({ status: 2, said: expect.stringContaining("no translation left") });
 });
 
+it("reads a checkout with Windows line endings, and exports it whole", () => {
+  for (const f of readdirSync(path("src/i18n/locales"))) write(`src/i18n/locales/${f}`, read(`src/i18n/locales/${f}`).replaceAll("\n", "\r\n"));
+  expect(i18n("check").status).toBe(0);
+  english("Cancel now");
+  expect(i18n("export").status).toBe(0);
+  expect(JSON.parse(read(`${BATCH}.json`)).items).toHaveLength(1);
+  expect(JSON.parse(read("src/i18n/locales/de.json"))["common.save"]).toBe("Speichern");
+});
+
+it("writes nothing over a file whose texts it can't read", () => {
+  const de = "src/i18n/locales/de.json";
+  const whole = JSON.parse(read(de));
+  for (const text of [JSON.stringify(whole, null, 4), JSON.stringify(whole), read(de).replace(/^ {2}"common\.save"/m, '    "common.save"')]) {
+    write(de, text);
+    const { status, said } = i18n("export");
+    expect(status).not.toBe(0);
+    expect(said).toContain("nothing is written");
+    expect(read(de)).toBe(text);
+  }
+});
+
 it("takes a merge that kept both sides' lines: export repairs the file, import and keep wait for it", () => {
   const de = "src/i18n/locales/de.json";
   // Two branches each changed a line, and each added one at the end: the comma between them is missing.

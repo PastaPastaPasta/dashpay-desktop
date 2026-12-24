@@ -88,7 +88,8 @@ export function readEntries(file) {
   const twice = new Set();
   if (!existsSync(file)) return { entries, twice, broken: false };
   const text = readFileSync(file, "utf8");
-  for (const line of text.split("\n")) {
+  // A checkout with Windows line endings reads as any other.
+  for (const line of text.split(/\r?\n/)) {
     if (/^(<{7}|={7}|>{7})/.test(line)) throw new Error(`${file} holds a merge conflict: keep both sides' lines, then run the command again`);
     const at = /^ {2}("(?:[^"\\]|\\.)+"): (.*?),?$/.exec(line);
     if (!at) continue;
@@ -97,12 +98,18 @@ export function readEntries(file) {
     entries[key] = JSON.parse(at[2]);
   }
   let broken = false;
+  const there = [...text.matchAll(/^\s*("(?:[^"\\]|\\.)+")\s*:/gm)].map((m) => JSON.parse(m[1]));
   try {
     // The app parses the file whole: a line this reads otherwise, or not at all, is no line of `written`'s.
-    broken = JSON.stringify(JSON.parse(text)) !== JSON.stringify(entries);
+    const whole = JSON.parse(text);
+    there.push(...Object.keys(whole));
+    broken = JSON.stringify(whole) !== JSON.stringify(entries);
   } catch {
     broken = true;
   }
+  // Written back, a text not read here would be gone.
+  const unread = new Set(there.filter((key) => !(key in entries)));
+  if (unread.size) throw new Error(`${file} holds ${unread.size} texts in another form than one a line, two spaces in: nothing is written. Bring the file back (git checkout -- ${file}), then run the command again`);
   return { entries, twice, broken };
 }
 
