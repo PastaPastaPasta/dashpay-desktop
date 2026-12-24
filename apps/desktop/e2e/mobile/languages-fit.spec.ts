@@ -1,13 +1,12 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expectLanguagesFit, LANGS } from "../languageFit";
-import { expect, test } from "./base";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
 import { askToSign, SIGN_STATES } from "../signSheets";
-import type { Page } from "@playwright/test";
 
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
