@@ -6981,7 +6981,7 @@
   "tools.repair.fromGenesis": "Ab dem ersten Block",
   "tools.repair.fromHeight": "Ab Höhe",
   "tools.repair.fund": "Eine Verschiebung zu Platform wurde vielleicht gesendet",
-  "tools.repair.ownUnconfirmed": "Ihre Zahlung ist noch nicht bestätigt und kann noch durchgehen. Falls nicht, stoppe sie, um die Coins zurückzubekommen.",
+  "tools.repair.ownUnconfirmed": "Die zugehörige Zahlung ist noch nicht bestätigt und kann noch durchgehen. Falls nicht, stoppe sie, um die Coins zurückzubekommen.",
   "tools.repair.phone.block": "Block {height}",
   "tools.repair.phone.blockAround": "Block {height}, etwa {date}",
   "tools.repair.phone.byDay": "Stattdessen Datum verwenden",
