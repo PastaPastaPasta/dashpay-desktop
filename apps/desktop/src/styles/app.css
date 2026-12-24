@@ -955,7 +955,8 @@ select.verbatim,
   white-space: nowrap;
 }
 
-/* One line in every language: the progress gives way first, then the state's end. */
+/* One line in every language: the progress gives way first, then the state's end. At a small shrink ratio the text would lose a
+   part of a pixel too, and that is enough for an ellipsis. */
 .status-left,
 .status-sync-trigger {
   min-width: 0;
@@ -971,7 +972,7 @@ select.verbatim,
 }
 
 .status-progress {
-  flex: 0 1000 var(--dw-layout-status-progress-width);
+  flex: 0 1000000 var(--dw-layout-status-progress-width);
   min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
