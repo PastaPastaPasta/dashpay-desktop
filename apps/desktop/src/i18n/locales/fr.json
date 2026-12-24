@@ -5068,7 +5068,6 @@
   "pay.confirm.note": "Note",
   "pay.confirm.passphrase": "Phrase de passe",
   "pay.confirm.payTo": "À",
-  "pay.confirm.question": "Voulez-vous envoyer ce paiement ?",
   "pay.confirm.recipients": {"one":"À ({count})","other":"À ({count})"},
   "pay.confirm.selectedCoins": {"one":"{count} pièce sélectionnée","other":"{count} pièces sélectionnées"},
   "pay.confirm.send": "Envoyer",

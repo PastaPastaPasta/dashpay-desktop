@@ -5068,7 +5068,6 @@
   "pay.confirm.note": "Notatka",
   "pay.confirm.passphrase": "Hasło portfela",
   "pay.confirm.payTo": "Do",
-  "pay.confirm.question": "Czy chcesz wysłać tę płatność?",
   "pay.confirm.recipients": {"one":"{count} odbiorca","few":"{count} odbiorców","many":"{count} odbiorców","other":"{count} odbiorcy"},
   "pay.confirm.selectedCoins": {"one":"{count} wybrana moneta","few":"{count} wybrane monety","many":"{count} wybranych monet","other":"{count} wybranej monety"},
   "pay.confirm.send": "Wyślij",

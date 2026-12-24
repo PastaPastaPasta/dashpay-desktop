@@ -5068,7 +5068,6 @@
   "pay.confirm.note": "Заметка",
   "pay.confirm.passphrase": "Парольная фраза",
   "pay.confirm.payTo": "Кому",
-  "pay.confirm.question": "Отправить этот платёж?",
   "pay.confirm.recipients": {"one":"{count} получатель","few":"{count} получателя","many":"{count} получателей","other":"{count} получателя"},
   "pay.confirm.selectedCoins": {"one":"{count} выбранная монета","few":"{count} выбранные монеты","many":"{count} выбранных монет","other":"{count} выбранной монеты"},
   "pay.confirm.send": "Отправить",
