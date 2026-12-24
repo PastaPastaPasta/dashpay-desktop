@@ -177,10 +177,7 @@ fn sign_in(demo: &Demo, wallet: &str, email: &str) {
         let store = WalletStore::new(Arc::clone(&session), id);
         let account = Account {
             signup: GiftSignup {
-                first_name: "Fixture".into(),
-                last_name: "Buyer".into(),
                 email: email.into(),
-                state: "CA".into(),
             },
             user_id: email.into(),
             password: Some(Zeroizing::new("piggy-password".into())),
