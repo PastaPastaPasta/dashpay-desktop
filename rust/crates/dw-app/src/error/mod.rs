@@ -900,6 +900,11 @@ pub enum StuckFundingRefusalName {
     LockInputsSpent {
         txid: String,
     },
+    /// The wallet does not count this asset lock's coins yet, and nothing
+    /// shows that they are spent: a restart counts them again.
+    LockCoinsUncounted {
+        txid: String,
+    },
     /// Repair abandoned this asset lock, which the wallet recorded as a
     /// payment that never settled: its coins come back after the rescan,
     /// then Resolve again.
@@ -935,6 +940,7 @@ impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefus
                 Self::SpendUnsettled { txid: txid(t) }
             }
             R::LockInputsSpent(t) => Self::LockInputsSpent { txid: txid(t) },
+            R::LockCoinsUncounted(t) => Self::LockCoinsUncounted { txid: txid(t) },
             R::LockAbandoned(t) => Self::LockAbandoned { txid: txid(t) },
             R::MissesSignedLock(t) => Self::MissesSignedLock { txid: txid(t) },
             R::UnattributedLock(t) => Self::UnattributedLock { txid: txid(t) },

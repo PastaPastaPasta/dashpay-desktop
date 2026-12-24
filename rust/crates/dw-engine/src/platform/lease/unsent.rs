@@ -48,6 +48,7 @@ use std::collections::{BTreeSet, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
 use dashcore::{OutPoint, TxIn, Txid};
 use platform_wallet::changeset::{
     AssetLockChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
@@ -59,6 +60,7 @@ use super::call::CallPermit;
 use super::fence::{CallStepStatus, JournalState};
 use super::mode_b::funding_status;
 use super::table::{Inner, LeaseTable};
+use crate::coins::UnsettledSpend;
 use crate::platform::flows::DispatchState;
 use crate::platform::registration_flow::{FundError, wallet_synced};
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
@@ -356,6 +358,52 @@ impl NetworkSession {
         Ok(open.iter().all(|(_, inputs)| inputs.iter().all(unspent)))
     }
 
+    /// Abandons each asset lock payment one of whose coins another final
+    /// transaction spent: it can never confirm, and the coins the other one left
+    /// come back. Activity's own abandon decides and does it, so a payment that
+    /// is mined, InstantSend-locked or funds a lock still tracked stays.
+    async fn abandon_overtaken_payments(self: &Arc<Self>, wallet: WalletId) {
+        let locks: Vec<(Txid, Vec<OutPoint>)> = self.hub.history.read(&wallet, |txs| {
+            (txs.iter())
+                .filter(|(_, e)| {
+                    matches!(
+                        e.tx.special_transaction_payload,
+                        Some(TransactionPayload::AssetLockPayloadType(_))
+                    ) && e.unsettled_spend() == Some(UnsettledSpend::Mempool)
+                })
+                .map(|(txid, e)| {
+                    (
+                        *txid,
+                        e.tx.input.iter().map(|i| i.previous_output).collect(),
+                    )
+                })
+                .collect()
+        });
+        if locks.is_empty() {
+            return;
+        }
+        let Ok(handle) = self.wallet(&wallet).await else {
+            return;
+        };
+        let coins = (locks.iter())
+            .flat_map(|(_, inputs)| inputs.iter().copied())
+            .collect();
+        let spent = self.finally_spent(wallet, &handle, &coins).await;
+        for (txid, inputs) in locks {
+            if !(inputs.iter()).any(|i| spent.get(i).is_some_and(|by| *by != txid)) {
+                continue;
+            }
+            match self.abandon_transaction(wallet, txid).await {
+                Ok(()) => {
+                    tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned")
+                }
+                Err(e) => {
+                    tracing::debug!(wallet_id = %wallet, %txid, error = %e, "an overtaken payment stays")
+                }
+            }
+        }
+    }
+
     /// Runs [`Self::settle_unsent_fundings`] on every loaded wallet while the
     /// session lives, so the coins come back with nothing asked of the user.
     pub(crate) fn watch_unsent_fundings(self: &Arc<Self>) {
@@ -378,14 +426,16 @@ impl NetworkSession {
         });
     }
 
-    /// Settles what it can on every loaded wallet; whether none is left.
-    pub(crate) async fn settle_every_unsent(&self) -> bool {
+    /// Settles what it can on every loaded wallet, and gives up the payments
+    /// that can never confirm; whether no step is left.
+    pub(crate) async fn settle_every_unsent(self: &Arc<Self>) -> bool {
         let Ok(manager) = self.manager() else {
             return true;
         };
         let mut none_left = self.leases.journal_ready();
         for id in manager.wallet_ids().await.into_iter().map(WalletId) {
             self.settle_unsent_fundings(id).await;
+            self.abandon_overtaken_payments(id).await;
             none_left &= self.leases.unsent_steps(id).is_empty();
         }
         none_left

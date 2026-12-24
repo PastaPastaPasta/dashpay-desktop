@@ -173,6 +173,63 @@ impl NetworkSession {
         step: &str,
         resolve: bool,
     ) -> Result<Arc<TxDraft>, EngineError> {
+        let drafted = self.stuck_draft(wallet_id, step, resolve).await;
+        let Err(EngineError::StuckFunding(StuckFundingRefusal::LockInputsSpent(lock))) = &drafted
+        else {
+            return drafted;
+        };
+        let lock = *lock;
+        match self.coins_uncounted(wallet_id, step, lock).await {
+            true => Err(StuckFundingRefusal::LockCoinsUncounted(lock).into()),
+            false => drafted,
+        }
+    }
+
+    /// Whether `lock` of `step` was stopped and the wallet only doesn't count its
+    /// coins yet: it knows the payment that made one, in a block, and nothing
+    /// spent it.
+    async fn coins_uncounted(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        lock: Txid,
+    ) -> bool {
+        let Ok(check) = (self.leases).check_stuck_funding_for_repair(wallet_id, step) else {
+            return false;
+        };
+        let coins: HashSet<OutPoint> = (check.locks.into_iter())
+            .filter(|(txid, _)| *txid == lock)
+            .flat_map(|(_, inputs)| inputs)
+            .collect();
+        let unspent = self.hub.history.read(&wallet_id, |txs| {
+            let mined = |t: &Txid| txs.get(t).is_some_and(|e| e.context.block_info().is_some());
+            let spends = |i: &dashcore::TxIn| coins.contains(&i.previous_output);
+            txs.get(&lock).is_some_and(|e| e.is_abandoned())
+                && coins.iter().any(|c| mined(&c.txid))
+                && !(txs.values()).any(|e| !e.is_abandoned() && e.tx.input.iter().any(spends))
+        });
+        if !unspent {
+            return false;
+        }
+        let this = Arc::clone(self);
+        let uncounted = self.on_runtime(async move {
+            let wallet = this.wallet(&wallet_id).await?;
+            let counted = {
+                let info = crate::wallet_read::info_of(&wallet).await?;
+                let accounts = info.core_wallet.accounts.all_funding_accounts();
+                (accounts.iter()).any(|a| coins.iter().any(|c| a.utxos.contains_key(c)))
+            };
+            Ok(!counted && (this.finally_spent(wallet_id, &wallet, &coins).await).is_empty())
+        });
+        uncounted.await.unwrap_or(false)
+    }
+
+    async fn stuck_draft(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        resolve: bool,
+    ) -> Result<Arc<TxDraft>, EngineError> {
         if !is_funding_step(step) {
             return Err(EngineError::InvalidArgument(format!(
                 "{step} is not a funding step"

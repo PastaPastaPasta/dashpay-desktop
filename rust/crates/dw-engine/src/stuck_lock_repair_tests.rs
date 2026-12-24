@@ -1069,6 +1069,171 @@ fn the_other_coin_of_an_overtaken_top_up_comes_back() {
     assert!(!spendable(&engine, &session, id, a), "A was spent");
 }
 
+/// A signed asset lock of `coins` for half of them, change back to the wallet.
+fn asset_lock(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    coins: &[OutPoint],
+    funding_type: platform_wallet::AssetLockFundingType,
+) -> Transaction {
+    use key_wallet::wallet::managed_wallet_info::asset_lock_builder::CreditOutputFunding;
+    use key_wallet::wallet::managed_wallet_info::transaction_building::AccountTypePreference;
+    let phrase = std::str::from_utf8(super::PHRASE).unwrap();
+    let keys = key_wallet::Wallet::from_mnemonic(
+        key_wallet::Mnemonic::from_phrase(phrase).unwrap(),
+        dashcore::Network::Regtest,
+        key_wallet::wallet::initialization::WalletAccountCreationOptions::Default,
+    )
+    .unwrap();
+    let (s, taken) = (Arc::clone(session), coins.to_vec());
+    let core = session.on_runtime(async move {
+        let w = s.wallet(&id).await?;
+        let mut core = w.state().await.core_wallet.clone();
+        let accounts = &mut core.accounts.standard_bip44_accounts;
+        (accounts.get_mut(&0).unwrap().utxos).retain(|at, _| taken.contains(at));
+        Ok(core)
+    });
+    let mut core = engine.block_on(core).unwrap();
+    let credit = CreditOutputFunding {
+        output: dashcore::TxOut {
+            value: COIN * coins.len() as u64 - COIN / 2,
+            script_pubkey: foreign().output[0].script_pubkey.clone(),
+        },
+        funding_type,
+        identity_index: 0,
+    };
+    let built = core.build_asset_lock(
+        &keys,
+        &[AccountTypePreference::BIP44],
+        0,
+        vec![credit],
+        1000,
+        false,
+    );
+    let lock = engine.block_on(built).unwrap().transaction;
+    let spent: BTreeSet<OutPoint> = lock.input.iter().map(|i| i.previous_output).collect();
+    assert_eq!(spent, coins.iter().copied().collect());
+    lock
+}
+
+/// The session gives an overtaken add's payment up by itself, on the same
+/// proof that ends its step and not before it is ChainLocked, and its other
+/// coin comes back with nothing asked of the user, whether the library still
+/// tracks its lock or not. An ordinary payment beaten the same way stays the
+/// user's to abandon.
+#[test]
+fn an_overtaken_adds_payment_is_given_up_by_itself() {
+    for (ordinary, row) in [(false, true), (false, false), (true, false)] {
+        let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+        let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+        let funding_type = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+        let lock = match ordinary {
+            false => asset_lock(&engine, &session, id, &[a, b], funding_type),
+            true => {
+                let coins = CoinSource::Outpoints(vec![a, b]);
+                send(&engine, &session, id, coins, COIN * 3 / 2, false)
+            }
+        };
+        mempool(&engine, &session, id, &lock);
+        wait_stored(&session, id, &[lock.txid()]);
+        let step = "paddr/0/funding";
+        if !ordinary {
+            let call = (step, FlowKind::PlatformAddressFund, funding_type);
+            signed_by(&engine, &session, id, &lock, call);
+            if row {
+                track(&engine, &session, id, &lock, funding_type);
+            }
+        }
+        let session = super::reopen(&engine, session);
+        start_spv(&engine, &session);
+        let given_up = || {
+            settle_at_tip(&engine, &session, id, TIP + 1);
+            engine.block_on(session.settle_every_unsent());
+            (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned())
+        };
+        assert!(!given_up(), "nothing took its coin");
+
+        let other = Transaction {
+            input: vec![dashcore::TxIn {
+                previous_output: a,
+                ..Default::default()
+            }],
+            ..foreign()
+        };
+        let txs = vec![paid, other];
+        let block = block_with(txs.clone()).block_hash();
+        let before = dashcore::BlockHash::from_byte_array([1; 32]);
+        header_chain(&session, &[(TIP, before), (TIP + 1, block)]);
+        chain_lock(&engine, &session, id, TIP, before);
+        mined(&engine, &session, id, TIP + 1, txs.clone());
+        assert!(!given_up(), "mined, not ChainLocked");
+        chain_lock(&engine, &session, id, TIP + 1, block);
+        assert_eq!(given_up(), !ordinary);
+        if ordinary {
+            continue;
+        }
+        for height in FUNDED_AT..=TIP {
+            mined(&engine, &session, id, height, vec![foreign()]);
+        }
+        mined(&engine, &session, id, TIP + 1, txs);
+        settle_at_tip(&engine, &session, id, TIP + 1);
+        assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
+        // key-wallet credits a coin that became final in this session only at a load.
+        let session = super::reopen(&engine, session);
+        assert!(spendable(&engine, &session, id, b), "B is not offered");
+        assert!(!spendable(&engine, &session, id, a), "A was spent");
+    }
+}
+
+/// A stopped payment's coin that became final in this session is not counted
+/// until the next start: Repair says that, not that the coin is spent.
+#[test]
+fn a_stopped_payments_uncounted_coin_is_not_called_spent() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let a = OutPoint::new(paid.txid(), 0);
+    let txs = vec![paid];
+    let block = block_with(txs.clone()).block_hash();
+    header_chain(&session, &[(TIP + 1, block)]);
+    mined(&engine, &session, id, TIP + 1, txs.clone());
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    let coins = CoinSource::Outpoints(vec![a]);
+    let lock = send(&engine, &session, id, coins, COIN / 2, false);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let step = "paddr/0/funding";
+    let funding_type = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+    let call = (step, FlowKind::PlatformAddressFund, funding_type);
+    signed_by(&engine, &session, id, &lock, call);
+    refresh(&engine, &session, id);
+    start_spv(&engine, &session);
+    phase_one(&engine, &session, id, step, lock.txid());
+    for height in FUNDED_AT..=TIP {
+        mined(&engine, &session, id, height, vec![foreign()]);
+    }
+    mined(&engine, &session, id, TIP + 1, txs);
+    let listed = || match engine.block_on(session.stuck_funding_draft(id, step)) {
+        Err(EngineError::StuckFunding(refusal)) => refusal,
+        other => panic!("{:?}", other.map(drop)),
+    };
+    assert_eq!(
+        listed(),
+        StuckFundingRefusal::LockCoinsUncounted(lock.txid())
+    );
+    // Said only of a stopped payment, and of a coin the wallet knows.
+    for missing in [lock.txid(), a.txid] {
+        let take = |h: &mut crate::history::WalletHistory| h.txs.remove(&missing).unwrap();
+        let entry = session.hub.history.with_wallet(id, take);
+        assert_eq!(listed(), StuckFundingRefusal::LockInputsSpent(lock.txid()));
+        (session.hub.history).with_wallet(id, |h| h.txs.insert(missing, entry));
+    }
+
+    let session = super::reopen(&engine, session);
+    refresh(&engine, &session, id);
+    let listed = engine.block_on(session.stuck_funding_draft(id, step));
+    assert!(listed.is_ok(), "{:?}", listed.map(drop));
+}
+
 /// Another device sends the whole of `coin`, an output of `paid`, away, in a
 /// block that is then ChainLocked, not the wallet's first. Returns the block's
 /// transactions.
