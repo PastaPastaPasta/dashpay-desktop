@@ -735,7 +735,9 @@ describe("a payment whose app closed while its Dash moved", () => {
       const available = held.reduce((sum, d) => sum + d, 0);
       vi.mocked(a.utxos).mockResolvedValue(held.flatMap((d) => coins(1, d)));
       kept.splice(0, kept.length, ...parts.map((brings) => ({ ...ORDER, brings, arriving: true })));
-      return (await review(a, appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available })))?.fundedBy?.credits !== null;
+      const plan = (await review(a, appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available })))?.fundedBy;
+      expect(plan).toBeDefined();
+      return plan!.credits !== null;
     };
     const two = INVOICE + 34_000;
     expect(await asks([], [9_000_000, two - 9_000_000])).toBe(false);
@@ -749,7 +751,7 @@ describe("a payment whose app closed while its Dash moved", () => {
     // A part that landed between the two reads is in both: it pays once.
     vi.mocked(a.utxos).mockResolvedValue(coins(1, 9_000_000));
     kept.splice(0, kept.length, { ...ORDER, brings: 9_000_000, arriving: true });
-    expect((await review(a, noCoins))?.fundedBy?.credits).not.toBeNull();
+    expect((await review(a, noCoins))?.fundedBy?.credits).toEqual(expect.any(String));
     // No payment spends more than 500 coins.
     expect(coinsPay(Array<number>(500).fill(100_000), 500 * 85_200 - 4_400, 1)).toBe(true);
     expect(coinsPay(Array<number>(501).fill(100_000), 500 * 85_200 - 4_399, 1)).toBe(false);

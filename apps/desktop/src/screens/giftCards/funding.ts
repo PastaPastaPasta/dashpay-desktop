@@ -48,7 +48,7 @@ const feeOf = (inputs: number, outputs: number): number => inputs * INPUT_FEE + 
 export const feeBeyondRoom = (inputs: number, outputs = 1): number => Math.max(0, feeOf(inputs, outputs) - FEE_ROOM);
 
 /** The most coins one payment spends (dw-engine `MAX_INPUTS`). */
-const MAX_INPUTS = 500;
+export const MAX_INPUTS = 500;
 
 /** Whether coins of `duffs` pay `amount` to `outputs` recipients, to the duff as the engine plans a payment without
  * change (dw-engine `a_payment_without_change_takes_its_exact_fee`; to a script address it is 200 duffs less). One
