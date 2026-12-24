@@ -341,8 +341,41 @@ describe("the release-candidate track", () => {
     expect(model.view).toEqual({ kind: "found", version: "0.3.0" });
   });
 
-  it("a release candidate that is not on the track checks nothing and says why", async () => {
+  it("a release candidate that is not on the track is offered the stable release, never a candidate", async () => {
+    for (const [serves, view] of [
+      [null, { kind: "upToDate" }],
+      ["0.1.0", { kind: "found", version: "0.1.0" }],
+    ] as const) {
+      candidateBuild("0.2.0-rc.1");
+      fixture.world.updates.serves = serves;
+      const model = new UpdatesModel(b);
+      await model.check();
+      expect(model.status).toMatchObject({ availability: "available", channel: "stable", candidates: true });
+      expect(model.view).toEqual(view);
+      expect(feedReads()).toBe(1);
+    }
+  });
+
+  it("on the track, the newer of the stable release and the candidate is offered", async () => {
+    for (const [serves, candidate, version] of [
+      ["0.1.0", "0.1.0-rc.1", "0.1.0"],
+      ["0.1.0", "0.1.0-rc.9", "0.1.0"],
+      ["0.1.0", "0.1.1-rc.1", "0.1.1-rc.1"],
+    ]) {
+      candidateBuild(candidate, { updateTrack: "candidate" });
+      fixture.world.updates.serves = serves;
+      const model = new UpdatesModel(b);
+      await model.check();
+      expect(model.view).toEqual({ kind: "found", version });
+      expect(feedReads()).toBe(2);
+      await model.install();
+      expect(model.view).toEqual({ kind: "installed", version });
+    }
+  });
+
+  it("a release candidate without the stable feed checks nothing off the track and says why", async () => {
     candidateBuild("0.1.0-rc.2");
+    fixture.world.updates.feeds.stable = false;
     const model = new UpdatesModel(b);
     await model.load();
     expect(model.status).toMatchObject({ channel: "stable", candidates: true });
@@ -354,7 +387,7 @@ describe("the release-candidate track", () => {
     expect(feedReads()).toBe(0);
   });
 
-  it("on the track, only a newer candidate is offered: no stable release, nothing older", async () => {
+  it("the candidate feed offers only a newer candidate: no stable release, nothing older", async () => {
     for (const [serves, view] of [
       ["0.1.0-rc.2", { kind: "found", version: "0.1.0-rc.2" }],
       ["0.2.0-rc.1", { kind: "found", version: "0.2.0-rc.1" }],
@@ -379,7 +412,9 @@ describe("the release-candidate track", () => {
     expect(model.view).toEqual({ kind: "found", version: "0.1.0-rc.2" });
     await choose("stable");
     await model.load();
-    expect(model.view).toEqual({ kind: "unavailable", reason: "noStableFeed" });
+    expect(model.view).toEqual({ kind: "idle" });
+    await model.check();
+    expect(model.view).toEqual({ kind: "upToDate" });
     await expect(b.installUpdate("0.1.0-rc.2")).rejects.toMatchObject({ code: "app.update_state" });
   });
 

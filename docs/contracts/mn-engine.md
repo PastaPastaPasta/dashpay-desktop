@@ -47,6 +47,11 @@ buried). While it is `confirming`, an out registration session's `next` reads `n
 signed registration saved, a spend this wallet records of any of its inputs counts for this, a participant's too (one
 that pays this wallet). Key-change sessions keep their `next`.
 
+Version 34 (#2729) has an owner key's destination follow Platform's protocol version, and adds
+`WithdrawalCheckingReason::UnknownProtocol` (`unknown_protocol`), the owner key's only: Platform runs, or has decided
+to run, a version this build has no destination rule for. The payout key signs its script as before; only an unpaid
+payout change can hold it longer, since the window is no evidence then that Platform applied the change.
+
 Withdrawal and retry require a `WithdrawalReview`. Under the identity lock, before any signature, the final owner
 payout must match the reviewed address.
 A payout-key review instead pins the identity key ID and source. Its grant binds the explicit output script.
@@ -293,7 +298,12 @@ wallet and restoring it from its phrase drops a change the network forgot and se
 that way out. Rescan keeps the entry. The owner key's destination also reads `checking{owner_payout_p2sh}` when the
 others hold and the latest payout of the masternode in the loaded wallets' history is P2SH while Drive's window pays
 P2PKH (Drive would pay the P2PKH of its 20 bytes, which nobody can spend), and the recheck holds the rebroadcast of an
-open owner-key record then; a payout key is unaffected. As a known and accepted edge case, if the masternode's latest
+open owner-key record then; a payout key is unaffected. Which TRANSFER key Drive's window pays depends on the protocol
+version the identity proof was signed under (MG-13 F3): up to version 15 the destination is fixed only when the rules
+of 15 and 16 pay one script, else the quote carries no owner destination and the signing calls refuse with
+`withdrawal_no_payout_key`; from 16 the new rule decides. The destination reads `checking{unknown_protocol}`, before
+`owner_payout_p2sh`, when the proof, another verified answer or a node's status (its next epoch's version included)
+names a version above 16. The recheck holds the rebroadcast of an open owner-key record in both cases. As a known and accepted edge case, if the masternode's latest
 payout is not visible in any loaded wallet's history (for example, a tracked evonode registered or updated elsewhere,
 or an undecoded change), `owner_payout_p2sh` does not trigger and owner-key withdrawals proceed without an
 unknown-payout warning (MG-13 §4). While only Platform is behind, the quote starts one wait per masternode in the background (every 20 s, for at
@@ -1356,6 +1366,7 @@ pub enum WithdrawalCheckingReason {
     PayoutChangeAbandoned,
     PayoutChangeUnconfirmed,
     OwnerPayoutP2sh,
+    UnknownProtocol,
     Unverified,
     SpvUnsynced,
 }
@@ -1564,10 +1575,11 @@ a hash's shape (D23).
 - `masternodes.withdrawal_shared`: a `shared_unsupported` masternode (§5): a shared masternode has no owner identity
   (MG-13 F8).
 - `masternodes.withdrawal_no_payout_key{detail}`: an owner-key withdrawal while Drive's window holds no key it pays
-  to: `no transfer key`, `every transfer key disabled`, or `a transfer key of a type Core can't be paid to` (F3).
+  to: `no transfer key`, `every transfer key disabled`, `a transfer key of a type Core can't be paid to`,
+  `more transfer keys than Platform reads` or `Platform's next protocol version pays another transfer key` (F3).
 - `masternodes.withdrawal_destination_checking{reason}`: P4's (a)–(c) don't hold after the signing call's wait or at
   its final look: `reason` is `spv_unsynced`, `unverified`, `payout_change_pending`, `payout_change_unconfirmed`,
-  `platform_behind`, or for an owner key `owner_payout_p2sh` (§2.5).
+  `platform_behind`, or for an owner key `unknown_protocol` or `owner_payout_p2sh` (§2.5).
   Nothing is signed and the grant is unspent.
 - `masternodes.withdrawal_pending`: the identity has an open record (`signed`, `sent`, `refused`, `couldnt_confirm`),
   another process won the open-record index, or P10 can't choose a nonce (an undecided group's nonce above a stale

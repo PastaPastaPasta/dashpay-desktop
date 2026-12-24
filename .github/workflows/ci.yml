@@ -37,14 +37,16 @@ name: CI
 on:
   push:
     branches: [main]
-    # A docs-only merge runs nothing, as a docs-only pull request does (the `changes` job): docs/ and *.md,
-    # except the docs that tests read. On a very large push GitHub matches only part of the changed files.
+    # A docs-only merge runs nothing, as a docs-only pull request does (the `changes` job): docs/ and *.md outside
+    # rust/, except the docs that tests read. On a very large push GitHub matches only part of the changed files.
     paths:
       - "**"
       - "!docs/**"
       - "!**/*.md"
       - "docs/contracts/**"
       - "docs/design/E0-13-facade-coverage.md"
+      - "docs/release/*.asc"
+      - "rust/**"
       - "docs/**/*.rs"
       - "docs/**/*.ts"
       - "docs/**/*.tsx"
@@ -88,12 +90,14 @@ env:
 jobs:
   # What a pull request runs, by its changed files (docs/ci.md, "Pull request checks"). While in
   # development pull requests run the fast checks and may merge in batches. Playwright also runs
-  # when renderer dependencies or layout change. A red main is fixed before the next merge.
-  # - docs/ or *.md only (not docs/contracts or the generated E0-13 coverage table): nothing.
+  # when renderer dependencies, layout or its own tests change. A red main is fixed before the next merge.
+  # - docs/ or *.md outside rust/ only (not the documents Rust tests read): nothing.
   # - only apps/desktop (not the paths Rust tests read, below): desktop-renderer (tokens, tsc, vitest,
   #   the e2e load-order check, and dw-protx's no_operator_signing scan of apps/desktop/src).
-  # - anything else, unknown paths included: lint, rust-linux and desktop-renderer; rust-linux tests only the
-  #   changed packages when every such file is under rust/crates/<pkg>/ or rust/bin/<pkg>/ (`crates`).
+  # - only CI files no Rust job or test reads (release scripts, other workflows): lint and desktop-renderer.
+  # - anything else, unknown paths included: lint, rust-linux and desktop-renderer; rust-linux tests only the changed
+  #   packages (`crates`) when every such file is under rust/crates/<pkg>/ or rust/bin/<pkg>/ or is one whose
+  #   readers pr-jobs.sh knows, and then those too.
   # With FUNDS_FULL_SUITE true, a funds path (any renderer file but i18n catalogs and stylesheets, any
   # Rust file, or a path naming a funds word) runs every required job.
   # Skipped required jobs report success. A push to main runs the small or the full suite (ci/github/main-suite.sh);
@@ -193,7 +197,7 @@ jobs:
         run: python3 ci/github/funds-gate-test.py
       - name: Which jobs main and a pull request run, how a red main is reported, and the fee test check (docs/ci.md, "Main")
         working-directory: .
-        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/build-pool-test.sh && ci/github/pr-jobs-test.sh
+        run: ci/github/main-suite-test.sh && ci/github/main-result-test.sh && ci/github/nightly-result-test.sh && ci/github/build-pool-test.sh && ci/github/pr-jobs-test.sh
       - name: Drive Disconnect measurements match the workspace pin and fee-bound test
         working-directory: .
         run: |
