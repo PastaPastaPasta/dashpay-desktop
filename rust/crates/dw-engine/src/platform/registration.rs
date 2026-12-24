@@ -1397,7 +1397,7 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     if found && matches!(plan.funding, Funding::Invitation { .. }) {
         return Err(InvitationError::AlreadyHasIdentity.into());
     }
-    may_pass(&*lib, &passed).await?;
+    may_pass(session, &*lib, &passed).await?;
     if let Funding::CoreBalance { lock_duffs } = plan.funding {
         // The same checks the funding step makes, before a row exists.
         let needed = lock_duffs.saturating_add(plan.fee_duffs);
@@ -1533,6 +1533,7 @@ fn passed_releases(ledger: &Ledger, past: &[i64]) -> Vec<(i64, Option<u64>)> {
 /// Whether a start may pass the unknown fundings of `passed` (DEC-197): SPV
 /// caught up, and each one's funding released an hour ago or more.
 async fn may_pass<L: RegistrationLib>(
+    session: &NetworkSession,
     lib: &L,
     passed: &[(i64, Option<u64>)],
 ) -> Result<(), RegistrationError> {
@@ -1542,7 +1543,9 @@ async fn may_pass<L: RegistrationLib>(
     if !lib.spv_synced().await {
         return Err(RegistrationError::NotSynced);
     }
-    let now = crate::events::unix_now();
+    // The clock the release was written by, which the chain bounds: a device
+    // clock far ahead of it must not end the wait at once.
+    let now = session.leases.release_time();
     for &(draft, at) in passed {
         let wait = at.map(|at| (at + PAST_UNKNOWN_FUNDING_AFTER).saturating_sub(now));
         if wait != Some(0) {

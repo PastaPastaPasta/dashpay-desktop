@@ -433,7 +433,7 @@ pub(crate) trait TrackedLocks: Send + Sync + 'static {
     /// Whether the wallet's store holds a row of lock `txid` on disk,
     /// whatever its status; `None` when it cannot be read.
     async fn stored(&self, _wallet: WalletId, _txid: Txid) -> Option<bool> {
-        Some(false)
+        None
     }
 }
 
@@ -972,6 +972,11 @@ pub enum StuckFundingRefusal {
     SpendUnsettled(Txid),
     #[error("the move's own asset lock {0} is mined and not ChainLocked yet")]
     OwnLockUnfinalized(Txid),
+    /// The preview's refusal while only the step's own lock is in the way,
+    /// recorded by the wallet and in no block: Resolve abandons it
+    /// (`LockAbandoned`), and signs nothing.
+    #[error("the move's own asset lock {0} is recorded and in no block yet")]
+    OwnLockUnconfirmed(Txid),
     /// A lock a call of the step signed, or a tracked `Built` or
     /// `Broadcast` lock of the step, spends no coin the self-spend can
     /// take, so the self-spend would not conflict with it (review Opus O-5:
@@ -1019,7 +1024,9 @@ impl StuckFundingRefusal {
             Self::NoMarker => "no_marker",
             Self::CallRunning => "call_running",
             Self::JournalUnavailable => "journal_unavailable",
-            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) => "spend_unsettled",
+            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) | Self::OwnLockUnconfirmed(_) => {
+                "spend_unsettled"
+            }
             Self::LockInputsSpent(_) => "lock_inputs_spent",
             Self::LockAbandoned(_) => "lock_abandoned",
             Self::MissesSignedLock(_) => "misses_signed_lock",
@@ -1038,6 +1045,7 @@ impl StuckFundingRefusal {
                 | Self::CallRunning
                 | Self::SpendUnsettled(_)
                 | Self::OwnLockUnfinalized(_)
+                | Self::OwnLockUnconfirmed(_)
                 | Self::LockAbandoned(_)
                 | Self::JournalUnavailable
         )

@@ -129,6 +129,10 @@ pub struct PendingTopUp {
     /// identity's top-ups until `resume_top_up` applies it with proof or
     /// Platform's proved state shows it used.
     pub consumption_unknown: bool,
+    /// Platform proved the lock unused in this session, whatever a call was
+    /// answered before without a proof: nothing was added yet.
+    #[serde(default)]
+    pub proved_unused: bool,
 }
 
 /// A top-up funding of the wallet whose outcome is unknown: its step reads

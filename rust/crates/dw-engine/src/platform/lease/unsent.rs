@@ -35,8 +35,9 @@
 //! and a top-up once Platform proves it unused (`restored_locks.rs`).
 //!
 //! The chain settles no registration's lock, which has its own rules
-//! (DEC-197, DP1-02 §8.1): its row names it, and the user starts past it. Nor
-//! a top-up's, which Repair settles.
+//! (DEC-197, DP1-02 §8.1): its row names it, and the user starts past it. A
+//! top-up's it settles only by a ChainLocked spend of its coins, which leaves
+//! Repair nothing to spend either; time alone leaves it to Repair.
 //!
 //! The wait is measured in block times from the release's own, which is
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
@@ -132,7 +133,6 @@ fn unsent_step(i: &Inner, wallet: WalletId, step: &str) -> Option<UnsentStep> {
     let ended = (i.fence.ended_funding.iter()).any(|f| f.wallet == wallet && f.step == step);
     (info.durable_record
         && !step.starts_with("registration/")
-        && (locks.is_empty() || !step.starts_with("topup/"))
         && !ended
         && info.self_spends.is_empty()
         && locks.iter().all(|l| l.durable)
@@ -236,30 +236,40 @@ impl NetworkSession {
             return Ok(past(UNRECORDED_FOR));
         }
         let txids: Vec<Txid> = found.locks.iter().map(|(t, _)| *t).collect();
-        let seen = (txids.iter()).any(|t| self.hub.history.get(&wallet, t).is_some());
-        if seen || !self.leases.untracked(wallet, &txids).await {
+        if !self.leases.untracked(wallet, &txids).await {
             return Ok(false);
         }
         let handle = self.wallet(&wallet).await?;
+        let state = crate::wallet_read::info_of(&handle).await?;
+        // The history keeps a ChainLocked transaction, key-wallet does not.
+        let lost = |(lock, inputs): &(Txid, Vec<OutPoint>)| {
+            self.hub.history.read(&wallet, |txs| {
+                txs.iter().any(|(txid, e)| {
+                    txid != lock
+                        && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
+                        && crate::coins::tx_chain_locked(&state.core_wallet, txid)
+                })
+            })
+        };
+        let open: Vec<_> = found.locks.iter().filter(|lock| !lost(lock)).collect();
+        drop(state);
+        if open.is_empty() {
+            return Ok(true);
+        }
+        let seen = |lock: &Txid| self.hub.history.get(&wallet, lock).is_some();
+        if found.step.starts_with("topup/")
+            || !past(UNTRACKED_FOR)
+            || open.iter().any(|(lock, _)| seen(lock))
+        {
+            return Ok(false);
+        }
         let fence = self.coin_fence(wallet).await?;
         let snapshot = self.coin_snapshot(&fence, &handle).await?;
         drop(fence);
         let unspent = |o: &OutPoint| {
             (snapshot.coins.iter()).any(|c| c.utxo.outpoint == *o && c.utxo.is_confirmed)
         };
-        let waited = past(UNTRACKED_FOR);
-        let state = crate::wallet_read::info_of(&handle).await?;
-        // The history keeps a ChainLocked transaction, key-wallet does not.
-        let lost = |inputs: &[OutPoint]| {
-            self.hub.history.read(&wallet, |txs| {
-                txs.iter().any(|(txid, e)| {
-                    (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
-                        && crate::coins::tx_chain_locked(&state.core_wallet, txid)
-                })
-            })
-        };
-        Ok((found.locks.iter())
-            .all(|(_, inputs)| (waited && inputs.iter().all(unspent)) || lost(inputs)))
+        Ok(open.iter().all(|(_, inputs)| inputs.iter().all(unspent)))
     }
 
     /// Runs [`Self::settle_unsent_fundings`] on every loaded wallet while the

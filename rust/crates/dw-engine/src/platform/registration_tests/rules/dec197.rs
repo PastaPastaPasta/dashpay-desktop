@@ -151,6 +151,38 @@ fn dec197_the_override_waits_an_hour_after_the_release() {
     assert_eq!(lib.counts(), (0, 0));
 }
 
+/// The hour is the chain's where the device clock is far ahead of it: the
+/// release is written at most a week past the tip, so such a clock must not
+/// find it an hour old at once.
+#[test]
+fn dec197_a_clock_far_ahead_does_not_end_the_wait() {
+    let mut f = fixture(false);
+    let (a, _, lib) = wedged(&mut f);
+    let tip = crate::events::unix_now() - 30 * 24 * HOUR;
+    let chain_at = |height: u32, time: u64| {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(height);
+        tracker.set_tip_time(height, Some(time));
+    };
+    chain_at(1000, tip);
+    let views = Views::new(&f.session.leases, f.wallet);
+    views.set_released(a, f.session.leases.release_time());
+    for (height, passed) in [(1000, 0), (1001, HOUR - 60)] {
+        chain_at(height, tip + passed);
+        let refused = start_past(&f, &lib, &[a.to_string()]);
+        assert!(
+            matches!(
+                &refused,
+                Err(RegistrationError::FundingUnknownRecent { wait_secs: Some(w), .. })
+                    if *w == HOUR - passed
+            ),
+            "{passed}: {refused:?}"
+        );
+    }
+    chain_at(1002, tip + HOUR);
+    start_past(&f, &lib, &[a.to_string()]).unwrap();
+}
+
 /// The override is refused while SPV is behind, however old the release.
 #[test]
 fn dec197_the_override_waits_for_sync() {

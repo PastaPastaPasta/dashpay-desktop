@@ -461,6 +461,43 @@ pub(crate) async fn quote(
         .into());
     }
     session.settle_unsent_fundings(wallet).await;
+    match amount_quote(session, wallet, lib, amount).await {
+        Err(refused) => Err(or_stuck(session, wallet, refused).await),
+        quote => quote,
+    }
+}
+
+/// `refused`, or, where it says that the coins do not do, [`next_step`]'s
+/// refusal: an earlier fund that may have been sent holds the coins missing
+/// here, and the user can settle it.
+async fn or_stuck(
+    session: &NetworkSession,
+    wallet: WalletId,
+    refused: CreditsError,
+) -> CreditsError {
+    let coins = matches!(
+        refused,
+        CreditsError::FundingInsufficient { .. }
+            | CreditsError::CoinsLocked
+            | CreditsError::BelowMinimum { max: Some(_), .. }
+    );
+    if !coins || !session.leases.refresh_funding(wallet).await {
+        return refused;
+    }
+    match next_step(session, wallet) {
+        Err(
+            stuck @ (PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. }),
+        ) => stuck.into(),
+        _ => refused,
+    }
+}
+
+async fn amount_quote(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &impl FundLib,
+    amount: FundAmount,
+) -> Result<PlatformFundQuote, CreditsError> {
     match amount {
         FundAmount::Duffs { duffs } => plan(session, wallet, lib, duffs).await,
         FundAmount::All | FundAmount::QuotedAll { .. } | FundAmount::AllWithMixed => {
@@ -578,7 +615,10 @@ pub(crate) async fn fund(
                 Err((gated, coin_set)),
             )
         }
-        FundAmount::Duffs { duffs } => (None, Ok(plan(session, wallet, lib, duffs).await?)),
+        FundAmount::Duffs { duffs } => match plan(session, wallet, lib, duffs).await {
+            Err(refused) => return Err(or_stuck(session, wallet, refused).await),
+            plan => (None, Ok(plan?)),
+        },
     };
     if !session.leases.refresh_funding(wallet).await {
         return Err(PlatformError::Unavailable.into());

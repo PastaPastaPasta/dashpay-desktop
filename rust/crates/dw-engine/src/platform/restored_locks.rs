@@ -567,6 +567,13 @@ pub(super) fn note_unused(session: &NetworkSession, wallet: WalletId, at: OutPoi
     guard(&checks.unused).insert(at);
 }
 
+/// Platform reports the lock `at` taken, without a proof: an earlier proof
+/// that it was unused may be out of date.
+pub(super) fn forget_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).remove(&at);
+}
+
 /// Reads Platform's proved state of the first of `locks`, every lock
 /// [`step`] asks about, that no recent read answered, and keeps what it
 /// says; whether that changed what is known. `None` when every one is

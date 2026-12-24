@@ -2017,15 +2017,48 @@ fn an_own_top_up_proved_unused_reads_ready_to_add() {
     let out = f.top_up(&lib, DUFFS).unwrap();
     lib.mark(&out.txid, LockStatus::RecoveredFromChain);
     assert!(f.pending(&lib)[0].consumption_unknown);
+    assert!(!f.pending(&lib)[0].proved_unused);
     lib.w().proves_spent = true;
     assert_eq!(f.check(&lib), [true]);
     let pending = f.pending(&lib);
     assert_eq!(pending.len(), 1);
     assert!(pending[0].proved && !pending[0].consumption_unknown);
+    assert!(pending[0].proved_unused);
     assert!(matches!(
         f.top_up(&lib, DUFFS),
         Err(CreditsError::TopUpPending { txid }) if txid == out.txid
     ));
+}
+
+/// Platform reports it taken after that, without a proof: it may be used
+/// again, until a new proof says that it is not.
+#[test]
+fn a_top_up_proved_unused_and_then_reported_taken_may_be_used() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let read = || {
+        let pending = f.pending(&lib);
+        (pending[0].consumption_unknown, pending[0].proved_unused)
+    };
+    assert_eq!(read(), (false, true));
+    {
+        let mut w = lib.w();
+        (w.proves_spent, w.false_taken) = (false, true);
+    }
+    let resumed = f.resume(&lib, &out.txid).unwrap();
+    assert!(matches!(
+        resumed.state,
+        TopUpState::ConsumptionUnknown { .. }
+    ));
+    assert_eq!(read(), (true, false));
+    lib.w().proves_spent = true;
+    assert!(f.resolve(&lib, &out.txid).is_err());
+    assert_eq!(read(), (false, true));
 }
 
 /// An own lock with no proof yet was never applied: the check neither asks
@@ -2927,6 +2960,40 @@ fn an_old_top_up_of_unknown_outcome_stays_listed_when_its_lock_confirms() {
     lib.sync_rows();
     assert_eq!(f.pending(&lib).len(), 1);
     assert_eq!(f.finish(&lib).completed, 1);
+}
+
+/// One whose coin another ChainLocked payment took can never confirm, and
+/// leaves Repair no coin to settle it with: the chain settles it, and the
+/// next top-up goes through.
+#[test]
+fn a_top_up_whose_coin_another_payment_took_lets_the_next_one_through() {
+    use super::platform_fund_tests::unsent::paid_elsewhere;
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Fund, When::Tracked));
+    let lock = lib.w().locks.pop().expect("the lock");
+    lib.sync_rows();
+    let (step, coin) = (top_up_step(0, 0), input_of(lock.outpoint.txid));
+    credit(&f, coin);
+    {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(1000);
+        tracker.set_tip_time(1000, Some(crate::events::unix_now()));
+    }
+    (f.session.hub).update_wallet_state(f.wallet, |s| {
+        (s.synced_height, s.scan_target) = (1000, 1000);
+    });
+    for chain_locked in [false, true] {
+        paid_elsewhere(&f.engine, &f.session, f.wallet, coin, chain_locked);
+        f.engine
+            .block_on(f.session.settle_unsent_fundings(f.wallet));
+        let want = match chain_locked {
+            true => DispatchState::NotSent,
+            false => DispatchState::MaybeSent,
+        };
+        assert_eq!(f.status(&step), Some(want), "ChainLocked {chain_locked}");
+    }
+    f.top_up(&lib, DUFFS).unwrap();
 }
 
 #[cfg(unix)]

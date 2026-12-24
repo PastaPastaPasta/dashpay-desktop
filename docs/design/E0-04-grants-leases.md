@@ -950,8 +950,9 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   transaction never seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked
   transaction. It runs before each quote and funding, and in the background while the session is open: each minute, and
   up to an hour apart while a step stays. A lock a peer took is mined within minutes, so what is left is a peer that
-  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197, and
-  top-ups to Repair.
+  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197. A
+  top-up is settled by the ChainLocked spend alone, after which no coin of its lock is left for Repair's self-spend
+  either; the day's wait leaves it to Repair. That spend counts too when the wallet recorded the lock as sent.
   Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
   can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).

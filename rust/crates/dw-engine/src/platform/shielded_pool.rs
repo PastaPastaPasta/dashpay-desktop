@@ -3134,6 +3134,29 @@ pub(super) fn held(lib: &impl ShieldedLib, wait: RegistrationWait) -> ShieldedEr
     }
 }
 
+/// `refused`, or, where it says that the coins do not do, [`next_step`]'s
+/// refusal: an earlier shield that may have been sent holds the coins
+/// missing here, and the user can settle it.
+pub(super) async fn or_stuck(
+    session: &NetworkSession,
+    wallet: WalletId,
+    refused: ShieldedError,
+) -> ShieldedError {
+    let coins = matches!(
+        refused,
+        ShieldedError::FundingInsufficient { .. } | ShieldedError::CoinsLocked
+    );
+    if !coins || !session.leases.refresh_funding(wallet).await {
+        return refused;
+    }
+    match next_step(session, wallet) {
+        Err(
+            stuck @ (PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. }),
+        ) => stuck.into(),
+        _ => refused,
+    }
+}
+
 /// The wallet's shield step `k`.
 pub(super) fn shield_step(k: u32) -> String {
     format!("shield/{k}/funding")

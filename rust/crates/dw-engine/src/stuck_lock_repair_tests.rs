@@ -256,8 +256,21 @@ fn resolve_abandons_the_recorded_lock_and_signs_nothing() {
     let (_dir, engine, session, id, step, lock, a, _paid) = recorded_stuck_lock();
     assert_funding_refused(&engine, &session, id, lock.txid());
     let before = super::balances(&session, id);
+    // The listing says that Resolve will abandon it, and abandons nothing.
+    let listed = || match engine.block_on(session.stuck_funding_draft(id, &step)) {
+        Err(EngineError::StuckFunding(refusal)) => refusal,
+        other => panic!("{:?}", other.map(drop)),
+    };
+    let own = StuckFundingRefusal::OwnLockUnconfirmed(lock.txid());
+    assert_eq!([listed(), listed()], [own, own]);
+    assert!(
+        !(session.hub.history.get(&id, &lock.txid()))
+            .unwrap()
+            .is_abandoned()
+    );
 
     phase_one(&engine, &session, id, &step, lock.txid());
+    assert_eq!(listed(), StuckFundingRefusal::LockAbandoned(lock.txid()));
     assert!(
         (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned()),
         "the lock is abandoned"
