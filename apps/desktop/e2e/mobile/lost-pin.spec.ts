@@ -326,8 +326,8 @@ test("the phrase of a wallet that is not the one shown carries that wallet's nam
   await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
   const show = page.getByTestId("lost-pin-new-phrase");
   await expect(show).toHaveText(`Show recovery phrase ${other}`);
-  const digits = (await page.getByTestId("lost-pin-new-length").boundingBox())!;
-  expect((await show.boundingBox())!.height).toBe(digits.height);
+  // Its name takes no height: the link is as tall as one without it.
+  expect(Math.round((await show.boundingBox())!.height)).toBe(44);
   expect(await seriousAxeViolations(page)).toEqual([]);
   await show.tap();
   await expect(page.getByTestId("recovery-of").first()).toHaveText(other);

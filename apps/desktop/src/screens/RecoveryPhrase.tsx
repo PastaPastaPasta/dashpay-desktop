@@ -35,7 +35,7 @@ function StepHeight({ ghost, children }: { ghost: ReactNode; children: ReactNode
 
 function OfWallet({ name }: { name: string }) {
   return (
-    <p className="sheet-text" data-testid="recovery-of">
+    <p className="recovery-of" data-testid="recovery-of">
       <WalletName name={name} />
     </p>
   );

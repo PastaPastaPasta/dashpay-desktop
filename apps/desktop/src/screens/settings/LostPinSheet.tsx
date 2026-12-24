@@ -33,15 +33,14 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   // Written down here, over whatever sheet this one is over; then the new PIN again.
   const [phraseOf, setPhraseOf] = useState<string | null>(null);
   const backToPin = useCallback(() => setPhraseOf(null), []);
-  // A wallet no phrase brings back whole (settings/wallets.ts): its file or keys are what to keep.
-  const keysOnly = wallets?.some((w) => backups?.get(w.walletId) === "pending" && needsItsKeys(w)) === true;
-  // The phrase still to be written down is another wallet's: it is named wherever it is offered and shown,
-  // and what is said of this wallet is its own.
+  // The phrase still to be written down is another wallet's: it is named wherever it is offered and shown.
   const other = unwritten !== walletId ? wallets?.find((w) => w.walletId === unwritten) : undefined;
+  // The wallet shown, where no phrase brings it back whole (settings/wallets.ts): its file or keys are what to keep.
   const own = wallets?.find((w) => w.walletId === walletId);
-  const ownKeys = !!other && !!own && backups?.get(own.walletId) === "pending" && needsItsKeys(own);
-  const why = (unwritten && !ownKeys) || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
-  const failed = unwritten && !ownKeys ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
+  const keysOnly = !!own && backups?.get(own.walletId) === "pending" && needsItsKeys(own);
+  const byPhrase = !!unwritten && !(other && keysOnly);
+  const why = byPhrase || !backups || !wallets ? "lock.pin.lost" : keysOnly ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
+  const failed = byPhrase ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);
