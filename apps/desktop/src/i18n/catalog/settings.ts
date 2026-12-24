@@ -179,6 +179,8 @@ export const settings = {
     /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
     phraseOnly: "Your recovery phrase is this wallet's backup.",
     keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
+    /** Under `keysOnly` on Settings ▸ Backups: that file or those keys are lost, and the wallet still opens. */
+    keysLost: "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It holds your private keys, so keep it safe.",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
@@ -347,8 +349,8 @@ export const settings = {
       "Remove {name} from this computer? To restore it you'll need its recovery phrase (and BIP39 passphrase, if set) or a backup.",
     "removeQuestion@mobile": "Remove {name} from this device? To restore it you'll need its recovery phrase (and extra recovery word, if you added one) or a backup.",
     removeBackupQuestion:
-      "Remove {name} from this computer? Only a backup made before removal can restore it.",
-    "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal can restore it.",
+      "Remove {name} from this computer? Only a backup made before removal, or the file or keys you added it with, can restore it.",
+    "removeBackupQuestion@mobile": "Remove {name} from this device? Only a backup made before removal, or the file or keys you added it with, can restore it.",
     /** A wallet this phone's PIN, biometric or lock protects: no backup file of it opens anywhere else. */
     removePhraseOnlyQuestion: "Remove {name} from this device? Only its recovery phrase (and extra recovery word, if you added one) can bring it back.",
     /** As above, a wallet whose phrase does not hold all of it (Dash Core's) or that has none. */
@@ -365,7 +367,7 @@ export const settings = {
     /** Above the Remove question of an open wallet whose balance (Home's total) is above zero. */
     removeFunded: "{name} holds {amount}. Once it is removed, only its recovery phrase (and BIP39 passphrase, if you set one) or a backup can bring these funds back.",
     "removeFunded@mobile": "{name} holds {amount}. Only its recovery phrase (and extra recovery word, if you added one) or a backup can bring it back.",
-    removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup made beforehand can bring these funds back.",
+    removeFundedBackup: "{name} holds {amount}. Once it is removed, only a wallet backup made beforehand, or the file or keys you added it with, can bring these funds back.",
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
     removeKeepsBackups: "Its automatic backups stay on this computer.",
@@ -683,7 +685,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     /** IOS-009 "Delete All Wallets?". */
     wipeTitle: "Delete all wallet data?",
     wipeMessage:
-      "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, or from a backup you kept; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
+      "Every wallet on this network is removed from this computer: its keys, its recovery phrase, its history and its settings. Your coins stay on the network. A wallet that spends comes back from its recovery phrase, from a backup you kept, or from the file or keys you added it with; a watch-only wallet comes back with its extended public key. A governance proposal you paid for is kept, so it comes back when you add its wallet again.",
     "wipeMessage@mobile": "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase or a backup brings them back.",
     /** Every wallet here opens with this phone's PIN, biometric or lock: the backup files left in the app can't be opened from outside it. */
     wipePhraseOnlyMessage: "Every wallet on this network is removed from this device, with its keys and its recovery phrase. Your coins stay on the network: only the recovery phrase brings them back.",

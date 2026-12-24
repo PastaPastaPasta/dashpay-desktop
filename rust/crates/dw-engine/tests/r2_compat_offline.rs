@@ -942,6 +942,52 @@ fn reveal_grant(
         .id
 }
 
+/// Settings, Backups names the dumpwallet file for a wallet without a phrase, and no other export.
+#[test]
+fn test_qt_109_a_wallet_without_a_phrase_comes_back_from_its_dumpwallet_export_only() {
+    let dir = dw_testutil::private_tempdir();
+    let e = engine(&dir.path().join("a"));
+    let s = open(&e, None);
+    let id = e
+        .block_on(s.import_key_material(
+            KeyMaterial::HdSeed(Zeroizing::new(vec![7; 64])),
+            ImportOptions::default(),
+        ))
+        .unwrap()
+        .wallet_id;
+    let addresses = receive_addresses(&e, &s, id, 5);
+    let export = |format, name: &str| {
+        let path = dir.path().join(name);
+        let grant = reveal_grant(&e, &s, id, Credential::None);
+        e.block_on(s.export_for_core(id, format, path.clone(), grant))
+            .unwrap();
+        path
+    };
+    let dump = export(CoreExportFormat::DumpWallet, "dump.txt");
+    let dat = export(CoreExportFormat::WalletDat, "wallet.dat");
+    let json = export(CoreExportFormat::ImportDescriptorsJson, "import.json");
+
+    let e2 = engine(&dir.path().join("b"));
+    let s2 = open(&e2, None);
+    let refused = e2.block_on(s2.import_wallet_dat(dat, None, ImportOptions::default()));
+    assert!(
+        matches!(&refused, Err(EngineError::NotImplemented(c)) if c == "import_wallet_dat.xprv"),
+        "{refused:?}"
+    );
+    let json = Zeroizing::new(std::fs::read(json).unwrap());
+    let refused = e2
+        .block_on(s2.import_key_material(KeyMaterial::Descriptors(json), ImportOptions::default()));
+    assert!(
+        matches!(&refused, Err(EngineError::NotImplemented(c)) if c == "import_key_material.xprv"),
+        "{refused:?}"
+    );
+    let back = e2
+        .block_on(s2.import_dump_wallet(dump, ImportOptions::default()))
+        .unwrap();
+    assert_eq!(back.wallet_id, id);
+    assert_eq!(receive_addresses(&e2, &s2, id, 5), addresses);
+}
+
 #[test]
 fn test_qt_109_exports_for_dash_qt_read_back() {
     const PHRASE: &str = "abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon abandon about";

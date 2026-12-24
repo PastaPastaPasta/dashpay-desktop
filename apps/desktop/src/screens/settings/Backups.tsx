@@ -24,6 +24,7 @@ import { walletDisplayName } from "../../format/walletName";
 import { useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
+import { needsItsKeys } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { canPickFiles, device } from "../../app/device";
@@ -161,7 +162,8 @@ function PhraseCard({ wallet }: { wallet: WalletSummary | undefined }) {
   if (!wallet) return null;
   return (
     <SettingsCard title={t("settings.backups.cardBackupTitle")} testId="settings-phrase-card">
-      <Hint>{t(wallet.hasMnemonic && !wallet.legacyIssued ? "settings.backups.phraseOnly" : "settings.backups.keysOnly")}</Hint>
+      <Hint>{t(needsItsKeys(wallet) ? "settings.backups.keysOnly" : "settings.backups.phraseOnly")}</Hint>
+      {needsItsKeys(wallet) && <Hint testId="settings-backups-keys-lost">{t("settings.backups.keysLost")}</Hint>}
       {wallet.hasMnemonic && <div className="card-actions">
         <ActionOnPhone icon="key" variant="filledBlue" data-testid="settings-backups-phrase" onClick={() => ui.set({ dialog: "recoveryPhrase", recoveryWallet: wallet.walletId, recoveryBackup: unchecked })}>
           {t(unchecked ? "settings.security.backUpPhrase" : "settings.security.showPhrase")}

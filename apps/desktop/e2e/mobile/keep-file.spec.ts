@@ -39,6 +39,18 @@ const startImport = async (page: Page) => {
   await page.getByTestId("settings-import-run").waitFor();
 };
 
+test("Backups says what to do when that file or those keys are lost", async ({ page }) => {
+  const lost = page.getByTestId("settings-backups-keys-lost");
+  await openPhone(page, "funded");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-phrase-card").waitFor();
+  await expect(lost).toHaveCount(0);
+  await withoutPhrase(page, 1);
+  await expect(lost).toHaveText(
+    "If you no longer have them, make a dumpwallet file (Settings ▸ Advanced ▸ Export for Dash Core). DashPay can import that file. It holds your private keys, so keep it safe.",
+  );
+});
+
 test("a first run that locks during the import says it on Home, once", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-advanced").tap();

@@ -10,6 +10,7 @@ import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
 import { t } from "../i18n";
 import { en } from "../i18n/en";
+import { SHIPPED_LOCALES } from "../i18n/locales";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
 import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
@@ -268,7 +269,7 @@ describe("remove wallet", () => {
       wallet.summary = { ...wallet.summary, ...summary };
       await model.load();
       const question = WalletsText.removeQuestion(model.rows[0]);
-      expect(question).toContain("Only a backup made before removal");
+      expect(question).toContain("Only a backup made before removal, or the file or keys you added it with, can restore it.");
       expect(question).not.toMatch(/recovery phrase/);
     }
     const watch = WalletsText.removeQuestion({ ...row, watchOnly: true });
@@ -301,6 +302,9 @@ describe("remove wallet", () => {
     const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs/.test(key));
     expect(ways.length).toBeGreaterThan(20);
     for (const [key, text] of ways) expect(text, key).not.toMatch(/export/i);
+    for (const { tag, overrides } of SHIPPED_LOCALES)
+      for (const [key, text] of Object.entries(overrides))
+        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message)|dex\.unfinished\.needs)/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {
