@@ -340,7 +340,7 @@ const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout =
 
 export function feePolicy(): FeePolicy {
   return {
-    source: "minimumRelay",
+    source: "recommended",
     minRelayPerKb: MIN_FEE_PER_KB,
     maxCustomPerKb: MAX_FEE_PER_KB,
     maxTxFee: MAX_TX_FEE,

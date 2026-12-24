@@ -3,7 +3,7 @@
 //!
 //! SPV has no fee estimator: every confirmation target pays one fixed rate,
 //! [`RECOMMENDED_FEE_PER_KB`], well above the minimum relay fee. The policy
-//! says so (`FeeSource::MinimumRelay`) instead of inventing per-target rates.
+//! says so (`FeeSource::Recommended`) instead of inventing per-target rates.
 
 use std::collections::{HashMap, HashSet};
 use std::sync::Arc;
@@ -25,7 +25,7 @@ pub const MAX_BROADCAST_RATE_PER_KB: u64 = 10_000_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum FeeSource {
     /// Every target pays the same fixed rate (SPV).
-    MinimumRelay,
+    Recommended,
     /// A dashd `estimatesmartfee` data source (not available in M2).
     NodeEstimate,
 }
@@ -49,7 +49,7 @@ pub struct FeePolicy {
 /// The SPV fee policy: every dash-qt target at the recommended rate.
 pub fn fee_policy() -> FeePolicy {
     FeePolicy {
-        source: FeeSource::MinimumRelay,
+        source: FeeSource::Recommended,
         min_relay_per_kb: MIN_FEE_PER_KB,
         max_custom_per_kb: MAX_FEE_PER_KB,
         max_tx_fee: MAX_TX_FEE,
@@ -232,7 +232,7 @@ mod tests {
     #[test]
     fn test_qt_057_policy_lists_dash_qt_targets_at_the_recommended_rate() {
         let p = fee_policy();
-        assert_eq!(p.source, FeeSource::MinimumRelay);
+        assert_eq!(p.source, FeeSource::Recommended);
         assert_eq!(
             p.targets
                 .iter()
