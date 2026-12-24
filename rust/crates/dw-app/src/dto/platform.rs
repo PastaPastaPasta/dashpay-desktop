@@ -563,6 +563,9 @@ impl From<DispatchResolved> for DispatchSettled {
 pub enum StartupStatus {
     NotRun,
     Starting,
+    /// It ended unanswered before the masternode list came; the engine runs
+    /// it again then.
+    WaitingForNetwork,
     Ready,
     NoIdentity,
     PartialNoIdentity,
@@ -575,7 +578,7 @@ pub enum StartupStatus {
 }
 
 mirror_enum!(engine::StartupStatus => StartupStatus {
-    NotRun, Starting, Ready, NoIdentity, PartialNoIdentity, DiscoveryFailed,
+    NotRun, Starting, WaitingForNetwork, Ready, NoIdentity, PartialNoIdentity, DiscoveryFailed,
     PartialAccountsPending, SeedBindingUnverified, IdentityScanIncomplete, IdentityUnsettled
 });
 

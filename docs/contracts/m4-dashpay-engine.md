@@ -3355,6 +3355,7 @@ pub enum NoIdentityReason {
 pub enum StartupStatus {
     NotRun,
     Starting,
+    WaitingForNetwork,
     Ready,
     NoIdentity,
     PartialNoIdentity,
@@ -3888,8 +3889,10 @@ The shapes are in §3. What they mean, where the name does not say:
 - **`DashPayStatus.NoIdentity{reason}`.** `None` means the user can join. `WatchOnly`: the wallet has no keys
   ("This wallet can't use DashPay because it has no keys"). `WaitingForSync`: Core or masternode sync has not finished,
   so Join is disabled (F1, DASHPAY §2.2 rule 5).
-- **`StartupStatus`.** The library's seven `WalletStartupStatus` values plus our own `NotRun`, `Starting` and
-  `IdentityUnsettled`: the bring-up ran with a locked vault and no signers ("identity unsettled", §3.2) and runs again
+- **`StartupStatus`.** The library's seven `WalletStartupStatus` values plus our own `NotRun`, `Starting`,
+  `WaitingForNetwork` and `IdentityUnsettled`. `WaitingForNetwork`: the bring-up ended unanswered before SPV had the
+  masternode list, which strict trust checks Platform's proofs against, and runs again once it is in; never with the
+  trusted service's quorum keys. `IdentityUnsettled`: the bring-up ran with a locked vault and no signers ("identity unsettled", §3.2) and runs again
   at the first unlock.
 - **`unverified`** on `IdentitySummary`, `ContactSummary`, `UserHit` and `ScannedContact` (DEC-125, positive
   provenance): once the trusted-quorum fallback has served a read in this installation (a persisted latch, the
@@ -4742,7 +4745,7 @@ renames or reshapes them takes the next version bump:
       wallet whose bring-up Platform's proof of no identity (7 days) had skipped held its registrations at `Sync`
       the same way, restarts included.
     - **The hold.** Once SPV has synced, a bring-up running or ended without the seed's identity indexes
-      (`Starting`, `NotRun`, `PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) holds a funding at
+      (`Starting`, `WaitingForNetwork`, `NotRun`, `PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) holds a funding at
       `Startup`, never `Network`. A registration run waits there in the run with its lease, polling every 5 s, as it
       waits at `Sync`; a run that does not wait (Finish transfers) parks. `IdentityUnsettled` still parks at
       `Unlock`. `top_up` held there is `platform.unavailable`.

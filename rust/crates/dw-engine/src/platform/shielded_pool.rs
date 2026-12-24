@@ -6721,7 +6721,10 @@ impl ShieldedLib for PwShielded {
     fn startup_running(&self) -> bool {
         use super::startup::StartupStatus as S;
         let startup = self.pw.session.dashpay_startup(&self.pw.wallet_id);
-        matches!(startup.map(|s| s.startup), Ok(S::NotRun | S::Starting))
+        matches!(
+            startup.map(|s| s.startup),
+            Ok(S::NotRun | S::Starting | S::WaitingForNetwork)
+        )
     }
 
     fn spv_running(&self) -> bool {

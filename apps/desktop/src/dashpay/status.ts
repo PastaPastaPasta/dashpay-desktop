@@ -103,8 +103,8 @@ export interface StatusInputs {
   deviceUnlocked?: boolean;
   /** Sync progress (0–100) while syncing, else `null`. */
   syncPercent: number | null;
-  /** The Dash network has not synced far enough for Platform's answers (format/syncItems.ts). */
-  awaitsNetwork: boolean;
+  /** The Dash network does not run, and DashPay looks again only while it does. */
+  networkStopped: boolean;
   /** A contest's end (UNIX s) as the screen shows a date. */
   date: (secs: number) => string;
   /** Duffs with the unit. */
@@ -346,7 +346,8 @@ function unlockAction(lock: LockStateName | undefined, deviceUnlocked?: boolean)
 }
 
 /** S3–S6: DashPay has not said whether the wallet has an identity (BL-153 D2, D16). */
-function startupCard(startup: StartupStatus, lock: LockStateName | undefined, awaitsNetwork: boolean, deviceUnlocked = false): CardModel {
+function startupCard(startup: StartupStatus, lock: LockStateName | undefined, networkStopped: boolean, deviceUnlocked = false): CardModel {
+  const waits = () => card("waitsForNetwork", "quiet", COPY.looking.title, [t("shell.sync.items.network")]);
   switch (startup) {
     case "notRun":
       return card("notStarted", "quiet", COPY.notStarted.title, [COPY.notStarted.message]);
@@ -357,11 +358,13 @@ function startupCard(startup: StartupStatus, lock: LockStateName | undefined, aw
     // The identity's keys do not check against the seed: a restart does not change that.
     case "seedBindingUnverified":
       return card("lookFailed", "problem", COPY.unverified.title, [COPY.unverified.message]);
+    case "waitingForNetwork":
+      return waits();
     case "discoveryFailed":
     case "identityScanIncomplete":
     case "partialNoIdentity":
-      return awaitsNetwork
-        ? card("waitsForNetwork", "quiet", COPY.looking.title, [t("shell.sync.items.network")])
+      return networkStopped
+        ? waits()
         : card("lookFailed", "problem", COPY.lookFailed.title, [t("dashpay.card.looksAgainShortly")]);
     case "partialAccountsPending":
       return card("lookFailed", "problem", COPY.lookFailed.title, [COPY.lookFailed.message]);
@@ -458,7 +461,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     case undefined:
       return null;
     case "startupIncomplete":
-      return startupCard(s.startup, i.lock, i.awaitsNetwork, i.deviceUnlocked);
+      return startupCard(s.startup, i.lock, i.networkStopped, i.deviceUnlocked);
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {

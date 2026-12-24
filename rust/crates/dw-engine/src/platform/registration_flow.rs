@@ -3669,6 +3669,7 @@ pub(crate) fn startup_hold(startup: StartupStatus) -> Option<RegistrationWait> {
         S::IdentityUnsettled => Some(RegistrationWait::Unlock),
         S::NotRun
         | S::Starting
+        | S::WaitingForNetwork
         | S::PartialNoIdentity
         | S::DiscoveryFailed
         | S::IdentityScanIncomplete => Some(RegistrationWait::Startup),
