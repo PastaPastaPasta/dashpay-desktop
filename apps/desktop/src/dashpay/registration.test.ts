@@ -400,6 +400,9 @@ describe("refusals of a start", () => {
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: 600 }), amount)).toBe(
       "The earlier registration's payment was sent less than an hour ago. Try again in 10 minutes.",
     );
+    expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: 25 * 3600 }), amount)).toBe(
+      "The earlier registration's payment may still go through. Try again in 25 hours.",
+    );
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: null }), amount)).toMatch(/can't yet tell/);
     expect(startErrorText(appError("name.taken"), amount)).toBe("Username taken. Choose another one.");
     expect(startErrorText(appError("registration.identity_found"), amount)).toMatch(/already has a DashPay identity.*Nothing was paid\.$/);

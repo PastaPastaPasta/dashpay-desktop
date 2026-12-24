@@ -85,7 +85,7 @@
 //!
 //! **The lock the wallet recorded.** The step's own lock may stand in the
 //! wallet as a payment that is not ChainLocked (dash-spv records what it
-//! sends), and the "When" refusal would then wait for it forever if no
+//! sends; after a restart the history alone may hold it), and the "When" refusal would then wait for it forever if no
 //! peer took it. While it is only in the mempool (one mined or
 //! InstantSend-locked waits for its ChainLock as any other), Resolve
 //! abandons it first, as an Activity Abandon would, for the step's own
@@ -97,8 +97,8 @@
 //! (`crate::rescan_hold`), so it is refused `LockAbandoned`. Once they are
 //! back, Resolve again builds the self-spend from them. A resume of the
 //! lock in between sends it again; the wallet keeps it abandoned, and the
-//! next Resolve asks the stop again. The preview prices
-//! nothing for such a step: it is refused `SpendUnsettled`.
+//! next Resolve asks the stop again. The preview prices nothing for such a
+//! step: it is refused `OwnLockUnconfirmed`, which says that Resolve abandons.
 //!
 //! The facade call under Tools ▸ Repair is DP1-02's (m4 contract,
 //! "Tools ▸ Repair ... gets a facade call; engine-internal until then").
@@ -113,7 +113,7 @@ use super::mode_b::StuckFundingRefusal;
 use crate::coinjoin::CoinJoinFailure;
 use crate::coins::UnsettledSpend;
 use crate::platform::flows::is_funding_step;
-use crate::send::{BroadcastOutcome, CoinSource, Recipient, TxDraft};
+use crate::send::{BroadcastOutcome, CoinSource, FeeMode, MIN_FEE_PER_KB, Recipient, TxDraft};
 use crate::{EngineError, NetworkSession, WalletId};
 
 impl From<StuckFundingRefusal> for EngineError {
@@ -154,8 +154,8 @@ impl NetworkSession {
     /// The self-spend's draft (module doc): the funding accounts' coins
     /// [`funding_repair_coins`] picks to a fresh receive address, the fee
     /// subtracted, with the tracked locks' inputs exempt. Abandons nothing:
-    /// a step whose own lock the wallet recorded unsettled is refused
-    /// `SpendUnsettled` here.
+    /// a step whose own lock the wallet recorded in no block is refused
+    /// `OwnLockUnconfirmed` here.
     pub(crate) async fn stuck_funding_draft(
         self: &Arc<Self>,
         wallet_id: WalletId,
@@ -168,6 +168,65 @@ impl NetworkSession {
     /// abandons the step's own locks the wallet recorded unsettled (module
     /// doc, "The lock the wallet recorded") and is refused `LockAbandoned`.
     pub(crate) async fn stuck_funding_draft_as(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        resolve: bool,
+    ) -> Result<Arc<TxDraft>, EngineError> {
+        let drafted = self.stuck_draft(wallet_id, step, resolve).await;
+        let Err(EngineError::StuckFunding(StuckFundingRefusal::LockInputsSpent(lock))) = &drafted
+        else {
+            return drafted;
+        };
+        let lock = *lock;
+        match self.coins_uncounted(wallet_id, step, lock).await {
+            true => Err(StuckFundingRefusal::LockCoinsUncounted(lock).into()),
+            false => drafted,
+        }
+    }
+
+    /// Whether `lock` of `step` was stopped and the wallet only doesn't count its
+    /// coins yet: it knows the payment that made one, in a block, and no spend
+    /// of it. One by another device that pays nothing back is not recorded while
+    /// the coin is not counted.
+    async fn coins_uncounted(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        lock: Txid,
+    ) -> bool {
+        let Ok(check) = (self.leases).check_stuck_funding_for_repair(wallet_id, step) else {
+            return false;
+        };
+        let coins: HashSet<OutPoint> = (check.locks.into_iter())
+            .filter(|(txid, _)| *txid == lock)
+            .flat_map(|(_, inputs)| inputs)
+            .collect();
+        let unspent = self.hub.history.read(&wallet_id, |txs| {
+            let mined = |t: &Txid| txs.get(t).is_some_and(|e| e.context.block_info().is_some());
+            let spends = |i: &dashcore::TxIn| coins.contains(&i.previous_output);
+            txs.get(&lock).is_some_and(|e| e.is_abandoned())
+                && coins.iter().any(|c| mined(&c.txid))
+                && !(txs.values()).any(|e| !e.is_abandoned() && e.tx.input.iter().any(spends))
+        });
+        if !unspent {
+            return false;
+        }
+        let this = Arc::clone(self);
+        let uncounted = self.on_runtime(async move {
+            let _op = this.enter().await?;
+            let wallet = this.wallet(&wallet_id).await?;
+            let counted = {
+                let info = crate::wallet_read::info_of(&wallet).await?;
+                let accounts = info.core_wallet.accounts.all_funding_accounts();
+                (accounts.iter()).any(|a| coins.iter().any(|c| a.utxos.contains_key(c)))
+            };
+            Ok(!counted && (this.finally_spent(wallet_id, &wallet, &coins).await).is_empty())
+        });
+        uncounted.await.unwrap_or(false)
+    }
+
+    async fn stuck_draft(
         self: &Arc<Self>,
         wallet_id: WalletId,
         step: &str,
@@ -204,13 +263,23 @@ impl NetworkSession {
             // them again under its own, so a coin locked in between is
             // refused there (`send.outpoint_unavailable`).
             let fence = this.coin_fence(wallet_id).await?;
-            let unsettled = crate::coins::unsettled_spends(
-                &crate::wallet_read::info_of(&wallet).await?.core_wallet,
-            );
             let own: BTreeSet<Txid> = rows.iter().map(|(t, _)| *t).collect();
-            if let Some((&txid, &state)) = unsettled.iter().find(|(t, state)| {
-                !resolve || **state != UnsettledSpend::Mempool || !own.contains(*t)
-            }) {
+            let info = crate::wallet_read::info_of(&wallet).await?;
+            let mut unsettled = crate::coins::unsettled_spends(&info.core_wallet);
+            // key-wallet holds none of the unconfirmed ones an earlier session
+            // recorded, the history does.
+            for lock in &own {
+                let held = this.hub.history.get(&wallet_id, lock);
+                if let Some(state) = held.and_then(|e| e.unsettled_spend())
+                    && !crate::coins::tx_chain_locked(&info.core_wallet, lock)
+                {
+                    unsettled.entry(*lock).or_insert(state);
+                }
+            }
+            drop(info);
+            if let Some((&txid, &state)) = (unsettled.iter())
+                .find(|(t, state)| **state != UnsettledSpend::Mempool || !own.contains(*t))
+            {
                 let reason = if !resolve && state == UnsettledSpend::Mined && own.contains(&txid) {
                     StuckFundingRefusal::OwnLockUnfinalized(txid)
                 } else {
@@ -220,6 +289,9 @@ impl NetworkSession {
             }
             let locks: BTreeSet<Txid> = unsettled.into_keys().collect();
             if let Some(lock) = locks.first().copied() {
+                if !resolve {
+                    return Err(StuckFundingRefusal::OwnLockUnconfirmed(lock).into());
+                }
                 // Refused under the write lock (it settled meanwhile, or
                 // something else of the wallet spends it): wait as for any
                 // unsettled spend.
@@ -305,6 +377,8 @@ impl NetworkSession {
             let outpoints = outpoints.into_iter().collect();
             let address = wallet.core().next_receive_address_for_account(0).await?;
             let draft = this.new_draft(wallet_id, exempt, coinjoin)?;
+            // As the lock it replaces pays (`fees::ASSET_LOCK_FEE_PER_KB`).
+            draft.set_fee(FeeMode::PerKb(MIN_FEE_PER_KB))?;
             draft.set_source(CoinSource::Outpoints(outpoints))?;
             draft.set_recipients(vec![Recipient {
                 address: address.to_string(),

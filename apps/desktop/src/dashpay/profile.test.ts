@@ -156,6 +156,9 @@ describe("credits (IOS-069, AND-078)", () => {
       ["cc", PROFILE_COPY.pending.unknown, true],
       ["ee", PROFILE_COPY.pending.unknown, true],
     ]);
+    // Proved unused since, the answer is out of date.
+    const later = creditsModel(alice(), credits({ pending: [lock({ txid: "ee", proved: true, provedUnused: true })], answeredUnknown: new Set(["ee"]) }));
+    expect(later.pending.map((p) => [p.line, p.arrived])).toEqual([[PROFILE_COPY.pending.proved, false]]);
     expect(m.pending[0].title).toBe("Top-up of 0.05 tDASH pending");
     expect(m.topUp).toEqual({ disabled: true, reason: PROFILE_COPY.credits.pendingFirst, primary: false });
   });

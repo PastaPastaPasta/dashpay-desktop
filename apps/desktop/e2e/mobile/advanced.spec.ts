@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { FIXTURE_NOW } from "../../src/fixture/wallet";
-import { armed, trackPageErrors } from "../helpers";
+import { armed, authorize, trackPageErrors } from "../helpers";
 import { fromMore, horizontalOverflow, openPhone, pickDate, settle } from "./phone";
 
 // The expert screens as phone screens: Governance's rows and stacked sheets, Repair by date with
@@ -119,6 +119,22 @@ test("Repair rescans from a plain choice and shows the block it starts at", asyn
   await expect(page.getByTestId("repair-progress")).toBeVisible();
   await noSideways(page);
   expect(errors).toEqual([]);
+});
+
+test("Repair's refusal keeps a transaction's number on the screen", async ({ page }) => {
+  await openPhone(page, "dashpay-top-up-stuck", "light", "&fail=resolve_stuck_funding:stuckFunding");
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-resolve-topup/0-1/funding").tap();
+  await authorize(page, page.getByTestId("repair-confirm-ok"));
+  const outcome = page.getByTestId("repair-outcome");
+  await expect(outcome).toContainText("isn't final on the network yet");
+  await settle(page);
+  const [text, edge] = await outcome.evaluate((el) => {
+    const range = document.createRange();
+    range.selectNodeContents(el);
+    return [range.getBoundingClientRect().right, el.getBoundingClientRect().right];
+  });
+  expect(text).toBeLessThanOrEqual(edge + 1);
 });
 
 test("Repair keeps Reset chain data behind Advanced, and asks before it resets", async ({ page }) => {

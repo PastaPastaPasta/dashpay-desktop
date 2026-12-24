@@ -79,7 +79,7 @@ mod payments;
 #[cfg(test)]
 mod payments_tests;
 mod platform_addresses;
-mod platform_fund;
+pub(crate) mod platform_fund;
 #[cfg(test)]
 mod platform_fund_tests;
 pub(crate) mod platform_moves;

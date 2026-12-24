@@ -8659,6 +8659,36 @@ fn a_shield_failing_after_its_signature_stays_possibly_sent() {
     }
 }
 
+/// While an earlier shield may have been sent, its coins are what the next
+/// one lacks: the quote's refusal names that shield, which Repair settles.
+#[test]
+fn a_shield_short_of_coins_an_earlier_one_holds_names_that_one() {
+    let refusals = [
+        ShieldedError::FundingInsufficient {
+            needed: 2,
+            available: 1,
+        },
+        ShieldedError::CoinsLocked,
+        ShieldedError::BelowMinimum { min: 1, max: None },
+    ];
+    let named = |fx: &Fixture, refused: ShieldedError| {
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        (fx.engine.block_on(pool::or_stuck(&s, wallet, refused))).code()
+    };
+    let fx = Fixture::new(0);
+    for refused in refusals.clone() {
+        let code = refused.code();
+        assert_eq!(named(&fx, refused), code, "no earlier one");
+    }
+    let lib = Arc::new(FakeShielded::default());
+    *lib.funder.lock().unwrap() = Some((Arc::downgrade(&fx.s), fx.wallet));
+    *lib.fund_end.lock().unwrap() = Some(FundEnd::Unknown);
+    assert_eq!(code(shield_with(&fx, &lib)), "platform.broadcast_unknown");
+    let codes = refusals.map(|refused| named(&fx, refused));
+    let stuck = "platform.broadcast_unknown";
+    assert_eq!(codes, [stuck, stuck, "shielded.below_minimum"]);
+}
+
 /// A shield whose signed lock the library refused to send, and dropped,
 /// ends as not sent: no coin held, nothing to repair, and the next shield
 /// goes through on the same step.

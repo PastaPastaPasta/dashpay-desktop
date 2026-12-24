@@ -708,7 +708,8 @@ call permit when its task lands.
   its marker (an earlier funding's). A ChainLocked self-spend reads `NotSent` over a `Built`/`Broadcast` row.
 - The catch-up's pass (H6 part 2) runs after SPV starts, on every peers 0 → >0, after a journal write succeeds
   following a failed one, and when a wallet is opened; a row stops blocking once its library attempt returned,
-  whatever the result. A stop disarms the passes; a closed wallet's rows block again until its reopen's pass.
+  whatever the result. A stop ends and disarms the passes: a row not yet resumed this
+  session still blocks until the next start's pass. A closed wallet's rows block again until its reopen's pass.
 - Repair's self-spend spends every spendable coin of the funding accounts, the tracked locks' inputs exempt from
   their reservation on this path only, to a fresh receive address. It is refused while any spend of the funding
   accounts' coins is not ChainLocked, and unless it takes an input of every lock the step's calls signed (row or
@@ -809,7 +810,9 @@ call permit when its task lands.
   `NotSent` and is refused `Step(Some(NotSent))` by its standing marker. Hence H12's exception (§5.7).
 - **Repair's refusals are typed** (review Opus O-5): `EngineError::StuckFunding(StuckFundingRefusal)`
   (`stuck_funding`), with `StuckFundingRefusal::code()` per refusal and `retry_later()` for those that pass unaided
-  (`rows_unknown`, `call_running`, `spend_unsettled`, `journal_unavailable`; O-13b). `lock_inputs_spent` reads "asset
+  (`rows_unknown`, `call_running`, `spend_unsettled`, `journal_unavailable`; O-13b). `lock_coins_uncounted` is a lock
+  that Repair stopped and whose coins the wallet doesn't count, though nothing spent them: key-wallet credits a coin that
+  became final this session only at the next load, so a restart is the way out. `lock_inputs_spent` reads "asset
   lock …: every coin it spends is already spent", and with `no_known_lock` is the lasting case DP1-02's copy
   explains (nothing else is blocked, the other funds are free, a new registration can start, the draft resolves if
   its lock appears).
@@ -950,8 +953,14 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   transaction never seen, and every coin it spends still unspent; or one of those coins spent by another ChainLocked
   transaction. It runs before each quote and funding, and in the background while the session is open: each minute, and
   up to an hour apart while a step stays. A lock a peer took is mined within minutes, so what is left is a peer that
-  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197, and
-  top-ups to Repair.
+  kept it from everyone for a day: it then moves the coins to the wallet's own Platform side, or, for a payment, to its own Shielded balance. Registrations are left to DEC-197. A
+  top-up is settled by the ChainLocked spend alone, after which no coin of its lock is left for Repair's self-spend
+  either; the day's wait leaves it to Repair. That spend counts too when the wallet recorded the lock as sent: the
+  library drops the lock's row when the block arrives (`remove_tracked_asset_locks_for_swept`), and the engine drops the
+  row of a payment that Repair stopped or an earlier run sent, which the library no longer holds
+  (`drop_overtaken_locks`). The background look then abandons the lock's payment too, on the same evidence
+  (`abandon_overtaken_payments`), so that the coins the other payment left come back. One that pays nothing to
+  the wallet is in no history; the store's block spends name it, read under the ChainLock on the current header chain.
   Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
   can still spend them.
 - A catch-up resume that returned an error stops blocking the funding gate, as any returned attempt (review L-1).
@@ -2395,6 +2404,20 @@ guards. A flow aborted after the drain is outside every permit, or inside an exp
 session. The journal is closed last, after the manager's shutdown: it is per network, so switching networks closes
 one journal and opens the other. E0-05 owns the cancelation of the bring-up task. This design adds only the lease
 steps.
+
+**Quit.** The app's exit closes every session, with a limit (issue 426):
+1. every encrypted vault locks before the first close and stays locked, also when an unlock is under way
+   (`Vault::end_unlocks`). It is `lock_vault`'s gate and freeze (§8.1): a call admitted before it keeps its permit
+   and ends in the drain, and one that needs another signature then fails `Locked`, as at any lock;
+2. the sessions close as above. The app waits 90 s for that (`QUIT_LIMIT`): the library's own shutdown
+   budgets together (about 86 s), and longer than H and dash-spv's 65 s acceptance wait together, so a payment going out at the quit still gets its message and address-book entry;
+3. on the desktop the process ends itself five seconds later, should the rest of the exit be stuck.
+
+What is still running at the limit ends as a crash would end it (the `kill9` tests). A payment, an asset lock or a
+Shielded spend, or the mark that it may have gone out, is on disk before the hand-off (I1, H-03), so the next start
+resends or settles it. A credit transfer, a withdrawal from an identity, a contact request, a profile change and a
+transition approved for an app keep no record of their own: Platform decides whether they happened, and the next start
+reads it there, as after any quit.
 
 ### 8.6 Other revocations and epoch changes
 

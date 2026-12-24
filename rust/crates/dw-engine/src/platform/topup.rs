@@ -650,6 +650,7 @@ async fn apply<L: TopUpLib>(
         }
         Ok(Applied::Taken) => {
             tracing::warn!(%outpoint, "Platform reports a top-up's lock taken, unproved; it stays pending");
+            restored_locks::forget_unused(session, wallet, outpoint);
             TopUpState::ConsumptionUnknown {
                 balance: balance_of(lib, identity).await,
             }
@@ -686,6 +687,7 @@ pub(crate) async fn pending<L: TopUpLib>(
     lib: &L,
 ) -> Result<Vec<PendingTopUp>, PlatformError> {
     let identities = lib.identities().await?;
+    let unused = session.platform.identity_checks.unused(wallet);
     let mut out: Vec<PendingTopUp> = (open_locks(session, wallet, lib).await?.into_iter())
         .map(|(l, standing)| PendingTopUp {
             txid: l.outpoint.txid.to_string(),
@@ -694,6 +696,7 @@ pub(crate) async fn pending<L: TopUpLib>(
             duffs: l.amount,
             proved: l.status.has_proof(),
             consumption_unknown: standing == Standing::ConsumptionUnknown,
+            proved_unused: unused.contains(&l.outpoint),
         })
         .collect();
     out.sort_by(|a, b| (a.identity_index, &a.txid).cmp(&(b.identity_index, &b.txid)));

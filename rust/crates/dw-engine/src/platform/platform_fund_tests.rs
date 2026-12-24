@@ -3912,4 +3912,4 @@ fn fund_and_resume_report_queued_and_activity_upgrades_with_sent_evidence() {
 #[cfg(unix)]
 mod kill9;
 
-mod unsent;
+pub(in crate::platform) mod unsent;

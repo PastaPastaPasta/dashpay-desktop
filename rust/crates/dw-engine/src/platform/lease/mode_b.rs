@@ -433,7 +433,7 @@ pub(crate) trait TrackedLocks: Send + Sync + 'static {
     /// Whether the wallet's store holds a row of lock `txid` on disk,
     /// whatever its status; `None` when it cannot be read.
     async fn stored(&self, _wallet: WalletId, _txid: Txid) -> Option<bool> {
-        Some(false)
+        None
     }
 }
 
@@ -972,12 +972,23 @@ pub enum StuckFundingRefusal {
     SpendUnsettled(Txid),
     #[error("the move's own asset lock {0} is mined and not ChainLocked yet")]
     OwnLockUnfinalized(Txid),
+    /// The preview's refusal while only the step's own lock is in the way,
+    /// recorded by the wallet and in no block: Resolve abandons it
+    /// (`LockAbandoned`), and signs nothing.
+    #[error("the move's own asset lock {0} is recorded and in no block yet")]
+    OwnLockUnconfirmed(Txid),
     /// A lock a call of the step signed, or a tracked `Built` or
     /// `Broadcast` lock of the step, spends no coin the self-spend can
     /// take, so the self-spend would not conflict with it (review Opus O-5:
     /// the signed lock's row may be gone).
     #[error("asset lock {0}: every coin it spends is already spent")]
     LockInputsSpent(Txid),
+    /// This lock of the step was stopped, and the wallet doesn't count its coins
+    /// yet though nothing spent them: key-wallet credits a coin a rescan finds
+    /// again only at the next load where its own payment became final this
+    /// session.
+    #[error("asset lock {0}: the wallet does not count its coins yet")]
+    LockCoinsUncounted(Txid),
     /// The step's own lock, which the wallet recorded as a payment that is
     /// not ChainLocked, was abandoned by Repair (its rebroadcast stopped):
     /// the coins it spent come back after the rescan every abandon runs
@@ -1019,8 +1030,11 @@ impl StuckFundingRefusal {
             Self::NoMarker => "no_marker",
             Self::CallRunning => "call_running",
             Self::JournalUnavailable => "journal_unavailable",
-            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) => "spend_unsettled",
+            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) | Self::OwnLockUnconfirmed(_) => {
+                "spend_unsettled"
+            }
             Self::LockInputsSpent(_) => "lock_inputs_spent",
+            Self::LockCoinsUncounted(_) => "lock_coins_uncounted",
             Self::LockAbandoned(_) => "lock_abandoned",
             Self::MissesSignedLock(_) => "misses_signed_lock",
             Self::UnattributedLock(_) => "unattributed_lock",
@@ -1030,7 +1044,7 @@ impl StuckFundingRefusal {
 
     /// Whether the same Repair may succeed later with nothing done by the
     /// user (review Opus O-13b): the rows are read, the call ends, the
-    /// spend is ChainLocked, the journal comes back.
+    /// spend is ChainLocked, the journal comes back, the app starts again.
     pub fn retry_later(&self) -> bool {
         matches!(
             self,
@@ -1038,7 +1052,9 @@ impl StuckFundingRefusal {
                 | Self::CallRunning
                 | Self::SpendUnsettled(_)
                 | Self::OwnLockUnfinalized(_)
+                | Self::OwnLockUnconfirmed(_)
                 | Self::LockAbandoned(_)
+                | Self::LockCoinsUncounted(_)
                 | Self::JournalUnavailable
         )
     }

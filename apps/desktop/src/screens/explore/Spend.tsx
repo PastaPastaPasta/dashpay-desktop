@@ -25,6 +25,9 @@ import { FavoriteStar } from "../giftCards/FavoriteStar";
 import { merchantSections, useGiftFavorites } from "../giftCards/favorites";
 import { MerchantLogo } from "../giftCards/MerchantLogo";
 import { SUPPORTED_COUNTRIES, type UnifiedMerchant } from "../giftCards/model";
+import { useGiftSellers } from "../giftCards/sellers";
+import { GiftServicesSheet } from "../services/ServicesSheet";
+import { sellersRefused, setSellersRefused } from "../../services/agreed";
 import { useGiftCardsAutoOn } from "./giftAutoOn";
 import { MapBox, mapSupported, type MapPoint } from "./map/MapBox";
 import { MerchantDetailView, MerchantPlaces, type GiftActions } from "./MerchantDetail";
@@ -85,8 +88,15 @@ export function SpendTab({
   const [buyRun, setBuyRun] = useState(0);
   const [unit] = useState(() => distanceUnit());
   const distance = useDistance();
-  // The first time the list shows on a network, gift cards turn on (giftAutoOn.ts).
-  useGiftCardsAutoOn(network, true);
+  // Until the user agrees to the gift card sellers, Stores is the directory alone. It asks by itself
+  // once; after a no, a gift card's button asks again. Agreed, the sellers turn on (giftAutoOn.ts).
+  const { sellers, ask } = useGiftSellers(network);
+  const [asking, setAsking] = useState(() => ask && !sellersRefused(net));
+  // Also when a seller not yet agreed to was turned on in Settings, once Stores shows again.
+  useEffect(() => {
+    if (ask && !sellersRefused(net)) setAsking(true);
+  }, [ask, net]);
+  useGiftCardsAutoOn(network, !ask);
   const catalog = useGiftCatalog(wallet, network);
   const spotKey = spot ? `${spot.at.lat},${spot.at.lon}` : "";
   useEffect(() => {
@@ -105,7 +115,7 @@ export function SpendTab({
   const needsPlace = scope === "nearby" && !spot;
   const locatingPlace = needsPlace && (locating || shouldAutoLocateExplore());
   useEffect(() => {
-    if (!needsPlace || shellCovered || gateClosed || lockUnconfirmed()) return;
+    if (!needsPlace || asking || shellCovered || gateClosed || lockUnconfirmed()) return;
     const ready = () => document.visibilityState === "visible" && !isShellCovered() && !walletGateClosed() && !lockUnconfirmed();
     const run = () => {
       if (!ready()) return;
@@ -119,7 +129,7 @@ export function SpendTab({
       document.removeEventListener("visibilitychange", run);
       window.removeEventListener("focus", run);
     };
-  }, [needsPlace, shellCovered, gateClosed]);
+  }, [needsPlace, asking, shellCovered, gateClosed]);
   const at = scope === "online" ? null : (spot?.at ?? null);
   const activeBounds = scope === "online" ? null : mapBounds;
   const perLocation = isPerLocation(scope, query, activeBounds);
@@ -219,6 +229,7 @@ export function SpendTab({
   const giftActions = (row: StoreRow | null): GiftActions => ({
     offer: row?.gift ?? null,
     loading: catalog.loading,
+    ask: ask ? () => setAsking(true) : null,
     piggySignIn: catalog.piggySupported && !catalog.piggySignedIn ? () => setAccountsOpen(true) : null,
     onBuy: (m) => buy(m, row?.directory ?? null),
   });
@@ -447,6 +458,16 @@ export function SpendTab({
         <Sheet title={selectedRow.name} onClose={() => setChosen(null)} width="large" testId="explore-merchant-sheet">
           <MerchantDetailView net={net} id={selectedRow.directory.merchantId} at={at} gift={giftActions(selectedRow)} focused={focusLocation ? selectedRow.directory.nearest : null} inSheet />
         </Sheet>
+      )}
+      {asking && ask && (
+        <GiftServicesSheet
+          sellers={sellers}
+          onAgreed={() => setAsking(false)}
+          onClose={() => {
+            setSellersRefused(net, true);
+            setAsking(false);
+          }}
+        />
       )}
       {accountsOpen && <GiftAccountsSheet wallet={wallet} catalog={catalog} onClose={() => setAccountsOpen(false)} />}
       {placeOpen && <PlaceSheet net={net} onPick={() => setMapBounds(null)} onClose={() => setPlaceOpen(false)} />}

@@ -784,7 +784,7 @@ impl DashPay {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
             session.settle_unsent_fundings(wallet).await;
-            match amount {
+            let quote = match amount {
                 FundAmount::Duffs { duffs } => pool::shield_quote(&session, &lib, duffs).await,
                 FundAmount::All | FundAmount::QuotedAll { .. } => {
                     pool::shield_max_quote(&session, wallet, &lib, false).await
@@ -792,6 +792,10 @@ impl DashPay {
                 FundAmount::AllWithMixed => {
                     pool::shield_max_quote(&session, wallet, &lib, true).await
                 }
+            };
+            match quote {
+                Err(refused) => Err(pool::or_stuck(&session, wallet, refused).await),
+                quote => quote,
             }
         })
         .await

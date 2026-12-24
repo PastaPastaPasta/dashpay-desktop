@@ -127,7 +127,7 @@ export interface PlatformWorld {
   nextFund: FundResult;
   /** An add's payment may have been sent: the next ones are refused `platform.broadcast_unknown` until
    * Repair settles it. */
-  fundUnknown?: boolean;
+  fundUnknown?: boolean | "recorded" | "stopped" | "uncounted";
   /** An add left waiting for its proof gets it this long after (ms): it turns ready. */
   fundProofAfterMs?: number;
   /** When each waiting add gets its proof (ms since the epoch). */
@@ -935,7 +935,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
     // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
-    world.pending.networkChoice = { chosen: network, saved: true };
+    if (!world.networkSwitch?.saveFails) world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },

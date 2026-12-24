@@ -1,6 +1,7 @@
 import type { Message } from "../core";
 
 export const it: Record<string, Message> = {
+  "services.continue": "Continua", "services.swap.title": "Chi vede il tuo scambio", "services.swap.detailsTitle": "Monete, importo e indirizzi", "services.swap.details": "NEAR Intents li vede. Quando vendi, può vederli anche Maya.", "services.swap.ipTitle": "Il tuo indirizzo IP", "services.swap.ip": "Entrambi lo vedono appena continui.", "services.swap.publicTitle": "Lo scambio è pubblico", "services.swap.public": "Chiunque può collegare i tuoi Dash all’altro indirizzo.", "services.giftCards.title": "Chi vede il tuo ordine", "services.giftCards.emailTitle": "La tua email", "services.giftCards.email": "Va al venditore da cui compri.", "services.giftCards.orderTitle": "Il tuo ordine e pagamento", "services.giftCards.order": "Lo stesso venditore. Alcuni ricevono anche un indirizzo di rimborso.", "services.giftCards.ipTitle": "Il tuo indirizzo IP", "services.giftCards.ip": "Ogni venditore lo vede, anche mentre sfogli.", "services.giftCards.ipBitrefill": "Ogni venditore lo vede, anche mentre sfogli. Bitrefill vede anche il tuo Paese.", "services.giftCards.choose": "Scegli i venditori",
   "shell.sidebar.updateAvailable": "Aggiornamento disponibile", "shell.sidebar.restartToUpdate": "Riavvia per aggiornare",
   "components.date.at": "{date} alle ore {time}",
   "common.cancel": "Annulla", "common.save": "Salva", "common.listSeparator": ", ",

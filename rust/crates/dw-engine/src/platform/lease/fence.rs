@@ -867,6 +867,9 @@ const SIGNED_WRITE_BACKOFF: Duration = Duration::from_millis(50);
 /// release (`unsent.rs`), so a chain view that is behind does not shorten one.
 const MAX_TIP_AGE: u64 = 7 * 24 * 60 * 60;
 
+/// How far a block's time may lie before its parent's, with room to spare.
+const BLOCK_TIME_SLACK: u64 = 3 * 60 * 60;
+
 /// The fail-closed end of a signed lock's record (§2a.7, PA-2): the lock
 /// could otherwise reach the wire with no durable record of its step. The
 /// process stops inside the library's store call, before its send; after
@@ -3958,6 +3961,23 @@ impl LeaseTable {
             Some((earlier, false)) => now.max(earlier),
             None => now,
         }
+    }
+
+    /// How long, in seconds, until `wait` has passed since a release written
+    /// at `at` ([`Self::release_time`]): by the device's clock, held as close to the
+    /// latest block whose time is known, so one far ahead ends no wait.
+    /// `None` before any block's time is known. A release later than that
+    /// bound is an older build's, by the device's clock alone, which then
+    /// counts here too.
+    pub(crate) fn left_since_release(&self, at: u64, wait: u64) -> Option<u64> {
+        let (tip, _) = self.tip_time.get().and_then(|tip| tip())?;
+        let (now, latest) = (crate::events::unix_now(), tip.saturating_add(MAX_TIP_AGE));
+        let now = if at > latest.saturating_add(BLOCK_TIME_SLACK) {
+            now
+        } else {
+            now.clamp(tip, latest)
+        };
+        Some(at.saturating_add(wait).saturating_sub(now))
     }
 
     /// [`Self::record_release`] inline (tests): what a funding signer's

@@ -21,7 +21,7 @@ import { formatLocale, useT } from "../../i18n";
 import { numberFormat } from "../../i18n/core";
 import { useModel } from "../../onboarding/model";
 import type { GrantModel } from "../../tools/grant";
-import { dateForHeight, heightForDate, isFund, isShield, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
+import { dateForHeight, heightForDate, isFund, isPayment, isShield, isStoppable, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
 import { Outcome, ToolCard, useReloadOnSync } from "./common";
 
 /** The rescan's progress is read this often while one runs (D10). */
@@ -69,6 +69,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const question =
     state.kind !== "confirming"
       ? null
+      : target && isShield(target) && isStoppable(target)
+        ? { title: t("tools.repair.stopPaymentTitle"), text: t("tools.repair.stopPaymentQuestion"), action: t("tools.repair.stopPaymentAction") }
       : target && isShield(target) && target.repair
         ? {
             title: RepairText.resolveStuck,
@@ -83,22 +85,25 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const stuckShields = model.stuckShields.filter((f) => !isFund(f));
   const stuckMove = (f: StuckShieldFunding) => {
     const plain = isFund(f) || spendsOff;
+    const stops = isStoppable(f);
     const detail = f.repair
       ? RepairText.shieldRepair(f.repair.mixed, f.repair.inputs, amount(f.repair.totalDuffs), amount(f.repair.feeDuffs), plain)
+      : stops
+        ? t("tools.repair.ownUnconfirmed")
       : f.blocked
         ? shieldBlockedText(f.blocked, plain)
         : "";
     return (
       <li key={f.step} data-testid={`repair-stuck-${f.step}`}>
-        <span>{t("tools.repair.shieldLine", { what: isFund(f) ? RepairText.fund : RepairText.shield(f.repair?.mixed ?? false), detail })}</span>
+        <span>{t("tools.repair.shieldLine", { what: isFund(f) ? RepairText.fund : isPayment(f) ? RepairText.shieldPayment : RepairText.shield(f.repair?.mixed ?? false), detail })}</span>
         <DashButton
           variant="tintedBlue"
           size="small"
           data-testid={`repair-resolve-${f.step}`}
-          disabled={model.busy || !f.repair}
+          disabled={model.busy || (!f.repair && !stops)}
           onClick={() => model.ask("resolveStuck", f)}
         >
-          {t("tools.repair.sendCoinsBack")}
+          {t(stops ? "tools.repair.stopPayment" : "tools.repair.sendCoinsBack")}
         </DashButton>
       </li>
     );

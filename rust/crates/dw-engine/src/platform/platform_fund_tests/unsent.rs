@@ -409,65 +409,159 @@ fn an_add_is_not_freed_while_the_journal_writes() {
     assert_eq!(status(&fx), Some(DispatchState::NotSent));
 }
 
+/// Another payment spends `coin` in the wallet's sight.
+pub(in crate::platform) fn paid_elsewhere(
+    engine: &crate::Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    coin: OutPoint,
+    chain_locked: bool,
+) {
+    let s = Arc::clone(session);
+    let address = engine.block_on(session.on_runtime(async move {
+        let wallet = s.wallet(&id).await?;
+        Ok(wallet.core().next_receive_address_for_account(0).await?)
+    }));
+    let payment = dashcore::Transaction {
+        version: 2,
+        lock_time: 0,
+        input: vec![dashcore::TxIn {
+            previous_output: coin,
+            ..Default::default()
+        }],
+        output: vec![TxOut {
+            value: 999_000_000,
+            script_pubkey: address.unwrap().script_pubkey(),
+        }],
+        special_transaction_payload: None,
+    };
+    mined(engine, session, id, payment, chain_locked);
+}
+
+/// `tx` reaches the wallet in a block as a scan hands it over, through
+/// key-wallet's own checker, which drops its record once it is ChainLocked.
+fn mined(
+    engine: &crate::Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+    tx: dashcore::Transaction,
+    chain_locked: bool,
+) {
+    use key_wallet::transaction_checking::WalletTransactionChecker;
+    let block = BlockInfo::new(900, dashcore::BlockHash::from_byte_array([9; 32]), 0);
+    let context = match chain_locked {
+        true => TransactionContext::InChainLockedBlock(block),
+        false => TransactionContext::InBlock(block),
+    };
+    let s = Arc::clone(session);
+    let relevant = engine.block_on(session.on_runtime(async move {
+        let wm = s.live()?.manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let (wallet, info) = wm.get_wallet_and_info_mut(&id.0).unwrap();
+        let mut wallet = wallet.clone();
+        let checked = (info.core_wallet)
+            .check_core_transaction(&tx, context.clone(), &mut wallet, true, true)
+            .await;
+        recorded(&s, id, tx, context);
+        Ok(checked.is_relevant)
+    }));
+    assert!(relevant.unwrap());
+}
+
+/// The wallet's history holds `tx`.
+fn recorded(
+    session: &NetworkSession,
+    id: WalletId,
+    tx: dashcore::Transaction,
+    context: TransactionContext,
+) {
+    session.hub.history.with_wallet(id, |h| {
+        let entry = TxEntry {
+            tx: tx.clone(),
+            context,
+            instant_locked: false,
+            first_seen: None,
+            own_inputs: Default::default(),
+            abandoned: false,
+        };
+        h.txs.insert(tx.txid(), entry);
+    });
+}
+
 /// A ChainLocked payment that took one of the lock's coins ends it, however
-/// recent: the lock can never confirm. The payment reaches the wallet as a
-/// scan hands it over, through key-wallet's own checker, which drops its
-/// record once it is ChainLocked.
+/// recent, and though the wallet recorded the lock as sent: it can never
+/// confirm.
 #[test]
 fn an_add_whose_coin_another_payment_took_is_freed() {
-    use key_wallet::transaction_checking::WalletTransactionChecker;
     let now = crate::events::unix_now();
-    let (fx, _, coin) = left_unknown(now);
-    let block = BlockInfo::new(900, dashcore::BlockHash::from_byte_array([9; 32]), 0);
-    let paid = |context: TransactionContext| {
-        let (s, id) = (Arc::clone(&fx.s), fx.wallet);
-        let relevant = fx.engine.block_on(fx.s.on_runtime(async move {
-            let address = (s.wallet(&id).await?.core())
-                .next_receive_address_for_account(0)
-                .await?;
-            let payment = dashcore::Transaction {
-                version: 2,
-                lock_time: 0,
-                input: vec![dashcore::TxIn {
-                    previous_output: coin,
-                    ..Default::default()
-                }],
-                output: vec![TxOut {
-                    value: 999_000_000,
-                    script_pubkey: address.script_pubkey(),
-                }],
-                special_transaction_payload: None,
-            };
-            let wm = s.live()?.manager.wallet_manager_arc();
-            let mut wm = wm.write().await;
-            let (wallet, info) = wm.get_wallet_and_info_mut(&id.0).unwrap();
-            let mut wallet = wallet.clone();
-            let checked = (info.core_wallet)
-                .check_core_transaction(&payment, context.clone(), &mut wallet, true, true)
-                .await;
-            s.hub.history.with_wallet(id, |h| {
-                let entry = TxEntry {
-                    tx: payment.clone(),
-                    context,
-                    instant_locked: false,
-                    first_seen: None,
-                    own_inputs: Default::default(),
-                    abandoned: false,
-                };
-                h.txs.insert(payment.txid(), entry);
-            });
-            Ok(checked.is_relevant)
-        }));
-        assert!(relevant.unwrap());
-    };
+    for sent in [false, true] {
+        let (fx, lib, coin) = left_unknown(now);
+        if sent {
+            let lock = lib.lock(0x70, 1_000_000, AssetLockStatus::Built, false);
+            recorded(
+                &fx.s,
+                fx.wallet,
+                lock.transaction,
+                TransactionContext::Mempool,
+            );
+        }
+        synced_to(&fx, now);
+        paid_elsewhere(&fx.engine, &fx.s, fx.wallet, coin, false);
+        settle(&fx);
+        let unknown = Some(DispatchState::MaybeSent);
+        assert_eq!(status(&fx), unknown, "not final yet, sent {sent}");
+        paid_elsewhere(&fx.engine, &fx.s, fx.wallet, coin, true);
+        settle(&fx);
+        assert_eq!(status(&fx), Some(DispatchState::NotSent), "sent {sent}");
+        assert!(held(&fx).is_empty());
+    }
+}
+
+/// The add's own payment, final on the chain, took its coins itself: it was
+/// sent, whatever else the wallet lost of it.
+#[test]
+fn an_add_that_is_final_itself_is_never_read_as_not_sent() {
+    let now = crate::events::unix_now();
+    let (fx, lib, _) = left_unknown(now - 2 * DAY);
     synced_to(&fx, now);
-    paid(TransactionContext::InBlock(block));
+    let lock = lib.lock(0x70, 1_000_000, AssetLockStatus::Built, false);
+    let txid = lock.transaction.txid();
+    mined(&fx.engine, &fx.s, fx.wallet, lock.transaction, true);
+    let handle = fx.engine.block_on(fx.s.wallet(&fx.wallet)).unwrap();
+    let state = (fx.engine).block_on(crate::wallet_read::info_of(&handle));
+    let state = state.unwrap();
+    assert!(crate::coins::tx_chain_locked(&state.core_wallet, &txid));
+    drop(state);
     settle(&fx);
-    assert_eq!(status(&fx), Some(DispatchState::MaybeSent), "not final yet");
-    paid(TransactionContext::InChainLockedBlock(block));
-    settle(&fx);
-    assert_eq!(status(&fx), Some(DispatchState::NotSent));
-    assert!(held(&fx).is_empty());
+    assert_ne!(status(&fx), Some(DispatchState::NotSent));
+}
+
+/// While an earlier add may have been sent, its coins are what the next one
+/// lacks: it is told of that add, which Repair settles, not to add funds or
+/// to stop mixing.
+#[test]
+fn an_add_short_of_coins_an_earlier_one_holds_names_that_one() {
+    let short = |lib: &mut FakeFund, protected: bool| match protected {
+        true => lib.spendable.protected = 1,
+        false => lib.spendable.duffs = 0,
+    };
+    for protected in [false, true] {
+        let (fx, ..) = left_unknown(crate::events::unix_now());
+        let mut lib = FakeFund::new(&fx);
+        short(&mut lib, protected);
+        let lib = Arc::new(lib);
+        assert_eq!(
+            code(quote_of(&fx, &lib, 1_000_000)),
+            "platform.broadcast_unknown"
+        );
+        assert_eq!(unknown(fund_of(&fx, &lib)), STEP);
+
+        let fx = Fixture::new(0);
+        let mut lib = FakeFund::new(&fx);
+        short(&mut lib, protected);
+        let alone = code(quote_of(&fx, &Arc::new(lib), 1_000_000));
+        assert_ne!(alone, "platform.broadcast_unknown");
+    }
 }
 
 /// An add killed between its first signature and its lock's record stops

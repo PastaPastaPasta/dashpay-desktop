@@ -91,6 +91,8 @@ pub(crate) struct Issued {
     pub(crate) funding: u64,
     pub(crate) credits: u64,
     pub(crate) spend: u64,
+    /// The one payment a `Payment` grant names, in place of any.
+    pub(crate) payment: Option<[u8; 32]>,
     pub(crate) masternode: u64,
     pub(crate) crypto: bool,
     pub(crate) voting: bool,
@@ -109,6 +111,7 @@ pub(crate) struct Entry {
     pub(crate) funding: Budget,
     pub(crate) credits: Budget,
     pub(crate) spend: Budget,
+    pub(crate) payment: Option<[u8; 32]>,
     pub(crate) masternode: Budget,
     pub(crate) crypto: bool,
     /// Carries the vote signer; never charged (MG-05 §4).
@@ -600,6 +603,7 @@ impl LeaseTable {
                 funding: Budget::new(issued.funding),
                 credits: Budget::new(issued.credits),
                 spend: Budget::new(issued.spend),
+                payment: issued.payment,
                 masternode: Budget::new(issued.masternode),
                 crypto: issued.crypto,
                 voting: issued.voting,
@@ -1066,7 +1070,13 @@ impl Lease {
         VaultContactCrypto::new(signer).map_err(|_| LeaseError::Vault("crypto signer scope"))
     }
 
-    /// Whether the lease carries a `Spend` grant at all.
+    /// The one payment the lease was approved for; `None` without a
+    /// `Payment` grant.
+    pub(crate) fn payment(&self) -> Option<[u8; 32]> {
+        (self.table).with_j(|i, _| i.leases.get(&self.id)?.payment)
+    }
+
+    /// Whether the lease carries a `Spend` or `Payment` grant at all.
     pub(crate) fn has_spend(&self) -> bool {
         self.tx_purpose() == Some(BudgetPurpose::Spend)
     }
@@ -1124,7 +1134,8 @@ impl Lease {
     /// Charges `amount` to the `purpose` budget (`Spend` or `Masternode`)
     /// and hands out its transaction signer in one J step (§4.2): a charge
     /// up to the cap, inclusive, signs, and a lease without the signer is
-    /// charged nothing. The charge is bound to the txid with
+    /// charged nothing. An approval that names its payment signs it once:
+    /// again only after a refund. The charge is bound to the txid with
     /// `fence::bind_spend` once signed.
     pub(crate) fn charge_tx_signer(
         &self,
@@ -1135,9 +1146,13 @@ impl Lease {
             let signer = Self::pick_tx_signer(&e.signers, purpose)
                 .cloned()
                 .ok_or(LeaseError::NeedsGrant(purpose))?;
+            let named = e.payment.is_some();
             let budget = e
                 .budget_mut(purpose)
                 .ok_or(LeaseError::NeedsGrant(purpose))?;
+            if named && purpose == BudgetPurpose::Spend && budget.spent() > 0 {
+                return Err(LeaseError::Invalid);
+            }
             let charge = budget.charge(amount).map_err(|x| LeaseError::Exceeded {
                 purpose,
                 needed: x.needed,
@@ -1328,6 +1343,7 @@ impl Lease {
             e.funding.rebind(issued.funding);
             e.credits.rebind(issued.credits);
             e.spend.rebind(issued.spend);
+            e.payment = issued.payment;
             e.masternode.rebind(issued.masternode);
             e.crypto = e.crypto && issued.crypto;
             e.voting = e.voting && issued.voting;

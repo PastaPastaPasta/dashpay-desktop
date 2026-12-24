@@ -298,6 +298,10 @@ codes! {
         /// No wallet is added: nothing on this phone opens this vault again
         /// once it locks. Its recovery phrase restores it.
         RestoreNeeded = "app.restore_needed",
+        /// The new PIN of a wallet whose key the phone lost is not in the
+        /// vault: its write failed. Only the open app still has the wallet's
+        /// key, so the PIN is set again now; closing the app loses the wallet.
+        NewPinUnsaved = "app.new_pin_unsaved",
     }
 }
 
@@ -900,6 +904,11 @@ pub enum StuckFundingRefusalName {
     LockInputsSpent {
         txid: String,
     },
+    /// The wallet does not count this asset lock's coins yet, and nothing
+    /// shows that they are spent: a restart counts them again.
+    LockCoinsUncounted {
+        txid: String,
+    },
     /// Repair abandoned this asset lock, which the wallet recorded as a
     /// payment that never settled: its coins come back after the rescan,
     /// then Resolve again.
@@ -931,10 +940,11 @@ impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefus
             R::NoMarker => Self::NoMarker,
             R::CallRunning => Self::CallRunning,
             R::JournalUnavailable => Self::JournalUnavailable,
-            R::SpendUnsettled(t) | R::OwnLockUnfinalized(t) => {
+            R::SpendUnsettled(t) | R::OwnLockUnfinalized(t) | R::OwnLockUnconfirmed(t) => {
                 Self::SpendUnsettled { txid: txid(t) }
             }
             R::LockInputsSpent(t) => Self::LockInputsSpent { txid: txid(t) },
+            R::LockCoinsUncounted(t) => Self::LockCoinsUncounted { txid: txid(t) },
             R::LockAbandoned(t) => Self::LockAbandoned { txid: txid(t) },
             R::MissesSignedLock(t) => Self::MissesSignedLock { txid: txid(t) },
             R::UnattributedLock(t) => Self::UnattributedLock { txid: txid(t) },

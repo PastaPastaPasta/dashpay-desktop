@@ -54,12 +54,11 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// How long an issued Sell quote stays known after it expires, so a draft
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
-/// The fee a Sell deposit may pay beyond twice the minimum relay fee for
+/// The fee a Sell deposit may pay beyond twice the recommended fee for
 /// its size: change this small goes to the fee.
 const SELL_FEE_CHANGE_ALLOWANCE: u64 = SMALL_CHANGE;
-/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
-/// minimum relay fee on SPV.
-const SELL_FEE_PER_KB: u64 = 1_000;
+/// The fee rate the pre-signing reset sets.
+const SELL_FEE_PER_KB: u64 = dw_engine::RECOMMENDED_FEE_PER_KB;
 const SELL_FEE_MODE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
 
 pub(crate) struct Dex {
@@ -2678,18 +2677,18 @@ mod tests {
     #[test]
     fn max_counts_what_shielded_adds_to_the_dash_wallet() {
         let wallet = |spendable, net| SellCapacity { spendable, net };
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(0), 4_999_774);
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(7_000_000), 12_000_000);
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(0), 4_977_400);
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(7_000_000), 12_000_000);
         assert_eq!(wallet(0, 0).with_moved(7_000_000), 7_000_000, "an empty Dash wallet");
-        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 192).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(u64::MAX), u64::MAX);
+        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 19_200).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(u64::MAX), u64::MAX);
     }
 
     #[test]
     fn a_dash_wallet_that_holds_too_little_leaves_max_to_shielded() {
         let refused = |f: SendFailure| holds_too_little(&EngineError::Send(f));
         assert!(refused(SendFailure::AmountExceedsBalance { available: 0 }));
-        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 226, available: 0 }));
+        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 22_600, available: 0 }));
         assert!(refused(SendFailure::AmountTooSmallAfterFee { index: 0 }));
         assert!(refused(SendFailure::DustAmount { index: 0 }));
         assert!(!refused(SendFailure::Cancelled));
@@ -2698,16 +2697,17 @@ mod tests {
     #[test]
     fn a_sell_deposit_may_give_a_small_change_to_its_fee() {
         // What the engine makes of it: one input and one output, all of the change in the fee.
-        check_sell_fee(&summary(192 + SMALL_CHANGE, 192)).unwrap();
+        check_sell_fee(&summary(19_200 + SMALL_CHANGE, 192)).unwrap();
     }
 
     #[test]
     fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_small_change() {
-        check_sell_fee(&summary(226, 226)).unwrap();
-        check_sell_fee(&summary(226 + 545, 226)).unwrap();
-        check_sell_fee(&summary(2 * 226 + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
+        const NORMAL: u64 = 22_600;
+        check_sell_fee(&summary(NORMAL, 226)).unwrap();
+        check_sell_fee(&summary(NORMAL + 545, 226)).unwrap();
+        check_sell_fee(&summary(2 * NORMAL + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
         // A CoinJoin-only source pays everything above the deposit as fee.
-        for fee in [2 * 226 + SELL_FEE_CHANGE_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+        for fee in [2 * NORMAL + SELL_FEE_CHANGE_ALLOWANCE + 1, 500_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }

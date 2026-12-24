@@ -161,6 +161,8 @@ export interface World {
   grants: FixtureGrant[];
   /** `begin_flow`'s lease ids (`lease-` and 32 hex digits) to their `Lease.id` in `leases`. */
   flowLeases: Record<string, string>;
+  /** The payment each lease made from a `payment` grant signs, by lease id. */
+  leasePays: Record<string, string>;
   /** Grant and lease ids issued so far: they are drawn from it, so runs repeat. */
   issued: number;
   /** `dispatch_status` by artifact. */
@@ -310,6 +312,8 @@ export interface FixtureGrant {
   grant: AuthGrant;
   used: boolean;
   ownKey: boolean;
+  /** A `payment` grant's payment (`paymentTerms`): it signs no other. */
+  pays?: string;
   /** Issued by the post-unlock window, no credential given. */
   unasked?: boolean;
 }
@@ -496,6 +500,7 @@ function base(theme: ThemeName | null, variant: HistoryVariant = "default", plai
     leases: [],
     grants: [],
     flowLeases: {},
+    leasePays: {},
     issued: 0,
     dispatch: {},
     lastLockReport: null,

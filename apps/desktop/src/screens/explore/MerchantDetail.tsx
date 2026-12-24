@@ -20,6 +20,8 @@ import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 export interface GiftActions {
   offer: UnifiedMerchant | null;
   loading: boolean;
+  /** Asks for the gift card sellers, while the user has not agreed to them. */
+  ask: (() => void) | null;
   /** Offered when PiggyCards sells this merchant and its account is not signed in. */
   piggySignIn: (() => void) | null;
   onBuy: (m: UnifiedMerchant) => void;
@@ -70,6 +72,8 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
     ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy")).map((p) => ({ ...p, discountBps: 0, signIn: true })),
   ];
   const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
+  // Before the user agrees no live offer is known: the directory says a card is sold.
+  const ask = !offer && !gift.loading && !piggySignIn && (m.payment === "giftCard" || d.providers.length > 0) ? gift.ask : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -100,7 +104,7 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
 
       <Locations m={m} locations={locations} />
 
-      {(dash || offer || gift.loading || piggySignIn) && (
+      {(dash || offer || gift.loading || piggySignIn || ask) && (
         <ActionBar className="explore-detail-cta">
           {dash && (
             <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => openPayForm()}>
@@ -114,6 +118,10 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
           ) : piggySignIn ? (
             <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-piggy-sign-in" onClick={piggySignIn}>
               {t("giftCards.piggySignIn")}
+            </DashButton>
+          ) : ask ? (
+            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={ask}>
+              {t("explore.merchant.buyGiftCard")}
             </DashButton>
           ) : (
             !dash &&
