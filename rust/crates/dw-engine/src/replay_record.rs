@@ -415,6 +415,12 @@ impl ReplayRecords {
         }
     }
 
+    /// Tests: queues `note` as the commit `number`, after later ones.
+    #[cfg(test)]
+    pub(crate) fn note_late(&self, note: ReplayNote, number: u64) {
+        let _ = self.notes.send((note, number));
+    }
+
     /// A store of `wallet`'s Core changes failed.
     pub(crate) fn note_store_failed(&self, wallet: WalletId) {
         let mut commits = self.commits.lock().unwrap_or_else(|p| p.into_inner());
@@ -581,6 +587,10 @@ impl ReplayRecords {
                     break;
                 };
                 match note {
+                    // It must drop nothing of the next import's: a commit the
+                    // hub holds, or one waiting to be followed.
+                    ReplayNote::Committed { wallet, .. }
+                        if records.of_a_removed_wallet(wallet, number) => {}
                     ReplayNote::Committed { wallet, height } => {
                         (records.committed(wallet, height, number, &manager, &hub)).await;
                         let again = (records.follow(wallet, height, number, &manager, &hub)).await;
@@ -972,7 +982,9 @@ impl ReplayRecords {
             return Some(due.into());
         }
         let mut records = self.records.lock().await;
-        if self.closing.load(std::sync::atomic::Ordering::SeqCst) {
+        if self.closing.load(std::sync::atomic::Ordering::SeqCst)
+            || self.of_a_removed_wallet(wallet, number)
+        {
             return None;
         }
         let record = match self.load(&mut records, wallet).await {
@@ -1274,9 +1286,11 @@ impl ReplayRecords {
     /// Forgets a wallet that was removed, and again one that is about to be
     /// imported: a removal that could not delete its app.sqlite rows leaves a
     /// record there to read, and a restore taken back forgets nothing. No
-    /// commit until now counts for the same wallet imported again, whenever
-    /// its note is applied: each looks at [`Scan::removed`] under the records'
-    /// lock, which this holds.
+    /// commit numbered until now ([`Self::note`]) counts for the same wallet
+    /// imported again, whenever its note is applied: each looks at
+    /// [`Scan::removed`] under the records' lock, which this holds, before it
+    /// changes the record. A batch stored but not yet numbered, as its thread
+    /// stopped in between, is not covered.
     pub(crate) async fn forget(&self, wallet: WalletId) {
         let mut records = self.records.lock().await;
         records.remove(&wallet);
@@ -1448,7 +1462,8 @@ impl ReplayRecords {
     }
 
     /// Whether commit `number` came before `wallet` was removed
-    /// ([`Self::forget`]). The caller holds the records' lock.
+    /// ([`Self::forget`]). The caller holds the records' lock, or this may
+    /// change at once.
     fn of_a_removed_wallet(&self, wallet: WalletId, number: u64) -> bool {
         self.scan(wallet, |s| number <= s.removed)
     }

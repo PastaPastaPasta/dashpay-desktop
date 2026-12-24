@@ -4407,6 +4407,35 @@ fn a_batch_applied_after_its_wallet_was_imported_again_ends_no_record() {
     }
 }
 
+/// The note of a removed wallet's batch comes only after one of the same
+/// wallet imported again, whose record is due to end once the hub lets go of
+/// it: it does end then, and not only at the next batch.
+#[test]
+fn a_late_note_of_a_removed_wallet_does_not_keep_the_next_imports_record() {
+    use crate::replay_record::ReplayNote;
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    (f.engine)
+        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+        .unwrap();
+    assert_eq!(f.import_again().unwrap(), f.wallet);
+    f.advance(500);
+    f.rescan(100).unwrap();
+    let (wallet, records) = (f.wallet, f.records());
+    let loading = |on| (f.session.hub).update_wallet_state(wallet, |s| s.loading = on);
+    loading(true);
+    f.scan_to(501);
+    assert!(f.record().is_some(), "held");
+    let height = 1_001;
+    records.note_late(ReplayNote::Committed { wallet, height }, 1);
+    f.settle();
+    loading(false);
+    records.note(ReplayNote::Unheld(wallet));
+    assert_eq!(f.record(), None);
+}
+
 /// A wallet leaves its record behind for the session: it was removed and its
 /// app.sqlite rows could not be deleted, so that a late note reads the record
 /// again; or the restore that added it was taken back. The rescan of its next
