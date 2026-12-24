@@ -356,6 +356,32 @@ and deep-link jobs delete the preinstalled .NET, Android, GHC and CodeQL trees f
 (`ci/github/linux-free-disk.sh`). `Rust tests (Linux)` does not: its runner starts with about 90 GB free and
 ends a cold run with 71 GB free and a 16 GB `rust/target`; its last step reports the disk use.
 
+## Merging to `main`
+
+The ruleset `drain-batch-only` requires a `drain-batch` status on every pull request into `main`. Only the
+maintainers' drain posts it, after its own checks, so GitHub shows a ready pull request as blocked and `gh pr merge`
+fails even when every CI check is green. Get the pull request ready, keep watching it, and the drain merges it. Never
+post the status by hand.
+
+A pull request is ready when:
+
+- the five required CI checks succeeded, or were skipped by the `changes` job, at its head. A pending, cancelled or red
+  one refuses the merge, even when `main` is red with the same failure;
+- its branch contains the current `main`. The drain merges `main` in when it has moved;
+- `main` itself is not red ("A red main is a stop" above): only its fix merges until it is green again;
+- a funds path has its review records at the head ("Funds review gate" below);
+- for a change to `apps/desktop/src` or `apps/desktop/e2e`, the body reports the local Playwright runs at the head,
+  since pull request CI mostly skips them. Run the visual spec with
+  `DW_VISUAL=1 scripts/e2e-docker.sh --project=chromium e2e/visual.spec.ts` (from `apps/desktop`) and the e2e specs
+  you edited, plus those of each screen the change touches, then add one plain line, exactly in this form:
+
+  ```
+  Visual: 590 passed, 0 failed; e2e pay, home: 42 passed, 0 failed (Chromium + WebKit) at <head sha>
+  ```
+
+  A batch merge refuses the pull request without that line. A single merge only logs it, and relies on `main`'s UI
+  tests, where a failure is fixed forward.
+
 ## Funds review gate (`funds-gate.yml`)
 
 A pull request that changes a funds path merges only with two records for its **exact head commit**: a
