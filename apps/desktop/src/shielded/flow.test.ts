@@ -10,8 +10,8 @@ import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead }
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
 import { moveThrough, moveView } from "./testNotes";
-import { forgetShieldMoves, shieldMoves } from "./arrivals";
-import { endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
+import { forgetShieldMoves, shieldArrivals, shieldedRead, shieldSending } from "./arrivals";
+import { clearOptimisticShielded, endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
 
 const duffsOf = (a: FundAmount) => (a.kind === "duffs" ? a.duffs : 0);
 
@@ -581,7 +581,7 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
   it("keeps one record of a move into Shielded, worth what its quote says arrives", async () => {
     const { api } = setup();
     const flow = shieldedFor(api, WALLET_A);
-    const kept = () => shieldMoves(WALLET_A).map(({ txid, duffs, state }) => ({ txid, duffs, state }));
+    const kept = () => shieldArrivals(WALLET_A).moves.map(({ txid, duffs, state }) => ({ txid, duffs, state }));
     const add = async (state: ShieldState["kind"] | null) => {
       api.shieldFromCore.mockImplementationOnce(async () => {
         expect(kept().filter((m) => m.txid === null)).toEqual([{ txid: null, duffs: 4_990_000, state: "running" }]);
@@ -598,6 +598,14 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     for (const [ends, state] of [["proofWaiting", "sent"], ["applied", "landed"], ["notApplied", "refused"]] as const)
       expect(await add(ends)).toEqual([{ txid: ends, duffs: 4_990_000, state }]);
     for (const ends of ["consumptionUnknown", null] as const) expect(await add(ends)).toEqual([]);
+  });
+
+  it("a change of network forgets the moves and the balance read with them", () => {
+    shieldedRead(WALLET_A, 1, { syncing: false, lastPassFailed: false, ready: true, balance: "5000" });
+    shieldSending(WALLET_A, 4_990_000);
+    expect(shieldArrivals(WALLET_A)).toMatchObject({ balance: 5, moves: [{ duffs: 4_990_000 }] });
+    clearOptimisticShielded();
+    expect(shieldArrivals(WALLET_A)).toEqual({ balance: null, moves: [] });
   });
 
   it("drops the estimate when a later move runs and ends without Platform's confirmation", async () => {

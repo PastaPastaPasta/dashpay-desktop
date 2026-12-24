@@ -163,7 +163,7 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
 
   it("never picks Platform by itself: its payment is public, which the step says", () => {
     const platform = row("platform");
-    expect(autoSource({ kind: "sources", rows: [platform], preselect: "platform", platform: null }, row("core", "Not enough here."), "read")).toBeNull();
+    expect(autoSource({ kind: "sources", rows: [platform], preselect: null, platform: null }, row("core", "Not enough here."), "read")).toBeNull();
   });
 
   it("waits while a source is still being read", () => {

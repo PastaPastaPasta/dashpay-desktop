@@ -524,8 +524,12 @@ export const QUOTE_REQUEST: RegistrationRequest = {
   initialProfile: null,
 };
 
-/** The quote's figure: its total rounded up to 0.001 Dash, so "about" never undersells it. */
-export const roundedCost = (totalDuffs: number) => Math.ceil(totalDuffs / 100_000) * 100_000;
+/** What one more coin adds to a lock's fee bound (dw-engine fees.rs `MAX_INPUT_BYTES`). */
+export const COIN_FEE_DUFFS = 149;
+
+/** The quote's figure: its total, with the fee of the coin that brings it, rounded up to 0.001 Dash, so
+ * "about" never undersells it. */
+export const roundedCost = (totalDuffs: number) => Math.ceil((totalDuffs + COIN_FEE_DUFFS) / 100_000) * 100_000;
 
 const JOIN_FEATURES = ["usernames", "friends", "profile"] as const;
 
@@ -637,11 +641,11 @@ export function joinModel(
    * while unread. */
   available: number | null,
   /** The other balances (C-funding F16): no shortfall unless neither has enough. */
-  others: { shielded: Funds; platform: Funds } = { shielded: "no", platform: "no" },
-  /** `undefined` while unread. */
-  elsewhere: DashElsewhere | undefined = { arriving: 0, held: null },
+  others: { shielded: Funds; platform: Funds },
+  /** `undefined` while unread: never a default, which would stand in for it. */
+  elsewhere: DashElsewhere | undefined,
   /** The quote was answered or failed. */
-  quoteRead = true,
+  quoteRead: boolean,
 ): JoinModel {
   const s = i.status;
   if (!i.statusError && s?.kind === "noIdentity") {
@@ -654,8 +658,9 @@ export function joinModel(
     if (costDuffs === null || available === null) return join(null, quoteRead ? null : "reading");
     const { shielded, platform } = others;
     if (available >= costDuffs || shielded === "yes" || platform === "yes") return join(null);
-    if (shielded === "unread" || (shielded === "no" && (platform === "unread" || elsewhere === undefined))) return join(null, "reading");
-    if (shielded === "unknown" || platform === "unknown" || elsewhere === undefined) return join(null, "unknown");
+    if (shielded === "unread" || (shielded === "no" && platform === "unread")) return join(null, "reading");
+    if (shielded === "unknown" || platform === "unknown") return join(null, "unknown");
+    if (elsewhere === undefined) return join(null, "reading");
     return join(shortfallOf(i, costDuffs, available, elsewhere));
   }
   // The credits cards are My Profile's business: the Join page says the user has joined.

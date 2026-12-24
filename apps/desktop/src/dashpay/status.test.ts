@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
-import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, roundedCost, shieldedFunds, shortfallOf, stepOf, VOTING_INFO, WAITS, type DashElsewhere, type Funds, type StatusInputs } from "./status";
+import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, COIN_FEE_DUFFS, roundedCost, shieldedFunds, shortfallOf, stepOf, VOTING_INFO, WAITS, type DashElsewhere, type Funds, type StatusInputs } from "./status";
 import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
@@ -58,6 +58,9 @@ const failure = (code: string, f: Partial<RegistrationFailure> = {}): Registrati
   ...f,
 });
 
+const NOTHING_ELSEWHERE: DashElsewhere = { arriving: 0, held: null };
+/** No other balance, every read in. */
+const NO_OTHERS = [{ shielded: "no", platform: "no" }, NOTHING_ELSEWHERE, true] as const;
 const REGISTERING: DashPayStatus = { kind: "registering", draft: "reg-1" };
 const startup = (s: StartupStatus): DashPayStatus => ({ kind: "startupIncomplete", startup: s });
 
@@ -75,7 +78,7 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     expect(c).toMatchObject({ state: "error", tone: "problem", title: COPY.error.title, action: { kind: "retry", disabled: false } });
     expect(homeCard(inputs({ kind: "noIdentity", reason: null }, { statusError: true }))!.state).toBe("error");
     // D24: nor does the Join page offer Create username on a cached answer.
-    expect(joinModel(inputs({ kind: "noIdentity", reason: null }, { statusError: true }), 100, 100)).toMatchObject({ kind: "card", card: { state: "error" } });
+    expect(joinModel(inputs({ kind: "noIdentity", reason: null }, { statusError: true }), 100, 100, ...NO_OTHERS)).toMatchObject({ kind: "card", card: { state: "error" } });
   });
 
   it("S3–S6: every StartupStatus has its card", () => {
@@ -261,7 +264,7 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     expect(namesState(identity(null))).toBe("none");
     for (const check of ["pending", "failed"] as const) {
       expect(homeCard(inputs({ kind: "ready", main: "A" }, { main: identity(null, false, check) })), check).toBeNull();
-      expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity(null, false, check) }), null, null), check).toEqual({
+      expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity(null, false, check) }), null, null, ...NO_OTHERS), check).toEqual({
         kind: "joined",
         username: null,
       });
@@ -325,19 +328,20 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(QUOTE_LABEL).toHaveLength(20);
     expect(QUOTE_LABEL).toMatch(/[2-9]/);
     expect(roundedCost(3_002_260)).toBe(3_100_000);
-    expect(roundedCost(3_100_000)).toBe(3_100_000);
+    expect(roundedCost(3_100_000 - COIN_FEE_DUFFS)).toBe(3_100_000);
+    expect(roundedCost(3_100_000)).toBe(3_200_000);
   });
 
   it("J1: no fee line (the fee screen shows it), and a shortfall only when what the funding can spend does not cover it (D18, DP1-09 D5)", () => {
-    expect(joinModel(inputs(noIdentity()), 3_002_260, 10e8)).toEqual({
+    expect(joinModel(inputs(noIdentity()), 3_002_260, 10e8, ...NO_OTHERS)).toEqual({
       kind: "join",
       shortfall: null,
       waiting: false,
       open: null,
     });
-    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_259)).toMatchObject({ shortfall: { kind: "add" } });
+    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_259, ...NO_OTHERS)).toMatchObject({ shortfall: { kind: "add" } });
     // Exactly enough is enough.
-    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_260)).toMatchObject({ shortfall: null });
+    expect(joinModel(inputs(noIdentity()), 3_002_260, 3_002_260, ...NO_OTHERS)).toMatchObject({ shortfall: null });
   });
 
   it("a shortfall says what to add, how much more once the wallet holds some, that what is arriving will do, or where the Dash is", () => {
@@ -345,7 +349,7 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(said(0)).toEqual({ kind: "add", text: "Add about 0.031 tDASH to create a username." });
     expect(said(1_500_000)).toEqual({ kind: "add", text: "Add about 0.016 tDASH more to create a username." });
     // What it asks for is always enough.
-    for (const have of [0, 1, 2_260, 1_500_000, 3_002_259]) expect(have + roundedCost(3_002_260 - have)).toBeGreaterThanOrEqual(3_002_260);
+    for (const have of [0, 1, 2_260, 2_261, 2_408, 1_500_000, 2_902_260, 3_002_259]) expect(have + roundedCost(3_002_260 - have), `${have}`).toBeGreaterThanOrEqual(3_002_260 + COIN_FEE_DUFFS);
     const arriving = { kind: "arriving", text: "Your Dash is arriving. You can create a username once it confirms." };
     expect(said(0, { arriving: 3_100_000 })).toEqual(arriving);
     expect(said(1_500_000, { arriving: 1_600_000 })).toEqual(arriving);
@@ -371,7 +375,7 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
       change: null,
     });
     const short = (r: ShieldedReadiness | null, platform: Funds = "no") => {
-      const m = joinModel(inputs(noIdentity()), 3_002_260, 1_000_000, { shielded: shieldedFunds(r), platform });
+      const m = joinModel(inputs(noIdentity()), 3_002_260, 1_000_000, { shielded: shieldedFunds(r), platform }, NOTHING_ELSEWHERE, true);
       return m.kind === "join" ? m.shortfall?.text ?? null : m.kind;
     };
     const more = JOIN_COPY.shortfallMore("0.021 tDASH");
@@ -391,8 +395,8 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
   });
 
   it("the button waits only for a first read that decides what it is", () => {
-    const open = (cost: number | null, available: number | null, others: { shielded: Funds; platform: Funds }, read = true, elsewhere: DashElsewhere | undefined = { arriving: 0, held: null }) => {
-      const m = joinModel(inputs(noIdentity()), cost, available, others, elsewhere, read);
+    const open = (cost: number | null, available: number | null, others: { shielded: Funds; platform: Funds }, read = true, coins: "read" | "unread" = "read") => {
+      const m = joinModel(inputs(noIdentity()), cost, available, others, coins === "read" ? NOTHING_ELSEWHERE : undefined, read);
       return m.kind === "join" ? m.open : m.kind;
     };
     const none = { shielded: "no", platform: "no" } as const;
@@ -406,22 +410,26 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     expect(open(3_002_260, 0, { shielded: "unknown", platform: "unread" })).toBe("unknown");
     expect(open(3_002_260, 0, { ...none, platform: "unknown" })).toBe("unknown");
     expect(open(3_002_260, 0, none)).toBeNull();
+    // The coins say whether there is Dash to add at all, once no other balance may pay.
+    expect(open(3_002_260, 0, none, true, "unread")).toBe("reading");
+    expect(open(3_002_260, 0, { ...none, platform: "unknown" }, true, "unread")).toBe("unknown");
+    expect(open(3_002_260, 10e8, none, true, "unread")).toBeNull();
   });
 
   it("J2: Create username waits for sync, with no shortfall from a partial balance; J7: an unread or failed quote says only that votes cost more", () => {
-    expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 10e8)).toMatchObject({ waiting: true });
-    expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 0)).toMatchObject({ waiting: true, shortfall: null });
-    expect(joinModel(inputs(noIdentity()), null, 10e8)).toEqual({ kind: "join", shortfall: null, waiting: false, open: null });
+    expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 10e8, ...NO_OTHERS)).toMatchObject({ waiting: true });
+    expect(joinModel(inputs(noIdentity("waitingForSync")), 3_002_260, 0, ...NO_OTHERS)).toMatchObject({ waiting: true, shortfall: null });
+    expect(joinModel(inputs(noIdentity()), null, 10e8, ...NO_OTHERS)).toEqual({ kind: "join", shortfall: null, waiting: false, open: null });
     // The status unread: the intro, its button held.
-    expect(joinModel(inputs(undefined), null, null)).toEqual({ kind: "join", shortfall: null, waiting: true, open: null });
+    expect(joinModel(inputs(undefined), null, null, ...NO_OTHERS)).toEqual({ kind: "join", shortfall: null, waiting: true, open: null });
   });
 
   it("J3 watch-only; J4–J6 the Home card for the state (J6 a failed read); joined", () => {
-    expect(joinModel(inputs({ kind: "noIdentity", reason: "watchOnly" }), null, null)).toEqual({ kind: "watchOnly" });
-    expect(joinModel(inputs(REGISTERING, { registration: row() }), null, null)).toMatchObject({ kind: "card", card: { state: "creating" } });
-    expect(joinModel(inputs(undefined, { statusError: true }), null, null)).toMatchObject({ kind: "card", card: { state: "error" } });
-    expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity("alice") }), null, null)).toEqual({ kind: "joined", username: "alice" });
-    expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity(null, true) }), null, null)).toEqual({ kind: "joined", username: null });
+    expect(joinModel(inputs({ kind: "noIdentity", reason: "watchOnly" }), null, null, ...NO_OTHERS)).toEqual({ kind: "watchOnly" });
+    expect(joinModel(inputs(REGISTERING, { registration: row() }), null, null, ...NO_OTHERS)).toMatchObject({ kind: "card", card: { state: "creating" } });
+    expect(joinModel(inputs(undefined, { statusError: true }), null, null, ...NO_OTHERS)).toMatchObject({ kind: "card", card: { state: "error" } });
+    expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity("alice") }), null, null, ...NO_OTHERS)).toEqual({ kind: "joined", username: "alice" });
+    expect(joinModel(inputs({ kind: "ready", main: "A" }, { main: identity(null, true) }), null, null, ...NO_OTHERS)).toEqual({ kind: "joined", username: null });
     expect(JOIN_COPY.joined(null)).toBe("You have joined DashPay.");
   });
 });
@@ -501,7 +509,7 @@ describe("the voting card's instant username (D4 reversed)", () => {
   });
 
   it("the Join page shows the same card", () => {
-    expect(joinModel(inputs(CONTEST, { main: named(null), instant: on }), null, null)).toMatchObject({ kind: "card", card: { action: { kind: "instantName" } } });
+    expect(joinModel(inputs(CONTEST, { main: named(null), instant: on }), null, null, ...NO_OTHERS)).toMatchObject({ kind: "card", card: { action: { kind: "instantName" } } });
   });
 });
 

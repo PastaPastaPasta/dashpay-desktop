@@ -275,7 +275,8 @@ describe("Make your username private (F19, mobile parity)", () => {
     }
     const platform = sources(poor);
     expect(platform.rows.map((r) => r.source)).toEqual(["platform"]);
-    expect(platform.preselect).toBe("platform");
+    // Its payment is public: the user picks it.
+    expect(platform.preselect).toBeNull();
     expect(step({ ...poor, platform: undefined }).kind).toBe("loading");
     expect(step({ ...poor, readiness: null }).kind).toBe("loading");
     // A Platform balance that could not be read is no refusal: both, and why neither can pay now.

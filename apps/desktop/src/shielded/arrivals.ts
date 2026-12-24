@@ -3,19 +3,30 @@
 // or finished from here.
 
 import type { ShieldOutcome } from "../api/generated/types";
+import { creditsToDuffs } from "../api/pending";
 
 export interface ShieldMove {
   /** Its lock, `null` while a send runs and has not named it. */
   txid: string | null;
   /** What Shielded gains, the pool's fee out. */
   duffs: number;
+  /** What of `duffs` no balance read shows yet. */
+  left: number;
   /** `running`: its call is out; `sent`: the list of open locks says the rest; `refused`: Platform
    * refused it in the user's sheet, and it waits for a Finish. */
   state: "running" | "sent" | "landed" | "refused";
   /** When it came to this state (ms). */
   at: number;
-  /** `landed`: when the first read that says a pass ended after it was taken (ms). */
+  /** `landed`: when the first read that says no pass runs any more was asked for (ms). */
   passAt: number | null;
+  /** When the read that shows the last of it was asked for (ms). */
+  foundAt: number | null;
+}
+
+/** A wallet's moves, and its Shielded balance as last read (duffs; `null`: not read yet). */
+export interface ShieldArrivals {
+  balance: number | null;
+  moves: readonly ShieldMove[];
 }
 
 /** An open lock of the wallet's list: `waits` while it goes on by itself or at the user's Finish. */
@@ -34,90 +45,118 @@ export const ARRIVING_MS = 20 * 60_000;
 export const UNKNOWN_FEE_DUFFS = 300_000;
 const gainOf = (lockDuffs: number) => Math.max(0, lockDuffs - UNKNOWN_FEE_DUFFS);
 
-const NONE: readonly ShieldMove[] = [];
-const moves = new Map<string, readonly ShieldMove[]>();
+const NONE: ShieldArrivals = { balance: null, moves: [] };
+const wallets = new Map<string, ShieldArrivals>();
 const listeners = new Set<() => void>();
 
-export const shieldMoves = (walletId: string): readonly ShieldMove[] => moves.get(walletId) ?? NONE;
+export const shieldArrivals = (walletId: string): ShieldArrivals => wallets.get(walletId) ?? NONE;
 
-export function onShieldMoves(f: () => void): () => void {
+export function onShieldArrivals(f: () => void): () => void {
   listeners.add(f);
   return () => listeners.delete(f);
 }
 
-function keep(walletId: string, next: readonly ShieldMove[]) {
-  moves.set(walletId, next);
+function keep(walletId: string, next: Partial<ShieldArrivals>) {
+  wallets.set(walletId, { ...shieldArrivals(walletId), ...next });
   for (const f of listeners) f();
 }
 
-const without = (walletId: string, txid: string | null) => shieldMoves(walletId).filter((m) => m.txid !== txid);
+const moveOf = (walletId: string, txid: string | null) => shieldArrivals(walletId).moves.find((m) => m.txid === txid);
 
-const put = (walletId: string, txid: string | null, state: ShieldMove["state"], duffs: number) =>
-  keep(walletId, [...without(walletId, txid), { txid, duffs, state, at: Date.now(), passAt: null }]);
+/** Moves `was` on to `state`; only one that lands keeps what was already found of it. */
+function put(walletId: string, was: string | null, txid: string | null, state: ShieldMove["state"], duffs: number) {
+  const running = state === "landed" ? moveOf(walletId, was) : undefined;
+  const { left, foundAt } = running?.state === "running" ? running : { left: duffs, foundAt: null };
+  const others = shieldArrivals(walletId).moves.filter((m) => m.txid !== was && m.txid !== txid);
+  keep(walletId, { moves: [...others, { txid, duffs, left, state, at: Date.now(), passAt: null, foundAt }] });
+}
 
 const SENT_AS = { applied: "landed", proofWaiting: "sent", notApplied: "refused", consumptionUnknown: null } as const;
 
 /** A send that gives Shielded `duffs` starts. Returns its end, with what it came to (`null`: refused or cancelled). */
 export function shieldSending(walletId: string, duffs: number): (outcome: ShieldOutcome | null) => void {
-  put(walletId, null, "running", duffs);
+  put(walletId, null, null, "running", duffs);
   return (outcome) => {
-    keep(walletId, without(walletId, null));
     const state = outcome && SENT_AS[outcome.state.kind];
-    if (state) put(walletId, outcome.txid, state, duffs);
+    if (state) put(walletId, null, outcome.txid, state, duffs);
+    else keep(walletId, { moves: shieldArrivals(walletId).moves.filter((m) => m.txid !== null) });
   };
 }
 
 /** A finish of an open lock starts. Returns its end: whether Platform took the lock. */
 export function shieldFinishing(walletId: string, lock: { txid: string; duffs: number; waits: boolean; checking: boolean }): (applied: boolean) => void {
-  const before = shieldMoves(walletId).find((m) => m.txid === lock.txid);
+  const { txid } = lock;
+  const before = moveOf(walletId, txid);
   const duffs = before?.duffs ?? gainOf(lock.duffs);
   const waits = lock.waits && before?.state !== "refused";
-  if (waits) put(walletId, lock.txid, "running", duffs);
+  if (waits) put(walletId, txid, txid, "running", duffs);
   return (applied) => {
     // One being checked may have landed long ago: the balance may hold it already.
-    if (applied && !lock.checking) put(walletId, lock.txid, "landed", duffs);
-    else if (waits) put(walletId, lock.txid, "sent", duffs);
+    if (applied && !lock.checking) put(walletId, txid, txid, "landed", duffs);
+    else if (waits) put(walletId, txid, txid, "sent", duffs);
   };
 }
 
-/** A sync read taken at `takenAt` (ms) says no pass runs. Only the first after a move is kept: later ones say nothing new of it. */
-export function shieldPassEnded(walletId: string, takenAt: number) {
-  const found = (m: ShieldMove) => m.state === "landed" && m.passAt === null && takenAt > m.at;
-  if (shieldMoves(walletId).some(found)) keep(walletId, shieldMoves(walletId).map((m) => (found(m) ? { ...m, passAt: takenAt } : m)));
+/** A Shielded read asked for at `takenAt` (ms): the full status, or the sync's alone, which has no balance.
+ * A balance that rose is what was on its way, whoever sent it: it comes off the moves, oldest first, and
+ * nothing read or spent later brings it back. */
+export function shieldedRead(
+  walletId: string,
+  takenAt: number,
+  read: { syncing: boolean; lastPassFailed: boolean; ready?: boolean; balance?: string; pendingShields?: readonly { txid: string }[] },
+) {
+  const before = shieldArrivals(walletId);
+  const balance = read.ready && read.balance !== undefined ? creditsToDuffs(read.balance) : null;
+  let rise = balance === null ? 0 : Math.max(0, balance - (before.balance ?? 0));
+  const moves = before.moves.flatMap((m): ShieldMove[] => {
+    // Out of the list since it was sent: another way finished it.
+    if (m.state === "sent" && takenAt > m.at && read.pendingShields?.every((s) => s.txid !== m.txid)) return [];
+    if ((m.state !== "running" && m.state !== "landed") || m.left === 0) return [m];
+    const over = m.state === "landed" && takenAt > m.at && !read.syncing && !read.lastPassFailed;
+    const passAt = m.passAt ?? (over ? takenAt : null);
+    // After its pass the balance holds it, also where a payment meanwhile hides the rise.
+    const left = balance !== null && passAt !== null && takenAt >= passAt ? 0 : Math.max(0, m.left - rise);
+    rise = Math.max(0, rise - m.left);
+    return left === m.left && passAt === m.passAt ? [m] : [{ ...m, left, passAt, foundAt: left === 0 ? takenAt : null }];
+  });
+  const moved = moves.length !== before.moves.length || moves.some((m, i) => m !== before.moves[i]);
+  if (moved || (balance !== null && balance !== before.balance)) keep(walletId, { moves, balance: balance ?? before.balance });
 }
 
 export function forgetShieldMoves() {
-  if (moves.size === 0) return;
-  moves.clear();
+  if (wallets.size === 0) return;
+  wallets.clear();
   for (const f of listeners) f();
 }
 
-/** What is on its way to Shielded beyond the balance as last read (`null`: nothing). A move that landed
- * counts until the username's quote was read after the first pass that ended after it, and adds nothing
- * once the balance was. `until` (ms): when it changes by time alone. */
+/** What is on its way to Shielded beyond `shown`, the balance on screen (`null`: nothing is). Once it was
+ * found it adds nothing, and still waits for a quote asked for after that. `until` (ms): when this changes
+ * by time alone. `unread`: its pass ended, and no balance was read since. */
 export function arrivingShields(
-  all: readonly ShieldMove[],
+  { balance, moves }: ShieldArrivals,
   open: readonly OpenShield[],
-  /** When the balance and the quote shown were asked for (ms). */
-  read: { now: number; statusAt: number; quoteAt: number },
-): { duffs: number | null; until: number } {
-  const live = all.filter((m) => m.state === "refused" || read.now < m.at + ARRIVING_MS);
-  let duffs: number | null = null;
+  /** `quoteAt`: when the quote on screen was asked for (ms). */
+  { now, quoteAt, shown }: { now: number; quoteAt: number; shown: number | null },
+): { duffs: number | null; until: number; unread: boolean } {
+  let left: number | null = null;
   let until = Infinity;
+  let unread = false;
   const count = (more: number, end: number) => {
-    duffs = (duffs ?? 0) + more;
+    left = (left ?? 0) + more;
     until = Math.min(until, end);
   };
-  for (const m of live) {
-    const listed = open.find((l) => l.txid === m.txid);
-    if (m.state === "running") count(m.duffs, m.at + ARRIVING_MS);
-    else if (m.state === "sent") {
-      if (listed ? listed.waits : read.statusAt <= m.at) count(m.duffs, listed ? Math.min(listed.lateAt, m.at + ARRIVING_MS) : m.at + ARRIVING_MS);
-    } else if (m.state === "landed" && (m.passAt === null || read.quoteAt < m.passAt))
-      count(m.passAt !== null && read.statusAt >= m.passAt ? 0 : m.duffs, m.at + ARRIVING_MS);
+  for (const m of moves) {
+    const end = m.at + ARRIVING_MS;
+    if (m.state === "refused" || now >= end) continue;
+    const listed = m.state === "sent" ? open.find((l) => l.txid === m.txid) : undefined;
+    if (listed && !listed.waits) continue;
+    if (m.foundAt === null || m.state === "running" || quoteAt < m.foundAt) count(m.left, listed ? Math.min(listed.lateAt, end) : end);
+    if (m.state === "landed" && m.left > 0 && m.passAt !== null) unread = true;
   }
   // The engine takes no second send while one is open: a lock listed beside a running send is that send's.
-  if (!live.some((m) => m.txid === null))
-    for (const l of open) if (l.waits && !live.some((m) => m.txid === l.txid)) count(gainOf(l.duffs), l.lateAt);
-  return { duffs, until };
+  if (moves.every((m) => m.txid !== null))
+    for (const l of open) if (l.waits && moves.every((m) => m.txid !== l.txid)) count(gainOf(l.duffs), l.lateAt);
+  // The balance on screen may be older or newer than the one last read: both sides count from that one.
+  const duffs = left === null ? null : balance === null || shown === null ? left : Math.max(0, balance + left - shown);
+  return { duffs, until, unread };
 }

@@ -455,7 +455,16 @@ describe("a move into Shielded that landed counts until it is found, and never a
 
   it("an identity alone goes by its own quote, not the username's", async () => {
     const app = start("empty-activity");
-    await landed(app, 4_990_000, "0", '"syncInfo"');
+    // An identity that costs less than the username: 0.01.
+    const quote = app.backend.registrationQuote.bind(app.backend);
+    app.backend.registrationQuote = async (id, request) => {
+      const q = await quote(id, request);
+      if (request.label !== "" || q.readiness === null) return q;
+      const { balance, refreshUntil } = app.world.pending.shielded!;
+      const covers = refreshUntil === undefined && BigInt(balance) >= 1_000_000_000n;
+      return { ...q, readiness: { ...q.readiness, denomination: "1000000000", checks: q.readiness.checks.map((c) => (c.check === "balance" ? { ...c, ready: covers } : c)) } };
+    };
+    await landed(app, 1_990_000);
     const identityOnAfter = async (own: boolean) => {
       await new Promise((r) => setTimeout(r, 5));
       await Promise.all(app.quotes().filter((q) => JSON.stringify(q.queryKey).includes("identityOnly") === own).map((q) => q.fetch().catch(() => undefined)));
@@ -463,7 +472,11 @@ describe("a move into Shielded that landed counts until it is found, and never a
       expect(has(html, "join-receive")).toBe(true);
       return !off(html, "join-identity-only");
     };
+    // The balance has it. The username's quote is newer than that and still short; the identity's is older.
     expect(await identityOnAfter(false)).toBe(true);
+    expect(await identityOnAfter(true)).toBe(true);
+    app.world.pending.shielded!.balance = "0";
+    await app.reread('"shielded","status"');
     expect(await identityOnAfter(true)).toBe(false);
   });
 });
@@ -491,6 +504,32 @@ describe("the wording around what is arriving and held", () => {
     const app = start("empty-activity");
     app.dash([coin(1_000_000, UNSEEN)], 0, 1_000_000);
     expect(await app.settled()).toContain("Add about 0.021 tDASH more to create a username.");
+  });
+
+  it("the page holds its button, and says nothing, until the coins say whether Dash is to be added", async () => {
+    for (const [coins, says, receives] of [
+      [[], "Add about 0.031 tDASH to create a username.", true],
+      [[coin(3_100_000, UNSEEN)], "Your Dash is arriving.", true],
+      [[coin(5_000_000, { userLocked: true, spendable: false, assetLockSpendable: false })], "Your Dash can’t be used for this yet: 0.05 tDASH locked", false],
+    ] as const) {
+      const app = start("empty-activity");
+      const total = coins.reduce((n, c) => n + c.amount, 0);
+      app.dash([...coins], receives ? 0 : total, receives ? total : 0);
+      const utxos = app.backend.utxos.bind(app.backend);
+      app.backend.utxos = () => new Promise(() => {});
+      await Promise.race([app.settled(), new Promise((r) => setTimeout(r, 300))]);
+      const waiting = app.page();
+      expect(app.client.getQueryCache().getAll().some((q) => q.state.fetchStatus === "fetching"), "the coins are being read").toBe(true);
+      expect(has(waiting, "join-receive")).toBe(false);
+      expect(off(waiting, "join-create")).toBe(true);
+      expect(has(waiting, "join-shortfall")).toBe(false);
+      app.backend.utxos = utxos;
+      app.client.clear();
+      const read = await app.settled();
+      expect(read).toContain(`<span data-testid="join-shortfall">${says}`);
+      expect(has(read, "join-receive")).toBe(receives);
+      clearMocks();
+    }
   });
 
   it("the step holds Receive Dash until the coins say whether it is the way", async () => {

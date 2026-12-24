@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { LANGUAGES } from "../../src/i18n";
-import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
+import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "../dashpay";
 import { trackPageErrors } from "../helpers";
 import { horizontalOverflow, openPhone, settle, tab } from "./phone";
 
@@ -51,14 +51,27 @@ test("Receive Dash opens Receive", async ({ page }) => {
   await expect(page.getByTestId("page-receive")).toBeVisible();
 });
 
+/** Platform, the only way to pay, is the user's pick; the pick moves nothing. */
+async function pickPlatform(page: Page) {
+  const row = page.getByTestId("pay-with-platform");
+  const next = page.getByTestId("registration-next");
+  await expect(row.getByRole("radio")).not.toBeChecked();
+  await expect(next).toBeDisabled();
+  const at = await next.boundingBox();
+  await row.tap();
+  await expect(row.getByRole("radio")).toBeChecked();
+  await expect(next).toBeEnabled();
+  expect(await next.boundingBox()).toEqual(at);
+}
+
 test("a Platform balance that alone can pay is offered with its note, never chosen by itself", async ({ page }) => {
   await open(page, "empty");
   await setShielded(page, { balance: "0", notes: undefined });
   await page.getByTestId("join-create").tap();
-  await expect(page.getByTestId("pay-with-platform").getByRole("radio")).toBeChecked();
   await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
   await expect(page.getByTestId("pay-with-platform-note")).toBeInViewport({ ratio: 1 });
   await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  await pickPlatform(page);
   await page.getByTestId("registration-next").tap();
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
 });
@@ -95,8 +108,7 @@ test("Dash moving into Shielded is waited for until it is found there, and then 
   await joinTab(page);
   await expect(page.getByTestId("join-create")).toBeEnabled();
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
-  await move.finish();
-  await page.waitForTimeout(500);
+  await andRead(page, ["shielded_status"], move.finish);
   await page.getByTestId("join-create").tap();
   await expect(page.getByTestId("privacy-tip")).toContainText("Your Dash is on its way to Shielded.");
   await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
@@ -120,16 +132,23 @@ test("a move into Shielded that falls short: Receive Dash stays while it runs, l
   await joinTab(page);
   await expect(page.getByTestId("join-receive")).toBeEnabled();
   const seen = await recordFirstButton(page);
-  await move.finish();
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
-  await page.waitForTimeout(500);
+  await andRead(page, ["shielded_status"], move.finish);
   await shieldedPassEnds(page);
-  await page.waitForTimeout(500);
   await shieldedStatusRead(page);
   await expect(page.getByTestId("join-receive")).toBeEnabled();
   const buttons = await seen();
   expect(buttons).toHaveLength(1);
   expect(buttons[0]).toContain("Receive Dash");
+});
+
+test("a lock the wallet finishes by itself falls short: Receive Dash stays though its pass runs on after it is found", async ({ page }) => {
+  await open(page);
+  await expect(page.getByTestId("join-receive")).toBeEnabled();
+  const seen = await recordFirstButton(page);
+  await lockFinishesAndIsFound(page, 2_000_000);
+  await shieldedStatusRead(page);
+  await expect(page.getByTestId("join-receive")).toBeEnabled();
+  expect(await seen()).toEqual([expect.stringContaining("Receive Dash")]);
 });
 
 test("while the prices are read again, Receive Dash and the focus stay", async ({ page }) => {
@@ -151,6 +170,7 @@ test("a Platform balance that covers an identity but not a username pays for the
   await expect(page.getByTestId("join-receive")).toBeVisible();
   await identity.tap();
   await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+  await pickPlatform(page);
   await page.getByTestId("registration-next").tap();
   await expect(page.getByTestId("registration-confirm")).toContainText("Confirm identity creation");
   await expect(page.getByTestId("registration-fee")).toContainText("0.0048");

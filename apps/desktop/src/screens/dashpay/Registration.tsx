@@ -806,23 +806,13 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
 
 /** A phone does not ask where a new username is paid from (owner: no user action needed for it):
  * Shielded when it can pay now, else the Dash wallet when it can. `"wait"` while one is still being
- * read; `null` when neither can pay, so the step shows why, or Platform with its note that the
- * payment is public. The fee screen's "Pay with"
- * row changes it. */
+ * read; `null` when neither can pay, so the step shows why, or Platform for the user to pick: its
+ * payment is public. The fee screen's "Pay with" row changes it. */
 export function autoSource(step: SourceStep, core: PaySourceRow, coreState: CoreState): PaySource | "wait" | null {
   if (step.kind === "loading") return "wait";
   if (step.kind === "sources" && step.preselect === "shielded") return "shielded";
   if (coreState === "reading") return "wait";
   return coreState === "read" && core.reason === null ? "core" : null;
-}
-
-/** The source selected with nothing picked. A public payment is only ever the choice the step opened on:
- * one that turns out to be the last way to pay while the step is open waits for the user's pick. */
-export function usePreselect(step: SourceStep, coreState: CoreState): PaySource | null {
-  const [platformOpens, setPlatformOpens] = useState(true);
-  const first = step.kind === "sources" ? step.preselect : null;
-  if (platformOpens && step.kind !== "loading" && coreState !== "reading" && first !== "platform") setPlatformOpens(false);
-  return first === "platform" && !platformOpens ? null : first;
 }
 
 /** The wizard sessions (their `mode`) a phone moved past the source step: Back from the name
@@ -855,7 +845,6 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
     wiz.setSource(auto);
     wiz.pickSource();
   }, [wiz, leaving, auto]);
-  const preselect = usePreselect(step, coreState);
   if (leaving || auto !== null)
     return (
       <section className="registration card-l1" data-testid="registration-pay-with" data-kind="auto" aria-busy="true">
@@ -871,18 +860,20 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
       </section>
     );
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
-  const chosen = offered.find((r) => r.source === (wiz.source ?? preselect));
+  const chosen = offered.find((r) => r.source === (wiz.source ?? (step.kind === "sources" ? step.preselect : null)));
+  // The only way to pay says its price before it is picked, so the pick moves nothing.
+  const priced = chosen ?? (step.kind === "sources" && step.rows.length === 1 ? step.rows[0] : undefined);
   const platformQuote = platform && "quote" in platform ? platform.quote.platform : null;
   const sourceTotal =
-    chosen?.source === "shielded"
+    priced?.source === "shielded"
       ? readiness?.denomination !== null && readiness?.denomination !== undefined
         ? creditsToDuffs(readiness.denomination)
         : null
-      : chosen?.source === "platform"
+      : priced?.source === "platform"
         ? platformQuote !== null
           ? creditsToDuffsUp(platformQuote.debitCredits)
           : null
-        : rows[0].reason === null || chosen?.source === "core"
+        : rows[0].reason === null || priced?.source === "core"
           ? core?.totalDuffs ?? null
           : null;
   const shieldFirst = () => {

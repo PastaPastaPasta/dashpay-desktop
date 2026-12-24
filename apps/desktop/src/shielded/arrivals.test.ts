@@ -2,16 +2,23 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShieldOutcome } from "../api/generated/types";
 import { takenRead } from "../api/queries";
 import { LATE_MS } from "../transfer/pendingFinish";
-import { ARRIVING_MS, arrivingShields, forgetShieldMoves, shieldFinishing, shieldMoves, shieldPassEnded, shieldSending, UNKNOWN_FEE_DUFFS, type OpenShield } from "./arrivals";
+import { ARRIVING_MS, arrivingShields, forgetShieldMoves, shieldArrivals, shieldedRead, shieldFinishing, shieldSending, UNKNOWN_FEE_DUFFS, type OpenShield } from "./arrivals";
 
 const W = "w";
 const LOCK = "a".repeat(64);
 const T0 = 1_000_000;
-const outcome = (kind: ShieldOutcome["state"]["kind"]): ShieldOutcome =>
-  ({ txid: LOCK, state: kind === "applied" ? { kind, balance: "0" } : kind === "notApplied" ? { kind, error: "platform.unavailable" } : { kind } });
+const GAIN = 1_990_000;
+const outcome = (kind: ShieldOutcome["state"]["kind"], txid = LOCK): ShieldOutcome =>
+  ({ txid, state: kind === "applied" ? { kind, balance: "0" } : kind === "notApplied" ? { kind, error: "platform.unavailable" } : { kind } });
 const listed = (over: Partial<OpenShield> = {}): OpenShield => ({ txid: LOCK, duffs: 2_000_000, waits: true, lateAt: T0 + LATE_MS, ...over });
-const read = (over: Partial<Parameters<typeof arrivingShields>[2]> = {}) => ({ now: Date.now(), statusAt: 0, quoteAt: 0, ...over });
-const duffs = (open: OpenShield[] = [], over: Parameters<typeof read>[0] = {}) => arrivingShields(shieldMoves(W), open, read(over)).duffs;
+const moves = () => shieldArrivals(W).moves;
+const sum = (open: OpenShield[] = [], over: Partial<Parameters<typeof arrivingShields>[2]> = {}) =>
+  arrivingShields(shieldArrivals(W), open, { now: Date.now(), quoteAt: 0, shown: shieldArrivals(W).balance, ...over });
+const duffs = (...args: Parameters<typeof sum>) => sum(...args).duffs;
+/** The full status, asked for `after` ms from the start; a pass runs unless it says not. */
+const status = (balance: number | null, after = 1, over: Partial<Parameters<typeof shieldedRead>[2]> = {}) =>
+  shieldedRead(W, T0 + after, { syncing: true, lastPassFailed: false, ready: balance !== null, balance: `${balance ?? 0}000`, ...over });
+const info = (after: number, over = {}) => shieldedRead(W, T0 + after, { syncing: false, lastPassFailed: false, ...over });
 
 beforeEach(() => {
   vi.useFakeTimers({ toFake: ["Date"], now: T0 });
@@ -21,71 +28,51 @@ afterEach(() => vi.useRealTimers());
 
 describe("one record per move into Shielded", () => {
   it("a running send counts what its quote says arrives, once, also when its lock is already listed", () => {
-    const ended = shieldSending(W, 1_990_000);
-    expect(duffs()).toBe(1_990_000);
-    expect(duffs([listed()])).toBe(1_990_000);
+    const ended = shieldSending(W, GAIN);
+    expect(duffs()).toBe(GAIN);
+    expect(duffs([listed()])).toBe(GAIN);
     ended(outcome("proofWaiting"));
-    expect(duffs([listed()])).toBe(1_990_000);
+    expect(duffs([listed()])).toBe(GAIN);
   });
 
-  it("a sent one counts before the list shows it, also when that read began in the same millisecond", () => {
-    shieldSending(W, 1_990_000)(outcome("proofWaiting"));
-    expect(duffs([], { statusAt: T0 - 1 })).toBe(1_990_000);
-    expect(duffs([], { statusAt: T0 })).toBe(1_990_000);
-    expect(duffs([listed()], { statusAt: T0 })).toBe(1_990_000);
-    expect(duffs([], { statusAt: T0 + 1 })).toBeNull();
-    expect(duffs([listed({ waits: false })], { statusAt: T0 + 1 })).toBeNull();
+  it("a sent one counts until a list asked for after it lacks it, or says it waits no more", () => {
+    shieldSending(W, GAIN)(outcome("proofWaiting"));
+    status(0, 0, { pendingShields: [] });
+    expect(duffs()).toBe(GAIN);
+    status(0, 1, { pendingShields: [{ txid: LOCK }] });
+    expect(duffs([listed()])).toBe(GAIN);
+    expect(duffs([listed({ waits: false })])).toBeNull();
+    status(0, 2, { pendingShields: [] });
+    expect(duffs()).toBeNull();
   });
 
   it("one that Platform refused, that failed or may have landed does not", () => {
-    shieldSending(W, 1_990_000)(outcome("notApplied"));
+    shieldSending(W, GAIN)(outcome("notApplied"));
     expect(duffs([listed()])).toBeNull();
     for (const ends of [outcome("consumptionUnknown"), null]) {
       forgetShieldMoves();
-      shieldSending(W, 1_990_000)(ends);
-      expect(shieldMoves(W)).toEqual([]);
-    }
-  });
-
-  it("a landed one counts until a quote read after the first pass that ended after it, for good", () => {
-    shieldSending(W, 1_990_000)(outcome("applied"));
-    expect(duffs([listed()])).toBe(1_990_000);
-    shieldPassEnded(W, T0);
-    expect(shieldMoves(W)[0].passAt).toBeNull();
-    shieldPassEnded(W, T0 + 10);
-    expect(duffs([], { quoteAt: T0 + 9, statusAt: T0 + 9 })).toBe(1_990_000);
-    // The balance has it, the quote was asked for before: nothing is added, and it still waits.
-    expect(duffs([], { quoteAt: T0 + 9, statusAt: T0 + 10 })).toBe(0);
-    expect(duffs([], { quoteAt: T0 + 10, statusAt: T0 + 9 })).toBeNull();
-    shieldPassEnded(W, T0 + 5_000);
-    expect(shieldMoves(W)[0].passAt).toBe(T0 + 10);
-    expect(duffs([], { quoteAt: T0 + 10, statusAt: T0 + 5_000 })).toBeNull();
-  });
-
-  it("only a pass that ended well is one: not a running or failed one", async () => {
-    shieldSending(W, 1_990_000)(outcome("applied"));
-    vi.setSystemTime(T0 + 1);
-    for (const [kind, sync, passAt] of [["status", { syncing: true, lastPassFailed: false }, null], ["info", { syncing: false, lastPassFailed: true }, null], ["info", { syncing: false, lastPassFailed: false }, T0 + 1]] as const) {
-      await takenRead(`${kind}:${W}`, async () => sync);
-      expect(shieldMoves(W)[0].passAt).toBe(passAt);
+      shieldSending(W, GAIN)(ends);
+      expect(moves()).toEqual([]);
     }
   });
 
   it("a finish keeps the amount and counts while it runs, though the list has dropped the lock", () => {
     const ended = shieldFinishing(W, { ...listed(), checking: false });
-    expect(duffs([], { statusAt: T0 + 1 })).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
+    status(0, 1, { pendingShields: [] });
+    expect(duffs()).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
     ended(true);
-    expect(duffs([], { statusAt: T0 + 1 })).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
+    expect(duffs()).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
+    forgetShieldMoves();
     shieldFinishing(W, { ...listed(), checking: false })(false);
     expect(duffs([listed()])).toBe(2_000_000 - UNKNOWN_FEE_DUFFS);
   });
 
   it("trying a refused one again does not count until it lands; one being checked never does", () => {
-    shieldSending(W, 1_990_000)(outcome("notApplied"));
+    shieldSending(W, GAIN)(outcome("notApplied"));
     const again = shieldFinishing(W, { ...listed(), checking: false });
     expect(duffs([listed()])).toBeNull();
     again(true);
-    expect(duffs()).toBe(1_990_000);
+    expect(duffs()).toBe(GAIN);
     forgetShieldMoves();
     const check = shieldFinishing(W, { ...listed({ waits: false }), checking: true });
     expect(duffs()).toBeNull();
@@ -104,14 +91,125 @@ describe("one record per move into Shielded", () => {
     for (const ends of ["running", "proofWaiting", "applied"] as const) {
       forgetShieldMoves();
       vi.setSystemTime(T0);
-      const ended = shieldSending(W, 1_990_000);
+      const ended = shieldSending(W, GAIN);
       if (ends !== "running") ended(outcome(ends));
-      expect(arrivingShields(shieldMoves(W), [], read()).until).toBe(T0 + ARRIVING_MS);
+      expect(sum().until).toBe(T0 + ARRIVING_MS);
       vi.setSystemTime(T0 + ARRIVING_MS - 1);
-      expect(duffs()).toBe(1_990_000);
+      expect(duffs()).toBe(GAIN);
       vi.setSystemTime(T0 + ARRIVING_MS);
       expect(duffs()).toBeNull();
+      // Its lock, seen a moment later and so not late yet, is no other move.
+      expect(duffs([listed({ lateAt: T0 + ARRIVING_MS + 5_000 })])).toBeNull();
     }
-    expect(arrivingShields([], [listed({ lateAt: T0 + 7 })], read()).until).toBe(T0 + 7);
+    forgetShieldMoves();
+    expect(sum([listed({ lateAt: T0 + 7 })]).until).toBe(T0 + 7);
+  });
+});
+
+describe("a move is over once a balance read has it", () => {
+  const landed = (gain = GAIN, txid = LOCK) => shieldSending(W, gain)(outcome("applied", txid));
+
+  it("whatever else that read says, and for good", () => {
+    status(500_000, 0);
+    landed();
+    expect(duffs()).toBe(GAIN);
+    status(500_000 + GAIN, 1);
+    expect(moves()[0]).toMatchObject({ left: 0, foundAt: T0 + 1 });
+    // It adds nothing, and waits for a quote asked for since.
+    expect(duffs([], { quoteAt: T0 })).toBe(0);
+    expect(duffs([], { quoteAt: T0 + 1 })).toBeNull();
+    // Spent, received or read again later.
+    for (const [balance, after] of [[0, 2], [9_000_000, 3], [100, 4]] as const) {
+      status(balance, after);
+      info(after);
+      expect(duffs([], { quoteAt: T0 + 1 })).toBeNull();
+    }
+  });
+
+  it("adds up with the balance on screen, older or newer than the one last read", () => {
+    status(500_000, 0);
+    landed();
+    expect(duffs([], { shown: 500_000 })).toBe(GAIN);
+    expect(duffs([], { shown: 500_000 + GAIN })).toBe(0);
+    status(500_000 + GAIN, 1);
+    expect(duffs([], { shown: 500_000 })).toBe(GAIN);
+  });
+
+  it("also when it is read before the call returns; one that did not land is whole again", () => {
+    status(0, 0);
+    const ended = shieldSending(W, GAIN);
+    status(GAIN, 1);
+    expect(duffs()).toBe(0);
+    ended(outcome("applied"));
+    expect(duffs([], { quoteAt: T0 + 1 })).toBeNull();
+    const other = shieldSending(W, GAIN);
+    status(2 * GAIN, 2);
+    other(outcome("proofWaiting", "b"));
+    expect(duffs([listed({ txid: "b" })], { quoteAt: T0 + 9 })).toBe(GAIN);
+  });
+
+  it("two in a row are found one by one", () => {
+    status(0, 0);
+    landed(1_190_000, "a");
+    const second = shieldSending(W, 1_190_000);
+    expect(duffs()).toBe(2_380_000);
+    status(1_190_000, 1);
+    expect(duffs()).toBe(1_190_000);
+    second(outcome("applied", "b"));
+    status(2_380_000, 2);
+    expect(duffs([], { quoteAt: T0 + 2 })).toBeNull();
+  });
+
+  it("a payment from Shielded meanwhile takes nothing from it", () => {
+    status(2_000_000, 0);
+    landed();
+    status(1_000_000, 1);
+    expect(duffs()).toBe(GAIN);
+    status(1_000_000 + GAIN, 2);
+    expect(duffs([], { quoteAt: T0 + 2 })).toBeNull();
+  });
+
+  it("where such a payment hides the rise, a balance asked for after the pass ends it", () => {
+    status(2_000_000, 0);
+    landed();
+    status(1_000_000 + GAIN, 1);
+    expect(duffs()).toBe(1_000_000);
+    expect(sum().unread).toBe(false);
+    info(2);
+    expect(sum()).toMatchObject({ duffs: 1_000_000, unread: true });
+    status(1_000_000 + GAIN, 3);
+    expect(sum([], { quoteAt: T0 + 3 })).toMatchObject({ duffs: null, unread: false });
+  });
+
+  it("Dash someone else sends meanwhile ends it early, never late", () => {
+    status(0, 0);
+    landed();
+    status(1_000_000, 1);
+    expect(duffs()).toBe(GAIN - 1_000_000);
+    status(1_000_000 + GAIN, 2);
+    expect(duffs([], { quoteAt: T0 + 2 })).toBeNull();
+  });
+
+  it("with no balance read before it, the first one read counts as what arrived", () => {
+    landed();
+    status(null, 1);
+    expect(duffs()).toBe(GAIN);
+    status(5_000_000, 2);
+    expect(duffs([], { quoteAt: T0 + 2 })).toBeNull();
+  });
+
+  it("only a pass that ended well after it ends it without a rise", async () => {
+    status(0, 0);
+    landed();
+    vi.setSystemTime(T0 + 1);
+    for (const [syncing, lastPassFailed, passAt] of [[true, false, null], [false, true, null], [false, false, T0 + 1]] as const) {
+      await takenRead(`info:${W}`, async () => ({ syncing, lastPassFailed }));
+      expect(moves()[0].passAt).toBe(passAt);
+    }
+    forgetShieldMoves();
+    vi.setSystemTime(T0);
+    landed();
+    info(0);
+    expect(moves()[0].passAt).toBeNull();
   });
 });

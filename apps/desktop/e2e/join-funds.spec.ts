@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { LANGUAGES } from "../src/i18n";
 import { seriousAxeViolations } from "./axe";
-import { IDENTITY_ONLY_CREDITS, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
+import { andRead, IDENTITY_ONLY_CREDITS, lockFinishesAndIsFound, recordFirstButton, setDash, setPlatform, setShielded, shieldedPassEnds, shieldedStatusRead, shieldForUsername, WAITING_SAYS, WAITING_SHIELDED, whileQuotesAreRead } from "./dashpay";
 import { armed, fixtureUrl, fontsReady, trackPageErrors } from "./helpers";
 import { overflow } from "./pseudo";
 
@@ -103,9 +103,9 @@ test("a Platform balance that covers an identity but not a username still create
   await identity.click();
   const step = page.getByTestId("registration-pay-with");
   await expect(step).toContainText("Pay for your identity");
-  await expect(page.getByTestId("pay-with-platform").getByRole("radio")).toBeChecked();
   await expect(page.getByTestId("pay-with-core")).toHaveCount(0);
   await expect(page.getByTestId("registration-source-total")).toHaveText("0.004817 tDASH");
+  await pickPlatform(page);
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-confirm")).toContainText("Confirm identity creation");
   await armed(page.getByTestId("registration-pay"));
@@ -189,6 +189,19 @@ test("F, Platform does not answer: no Dash is asked for, and the step says which
   await expect(page.getByTestId("registration-receive")).toHaveCount(0);
 });
 
+/** Platform, the only way to pay, is the user's pick; the pick moves nothing. */
+async function pickPlatform(page: Page) {
+  const radio = page.getByTestId("pay-with-platform").getByRole("radio");
+  const next = page.getByTestId("registration-next");
+  await expect(radio).toBeVisible();
+  await expect(radio).not.toBeChecked();
+  await expect(next).toBeDisabled();
+  const at = await next.boundingBox();
+  await radio.check();
+  await expect(next).toBeEnabled();
+  expect(await next.boundingBox()).toEqual(at);
+}
+
 const MOVING = "Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.";
 const joinPage = (page: Page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
 const home = (page: Page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
@@ -210,9 +223,7 @@ test("Dash moving into Shielded is waited for until it is found there, and then 
   for (const id of ["registration-receive", "privacy-shield-first", "privacy-without"]) await expect(page.getByTestId(id)).toHaveCount(0);
   expect(await seriousAxeViolations(page)).toEqual([]);
   await page.getByTestId("registration-cancel").click();
-  await move.finish();
-  await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.unseenCredits)).toBe("3290000000");
-  await page.waitForTimeout(500);
+  await andRead(page, ["shielded_status"], move.finish);
   await waits();
   await create(page).click();
   await expect(page.getByTestId("privacy-tip")).toHaveText(new RegExp(MOVING));
@@ -242,11 +253,8 @@ for (const amount of ["0.02", "0.03"])
     await joinPage(page);
     await expect(receive(page)).toBeEnabled();
     const seen = await recordFirstButton(page);
-    await move.finish();
-    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.pendingShields.length)).toBe(0);
-    await page.waitForTimeout(500);
+    await andRead(page, ["shielded_status"], move.finish);
     await shieldedPassEnds(page);
-    await page.waitForTimeout(500);
     await shieldedStatusRead(page);
     await expect(receive(page)).toBeEnabled();
     await expect(shortfall(page)).toHaveText("Add about 0.029 tDASH more to create a username.");
@@ -255,6 +263,39 @@ for (const amount of ["0.02", "0.03"])
     expect(buttons[0]).toContain("Receive Dash");
     expect(errors).toEqual([]);
   });
+
+test("a lock the wallet finishes by itself falls short: Receive Dash stays though its pass runs on after it is found", async ({ page }) => {
+  const errors = await open(page, "empty-activity");
+  await expect(receive(page)).toBeEnabled();
+  const seen = await recordFirstButton(page);
+  await lockFinishesAndIsFound(page, 2_000_000);
+  await shieldedStatusRead(page);
+  await expect(receive(page)).toBeEnabled();
+  expect(await seen()).toEqual([expect.stringContaining("Receive Dash")]);
+  expect(errors).toEqual([]);
+});
+
+test("while the coins are read, the button is off and no line says to add Dash that is already there", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("empty-activity", "light", "&hold=utxos"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.summary = { ...w.summary, balances: { ...w.summary.balances!, confirmed: 0, unconfirmed: 3_100_000, total: 3_100_000 } };
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: w.summary.balances });
+  });
+  await joinPage(page);
+  const seen = await recordFirstButton(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "utxos").length)).toBeGreaterThan(0);
+  await expect(create(page)).toBeDisabled();
+  await expect(shortfall(page)).toHaveCount(0);
+  await setDash(page, 3_100_000, "confirming");
+  await page.evaluate(() => window.__dwFixture!.release("utxos"));
+  await expect(shortfall(page)).toHaveText("Your Dash is arriving. You can create a username once it confirms.");
+  expect(await seen()).toEqual([expect.stringContaining("Receive Dash")]);
+  expect(errors).toEqual([]);
+});
 
 test("Shielded falls short while the step is open: no public payment is selected for the user", async ({ page }) => {
   const errors = await open(page, "empty");
@@ -301,10 +342,10 @@ test("a Platform balance that can pay keeps Create username, and is the source o
   await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
   await expect(shortfall(page)).toHaveCount(0);
   await create(page).click();
-  await expect(page.getByTestId("pay-with-platform").getByRole("radio")).toBeChecked();
+  await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
   await expect(page.getByTestId("privacy-shield-first")).toHaveCount(0);
   await expect(page.getByTestId("privacy-advanced")).toHaveCount(0);
-  await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+  await pickPlatform(page);
   await page.getByTestId("registration-next").click();
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
 });

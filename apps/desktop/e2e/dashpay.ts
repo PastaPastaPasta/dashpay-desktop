@@ -151,25 +151,73 @@ export async function shieldForUsername(page: Page, ends: "applied" | "notApplie
   return { finish: () => release.evaluate((resume) => resume()) };
 }
 
-/** A Shielded pass ended: what it found is read. */
-export async function shieldedPassEnds(page: Page) {
-  await page.evaluate(() => {
+type Read = "shielded_status" | "registration_quote";
+/** Runs `act`, and returns once the page asked for each of `reads` after it, was answered, and drew the answers. */
+export async function andRead(page: Page, reads: readonly Read[], act: () => Promise<unknown>) {
+  const held = await page.evaluateHandle((names) => {
     const f = window.__dwFixture!;
-    f.world.pending.shielded!.refreshUntil = undefined;
-    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    const counts = () => names.map((name) => f.calls.filter((c) => c === name).length);
+    const before = counts();
+    const releases = names.map((name) => f.hold(name, undefined, true));
+    return { asked: () => counts().every((n, i) => n > before[i]), release: () => releases.forEach((go) => go()) };
+  }, reads);
+  await act();
+  await expect.poll(() => held.evaluate(({ asked }) => asked())).toBe(true);
+  await held.evaluate(async ({ release }) => {
+    release();
+    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
   });
 }
 
-/** Reads the Shielded status again, and no quote. */
-export async function shieldedStatusRead(page: Page) {
-  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "shielded_status").length);
-  const before = await reads();
-  await page.evaluate(() => {
+const shieldedEvent = (page: Page) =>
+  page.evaluate(() => {
     const f = window.__dwFixture!;
-    f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "unlocked" });
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
   });
-  await expect.poll(reads).toBeGreaterThan(before);
-  await page.waitForTimeout(500);
+
+/** A Shielded pass ended: what it found is read. */
+export async function shieldedPassEnds(page: Page) {
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined));
+  await andRead(page, ["shielded_status", "registration_quote"], () => shieldedEvent(page));
+}
+
+/** Reads the Shielded status again, and no quote. */
+export const shieldedStatusRead = (page: Page) =>
+  andRead(page, ["shielded_status"], () =>
+    page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "unlocked" });
+    }),
+  );
+
+/** The wallet finishes a lock of `duffs` by itself. The scan finds its note while its pass still runs, which
+ * then ends with no event: the poll of the sync reads that. */
+export async function lockFinishesAndIsFound(page: Page, duffs: number) {
+  const calls = (name: string) => page.evaluate((n) => window.__dwFixture!.calls.filter((c) => c === n).length, name);
+  const finish = await page.evaluateHandle(() => window.__dwFixture!.hold("resume_shield"));
+  await page.evaluate((duffs) => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    s.shield = "applied";
+    s.pendingShields = [{ txid: "c".repeat(64), duffs, proved: true, consumptionUnknown: false }];
+  }, duffs);
+  await shieldedEvent(page);
+  await expect.poll(() => calls("resume_shield")).toBe(1);
+  await andRead(page, ["shielded_status"], async () => {
+    await page.evaluate((duffs) => {
+      const s = window.__dwFixture!.world.pending.shielded!;
+      s.refreshUntil = Date.now() + 3_600_000;
+      s.unseenCredits = String(duffs * 1000 - 10_000_000);
+    }, duffs);
+    await finish.evaluate((go) => go());
+  });
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.unseenCredits = "0"));
+  await andRead(page, ["shielded_status", "registration_quote"], () => shieldedEvent(page));
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined));
+  const before = await calls("shielded_sync_info");
+  await expect.poll(() => calls("shielded_sync_info"), { timeout: 10_000 }).toBeGreaterThan(before);
+  await page.evaluate(async () => {
+    for (let i = 0; i < 4; i++) await new Promise((r) => requestAnimationFrame(() => setTimeout(r)));
+  });
 }
 
 /** Runs `check` while every registration quote is asked again, as each pass over the Platform addresses
@@ -188,10 +236,13 @@ export async function whileQuotesAreRead(page: Page, check: () => Promise<void>)
   await read.evaluate(({ release }) => release());
 }
 
-/** Records the Join page's first button on every frame: whether it takes a press, its label and place. */
+/** Records the Join page's first button on every frame, whether it takes a press, its label and place, until
+ * the returned call stops it and gives what it saw. */
 export async function recordFirstButton(page: Page) {
   await page.evaluate(() => {
-    const seen = ((window as unknown as { __button: string[] }).__button = []) as string[];
+    const seen: string[] = [];
+    let frame = 0;
+    (window as unknown as { __button: () => string[] }).__button = () => (cancelAnimationFrame(frame), seen);
     const look = () => {
       const b = document.querySelector<HTMLButtonElement>(".join-actions > .dash-button");
       if (b && !b.disabled) {
@@ -199,11 +250,11 @@ export async function recordFirstButton(page: Page) {
         const now = `${b.innerText.trim()} @${Math.round(r.x)},${Math.round(r.y)} ${Math.round(r.width)}x${Math.round(r.height)}`;
         if (seen.at(-1) !== now) seen.push(now);
       }
-      requestAnimationFrame(look);
+      frame = requestAnimationFrame(look);
     };
     look();
   });
-  return () => page.evaluate(() => (window as unknown as { __button: string[] }).__button);
+  return () => page.evaluate(() => (window as unknown as { __button: () => string[] }).__button());
 }
 
 /** One Platform address holds `credits`, and every screen reads it again. */

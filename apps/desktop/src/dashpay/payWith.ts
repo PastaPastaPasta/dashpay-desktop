@@ -166,7 +166,7 @@ export type PrivacyStep =
       /** Shielded (only when it can pay), then Dash wallet (always). */
       rows: PaySourceRow[];
       /** The source the step opens on. */
-      preselect: PaySource | null;
+      preselect: "shielded" | null;
       platform: PaySourceRow | null;
     }
   /** `corePays`: the Dash wallet has enough, to pay with or to shield. */
@@ -226,7 +226,7 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
     const funds = live.has("platform") ? platformFunds(i.platform) : "no";
     if (funds === "unread") return { kind: "loading", platform: null };
     if (funds === "no") return { kind: "short", platform: null };
-    return { kind: "sources", rows: funds === "yes" ? [platform] : [core, platform], preselect: funds === "yes" ? "platform" : null, platform: null };
+    return { kind: "sources", rows: funds === "yes" ? [platform] : [core, platform], preselect: null, platform: null };
   }
   if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
   if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "arriving" && tip.kind !== "pool", platform: advanced };
