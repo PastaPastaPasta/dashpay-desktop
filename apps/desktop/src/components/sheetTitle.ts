@@ -3,17 +3,19 @@
 // words or more leaves no word alone on its last line. Where the two are wider than the sheet, the box
 // breaks between them as any text does. A two-word title may always break between its words.
 
-const LATIN = /[A-Za-z0-9]/;
+const RTL_LETTER = /[\p{Script=Arabic}\p{Script=Hebrew}]/u;
 
 /** `title` before its last two words, and those. The second is empty where they are not set apart: a title of
- * one or two words, and one a box would cut where the direction of its text runs on, inside a direction
- * isolate or between two Latin words of a right-to-left title. */
-export function splitLastWords(title: string): [string, string] {
-  const end = title.match(/[^ ]+ +[^ ]+ *$/);
-  const head = title.slice(0, end?.index ?? 0);
+ * one or two words, and one whose order a box would change. A box counts as one sign of no direction, so words
+ * that run against the page's direction on both its sides would change places: a Latin name in a
+ * right-to-left page (`rtl`), any right-to-left word in another, and a direction isolate cut in two. */
+export function splitLastWords(title: string, rtl: boolean): [string, string] {
+  const end = title.match(/[^ ]+ +[^ ]+ *$/)?.[0] ?? "";
+  const head = title.slice(0, title.length - end.length);
   if (!end || !head.trim()) return [title, ""];
   let open = 0;
   for (const c of head) open += /[\u2066-\u2068]/.test(c) ? 1 : c === "\u2069" ? -1 : 0;
-  const latin = /[\u0590-\u08ff]/.test(title) && LATIN.test(head.trim().split(/ +/).at(-1)!) && LATIN.test(end[0].split(" ")[0]);
-  return open === 0 && !latin ? [head, end[0]] : [title, ""];
+  const beside = `${head.trim().split(/ +/).at(-1)} ${end.split(" ")[0]}`;
+  const ordered = rtl ? RTL_LETTER.test(beside) : !RTL_LETTER.test(title);
+  return open === 0 && ordered ? [head, end] : [title, ""];
 }
