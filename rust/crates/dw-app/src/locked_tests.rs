@@ -112,10 +112,11 @@ fn only_a_locked_vault_is_gated() {
     demo.ok("list_wallets", json!({}));
 }
 
-/// Asks for the wallets on another thread while this one holds the network's slot, as an open or a
+/// Gives `command` on another thread while this one holds the network's slot, as an open or a
 /// switch does; `change` runs while the command waits.
 fn asked_while_opening(
     demo: &Demo,
+    command: &'static str,
     change: impl FnOnce(&mut SessionSlot<'_>),
 ) -> Result<Value, Value> {
     let state = demo.handle().state::<AppState>();
@@ -123,7 +124,7 @@ fn asked_while_opening(
     let (sent, done) = std::sync::mpsc::channel();
     let call = demo.caller();
     std::thread::scope(|scope| {
-        scope.spawn(move || sent.send(call("list_wallets", json!({}))));
+        scope.spawn(move || sent.send(call(command, json!({}))));
         let early = done.recv_timeout(Duration::from_millis(300));
         change(&mut slot);
         drop(slot);
@@ -145,7 +146,7 @@ fn a_command_that_waited_for_a_network_is_refused_when_that_is_locked() {
     // No network is open yet.
     tauri::async_runtime::block_on(state.session_slot()).take();
     let opens = Arc::clone(&session);
-    let answer = asked_while_opening(&demo, |slot| {
+    let answer = asked_while_opening(&demo, "list_wallets", |slot| {
         opens.vault().lock();
         **slot = Some(opens);
     });
@@ -153,8 +154,30 @@ fn a_command_that_waited_for_a_network_is_refused_when_that_is_locked() {
 
     demo.ok("unlock", json!({ "passphrase": "typed" }));
     tauri::async_runtime::block_on(state.session_slot()).take();
-    let answer = asked_while_opening(&demo, |slot| **slot = Some(session));
+    let answer = asked_while_opening(&demo, "list_wallets", |slot| **slot = Some(session));
     assert_eq!(answer.expect("an open wallet").as_array().unwrap().len(), 1);
+}
+
+/// So does closing the network, which takes the network's place itself: a locked wallet opened meanwhile
+/// stays open.
+#[test]
+fn a_close_that_waited_for_a_network_leaves_a_locked_one() {
+    let (demo, _) = unlocked();
+    let state = demo.handle().state::<AppState>();
+    let session = state.session_for_lock().expect("a session");
+    tauri::async_runtime::block_on(state.session_slot()).take();
+    let opens = Arc::clone(&session);
+    let answer = asked_while_opening(&demo, "close_network", |slot| {
+        opens.vault().lock();
+        **slot = Some(opens);
+    });
+    assert!(refused(&answer), "{answer:?}");
+    assert!(tauri::async_runtime::block_on(state.session_slot()).is_some());
+
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    tauri::async_runtime::block_on(state.session_slot()).take();
+    let answer = asked_while_opening(&demo, "close_network", |slot| **slot = Some(session));
+    assert_eq!(answer, Ok(json!(true)));
 }
 
 /// The wallet locked, or a locked one opened, after the command was let in and before it began.
@@ -199,7 +222,7 @@ fn a_command_keeps_the_wallet_it_reached() {
 #[test]
 fn a_command_under_way_at_the_lock_goes_on() {
     let (demo, _) = unlocked();
-    let answer = asked_while_opening(&demo, |slot| {
+    let answer = asked_while_opening(&demo, "list_wallets", |slot| {
         slot.as_ref().expect("a session").vault().lock();
     });
     assert_eq!(answer.expect("goes on").as_array().unwrap().len(), 1);

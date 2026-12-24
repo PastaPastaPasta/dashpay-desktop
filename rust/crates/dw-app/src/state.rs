@@ -1094,6 +1094,20 @@ impl AppState {
         }
     }
 
+    /// [`Self::session_slot`] for a command that is judged by the session it finds there, as
+    /// [`Self::session_and_epoch`] does; the slot is let go before a refusal waits.
+    pub(crate) async fn judged_session_slot(&self) -> Result<SessionSlot<'_>, AppError> {
+        let slot = self.session_slot().await;
+        let refusal = slot
+            .as_ref()
+            .and_then(|session| crate::locked::judge(self, session));
+        let Some(refusal) = refusal else {
+            return Ok(slot);
+        };
+        drop(slot);
+        Err(refusal.answer().await)
+    }
+
     /// The DashPay facade of one wallet of the active session.
     pub async fn dashpay(&self, wallet_id: &str) -> Result<Arc<DashPay>, AppError> {
         let id = parse_wallet_id(wallet_id)?;
