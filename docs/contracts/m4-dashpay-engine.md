@@ -964,7 +964,7 @@ accounts for (settled ones, those from before the payment, and every spend of th
 journal, whose own notes its activity id proves whatever became of its row), one for each open payment like it, and the wallet itself holds no note the lock could have made. The note's row then names the payment. Without
 that it stays pending with `used: true`, which says only that nothing shows its arrival. A history row the scan derived tells nothing of one note (it holds whatever one batch found), so each note is judged by itself. The proved state is read before
 "Check again" signs (a used lock is never signed for), after an apply with no proved answer, and by a background check
-of this install's open shields, which signs nothing, reads each at most every 10 minutes, and scans once for a payment it finds used, ending that scan for a spend that waits and holding none of the wallet's locks meanwhile; one known used is then only looked for in what later passes find. A pending lock blocks no
+of this install's open shields, which signs nothing, reads each at most every 10 minutes (30 seconds after a look whose scan could not run), and scans once for a payment it finds used, ending that scan for a spend that waits and holding none of the wallet's locks meanwhile; one known used is then only looked for in what later passes find. A pending lock blocks no
 new shield once its consumption is unknown, since it may never settle; a new shield funds a new lock from the Core balance, never that outpoint. The UI shows it as
 "Checking" with a detail such as "This amount may already be in your shielded balance. Choose Check again to confirm it.", so
 nobody reads the amount as available twice. A resume ("Check again") signs a new bundle (the pin keeps no shield bytes
