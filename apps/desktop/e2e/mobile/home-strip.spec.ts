@@ -44,46 +44,43 @@ const read = (page: Page): Promise<Balances> =>
   });
 
 const SCALES = [1, 1.15, 1.3, 1.5];
-const scaleTo = (page: Page, scale: number) => page.evaluate((s) => document.documentElement.style.setProperty("--compact-text-scale", String(s)), scale);
+const open = async (page: Page, width: number, scale: number, extra = "") => {
+  await page.setViewportSize({ width, height: 640 });
+  await openPhone(page, "funded", "light", `&textScale=${scale}${extra}`);
+  await expect(page.getByTestId("breakdown-platform")).toBeVisible();
+};
 
-for (const width of [320, 360]) {
-  test(`three balances side by side are whole and apart on a phone ${width} wide, at every text size and in every language`, async ({ page }) => {
-    test.slow();
-    await page.setViewportSize({ width, height: 640 });
-    await openPhone(page, "funded", "light");
-    await expect(page.getByTestId("breakdown-platform")).toBeVisible();
-    const found: string[] = [];
-    for (const lang of ["en", ...LANGS]) {
-      await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
-      await expect(page.locator("html")).toHaveAttribute("lang", lang);
-      for (const scale of SCALES) {
-        await scaleTo(page, scale);
-        await settle(page);
-        found.push(...(await read(page)).wrong.map((what) => `${lang} ×${scale}: ${what}`));
-      }
-    }
-    expect(found).toEqual([]);
-  });
-
-  for (const unit of ["dash", "milliDash", "duffs"])
-    test(`long amounts in ${unit} step down, or take a second line, on a phone ${width} wide`, async ({ page }) => {
-      await page.setViewportSize({ width, height: 640 });
-      await openPhone(page, "funded", "light", unit === "dash" ? "" : `&unit=${unit}`);
-      await expect(page.getByTestId("breakdown-platform")).toBeVisible();
+for (const width of [320, 360])
+  for (const scale of SCALES) {
+    test(`three balances side by side are whole and apart in every language, ${width} wide, text ×${scale}`, async ({ page }) => {
+      await open(page, width, scale);
       const found: string[] = [];
-      for (const amounts of [null, ["1234.56", "210.25", "10.40"], ["1234.56789012", "210.25000001", "10.40000000"]]) {
-        if (amounts)
-          await page.getByTestId("hero-breakdown").evaluate((strip, to) => {
-            for (const [i, cell] of [...strip.querySelectorAll(".breakdown-cell")].entries()) for (const text of cell.querySelectorAll(".breakdown-amounts .amount-number")) text.textContent = to[i];
-          }, amounts);
-        for (const scale of SCALES) {
-          await scaleTo(page, scale);
+      for (const lang of ["en", ...LANGS]) {
+        await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+        await expect(page.locator("html")).toHaveAttribute("lang", lang);
+        await settle(page);
+        found.push(...(await read(page)).wrong.map((what) => `${lang}: ${what}`));
+      }
+      expect(found).toEqual([]);
+    });
+
+    test(`long amounts step down or take a second line, never too small, ${width} wide, text ×${scale}`, async ({ page }) => {
+      const found: string[] = [];
+      for (const unit of ["dash", "milliDash", "duffs"]) {
+        await open(page, width, scale, unit === "dash" ? "" : `&unit=${unit}`);
+        for (const confirmed of [3_019_698_287, 123_456_789_012, 12_345_678_901_234]) {
+          await page.evaluate((duffs) => {
+            const f = window.__dwFixture!;
+            const { summary } = f.world.wallets[0];
+            summary.balances = { ...summary.balances!, confirmed: duffs };
+            f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: summary.walletId, balances: summary.balances });
+          }, confirmed);
           await settle(page);
           const { wrong, smallest } = await read(page);
-          found.push(...wrong.map((what) => `${amounts?.[0] ?? "as they are"} ×${scale}: ${what}`));
-          if (smallest < 11) found.push(`${amounts?.[0] ?? "as they are"} ×${scale}: an amount is ${smallest} px high`);
+          found.push(...wrong.map((what) => `${confirmed} in ${unit}: ${what}`));
+          if (smallest < 11) found.push(`${confirmed} in ${unit}: an amount is ${smallest} px high`);
         }
       }
       expect(found).toEqual([]);
     });
-}
+  }
