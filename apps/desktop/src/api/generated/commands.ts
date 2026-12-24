@@ -8055,6 +8055,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "recover_with_mnemonic",
   "recover_with_pin",
   "recover_with_device",
+  "forget_picked_file",
   "last_lock_report",
   "leases",
   "dispatch_status",
