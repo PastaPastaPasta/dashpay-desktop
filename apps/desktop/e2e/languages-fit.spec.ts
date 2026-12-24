@@ -13,8 +13,21 @@ import { STATES as SWEPT, type State } from "./sweepStates";
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
 
 const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+/** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (state: "recorded" | "stopped", then?: (page: Page) => Promise<void>): State => ({
+  scenario: "coinjoin-move",
+  go: async (page) => {
+    await page.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
+    await page.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(page);
+  },
+});
 const STATES: Record<string, State> = {
   ...SWEPT,
+  "repair-own-payment": stuckAdd("recorded"),
+  "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
+  "repair-payment-stopped": stuckAdd("stopped"),
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
   "import-refused": {
     scenario: "funded",

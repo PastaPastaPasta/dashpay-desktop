@@ -1,7 +1,7 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { expectLanguagesFit, LANGS } from "../languageFit";
-import { expect, test } from "./base";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
@@ -10,8 +10,23 @@ import { SHOTS } from "./shotStates";
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
 
+/** Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) => Promise<void>): Case => ({
+  name,
+  scenario: "coinjoin-move",
+  open: async (p) => {
+    await p.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await fromMore(p, "tools-repair");
+    await p.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(p);
+  },
+});
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
+  stuckAdd("repair-own-payment", "recorded"),
+  stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
+  stuckAdd("repair-payment-stopped", "stopped"),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
