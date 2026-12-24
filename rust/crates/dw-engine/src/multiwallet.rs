@@ -381,7 +381,7 @@ impl NetworkSession {
                 }
             };
             // Its next load resumes a rescan from what is stored now.
-            live.replay.catch_up().await;
+            live.replay.catch_up(Some(id)).await;
             // Buffer locks through removal so one arriving after the
             // last wallet record or sent mark is written can still match it.
             let _lock_replay = this.hub.begin_lock_replay(id);

@@ -4369,32 +4369,69 @@ fn a_removed_wallets_last_batch_does_not_end_the_record_of_its_next_import() {
     assert_eq!(f.record(), before);
 }
 
-/// A wallet's removal waits for the note of its last batch, which would
-/// otherwise count for the same wallet imported again.
+/// The note of a wallet's last batch is being applied, and that takes long. It
+/// goes on once the same wallet is imported again and has scanned past the
+/// target of its new record: that stays.
 #[test]
-fn a_wallets_removal_waits_for_its_last_batch() {
-    let f = Fixture::replay_followed_to_200(NOT_SOON);
+fn a_batch_applied_after_its_wallet_was_imported_again_ends_no_record() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    let records = f.records();
     let pause = Arc::new(crate::coins::TestPause::default());
-    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
-    f.advance(500);
-    f.commit(500).unwrap();
+    *records.pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(1_001);
+    f.commit(1_001).unwrap();
     eventually("the commit's pause", || {
         pause.reached.load(std::sync::atomic::Ordering::SeqCst)
     });
-    let remove = {
-        let (s, id, grant) = (Arc::clone(&f.session), f.wallet, f.wipe_grant(f.wallet));
-        (f.session.rt).spawn(async move { s.remove_wallet(id, grant).await })
-    };
-    let manager = f.session.manager().unwrap();
-    eventually("the wallet's end", || {
-        let wm = manager.wallet_manager_arc();
-        (f.engine).block_on(async { wm.read().await.get_wallet_info(&f.wallet.0).is_none() })
-    });
-    std::thread::sleep(Duration::from_millis(1_000));
-    let waited = !remove.is_finished();
+    assert!(!f.session.rescan_running());
+    (f.engine)
+        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+        .unwrap();
+    assert_eq!(f.import_again().unwrap(), f.wallet);
+    f.advance(500);
+    f.rescan(100).unwrap();
+    f.advance(501);
+    let before = f.engine.block_on(records.get(f.wallet)).unwrap();
+    assert!(before.is_some_and(|r| r.target == 500));
     pause.release.notify_one();
-    f.engine.block_on(remove).unwrap().unwrap();
-    assert!(waited);
+    assert_eq!(f.record(), before);
+}
+
+/// Two wallets rescan, and one is closed: its start follows what is stored,
+/// and nothing is written for the other.
+#[test]
+fn a_wallets_close_stores_nothing_of_another_wallets_replay() {
+    let mut f = fixture(false);
+    let one = f.wallet;
+    let two = f.import_watch_only(&f.first_xpub()).unwrap();
+    assert_ne!(one, two);
+    f.spv_starts();
+    let both = |f: &mut Fixture, height| {
+        for wallet in [one, two] {
+            f.wallet = wallet;
+            f.scan_to(height);
+        }
+    };
+    both(&mut f, 1_000);
+    let s = Arc::clone(&f.session);
+    (f.engine)
+        .block_on(
+            (f.session)
+                .on_runtime(async move { s.start_rescan(vec![one, two], 100, |_| 100).await }),
+        )
+        .unwrap();
+    *f.records().follow_every.lock().unwrap() = NOT_SOON;
+    both(&mut f, 200);
+    both(&mut f, 500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.reopen_wallet();
+    assert_eq!(f.replay_start(), Some(500), "the closed one");
+    f.wallet = one;
+    assert_eq!(f.replay_start(), Some(200), "the other");
 }
 
 /// A wallet closed while the app goes on keeps what its rescan has stored,
