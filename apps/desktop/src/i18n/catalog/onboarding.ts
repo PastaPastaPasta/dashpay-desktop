@@ -38,14 +38,23 @@ export const onboarding = {
     readyTitle: "Your Trezor is ready",
     ready: "You can view your balance and history anytime. Connect your Trezor when you want to send Dash.",
     accounts: {
+      /** Read by screen readers for the two buttons below: which account of the Trezor to add. */
       choose: "Trezor account",
+      /** A button of that pair: pick an ordinary Dash account by its number. */
       byNumber: "Dash account",
+      /** The other button: type a derivation path. */
       byPath: "Custom path",
+      /** Label of the field under "Dash account". */
       number: "Account number",
+      /** Under that field. {max} is the highest account number, 101. */
       numberHint: "The number Trezor Suite shows, from 1 to {max}. Each account you add is its own wallet.",
+      /** The error for a number the field does not take. {max} is 101. */
       numberProblem: "Enter an account number from 1 to {max}.",
+      /** Label of the field under "Custom path". */
       path: "Derivation path",
+      /** Under that field. /0 and /1 are the ends of a path. "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
       pathHint: "DashPay receives at /0 and sends change to /1 under this path. For a path outside the Dash accounts, set safety checks to Prompt in Trezor Suite. Your Trezor then warns you each time. Write the path down: your recovery words alone don't show where these funds are.",
+      /** A Trezor wallet's account in a list: {number} is its number in Trezor Suite. */
       named: "Account {number}",
     },
     verify: "Verify on Trezor",
@@ -73,7 +82,9 @@ export const onboarding = {
       protocol: "DashPay could not verify the Trezor response. Check your device and reconnect it.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
       pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
+      /** Under "Derivation path". A step is one part of the path between slashes. */
       invalidPath: "Enter a path of 1 to 6 steps, such as m/44'/5'/0'.",
+      /** "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
       forbiddenPath: "Your Trezor's strict safety checks don't allow this path. Set them to Prompt in Trezor Suite, close Suite, then try again.",
       unsupported: "Use a Dash account on a Model One or Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
     },
