@@ -105,7 +105,16 @@ fn run_share_in_a_subprocess<const SHARE: usize, const SHARES: usize>() {
 /// free cores or several shards does not wait for all the cases in a row.
 macro_rules! shares {
     ($count:literal: $($name:ident = $share:literal),+) => {
-        const _: () = assert!([$($share),+].len() == $count);
+        // Every share from 0 to the count, once.
+        const _: () = {
+            let shares: &[usize] = &[$($share),+];
+            assert!(shares.len() == $count);
+            let mut n = 0;
+            while n < shares.len() {
+                assert!(shares[n] == n);
+                n += 1;
+            }
+        };
         $(
             #[test]
             fn $name() {

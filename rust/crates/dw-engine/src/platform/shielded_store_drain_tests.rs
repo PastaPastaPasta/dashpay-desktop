@@ -758,6 +758,7 @@ fn every_start_after_the_drain_holds_the_drained_notes() {
         let c = o.bound();
         o.save_notes(&c, &[1, 2, 3]);
         assert_eq!(o.selectable(&c), (vec![nf(3)], NOTE));
+        drop(c);
         o.close();
     }
 }
@@ -972,6 +973,7 @@ fn a_pass_releases_a_drained_spend_only_once_the_pool_proves_its_anchor_pruned()
                 sorted(vec![nf(1), nf(2), nf(3)]),
                 "nothing holds the released notes at the next start"
             );
+            drop(c);
             o.close();
         }
     }
@@ -1170,6 +1172,7 @@ fn a_retired_dispatch_is_released_only_after_a_covering_prune_proof() {
     let c = o.bound();
     o.save_notes(&c, &[1, 2]);
     assert_eq!(o.selectable(&c).0, sorted(vec![nf(1), nf(2)]));
+    drop(c);
     o.close();
 }
 
@@ -1219,6 +1222,7 @@ fn an_orphan_with_one_input_spent_releases_its_other_inputs() {
     o.save_notes(&c, &[1, 2]);
     assert!(o.pass());
     assert_eq!(o.selectable(&c).0, vec![nf(2)]);
+    drop(c);
     o.close();
 }
 
@@ -1306,6 +1310,7 @@ fn a_recorded_anchors_height_is_kept_and_later_proves_the_spend() {
     assert_eq!(o.release_row(1), Some((Some(SET_HEIGHT), true)));
     assert_eq!(o.holds(), vec![]);
     assert_eq!(o.selectable(&c).0, sorted(vec![nf(1), nf(2)]));
+    drop(c);
     o.close();
 }
 
