@@ -217,6 +217,33 @@ describe("safety", () => {
     expect(shielded.calls).toHaveLength(2);
   });
 
+  it("tells of each finish of a move into Shielded, its own and the user's: the amount before it, then whether it landed", async () => {
+    const told: string[] = [];
+    let answer: QuietFinish<ShieldOutcome> = applied;
+    const flow = fakeFlow<ShieldOutcome>(() => {
+      // The list drops the lock before the call returns.
+      finisher.update({ shields: [], funds: [], shieldReady: true });
+      return answer;
+    });
+    const finisher: PendingFinisher = new PendingFinisher({ shielded: flow, platform: fakeFlow(() => fundApplied) }, () => 1, memoryStore(), (lock) => {
+      told.push(`${lock.txid} ${lock.duffs} ${lock.waits} ${lock.checking}`);
+      return (landed) => told.push(`${lock.txid} ${landed}`);
+    });
+    made.push(finisher);
+    const list = async (...shields: PendingShield[]) => {
+      finisher.update({ shields, funds: [fund()], shieldReady: true });
+      await new Promise((r) => setTimeout(r, 0));
+      return told.splice(0);
+    };
+    expect(await list(shield())).toEqual(["a 100000000 true false", "a true"]);
+    answer = { kind: "refused", error: appError("x"), ran: true };
+    expect(await list(shield({ txid: "b" }))).toEqual(["b 100000000 true false", "b false"]);
+    expect(await list(shield({ txid: "c", consumptionUnknown: true }), shield({ txid: "d", recipient: "tdash1z" }))).toEqual([]);
+    await finisher.byUser("shielded", "d", async () => applied as never);
+    await finisher.byUser("shielded", "c", async () => applied as never);
+    expect(told).toEqual(["c 100000000 false true", "c true"]);
+  });
+
   it("turns late when its time passes, with no new read", async () => {
     vi.useFakeTimers();
     const finisher = new PendingFinisher({ shielded: fakeFlow(() => applied), platform: fakeFlow(() => fundApplied) }, () => Date.now());
