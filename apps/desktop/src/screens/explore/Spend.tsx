@@ -520,7 +520,7 @@ function MerchantRow({ net, row, wallet, catalog, selected, onOpen, distance }: 
           <span className="explore-row-title">
             <bdi>{row.name}</bdi>
           </span>
-          <span className="explore-row-sub">
+          <span className={`explore-row-sub${works ? " is-whole" : ""}`}>
             <bdi>{line}</bdi>
           </span>
           <MerchantBadges m={m} gift={row.gift !== null} discountBps={rowDiscount(row)} />
