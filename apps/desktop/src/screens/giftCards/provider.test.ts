@@ -9,7 +9,7 @@ import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { confirmedOf, type Advanced, type Sending } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { CtxAccountPanel, PiggyAccountPanel } from "./AccountForms";
-import { chooseOffer, invoiceRecipient, mergeMerchants, pickOffersForAmount, providerCatalogs, quoteBlocker, type ProviderOffer, type UnifiedMerchant } from "./model";
+import { cardsrelayTexts, chooseOffer, invoiceRecipient, mergeMerchants, pickOffersForAmount, providerCatalogs, quoteBlocker, type ProviderOffer, type UnifiedMerchant } from "./model";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow } from "./ProviderIdentity";
 import { placeGiftOrder } from "./PurchasePane";
 
@@ -278,4 +278,17 @@ describe("gift card provider offers", () => {
     const payTo = html.slice(html.indexOf('data-testid="pay-confirm-address"'));
     expect(payTo).toContain('<span class="confirm-label verbatim">CTX</span><span class="address-full">yS9g2k4M6n8P1q3R5t7V9w2X4y6Z8a1B3c</span>');
   });
+});
+
+it("shows CardsRelay's texts before an amount only when every listing it could be says the same", () => {
+  const listing = (id: string, terms: string | null, values = [1000]) => ({
+    id, name: "X", values, min: null, max: null, wholeDollarsOnly: false, discountBps: 0, savings: [], hasLogo: false, delayed: false, range: false, countries: ["US"], terms, instructions: null,
+  });
+  const two = [listing("a", "One"), listing("b", "Two")];
+  expect(cardsrelayTexts(two, null)).toBeNull();
+  expect(cardsrelayTexts(two, "b")?.terms).toBe("Two");
+  expect(cardsrelayTexts([listing("a", "One"), listing("b", null)], null)).toBeNull();
+  expect(cardsrelayTexts([listing("a", "One"), listing("b", "One")], null)?.terms).toBe("One");
+  expect(cardsrelayTexts([listing("a", "One"), listing("b", "Two", [])], null)?.terms).toBe("One");
+  expect(cardsrelayTexts([], null)).toBeNull();
 });

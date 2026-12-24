@@ -147,10 +147,13 @@ const MAX_LONG_TEXT: usize = 20_000;
 fn long_text(value: &Value) -> Option<String> {
     let mut kept = value.as_str()?.trim().chars().filter(|c| *c == '\n' || !c.is_control());
     let mut text: String = kept.by_ref().take(MAX_LONG_TEXT).collect();
+    if text.trim().is_empty() {
+        return None;
+    }
     if kept.next().is_some() {
         text.push('…');
     }
-    (!text.is_empty()).then_some(text)
+    Some(text)
 }
 
 /// A field CardsRelay may send as `null`: read as its default.
@@ -620,6 +623,8 @@ mod tests {
         }));
         assert_eq!(pointed.terms().as_deref(), Some("https://example.com/terms"));
         assert_eq!(pointed.instructions(), None, "a sentence that gives no steps");
+        let blank = entry(json!({ "terms": "\u{0}  \u{0}", "termsUrl": "https://example.com/terms" }));
+        assert_eq!(blank.terms().as_deref(), Some("https://example.com/terms"), "a blank text gives way to the address");
         let long = entry(json!({ "terms": "a".repeat(MAX_LONG_TEXT + 1) })).terms().unwrap();
         assert!(long.ends_with("a…") && long.chars().count() == MAX_LONG_TEXT + 1, "a cut is marked");
         for odd in [json!({}), json!({ "terms": null, "termsUrl": "javascript:x", "redeemInstructions": 7 })] {

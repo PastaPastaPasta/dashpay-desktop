@@ -171,6 +171,9 @@
 .gift-redeem-instructions {
   overflow-wrap: anywhere;
   white-space: pre-line;
+  -webkit-user-select: text;
+  user-select: text;
+  -webkit-touch-callout: default;
 }
 
 .gift-order-details {

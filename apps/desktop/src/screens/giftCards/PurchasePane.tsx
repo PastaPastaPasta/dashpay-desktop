@@ -26,6 +26,7 @@ import {
   cardCountry,
   CARDSRELAY_PRICE_CHANGED,
   cardsrelayBySaving,
+  cardsrelayTexts,
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
@@ -380,7 +381,7 @@ export function PurchasePane({
   // What the seller says of the card before it is paid: how to use it, its terms.
   const said =
     pickedProvider === "cardsrelay"
-      ? cardsrelayOffers.find((o) => (chosen?.provider === "cardsrelay" ? o.id === chosen.merchantId : o.values.length > 0 || o.min !== null))
+      ? cardsrelayTexts(cardsrelayOffers, chosen?.provider === "cardsrelay" ? chosen.merchantId : null)
       : pickedProvider === "bitrefill" && effectiveBitrefill
         ? { instructions: effectiveBitrefill.instructions, terms: null }
         : null;

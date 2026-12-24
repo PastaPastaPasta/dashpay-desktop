@@ -63,6 +63,12 @@ export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: s
   return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
 }
 
+/** What CardsRelay says of the listing `id`, or before one is chosen, of them all: nothing while they differ. */
+export function cardsrelayTexts(offers: readonly CardsRelayMerchant[], id: string | null): Pick<CardsRelayMerchant, "terms" | "instructions"> | null {
+  const [first, ...rest] = offers.filter((o) => (id === null ? o.values.length > 0 || o.min !== null : o.id === id));
+  return first && rest.every((o) => o.terms === first.terms && o.instructions === first.instructions) ? first : null;
+}
+
 /** A CardsRelay listing as one per saving it gives, so each amount is quoted with its own: the catalogue's
  * listing, whose amounts are not read yet, stays whole. */
 export function cardsrelayBySaving(listing: CardsRelayMerchant): CardsRelayMerchant[] {
