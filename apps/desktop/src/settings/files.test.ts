@@ -344,6 +344,9 @@ describe("backups to keep (D30)", () => {
     expect(keepAsks(0, 10, null)).toBe(true);
     // Every listed backup stays: nothing to ask.
     expect(keepAsks(0, 3, deletedByKeep(list, 3))).toBe(false);
+    // The present count could not be read again: it may be Off, or higher. Off still asks nothing.
+    expect(keepAsks(null, 10, 0)).toBe(true);
+    expect(keepAsks(null, 0, null)).toBe(false);
     expect(FilesText.keepTitle).toBe("Keep fewer automatic backups?");
     expect(FilesText.keepConfirm(1)).toBe("Keep 1");
     expect(FilesText.keepConfirm(3)).toBe("Keep 3");

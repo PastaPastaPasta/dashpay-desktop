@@ -213,7 +213,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
     // none (D47). Off itself deletes nothing. A list still being read is not counted (D30), nor is
     // an old one after a failed read.
     const deleted = deletedByKeep(backups.isFetching ? undefined : known, keep);
-    if (!keepAsks(policy.data?.keep ?? 0, keep, deleted)) return void setKeep(keep);
+    if (!keepAsks(policy.isError ? null : (policy.data?.keep ?? 0), keep, deleted)) return void setKeep(keep);
     setAsking({ keep, deleted });
   };
   return (

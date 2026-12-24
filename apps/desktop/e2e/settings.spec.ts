@@ -673,6 +673,19 @@ test.describe("Backups", () => {
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
   });
 
+  test("a number of backups asks first where the present one could not be read again after Off", async ({ page }) => {
+    await settings(page, "backups");
+    await expect(page.getByTestId("settings-backup-keep")).toHaveValue("5");
+    await page.evaluate(() => window.__dwFixture!.fail("backup_policy", "rpc"));
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect(page.getByTestId("settings-backup-policy-error")).toBeVisible();
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    // The page still shows 5, so 8 looks like more.
+    await page.getByTestId("settings-backup-keep").selectOption("8");
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("each wallet's newest 8 automatic backups");
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+  });
+
   test("an old empty list of backups doesn't say there are none once a read failed", async ({ page }) => {
     await page.goto(fixtureUrl("funded", "light"));
     await page.getByTestId("toolbar").waitFor();
