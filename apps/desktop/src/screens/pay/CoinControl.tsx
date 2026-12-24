@@ -65,6 +65,9 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
 /** What the summary's kept room holds, unseen, while no coin is chosen. */
 const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, refusal: null, feeTolerancePerInput: 0, unavailable: [] };
 
+/** What can be wrong with a payment from the chosen coins. */
+const COIN_PROBLEMS = ["pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
+
 function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
   const b = useBackend();
@@ -94,7 +97,8 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  // The summary and its problem keep their room while there is none to show: Done, under them, never
+  const problem = s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (
     <>
@@ -112,9 +116,13 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
       {!plain && (
         <>
           <CoinSummary summary={s ?? NO_SUMMARY} shown={shown} unseen={!s} />
-          <p className="form-problem coin-insufficient" data-testid="coin-insufficient" data-unseen={!(s?.insufficientFunds || s?.refusal) || undefined}>
-            {s?.refusal ? t(`pay.error.${s.refusal}`) : t("pay.coins.insufficient")}
-          </p>
+          <div className="keeps-room">
+            {COIN_PROBLEMS.map((key) => (
+              <p key={key} className="form-problem coin-insufficient" data-testid={key === problem ? "coin-insufficient" : undefined} data-unseen={key !== problem || undefined}>
+                {t(key)}
+              </p>
+            ))}
+          </div>
         </>
       )}
     </>
