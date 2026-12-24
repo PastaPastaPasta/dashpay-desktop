@@ -1736,6 +1736,14 @@ fn a_passphrase_change_makes_over_only_what_is_an_automatic_backup() {
         [id]
     );
     assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+
+    // Nor does the count of automatic backups take the saved one.
+    engine.block_on(session.set_backup_policy(1)).unwrap();
+    run_automatic(&engine, &session, id);
+    assert!(!old.exists());
+    assert!(std::fs::read(&left[0]).unwrap() == before[0]);
+    let listed = engine.block_on(session.automatic_backups(None)).unwrap();
+    assert!(listed.iter().all(|b| b.path != left[0]), "{listed:?}");
 }
 
 /// Behind a link that stands in the place of the backups' folder nothing is

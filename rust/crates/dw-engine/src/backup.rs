@@ -1883,7 +1883,7 @@ impl BackupRuntime {
 
 /// The complete automatic backups of `network` in `dir` (of `wallet` only,
 /// when given), newest first. A file that is not a complete backup of the
-/// wallet its name names is skipped.
+/// wallet its name names is skipped, and so is one the user saved.
 fn list_automatic(
     dir: &Path,
     network: &str,
@@ -1907,6 +1907,9 @@ fn list_automatic(
         let Ok(AtName::Complete(header)) = check_automatic(&path, id, network) else {
             continue;
         };
+        if !header.automatic {
+            continue;
+        }
         out.push(BackupInfo {
             size_bytes: entry.metadata().map(|m| m.len()).unwrap_or(0),
             path,
