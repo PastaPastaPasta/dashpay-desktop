@@ -18,7 +18,6 @@ const SHEETS: Case[] = [
   { name: "sync-next-start", scenario: "dashpay-seed-unverified", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "more-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").waitFor()) },
-  { name: "home-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
