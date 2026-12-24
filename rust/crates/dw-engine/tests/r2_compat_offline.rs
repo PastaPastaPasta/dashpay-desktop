@@ -306,9 +306,6 @@ fn test_qt_106_import_wallet_dat() {
     );
 }
 
-/// Dash Core v24.0.2 regtest wallets (`createwallet` with `descriptors=false`,
-/// `upgradetohd`, `encryptwallet`). The first receive addresses are the ones
-/// Core's `dumpwallet` recorded for `m/44'/1'/0'/0/0` and `/1`.
 /// Looking at the file says it already, before a passphrase or a name is asked.
 #[test]
 fn test_qt_106_a_wallet_dat_dash_core_has_not_finished_is_told_from_a_damaged_one() {
@@ -347,6 +344,9 @@ fn test_qt_106_a_wallet_dat_dash_core_has_not_finished_is_told_from_a_damaged_on
     not_flushed(&legacy);
 }
 
+/// Dash Core v24.0.2 regtest wallets (`createwallet` with `descriptors=false`,
+/// `upgradetohd`, `encryptwallet`). The first receive addresses are the ones
+/// Core's `dumpwallet` recorded for `m/44'/1'/0'/0/0` and `/1`.
 #[test]
 fn test_qt_106_import_dash_core_bdb() {
     let dir = dw_testutil::private_tempdir();

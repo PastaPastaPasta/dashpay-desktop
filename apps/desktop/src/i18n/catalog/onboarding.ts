@@ -404,7 +404,7 @@ export const onboarding = {
       pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {
-      corrupt: "The file is damaged.",
+      corrupt: "The file is damaged or incomplete. Keep it. If you have the original, close Dash Core and copy it again.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
       "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",

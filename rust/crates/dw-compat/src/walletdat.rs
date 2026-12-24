@@ -906,7 +906,8 @@ fn pending_log(path: &Path) -> Option<PathBuf> {
 }
 
 /// The pages the header counts and those the file has, where they differ. A
-/// copy made during a write has more: the header is written last.
+/// copy made during a large write can have more: SQLite writes pages out
+/// before the commit that counts them.
 fn page_counts(path: &Path) -> Option<(u64, u64)> {
     use std::io::Read as _;
     let mut head = [0u8; 100];
