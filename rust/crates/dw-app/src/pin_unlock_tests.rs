@@ -5070,6 +5070,29 @@ fn a_new_pin_stays_due_when_the_entry_of_a_failed_one_is_lost_too() {
     assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
 }
 
+/// Once a new PIN is in force, the failed one before it counts no more: a passphrase wallet whose later
+/// vault write fails is offered no new PIN.
+#[test]
+fn a_failed_new_pin_is_forgotten_once_the_next_one_is_in_force() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    demo.ok(
+        "pin_to_passphrase",
+        json!({ "pin": NEW_PIN, "newPassphrase": "a long new passphrase" }),
+    );
+    let state = demo.handle().state::<AppState>();
+    let session = state.session_for_lock().expect("a session");
+    state.device.hold_unsettled(&session);
+    assert!(!new_pin_due(&demo));
+}
+
 /// Locked with the new PIN unsaved, the app has no key left to lose: a new session reads what the disk
 /// holds, and that is what a restart is for.
 #[test]

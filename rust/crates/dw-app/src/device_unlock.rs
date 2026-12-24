@@ -1085,6 +1085,7 @@ impl DeviceUnlock {
     /// A later write of `session` went through: which slot the vault uses is known again.
     pub(crate) fn release_unsettled(&self) {
         *self.unsettled.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
+        *self.unproven_in.lock().unwrap_or_else(|p| p.into_inner()) = Weak::new();
     }
 
     pub(crate) fn settled(&self, session: &NetworkSession) -> Result<(), AppError> {
