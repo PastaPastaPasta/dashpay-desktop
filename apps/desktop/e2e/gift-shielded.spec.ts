@@ -369,3 +369,20 @@ for (const kind of ["piggy", "ctx", "bitrefill", "cardsrelay"] as const)
     await expect(result).not.toContainText("declined");
     expect(await made(page, AUTH)).toEqual([]);
   });
+
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  test(`a ${kind} order that costs far more than its card says so, and to check it before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 0);
+    else {
+      await windowCheckout(page, kind, "dash");
+      await dashWalletHolds(page, 0);
+    }
+    await page.evaluate(() => void (window.__dwFixture!.world.giftOrderRefusal = { at: "prepare", code: "invalid_argument", message: "CTX asks for far more DASH than this card is worth. Get a new price." }));
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+    await reaches(page, 12_545_678);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("This price is far more than the card is worth. Get a new price. Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("Nothing was paid");
+  });

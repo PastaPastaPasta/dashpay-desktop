@@ -294,7 +294,7 @@ export async function runFunding(
     const now = await ask().catch((e: unknown) => {
       const words = said(e, true);
       const note = movedNote(e, moved, words);
-      throw new PayFundingRefused(`${words}${note}`, note !== "" || words === orderNotSent());
+      throw new PayFundingRefused(`${words}${note}`, note !== "" || words.endsWith(orderNotSent()));
     });
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.

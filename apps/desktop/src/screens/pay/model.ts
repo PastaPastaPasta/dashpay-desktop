@@ -4,7 +4,7 @@
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
 import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
-import { alreadyPaid, errorMessage, Said, saysWhy } from "../../api/errorText";
+import { alreadyPaid, errorMessage, pricedFarOver, Said, saysWhy } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -590,7 +590,7 @@ export class PayFundingRefused extends Said {
  * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong; `said`, the
  * refusal's own words, may be that an order is to be checked first (`orderNotSent`). */
 export const movedNote = (e: unknown, moved: string, said?: string): string =>
-  moved === "" || said === orderNotSent() || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
+  moved === "" || said?.endsWith(orderNotSent()) || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
 /** How long a `payment` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;
@@ -820,10 +820,11 @@ const ORDER_REFUSALS = ["invalid_argument", "uri.payment_request_expired", "uri.
 export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string }): boolean => draft.giftOrder === true || draft.giftOrderId !== undefined;
 
 /** `notSentOutcome` of a payment for a gift card order (`paysGiftOrder`). The order's own refusals can come after it
- * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). */
+ * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). A price the
+ * wallet itself refused is said before that. */
 export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
   const code = alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c));
-  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, orderNotSent) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => (pricedFarOver(e) ? `${t("pay.error.farOver")} ${orderNotSent()}` : orderNotSent())) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */

@@ -348,6 +348,9 @@ const PAID: readonly string[] = ["pay.error.orderStarted", "pay.error.swapSent",
 /** An order or a swap refused because a payment for it already went, or may have: it must not be paid again. */
 export const alreadyPaid = (e: unknown): boolean => PAID.includes(detailKey(e) ?? "");
 
+/** Whether the wallet refused an order's price: far more than the card is worth. */
+export const pricedFarOver = (e: unknown): boolean => detailKey(e) === "pay.error.farOver";
+
 /** Whether `e` says more than that something went wrong: a screen that knows what became of the money says that instead. */
 export const saysWhy = (e: unknown): boolean => e instanceof Said || (isAppError(e) && (e.code === "invalid_argument" ? detailText(e.message) !== null : errorKey(e.code) !== null));
 
