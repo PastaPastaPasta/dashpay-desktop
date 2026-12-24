@@ -26,7 +26,6 @@ import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
 import { needsItsKeys } from "../../settings/wallets";
-import { accountOf } from "../../onboarding/trezorPath";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
 import { Done, Hint, Problem, SettingsCard } from "./parts";
@@ -737,7 +736,7 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
   const open = useWallets().data;
   const backend = useBackend();
   const client = useQueryClient();
-  const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
+  const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend, network.kind));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => void model.load(), [model]);
@@ -769,7 +768,6 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
   const id = useId();
   const backupDir = useBackupDirectory();
   const copies = useLockStatus().data?.replacedVaultCopies ?? 0;
-  const trezors = model.trezors.map((w) => ({ ...w, account: w.path === null ? null : accountOf(network.kind, w.path) })).filter((w) => w.account !== 1);
   return (
     <Sheet title={SecurityText.wipeTitle} width="medium" testId="settings-wipe-sheet" focusKey={model.step} closable={!model.busy} onClose={onClose}>
       {model.step === "sentence" && (
@@ -793,11 +791,11 @@ function WipeSheet({ network, earlier, unfinished, onClose }: { network: Network
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
           )}
-          {trezors.length > 0 && (
+          {model.trezors.length > 0 && (
             <div className="sheet-warning settings-wipe-trezors" role="note" data-testid="settings-wipe-trezors">
               <p>{t("settings.security.wipeTrezorPaths")}</p>
               <ul>
-                {trezors.map((w) => (
+                {model.trezors.map((w) => (
                   <li key={w.walletId}>
                     <bdi>{w.name}</bdi>
                     {w.account !== null ? <span>{t("onboarding.hardware.accounts.named", { number: w.account })}</span> : w.path !== null ? <bdi className="mono">{w.path}</bdi> : <span>{t("settings.security.wipeTrezorUnread")}</span>}

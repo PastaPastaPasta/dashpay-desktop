@@ -226,7 +226,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     expect(await restoreCalls(page)).toEqual(["recover"]);
     expect(await appExits(page)).toEqual(["restart"]);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
+      "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
     );
     await expect(page.getByTestId("store-refused")).toHaveCount(0);
 
@@ -241,7 +241,7 @@ test.describe("a damaged store (Q107 C1)", () => {
     await expect(page.getByTestId("onboarding-welcome").locator("h1")).toHaveText("Add a wallet");
     await expectRestoreOnly(page);
     await expect(page.getByTestId("onboarding-welcome-text")).toHaveText(
-      "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
+      "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
     );
     await restorePhrase(page, SECOND_PHRASE);
     await page.getByTestId("onboarding-open").click();

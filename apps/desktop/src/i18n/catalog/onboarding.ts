@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     restoreOnly: "Restore your wallet with its recovery phrase.",
     restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
-    /** As `restoreOnly`, where a Trezor can be connected (a computer). "Advanced options" is the section on the Connect your Trezor step. */
-    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
-    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose the same account number or path under Advanced options.",
+    /** As `restoreOnly`, where a Trezor can be connected (a computer). "Use a hardware wallet" is the button below (`hardware.start`); "Advanced options" is a section on the step it opens. */
+    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
+    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     "restore@mobile": "I already have a wallet",

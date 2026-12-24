@@ -10,6 +10,7 @@ import type { CredentialSpec, LockStatus, WalletLoadStatus } from "../api/genera
 import { isolated, unitName, type Chain } from "../format/amount";
 import { walletDisplayName } from "../format/walletName";
 import { LockModel } from "../onboarding/lock";
+import { accountOf } from "../onboarding/trezorPath";
 import { withTable } from "../dashpay/status";
 import { formatLocale, messageTable, t } from "../i18n";
 import { settings } from "../i18n/catalog/settings";
@@ -383,12 +384,16 @@ export class WipeModel extends Model {
   encrypted = true;
   /** A closed wallet goes too, and whether a phrase brings it back is not known; nor is it for a list that can't be read. */
   anyClosed = false;
-  /** Where each paired Trezor keeps its account (`null`: it can't be read): the wipe forgets it. */
-  trezors: { walletId: string; name: string; path: string | null }[] = [];
+  /** Where each Trezor keeps an account past the first (`path` null: it can't be read): the wipe forgets it. */
+  trezors: { walletId: string; name: string; path: string | null; account: number | null }[] = [];
+  /** The first step showed `trezors`. */
   #listed = false;
   readonly lock: LockModel;
 
-  constructor(private readonly api: WipeApi) {
+  constructor(
+    private readonly api: WipeApi,
+    private readonly network: string,
+  ) {
     super();
     this.lock = new LockModel(api);
   }
@@ -401,13 +406,16 @@ export class WipeModel extends Model {
     }
     const states = await this.api.walletLoadStates().catch(() => null);
     this.anyClosed = states === null || states.some((w) => !w.loaded);
-    if (states) this.#list(states);
+    if (states && this.step === "sentence") this.#list(states);
     if (this.encrypted) await this.lock.load();
     this.changed();
   }
 
   #list(states: WalletLoadStatus[]) {
-    this.trezors = states.filter((w) => w.trezor).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w), path: w.trezorPath }));
+    this.trezors = states
+      .filter((w) => w.trezor)
+      .map((w) => ({ walletId: w.walletId, name: walletDisplayName(w), path: w.trezorPath, account: w.trezorPath === null ? null : accountOf(this.network, w.trezorPath) }))
+      .filter((w) => w.account !== 1);
     this.#listed = true;
   }
 
