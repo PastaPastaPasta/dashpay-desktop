@@ -85,6 +85,16 @@ export async function fillSearch(field: Locator, text: string) {
     .toBe(text);
 }
 
+/** Picks Swap's coin (its row's test id) from the list its "You get" or "Pay with" row opens. */
+export async function chooseCoin(page: Page, coin: string | RegExp, search?: string) {
+  await page.getByTestId("dex-asset-fold").click();
+  const list = page.getByTestId("dex-asset-popover");
+  await expect(list).toBeVisible();
+  if (search) await fillSearch(page.getByLabel("Search coins"), search);
+  await list.getByTestId(coin).first().click();
+  await expect(list).toHaveCount(0);
+}
+
 /** Collects the page's uncaught errors; the returned list fills as they happen. */
 export function trackPageErrors(page: Page): string[] {
   const errors: string[] = [];

@@ -121,10 +121,6 @@
   box-shadow: none;
 }
 
-.gift-accounts-sheet .gift-fields-grid {
-  grid-template-columns: repeat(2, minmax(0, 1fr));
-}
-
 .gift-subbar {
   display: flex;
   flex-wrap: wrap;
@@ -1144,12 +1140,6 @@
 
 .gift-delete-confirm p {
   margin: 0;
-}
-
-.gift-fields-grid {
-  display: grid;
-  grid-template-columns: repeat(auto-fit, minmax(150px, 1fr));
-  gap: var(--dw-space-s) var(--dw-space-m);
 }
 
 .gift-checkout {

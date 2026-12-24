@@ -46,7 +46,7 @@ import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
 import { normalizePhrase } from "../onboarding/words";
-import { receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
+import { paymentTerms, receiveAddress, sendHandlers, type Pair, type SendDeps } from "./send";
 import { toolsHandlers } from "./tools";
 import { trezorHandlers } from "./trezor";
 import { landHeldTopUp as landTopUp, topUpHandlers, type TopUpDeps } from "./topup";
@@ -271,7 +271,7 @@ function windowOpen(w: World): boolean {
 
 /** dw-vault's `window_purpose`: the window issues payments only. */
 function windowPurpose(p: GrantPurposeSpec): boolean {
-  return p.kind === "spend" || p.kind === "platformOp" || p.kind === "shieldPayment" || p.kind === "masternodeWithdraw";
+  return p.kind === "spend" || p.kind === "payment" || p.kind === "platformOp" || p.kind === "shieldPayment" || p.kind === "masternodeWithdraw";
 }
 
 /** What this set counts against the window: dw-vault's window purposes only, as `admit_window`. */
@@ -390,14 +390,16 @@ export function authorizeSet(w: World, purposes: GrantPurposeSpec[], walletId: s
   if (purposes.length === 0) throw fail("invalid_argument", "no grant purpose");
   const unbound = purposes.find((p) => (p.kind !== "changeCredential") !== (walletId !== null));
   if (unbound) throw fail("invalid_argument", `a ${unbound.kind} grant ${walletId === null ? "needs a wallet id" : "is not bound to a wallet"}`);
+  // A payment is read as it stands now, before the credential is asked for.
+  const pays = purposes.map((p) => (p.kind === "payment" ? paymentTerms(w, walletId!, p.to) : undefined));
   checkCredential(w, credential, purposes);
   chargeWindow(w, credential, purposes);
   const expiresAt = secs(FIXTURE_NOW) + GRANT_TTL_SECS;
   const ownKey = keyless(w);
   const unasked = credential.kind === "unencrypted" && w.lock.encrypted;
-  return purposes.map((purpose) => {
+  return purposes.map((purpose, i) => {
     const grant: AuthGrant = { id: freshId(w, "9a7e"), purpose, walletId, expiresAt, singleUse: true };
-    w.grants.push({ grant, used: false, ownKey, unasked });
+    w.grants.push({ grant, used: false, ownKey, unasked, ...(pays[i] !== undefined && { pays: pays[i] }) });
     return grant;
   });
 }
@@ -461,7 +463,7 @@ function newLease(ctx: Ctx, walletId: string, flow: FlowKindName, grants: Fixtur
     if (grant.purpose.kind === "platformOp") {
       budget("funding", String(grant.purpose.maxDuffs));
       budget("credits", grant.purpose.maxCredits);
-    } else if (grant.purpose.kind === "spend") budget("spend", String(grant.purpose.maxDuffs));
+    } else if (grant.purpose.kind === "spend" || grant.purpose.kind === "payment") budget("spend", String(grant.purpose.maxDuffs));
     else if (grant.purpose.kind === "masternodeOp") budget("masternode", String(grant.purpose.maxDuffs));
   }
   budgets.sort((a, b) => BUDGET_ORDER.indexOf(a.purpose) - BUDGET_ORDER.indexOf(b.purpose));
@@ -480,6 +482,8 @@ function newLease(ctx: Ctx, walletId: string, flow: FlowKindName, grants: Fixtur
     callRunning: false,
   };
   world.leases = [...world.leases, lease];
+  const pays = grants.find((g) => g.pays !== undefined)?.pays;
+  if (pays !== undefined) world.leasePays[lease.id] = pays;
   leaseChanged(ctx, lease);
   return [id, lease];
 }
@@ -821,12 +825,12 @@ const checkContact: SendDeps["checkContact"] = (w, walletId, r, stage, amount) =
 /** A contact payment's lease (DP3-01 D5): an `acceptAndPay` or `contactPayment` lease of the
  * wallet with a Spend budget (else `send.grant_invalid`); revoked is `send.cancelled`; the charge
  * must fit what is left (`send.grant_exceeded`). */
-const chargeLease: SendDeps["chargeLease"] = (ctx, walletId, id, outflow) => {
+const chargeLease: SendDeps["chargeLease"] = (ctx, walletId, id, outflow, pays) => {
   const key = leaseKey(id);
   if (key === null) return false;
   const lease = ctx.world.leases.find((l) => l.id === ctx.world.flowLeases[key] && l.walletId === walletId);
   const spend = lease?.budgets.find((b) => b.purpose === "spend");
-  if (!lease || !spend || (lease.flow !== "acceptAndPay" && lease.flow !== "contactPayment") || lease.state.kind === "ended") throw fail("send.grant_invalid", "grant invalid");
+  if (!lease || !spend || (lease.flow !== "acceptAndPay" && lease.flow !== "contactPayment") || lease.state.kind === "ended" || ctx.world.leasePays[lease.id] !== pays) throw fail("send.grant_invalid", "grant invalid");
   if (lease.state.kind === "revoked") throw fail("send.cancelled", "cancelled");
   if (lease.state.kind === "needsGrant") throw fail("send.vault_locked", "vault locked");
   const remaining = Number(spend.ceiling) - Number(spend.spent);
@@ -869,7 +873,7 @@ export function payoutOnContact(ctx: Ctx, walletId: string, pair: Pair, c: Conta
 
 const sendDeps: SendDeps = {
   wallet,
-  spendGrant: (w, id, walletId) => checkGrant(w, id, walletId, ["spend"]),
+  paymentGrant: (w, id, walletId) => checkGrant(w, id, walletId, ["payment"]),
   useGrant,
   checkContact,
   chargeLease,
@@ -1065,6 +1069,11 @@ export const HANDLERS: Handlers = {
     if (!phone || way === "open") throw fail("app.pin_required", "fixture: the wallet still opens");
     if (way === "phrase") throw fail("app.restore_needed", "fixture: a new PIN takes the recovery phrase here");
     if (!isWellFormedPin(newPin)) throw fail("app.pin_rejected", "fixture: a PIN is six or four digits");
+    if (phone.vaultFull) {
+      // The new PIN's slot stands beside a vault that may not take it: `pinUnproven`.
+      Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: true });
+      throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
+    }
     Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null });
     world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
@@ -1363,9 +1372,9 @@ export const HANDLERS: Handlers = {
       throw fail("invalid_argument", "the payment source does not fit the flow");
     const kinds: GrantPurposeSpec["kind"][] =
       flow === "acceptAndPay"
-        ? ["platformOp", "spend"]
+        ? ["platformOp", "payment", "spend"]
         : flow === "contactPayment"
-          ? ["spend"]
+          ? ["payment", "spend"]
           : flow === "voting"
             ? ["governance"]
             : flow === "masternodeRegistration" ||
@@ -1424,8 +1433,8 @@ export const HANDLERS: Handlers = {
   },
   stash_invitation: ({ link }, { world }) => {
     const route = routeLink(link);
-    // invitations.rs: other text is `InvitationError::Invalid`.
-    if (route.kind !== "invitation") throw fail("invitation.invalid", "not an invitation link");
+    // invitations.rs: other text, or a link with a control character, is `InvitationError::Invalid`.
+    if (route.kind !== "invitation" || /\p{Cc}/u.test(link.trim())) throw fail("invitation.invalid", "not an invitation link");
     return stashRoute(world.stash, route).id;
   },
   dismiss_stashed_link: ({ linkId }, { world }) => {
@@ -1591,8 +1600,11 @@ export const HANDLERS: Handlers = {
   },
   resolve_user: ({ walletId, username }, ctx) => {
     const dp = dashpay(ctx.world, walletId);
+    const { [username.trim()]: _, ...others } = dp.provedNames ?? {};
+    dp.provedNames = others;
     const hit = lookup(dp, username);
     const take = () => takeName(ctx, walletId, dp, username, hit?.identity ?? null);
+    if (hit) dp.provedNames = { ...others, [username.trim()]: hit.identity };
     if (ctx.whenAnswered) ctx.whenAnswered(take);
     else take();
     return hit;

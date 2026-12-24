@@ -21,10 +21,10 @@ const quoteOf = (credits: string, transitions = 1): ShieldedSpendQuote => ({
 });
 const coin = (vout: number, amount: number, over: Partial<Utxo> = {}) =>
   ({ outpoint: { txid: "ab".repeat(32), vout }, address: OWN, amount, spendable: true, confirmations: 0, instantLocked: false, chainLocked: false, receivedUnconfirmed: false, coinjoinDenominated: false, ...over }) as Utxo;
-const withdrawal = (id: string, counterparty: string, direction = "selfTransfer", credits = "50002000000") => ({ id, kind: "withdrawal", direction, counterparty, credits }) as ShieldedActivity;
+const withdrawal = (id: string, counterparty: string, direction = "selfTransfer", credits = "50200000000") => ({ id, kind: "withdrawal", direction, counterparty, credits }) as ShieldedActivity;
 const outcome = (state: "done" | "stopped" = "done", movedCredits = "0", address = OWN) =>
   ({ view: { id: null, to: "core", address, credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
-const paid = { fee: 2_000, totalSent: AMOUNT, change: null, inputCount: 1 } as TxEstimate;
+const paid = { fee: 200_000, totalSent: AMOUNT, change: null, inputCount: 1 } as TxEstimate;
 
 /** The Dash wallet holds 9 DASH elsewhere; `lands` are the coins each read finds beside it. */
 function world(lands: Utxo[][] = [], over: object = {}) {
@@ -45,7 +45,7 @@ function world(lands: Utxo[][] = [], over: object = {}) {
 }
 const said = (e: unknown) => `refused: ${(e as { code?: string }).code ?? "?"}`;
 const noWait = () => Promise.resolve();
-const plan = { credits: "50002000000", arrives: AMOUNT + FEE_ROOM, cost: 275_000, grant: { maxDuffs: 0, maxCredits: "1" }, alone: true as const };
+const plan = { credits: "50200000000", arrives: AMOUNT + FEE_ROOM, cost: 275_000, grant: { maxDuffs: 0, maxCredits: "1" }, alone: true as const };
 const run = (w: ReturnType<typeof world>, p: Parameters<typeof runAlone>[4] = plan, until = Date.now() + 600_000) => runAlone(w.api, WALLET_A, w.draft, spec, p, "g", until, said, "Dash moved.", noWait);
 
 afterEach(() => {

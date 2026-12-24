@@ -19,7 +19,7 @@ test("the finish review's Total, up to, is the spend Finish's grant binds", asyn
   const shown = Math.round(Number((await total.locator("bdi").innerText()).replace(/[^\d.]/g, "")) * 1e8);
   await authorize(page, sheet.getByTestId("route-sheet-finish"));
   const bound = await page.waitForFunction(() => {
-    const spend = window.__dwFixture!.world.grants.map((g) => g.grant.purpose as { kind: string; maxDuffs?: number }).filter((p) => p.kind === "spend").at(-1);
+    const spend = window.__dwFixture!.world.grants.map((g) => g.grant.purpose as { kind: string; maxDuffs?: number }).filter((p) => p.kind === "payment").at(-1);
     return spend ? spend.maxDuffs! : null;
   });
   expect(await bound.jsonValue(), `shown ${shown} duffs`).toBe(shown);

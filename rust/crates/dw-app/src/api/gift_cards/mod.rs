@@ -38,7 +38,6 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 pub(super) const INVOICE_WINDOW_SECS: u64 = 120;
 const TERMS_URL: &str =
     "https://piggy.cards/index.php?route=information/information&information_id=5";
-const US_STATES: &str = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY";
 
 pub(super) fn logo_cache_dir(data_root: &std::path::Path) -> std::path::PathBuf {
     data_root.join("gift-card-logos")
@@ -498,41 +497,26 @@ impl GiftCards {
     }
 }
 
-#[derive(Clone, Deserialize, Serialize, TS)]
-#[serde(rename_all = "camelCase")]
-pub struct GiftSignup {
-    first_name: String,
-    last_name: String,
+/// What a PiggyCards account was set up with: the email alone, as in the
+/// mobile wallets. Earlier builds also stored a name and US state; those are
+/// ignored.
+#[derive(Clone, Deserialize, Serialize)]
+pub(crate) struct GiftSignup {
     email: String,
-    state: String,
 }
 
 impl GiftSignup {
-    fn checked(mut self) -> Result<Self, AppError> {
-        self.first_name = self.first_name.trim().to_owned();
-        self.last_name = self.last_name.trim().to_owned();
-        self.email = self.email.trim().to_owned();
-        let valid_name =
-            |s: &str| !s.is_empty() && s.len() <= 80 && !s.chars().any(char::is_control);
-        if !valid_name(&self.first_name) || !valid_name(&self.last_name) {
-            return Err(fail("Enter your first and last name."));
-        }
-        if self.email.len() > 254
-            || self
-                .email
-                .chars()
-                .any(|c| c.is_whitespace() || c.is_control())
-            || !self
-                .email
+    fn new(email: &str) -> Result<Self, AppError> {
+        let email = email.trim();
+        if email.len() > 254
+            || email.chars().any(|c| c.is_whitespace() || c.is_control())
+            || !email
                 .split_once('@')
                 .is_some_and(|(a, b)| !a.is_empty() && b.contains('.') && !b.contains('@'))
         {
             return Err(fail("Enter a valid email address."));
         }
-        if !US_STATES.split_whitespace().any(|s| s == self.state) {
-            return Err(fail("Select your US state."));
-        }
-        Ok(self)
+        Ok(Self { email: email.to_owned() })
     }
 }
 
@@ -1415,8 +1399,8 @@ impl<'a> Context<'a> {
             .ok_or_else(|| fail("This gift card value is unavailable."))?;
         let book = self.store.read().await?;
         check_active(state, &self.session)?;
-        let signup = &account.signup;
-        let created = self.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, signup).await }).await?;
+        let email = &account.signup.email;
+        let created = self.request_for_account(&account, |access| async move { piggy.create_order(&access, product.id, cents, email).await }).await?;
         checked_id(&created.id)?;
         if book.orders.iter().any(|o| o.view.id == created.id) {
             return Err(fail("PiggyCards returned an order that already exists. Check My gift cards."));
@@ -1590,9 +1574,11 @@ async fn check_worth(state: &AppState, seller: &str, duffs: u64, minor: u32, cur
 }
 
 /// What a move from Shielded brings to the Dash wallet on top of what a
-/// payment lacks: the payment's fee grows with the coin the move adds. The
-/// renderer moves it with what is missing (funding.ts `FEE_ROOM`).
-const SHIELDED_FEE_ROOM: u64 = 2_000;
+/// payment lacks: the payment's fee grows with the coin the move adds, and a
+/// refusal that names no fee leaves all of it out; this covers 12 inputs at the
+/// recommended rate. The renderer moves it with what is missing (funding.ts
+/// `FEE_ROOM`).
+const SHIELDED_FEE_ROOM: u64 = 200_000;
 
 /// Whether what the Shielded balance brings to the Dash wallet (`reach`,
 /// duffs) pays what a payment of `needed` lacks over `available`. A small coin
@@ -1843,9 +1829,9 @@ commands! {
     /// Creates a PiggyCards account and starts email verification if
     /// required, once the buyer accepted PiggyCards' terms and conditions.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data")]
-    fn gift_card_signup(state, wallet_id: String, info: GiftSignup, terms_accepted: bool) -> GiftAccount {
+    fn gift_card_signup(state, wallet_id: String, email: String, terms_accepted: bool) -> GiftAccount {
         let ctx = Context::open(&state, &wallet_id).await?;
-        ctx.signup(info, terms_accepted).await
+        ctx.signup(&email, terms_accepted).await
     }
 
     /// Opens PiggyCards' terms and conditions in the browser.

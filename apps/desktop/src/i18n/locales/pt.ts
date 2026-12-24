@@ -2,6 +2,7 @@ import type { Message } from "../core";
 
 export const pt: Record<string, Message> = {
   "giftCards.worksIn": "Válido em: {country}", "giftCards.worldwide": "Mundo todo",
+  "services.continue": "Continuar", "services.swap.title": "Quem vê sua troca", "services.swap.detailsTitle": "Moedas, valor e endereços", "services.swap.details": "A NEAR Intents os vê. Quando você vende, a Maya também pode vê-los.", "services.swap.ipTitle": "Seu endereço IP", "services.swap.ip": "Ambos o veem assim que você continua.", "services.swap.publicTitle": "A troca é pública", "services.swap.public": "Qualquer um pode ligar seu Dash ao outro endereço.", "services.giftCards.title": "Quem vê seu pedido", "services.giftCards.emailTitle": "Seu e-mail", "services.giftCards.email": "Vai para o vendedor de quem você compra.", "services.giftCards.orderTitle": "Seu pedido e pagamento", "services.giftCards.order": "O mesmo vendedor. Alguns também recebem um endereço de reembolso.", "services.giftCards.ipTitle": "Seu endereço IP", "services.giftCards.ip": "Todos os vendedores o veem, mesmo enquanto você navega.", "services.giftCards.ipBitrefill": "Todos os vendedores o veem, mesmo enquanto você navega. A Bitrefill também vê seu país.", "services.giftCards.choose": "Escolher vendedores",
   "shell.sidebar.updateAvailable": "Atualização disponível", "shell.sidebar.restartToUpdate": "Reiniciar para atualizar",
   "components.date.at": "{date} às {time}",
   "common.cancel": "Cancelar", "common.save": "Guardar", "common.listSeparator": ", ",
