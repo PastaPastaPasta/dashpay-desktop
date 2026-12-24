@@ -1362,6 +1362,15 @@ fn the_stores_block_spends_are_read_once_per_block() {
     assert_eq!(status(&session, id, step), Some(DispatchState::NotSent));
 }
 
+/// The store writes a block's spends in its own task.
+fn wait_spend_stored(session: &NetworkSession, id: WalletId, coin: OutPoint) {
+    let persister = Arc::clone(&session.live().unwrap().persister);
+    eventually("the store holds the spend", || {
+        persister.flush(id.0).unwrap();
+        (persister.block_spent_outpoints(&id.0).unwrap()).contains_key(&coin)
+    });
+}
+
 fn store_reads(session: &NetworkSession) -> usize {
     (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -1388,9 +1397,10 @@ fn spent_with_no_header(
     paid: Transaction,
     before: impl FnOnce(),
 ) -> [(u32, dashcore::BlockHash); 3] {
+    let coin = OutPoint::new(paid.txid(), 0);
     let other = Transaction {
         input: vec![dashcore::TxIn {
-            previous_output: OutPoint::new(paid.txid(), 0),
+            previous_output: coin,
             ..Default::default()
         }],
         ..foreign()
@@ -1405,6 +1415,7 @@ fn spent_with_no_header(
     chain_lock(engine, session, id, TIP + 2, last.1);
     before();
     mined(engine, session, id, TIP + 1, txs);
+    wait_spend_stored(session, id, coin);
     [(TIP, first), spend, last]
 }
 
@@ -1535,6 +1546,7 @@ fn sent_elsewhere(
     header_chain(session, &[(TIP, before), (TIP + 1, block)]);
     chain_lock(engine, session, id, TIP, before);
     mined(engine, session, id, TIP + 1, txs.clone());
+    wait_spend_stored(session, id, coin);
     chain_lock(engine, session, id, TIP + 1, block);
     settle_at_tip(engine, session, id, TIP + 1);
     txs
