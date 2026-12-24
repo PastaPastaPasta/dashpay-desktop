@@ -139,6 +139,21 @@ pub struct DeviceInfo {
 /// `None` elsewhere, and where the system names no country.
 #[cfg(any(target_os = "macos", target_os = "ios"))]
 pub fn system_region() -> Option<String> {
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFLocaleCopyCurrent() -> *const std::ffi::c_void;
+    }
+
+    // SAFETY: takes nothing, and hands over a locale that is the callee's to release.
+    unsafe { region_of(CFLocaleCopyCurrent()) }
+}
+
+/// The country a `CFLocale` names; releases it.
+///
+/// # Safety
+/// `locale` is null or a `CFLocale` this call owns.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+unsafe fn region_of(locale: *const std::ffi::c_void) -> Option<String> {
     use std::ffi::{CStr, c_char, c_void};
 
     const UTF8: u32 = 0x0800_0100;
@@ -146,7 +161,6 @@ pub fn system_region() -> Option<String> {
     #[link(name = "CoreFoundation", kind = "framework")]
     unsafe extern "C" {
         static kCFLocaleCountryCode: *const c_void;
-        fn CFLocaleCopyCurrent() -> *const c_void;
         fn CFLocaleGetValue(locale: *const c_void, key: *const c_void) -> *const c_void;
         fn CFStringGetCString(
             string: *const c_void,
@@ -157,14 +171,13 @@ pub fn system_region() -> Option<String> {
         fn CFRelease(object: *const c_void);
     }
 
+    if locale.is_null() {
+        return None;
+    }
     let mut code: [c_char; 16] = [0; 16];
     // SAFETY: the locale is ours until its release, the string it lends is read before that, and
     // the buffer's own length bounds the write, which ends it with a NUL when it succeeds.
     let read = unsafe {
-        let locale = CFLocaleCopyCurrent();
-        if locale.is_null() {
-            return None;
-        }
         let region = CFLocaleGetValue(locale, kCFLocaleCountryCode);
         let read = !region.is_null()
             && CFStringGetCString(region, code.as_mut_ptr(), code.len() as isize, UTF8) != 0;
@@ -590,6 +603,48 @@ mod tests {
         );
     }
 
+    /// The settings that WebKit folds into another country, and an area that is none.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn the_system_names_the_country_of_its_locale() {
+        use std::ffi::{CString, c_char, c_void};
+
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFStringCreateWithCString(
+                alloc: *const c_void,
+                text: *const c_char,
+                encoding: u32,
+            ) -> *const c_void;
+            fn CFLocaleCreate(alloc: *const c_void, id: *const c_void) -> *const c_void;
+            fn CFRelease(object: *const c_void);
+        }
+
+        let of = |id: &str| {
+            let text = CString::new(id).unwrap();
+            // SAFETY: the text outlives the call, the locale keeps what it needs of the string,
+            // and each object made here is released once.
+            unsafe {
+                let string =
+                    CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), 0x0800_0100);
+                let locale = CFLocaleCreate(std::ptr::null(), string);
+                CFRelease(string);
+                region_of(locale)
+            }
+        };
+        for (id, region) in [
+            ("en_DE", Some("DE")),
+            ("en_US@rg=dezzzz", Some("DE")),
+            ("de_CH", Some("CH")),
+            ("zh_Hans_CN", Some("CN")),
+            ("en_001", None),
+            ("es_419", None),
+            ("en", None),
+        ] {
+            assert_eq!(of(id).as_deref(), region, "{id}");
+        }
+    }
+
     #[test]
     fn a_region_is_a_country_or_nothing() {
         assert_eq!(country("DE").as_deref(), Some("DE"));
@@ -610,7 +665,7 @@ mod tests {
             }
             assert_eq!(DeviceInfo::desktop().region, system_region());
         }
-        if cfg!(not(target_os = "macos")) {
+        if cfg!(not(any(target_os = "macos", target_os = "ios"))) {
             let json = serde_json::to_value(DeviceInfo::desktop()).unwrap();
             assert!(json.get("region").is_none(), "{json}");
         }

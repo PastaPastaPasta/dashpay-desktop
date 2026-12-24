@@ -168,7 +168,7 @@ export const REGION_CURRENCY: Record<string, string> = {
   PF: "XPF", NC: "XPF", WF: "XPF", EC: "USD", PR: "USD",
   // Territories and small states on a larger neighbour's money, or their own. A region left out starts in USD: it uses it,
   // or no price source quotes its currency (Curaçao, Sint Maarten, Sierra Leone, Zimbabwe).
-  AW: "AWG", BV: "NOK", CC: "AUD", CK: "NZD", CX: "AUD", EH: "MAD", FK: "FKP", FO: "DKK", GG: "GBP", GI: "GIP",
+  AC: "SHP", AW: "AWG", BV: "NOK", CC: "AUD", CK: "NZD", CQ: "GBP", CX: "AUD", EH: "MAD", FK: "FKP", FO: "DKK", GG: "GBP", GI: "GIP",
   GL: "DKK", GS: "GBP", HM: "AUD", IM: "GBP", JE: "GBP", KI: "AUD", KP: "KPW", LI: "CHF", LS: "ZAR", NF: "AUD",
-  NR: "AUD", NU: "NZD", PN: "NZD", PS: "ILS", SH: "SHP", SJ: "NOK", ST: "STN", SZ: "SZL", TK: "NZD", TV: "AUD",
+  NR: "AUD", NU: "NZD", PN: "NZD", PS: "ILS", SH: "SHP", SJ: "NOK", ST: "STN", SZ: "SZL", TA: "GBP", TK: "NZD", TV: "AUD",
 };
