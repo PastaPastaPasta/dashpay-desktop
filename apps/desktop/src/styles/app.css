@@ -12982,7 +12982,7 @@ details[open]:not(.row-menu) > summary::before,
 .connect-entry-scan {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
@@ -13816,11 +13816,6 @@ html[data-native-scan] .app-under-switch > * {
 
 .qr-sources.is-compact .dash-button {
   padding-inline: var(--dw-space-s);
-}
-
-/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
-.claim-qr-footer {
-  margin-top: var(--dw-space-m);
 }
 
 /* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window
