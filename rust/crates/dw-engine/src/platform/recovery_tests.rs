@@ -3084,7 +3084,7 @@ fn a_rerun_leaving_the_identity_scan_incomplete_runs_again() {
 
 /// Strict trust: a wallet restored once SPV is synced, whose bring-up
 /// Platform leaves unanswered (a phone without a network for a moment), is
-/// run again by itself too (30 s; the wait itself is cut to 6 s here), also
+/// run again by itself too (30 s; the first is cut to 6 s here), also
 /// after the looks at sync ended; not while the app is hidden, but as soon
 /// as it is back.
 #[test]
@@ -3116,7 +3116,11 @@ fn a_restore_after_sync_that_stops_short_runs_again() {
         s.set_platform_cadence(cadence).unwrap();
     };
     show(false);
-    std::thread::sleep(Duration::from_secs(9));
+    std::thread::sleep(Duration::from_secs(3));
+    // A pause that starts from here on, instead of the one that ran out
+    // meanwhile, is too long for the wait below.
+    *guard(&s.platform.look_pause) = None;
+    std::thread::sleep(Duration::from_secs(6));
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 1, "hidden");
     show(true);
     wait_until("the rerun", || startup(&s, id) == StartupStatus::Ready);
