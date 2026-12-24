@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "Not",
   "pay.confirm.passphrase": "Cüzdan parolası",
   "pay.confirm.payTo": "Alıcı",
-  "pay.confirm.question": "Bu ödeme gönderilsin mi?",
   "pay.confirm.recipients": {"one":"{count} alıcı","other":"{count} alıcı"},
   "pay.confirm.selectedCoins": {"one":"{count} seçili coin","other":"{count} seçili coin"},
   "pay.confirm.send": "Gönder",

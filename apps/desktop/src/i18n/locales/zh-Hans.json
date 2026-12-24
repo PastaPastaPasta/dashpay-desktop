@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "备注",
   "pay.confirm.passphrase": "钱包密码",
   "pay.confirm.payTo": "收款方",
-  "pay.confirm.question": "要发送这笔付款吗？",
   "pay.confirm.recipients": {"other":"{count} 位收款方"},
   "pay.confirm.selectedCoins": {"other":"已选 {count} 个币"},
   "pay.confirm.send": "发送",

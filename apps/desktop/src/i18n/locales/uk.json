@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "Примітка",
   "pay.confirm.passphrase": "Парольна фраза",
   "pay.confirm.payTo": "Кому",
-  "pay.confirm.question": "Відправити цей платіж?",
   "pay.confirm.recipients": {"one":"{count} отримувач","few":"{count} отримувачі","many":"{count} отримувачів","other":"{count} отримувача"},
   "pay.confirm.selectedCoins": {"one":"{count} вибрана монета","few":"{count} вибрані монети","many":"{count} вибраних монет","other":"{count} вибраної монети"},
   "pay.confirm.send": "Відправити",

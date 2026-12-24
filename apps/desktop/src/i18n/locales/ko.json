@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "메모",
   "pay.confirm.passphrase": "암호 문구",
   "pay.confirm.payTo": "받는 곳",
-  "pay.confirm.question": "이 결제를 보낼까요?",
   "pay.confirm.recipients": {"other":"받는 사람 {count}명"},
   "pay.confirm.selectedCoins": {"other":"선택한 코인 {count}개"},
   "pay.confirm.send": "보내기",

@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "Notiz",
   "pay.confirm.passphrase": "Passphrase",
   "pay.confirm.payTo": "An",
-  "pay.confirm.question": "Möchtest du diese Zahlung senden?",
   "pay.confirm.recipients": {"one":"{count} Empfänger","other":"{count} Empfänger"},
   "pay.confirm.selectedCoins": {"one":"{count} ausgewählter Coin","other":"{count} ausgewählte Coins"},
   "pay.confirm.send": "Senden",

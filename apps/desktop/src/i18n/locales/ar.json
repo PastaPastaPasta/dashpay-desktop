@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "ملاحظة",
   "pay.confirm.passphrase": "عبارة المرور",
   "pay.confirm.payTo": "إلى",
-  "pay.confirm.question": "هل تريد إرسال هذه الدفعة؟",
   "pay.confirm.recipients": {"zero":"لا مستلمين","one":"مستلم واحد","two":"مستلمان","few":"{count} مستلمين","many":"{count} مستلمًا","other":"{count} مستلم"},
   "pay.confirm.selectedCoins": {"zero":"لا عملات محددة","one":"عملة واحدة محددة","two":"عملتان محددتان","few":"{count} عملات محددة","many":"{count} عملة محددة","other":"{count} عملة محددة"},
   "pay.confirm.send": "إرسال",

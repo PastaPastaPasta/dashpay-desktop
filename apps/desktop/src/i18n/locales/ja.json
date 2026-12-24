@@ -5080,7 +5080,6 @@
   "pay.confirm.note": "メモ",
   "pay.confirm.passphrase": "パスフレーズ",
   "pay.confirm.payTo": "送金先",
-  "pay.confirm.question": "この支払いを送金しますか？",
   "pay.confirm.recipients": {"other":"受取人{count}人"},
   "pay.confirm.selectedCoins": {"other":"選択したコイン{count}枚"},
   "pay.confirm.send": "送金",
