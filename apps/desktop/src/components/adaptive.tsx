@@ -108,13 +108,14 @@ export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) 
     const el = row.current;
     if (!el || !drawn || typeof ResizeObserver === "undefined") return;
     const titles = [...el.querySelectorAll<HTMLElement>(".shortcut-title")];
-    // Offsets, not client rects: a slot being dragged is drawn larger.
+    // Laid-out sizes, in fractions of a px: a tile is seldom a whole number wide, and a slot being dragged is drawn larger.
+    const px = (value: string) => parseFloat(value) || 0;
     const fits = () =>
       titles.every((title) => {
-        const tile = title.parentElement!;
-        const { paddingInlineStart, paddingInlineEnd } = getComputedStyle(tile);
-        const room = Math.ceil(tile.clientWidth - parseFloat(paddingInlineStart) - parseFloat(paddingInlineEnd));
-        return Math.max(title.offsetWidth, title.scrollWidth) <= room && title.offsetHeight < 2.5 * parseFloat(getComputedStyle(title).lineHeight);
+        const tile = getComputedStyle(title.parentElement!);
+        const room = px(tile.width) - px(tile.paddingInlineStart) - px(tile.paddingInlineEnd) - px(tile.borderInlineStartWidth) - px(tile.borderInlineEndWidth);
+        const { width, height, lineHeight } = getComputedStyle(title);
+        return px(width) <= room + 0.1 && (title.scrollWidth <= title.clientWidth || title.scrollWidth <= room) && px(height) < 2.5 * px(lineHeight);
       });
     const fit = () => {
       const now = [el.clientWidth, getComputedStyle(document.documentElement).fontSize, ...titles.map((title) => title.textContent)].join("|");

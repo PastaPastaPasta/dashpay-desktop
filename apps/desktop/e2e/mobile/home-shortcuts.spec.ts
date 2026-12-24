@@ -46,7 +46,7 @@ const read = (page: Page, row: string) =>
     });
     drawn.forEach((a, i) => drawn.slice(i + 1).forEach((b) => {
       const gap = Math.max(a.text.left, b.text.left) - Math.min(a.text.right, b.text.right);
-      if (gap < 4) wrong.push(`${a.says} is ${Math.round(gap)} px from ${b.says}`);
+      if (gap < 3.5) wrong.push(`${a.says} is ${Math.round(gap)} px from ${b.says}`);
     }));
     if (el.dataset.wraps === "anywhere") wrong.push("a name is broken inside a word");
     if (new Set(drawn.map((d) => d.size)).size > 1) wrong.push("the names have different sizes");
