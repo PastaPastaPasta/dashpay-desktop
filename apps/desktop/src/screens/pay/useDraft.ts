@@ -40,8 +40,7 @@ export interface UnsignedPayment {
 }
 
 export interface DraftApi {
-  /** Pays a gift card order, by its address or its payment request: what refuses it can come after the order was paid
-   * (`orderNotSentOutcome`). */
+  /** Pays a gift card order without its `giftOrderId`: by its payment request (`paysGiftOrder`). */
   giftOrder?: boolean;
   giftOrderId?: string;
   giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
@@ -292,5 +291,5 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrder: giftOrderId !== undefined, giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
+  return { giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
 }

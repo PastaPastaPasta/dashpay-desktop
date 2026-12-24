@@ -21,7 +21,7 @@ import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
-import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, type PayFunding } from "../pay/model";
+import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, paysGiftOrder, type PayFunding } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -355,7 +355,7 @@ export function useShieldedFunding<T extends DraftApi>(walletId: string, draft: 
   live.current = { draft, expiresAt, fmt, moved };
   const { estimate } = draft;
   const funded = useMemo(() => {
-    const said: FundingWords = (e, ofPayment) => fundingWords(live.current.fmt, live.current.draft.giftOrder)(e, ofPayment);
+    const said: FundingWords = (e, ofPayment) => fundingWords(live.current.fmt, paysGiftOrder(live.current.draft))(e, ofPayment);
     return {
       estimate: async (spec: DraftSpec): Promise<TxEstimate> => {
         try {

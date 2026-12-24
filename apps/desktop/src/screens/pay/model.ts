@@ -816,7 +816,10 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
  * company declined. */
 const ORDER_REFUSALS = ["invalid_argument", "uri.payment_request_expired", "uri.payment_request_changed"] as const;
 
-/** `notSentOutcome` of a payment for a gift card order (`DraftApi.giftOrder`). The order's own refusals can come after it
+/** Whether `draft` pays a gift card order, by its address or by its payment request. */
+export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string }): boolean => draft.giftOrder === true || draft.giftOrderId !== undefined;
+
+/** `notSentOutcome` of a payment for a gift card order (`paysGiftOrder`). The order's own refusals can come after it
  * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). */
 export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
   const code = alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c));

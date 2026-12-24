@@ -242,13 +242,13 @@ it("one cut while the Dash wallet is still asked whether it is short moves nothi
   expect(shieldedMove).not.toHaveBeenCalled();
 });
 
-it.each([[true, "Check the order before you pay again."], [false, "Dash moved."]])("a payment for a gift card order (%s) refused while it waits for its Dash ends with %s", async (giftOrder, end) => {
+it.each([[{ giftOrder: true }, "Check the order before you pay again."], [{ giftOrderId: "order-1" }, "Check the order before you pay again."], [{}, "Dash moved."]])("a payment for %o refused while it waits for its Dash ends with: %s", async (order, end) => {
   const w = world();
   const short = { code: "send.amount_exceeds_balance", message: "", data: { kind: "duffs", needed: null, available: 0 } };
   let asked = 0;
   // Short at the review and as the payment starts; the order's refusal once its Dash moved.
   const estimate = async (): Promise<TxEstimate> => Promise.reject(++asked <= 2 ? short : { code: "invalid_argument", message: "This order is no longer awaiting payment.", data: null });
-  const base = { giftOrder, estimate } as unknown as DraftApi;
+  const base = { ...order, estimate } as unknown as DraftApi;
   let draft!: DraftApi;
   function Page() {
     draft = useShieldedFunding(WALLET_A, base, network, 0, "Dash moved.");
