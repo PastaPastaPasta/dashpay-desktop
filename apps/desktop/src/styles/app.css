@@ -5294,6 +5294,40 @@ select.verbatim,
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
 }
 
+/* Not pinned, its parts are the sheet's own. */
+.sheet-foot:not(.pinned-foot) {
+  display: contents;
+}
+
+.form-stack > .sheet-foot > .form-problem {
+  margin: 0;
+}
+
+/* A masternode sheet's parts stand closer than a payment's. */
+.mg-sheet-body .pinned-foot {
+  gap: var(--dw-layout-form-field-gap);
+  margin-top: calc(-1 * var(--dw-layout-form-field-gap));
+  padding-top: var(--dw-layout-form-field-gap);
+}
+
+/* A small window needs the room its footer leaves empty under the buttons. */
+@media (max-height: 700px) {
+  .mg-sheet-body .pinned-foot > .mg-sheet-footer {
+    padding-bottom: 0;
+  }
+}
+
+/* What follows it (a list of earlier withdrawals) keeps its own place. */
+.mg-sheet-body .pinned-foot:not(:last-child) {
+  bottom: 0;
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.mg-sheet-body .pinned-foot[data-over]:not(:last-child) {
+  box-shadow: 0 -1px 0 var(--dw-role-separator), 0 var(--dw-layout-page-padding-h) 0 var(--dw-role-card);
+}
+
 /* Not in a window so low that it would leave the rest no room. */
 @media (min-height: 480px) {
   .pinned-foot {
@@ -11345,6 +11379,13 @@ details[open]:not(.row-menu) > summary::before,
   background: var(--dw-role-card);
 }
 
+/* Down to the sheet's edge: nothing shows below it. */
+:root:not([data-layout="compact"]) .sheet .mg-sheet-footer-sticky {
+  bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  margin-bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  padding-bottom: calc(2 * var(--dw-layout-page-padding-h));
+}
+
 /* The passphrase, with the step's messages, rides in the sticky footer, on its own row above the
    note and the actions. */
 .mg-sheet-footer-credential {
@@ -12415,21 +12456,28 @@ details[open]:not(.row-menu) > summary::before,
   scroll-padding-block: var(--dw-space-xxl);
 }
 
-.mg-step:has(> .mg-create-credential) .detail-row {
+.mg-step.mg-create-review .detail-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   padding-block: var(--dw-space-s);
 }
 
-.mg-step:has(> .mg-create-credential) .mg-json {
+.mg-step.mg-create-review .mg-json {
   padding: 0 var(--dw-space-l) var(--dw-space-l);
 }
 
-.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer {
+.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer,
+.mg-sheet-body:has(.mg-create-review) > .sheet-foot > .mg-sheet-footer {
   padding: var(--dw-space-m) 0 0;
 }
 
-.mg-create-credential {
+.mg-create-credential,
+.mg-create-field {
   max-width: 320px;
+}
+
+/* Under the review, past the list of steps (`.mg-wizard`). */
+.mg-create-field {
+  margin-inline-start: calc(188px + var(--dw-space-xl));
 }
 
 /* "Copied" on the copy button itself (DEC-1058 #3). */

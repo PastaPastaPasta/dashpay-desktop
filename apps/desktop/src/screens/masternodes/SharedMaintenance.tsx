@@ -37,7 +37,7 @@ import {
   type StandbySend,
 } from "../../masternodes/shared";
 import { useAmountField } from "../pay/form";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 import { Notice } from "./common";
 import { useSharedText, type OpenSession } from "./Shared";
 
@@ -352,20 +352,22 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
                   <span className="mg-choice-text">{t(`${P}.dissolve.accept`, { penalty: dash(p.penalty) })}</span>
                 </label>
               )}
-              <CredentialField c={g.credential} busy={g.busy} testId="sh-dissolve-credential" />
             </>
           )}
         </>
       )}
-      <Problem text={g.error} testId="sh-dissolve-error" />
-      {p && !dust && (
-        <footer className="mg-sheet-footer">
-          <span />
-          <DashButton type="submit" variant="plainRed" size="medium" data-testid="sh-dissolve-now" disabled={!ready}>
-            {t(`${P}.dissolve.button`)}
-          </DashButton>
-        </footer>
-      )}
+      <CredentialFoot c={g.credential} asks={!!p && !dust}>
+        {p && !dust && <CredentialField c={g.credential} busy={g.busy} testId="sh-dissolve-credential" />}
+        <Problem text={g.error} testId="sh-dissolve-error" />
+        {p && !dust && (
+          <footer className="mg-sheet-footer">
+            <span />
+            <DashButton type="submit" variant="plainRed" size="medium" data-testid="sh-dissolve-now" disabled={!ready}>
+              {t(`${P}.dissolve.button`)}
+            </DashButton>
+          </footer>
+        )}
+      </CredentialFoot>
     </form>
   );
 }
@@ -426,14 +428,16 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
           </span>
         )}
       </div>
-      <CredentialField c={g.credential} busy={g.busy} testId="sh-together-credential" />
-      <Problem text={g.error} testId="sh-together-error" />
-      <footer className="mg-sheet-footer">
-        <span />
-        <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-together-start" disabled={!ready}>
-          {t(`${P}.dissolve.togetherStart`)}
-        </DashButton>
-      </footer>
+      <CredentialFoot c={g.credential}>
+        <CredentialField c={g.credential} busy={g.busy} testId="sh-together-credential" />
+        <Problem text={g.error} testId="sh-together-error" />
+        <footer className="mg-sheet-footer">
+          <span />
+          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-together-start" disabled={!ready}>
+            {t(`${P}.dissolve.togetherStart`)}
+          </DashButton>
+        </footer>
+      </CredentialFoot>
     </form>
   );
 }
@@ -471,14 +475,16 @@ function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => 
             ))}
           </ul>
         )}
-        <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-create-credential" />
-        <Problem text={g.error} testId="sh-standby-create-error" />
-        <footer className="mg-sheet-footer">
-          <span />
-          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-standby-create-confirm" disabled={g.busy || !g.credential.ready || c.wallet.watchOnly}>
-            {t(`${D}.createIt`)}
-          </DashButton>
-        </footer>
+        <CredentialFoot c={g.credential}>
+          <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-create-credential" />
+          <Problem text={g.error} testId="sh-standby-create-error" />
+          <footer className="mg-sheet-footer">
+            <span />
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-standby-create-confirm" disabled={g.busy || !g.credential.ready || c.wallet.watchOnly}>
+              {t(`${D}.createIt`)}
+            </DashButton>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );
@@ -538,14 +544,16 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
           </>
         ) : (
           <>
-            <CredentialField c={g.credential} busy={g.busy} testId="sh-export-credential" />
-            <Problem text={g.error} testId="sh-export-error" />
-            <footer className="mg-sheet-footer">
-              <span />
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-export-save" disabled={g.busy || !g.credential.ready}>
-                {t(`${D}.saveCopy`)}
-              </DashButton>
-            </footer>
+            <CredentialFoot c={g.credential}>
+              <CredentialField c={g.credential} busy={g.busy} testId="sh-export-credential" />
+              <Problem text={g.error} testId="sh-export-error" />
+              <footer className="mg-sheet-footer">
+                <span />
+                <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-export-save" disabled={g.busy || !g.credential.ready}>
+                  {t(`${D}.saveCopy`)}
+                </DashButton>
+              </footer>
+            </CredentialFoot>
           </>
         )}
       </form>
@@ -606,14 +614,16 @@ function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; st
           <p className="sh-row-copy" data-testid="sh-standby-send-leaves" {...summaryMark(send.cap > 0 ? t("components.pinStep.shared.sendStandby", { amount: exact(send.cap) }) : t("components.pinStep.shared.sendStandbyOther"))}>
             {leaves}
           </p>
-          <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-send-credential" />
-          <Problem text={g.error} testId="sh-standby-send-error" />
-          <footer className="mg-sheet-footer">
-            <span />
-            <DashButton type="submit" variant="plainRed" size="medium" data-testid="sh-standby-send-confirm" disabled={g.busy || !g.credential.ready || c.wallet.watchOnly}>
-              {t(`${D}.${send.label}`)}
-            </DashButton>
-          </footer>
+          <CredentialFoot c={g.credential}>
+            <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-send-credential" />
+            <Problem text={g.error} testId="sh-standby-send-error" />
+            <footer className="mg-sheet-footer">
+              <span />
+              <DashButton type="submit" variant="plainRed" size="medium" data-testid="sh-standby-send-confirm" disabled={g.busy || !g.credential.ready || c.wallet.watchOnly}>
+                {t(`${D}.${send.label}`)}
+              </DashButton>
+            </footer>
+          </CredentialFoot>
         </form>
       )}
     </Sheet>
@@ -702,14 +712,16 @@ function KeyChangeSheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void
           </p>
         )}
         {nothing && <p className="mg-muted mg-small">{t(`${P}.keyChange.nothing`)}</p>}
-        <CredentialField c={g.credential} busy={g.busy} testId="sh-keychange-credential" />
-        <Problem text={g.error} testId="sh-keychange-error" />
-        <footer className="mg-sheet-footer">
-          <span />
-          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-keychange-start" disabled={!ready}>
-            {t(`${P}.keyChange.start`)}
-          </DashButton>
-        </footer>
+        <CredentialFoot c={g.credential}>
+          <CredentialField c={g.credential} busy={g.busy} testId="sh-keychange-credential" />
+          <Problem text={g.error} testId="sh-keychange-error" />
+          <footer className="mg-sheet-footer">
+            <span />
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="sh-keychange-start" disabled={!ready}>
+              {t(`${P}.keyChange.start`)}
+            </DashButton>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );

@@ -1,20 +1,25 @@
-import { useCallback, useLayoutEffect, useRef } from "react";
+import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { moreBelow } from "./sheet";
+
+/** Whether a sheet's foot can be pinned here: in a computer's window. */
+export function usePinsFeet(): boolean {
+  return !useCompact() && !device.info.mobile;
+}
 
 /** Keeps `foot`, the last part of a sheet's body (a passphrase and the actions), in view in a window, whatever the
  * sheet's length: what is above scrolls behind it (`.pinned-foot`). A sheet too long for the window opens at its end,
  * its last figures and warnings right above the foot, with what is above fading out under the title; it stays there as
  * a line comes or the window changes its size, until the user scrolls. Left to the browser, the field's focus chose the
- * place. A phone lays its sheets out itself, and a tablet's, whose field takes no focus, open at their top: nothing is
- * pinned there, and this says so. */
-export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true): boolean {
-  const compact = useCompact();
-  const pinned = wanted && !compact && !device.info.mobile;
+ * place. A sheet that begins with a choice opens at its `top`, and shows its end once the foot's field is focused, and
+ * again when a line comes with that field filled, so nobody confirms past a warning they have not seen. A phone lays its sheets out itself, and a tablet's, whose field
+ * takes no focus, open at their top: nothing is pinned there, and this says so. */
+export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, opens: "end" | "top" = "end"): boolean {
+  const pinned = usePinsFeet() && wanted;
   const find = useRef(foot);
   find.current = foot;
-  const atEnd = useRef(true);
+  const atEnd = useRef(opens === "end");
   const size = useRef("");
   const top = useRef(0);
   const place = useCallback(() => {
@@ -24,13 +29,16 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true): bo
     // A scroll of the user's is told a moment after it happened: one further up than this left it is theirs.
     if (body.scrollTop < top.current - 1 && moreBelow(body)) atEnd.current = false;
     const now = `${body.clientHeight} ${body.scrollHeight}`;
-    if (atEnd.current && now !== size.current) body.scrollTop = body.scrollHeight;
+    const filled = opens === "top" && !!el.querySelector("input")?.value;
+    if ((atEnd.current || filled) && now !== size.current) body.scrollTop = body.scrollHeight;
     size.current = now;
-    atEnd.current = !moreBelow(body);
-    el.toggleAttribute("data-over", !atEnd.current);
+    const over = moreBelow(body);
+    // A choice being made keeps its place as the sheet grows under it.
+    atEnd.current = !over && (opens === "end" || el.contains(document.activeElement));
+    el.toggleAttribute("data-over", over);
     body.toggleAttribute("data-above", body.scrollTop > 1);
     top.current = body.scrollTop;
-  }, []);
+  }, [opens]);
   useLayoutEffect(() => {
     const el = find.current();
     // Read now: once the foot is out of the sheet, it no longer leads to the body.
@@ -49,7 +57,11 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true): bo
     body.addEventListener("scroll", place, { passive: true });
     // The browser brings what takes the focus into the body's view, which can be behind the foot.
     const reveal = ({ target }: FocusEvent) => {
-      if (!(target instanceof HTMLElement) || el.contains(target)) return;
+      if (!(target instanceof HTMLElement)) return;
+      if (el.contains(target)) {
+        if (opens === "top" && target instanceof HTMLInputElement) body.scrollTop = body.scrollHeight;
+        return;
+      }
       requestAnimationFrame(() => {
         const under = target.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
         if (under > 0 && el.classList.contains("pinned-foot")) body.scrollTop += under;
@@ -61,16 +73,26 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true): bo
       sizes?.disconnect();
       body.removeEventListener("scroll", place);
       body.removeEventListener("focusin", reveal);
-      atEnd.current = true;
+      atEnd.current = opens === "end";
       size.current = "";
       top.current = 0;
       el.classList.remove("pinned-foot");
       el.removeAttribute("data-over");
       body.removeAttribute("data-above");
     };
-  }, [pinned, place]);
+  }, [pinned, place, opens]);
   useLayoutEffect(() => {
     if (pinned) place();
   });
   return pinned;
+}
+
+/** The passphrase and the actions that end a sheet, pinned where a sheet's foot is (`usePinnedFoot`); elsewhere they
+ * are the sheet's own, as if this were not here. */
+export function PinnedFoot({ wanted, opens, children }: { wanted?: boolean; opens?: "end" | "top"; children: ReactNode }) {
+  const foot = useRef<HTMLDivElement>(null);
+  const here = usePinsFeet();
+  usePinnedFoot(() => foot.current, wanted, opens);
+  // The same element pinned or not: the focus stays when `wanted` is known only after the sheet has opened.
+  return here ? <div ref={foot} className="sheet-foot">{children}</div> : <>{children}</>;
 }
