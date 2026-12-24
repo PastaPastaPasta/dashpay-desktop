@@ -186,6 +186,7 @@
 
 /* An iPhone can't keep a recording out. While the screen is recorded or shared (`data-captured`, set by the
    plugin) no press is drawn, and text that is a secret in the clear is masked. */
+.capture-mask.is-exposed,
 :root[data-captured] .capture-mask {
   -webkit-text-security: disc;
 }

@@ -391,16 +391,20 @@ export function CaptureGuard() {
   return null;
 }
 
+/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
+const CAPTURE_MASK = "capture-mask";
+
 /** The guard of a field whose text can itself be a secret, shown in the clear: a link that carries a key,
- * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one;
- * iOS masks it while the screen is captured (`CAPTURE_MASK`). */
-export function useClearTextGuard(holds: boolean) {
+ * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one.
+ * Returns the field's class: the text is drawn as dots until the shell says that the window is protected,
+ * and for good where it can't be asked now; an OS that has no such protection shows it. iOS covers no
+ * window for it: there the class masks the field while the screen is captured. */
+export function useClearTextGuard(holds: boolean): string {
   const { os } = device.info;
   useCounted("guards", os === "android" || (holds && os !== "ios"));
+  const settled = useUi((s) => s.guards > 0 && (s.protection === "on" || s.protection === "unavailable"));
+  return holds && os !== "ios" && !settled ? `${CAPTURE_MASK} is-exposed` : CAPTURE_MASK;
 }
-
-/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
-export const CAPTURE_MASK = "capture-mask";
 
 const isCaptured = () => document.documentElement.hasAttribute("data-captured");
 const onCaptured = (changed: () => void) => {
