@@ -265,7 +265,7 @@ async function main() {
       throw new Error(`settings.json after the run: ${JSON.stringify(saved)}`);
     await launch();
     await unlock(NEW_PASSPHRASE);
-    // Decimal places pads shown amounts only; the discreet mask keeps two.
+    // Decimal places changes shown amounts only; the discreet mask keeps two.
     await waitText(tid("hero-amount"), /^#\.##\s?mtDASH$/, "the balance hidden at start (#.## mtDASH)");
     if ((await wd.script<string>("return document.documentElement.dataset.theme ?? ''")) !== "dark") throw new Error("the relaunch is not dark");
     const after = await loadStates();

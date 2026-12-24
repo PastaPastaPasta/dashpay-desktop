@@ -43,7 +43,7 @@ const MIXING_WITH_MIXED = "Coins still being mixed can be spent that way once mi
 
 const CASES: Case[] = [
   { name: "more than can be sent", amount: "9000", line: "More than you can send", coins: [{ amount: 100_000_000 }] },
-  { name: "not enough for the fee", amount: "1", line: /^Not enough left for the 0\.\d{8} tDASH fee$/, coins: [{ amount: 100_000_000 }] },
+  { name: "not enough for the fee", amount: "1", line: /^Not enough left for the 0\.000\d{2,5} tDASH fee$/, coins: [{ amount: 100_000_000 }] },
   { name: "dust", amount: "0.000001", line: "Too small to send", coins: [{ amount: 100_000_000 }] },
   { name: "too small for its fee", amount: "0.000006", line: "Too small to cover the fee", coins: [{ amount: 100_000_000 }], subtractFee: true },
   { name: "past the money supply", amount: "22000000", line: "Not a valid amount", coins: [{ amount: 100_000_000 }] },
@@ -184,7 +184,7 @@ for (const [width, height, scale] of SIZES)
     });
 
 // The fee that refuses the amount is on its line, in every shipped language, at the narrowest phone and the
-// largest text: the figure (all eight decimals) and its unit are one, on one line, never cut.
+// largest text: the figure (every duff of it) and its unit are one, on one line, never cut.
 for (const lang of ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh-Hans", "ja", "ko", "ar"])
   test(`not enough for the fee in ${lang} on a 360-wide phone at text size 1.3: the fee on one line`, async ({ page }, info) => {
     await page.setViewportSize({ width: 360, height: 740 });
@@ -193,7 +193,7 @@ for (const lang of ["es", "pt-BR", "de", "fr", "it", "pl", "uk", "ru", "tr", "zh
     const before = await layout(page);
     for (const k of c.amount) await page.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
     const said = page.locator(".pay-amount-row .field-error");
-    await expect(said).toHaveText(/[0-9\u0660-\u0669][.,\u066b][0-9\u0660-\u0669]{8}/, { timeout: 15_000 });
+    await expect(said).toHaveText(/[0-9\u0660-\u0669][.,\u066b][0-9\u0660-\u0669]{5,8}/, { timeout: 15_000 });
     await settle(page);
     // A read lays the line out outside a frame (WebKit may draw a fallback face's glyphs only then); the line fits
     // again in the next frame's observers, before that frame is painted: measure after it.

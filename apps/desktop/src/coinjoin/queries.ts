@@ -45,21 +45,14 @@ export function useSaveCoinJoinSettings() {
   };
 }
 
-/** An amount as the CoinJoin surfaces show it ("1.2345 tDASH"). */
+/** An amount or a balance as the CoinJoin surfaces show it, short ("9.11 tDASH"). */
 export function useCoinJoinAmount(network: NetworkInfo) {
-  const display = useDisplay(network);
-  return (duffs: number) => display.briefWithUnit(duffs);
+  return useDisplay(network).briefWithUnit;
 }
 
 /** Exact, for a denomination, a minimum, a review or a result. */
 export function useCoinJoinExact(network: NetworkInfo) {
   return useDisplay(network).withUnit;
-}
-
-/** A balance on the CoinJoin page: the short form ("9.11 tDASH"). */
-export function useCoinJoinBalance(network: NetworkInfo) {
-  const display = useDisplay(network);
-  return (duffs: number) => `${display.brief(duffs)} ${display.name}`;
 }
 
 /** What discreet mode shows in place of an amount; `null` while amounts show. */
@@ -73,7 +66,7 @@ export function useMaskedAmount(network: NetworkInfo): string | null {
 export function useCoinJoinView(walletId: string, network: NetworkInfo): { view: CoinJoinView; status: CoinJoinStatus | undefined; retry: () => void } {
   useT();
   const status = useCoinJoinStatus(walletId);
-  const amount = useCoinJoinBalance(network);
+  const amount = useCoinJoinAmount(network);
   const exact = useCoinJoinExact(network);
   const masked = useMaskedAmount(network);
   const total = settledBalance(useBalance(walletId).data ?? null)?.total;

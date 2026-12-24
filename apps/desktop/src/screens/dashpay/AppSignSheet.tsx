@@ -107,7 +107,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
   const t = useT();
   const backend = useBackend();
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const sheet = flow.sheet!;
   const who = sheet.username ? `@${sheet.username} (${shortId(sheet.identity)})` : shortId(sheet.identity);
   return (
@@ -231,7 +231,7 @@ function Body({
 }) {
   const t = useT();
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const returnFailed = flow.returnFailed && flow.returnsTo !== null && (
     <p className="form-problem" role="alert" data-testid="sign-return-failed">
       {t("dashpay.sign.err.returnFailed", { host: flow.returnsTo })}

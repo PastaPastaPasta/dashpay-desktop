@@ -365,8 +365,7 @@ test.describe("Live transfer steps", () => {
       await expect(shielded).not.toContainText("Syncing", { timeout: 20_000 });
       const after = await amount.textContent();
       if (route === "shieldedToCore") {
-        // The v13 withdrawal fee (275,191,200 credits) has a 200-credit sub-duff remainder, so the
-        // duff-floored estimate during refresh can sit 1 duff above the credit-floored settled balance.
+        // 1.25 less the 0.5 moved and its 0.00275191 fee, in the short form.
         expect(during).toBe("0.7472 tDASH");
         expect(after).toBe("0.7472 tDASH");
       } else {

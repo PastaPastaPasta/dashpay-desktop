@@ -24,6 +24,7 @@ test("a move from Shielded to the Dash wallet keeps the total: it arrives as Das
   await expect(page.getByTestId("breakdown-core")).toContainText("0.70 pending", { timeout: SETTLE_TIMEOUT });
   // Only the move's fee (0.00275191) left the wallet; on the base the total dropped to 31.54.
   await expect(hero).toHaveAccessibleName("32.04 tDASH", { timeout: SETTLE_TIMEOUT });
+  await expect(hero.locator(".amount").first()).toHaveAttribute("title", "32.04423096 tDASH");
 });
 
 test("a proved lock on its way to Platform or Shielded is counted once", async ({ page }) => {

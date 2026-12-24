@@ -23,7 +23,7 @@ import { focusHomeAfterDismiss } from "./ProtocolAdvisoryBanner";
  * yet; its amount as the balances write it (`useNoticeAmount`). */
 function useMoveLineText(network: NetworkInfo): (m: MoveLine) => ReactNode {
   const tr = useT();
-  const amountOf = useNoticeAmount(network, "brief");
+  const amountOf = useNoticeAmount(network);
   return (m) => {
     if (m.kind === "unreadable") return tr("transfer.shielded.error.unreadable");
     const left = amountOf(creditsToDuffs(m.left));

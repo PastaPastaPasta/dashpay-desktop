@@ -85,7 +85,7 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   const visible = useMemo(() => {
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
-    const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.compact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
+    const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.exact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
     return sortCoins(filtered, sort);
   }, [search, shown, sort, utxos.data]);
   const all = selectAllCoins(visible, advanced.selected);

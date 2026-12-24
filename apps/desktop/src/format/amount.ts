@@ -94,12 +94,6 @@ export function trimDecimals(number: string, keep = 2): string {
   return number.slice(0, end);
 }
 
-/** UX-SPEC §5.2 `.compact`: the exact value, never rounded, trailing zeros trimmed to `minDecimals`
- * (the Decimal places setting, 2 to 8; at most the unit's own decimals). */
-export function compact(amount: number, signed: boolean, unit: Unit = "DASH", minDecimals = 2): string {
-  return trimDecimals(format(unit, amount, signed, "standard", false), minDecimals);
-}
-
 /** UX-SPEC §5.2 hero and breakdown: floored to the Decimal digits setting (default 2). */
 export function floored(amount: number, digits = 2, unit: Unit = "DASH"): string {
   const s = format(unit, amount, false, "standard", false);

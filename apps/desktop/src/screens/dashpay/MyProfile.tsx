@@ -608,7 +608,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
     unseen: flow.unseenFor(main.identity),
     answeredUnknown: flow.answeredUnknown,
     amount: inputs.amount,
-    figure: (duffs) => `${shown.phone ? shown.exact(duffs) : shown.compact(duffs)} ${shown.name}`,
+    figure: (duffs) => `${shown.exact(duffs)} ${shown.name}`,
     masked: shown.masked(),
     discreet: inputs.discreet,
   });

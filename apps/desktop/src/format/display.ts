@@ -13,7 +13,7 @@ import type { DisplayUnit, NetworkInfo, UiSettings } from "../api/generated/type
 import { useUi } from "../app/ui";
 import { t } from "../i18n";
 import { device } from "../app/device";
-import { briefAt, briefKeep, compact, drawn, exact, exactWithUnit, floorDuffs, full, isolated, masked, short, shortDuffs, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
+import { briefAt, briefKeep, drawn, exact, exactWithUnit, floorDuffs, full, isolated, masked, short, shortDuffs, trimDecimals, unitDecimals, unitName, type Chain, type Unit } from "./amount";
 
 export const UNIT_OF: Record<DisplayUnit, Unit> = { dash: "DASH", milliDash: "mDASH", microDash: "uDASH", duffs: "duffs" };
 
@@ -33,7 +33,6 @@ export interface Display {
   /** The unit's name on this network ("tDASH", "mtDASH", …). */
   name: string;
   full(duffs: number, signed?: boolean): string;
-  compact(duffs: number, signed?: boolean): string;
   /** The short form (lists, rows, captions, balances). */
   brief(duffs: number, signed?: boolean): string;
   /** The short form and the unit's name ("1.00 tDASH"). */
@@ -62,7 +61,7 @@ export interface Display {
 }
 
 /** The Decimal places setting (QT-036), 2 to 8, in the chosen unit and at most its own decimals: above
- * two, the decimals `brief` keeps; for `compact`, which never cuts digits off, the fewest it shows. */
+ * two, the decimals `brief` keeps. `exact` keeps every one, whatever the setting. */
 export const DECIMAL_PLACES = [2, 3, 4, 5, 6, 7, 8] as const;
 
 export function decimalPlaces(n: number): number {
@@ -79,7 +78,6 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
   const places = decimalPlaces(prefs.decimalDigits);
   const chosen = places > 2 ? places : null;
   const shorten = (amount: number, signed = false) => short(amount, signed, unit, chosen);
-  const trimmed = (amount: number, signed = false) => drawn(compact(amount, signed, unit, places));
   const whole = (amount: number, signed = false) => drawn(full(amount, signed, unit));
   return {
     brief: shorten,
@@ -107,7 +105,6 @@ export function display(prefs: Pick<UiSettings, "unit" | "decimalDigits">, netwo
     chain,
     name: unitName(unit, chain),
     full: whole,
-    compact: trimmed,
     // A phone hides an amount as the OS wallets do, with dots; a window keeps dash-qt's "#.##".
     masked: () => (phone ? PHONE_MASK : masked(undefined, unit)),
     // Every duff but no padding zeros ("0.20 tDASH", never "0.20000000 tDASH").
