@@ -195,6 +195,8 @@ if [[ -z "$release" ]]; then
       -f tag="$tag" -f tag_sha="$sha" -f release_run_id="$build" -f windows_sig_ref="$win" -f route=prerelease
     stop 11 "it needs the approval of the second account, for commit $sha. Its list: docs/release/STABLE-SIGNING.md, \"What the approver checks\""
   fi
+  [[ "$title" == *" for a pre-release, build $build, Windows signature "* ]] ||
+    stop 1 "the signing run is for another build than $build: $(url "$signed"). Reject it if it still waits. To sign this build: --again sign"
   [[ "$title" == *", Windows signature $win" ]] ||
     say "the signing run names another Windows signature than the newest one, $win. To use that one, the run must have ended: --again sign"
   if [[ "$status" == waiting ]]; then

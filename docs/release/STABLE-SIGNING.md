@@ -60,7 +60,7 @@ only when all of these hold, and otherwise rejects the run and says why:
      gate for Latest decides by the app tests alone. So if something about the version should wait, reject the run or open
      a `release-hold` now.
 4. The tag is annotated and signed by a known key: `git fetch --force origin tag vX.Y.Z`, then `git verify-tag vX.Y.Z`.
-   On a machine that does not know the key, GitHub's answer counts: "Verified" on the tag's page, or `gh api
+   On a machine that does not know the key, GitHub's answer counts if the tag's page also shows our account as the tagger: "Verified" there, or `gh api
    repos/dashpay/dashpay-desktop/git/tags/$(git rev-parse vX.Y.Z) --jq .verification.verified`. Without `--force`, git
    keeps an older copy of a tag that has moved.
 5. An expedite reason, if there is one, is true.

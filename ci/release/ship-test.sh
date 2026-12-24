@@ -156,6 +156,8 @@ before_release() {
   check "with a hold open, nobody is asked to approve" 'says 1 "release-hold issues: 7" && [[ $(count release-sign-stable.yml) == 1 ]]'
   set_state '.issues["release-hold"] = []'; ship --again sign
   check "--again sign then uses the newest Windows signature" 'says 11 "approval" && [[ $(count release-sign-stable.yml) == 2 && $(last release-sign-stable.yml .inputs.windows_sig_ref) == "$(printf "d%.0s" $(seq 40))" ]] && ! grep -q "names another" "$work/out"'
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting" | (.runs["release.yml"] | last).id = 60'; ship
+  check "a request for another build of the same commit is not brought up for approval" 'says 1 "is for another build than 60" && [[ $(count release-sign-stable.yml) == 1 ]]'
   to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; windows_again
   check "nor does it put a second request beside one that waits" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
   ship --again sign
@@ -279,6 +281,7 @@ signature_step() {
   # windows-signature.sh with every tool it calls replaced, the push too: what it asks for, and when. A signature here is valid
   # when its commit is in `valid`; whether a real one is, release-publish-test.sh tests.
   git tag -s -m x v1.0.1 "$new"; git push -q origin v1.0.1; git config gpg.ssh.allowedSignersFile "$work/signers"; echo "t@example.invalid $(cat "$base/key.pub")" > "$work/signers"
+  signed_tag=$(git rev-parse refs/tags/v1.0.1)
   tool() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1"; chmod +x "$1"; }
   export HERE=$work
   mkdir "$work/tools"; tool "$work/tools/brew" 'echo /x'; echo '{"windows_leaf_sha256": "sha256:0"}' > docs/release/signing-identities.json
@@ -302,6 +305,10 @@ signature_step() {
   check "one whose key only GitHub knows is not" '[[ $rc -eq 0 ]]'
   mv "$work/known" "$work/signers"; signs
   check "started again, it asks for no PIN and names the same commit" '[[ $rc -eq 0 && $(pins) == 0 && $(cat "$work/pushes") == 0 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  mv "$work/origin" "$work/away"; signs; mv "$work/away" "$work/origin"
+  check "a remote that does not answer is no signature that fails" '[[ $rc -ne 0 && $(pins) == 0 ]] && ! grep -q -- "--again" "$work/out"'
+  git push -q -f origin "$(git commit-tree "$new^{tree}" -m beside):refs/tags/v1.0.1"; signs; git push -q -f origin "$signed_tag:refs/tags/v1.0.1"
+  check "a tag of a commit beside main is not signed, whoever signed the tag" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "which is not on main" "$work/out"'
   : > "$work/valid"; signs
   check "a signature there that is not valid for this build is for a person" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "To sign anew: --again" "$work/out"'
   signs --again
@@ -310,6 +317,15 @@ signature_step() {
   check "a push that fails twice is tried again, with one PIN" '[[ $rc -eq 0 && $(pins) == 1 && $(cat "$work/pushes") == 3 ]]'
   git push -q origin :refs/heads/detached-sigs/v1.0.1; touch "$work/arrives"; signs; rm "$work/arrives"
   check "a push that arrived although it failed counts" '[[ $rc -eq 0 && $(cat "$work/pushes") == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  # The remote is away right after the signing and comes back.
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 0 > "$work/refused"
+  tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins"; mv "$HERE/origin" "$HERE/away"'
+  cp ci/release/push-detached-sigs.sh "$work/push"; tool ci/release/push-detached-sigs.sh 'if [[ -e "$HERE/away" ]]; then mv "$HERE/away" "$HERE/origin"; exit 1; fi; exec bash "$HERE/push" "$@"'
+  signs
+  check "a remote that is away right after the signing costs no signature" '[[ $rc -eq 0 && $(pins) == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  cp "$work/push" ci/release/push-detached-sigs.sh; tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins"'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 3 > "$work/refused"; tool "$work/tools/sleep" '[[ $(cat "$HERE/pushes") != 3 ]] || { c=$(git commit-tree "$(git mktree < /dev/null)" -m late); git push -q origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; }'; signs; rm "$work/tools/sleep"
+  check "the last push is looked for too" '[[ $rc -eq 0 && $(cat "$work/pushes") == 3 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
   git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 9 > "$work/refused"; signs
   check "when no push works, the signature is kept, and it says how to push it" \
     '[[ $rc -eq 1 && $(pins) == 1 && -s "$(cat "$work/pins")/unsigned.SHA256SUMS" ]] && grep -qF -- "--sigs-dir '"'"'$(cat "$work/pins")'"'"'" "$work/out" && grep -q "Do not sign again" "$work/out"'

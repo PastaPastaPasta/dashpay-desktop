@@ -25,24 +25,28 @@ done
 [[ "$tag" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ && "$run_id" =~ ^[0-9]+$ && -n "$repo" ]] || { echo "usage: $0 vX.Y.Z --run-id N --repo owner/name [--again]" >&2; exit 1; }
 die() { echo "windows-signature: $*" >&2; exit 1; }
 cd "$(dirname "${BASH_SOURCE[0]}")/../.."
-git fetch --quiet origin "+refs/tags/$tag:refs/tags/$tag"
+git fetch --quiet origin "+refs/tags/$tag:refs/tags/$tag" '+refs/heads/main:refs/remotes/origin/main'
 work=$(mktemp -d)
 trap 'rm -rf "$work"' EXIT
+# GitHub's "Verified" only says that the key belongs to some account, so what is signed must be on main in any case: a tag beside
+# main builds with its own commit's workflow, and a signature of that build could be attached by anybody.
+sha=$(git rev-parse "refs/tags/$tag^{commit}")
+git merge-base --is-ancestor "$sha" refs/remotes/origin/main || die "$tag names $sha, which is not on main"
 # Signed by a key that this machine knows, or else by one that GitHub knows as the tagger's.
 if ! git verify-tag "$tag" 2> "$work/tag"; then
   verified=$(gh api "repos/$repo/git/tags/$(git rev-parse "refs/tags/$tag")" --jq .verification.verified) || verified=
   [[ "$verified" == true ]] || { cat "$work/tag" >&2; die "neither this machine nor GitHub knows the key that signed $tag"; }
 fi
-sha=$(git rev-parse "refs/tags/$tag^{commit}")
 ci/release/fetch-unsigned.sh --tag "$tag" --tag-sha "$sha" --run-id "$run_id" --repo "$repo" --unsigned-dir "$work/unsigned" --sigs-dir "$work/sigs"
 
 # valid_there: is the tip of the branch a signature of this build by the pinned publisher, as the signing job will check it?
-# The tip goes to `tip`, empty when there is no branch.
+# The tip goes to `tip`, empty when there is no branch. Status 2 when the branch cannot be read.
 valid_there() {
   local line
-  line=$(git ls-remote origin "refs/heads/detached-sigs/$tag") || die "cannot read detached-sigs/$tag"
+  line=$(git ls-remote origin "refs/heads/detached-sigs/$tag") || return 2
   tip=${line%%[[:space:]]*}
   [[ -n "$tip" ]] || return 1
+  git fetch --quiet origin "refs/heads/detached-sigs/$tag" || return 2
   rm -rf "$work/there" && mkdir -p "$work/there/sigs" && cp "$work/unsigned/unsigned.SHA256SUMS" "$work/there/sigs/"
   ci/release/fetch-windows-signature.sh --repo-url "$(git remote get-url origin)" --commit "$tip" --tag "$tag" \
     --unsigned-dir "$work/unsigned" --sigs-dir "$work/there/sigs" --out-dir "$work/there/out" &&
@@ -56,7 +60,10 @@ named() {
   exit 0
 }
 
-if valid_there; then
+there=0
+valid_there || there=$?
+((there != 2)) || die "cannot read detached-sigs/$tag; run this again"
+if ((there == 0)); then
   echo "windows-signature: detached-sigs/$tag holds a valid signature of this build already"
   named "$tip"
 fi
@@ -75,11 +82,12 @@ kept() {
 Then delete $work" >&2
 }
 trap kept EXIT
-for n in 1 2 3; do
+before=$tip
+for n in 1 2 3 4; do
   # An attempt can have arrived although it failed, and a second person can have been faster.
-  before=$tip
   if valid_there && [[ "$tip" != "$before" ]]; then named "$tip"; fi
+  ((n < 4)) || break
   if pushed=$(ci/release/push-detached-sigs.sh --tag "$tag" --sigs-dir "$work/sigs"); then named "$pushed"; fi
-  [[ $n == 3 ]] || sleep "$((n * ${DW_RETRY_SECONDS:-10}))"
+  sleep "$((n * ${DW_RETRY_SECONDS:-10}))"
 done
 die "the push failed three times"
