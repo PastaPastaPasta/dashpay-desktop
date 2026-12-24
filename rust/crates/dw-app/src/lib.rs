@@ -29,12 +29,15 @@ mod log_line;
 pub mod logfile;
 #[cfg(test)]
 mod masternodes_tests;
+mod payment_words;
 pub mod phrase_backup;
 pub mod pin_unlock;
 #[cfg(test)]
 mod pin_unlock_tests;
 #[cfg(target_os = "linux")]
 mod portal;
+#[cfg(test)]
+mod quit_tests;
 pub mod settings;
 pub mod shell;
 pub mod state;
@@ -608,9 +611,13 @@ fn run_desktop() {
             );
         }
         if let RunEvent::Exit = event
-            && handle.try_state::<AppState>().is_some()
+            && let Some(state) = handle.try_state::<AppState>()
         {
+            #[cfg(desktop)]
+            shell::quit::end_if_stuck();
             shell::quit::hide_for_exit(handle);
+            // First: neither the clipboard nor the claim, which may wait for others, holds it up.
+            state.lock_for_quit();
             #[cfg(desktop)]
             shell::device::clear_secret();
             // Before the wait: a launch during it would hand itself to this

@@ -885,7 +885,7 @@ fn paying(expires: Option<u64>) -> Paying {
         let grant = demo.ok(
             "authorize",
             json!({
-                "purpose": { "kind": "spend", "maxDuffs": 1_000_000 },
+                "purpose": { "kind": "payment", "maxDuffs": 1_000_000, "to": { "kind": "draft", "draft": draft } },
                 "walletId": wallet,
                 "credential": { "kind": "unencrypted" },
             }),

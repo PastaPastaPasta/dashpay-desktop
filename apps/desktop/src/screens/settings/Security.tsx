@@ -10,9 +10,9 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useAutomaticBackups, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
-import { navigate, ui } from "../../app/ui";
+import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
 import { unlockMethod, useDeviceProtected, useDeviceUnlock, usePhraseOnly, usePinOffer, usePinRecheck, useUnlockMethodName } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
@@ -191,6 +191,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
+  const earlierBackups = (useAutomaticBackups().data?.length ?? 0) > 0;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
   const [notice, setNotice] = useState<string | null>(null);
@@ -374,7 +375,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet unfinished={unfinished} onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet earlier={earlierBackups} unfinished={unfinished} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -680,6 +681,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
         </p>
       )}
       <form className="secret-form" onSubmit={submit} data-testid="settings-change-form">
+        <CaptureGuard />
         {!device && (
         <div className="form-field">
           <label htmlFor={`${id}-current`}>{t("settings.security.current")}</label>
@@ -710,6 +712,11 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
             onChange={edit(setConfirmation)}
           />
         </div>
+        {!device && (
+          <p className="field-hint" data-testid="settings-change-keeps">
+            {t("settings.security.changeKeepsFiles")}
+          </p>
+        )}
         <Problem text={error} testId="settings-change-error" />
         <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-change-submit" disabled={model.lock.working || model.lock.blocked}>
           {device ? t("settings.security.addPassphraseTitle") : t("settings.security.changeSubmit")}
@@ -719,7 +726,7 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: () => void }) {
+function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
   // Once true it stays: the wipe ends the protection it is read from.
   const now = usePhraseOnly();
@@ -774,9 +781,9 @@ function WipeSheet({ unfinished, onClose }: { unfinished: Unfinished; onClose: (
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {!phraseOnly && (
+          {(!phraseOnly || earlier) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (

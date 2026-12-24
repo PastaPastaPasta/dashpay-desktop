@@ -20,6 +20,8 @@ export interface DashPayWorld {
   registrations: RegistrationStatus[];
   /** The main identity's contacts, every relation but `stranger` and `isSelf`. */
   contacts: ContactDetailInfo[];
+  /** The owner each username last looked up was found with (`payment_words.rs` `ProvedNames`). */
+  provedNames?: Record<string, string>;
   /** What `search_users` / `resolve_user` find: the contacts plus a stranger and the wallet's own name. */
   directory: UserHit[];
   /** Each contact's requests by contact id: their Platform `$createdAt` in ms, theirs to the

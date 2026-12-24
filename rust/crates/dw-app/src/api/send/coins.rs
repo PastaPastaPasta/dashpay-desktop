@@ -151,7 +151,7 @@ impl From<UtxoFilter> for dw_engine::CoinFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FeeSource {
-    /// SPV: every target pays the minimum relay fee.
+    /// SPV: every target pays the same fixed rate.
     MinimumRelay,
     /// A dashd `estimatesmartfee` data source (not available yet).
     NodeEstimate,
