@@ -7,6 +7,7 @@ import { useMutation, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode } from "../api/backend";
 import { creditsToDuffs } from "../api/pending";
 import type { Display } from "../format/display";
+import { typedDecimal } from "../format/typedDecimal";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { formatLocale, t } from "../i18n";
@@ -23,10 +24,17 @@ export function isTokenId(text: string): boolean {
   return BASE58.test(text.trim());
 }
 
+/** A token amount as typed, its point a ".": balances stand beside the field in the language's own grouping, so what
+ * could be such a group ("1.234" in German) is refused. */
+export const typedTokens = (text: string): string | null => {
+  const typed = typedDecimal(text, amountSeparators().group === ".");
+  return typed !== null && /^\d+(?:\.\d+)?$/.test(typed) ? typed : null;
+};
+
 export function tokenUnits(text: string, decimals: number): string | null {
-  const trimmed = text.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
-  const [whole, fraction = ""] = trimmed.split(".");
+  const typed = typedTokens(text);
+  if (typed === null) return null;
+  const [whole, fraction = ""] = typed.split(".");
   if (fraction.length > decimals) return null;
   const units = BigInt(whole + fraction.padEnd(decimals, "0"));
   return units > 0n && units < 1n << 64n ? String(units) : null;

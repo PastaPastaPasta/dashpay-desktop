@@ -68,6 +68,9 @@ describe("shared masternode setup checks", () => {
   it("parses Dash, percentages, operator keys and IPv4 services", () => {
     expect(parseDash("12.5")).toBe(12.5 * COIN);
     expect(parseDash("0,001")).toBe(100_000);
+    expect(parseDash("12,5")).toBe(12.5 * COIN);
+    // 1000 to one reader, 1 to another: refused, not read as either.
+    for (const unclear of ["1,000", "1,234", "250,000", "1.234,50", "1,234.50"]) expect(parseDash(unclear), unclear).toBeNull();
     expect(parseDash("1e3")).toBeNull();
     expect(parsePercent("2.5")).toBe(250);
     expect(parsePercent("100.01")).toBeNull();

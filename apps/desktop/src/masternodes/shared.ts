@@ -7,6 +7,7 @@
 import { isAppError } from "../api/backend";
 import type { DissolvePreview, MasternodeRow, NetworkInfo, NetworkKind, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UiSettings, UnreadableSession } from "../api/generated/types";
 import { ui } from "../app/ui";
+import { typedDecimal } from "../format/typedDecimal";
 import { isExperimentalEnabled } from "../settings/experimental";
 import { t } from "../i18n";
 import { serviceError, type Ports } from "./registration";
@@ -554,10 +555,10 @@ export function penaltyError(shares: readonly SetupShare[], periodBlocks: number
   return penalty < smallest ? null : "penalty";
 }
 
-/** A whole-Dash entry ("400", "12.5", "0,001") as duffs; `null` when it isn't one. The setup's
- * share, penalty and fee fields are in Dash whatever the display unit (§4.25.8). */
+/** A whole-Dash entry ("400", "12.5", "0,001") as duffs; `null` when it isn't one, or could be two ("1,000"). The
+ * setup's share, penalty and fee fields are in Dash whatever the display unit (§4.25.8). */
 export function parseDash(text: string): number | null {
-  const m = /^(\d{1,5})(?:[.,](\d{1,8}))?$/.exec(text.trim());
+  const m = /^(\d{1,5})(?:\.(\d{1,8}))?$/.exec(typedDecimal(text) ?? "");
   if (!m) return null;
   return Number(m[1]) * COIN + Number((m[2] ?? "").padEnd(8, "0"));
 }

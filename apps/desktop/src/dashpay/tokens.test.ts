@@ -1,6 +1,7 @@
 // The token view model (tokens.ts): amounts placed by the token's decimals as text, never floats;
 // which token ids the add sheet takes before asking Platform; and what each state says.
 
+import { ui } from "../app/ui";
 import { describe, expect, it } from "vitest";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { tokenUnits, addErrorText, addProblem, balanceText, formatTokenAmount, isTokenId, MAX_ADDED_TOKENS, rowName, sendErrorText, sendMayHaveGone, sendProblem, tokenName } from "./tokens";
@@ -100,13 +101,26 @@ describe("the add sheet", () => {
 });
 
 describe("tokenUnits", () => {
+  it("refuses a point that a balance beside the field groups with", () => {
+    const { language } = ui.get().prefs;
+    try {
+      ui.set({ prefs: { ...ui.get().prefs, language: "de" } });
+      expect(formatTokenAmount("1234000", 3)).toBe("1.234");
+      expect([tokenUnits("1.234", 3), tokenUnits("1,234", 3), tokenUnits("1,5", 3), tokenUnits("0.125", 3)]).toEqual([null, null, "1500", "125"]);
+    } finally {
+      ui.set({ prefs: { ...ui.get().prefs, language } });
+    }
+    expect(tokenUnits("1.234", 3)).toBe("1234");
+  });
+
   it("keeps the smallest unit and the largest u64 exact", () => {
     expect(tokenUnits("0.00000001", 8)).toBe("1");
     expect(tokenUnits("0012.34", 4)).toBe("123400");
     expect(tokenUnits("18446744073709551615", 0)).toBe("18446744073709551615");
   });
   it("never rounds or accepts ambiguous amounts", () => {
-    for (const input of ["1,000", "0", "-1", "1e3", "0.001", "18446744073709551616"]) expect(tokenUnits(input, 2)).toBeNull();
+    expect(tokenUnits("12,5", 2)).toBe("1250");
+    for (const input of ["1,000", "1.234,50", "1,234.50", "0", "-1", "1e3", "0.001", "18446744073709551616"]) expect(tokenUnits(input, 2)).toBeNull();
   });
 });
 
@@ -117,7 +131,8 @@ describe("sending", () => {
     expect(sendProblem(ready)).toBeNull();
     expect(sendProblem({ ...ready, source: "identity" })).toBe("unavailableSource");
     expect(sendProblem({ ...ready, recipient: "XnotShielded" })).toBe("invalidRecipient");
-    expect(sendProblem({ ...ready, amount: "1,5" })).toBe("invalidAmount");
+    for (const unclear of ["1,000", "1,234.5", "1.234,5"]) expect(sendProblem({ ...ready, amount: unclear }), unclear).toBe("invalidAmount");
+    expect(sendProblem({ ...ready, amount: "1,5" })).toBeNull();
     // shieldedBalance already leaves out the 1 token a pending spend holds.
     expect(sendProblem({ ...ready, amount: "3" })).toBeNull();
     expect(sendProblem({ ...ready, amount: "3.00000001" })).toBe("insufficient");
