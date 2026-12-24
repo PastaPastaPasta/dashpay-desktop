@@ -717,17 +717,18 @@ describe("a payment whose app closed while its Dash moved", () => {
     const last = 190_000;
     Object.assign(kept[0], { brings: last, arriving: false });
     kept.push({ ...ORDER, brings: MOVED - last, arriving: true });
-    vi.mocked(a.utxos).mockResolvedValue(coins(1));
     const w = wallet(last);
+    // The same Dash in coins that cost more to spend than they bring does not pay, and coins that can't be read may.
+    vi.mocked(a.utxos).mockResolvedValue(coins(20));
+    expect((await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER)).fundedBy?.credits).toEqual(expect.any(String));
+    vi.mocked(a.utxos).mockRejectedValueOnce(new Error("unread"));
+    await expect(estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER)).rejects.toMatchObject({ code: "send.amount_exceeds_balance" });
+    vi.mocked(a.utxos).mockResolvedValue(coins(1));
     const again = await estimateWithShielded(a, WALLET_A, w.estimate, spec(), ORDER);
     expect(again.fundedBy).toMatchObject({ credits: null, cost: 0 });
     expect(again.fee).toBe(FEE_ROOM);
     await expect(send(a, w, again, soon(), async () => lands(w, kept[1]))).resolves.toEqual({ estimate: paid, cost: 0 });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
-
-    // The same Dash in coins that cost more to spend than they bring does not pay.
-    vi.mocked(a.utxos).mockResolvedValue(coins(20));
-    expect((await estimateWithShielded(a, WALLET_A, wallet(last).estimate, spec(), ORDER)).fundedBy?.credits).not.toBeNull();
   });
 
   it("counts the fee of every coin its parts land as in the review", async () => {
