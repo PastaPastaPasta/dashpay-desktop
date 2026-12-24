@@ -746,7 +746,7 @@ mod tests {
     fn only_words_a_person_can_use_are_quoted() {
         for said in [
             "Out of stock.", "Merchant not found", "Limit reached: 2 cards per day", "Ausverkauft bis Montag",
-            "商品が売り切れです", "Expired", "Minimum: 5", "Amount must be >= 10", "Amount must be < 500",
+            "商品が売り切れです", "Limit 2 cards per day/person.", "Expired", "Minimum: 5", "Amount must be >= 10", "Amount must be < 500",
         ] {
             assert_eq!(company_words(said).as_deref(), Some(said));
         }
@@ -757,7 +757,7 @@ mod tests {
             "connect ECONNREFUSED 10.0.0.1:443", r#"{"code": "sold out"}"#, "[object Object]",
             "<b>out of stock</b>", "at Object.run (C:\\srv\\app.js)", "invalid token eyJhbGciOiJIUzI1NiJ9",
             "Card code ABCD-1234-EFGH already used", "No account for someone@example.com",
-            "Pay at https://pay.example/dash", "See www.shop.example for help",
+            "Pay at https://pay.example/dash", "Pay at pay.example/dash", "See www.shop.example for help",
         ] {
             assert_eq!(company_words(nothing), None, "{nothing}");
         }
@@ -765,8 +765,9 @@ mod tests {
         let long = company_words(&"many words here, ".repeat(40)).unwrap();
         assert!(long.chars().count() <= 161 && long.ends_with(" here, many…"), "{long}");
         assert_eq!(company_words(&format!("no such token {}", "ab".repeat(30))), None);
-        // Megabytes of it are read no further than the quote can need.
-        let endless = company_words(&"many words here, ".repeat(1_000_000)).unwrap();
-        assert_eq!(endless, long);
+        // Megabytes of it are read no further than the quote can need: what
+        // would make it raw data comes long after.
+        let endless = format!("{}{{", "many words here, ".repeat(300));
+        assert_eq!(company_words(&endless).as_deref(), Some(long.as_str()));
     }
 }

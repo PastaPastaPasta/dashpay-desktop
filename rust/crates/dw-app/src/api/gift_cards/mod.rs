@@ -1210,7 +1210,8 @@ fn company_words(raw: &str) -> Option<String> {
     };
     let tag = plain.split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!'));
     // A link would read as a place to pay.
-    let link = plain.contains("://") || words.iter().any(|w| w.to_lowercase().starts_with("www."));
+    let address = |w: &str| w.split_once('/').is_some_and(|(host, _)| host.contains('.'));
+    let link = plain.contains("://") || words.iter().any(|w| w.to_lowercase().starts_with("www.") || address(w));
     let raw_data = tag || link || plain.contains(['{', '}', '|', '\\', '`']) || plain.starts_with('[') || words.iter().any(|w| coded(w));
 
     let lower = plain.to_lowercase();
