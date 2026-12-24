@@ -246,6 +246,8 @@ Documented English changes (copy fixes made on purpose, not by a conversion):
   card company's own reason (quoted beside the app's sentence). An `AppError`'s `message` is shown only for an internal error, in Details beside its code: `api/errorText.ts`
   has the app's words for every code and for the sentences the engine writes, and `errorWords.test.ts` finds new ones.
 - Log text, `debug.log`, and the console under Tools.
+- A sentence about what an app asks to sign that the app doesn't know: it stays as the engine wrote it. The others are
+  known by their English (`dashpay/signText.ts`, `catalog/signing.ts`).
 - Data: names, usernames, addresses, transaction ids, paths, currency codes, units, and each language's
   own name in the picker.
 - macOS's camera sentence (the desktop's `Info.plist`). The menus, the tray, the file dialogs and the dialogs of a launch

@@ -12851,6 +12851,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .sign-item-heading {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
