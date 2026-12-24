@@ -494,6 +494,9 @@ pub enum ShieldRepairBlockedReason {
     /// A spend of the wallet's coins is not ChainLocked yet.
     SpendUnsettled,
     OwnLockUnfinalized,
+    /// The move's own payment is recorded and in no block yet: Repair's
+    /// resolve stops it, with nothing paid, and its coins come back.
+    OwnLockUnconfirmed,
     /// The coins the move's payment spends are already spent.
     LockInputsSpent,
     /// A payment of the wallet may be the move's and is not matched yet.
@@ -522,6 +525,7 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
                 }
                 R::SpendUnsettled(_) => B::SpendUnsettled,
                 R::OwnLockUnfinalized(_) => B::OwnLockUnfinalized,
+                R::OwnLockUnconfirmed(_) => B::OwnLockUnconfirmed,
                 R::LockInputsSpent(_) | R::MissesSignedLock(_) => B::LockInputsSpent,
                 R::UnattributedLock(_) => B::UnattributedLock,
                 R::NoKnownLock | R::NoMarker => B::NoKnownLock,
@@ -1119,7 +1123,10 @@ mod tests {
         });
         let wire = json!({ "kind": "quotedAll", "coinSet": quote.coin_set });
         let amount: FundAmount = serde_json::from_value(wire).unwrap();
-        assert_eq!(engine::FundAmount::from(amount), engine::FundAmount::QuotedAll { coin_set });
+        assert_eq!(
+            engine::FundAmount::from(amount),
+            engine::FundAmount::QuotedAll { coin_set }
+        );
     }
 
     /// Repair's listing says why it refuses a move without naming a
@@ -1138,6 +1145,11 @@ mod tests {
             (
                 EngineError::StuckFunding(R::OwnLockUnfinalized(txid)),
                 "ownLockUnfinalized",
+                true,
+            ),
+            (
+                EngineError::StuckFunding(R::OwnLockUnconfirmed(txid)),
+                "ownLockUnconfirmed",
                 true,
             ),
             (

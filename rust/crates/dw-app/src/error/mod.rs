@@ -931,7 +931,7 @@ impl From<dw_engine::platform::lease::StuckFundingRefusal> for StuckFundingRefus
             R::NoMarker => Self::NoMarker,
             R::CallRunning => Self::CallRunning,
             R::JournalUnavailable => Self::JournalUnavailable,
-            R::SpendUnsettled(t) | R::OwnLockUnfinalized(t) => {
+            R::SpendUnsettled(t) | R::OwnLockUnfinalized(t) | R::OwnLockUnconfirmed(t) => {
                 Self::SpendUnsettled { txid: txid(t) }
             }
             R::LockInputsSpent(t) => Self::LockInputsSpent { txid: txid(t) },

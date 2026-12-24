@@ -400,6 +400,28 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     );
   });
 
+  it("a stuck move whose own payment is in no block is stopped, with nothing paid", async () => {
+    const { model, api, vault, calls } = setup({ encrypted: false });
+    const step = "paddr/0/funding";
+    const blocked = { reason: "ownLockUnconfirmed", retryLater: true } as const;
+    api.stuckShieldFundings.mockResolvedValue([{ step, state: "maybeSent", repair: null, blocked }]);
+    await model.refresh();
+    model.ask("resolveStuck", model.stuckShields[0]);
+    expect(model.state).toMatchObject({ kind: "confirming", what: "resolveStuck" });
+    const refused = (kind: string) => ({ code: "stuck_funding", message: "", retryable: false, data: { kind: "stuckFunding", refusal: { kind, txid: "ab".repeat(32) }, retryLater: true } });
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.confirm();
+    // Less than any fee: should the coins be back already, no payment fits it.
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 1 } });
+    expect(model.state.kind).toBe("done");
+    expect(model.state).toMatchObject({ text: expect.stringContaining("Its coins come back once") });
+
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("spendUnsettled"));
+    await model.resolveStuck(model.stuckShields[0]);
+    expect(model.state.kind).toBe("failed");
+    expect(calls).toEqual([]);
+  });
+
   it("a stuck move Repair can never settle says so, and that moves into Shielded stay paused", () => {
     const text = shieldBlockedText({ reason: "noKnownLock", retryLater: false });
     expect(text).toBe(

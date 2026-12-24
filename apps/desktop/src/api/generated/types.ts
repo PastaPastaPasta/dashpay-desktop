@@ -3514,7 +3514,12 @@ proved: boolean,
  * Platform is unknown: it blocks the identity's top-ups until
  * `resumeTopUp` applies it with proof or `resolveTopUp`.
  */
-consumptionUnknown: boolean, };
+consumptionUnknown: boolean,
+/**
+ * Platform proved it unused since, whatever a call was answered
+ * before: nothing was added yet.
+ */
+provedUnused?: boolean, };
 
 /**
  * A wallet's recovery phrase, as far as backing it up goes.
@@ -5168,7 +5173,7 @@ export type ShieldRepairBlocked = { reason: ShieldRepairBlockedReason,
  */
 retryLater: boolean, };
 
-export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
+export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
 
 /**
  * Repair's payment of every coin of a stuck move back to the wallet.

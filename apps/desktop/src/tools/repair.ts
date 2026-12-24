@@ -71,6 +71,10 @@ export const RepairText = {
   get resolveStuckTopUpQuestion() {
     return t("tools.repair.resolveStuckTopUpQuestion");
   },
+  /** The move's own payment was stopped: when its coins come back. */
+  get stopped() {
+    return t("tools.repair.stuckFunding.abandonedRetryLater");
+  },
   resolvedTopUp: (txid: string) => t("tools.repair.resolvedTopUp", { txid }),
   /** A stuck "Add from Dash wallet"'s line. */
   get fund() {
@@ -105,6 +109,7 @@ const SHIELD_BLOCKED = messageTable("tools.repair.shieldBlockedReason", [
   "notReady",
   "spendUnsettled",
   "ownLockUnfinalized",
+  "ownLockUnconfirmed",
   "lockInputsSpent",
   "unattributedLock",
   "noKnownLock",
@@ -233,6 +238,12 @@ export const isShield = (t: StuckTarget): t is StuckShieldFunding => "repair" in
 
 /** Of those, an "Add from Dash wallet", whose copy names nothing of Shielded. */
 export const isFund = (f: StuckShieldFunding): boolean => f.step.startsWith("paddr/");
+
+/** One whose own payment is recorded and in no block: Repair stops it first, which pays nothing, so it has no price. */
+export const isStoppable = (f: StuckShieldFunding): boolean => !f.repair && f.blocked?.reason === "ownLockUnconfirmed";
+
+/** The most a stop may pay: less than any payment's fee, so nothing goes out should the coins be back already. */
+const STOP_CAP = 1;
 
 /** A stuck top-up and the name of the identity it tops up (`null`: none known). */
 export interface StuckTopUp {
@@ -396,9 +407,9 @@ export class RepairModel extends Model {
   }
 
   /** Each of these asks first (D11, D12); `target` is the stuck funding to resolve. A move into
-   * Shielded's is asked only with Repair's price, so the question can show its fee. */
+   * Shielded's is asked only with Repair's price, so the question can show its fee, or to stop its own payment. */
   ask(what: Confirmation, target?: StuckTarget) {
-    if (target && isShield(target) && !target.repair) return;
+    if (target && isShield(target) && !target.repair && !isStoppable(target)) return;
     if (!this.busy) this.#set({ kind: "confirming", what, target });
   }
 
@@ -450,7 +461,8 @@ export class RepairModel extends Model {
     if (this.busy) return;
     const since = this.grants.epoch;
     await this.#run(async () => {
-      const maxDuffs = isShield(t) ? t.repair?.feeDuffs : (await this.api.feePolicy()).maxTxFee;
+      const stops = isShield(t) && isStoppable(t);
+      const maxDuffs = stops ? STOP_CAP : isShield(t) ? t.repair?.feeDuffs : (await this.api.feePolicy()).maxTxFee;
       if (maxDuffs === undefined) return { kind: "idle" };
       const sent = await this.grants.withGrant(
         { kind: "spend", maxDuffs },
@@ -459,7 +471,11 @@ export class RepairModel extends Model {
         since,
         undefined,
         nothingReviewed("repair-stuck"),
-      );
+      ).catch((e) => {
+        if (stops && isAppError(e) && e.data?.kind === "stuckFunding" && e.data.refusal.kind === "lockAbandoned") return "stopped" as const;
+        throw e;
+      });
+      if (sent === "stopped") return { kind: "done", text: RepairText.stopped };
       if (!sent) return { kind: "idle" };
       if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, isFund(t) || this.spendsOff()) };
       if (!isTopUp(t)) return { kind: "done", text: RepairText.resolved(sent.value.txid) };

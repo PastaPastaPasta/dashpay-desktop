@@ -526,11 +526,18 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
           : []),
         ...(world.pending.shielded?.shieldWillBeSent === "step" ? [priced(SHIELD_STEP, false, mainBalanceCoins(w), "willBeSent")] : []),
         ...(world.pending.shielded?.shieldWillBeSent === "drainStep" ? [priced(DRAIN_STEP, true, coinJoinAccount(w), "willBeSent")] : []),
-        ...(world.pending.platform?.fundUnknown ? [priced(FUND_STEP, false, mainBalanceCoins(w))] : []),
+        ...(world.pending.platform?.fundUnknown === true ? [priced(FUND_STEP, false, mainBalanceCoins(w))] : []),
+        // The wallet recorded its payment, which is in no block: only a stop is offered, then its coins are checked.
+        ...(world.pending.platform?.fundUnknown === "recorded" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "ownLockUnconfirmed" as const, retryLater: true } }] : []),
+        ...(world.pending.platform?.fundUnknown === "stopped" ? [{ step: FUND_STEP, state: "maybeSent" as const, repair: null, blocked: { reason: "notReady" as const, retryLater: true } }] : []),
       ];
     },
     resolve_stuck_funding: ({ walletId, step, grant: grantId }, { world }) => {
       wallet(world, walletId);
+      if (step === FUND_STEP && world.pending.platform?.fundUnknown === "recorded") {
+        world.pending.platform.fundUnknown = "stopped";
+        throw fail("stuck_funding", "asset lock was abandoned", { kind: "stuckFunding", refusal: { kind: "lockAbandoned", txid: txidOf(step) }, retryLater: true });
+      }
       // A top-up's step (DP1-10 D16) leaves the stuck list; a registration's row stops waiting.
       const topUp = world.dashpay.credits?.stuck.find((x) => x.step === step);
       const draft = /^registration\/(.+)\/funding$/.exec(step)?.[1];
