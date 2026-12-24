@@ -4,7 +4,7 @@
 
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
@@ -137,9 +137,21 @@ export function useNameCredits(walletId: string, identity: string | null, label:
   });
 }
 
+/** The least one address may give an identity create, in credits (dpp's `min_input_amount`). */
+const MIN_INPUT_CREDITS = 100_000n;
+
+/** What a name takes from the Platform balance, in duffs, by the refusal of one it cannot pay;
+ * `null` when the refusal says no price. One short of less than an address may give names only what
+ * the first address lacks (registration_platform.rs `register_inputs`). */
+export function refusedPrice(e: unknown): number | null {
+  if (!hasCode(e, "platform.insufficient_credits") || e.data?.kind !== "credits") return null;
+  const { needed, available } = e.data;
+  return BigInt(needed) - BigInt(available) > MIN_INPUT_CREDITS ? creditsToDuffsUp(needed) : null;
+}
+
 /** About what the voted name `label` costs, for the name step: the engine's own figure for the way
  * it is paid, in duffs; `undefined` until it answers, `null` where the wallet pays nothing (an
- * invitation) or what pays is not chosen yet. Its own read: Confirm still quotes what it asks the
+ * invitation), what pays is not chosen yet, or the read failed (also while it is read again). Its own read: Confirm still quotes what it asks the
  * user to approve. */
 export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: boolean): number | null | undefined {
   const b = useBackend();
@@ -150,7 +162,12 @@ export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: bo
     queryKey: [...dashpayKeys.quote(walletId), label, { votePrice: identity ?? wiz.source }],
     queryFn: async () => {
       if (identity !== null) return creditsToDuffsUp((await b.grantRequest(walletId, identity, { kind: "registerName", label })).maxCredits);
-      const quote = await b.registrationQuote(walletId, { ...wiz.request(), label });
+      const quote = await b.registrationQuote(walletId, { ...wiz.request(), label }).catch((e) => {
+        const price = refusedPrice(e);
+        if (price === null) throw e;
+        return price;
+      });
+      if (typeof quote === "number") return quote;
       if (quote.platform) return creditsToDuffsUp(quote.platform.debitCredits);
       if (quote.readiness) return quote.readiness.denomination === null ? null : creditsToDuffs(quote.readiness.denomination);
       return quote.lockDuffs;
@@ -158,7 +175,7 @@ export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: bo
     enabled: asks,
     retry: false,
   });
-  return asks ? (read.data ?? undefined) : null;
+  return asks ? (read.data === undefined && read.errorUpdateCount === 0 ? undefined : (read.data ?? null)) : null;
 }
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the

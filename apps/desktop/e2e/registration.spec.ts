@@ -693,6 +693,67 @@ for (const source of ["core", "shielded", "platform"] as const)
     expect(errors).toEqual([]);
   });
 
+test("a voted name paid from Shielded on mainnet: its fee, two weeks of voting and the money at risk", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("dashpay-no-identity", "light", "&network=mainnet"));
+  await page.getByTestId("toolbar").waitFor();
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFrom(page, "shielded");
+  await page.getByTestId("registration-name-field").fill("alice");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (2 weeks). Fee: about 0.25 DASH.");
+  await page.getByTestId("registration-next").click();
+  await page.getByTestId("instant-offer-decline").click();
+  await expect(page.getByTestId("registration-fee")).toHaveText("0.25 DASH");
+  await expect(page.getByTestId("registration-from")).toHaveText("Shielded");
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText("Goes to a vote for 2 weeks. If someone else gets it or it's blocked, the payment isn't returned.");
+  const details = await openDetails(page);
+  await expect(details).toContainText("The username and profile are paid from 0.247 DASH. About 0.027 DASH stays in your DashPay balance for contacts and profile changes.");
+  await expect(details).toContainText("returns to your Shielded balance after the next sync.");
+  expect(errors).toEqual([]);
+});
+
+test("a voted name the Platform balance can't pay: the name step still says about what it takes", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await page.evaluate(() => {
+    const p = window.__dwFixture!.world.pending.platform!;
+    p.addresses = [{ ...p.addresses[0], credits: "10000000000" }];
+  });
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFrom(page, "platform");
+  await page.getByTestId("registration-name-field").fill("alice");
+  const line = page.getByTestId("registration-availability");
+  await expect(line).toHaveText("Needs a vote (1 hour 30 minutes). Fee: about 0.224815 tDASH.");
+  await expect(line).not.toHaveAttribute("data-fee-room");
+  expect(errors).toEqual([]);
+});
+
+test("a voted name whose fee can't be read: its room goes, and stays away while the fee is read again", async ({ page }) => {
+  await open(page, "dashpay-no-identity");
+  await toJoin(page);
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await page.evaluate(() => window.__dwFixture!.fail("registration_quote", "none"));
+  await page.getByTestId("registration-name-field").fill("alice");
+  const line = page.getByTestId("registration-availability");
+  await expect(line).toHaveText("Needs a vote (1 hour 30 minutes).");
+  await expect(line).not.toHaveAttribute("data-fee-room");
+  const release = await page.evaluateHandle(() => {
+    const f = window.__dwFixture!;
+    f.fail("registration_quote", null);
+    const before = f.calls.filter((c) => c === "registration_quote").length;
+    const resume = f.hold("registration_quote", undefined, true);
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+    return { resume, asked: () => f.calls.filter((c) => c === "registration_quote").length > before };
+  });
+  await expect.poll(() => release.evaluate((r) => r.asked())).toBe(true);
+  await page.evaluate(() => new Promise((done) => requestAnimationFrame(() => requestAnimationFrame(done))));
+  await expect(line).not.toHaveAttribute("data-fee-room");
+  await release.evaluate((r) => r.resume());
+  await expect(line).toHaveText("Needs a vote (1 hour 30 minutes). Fee: about 0.25 tDASH.");
+});
+
 test("an open contest with time left: the name step, the offer and Confirm say what is left, not a whole vote", async ({ page }) => {
   await page.clock.setFixedTime(FIXTURE_NOW);
   const errors = await open(page, "dashpay-no-identity");
