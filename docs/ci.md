@@ -11,6 +11,7 @@ failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `
 |---|---|---|
 | [`ci.yml`](../.github/workflows/ci.yml) | pull requests (fast Linux checks only: see "Pull request checks"); push to `main` (a small suite, or the full one: see "Main"), every four hours, and manual | Linux T0 (`lint`, `rust-linux`, `desktop-renderer`), Chromium UI tests (Playwright, axe; not on pull requests), `e2e-tauri-linux` |
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
+| [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
@@ -58,7 +59,7 @@ candidate's commit (`ci/release/stable-gate.sh`).
 **Runners.** The jobs that need no Docker, compiler or more than 2 GiB of memory run on `dash-x64-light`, the
 organization's pool of single-use self-hosted containers ([`dash-ci-pool`](https://github.com/dashpay/dash-ci-pool)):
 "What this pull request changes", the "Rust tests (Linux)" and "UI tests (Playwright, axe)" result jobs, `ui.yml`'s "Does it need the UI tests?",
-the merge of the Playwright reports, the funds review gate, `main-result.yml`, `phone-candidate.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
+the merge of the Playwright reports, `base-change.yml`, the funds review gate, `main-result.yml`, `phone-candidate.yml`, the public settings check and the nightly's report. Their `runs-on` reads the
 organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
 
 - To move them all back to hosted runners, for this repository only:
@@ -169,8 +170,20 @@ finished: a change that needs the UI tests runs them then, and again on every la
 on a draft as usual. GitHub counts a skipped required check as passed, so on a draft that needs the UI tests the required
 check "UI tests (Playwright, axe)" is missing, not skipped, and "UI tests wait for Ready for review" stands in its place.
 A draft's result can therefore never count for a merge. Neither can a dispatch of `ci.yml` on the branch, whose job is
-called "Playwright on a branch". Changing a pull request's base branch starts no run: push to it, or close and reopen it,
-so that the checks see its new set of changes.
+called "Playwright on a branch".
+
+**Changing the base branch.** The checks on a pull request tested its merge with the old base, and may have skipped what
+only the new one needs. So `base-change.yml` puts a failed commit status called "What this pull request changes" on the
+head commit. The required check of that name stays green beside it, and GitHub refuses the merge until both pass. Only a
+push clears it: merge the new base in. Editing the pull request, re-running its CI or moving it back to the old base does
+not. It should act too when GitHub itself moves a stacked pull request after the branch below it was merged. (Deleting that
+branch through the API closes the stacked pull request instead.)
+
+- Until that job has found a runner, the old checks still count.
+- Another pull request with the same head commit is blocked too.
+- A change made with a workflow's `GITHUB_TOKEN` starts no workflow, so it is not noticed.
+- `ci.yml` itself does not run on `edited`: a changed title starts that event too, and the required jobs such a run skips
+  would count as passed.
 
 **A red main is a stop.** The full Linux suite runs on `main` about every four hours and a small one on the other
 merges (see "Main"). Cross-OS engine tests (macOS, Windows), 3-OS deep links, Playwright WebKit, and visual baselines run daily in `nightly.yml`.
