@@ -3,7 +3,7 @@
 // this renders them. The restore text is the only secret held here, in the textarea's state,
 // until the flow ends.
 
-import { biometricMethod, credentialChanged, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
+import { biometricMethod, credentialChanged, ONBOARDING_PIN_WAIT_MS, unlockMethod, useDeviceProtected, useDeviceUnlock, useKeysAreItsBackup, usePinAvailable, usePinOfferDecided, useUnlockMethodName } from "../app/useDeviceUnlock";
 import { isPinWallet } from "../app/pin";
 import { PinChoices } from "../components/PinChoices";
 import { PinDots, PinKeys, PinStatus, useNewPin } from "../components/PinPad";
@@ -26,6 +26,7 @@ import { useModel } from "../onboarding/model";
 import { OnboardingModel, type OnboardingFlow, type OnboardingStep } from "../onboarding/onboarding";
 import { useT } from "../i18n";
 import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onboarding/welcomeIntent";
+import { saysHowToCopy } from "../settings/files";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { MAX_ACCOUNT } from "../onboarding/trezorPath";
@@ -345,7 +346,8 @@ function Step({
 
 /** The last step. A list read that fails after the wallet is saved stays here: it says so and tries
  * the read again, and Open wallet does not stay disabled. A phone goes straight to the wallet with a
- * success toast, unless the step has more to say (keys a file left out, a failed read). */
+ * success toast, unless the step has more to say (keys a file left out, a file to keep, a failed
+ * read). */
 function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: string | null) => void | Promise<void> }) {
   const t = useT();
   const wallets = useWallets();
@@ -356,7 +358,8 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
     setOpening(true);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
-  const goesStraightOn = device.info.mobile && !model.restoredSkipped;
+  const keepFile = useKeysAreItsBackup(model.restoredIds);
+  const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
   const opened = useRef(false);
   useEffect(() => {
     if (!goesStraightOn || !ready || opened.current) return;
@@ -375,8 +378,8 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
       </span>
       <Title>{t(model.flow === "hardware" ? "onboarding.hardware.readyTitle" : "onboarding.ready.title")}</Title>
       <p className="onboarding-text">
-        {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredCount > 1
-          ? t("onboarding.ready.restoredMany", { count: model.restoredCount })
+        {model.flow === "hardware" ? t("onboarding.hardware.ready") : model.flow === "file" && model.restoredIds.length > 1
+          ? t("onboarding.ready.restoredMany", { count: model.restoredIds.length })
           : model.flow === "create"
             ? t(model.withBip39Passphrase ? "onboarding.ready.createdWithBip39" : "onboarding.ready.created")
             : t("onboarding.ready.restored")}
@@ -388,13 +391,18 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
           {model.restoredSkipped.scripts > 0 && t("onboarding.file.scriptsSkipped", { count: model.restoredSkipped.scripts })}
         </p>
       )}
+      {keepFile && (
+        <p className="onboarding-text" role="status" data-testid="onboarding-keep-file">
+          {t("settings.backups.keysOnly")}
+        </p>
+      )}
       {listFailed && (
         <p className="form-problem" role="alert" data-testid="onboarding-list-error">
           {t("onboarding.ready.listFailed")}
           {wallets.error ? ` ${errorMessage(wallets.error)}` : ""}
         </p>
       )}
-      <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid={listFailed ? "onboarding-list-retry" : "onboarding-open"} disabled={opening} onClick={open}>
+      <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid={listFailed ? "onboarding-list-retry" : "onboarding-open"} disabled={opening || keepFile === null} onClick={open}>
         {listFailed ? t("onboarding.ready.retry") : t("onboarding.ready.open")}
       </DashButton>
     </>
@@ -635,7 +643,8 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
       // The user left this selection while the dialog was open.
-      if (chosen === null || generation !== file.generation || model.step !== "restoreFile") return;
+      if (chosen === null) return;
+      if (generation !== file.generation || model.step !== "restoreFile") return void backend.forgetPickedFile(chosen).catch(() => undefined);
       setPath(chosen);
       file.noteChosen(chosen);
       await file.inspect(chosen);
@@ -716,7 +725,7 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
         {fileKindText(t, info)}
       </p>
       <p className="form-hint mono" data-testid="restore-file-chosen">
-        {file.path}
+        {device.info.capabilities.fileManager ? file.path : file.path.split("/").pop()}
       </p>
       <form
         className="onboarding-form form-stack"
@@ -733,6 +742,11 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
           </p>
         ) : (
           <>
+            {saysHowToCopy(plan.kind) && (
+              <p className="form-hint" role="note" data-testid="restore-file-copy">
+                {t("settings.backups.files.walletDatCopy")}
+              </p>
+            )}
             {plan.passphrase && (
               <div className="form-field">
                 <label htmlFor={`${id}-pass`}>{t(backup ? "onboarding.file.backupPassphrase" : "onboarding.file.walletDatPassphrase")}</label>

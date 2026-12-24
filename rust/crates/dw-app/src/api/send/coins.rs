@@ -2,7 +2,7 @@
 
 use dw_engine::{
     CoinInfo, CoinSelectionSummary as EngineSummary, ExclusionReason as EngineExclusion, FeePolicy as EngineFeePolicy,
-    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget,
+    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget, SummaryRecipient as EngineSummaryRecipient,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -237,6 +237,31 @@ pub struct CoinSelectionSummary {
     pub fee_tolerance_per_input: u64,
     /// Selected coins that are spent or gone (QT-074).
     pub unavailable: Vec<OutPoint>,
+}
+
+/// A recipient of the payment coin control sums up, as far as it is entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryRecipient {
+    /// `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+    pub address: Option<String>,
+    pub amount: u64,
+    pub subtract_fee: bool,
+}
+
+impl From<SummaryRecipient> for EngineSummaryRecipient {
+    fn from(r: SummaryRecipient) -> Self {
+        let SummaryRecipient {
+            address,
+            amount,
+            subtract_fee,
+        } = r;
+        EngineSummaryRecipient {
+            address,
+            amount,
+            subtract_fee,
+        }
+    }
 }
 
 impl From<EngineSummary> for CoinSelectionSummary {

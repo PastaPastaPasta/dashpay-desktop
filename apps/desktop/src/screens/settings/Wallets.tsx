@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useAutomaticBackups, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, useKnownBackups, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { ui, useUi } from "../../app/ui";
 import { usePhraseOnly } from "../../app/useDeviceUnlock";
@@ -25,7 +25,7 @@ import { failureText, useModel } from "../../onboarding/model";
 import { accountOf } from "../../onboarding/trezorPath";
 import { RemoveWalletModel, removeFundedKey, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
-import { Done, Hint, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard, useBackupsStay } from "./parts";
 
 type WalletSheet = { kind: "rename" | "remove" | "xpub"; row: WalletRow } | { kind: "watchOnly" } | null;
 
@@ -39,7 +39,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
   const [sheet, setSheet] = useState<WalletSheet>(null);
-  const backups = useAutomaticBackups().data;
+  const backups = useKnownBackups();
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
   const refresh = () => void client.invalidateQueries({ queryKey: keys.wallets });
@@ -98,7 +98,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} keepsBackups={backups?.some((b) => b.walletId === sheet.row.walletId)} onClose={closeSheet} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} keepsBackups={backups ? backups.some((b) => b.walletId === sheet.row.walletId) : null} onClose={closeSheet} />}
       {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
@@ -279,10 +279,11 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-export function RemoveSheet({ row, displayName, network, keepsBackups = false, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups?: boolean; onClose: (message?: string) => void }) {
+export function RemoveSheet({ row, displayName, network, keepsBackups = false, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups?: boolean | null; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
+  const keeps = useBackupsStay(keepsBackups);
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -324,7 +325,7 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      <RemoveWarning row={row} displayName={displayName} network={network} keepsBackups={keepsBackups} />
+      <RemoveWarning row={row} displayName={displayName} network={network} keepsBackups={keeps} />
       <PhraseFirst row={row} onClose={onClose} />
       {model.encrypted ? (
         <PassphrasePrompt
@@ -379,7 +380,7 @@ function PhraseFirst({ row, onClose }: { row: WalletRow; onClose: () => void }) 
 
 /** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
  * A closed wallet's balance and swaps are not read. */
-function RemoveWarning({ row, displayName, network, keepsBackups }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups: boolean }) {
+function RemoveWarning({ row, displayName, network, keepsBackups }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups: boolean | null }) {
   const t = useT();
   const phraseOnly = usePhraseOnly() !== false;
   const unfinished = useUnfinishedSwaps(row.loaded ? [row] : [], network);
@@ -392,9 +393,9 @@ function RemoveWarning({ row, displayName, network, keepsBackups }: { row: Walle
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
       <TrezorPathWarning row={row} network={network} />
-      {keepsBackups && (
+      {keepsBackups !== false && (
         <p className="field-hint" data-testid="settings-remove-keeps">
-          {t(phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
+          {t(keepsBackups === null ? "settings.wallets.backupsMayStay" : phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
         </p>
       )}
       <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />

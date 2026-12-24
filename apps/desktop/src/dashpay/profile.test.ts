@@ -197,7 +197,7 @@ describe("the Home card's credits states (S19, S20, D8)", () => {
     expect(homeCard(statusInputs({}))).toBeNull();
     // Names not known yet: no card (DP1-08 D23).
     expect(homeCard(statusInputs({ main: alice({ creditLevel: "low", mainName: null, namesUpdating: true }) }))).toBeNull();
-    expect(joinModel(statusInputs({ main: alice({ creditLevel: "low" }) }), null, null)).toEqual({ kind: "joined", username: "alice" });
+    expect(joinModel(statusInputs({ main: alice({ creditLevel: "low" }) }), null, null, { shielded: "no", platform: "no" }, undefined, true)).toEqual({ kind: "joined", username: "alice" });
   });
 });
 

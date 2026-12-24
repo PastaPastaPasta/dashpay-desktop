@@ -679,6 +679,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       }
       return chosen;
     },
+    forget_picked_file: () => null,
   };
 }
 

@@ -8380,8 +8380,19 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* The line, over the wordings it may change to: it keeps the longest one's room. */
 .join-shortfall {
-  color: var(--dw-role-danger);
+  display: grid;
+}
+
+.join-shortfall > span {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.join-shortfall-room,
+.join-shortfall[data-empty] {
+  visibility: hidden;
 }
 
 .join-actions {
@@ -8390,6 +8401,12 @@ button.bell-row-open:focus-visible {
   align-items: center;
   gap: var(--dw-space-m);
   margin-top: var(--dw-space-s);
+}
+
+/* Off while the wallet waits for Dash that is there or on its way: it keeps its focus, and looks disabled. */
+:is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: var(--dw-c-button-tinted-gray-background);
+  color: var(--dw-role-text-tertiary);
 }
 
 .join-actions .dashpay-card-note {
@@ -12855,6 +12872,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .sign-item-heading {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);

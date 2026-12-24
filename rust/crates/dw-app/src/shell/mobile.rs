@@ -96,8 +96,12 @@ pub fn run() {
     notification_taps(&handle);
     presence(&handle);
     // What an earlier run handed the share sheet (an export) goes now that
-    // no receiving app can still be reading it.
+    // no receiving app can still be reading it, and so does its copy of a
+    // file the user picked.
     forget_shared(&handle);
+    if let Some(picked) = picked_dir() {
+        crate::api::files::forget_picks(&picked);
+    }
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -251,6 +255,10 @@ fn suspended(app: &AppHandle<Wry>) {
     // Never skipped for a command holding the session slot.
     if let Some(state) = app.try_state::<AppState>() {
         super::vault_lock::window_after_pause(&state, PRESENCE_EVENTS.load(Ordering::SeqCst));
+        // The OS may end the app from here on without another word.
+        if let Some(session) = state.session_for_lock() {
+            session.keep_rescan_progress();
+        }
     }
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).
@@ -629,15 +637,25 @@ pub(crate) fn share_dir() -> Option<std::path::PathBuf> {
     CACHE_DIR.get().cloned().flatten().map(|c| c.join("share"))
 }
 
+/// Where the files the user picked are copied (`cache/picked/`), each in a
+/// folder of its own (`api::files`).
+pub(crate) fn picked_dir() -> Option<std::path::PathBuf> {
+    CACHE_DIR.get().cloned().flatten().map(|c| c.join("picked"))
+}
+
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
-/// served directory): an export may hold private keys or the history.
+/// served directory): an export may hold private keys or the history. Where
+/// that fails, the next return to the app tries again.
 fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(cache) = cache_dir(app) {
         let dir = cache.join("share");
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => eprintln!("dw-device: shared files removed"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("dw-device: shared files not removed: {e}"),
+            Err(e) => {
+                eprintln!("dw-device: shared files not removed: {e}");
+                SHARED_PENDING.store(true, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -843,6 +861,7 @@ impl NativeDevice for Phone {
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,
                 maps: true,
+                file_picker: Some(true),
                 // Read by the plugin: an Android web view refuses the clipboard.
                 paste_text: Some(true),
                 // iOS only: Android reads the clipboard without asking.
@@ -921,6 +940,33 @@ impl NativeDevice for Phone {
             Ok(false) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        self.app.dw_device().open_document(document).map_err(failed)
+    }
+
+    /// The picker already copied the document into the app's temporary
+    /// folder (`asCopy`; a photo, straight into `Library/Caches`). Unlinked
+    /// once open.
+    #[cfg(target_os = "ios")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        let path = std::path::Path::new(document);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file = std::fs::File::open(path).map_err(failed)?;
+        let real = path.canonicalize().map_err(failed)?;
+        let temporary = std::env::temp_dir().canonicalize();
+        let caches = cache_dir(&self.app).and_then(|own| own.parent()?.canonicalize().ok());
+        if temporary.is_ok_and(|dir| real.starts_with(dir))
+            || caches.is_some_and(|dir| real.parent() == Some(&*dir))
+        {
+            std::fs::remove_file(real).map_err(failed)?;
+        }
+        Ok((file, name))
     }
 
     fn paste_text(&self) -> DeviceResult<Option<String>> {

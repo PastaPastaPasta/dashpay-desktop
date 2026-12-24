@@ -337,6 +337,21 @@ fn an_order_the_provider_moved_on_keeps_its_status() {
     swap.assert_listed(&demo, "completed");
 }
 
+/// An earlier version saved the other chain's explorer on a completed swap,
+/// and its button did nothing.
+#[test]
+fn a_saved_swap_with_a_page_the_app_refuses_gets_its_own_back() {
+    let (demo, swap) = start();
+    dw_engine::test_support::accept_broadcasts(&swap.network(&demo));
+    swap.broadcast(&demo).unwrap();
+    let store = swap.store(&demo);
+    let mut order = tauri::async_runtime::block_on(store.list()).unwrap().remove(0);
+    let own = order.explorer_url.clone();
+    order.explorer_url = Some("https://arbiscan.io/tx/0x01".into());
+    tauri::async_runtime::block_on(store.save(&order)).unwrap();
+    assert_eq!(tauri::async_runtime::block_on(store.list()).unwrap()[0].explorer_url, own);
+}
+
 /// Support learns that an order was not saved and why, and nothing of the swap.
 #[test]
 fn an_order_that_is_not_saved_is_in_the_log() {
