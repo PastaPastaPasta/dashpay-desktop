@@ -77,6 +77,8 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
         if (opens === "top" && target instanceof HTMLInputElement) body.scrollTop = endOf(el, body);
         return;
       }
+      // What follows the foot is never behind it.
+      if (el.compareDocumentPosition(target) & Node.DOCUMENT_POSITION_FOLLOWING) return;
       requestAnimationFrame(() => {
         const under = target.getBoundingClientRect().bottom - el.getBoundingClientRect().top;
         if (under > 0 && el.classList.contains("pinned-foot")) body.scrollTop += under;

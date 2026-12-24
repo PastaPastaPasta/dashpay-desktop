@@ -192,13 +192,24 @@ test("earlier withdrawals listed under the review leave the passphrase and the b
   }, CLUB);
   const { body, field } = await open(page, named("a rewards withdrawal"));
   const earlier = body.locator("details");
+  const frames = () => page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
   await earlier.locator("summary").click();
+  await frames();
+  // The list stands below the foot, never behind it: its focus moves nothing.
+  await field.focus();
+  const listed = await body.evaluate((b) => {
+    b.scrollTop += b.querySelector("summary")!.getBoundingClientRect().bottom - b.getBoundingClientRect().bottom;
+    return b.scrollTop;
+  });
+  await earlier.locator("summary").focus();
+  await frames();
+  expect(await body.evaluate((b) => b.scrollTop), "the list took the focus in view").toBe(listed);
   await body.evaluate((b) => void (b.scrollTop = 0));
   const top = await foot(body);
   expect(top.missed, "at its top").toEqual([]);
   await field.click();
   await field.fill("d");
-  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  await frames();
   const typed = await foot(body);
   expect(typed.missed, "with the passphrase typed").toEqual([]);
   expect(typed.places, "nothing moved under the pointer").toEqual(top.places);
