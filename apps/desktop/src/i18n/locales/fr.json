@@ -6397,7 +6397,7 @@
   "shell.status.notSyncing": "Pas de synchronisation",
   "shell.status.offline": "Hors connexion",
   "shell.status.peers": {"one":"{count} pair","other":"{count} pairs"},
-  "shell.status.platformIncomplete": "Platform pas encore synchronisée",
+  "shell.status.platformIncomplete": "Platform pas encore synchronisé",
   "shell.status.platformUnread": "Synchro de Platform non vérifiable",
   "shell.status.shieldedIncomplete": "Solde blindé pas encore synchronisé",
   "shell.status.shieldedUnread": "Synchro du solde blindé non vérifiable",

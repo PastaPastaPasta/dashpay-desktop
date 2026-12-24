@@ -6397,7 +6397,7 @@
   "shell.status.notSyncing": "Sincronizzazione ferma",
   "shell.status.offline": "Offline",
   "shell.status.peers": {"one":"{count} peer","other":"{count} peers"},
-  "shell.status.platformIncomplete": "Platform non ancora sincronizzata",
+  "shell.status.platformIncomplete": "Platform non ancora sincronizzato",
   "shell.status.platformUnread": "Impossibile verificare la sincronizzazione Platform",
   "shell.status.shieldedIncomplete": "Schermato non ancora sincronizzato",
   "shell.status.shieldedUnread": "Impossibile verificare la sincronizzazione Schermato",
