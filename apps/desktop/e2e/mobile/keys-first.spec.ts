@@ -1,6 +1,7 @@
 import { expect, test, type Page } from "./base";
 import { TOKEN } from "../../src/fixture/tokens";
 import { fromMore, horizontalOverflow, keysGone, openPhone } from "./phone";
+import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // A wallet without its keys (after a start over, docs/design/MOBILE-UNLOCK.md "No recovery phrase"): what they must
 // sign is off and says so.
@@ -88,4 +89,37 @@ test("what is not off yet asks for no PIN and says why, and Edit profile opens n
   await page.getByTestId("profile-edit").tap();
   await expect(page.getByText("Add this wallet's keys first.").first()).toBeVisible();
   await expect(page.getByTestId("edit-profile-name")).toHaveCount(0);
+});
+
+test("neither the PIN nor the biometric is asked for before the reason", async ({ page }) => {
+  await openPhone(page, "dashpay-registered", "light", "&unlock=pin");
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tips").tap();
+  await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).tap();
+  const prompts = () => page.evaluate(() => window.__dwFixture!.world.phone!.prompts);
+  const before = await prompts();
+  await keysGone(page);
+  await page.getByTestId("tip-confirm").tap();
+  await expect(page.getByText("This is a watch-only wallet: it can't sign.").first()).toBeVisible();
+  expect(await prompts()).toBe(before);
+  await expect(page.locator("[data-testid$=pin-keys]")).toHaveCount(0);
+});
+
+test("a wallet with its keys never sees it, also right after an unlock", async ({ page }) => {
+  await openPhone(page, "two-step-ready", "light", "&unlock=pin-nobio");
+  // Any frame that says it counts, from the unlock on.
+  await page.evaluate(() => {
+    const w = window as unknown as { __said: number };
+    w.__said = 0;
+    new MutationObserver(() => {
+      if (document.body.textContent!.includes("Add this wallet's keys first.")) w.__said++;
+    }).observe(document.body, { childList: true, subtree: true, characterData: true });
+    window.__dwFixture!.shellCommand({ kind: "lock" });
+  });
+  await enterPin(page, "lock-pin", FIXTURE_PIN_DIGITS);
+  await page.locator('[data-txid="route:route-1"]').tap();
+  await expect(page.getByTestId("route-sheet-finish")).toBeEnabled();
+  await page.getByTestId("route-sheet-finish").tap();
+  await expect(page.locator("[data-testid$=pin-keys]").first()).toBeVisible();
+  expect(await page.evaluate(() => (window as unknown as { __said: number }).__said)).toBe(0);
 });

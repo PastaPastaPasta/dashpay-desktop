@@ -17,6 +17,35 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("on a phone never refuses a wallet with its keys, nor one whose state can't be read or is not read yet", async () => {
+    const computer = device.info;
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
+    const { api } = fakeVault();
+    const here = [{ walletId: WALLET_A, watchOnly: false, trezor: false }];
+    let answer: (wallets: unknown) => void = () => undefined;
+    const reads = {
+      "with keys": async () => here,
+      "still locked": async () => Promise.reject(appError("vault.locked")),
+      "not listed yet": async () => [],
+      "answered late": () => new Promise((resolve) => (answer = resolve)),
+    };
+    for (const [name, listWallets] of Object.entries(reads)) {
+      const grants = new GrantModel({ ...api, listWallets } as unknown as typeof api);
+      let settled: unknown = null;
+      const asked = grants.obtain(SPEND, WALLET_A).then(() => (settled = "asked"), (e) => (settled = e));
+      if (name === "answered late") {
+        await new Promise((r) => setTimeout(r, 5));
+        expect([grants.pending, settled], name).toEqual([null, null]);
+        answer(here);
+      }
+      await until(() => grants.pending !== null || settled !== null);
+      grants.cancel();
+      await asked;
+      expect(settled, name).toBe("asked");
+    }
+    installDeviceBridge({ info: computer });
+  });
+
   it("on a phone asks a wallet without its keys for no PIN, but still for what attached keys sign", async () => {
     const computer = device.info;
     installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
