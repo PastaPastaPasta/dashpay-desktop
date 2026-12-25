@@ -101,7 +101,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           variant="tintedBlue"
           size="small"
           data-testid={`repair-resolve-${f.step}`}
-          disabled={model.busy || (!f.repair && !stops)}
+          disabled={model.busy || keyless || (!f.repair && !stops)}
+          why={keyless ? t("home.keysFirst") : null}
           onClick={() => model.ask("resolveStuck", f)}
         >
           {t(stops ? "tools.repair.stopPayment" : "tools.repair.sendCoinsBack")}
@@ -193,7 +194,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
             {model.stuck.map((r) => (
               <li key={r.draft} data-testid={`repair-stuck-${r.draft}`}>
                 <span>{r.label ? <bdi className="verbatim">{r.label}</bdi> : RepairText.unnamedRegistration}</span>
-                <DashButton variant="tintedBlue" size="small" data-testid={`repair-resolve-${r.draft}`} disabled={model.busy} onClick={() => model.ask("resolveStuck", r)}>
+                <DashButton variant="tintedBlue" size="small" data-testid={`repair-resolve-${r.draft}`} disabled={model.busy || keyless} why={keyless ? t("home.keysFirst") : null} onClick={() => model.ask("resolveStuck", r)}>
                   {t("tools.repair.resolveButton")}
                 </DashButton>
               </li>
@@ -212,7 +213,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
                   variant="tintedBlue"
                   size="small"
                   data-testid={`repair-resolve-${funding.step}`}
-                  disabled={model.busy}
+                  disabled={model.busy || keyless}
+                  why={keyless ? t("home.keysFirst") : null}
                   onClick={() => model.ask("resolveStuck", funding)}
                 >
                   {t("tools.repair.resolveButton")}

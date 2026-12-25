@@ -211,6 +211,29 @@ test("coins in CoinJoin wait for the keys too, and swaps read before are not sho
   await expect(page.getByTestId("dex-orders")).toHaveCount(0);
 });
 
+test("Repair's rows and the username buttons under Identities wait for the keys too", async ({ page }) => {
+  const why = "Add this wallet's keys first.";
+  for (const [scenario, step] of [["dashpay-top-up-stuck", "topup/0-1/funding"], ["tools-stuck-funding", ""]] as const) {
+    await openPhone(page, scenario);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
+    const resolve = step ? page.getByTestId(`repair-resolve-${step}`) : page.locator('[data-testid^="repair-resolve-"]').first();
+    await expect(resolve).toBeEnabled();
+    await keysGone(page);
+    await expect(resolve).toBeDisabled();
+    await expect(page.locator("li", { has: resolve })).toContainText(why);
+    await page.goto("about:blank");
+  }
+  await openPhone(page, "dashpay-identities");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("identity-keys").first().tap();
+  await expect(page.getByTestId("identity-add-username")).toBeEnabled();
+  await keysGone(page);
+  await expect(page.getByTestId("identity-add-username")).toBeDisabled();
+  await expect(page.getByTestId("identity-transfer-name").first()).toBeDisabled();
+  await expect(page.getByTestId("identity-keys-first").last()).toHaveText(why);
+  expect(await horizontalOverflow(page)).toEqual([]);
+});
+
 test("it is offered only where the phone lost a key; with a phrase backed up it says what else helps, and starts nothing", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));

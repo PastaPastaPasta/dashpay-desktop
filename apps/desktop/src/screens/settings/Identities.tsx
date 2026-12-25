@@ -4,7 +4,7 @@
 
 import { useId, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
+import { mainIdentityOf, useBackend, useDashPayShell, useKeyless, useWallets } from "../../api/queries";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, RowIcon } from "../../components/adaptive";
@@ -158,9 +158,11 @@ function ResultLine({ ok, text, testId }: { ok: boolean; text: string; testId: s
 }
 
 function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; model: IdentitiesModel; balance: (c: string | null) => string; onKeys: () => void }) {
-  useT();
+  const tr = useT();
   const b = useBackend();
+  const id = useId();
   const walletId = model.walletId;
+  const keysFirst = useKeyless(walletId) ? tr("home.keysFirst") : null;
   const busy = model.running !== null;
   const result = model.result?.identity === row.identity ? model.result : null;
   return (
@@ -188,6 +190,11 @@ function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; mo
           {row.stale && row.credits !== null && <span className="profile-credits-updating">{C.updating}</span>}
         </p>
         {result && <ResultLine ok={result.ok} text={result.text} testId="identity-result" />}
+        {row.noName && keysFirst && (
+          <p className="field-hint" id={id} data-testid="identity-keys-first">
+            {keysFirst}
+          </p>
+        )}
       </div>
       <div className="identity-row-actions">
         {!row.isMain && (
@@ -196,7 +203,7 @@ function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; mo
           </DashButton>
         )}
         {row.noName && (
-          <DashButton variant="tintedBlue" size="small" data-testid="identity-choose-name" onClick={() => chooseName(b, walletId, row.identity, false)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="identity-choose-name" disabled={keysFirst !== null} why={keysFirst} whyId={id} onClick={() => chooseName(b, walletId, row.identity, false)}>
             {PROFILE_COPY.chooseName}
           </DashButton>
         )}
@@ -248,6 +255,8 @@ function KeysTable({ keys, testId }: { keys: KeyRow[]; testId: string }) {
 function DetailSheet({ walletId, identity, model, onClose }: { walletId: string; identity: string; model: IdentitiesModel; onClose: () => void }) {
   const tr = useT();
   const b = useBackend();
+  const id = useId();
+  const keysFirst = useKeyless(walletId) ? tr("home.keysFirst") : null;
   const [giving, setGiving] = useState<string | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const q = useIdentityDetail(walletId, identity);
@@ -312,6 +321,9 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                             data-testid="identity-transfer-name"
                             aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
                             aria-haspopup="dialog"
+                            disabled={keysFirst !== null}
+                            why={keysFirst}
+                            whyId={id}
                             onClick={() => setGiving(n)}
                           >
                             {tr("marketplace.action.transfer")}
@@ -324,6 +336,9 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                     variant="tintedBlue"
                     size="small"
                     data-testid="identity-add-username"
+                    disabled={keysFirst !== null}
+                    why={keysFirst}
+                    whyId={id}
                     onClick={() => {
                       onClose();
                       addUsername(b, walletId, identity, "settings");
@@ -331,6 +346,11 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
                   >
                     {PROFILE_COPY.addUsername}
                   </DashButton>
+                  {keysFirst && (
+                    <p className="field-hint" id={id} data-testid="identity-keys-first">
+                      {keysFirst}
+                    </p>
+                  )}
                 </div>
               )}
             </DetailRow>
