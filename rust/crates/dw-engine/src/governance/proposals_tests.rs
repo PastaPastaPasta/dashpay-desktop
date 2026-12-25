@@ -115,7 +115,7 @@ fn props(mode: Mode) -> Props {
 fn props_on(f: Fixture, mode: Mode) -> Props {
     f.session.hub.tracker().set_tip_height(TIP);
     let rt = &f.session.governance;
-    rt.manual_ticks.store(true, Ordering::SeqCst);
+    f.engine.block_on(rt.only_manual_ticks());
     rt.set_enabled_flag(true);
     {
         let mut p = rt.shared.progress();

@@ -168,10 +168,14 @@ pub(crate) struct GovernanceRuntime {
     /// Reads of a wallet's history for proposal fees, for the tests.
     #[cfg(test)]
     pub(super) fee_scans: AtomicUsize,
-    /// Proposal ticks only from the test: the follower's, at the real
-    /// clock, would interleave with a test's moved one.
+    /// Proposal ticks and looks at the kept votes only from the test
+    /// (`only_manual_ticks`): the follower's, at the real clock, would
+    /// interleave with a test's moved one.
     #[cfg(test)]
     pub(super) manual_ticks: AtomicBool,
+    /// Held while the follower ticks and looks.
+    #[cfg(test)]
+    looking: tokio::sync::Mutex<()>,
 }
 
 impl GovernanceRuntime {
@@ -239,6 +243,8 @@ impl GovernanceRuntime {
             fee_scans: AtomicUsize::new(0),
             #[cfg(test)]
             manual_ticks: AtomicBool::new(false),
+            #[cfg(test)]
+            looking: Default::default(),
         }
     }
 
@@ -266,6 +272,16 @@ impl GovernanceRuntime {
         self.enabled.store(enabled, Ordering::SeqCst);
     }
 
+    /// From here only the test ticks and looks at the kept votes, as in a
+    /// session just opened: a look of the follower's clears `votes_kept`
+    /// before it is done, and a test's own would then see nothing to do.
+    #[cfg(test)]
+    pub(super) async fn only_manual_ticks(&self) {
+        self.manual_ticks.store(true, Ordering::SeqCst);
+        drop(self.looking.lock().await);
+        self.votes_kept.store(true, Ordering::SeqCst);
+    }
+
     pub fn list(&self) -> Arc<ListSnapshot> {
         Arc::clone(&self.list.read().unwrap_or_else(|p| p.into_inner()))
     }
@@ -285,6 +301,8 @@ impl GovernanceRuntime {
                 let Some(s) = weak.upgrade() else { return };
                 s.governance.refresh(&s).await;
                 #[cfg(test)]
+                let looking = s.governance.looking.lock().await;
+                #[cfg(test)]
                 let tick = !s.governance.manual_ticks.load(Ordering::SeqCst);
                 #[cfg(not(test))]
                 let tick = true;
@@ -292,6 +310,8 @@ impl GovernanceRuntime {
                     s.governance().tick().await;
                     KeptVotes(&s.governance()).resend().await;
                 }
+                #[cfg(test)]
+                drop(looking);
                 let resolved = Arc::clone(&s.governance.resolved_changed);
                 drop(s);
                 tokio::select! {
