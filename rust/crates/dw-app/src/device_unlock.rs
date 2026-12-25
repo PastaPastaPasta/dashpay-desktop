@@ -193,9 +193,25 @@ pub struct DevicePrompt {
     pub subtitle: Option<String>,
     /// The cancel button (Android; iOS names it itself).
     pub cancel: String,
+    /// The language of the words above (a BCP 47 tag): a payment's prompt is
+    /// worded here in it ([`Self::for_payment`]).
+    #[ts(optional, as = "Option<String>")]
+    #[serde(default)]
+    pub language: Option<String>,
 }
 
 impl DevicePrompt {
+    /// The prompt of a payment's approval: its lines are the payment's,
+    /// whatever the window asked them to be.
+    pub(crate) fn for_payment(self, words: &crate::payment_words::PaymentWords) -> Self {
+        let (title, subtitle) = words.lines(self.language.as_deref());
+        Self {
+            title,
+            subtitle,
+            ..self
+        }
+    }
+
     fn checked(self) -> Result<Self, AppError> {
         let fits = |s: &str, max: usize| !s.trim().is_empty() && s.chars().count() <= max;
         if !fits(&self.title, 120)
@@ -1247,18 +1263,19 @@ impl DeviceUnlock {
         {
             availability.reason = Some(r);
         }
-        // Whether the slot's key is there; `unknown` answers a state that
-        // can't be read, other than a key the store says is lost.
-        let present = |slot: Option<&Slot>, unknown: bool| {
+        // Whether the slot's key is there; `None` for a state that can't be
+        // read, other than a key the store says is lost.
+        let present = |slot: Option<&Slot>| {
             let store = Arc::clone(&store);
             let label = slot.map(|s| s.label.clone());
             async move {
                 let Some(label) = label else {
-                    return false;
+                    return Some(false);
                 };
                 match blocking(move || store.key_state(&label)).await {
-                    Ok(state) => state == DeviceKeyState::Present,
-                    Err(e) => unknown && e.code_str() != AppCode::DeviceUnlockKeyLost.as_str(),
+                    Ok(state) => Some(state == DeviceKeyState::Present),
+                    Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(false),
+                    Err(_) => None,
                 }
             }
         };
@@ -1278,13 +1295,13 @@ impl DeviceUnlock {
                         ..PinState::default()
                     },
                 };
-                let biometric = self
-                    .slot(dir, SlotKind::PinBiometric, vault_id)
-                    .await
-                    .ok()
-                    .flatten();
-                let biometric_present =
-                    !state.destroyed && present(biometric.as_ref(), false).await;
+                let biometric = self.slot(dir, SlotKind::PinBiometric, vault_id).await;
+                let biometric_present = match biometric {
+                    _ if state.destroyed => Some(false),
+                    Ok(slot) => present(slot.as_ref()).await,
+                    Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => Some(false),
+                    Err(_) => None,
+                };
                 return Ok(DeviceUnlockStatus {
                     available: availability.available(),
                     reason: availability.reason,
@@ -1292,9 +1309,10 @@ impl DeviceUnlock {
                     protected: true,
                     // A PIN that can't open the wallet (invalidated, or gone on a
                     // wallet never backed up), while the biometric item still
-                    // opens it, is not a lost wallet.
-                    key_lost: (state.destroyed || state.invalidated) && !biometric_present,
-                    biometric_unlock: biometric_present,
+                    // opens it, is not a lost wallet; nor while that item can't be read.
+                    key_lost: (state.destroyed || state.invalidated)
+                        && biometric_present == Some(false),
+                    biometric_unlock: biometric_present == Some(true),
                     pin: true,
                     pin_wait_secs: state.wait_secs,
                     pin_attempts_left: state.attempts_left,
@@ -1309,7 +1327,7 @@ impl DeviceUnlock {
         // passphrase vault.
         let (protected, key_lost) = if encrypted {
             match self.slot(dir, SlotKind::Device, vault_id.clone()).await {
-                Ok(Some(slot)) => (true, !present(Some(&slot), true).await),
+                Ok(Some(slot)) => (true, present(Some(&slot)).await == Some(false)),
                 Ok(None) => (false, false),
                 Err(e) if e.code_str() == AppCode::DeviceUnlockKeyLost.as_str() => (true, true),
                 Err(e) => return Err(e),
@@ -1325,7 +1343,7 @@ impl DeviceUnlock {
         } else {
             None
         };
-        let biometric_unlock = present(biometric.as_ref(), false).await;
+        let biometric_unlock = present(biometric.as_ref()).await == Some(true);
         Ok(DeviceUnlockStatus {
             available: availability.available(),
             reason: availability.reason,
@@ -2525,13 +2543,17 @@ pub(crate) mod fake {
     pub struct FakeStore {
         pub entries: Mutex<HashMap<String, Zeroizing<Vec<u8>>>>,
         pub invalidated: Mutex<Vec<String>>,
+        pub unreadable: Mutex<Vec<String>>,
         pub script: Mutex<VecDeque<Outcome>>,
         pub prompts: Mutex<Vec<String>>,
+        pub last_prompt: Mutex<Option<DevicePrompt>>,
         pub reason: Mutex<Option<DeviceUnavailableReason>>,
         pub no_biometrics: Mutex<bool>,
         pub state_error: Mutex<Option<DeviceStoreError>>,
         /// The next device-bound reads of labels with this prefix fail so.
         pub bound_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
+        /// The next device-bound writes of labels with this prefix fail so, and keep nothing.
+        pub bound_write_failures: Mutex<VecDeque<(String, DeviceStoreError)>>,
         /// The process ends at this device-bound write from now (1: the next
         /// one), before it is written: nothing after it in that task runs.
         pub stop_at_bound_write: Mutex<Option<usize>>,
@@ -2684,6 +2706,15 @@ pub(crate) mod fake {
         }
 
         fn bound_write(&self, label: &str, bytes: &[u8]) -> Result<(), DeviceStoreError> {
+            {
+                let mut failures = self.bound_write_failures.lock().unwrap();
+                let next = failures
+                    .iter()
+                    .position(|(prefix, _)| label.starts_with(prefix));
+                if let Some(at) = next {
+                    return Err(failures.remove(at).unwrap().1);
+                }
+            }
             assert!(valid_label(label), "{label}");
             if label == super::PIN_PROBE {
                 *self.probes.lock().unwrap_or_else(|p| p.into_inner()) += 1;
@@ -2764,6 +2795,7 @@ pub(crate) mod fake {
                 return Err(DeviceStoreError::Unavailable(reason));
             }
             self.prompts.lock().unwrap().push(prompt.title.clone());
+            *self.last_prompt.lock().unwrap() = Some(prompt.clone());
             let gate = self.prompt_gate.lock().unwrap().take();
             if let Some(gate) = gate {
                 let _ = gate.recv_timeout(HELD);
@@ -2797,6 +2829,9 @@ pub(crate) mod fake {
             let _main = self.on_main();
             if let Some(e) = self.state_error.lock().unwrap().clone() {
                 return Err(e);
+            }
+            if self.unreadable.lock().unwrap().iter().any(|l| l == label) {
+                return Err(DeviceStoreError::Failed("the store does not answer".into()));
             }
             if self.invalidated.lock().unwrap().iter().any(|l| l == label) {
                 return Ok(DeviceKeyState::Invalidated);
@@ -3154,6 +3189,7 @@ mod tests {
             title: "Unlock".into(),
             subtitle: None,
             cancel: "Cancel".into(),
+            language: None,
         };
         assert!(ok.clone().checked().is_ok());
         assert!(
@@ -3193,6 +3229,7 @@ mod tests {
             title: "t".into(),
             subtitle: None,
             cancel: "c".into(),
+            language: None,
         };
         assert!(matches!(
             s.get(&label(1), &prompt),

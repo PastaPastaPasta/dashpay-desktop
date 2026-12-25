@@ -124,6 +124,8 @@ bad="It loses the draft of a payment."
 late_old() { set_state '.releases += [{id: 99, tag_name: "v0.9.0", draft: false, prerelease: false, body: "", assets: .releases[-1].assets, author: .releases[-1].author}]'; }
 
 publishing() {
+  good; run gh api -X PATCH "repos/o/r/releases/$(rel v1.0.1 .id)" -H 'If-Match: "x"' -f name=x
+  check "the stand-in refuses a conditional write, as GitHub does" 'refused "HTTP 400" && [[ $(state .writes) -eq 14 ]]'
   fresh "$work/gh"; publish 1.0.1
   check "publish: a pre-release with all 12 files" '[[ $rc -eq 0 ]] && published_whole v1.0.1'
   check "publish: Latest is v1.0.0 after every single write" '[[ $(wc -l < "$FAKE/history") -eq 14 ]] && never_latest v1.0.1 && [[ $(latest) == v1.0.0 ]]'
@@ -328,6 +330,27 @@ two_at_once() {
     '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == false ]] && grep -q "v1.1.0 is Latest" "$work/out"'
   two; promote v1.0.1; late_old; other v1.1.0; MEANWHILE=$((n + 3)) promote --take-back v1.0.1 --reason "$bad"
   check "two at once: also when the older one is being taken back" '[[ $rc -eq 0 && -e "$FAKE/meanwhile-done" && $(latest) == v1.1.0 && $(rel v1.0.1 .prerelease) == true ]]'
+  # Right before the write is after the last check: the formats of v1.1.0 were compared with v1.0.0 alone.
+  two; other v1.0.1; MEANWHILE=$((n + 1)) promote v1.1.0
+  check "two at once: a version before it that came out right before the write puts it under test again" \
+    '[[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.1 && $(rel v1.1.0 .prerelease) == true ]] && refused "from '"'newest v1.0.0, taken back nothing' to 'newest v1.0.1, taken back nothing'"' while this promoted it" && rel v1.1.0 .body | grep -q "Pre-release under test" && ! rel v1.1.0 .body | grep -q "promotion-record"'
+  promote v1.1.0
+  check "two at once: and running it again compares with that one and promotes" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]] && rel v1.1.0 .body | grep -qF "(compared with v1.0.1)"'
+  back_right_before() { two; promote v1.0.1; n=$(state .writes); other --take-back v1.0.1 --reason "'$bad'"; }
+  back_right_before; MEANWHILE=$((n + 1)) promote v1.1.0
+  check "two at once: so does Latest that was taken back right before the write" \
+    '[[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 && $(rel v1.1.0 .prerelease) == true && $(rel v1.0.1 .prerelease) == true ]] && refused "to '"'newest v1.0.0, taken back v1.0.1'"' while this promoted it"'
+  promote v1.1.0
+  check "two at once: and running it again promotes" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
+  for m in before after; do
+    back_right_before; w=$n; (unset FAIL_AT; MEANWHILE=$((n + 1)) promote v1.1.0; state .writes > "$work/last"); last=$(cat "$work/last")
+    back_right_before; MEANWHILE=$((n + 1)) FAIL_AT=$last FAIL=$m promote v1.1.0
+    check "two at once: also when the last write of that is answered with an error ($m)" '[[ $rc -ne 0 && $(latest) == v1.0.0 && $(rel v1.1.0 .prerelease) == true ]]'
+  done
+  good; MEANWHILE_CALL=0 promote v1.0.1; at=$(cat "$FAKE/write-call")
+  good; MEANWHILE_CALL=9999 FAIL_READ="releases --paginate" FAIL_FROM=$((at + 1)) promote v1.0.1
+  check "two at once: when nobody can tell whether another version changed, it is under test again" \
+    '[[ $rc -ne 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]] && rel v1.0.1 .body | grep -q "Pre-release under test"'
   two; promote v1.0.1; promote v1.1.0; set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id)'; promote v1.1.0
   check "repair: a released version is made Latest again when an older one is" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
   set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id) | .issues["release-hold"] = [{number: 5}]'; promote v1.1.0

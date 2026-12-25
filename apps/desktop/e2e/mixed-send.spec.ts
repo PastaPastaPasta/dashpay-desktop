@@ -1,7 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, openConfirmDetails, trackPageErrors, type Theme, openPaySection } from "./helpers";
 import { PAYEE } from "./wallet";
+import { exact } from "../src/format/amount";
 
 // U-06b: a payment from fully mixed coins says, on its confirm sheet, how many mixed coins it
 // spends, warns from 10 of them, and names the left-over that goes to the fee. To an address, to a
@@ -72,14 +73,14 @@ async function expectElevenCoins(page: Page) {
   await expect(warning).toHaveText(MANY);
   await expect(warning).toHaveAttribute("role", "alert");
   await expect(page.getByTestId("pay-confirm-mixed-coins")).toHaveText("This payment spends 11 mixed coins.");
-  // 11 inputs, 1 output: 1672 bytes at 1000 duffs/kB. The rest of 1.10001100 is the left-over.
+  // 11 inputs, 1 output: 1672 bytes at 100 duffs a byte. The rest of 1.10001100 is the left-over.
   // It is 0.05 and the fee under 10%: the left-over warning takes the note's place (#668).
-  const leftOver = ((11 * DENOM - 105_000_000 - 1672) / 1e8).toFixed(8);
+  const leftOver = exact(11 * DENOM - 105_000_000 - 167_200, false);
   await expect(page.getByTestId("pay-confirm-mixed-left-over")).toHaveText(largeLeftOver(leftOver));
   await expect(page.getByTestId("pay-confirm-mixed-left-over")).toHaveAttribute("role", "alert");
   await expect(page.getByTestId("pay-confirm-mixed-change")).toHaveCount(0);
   // The fee line already holds it.
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText(((11 * DENOM - 105_000_000) / 1e8).toFixed(8));
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText(exact(11 * DENOM - 105_000_000, false));
 }
 
 for (const theme of FUNCTIONAL_THEMES) {
@@ -136,9 +137,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await mixedCoins(page);
     await review(page);
     await page.screenshot({ path: artifactPath(info, `${theme}-mixed-send-subtract-covered.png`) });
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.09000000");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.09");
     // 1 input, 1 output: 192 bytes; the rest of the coin is the left-over, and no fee came off the amount.
-    const leftOver = ((DENOM - 9_000_000 - 192) / 1e8).toFixed(8);
+    const leftOver = exact(DENOM - 9_000_000 - 19_200, false);
     await expect(page.getByTestId("pay-confirm-mixed-change")).toContainText(leftOver);
     await expect(sheet(page)).not.toContainText(SUBTRACTED);
     expect(errors).toEqual([]);
@@ -146,9 +147,9 @@ for (const theme of FUNCTIONAL_THEMES) {
 }
 
 // #668: from 0.01 left over the sheet warns in place of the note, unless the 10% fee warning already
-// shows. Two coins pay with 340 bytes, one with 192, at 1000 duffs/kB; with subtract fee the
+// shows. Two coins pay with 340 bytes, one with 192, at 100 duffs a byte; with subtract fee the
 // remainder covers that fee, so the numbers are the same.
-const duffs = (n: number) => (n / 1e8).toFixed(8);
+const duffs = (n: number) => exact(n, false);
 for (const theme of FUNCTIONAL_THEMES) {
   for (const subtract of [false, true]) {
     test(`U-06b left-over ${theme}${subtract ? ", subtract fee" : ""}: 0.01 or more warns in place of the note (#668)`, async ({ page }, info) => {
@@ -165,9 +166,9 @@ for (const theme of FUNCTIONAL_THEMES) {
       const note = page.getByTestId("pay-confirm-mixed-change");
       const feeWarning = page.getByTestId("pay-confirm-fee-warning");
 
-      await pay(2 * DENOM - 340 - 1_000_000);
+      await pay(2 * DENOM - 34_000 - 1_000_000);
       await expect(page.getByTestId("pay-confirm-mixed-coins")).toHaveText("This payment spends 2 mixed coins.");
-      await expect(warning).toHaveText(largeLeftOver("0.01000000"));
+      await expect(warning).toHaveText(largeLeftOver("0.01"));
       await expect(warning).toHaveAttribute("role", "alert");
       await expect(note).toHaveCount(0);
       await expect(feeWarning).toHaveCount(0);
@@ -175,17 +176,17 @@ for (const theme of FUNCTIONAL_THEMES) {
       await page.getByTestId("pay-confirm").screenshot({ path: artifactPath(info, `${theme}-mixed-send-left-over${subtract ? "-subtract" : ""}.png`) });
       await page.getByTestId("pay-confirm-cancel").click();
 
-      await pay(2 * DENOM - 340 - 999_999);
+      await pay(2 * DENOM - 34_000 - 999_999);
       await expect(note).toHaveText(noChange("0.00999999"));
       await expect(warning).toHaveCount(0);
       await expect(feeWarning).toHaveCount(0);
       await page.getByTestId("pay-confirm-cancel").click();
 
-      await pay(DENOM - 192 - 1_000_000);
+      await pay(DENOM - 19_200 - 1_000_000);
       await expect(page.getByTestId("pay-confirm-mixed-coins")).toHaveText("This payment spends 1 mixed coin.");
       await expect(feeWarning).toBeVisible();
       await expect(warning).toHaveCount(0);
-      await expect(note).toHaveText(noChange("0.01000000"));
+      await expect(note).toHaveText(noChange("0.01"));
       await page.getByTestId("pay-confirm").screenshot({ path: artifactPath(info, `${theme}-mixed-send-left-over-fee-warning${subtract ? "-subtract" : ""}.png`) });
       expect(errors).toEqual([]);
     });
@@ -197,7 +198,7 @@ test("U-06b any funds: a normal payment says nothing about mixed coins", async (
   await payee(page, "address");
   await page.getByTestId("pay-amount").fill("0.2");
   await review(page);
-  await expect(sheet(page)).toContainText("Any available funds");
   await expect(page.locator('[data-testid^="pay-confirm-mixed"]')).toHaveCount(0);
+  await expect((await openConfirmDetails(page)).getByTestId("pay-confirm-using")).toContainText("Any available funds");
   expect(errors).toEqual([]);
 });

@@ -13,6 +13,7 @@ import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
+import { shieldedRead } from "../shielded/arrivals";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
 import { hasPendingMove, isPendingPlatformCredit } from "../platform/move";
 import { heroQuietEnds, heroSync, newHeroWatch, NO_PEERS_MS, noPeersSince, watchHero, type HeroReading, type HeroSync, type HeroWatch, type PoolReading } from "../format/homeBalance";
@@ -22,6 +23,7 @@ import { reconcileLockReport } from "./lockReport";
 import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
+import { useServiceAgreed } from "../services/agreed";
 
 /** A history query without its paging fields. */
 export type HistoryFilter = Omit<HistoryRequest, "cursor" | "limit">;
@@ -489,6 +491,7 @@ export async function takenRead<T extends { syncing: boolean; lastPassFailed: bo
   const prev = syncReads.get(key);
   if (value && (!prev || prev.takenAt <= takenAt)) {
     syncReads.set(key, { takenAt, syncing: value.syncing, lastPassFailed: value.lastPassFailed });
+    shieldedRead(key.slice(key.indexOf(":") + 1), takenAt, value);
     for (const f of syncReadListeners) f();
   }
   return value;
@@ -1215,6 +1218,13 @@ export function useAutomaticBackups() {
   return useQuery({ queryKey: keys.automaticBackups, queryFn: () => b.automaticBackups(null), refetchOnMount: "always" });
 }
 
+/** The automatic backups when they are known: `undefined` while they are first read and when the last read failed,
+ * whatever an earlier one said. */
+export function useKnownBackups() {
+  const { data, isError } = useAutomaticBackups();
+  return isError ? undefined : data;
+}
+
 export function useAutomaticBackupFailures() {
   const b = useBackend();
   return useQuery({ queryKey: keys.automaticBackupFailures, queryFn: () => b.automaticBackupFailures(), refetchOnMount: "always" });
@@ -1330,12 +1340,14 @@ export function useDexOrders(walletId: string, enabled = true) {
   return useQuery({ ...dexOrdersQuery(useBackend(), walletId), enabled });
 }
 
+/** The swap services' assets and prices, read only once the user agreed to those services. */
 export function useDexAssets(walletId: string, enabled = true) {
   const b = useBackend();
+  const agreed = useServiceAgreed("swap");
   return useQuery({
     queryKey: keys.dexAssets(walletId),
     queryFn: () => b.dexAssets(walletId),
-    enabled: enabled && typeof b.dexAssets === "function",
+    enabled: agreed && enabled && typeof b.dexAssets === "function",
     staleTime: 60_000,
     retry: false,
   });

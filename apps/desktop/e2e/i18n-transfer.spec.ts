@@ -11,7 +11,7 @@ import { hold } from "./transfer";
 const SHIELDED_ADDRESS = "tdash1zq0k8yv6m2e3x9n4c5w7a8s0d2f4g6h8j0k2l4m6n8p0q2r4s6t8u0v2w4x6y8z0a2c4e6g8j0m2";
 
 /** Formatted Dash amounts shown as plain strings ("0.5 tDASH", "+0.001 tDASH"), and addresses. */
-const DATA = [/^\+?[\p{Nd}.,٫٬\s•*#]+ (t?DASH|mDASH|μDASH|duffs)$/u, /^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/, /^tdash1[0-9a-z]+$/];
+const DATA = [/^\+?[\p{Nd}.,٫٬\s•*#<\u2066\u2069]+ (t?DASH|mDASH|μDASH|duffs)$/u, /^[Xy][1-9A-HJ-NP-Za-km-z]{25,34}$/, /^tdash1[0-9a-z]+$/];
 
 /** Still English, from TransferSheet.tsx's route header: the hidden " to " between the two pools
  * (needs a whole-sentence key). */

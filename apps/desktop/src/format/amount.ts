@@ -94,12 +94,6 @@ export function trimDecimals(number: string, keep = 2): string {
   return number.slice(0, end);
 }
 
-/** UX-SPEC §5.2 `.compact`: the exact value, never rounded, trailing zeros trimmed to `minDecimals`
- * (the Decimal places setting, 2 to 8; at most the unit's own decimals). */
-export function compact(amount: number, signed: boolean, unit: Unit = "DASH", minDecimals = 2): string {
-  return trimDecimals(format(unit, amount, signed, "standard", false), minDecimals);
-}
-
 /** UX-SPEC §5.2 hero and breakdown: floored to the Decimal digits setting (default 2). */
 export function floored(amount: number, digits = 2, unit: Unit = "DASH"): string {
   const s = format(unit, amount, false, "standard", false);
@@ -107,7 +101,7 @@ export function floored(amount: number, digits = 2, unit: Unit = "DASH"): string
   return decimals > digits ? s.slice(0, s.length - (decimals - digits)) : s;
 }
 
-/** Full unit decimals (`.gui`): confirm sheets, transaction detail. */
+/** Full unit decimals (`.gui`), padded: a phone's coin tables, and what `fieldAmount` trims for a field. */
 export function full(amount: number, signed: boolean, unit: Unit = "DASH"): string {
   return format(unit, amount, signed, "standard", false);
 }
@@ -171,6 +165,9 @@ export function exact(amount: number, signed: boolean, unit: Unit = "DASH"): str
   const s = format(unit, amount, signed, "standard", false);
   return drawn(DECIMALS[unit] > 2 ? trimDecimals(s, 2) : s);
 }
+
+/** The exact form and the unit's name ("0.20 tDASH"). */
+export const exactWithUnit = (unit: Unit, amount: number, chain: Chain): string => `${exact(amount, false, unit)} ${unitName(unit, chain)}`;
 
 /** Discreet mode (QT-039): every digit of the floored zero replaced by `#`. */
 export function masked(digits = 2, unit: Unit = "DASH"): string {

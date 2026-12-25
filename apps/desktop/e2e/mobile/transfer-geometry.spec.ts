@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { LANGS } from "../languageFit";
 import { mixedBefore, openPhone, settle } from "./phone";
 import { expectSameParts, partBoxes, type Box } from "./moneyGeometry";
 
@@ -571,8 +572,9 @@ for (const [width, height, device, system, extra] of PHONES)
 // Where the sheet fits over the keypad (every phone at text size 1 but a 360×640; at 1.3 a 390×844 and, at its tightest
 // step, a 360×740), every amount route lays out alike: picking one moves nothing, and on each, From, To, the amount row,
 // the limit's line, the fee line and Continue are whole at open with nothing scrolled. On one route, empty, typed,
-// refused and Max keep one sheet top. The amount's value in money shows wherever the sheet is not at its tightest step;
-// at it, it is gone on every route, as is From's caption, and neither comes back as routes change or digits are typed.
+// refused and Max keep one sheet top. The amount's value in money shows wherever the sheet is not at its two tightest
+// steps; at them it is gone on every route, and at the last so is From's caption, and neither comes back as routes change
+// or digits are typed.
 const FITS = PHONES.flatMap(([width, height, device, system, extra]) => (["1", "1.3"] as const).filter((scale) => !mayStopOnARow(device, scale)).map((scale) => [width, height, device, system, extra, scale] as const));
 const PICKED_ROUTES = [
   ["core", "shielded", "coreToShielded"],
@@ -613,8 +615,8 @@ for (const [width, height, device, system, extra, scale] of FITS)
         };
       });
     const first = await state();
-    expect(first.fiat, `the value in money at step ${first.tight}`).toBe(first.tight !== "4");
-    expect(first.caption, `From's caption at step ${first.tight}`).toBe(first.tight !== "4");
+    expect(first.fiat, `the value in money at step ${first.tight}`).toBe(!["4", "5"].includes(first.tight));
+    expect(first.caption, `From's caption at step ${first.tight}`).toBe(first.tight !== "5");
     const same = (now: Awaited<ReturnType<typeof state>>, when: string) => {
       expect(Math.abs(now.top - first.top), `${when}: the sheet's top`).toBeLessThanOrEqual(0.5);
       expect(now.scroll, `${when}: nothing scrolled`).toBe(0);
@@ -645,10 +647,10 @@ for (const [width, height, device, system, extra, scale] of FITS)
     }
   });
 
-// With prices, the value in money under the digits says the typed amount wherever the sheet is not at its tightest
-// step (a 360×740 at 1), and is not drawn at it (a 360×740 at 1.3).
+// With prices, the value in money under the digits says the typed amount wherever the sheet is not at its two
+// tightest steps (a 360×740 at 1), and is not drawn at them (a 360×740 at 1.3).
 for (const scale of ["1", "1.3"])
-  test(`the value in money under the amount, 360×740 at text size ${scale}: ${scale === "1" ? "shown" : "gone at the tightest step"}`, async ({ page }) => {
+  test(`the value in money under the amount, 360×740 at text size ${scale}: ${scale === "1" ? "shown" : "gone at the tightest steps"}`, async ({ page }) => {
     test.skip(os(test.info().project.name) !== "android");
     await page.setViewportSize({ width: 360, height: 740 });
     await openPhone(page, "fiat-testnet", "light", `&textScale=${scale}&safeTop=24&safeBottom=16`, "android");
@@ -656,10 +658,27 @@ for (const scale of ["1", "1.3"])
     await page.getByTestId("amount-keypad").waitFor();
     await key(page, "1");
     const fiat = page.getByTestId("transfer-amount-fiat");
-    await expect(page.getByTestId("transfer-sheet")).toHaveAttribute("data-tight", scale === "1" ? "2" : "4");
+    await expect(page.getByTestId("transfer-sheet")).toHaveAttribute("data-tight", scale === "1" ? "2" : /^[45]$/);
     if (scale === "1") await expect(fiat).toHaveText(/\d/);
     else await expect(fiat).toBeHidden();
   });
+
+// "0.20 pending" under From stays wherever giving up the value in money already makes everything fit, in every language,
+// with CoinJoin's own row in the sheet too.
+test("what of the Dash wallet is pending stays under From, 360×780 at text size 1.3, in every language", async ({ page }) => {
+  test.slow();
+  await page.setViewportSize({ width: 360, height: 780 });
+  for (const lang of ["en", ...LANGS]) {
+    await openPhone(page, "coinjoin-held", "light", `&coinjoin=on&textScale=1.3&lang=${lang}`);
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("amount-keypad").waitFor();
+    await expect(page.getByTestId("transfer-coinjoin-free")).toBeVisible();
+    await settle(page);
+    await expect(page.getByTestId("transfer-from-gap"), lang).toBeInViewport({ ratio: 1 });
+    await expect(page.getByTestId("transfer-from-gap"), lang).toContainText("0.20");
+    await expect(page.getByTestId("transfer-continue"), lang).toBeInViewport({ ratio: 1 });
+  }
+});
 
 // The amount's size follows its room's width alone: with a long amount typed, the sheet's height changing (the keypad
 // going and coming back, a route picked) changes neither the amount's size nor the sheet's step.

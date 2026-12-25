@@ -140,7 +140,10 @@ export const onboarding = {
       one: "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core.",
       other: "{count} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.",
     },
-    scriptsSkipped: { one: "1 script was not imported.", other: "{count} scripts were not imported." },
+    scriptsSkipped: {
+      one: "1 script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+      other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
+    },
   },
   working: {
     title: "Adding the wallet",
@@ -277,6 +280,10 @@ export const onboarding = {
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
+    keepsOldVault: { one: "Its keys stay in the old vault on this computer, locked as before.", other: "Their keys stay in the old vault on this computer, locked as before." },
+    "keepsOldVault@mobile": { one: "Its keys stay in the old vault on this device, locked as before.", other: "Their keys stay in the old vault on this device, locked as before." },
+    /** After a reset of the only wallet. */
+    oldVaultStays: "The old vault stays on this device, locked as before.",
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
@@ -284,6 +291,16 @@ export const onboarding = {
     unavailable: "There's no wallet here to recover.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
+  },
+  /** A phone that lost a wallet's key, and no recovery phrase to restore it with. */
+  startOver: {
+    /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
+    open: "No recovery phrase?",
+    needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
+    /** The way that deletes nothing comes first. */
+    byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
+    how: "If you have no recovery phrase at all, but the file or keys outside DashPay, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen, on a phone under Advanced options. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    removes: "Deleting the app removes everything in it, on Mainnet and Testnet: wallets, masternode keys, backups, gift cards and unfinished swaps. Don't delete it unless you can bring back every wallet in it.",
   },
   recovery: {
     title: "Recovery phrase",
@@ -376,6 +393,8 @@ export const onboarding = {
       pin_invalidated: "This phone's security changed, so the PIN no longer opens this wallet.",
       /** Adding a wallet after the phone dropped the key: the open wallet comes first. */
       new_pin_needed: "Set a new PIN in Security first, then add the wallet.",
+      /** Its write failed, and only the open app still has the key: never say to close it. */
+      new_pin_unsaved: "The new PIN wasn't saved. Set it again in Security before the wallet locks.",
       restore_needed: "This phone can no longer open your wallet once it locks. Restore it with its recovery phrase first.",
       pin_biometric_changed: "Enter your PIN.",
       pin_biometric_unavailable: "Enter your PIN.",
@@ -385,19 +404,21 @@ export const onboarding = {
       pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {
-      corrupt: "The file is damaged.",
+      corrupt: "The file is damaged or incomplete. Keep it. If you have the original, close Dash Core, then copy the original again.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
       "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
+      "file_unreadable@mobile": "The file could not be read.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
-      no_hd_chain: "This file has no HD wallet: DashPay Desktop imports HD wallets only.",
+      not_flushed: "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.",
+      no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open the wallet in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",
       watch_only: "A watch-only wallet has no keys to export.",
       too_many_plain_keys: "This wallet.dat has more standalone keys than DashPay Desktop can check. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      wallet_too_large: "This wallet.dat uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      extra_hd_account: "This wallet.dat uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      wallet_too_large: "This wallet uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      extra_hd_account: "This wallet uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       wrong_passphrase: "The passphrase does not open this wallet.dat.",
     },
   },

@@ -113,6 +113,24 @@ settle() {
   die "Latest does not settle: it is ${latest:-nothing}, and should be ${newest:-nothing}. Is somebody else changing releases? Run this again"
 }
 
+# insist COMMAND...: up to five times. For a write that must not stay undone.
+insist() {
+  local n
+  for n in 1 2 3 4 5; do
+    ! "$@" || return 0
+    [[ $n == 5 ]] || sleep "${DW_RETRY_SECONDS:-3}"
+  done
+  return 1
+}
+# versions_before: what is out before the tag, and what was taken back since. Unlike baseline_of, it says the same before and
+# after the tag itself becomes Latest.
+versions_before() {
+  local back
+  newest_released "$tag"
+  taken_back_since "$newest" "$tag"
+  echo "newest ${newest:-nothing}, taken back ${back:-nothing}" | tr '\n' ' ' | sed 's/ $//'
+}
+
 is_taken_back() { # reads the release again
   release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
   [[ "$(page_of < "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]] && has_title_mark < "$work/release.json"
@@ -183,6 +201,7 @@ baseline=$(baseline_of "$tag")
 require_no_hold
 require_newer "$tag"
 # The gate compared the wallet's formats with those versions. Another one can need the day's wait.
+before=$(versions_before)
 now=$(baseline_of "$tag")
 [[ "$now" == "$baseline" ]] || die "the versions to compare with changed from '$baseline' to '$now' while the gate ran; run this again"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
@@ -194,15 +213,28 @@ failed=0
 edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' || failed=1
 # A write can be done although it was answered with an error.
 ((!failed)) || release "$tag" > "$work/edited.json" || die "the promotion failed, and $tag cannot be read; run this again"
+# Another version can come out or be taken back between those checks and the write, and GitHub cannot make a write depend on
+# that. So this looks again, and when the formats were compared with other versions, or nobody can tell, the page is again that
+# of a version under test.
+if ! has_title_mark < "$work/edited.json" && [[ "$(jq .prerelease "$work/edited.json")" == false ]]; then
+  after=$(versions_before) || after=unknown
+  if [[ "$after" != "$before" ]]; then
+    jq -j '.body // ""' "$work/release.json" > "$work/tested.md"
+    insist edit "$(jq .id "$work/release.json")" --rawfile old "$work/tested.md" '{prerelease: true, make_latest: "false", body: $old}' ||
+      die "the versions before $tag changed from '$before' to '$after' while this promoted it, and it is Latest now: making it a pre-release again failed five times. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
+    if ! has_title_mark < "$work/edited.json"; then
+      is_known_gone=$tag
+      settle
+      die "the versions before $tag changed from '$before' to '$after' while this promoted it, so it is a pre-release under test again; run this again"
+    fi
+  fi
+fi
 if has_title_mark < "$work/edited.json"; then
   # It is out now. So this writes first, from the answer at hand, and asks GitHub nothing before that worked.
   cp "$work/edited.json" "$work/release.json"
   general="A fault was found in it at the moment it was released. More will follow in the release notes of the next version."
-  for try in 1 2 3 4 5; do
-    ! withdraw "$general" || break
-    [[ $try != 5 ]] || die "$tag was taken back while this promoted it, and it is Latest now: taking it back again failed five times. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
-    sleep "${DW_RETRY_SECONDS:-3}"
-  done
+  insist withdraw "$general" ||
+    die "$tag was taken back while this promoted it, and it is Latest now: taking it back again failed five times. Take it back now: ci/release/promote.sh --take-back $tag --reason \"...\" --repo $repo"
   take_back "$general"
   die "$tag was taken back while this promoted it, so it is taken back again. Its page has a general reason now"
 fi

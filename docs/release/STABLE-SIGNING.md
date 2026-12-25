@@ -158,11 +158,12 @@ stay on it until the next version.
 
 **Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
 looks at Latest again afterwards. If Latest changed while the gate ran, it asks to be run again, because the formats
-were compared with the version before. A version that is taken back while somebody promotes it stays taken back: a
-promotion never writes the title, finds the word there in the answer to its own write, and takes the version back again.
-Until then, for a moment, it is Latest: GitHub has no way to make both in one step. If an older version won all the
-same, it puts the newest one back. If Latest is ever older than it should be, run `ci/release/promote.sh` for the newest
-released version again.
+were compared with the version before. If that happened in the moment between the last check and the write, it finds out
+right after the write, makes the version a pre-release under test again, and asks the same. A version that is taken back
+while somebody promotes it stays taken back: a promotion never writes the title, finds the word there in the answer to
+its own write, and takes the version back again. Until then, for a moment, it is Latest: GitHub has no way to make both
+in one step. If an older version won all the same, it puts the newest one back. If Latest is ever older than it should
+be, run `ci/release/promote.sh` for the newest released version again.
 
 **What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
 workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.
@@ -178,8 +179,9 @@ It stays until a version has shipped the way above.
    (`stable_notes` in `release-publish.sh`). CI and Nightly are green on the commit. Run
    them on the candidate's tag: `gh workflow run ci.yml --ref <candidate tag>`, and the same for `nightly.yml`. The run
    a merge started is usually CI's small suite, which the gate does not count (`docs/ci.md`, "Main").
-   If the commit is still the head of `main`, the schedule may start a full run on it, and the gate then waits for that
-   one, as the newest.
+   If the commit is still the head of `main`, the schedule may start a run on it, and the gate then waits for that one, as
+   the newest. A green scheduled run that skipped its suites, because the commit had already passed them, does not count:
+   the gate judges the full run behind it.
 2. **Tag** the candidate's commit with a signed, annotated tag and push it. `release.yml` builds, signs the macOS app,
    attests everything and publishes nothing.
 3. **Sign Windows** on the machine that has the YubiKey, from a checkout of the tag. Agents ask for the PIN through a

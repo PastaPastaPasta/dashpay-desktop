@@ -36,6 +36,12 @@ on:
 permissions:
   contents: read
 
+# Deduplicate concurrent dispatches for the same ref, tag, commit, files and theme; light and dark stay distinct, and a run
+# without `sums` never cancels the app test that promotion-gate.sh waits for.
+concurrency:
+  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.sums }}-${{ inputs.theme }}
+  cancel-in-progress: true
+
 defaults:
   run:
     shell: bash

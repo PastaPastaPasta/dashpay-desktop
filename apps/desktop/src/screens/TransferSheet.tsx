@@ -152,18 +152,18 @@ export function useTransferPools(walletId: string, network: NetworkInfo, hold: R
   };
 }
 
-/** An amount in the display unit with its full decimals, masked in discreet mode. */
+/** An amount in the display unit to the duff, masked in discreet mode. */
 function useAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   return (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
 }
 
-/** The ends' balances: shortened on a phone, as Home shows them; exact in a window. */
+/** The ends' balances, in the short form, as Home shows them. */
 function useBalanceAmount(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  return (duffs: number) => (discreet ? shown.masked() : `${shown.phone ? shown.brief(duffs) : shown.full(duffs)} ${shown.name}`);
+  return (duffs: number) => (discreet ? shown.masked() : shown.briefWithUnit(duffs));
 }
 
 function balanceOf(pool: Pool, pools: Pools): number | null {
@@ -496,7 +496,7 @@ const HOW: Partial<Record<RouteId, () => string>> = {
  * closes the gaps, gives To its own two lines and the foot 8 px; 2 also gives the amount's box only the room its digits
  * need; 3 also closes the form's gaps and the space over Continue to 6 px. Every amount route lays out alike, so the step
  * the first one takes holds for all of them. Raised, never lowered, while the sheet is open, so nothing goes back and
- * forth. `false`: no tighter step left (the last one is `lastStep`'s). */
+ * forth. `false`: no tighter step left (the last ones are `lastStep`'s). */
 function tighten(body: HTMLElement, most = 3): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   const level = Number(sheet?.dataset.tight ?? 0);
@@ -505,19 +505,21 @@ function tighten(body: HTMLElement, most = 3): boolean {
   return true;
 }
 
-/** The sheets that have weighed the last step, once each while open. */
+/** The sheets that have weighed the last steps, once each while open. */
 const weighedLast = new WeakSet<HTMLElement>();
 
-/** The last step (`data-tight="4"`): From's caption (what of Home's Dash it leaves out; a refusal still says it) and the
- * amount's value in money under its digits (the fee line and the review still say money) go, only where that makes
- * everything fit: where it still would not, the sheet stays a step looser, caption and money kept, and stops on a row's
- * edge. Weighed once per open, before the sheet is painted, so neither line comes and goes afterwards. */
+/** The last steps, only where one makes everything fit: `data-tight="4"`, the amount's value in money under its digits
+ * goes (the fee line and the review still say money); 5, From's caption too (what of Home's Dash it leaves out; a refusal
+ * still says it). Where neither does, the sheet stays a step looser, both kept, and stops on a row's edge. Weighed once
+ * per open, before the sheet is painted, so neither line comes and goes afterwards. */
 function lastStep(body: HTMLElement, over: () => number): boolean {
   const sheet = body.closest<HTMLElement>('[data-testid="transfer-sheet"]');
   if (!sheet || sheet.dataset.tight !== "3" || weighedLast.has(sheet)) return false;
   weighedLast.add(sheet);
-  sheet.dataset.tight = "4";
-  if (over() <= 1) return true;
+  for (const step of ["4", "5"]) {
+    sheet.dataset.tight = step;
+    if (over() <= 1) return true;
+  }
   sheet.dataset.tight = "3";
   return false;
 }
@@ -714,14 +716,14 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   useEffect(() => t.bounded(route, maxBound), [t, route, maxBound]);
   useEffect(() => line.clearWholeRefusal(), [line, coreCoinRows]);
   useEffect(() => () => line.set(null), [line]);
-  // A phone says amounts as From's line does (the short figure, cut down, so typing it back passes); a window, exactly.
-  const phoneAmount = (duffs: number) => (discreet ? shown.masked() : `${shown.brief(duffs)} ${shown.name}`);
+  // Amounts said as From's line says them: the short figure, cut down, so typing it back passes.
+  const briefly = useBalanceAmount(network);
   // More than From holds, where From's figure bounds the move before its quote: said with that figure; the Dash wallet's
   // coins still confirming first.
   const bound = sourceBound(from, pools);
   const shortfall = amount != null && bound !== null && amount > bound
     ? (isCoreRoute(route) ? pendingShortfall(amount, bound, pools.corePending ?? 0, fmt) : null) ??
-      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: shown.phone ? phoneAmount(bound) : fmt(bound) })
+      tr("transfer.moreThanBalance", { pool: T.pools[from], amount: briefly(bound) })
     : null;
   const amountProblem = text.trim() !== "" && amount === null ? T.invalidAmount : shortfall;
   const mixing = useCoinJoinStatus(walletId).data;
@@ -735,7 +737,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const mixedMovable = t.includeMixed && isCoreRoute(route) ? (pools.mixed?.movable ?? 0) : 0;
   const mixedProblem =
     mixedMovable > 0 && !coreMax && amount != null && bound !== null && amount > bound - mixedMovable
-      ? tr("transfer.includeMixedMaxOnly", { amount: shown.phone ? phoneAmount(bound - mixedMovable) : fmt(bound - mixedMovable) })
+      ? tr("transfer.includeMixedMaxOnly", { amount: briefly(bound - mixedMovable) })
       : null;
   const maxRefused = line.state.kind === "refused" && (line.state.whole === true || coreMax);
   const refusal =
@@ -747,12 +749,12 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           : route === "platformToShielded"
           ? platformShieldErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), platformActivity)
           : shieldedErrorText(line.state.error, (c) => fmt(creditsToDuffs(c)), fmt, route === "coreToShielded" ? "add" : "out", shieldedWait(status), maxRefused, shieldedSpendsOff(status), shown.phone)));
-  // A phone says the fee in money and what arrives as its balances read; a window, exactly.
+  // What arrives reads as the balances do; a phone says the fee in money.
   const fee = QUOTE_ON_CONTINUE.has(route)
     ? T.feeOnNextStep
     : shown.phone
-      ? feeText(route, line.state, phoneAmount, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
-      : feeText(route, line.state, fmt);
+      ? feeText(route, line.state, briefly, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
+      : feeText(route, line.state, briefly);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;
   const ready = !blocked && amount != null && amountProblem === null && mixedProblem === null && !refusedHere;
@@ -874,7 +876,7 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
           <p className="field-hint" data-testid="transfer-include-mixed-note">
             {tr("transfer.includeMixedNote")}
             {/* A mixed Max's Continue moves only the mixed coins: said here, before the move takes over the sheet. */}
-            {coreMax && mixedMovable > 0 && <> {tr("transfer.maxMixed", { amount: shown.phone ? phoneAmount(mixedMovable) : fmt(mixedMovable) })}</>}
+            {coreMax && mixedMovable > 0 && <> {tr("transfer.maxMixed", { amount: briefly(mixedMovable) })}</>}
           </p>
         </>
       )}
@@ -918,6 +920,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const id = useId();
   const shown = useDisplay(network);
   const fmt = useAmount(network);
+  const briefly = useBalanceAmount(network);
   const move = useModel(t.flows.move);
   const discreet = useUi((s) => s.discreet);
   const activity = usePlatformActivity(walletId);
@@ -931,7 +934,7 @@ function WholeBalanceForm({ t, pools, why, network, walletId }: { t: TransferMod
   const moveFeeLine = (quoted: NonNullable<typeof q>) => {
     const fees = BigInt(quoted.credits) - BigInt(quoted.withdrawalCredits) > BigInt(quoted.feeCredits) ? moveReviewRows(quoted).fees : moveFeeEstimate(quoted);
     if (shown.phone) return T.feePhone(discreet ? shown.masked() : phoneFee(creditsToDuffs(fees), shown, fiat.text));
-    return T.fee(credits(fees), fmt(quoted.expectedDuffs));
+    return T.fee(briefly(creditsToDuffs(fees)), briefly(quoted.expectedDuffs));
   };
   const movable = pools.platform?.duffs ?? null;
   const refusal = quote.isError ? (platformHoldText(quote.error, false) ?? moveErrorText(quote.error, credits, activity.data)) : null;

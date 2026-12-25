@@ -87,7 +87,7 @@ test.describe("Pay from Shielded: Max", () => {
       await page.getByTestId("pay-continue").click();
       // Max takes all it can (124,999,999,200 of 1.25 tDASH: the last 800 credits are under a duff): the
       // Total rounds up to what the grant binds, and reads as the balance shown, never above it.
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
       await shot(page, `${theme}-send-max-confirm`);
       if (theme === "dark") return;
       await authorize(page, page.getByTestId("shielded-go"));
@@ -126,7 +126,7 @@ test.describe("Pay from Shielded: Max", () => {
       // The Total rounds up to what the grant binds and reads as the balance shown (1.25); the fee takes the
       // part-duff.
       await expect(page.getByTestId("shielded-quote-fee")).toContainText("0.00194277");
-      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25000000");
+      await expect(page.getByTestId("shielded-quote-total")).toContainText("1.25");
       await authorize(page, page.getByTestId("shielded-go"));
       await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Sent");
       expect(await lastGrant(page)).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "124999999800" });
@@ -150,13 +150,13 @@ test.describe("Pay from Shielded: Max", () => {
     await openPay(page, "funded");
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-max").click();
-    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24684808");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     expect(await callsOf(page, "shielded_send_quote")).toBe(0);
     expect(await callsOf(page, "unshield_quote")).toBe(0);
     expect(await callsOf(page, "send_route_quote")).toBeGreaterThanOrEqual(2);
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("pay-route-total")).toContainText("1.25000000");
+    await expect(page.getByTestId("pay-route-total")).toContainText("1.25");
   });
 
   test("a slow quote of Max to a Dash address shows the form checking, then fills", async ({ page }) => {
@@ -169,7 +169,7 @@ test.describe("Pay from Shielded: Max", () => {
     await expect(page.getByTestId("pay-incomplete")).toHaveText("Checking the payment…");
     await recordFooter(page);
     await release(page);
-    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24723808");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.24684808");
     await expect(page.getByTestId("pay-max").locator(".spinner")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     expect(await footerTexts(page)).not.toContain("Enter an address and an amount first.");
@@ -182,7 +182,7 @@ test.describe("Pay from Shielded: Max", () => {
     await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await page.getByTestId("pay-max").click();
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("pay-route-total")).toContainText("0.75000000");
+    await expect(page.getByTestId("pay-route-total")).toContainText("0.75");
   });
 
   test("a routed payment requires an explicit Send anyway for an unrecorded spend", async ({ page }) => {

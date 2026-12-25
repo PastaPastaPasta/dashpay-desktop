@@ -2,6 +2,7 @@
 // recipient, its own sheet (Finish where only the user can, Cancel, Dismiss once it ended), the Dash
 // balance sheet's Finish for one waiting on the user, and Home's one line for one in trouble.
 
+import { sendWords } from "../components/sendWords";
 import { summaryMark } from "../components/stepSummary";
 import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
@@ -81,7 +82,7 @@ export function useRouteHistory(walletId: string) {
  * `waitingNow`: a payment only the user's Finish sends asks as soon as it is ready (Pay). */
 export function useRouteAttention(walletId: string, network: NetworkInfo, waitingNow = false) {
   const { flow, routes, now, refused } = useRoutes(walletId);
-  const fmt = useFormats(network, "compact");
+  const fmt = useFormats(network, "brief");
   // Draws again when the next payment turns late: nothing else may redraw Home then.
   const [, tick] = useState(0);
   const next = Math.min(...(routes ?? []).map(routeLateAt).filter((at): at is number => at !== null && at > now));
@@ -102,7 +103,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   const tr = useT();
   const client = useQueryClient();
   const { flow, routes, now, refused } = useRoutes(walletId);
-  const fmt = useFormats(network, "compact");
+  const fmt = useFormats(network);
   const waiting = (routes ?? []).filter((v) => routeNeedsUser(v, now, refused(v)));
   if (waiting.length === 0) return null;
   return (
@@ -123,7 +124,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             onClick={() => {
               onFinishing();
               // This row is not the flow's review: its PIN step says what the row does.
-              void flow.finish(v, { head: tr("components.pinStep.action.send", { amount: fmt.duffs(v.amountDuffs) }), tail: tr("components.pinStep.tail.send", { who: v.recipient }) }).then((done) => {
+              void flow.finish(v, sendWords(fmt.duffs(v.amountDuffs), v.recipient)).then((done) => {
                 if (done) device.haptic("success");
                 return client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });
               });
@@ -171,8 +172,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const compact = useCompact();
   const tr = useT();
   const client = useQueryClient();
-  const fmt = useFormats(network, "compact");
-  const exact = useFormats(network, "exact");
+  const fmt = useFormats(network);
   const [asking, setAsking] = useState(false);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
@@ -223,7 +223,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           <div className="detail-row review-summary-total">
             <dt className="detail-label">{tr("transfer.review.rows.totalAtMost")}</dt>
             <dd className="detail-value" data-testid="route-sheet-total">
-              <bdi dir="ltr">{exact.duffs(finishCap(v))}</bdi>
+              <bdi dir="ltr">{fmt.duffs(finishCap(v))}</bdi>
             </dd>
           </div>
         )}

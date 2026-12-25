@@ -96,6 +96,7 @@ export const FIXTURE_FILES = {
   /** Legacy wallet.dat files the import reads and refuses on purpose (#81 item 1). */
   walletDatTooLarge: "/home/user/Documents/core-mixing-for-years.dat",
   walletDatTwoAccounts: "/home/user/Documents/core-two-accounts.dat",
+  walletDatNonHd: "/home/user/Documents/core-non-hd.dat",
   psbt: "/home/user/Documents/unsigned-payment.psbt",
   unknown: "/home/user/Documents/shopping-list.txt",
   mainnetDump: "/home/user/Documents/mainnet-dumpwallet.txt",
@@ -112,7 +113,7 @@ export interface FixtureFile {
   wallets?: { walletId: string; name: string; phrase: string | null }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
-  refusal?: "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
+  refusal?: "compat.not_flushed" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
   /** What a Dash Core import reports for it. */
   report?: Pick<CoreImportReport, "labelsImported" | "labelsNotImported" | "keysNotImported" | "scriptsNotImported">;
 }
@@ -196,6 +197,7 @@ export function newSettingsWorld(): SettingsWorld {
       },
       [FIXTURE_FILES.walletDatTooLarge]: { info: { kind: "walletDatBdb", encrypted: true }, refusal: "compat.wallet_too_large" },
       [FIXTURE_FILES.walletDatTwoAccounts]: { info: { kind: "walletDatBdb", encrypted: false }, refusal: "compat.extra_hd_account" },
+      [FIXTURE_FILES.walletDatNonHd]: { info: { kind: "walletDatBdb", encrypted: false }, refusal: "compat.no_hd_chain" },
       [FIXTURE_FILES.psbt]: { info: { kind: "psbt" } },
       [FIXTURE_FILES.unknown]: { info: { kind: "unknown" } },
     },
@@ -291,7 +293,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     if (w.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
   };
   /** Registers a wallet an import or a restore made, its secrets in the vault. */
-  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false) => {
+  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false, hasMnemonic = true) => {
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
     const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
@@ -302,6 +304,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       account.startup = { ...account.startup, startup: "notRun", readOnly: true, finishedAt: null };
       (world.dashpayOf ??= {})[walletId] = account;
     } else {
+      w.summary = { ...w.summary, hasMnemonic };
       world.phrases[walletId] = phrase;
       world.lock = { ...world.lock, walletsWithSecrets: [...new Set([...world.lock.walletsWithSecrets, walletId])].sort() };
     }
@@ -340,7 +343,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
   const coreImport = (ctx: Ctx, path: string, options: ImportOptions, f: FixtureFile | null): CoreImportReport => {
     needKey(ctx.world);
     const name = checkName(options.name);
-    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`);
+    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`, false, !!f && (!("hasMnemonic" in f.info) || f.info.hasMnemonic));
     return { walletId, labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0, ...f?.report, coreCompatSeed: true };
   };
   const warnings = (w: World, walletId: string): CoreExportWarningName[] =>

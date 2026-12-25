@@ -6,31 +6,30 @@
 app_tests=("macos-qa.yml|macOS app test|macos" "rc-smoke.yml|Windows app test|windows" "linux-smoke.yml|Linux app test|linux")
 
 # counted_run WORKFLOW COMMIT: the newest run of ci.yml or nightly.yml on the commit goes to `counted` as "status
-# conclusion id", or empty when there is none. A green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs
-# passed: most merges run a small suite, and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed
-# over for an older run. Sets nightly_note, the earlier nightly runs that were not green.
+# conclusion id", or empty when there is none. A green run counts only when its suites passed: most merges run ci.yml's small
+# suite, a scheduled run of it may run nothing (docs/ci.md, "Main"), and nightly.yml skips its suites when an earlier run on
+# the commit had passed them. One of those is passed over for an older run. Sets nightly_note, the earlier nightly runs that
+# were not green.
 counted_run() {
-  local wf=$1 runs run missing older=
-  local full_ci='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
+  local wf=$1 runs run missing older want='["Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"]'
+  # nightly.yml's `decide` skips all of its suites or none.
+  [[ "$wf" == ci.yml ]] || want='["Regtest suites (T1)"]'
   runs=$(gh api "repos/$repo/actions/workflows/$wf/runs?head_sha=$2&per_page=100" \
     --jq '[.workflow_runs[] | select(.event != "pull_request")] | sort_by(.created_at, .id) | reverse | .[] | "\(.status) \(.conclusion) \(.id)"') ||
     die "cannot list the $wf runs on $2"
-  counted=${runs%%$'\n'*}
-  if [[ "$wf" == ci.yml ]]; then
-    counted=
-    while read -r run; do
-      if [[ "$run" == "completed success "* ]]; then
-        missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
-          --jq "$full_ci - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
-        [[ "$missing" == 0 ]] || continue
-      fi
-      counted=$run
-      break
-    done <<< "$runs"
-  else
-    older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
-    nightly_note=${older:+earlier nightly runs on this commit that were not green: $older}
-  fi
+  counted=
+  while read -r run; do
+    if [[ "$run" == "completed success "* ]]; then
+      missing=$(gh api "repos/$repo/actions/runs/${run##* }/jobs?per_page=100" \
+        --jq "$want - [.jobs[] | select(.conclusion == \"success\") | .name] | length") || die "cannot list the jobs of $wf run ${run##* }"
+      [[ "$missing" == 0 ]] || continue
+    fi
+    counted=$run
+    break
+  done <<< "$runs"
+  [[ "$wf" == nightly.yml ]] || return 0
+  older=$(awk 'NR > 1 && $0 !~ /^completed success / { printf "%s%s (%s)", sep, $3, ($1 == "completed" ? $2 : $1); sep = ", " }' <<< "$runs")
+  nightly_note=${older:+earlier nightly runs on this commit that were not green: $older}
 }
 
 # require_green COMMIT TAG: the runs of ci.yml and nightly.yml that count succeeded. They go to ci_run and nightly_run.

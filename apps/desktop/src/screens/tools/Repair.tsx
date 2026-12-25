@@ -1,11 +1,11 @@
 // Tools ▸ Repair (QT-117, QT-148, IOS-034, IOS-113, E0-04 C9): rescans with progress and Cancel
 // (D10), the wallet's birth height, removing unconfirmed transactions and resetting chain data
-// (each asks first, D11), resolving a registration's, a top-up's or a move into Shielded's stuck
+// (each asks first, D11), resolving a registration's, a top-up's or a move's stuck
 // funding (D12, DP1-10 D16), and finishing stranded asset locks (DP1-09 D10). Unrecorded asset
 // locks wait on DP1-02's facade call.
 
 import { useEffect, useId, useRef, useState } from "react";
-import type { NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { NetworkInfo, StuckShieldFunding, WalletSummary } from "../../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { keys, useBackend, useShieldedSyncInfo, useSyncStatus, useUnfinishedTransfers } from "../../api/queries";
 import { device } from "../../app/device";
@@ -21,7 +21,7 @@ import { formatLocale, useT } from "../../i18n";
 import { numberFormat } from "../../i18n/core";
 import { useModel } from "../../onboarding/model";
 import type { GrantModel } from "../../tools/grant";
-import { dateForHeight, heightForDate, isShield, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
+import { dateForHeight, heightForDate, isFund, isPayment, isShield, isStoppable, isTopUp, parseHeight, RepairModel, RepairText, shieldBlockedText, type Confirmation, type TipClock } from "../../tools/repair";
 import { Outcome, ToolCard, useReloadOnSync } from "./common";
 
 /** The rescan's progress is read this often while one runs (D10). */
@@ -32,8 +32,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const b = useBackend();
   const shown = useDisplay(network);
   const amount = (duffs: number) => shown.briefWithUnit(duffs);
-  // A question the user confirms states its figures exactly on a phone; a window keeps its figure.
-  const exactAmount = (duffs: number) => (shown.phone ? shown.withUnit(duffs) : shown.briefWithUnit(duffs));
+  // A question the user confirms states its figures exactly.
+  const exactAmount = shown.withUnit;
   const client = useQueryClient();
   const spendsOff = !shieldedSpendsKnownOn(useShieldedSyncInfo(wallet.walletId).data);
   const spendsOffNow = useRef(spendsOff);
@@ -69,6 +69,8 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   const question =
     state.kind !== "confirming"
       ? null
+      : target && isShield(target) && isStoppable(target)
+        ? { title: t("tools.repair.stopPaymentTitle"), text: t("tools.repair.stopPaymentQuestion"), action: t("tools.repair.stopPaymentAction") }
       : target && isShield(target) && target.repair
         ? {
             title: RepairText.resolveStuck,
@@ -79,6 +81,33 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           ? { ...questions.resolveStuck, text: RepairText.resolveStuckTopUpQuestion }
           : questions[state.what];
   const fraction = model.progressFraction;
+  const stuckFunds = model.stuckShields.filter(isFund);
+  const stuckShields = model.stuckShields.filter((f) => !isFund(f));
+  const stuckMove = (f: StuckShieldFunding) => {
+    const plain = isFund(f) || spendsOff;
+    const stops = isStoppable(f);
+    const detail = f.repair
+      ? RepairText.shieldRepair(f.repair.mixed, f.repair.inputs, amount(f.repair.totalDuffs), amount(f.repair.feeDuffs), plain)
+      : stops
+        ? t("tools.repair.ownUnconfirmed")
+      : f.blocked
+        ? shieldBlockedText(f.blocked, plain)
+        : "";
+    return (
+      <li key={f.step} data-testid={`repair-stuck-${f.step}`}>
+        <span>{t("tools.repair.shieldLine", { what: isFund(f) ? RepairText.fund : isPayment(f) ? RepairText.shieldPayment : RepairText.shield(f.repair?.mixed ?? false), detail })}</span>
+        <DashButton
+          variant="tintedBlue"
+          size="small"
+          data-testid={`repair-resolve-${f.step}`}
+          disabled={model.busy || (!f.repair && !stops)}
+          onClick={() => model.ask("resolveStuck", f)}
+        >
+          {t(stops ? "tools.repair.stopPayment" : "tools.repair.sendCoinsBack")}
+        </DashButton>
+      </li>
+    );
+  };
   return (
     <div className="tool-stack" data-testid="tools-repair">
       <Outcome ok={outcome?.ok ?? true} text={outcome?.text ?? null} testId="repair-outcome" polite reserved />
@@ -192,34 +221,16 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           </ul>
         </ToolCard>
       )}
-      {model.stuckShields.length > 0 && (
+      {stuckFunds.length > 0 && (
+        <ToolCard title={t("tools.repair.stuckFundsTitle")} testId="repair-stuck-funds">
+          <p className="placeholder-note">{t("tools.repair.stuckFundsHint")}</p>
+          <ul className="tool-list">{stuckFunds.map(stuckMove)}</ul>
+        </ToolCard>
+      )}
+      {stuckShields.length > 0 && (
         <ToolCard title={t("tools.repair.stuckShieldsTitle")} testId="repair-stuck-shields">
           <p className="placeholder-note">{RepairText.stuckShieldsHint(spendsOff)}</p>
-          <ul className="tool-list">
-            {model.stuckShields.map((f) => (
-              <li key={f.step} data-testid={`repair-stuck-${f.step}`}>
-                <span>
-                  {t("tools.repair.shieldLine", {
-                    what: RepairText.shield(f.repair?.mixed ?? false),
-                    detail: f.repair
-                      ? RepairText.shieldRepair(f.repair.mixed, f.repair.inputs, amount(f.repair.totalDuffs), amount(f.repair.feeDuffs), spendsOff)
-                      : f.blocked
-                        ? shieldBlockedText(f.blocked, spendsOff)
-                        : "",
-                  })}
-                </span>
-                <DashButton
-                  variant="tintedBlue"
-                  size="small"
-                  data-testid={`repair-resolve-${f.step}`}
-                  disabled={model.busy || !f.repair}
-                  onClick={() => model.ask("resolveStuck", f)}
-                >
-                  {t("tools.repair.sendCoinsBack")}
-                </DashButton>
-              </li>
-            ))}
-          </ul>
+          <ul className="tool-list">{stuckShields.map(stuckMove)}</ul>
         </ToolCard>
       )}
       {model.stuckUnreadable && (

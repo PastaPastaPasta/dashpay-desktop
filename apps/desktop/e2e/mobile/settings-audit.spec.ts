@@ -15,7 +15,8 @@ test("C-43: Wipe wallet's Continue is off until the sentence is typed, and a pho
   const go = page.getByTestId("settings-wipe-continue");
   await expect(go).toBeDisabled();
   await expect(page.getByTestId("settings-wipe-phrase")).toBeVisible();
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
+  // The fixture's backups are from before its PIN.
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Earlier backup files stay on this device.");
   await expect(page.getByTestId("settings-wipe-keeps-copies")).toHaveCount(0);
   await expect(sheet).not.toContainText("/");
   // The warning still says what goes and that the phrase is the only way back.
@@ -36,12 +37,62 @@ test("Wipe wallet names the keys too where a wallet holds some no phrase brings 
     const { world, emit } = window.__dwFixture!;
     const w = world.wallets[1].summary;
     w.hasMnemonic = false;
+    world.settings.backups = [];
     emit({ kind: "walletCreated", network: world.launch.network.dirName, walletId: w.walletId });
   });
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
 });
+
+test("Remove and Wipe say that backup files may stay where their list could not be read", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+test("an empty list of backups read earlier is no answer once a later read fails", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await page.getByTestId("settings-wipe-sentence").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
+  await page.getByTestId("settings-wipe-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-wipe-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await page.getByTestId("settings-remove-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-remove-sheet")).toHaveCount(0);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+for (const some of [true, false])
+  test(`Wipe says that backup files may stay until their list is read, with ${some ? "some" : "none"} in it`, async ({ page }) => {
+    await openPhone(page, "two-wallets", "light", "&hold=automatic_backups");
+    if (!some) await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-wipe").tap();
+    const keeps = page.getByTestId("settings-wipe-keeps");
+    await expect(keeps).toHaveText("Backup files may stay behind.");
+    await page.evaluate(() => window.__dwFixture!.release("automatic_backups"));
+    if (some) await expect(keeps).toHaveText("Earlier backup files stay on this device.");
+    else {
+      await settle(page);
+      await expect(keeps).toHaveText("Backup files may stay behind.");
+    }
+  });
 
 test("a wallet with a passphrase still names its backups in Wipe wallet", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
@@ -49,6 +100,13 @@ test("a wallet with a passphrase still names its backups in Wipe wallet", async 
   await page.getByTestId("settings-wipe").tap();
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
+});
+
+test("Remove wallet says a passphrase wallet's automatic backups stay", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its automatic backups stay on this device.");
 });
 
 test("Backups shows a PIN wallet its recovery phrase in the place of backup files", async ({ page }) => {
@@ -72,11 +130,13 @@ test("Remove wallet offers a phrase never backed up first, where nothing else br
   await remove(1);
   await page.getByTestId("settings-remove-sheet").waitFor();
   await expect(page.getByTestId("settings-remove-phrase")).toHaveCount(0);
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveCount(0);
   await page.getByTestId("settings-remove-sheet").locator(".sheet-close").tap();
   await remove(0);
   const sheet = page.getByTestId("settings-remove-sheet");
   await expect(sheet).toContainText("You haven't backed up its recovery phrase yet.");
   await expect(sheet).not.toContainText(/or a backup/);
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its earlier backup files stay on this device.");
   await page.getByTestId("settings-remove-phrase").tap();
   await expect(sheet).toHaveCount(0);
   await expect(page.locator('[data-testid^="recovery-"]').first()).toBeVisible();

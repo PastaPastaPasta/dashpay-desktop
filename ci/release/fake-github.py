@@ -4,7 +4,7 @@ $FAKE/state.json.
 
 It follows GitHub's rules where they matter here: a draft or a pre-release is never Latest, published releases are
 immutable, Latest falls back to the newest full release (by our IDs; GitHub goes by the commit's date), and a release
-published without make_latest=false becomes Latest. STALE=N: the N reads of releases after a write answer from before it.
+published without make_latest=false becomes Latest. A write with a conditional header is refused. STALE=N: the N reads of releases after a write answer from before it.
 After every write it appends the state of Latest to $FAKE/history.
 
 Lists of runs start with the newest, and times are whole seconds: all runs that are dispatched here start in the same one.
@@ -204,7 +204,7 @@ def main():
         return
     if args[0] != "api":
         fail(f"unexpected call: {args}")
-    method, path, jq, fields, silent, i = "GET", None, None, {}, False, 1
+    method, path, jq, fields, silent, conditional, i = "GET", None, None, {}, False, False, 1
     while i < len(args):
         a = args[i]
         if a in ("-X", "--jq", "--input", "-f", "-F", "-H"):
@@ -215,7 +215,9 @@ def main():
                 jq = v
             elif a == "--input":
                 fields = json.loads(pathlib.Path(v).read_text())
-            elif a != "-H":
+            elif a == "-H":
+                conditional = conditional or v.lower().startswith("if-")
+            else:
                 k, v = v.split("=", 1)
                 fields[k] = json.loads(v) if a == "-F" else v
             i += 2
@@ -225,6 +227,8 @@ def main():
         elif a != "--paginate":
             path = a.removeprefix("repos/o/r/")
         i += 1
+    if conditional and method != "GET":
+        fail("Conditional request headers are not allowed in unsafe requests unless supported by the endpoint (HTTP 400)")
     parts = path.split("?")[0].split("/")
     out = None
     if method == "GET" and parts[0] == "releases" and parts[1:2] != ["assets"]:
@@ -285,7 +289,7 @@ def main():
     elif parts[:2] == ["actions", "runs"]:
         run = next((r for runs in db["runs"].values() for r in runs if str(r["id"]) == parts[2]), {})
         out = {"jobs": [{"name": n, "conclusion": "success"} for n in run.get(
-            "jobs", ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)"))]}
+            "jobs", ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)", "Regtest suites (T1)"))]}
     elif parts[:2] == ["git", "tags"]:
         out = {"verification": {"verified": bool(db.get("verified"))}}
     elif parts[0] == "git":

@@ -163,14 +163,14 @@ fn base_without_budget(outputs: &[usize]) -> usize {
 
 /// What [`plan`] computes for a fixed input set: the shapes with and
 /// without a change output.
-struct Shapes {
+pub(crate) struct Shapes {
     /// Size with the change output as an explicit output.
-    with_change: usize,
+    pub with_change: usize,
     /// Size with no change output.
-    without_change: usize,
+    pub without_change: usize,
 }
 
-fn shapes(outputs: &[usize], change_len: usize, inputs: usize) -> Shapes {
+pub(crate) fn shapes(outputs: &[usize], change_len: usize, inputs: usize) -> Shapes {
     let mut with = outputs.to_vec();
     with.push(change_len);
     Shapes {
@@ -574,7 +574,7 @@ mod tests {
         let mut builder = TransactionBuilder::new()
             .set_current_height(1000)
             .set_fee_rate(rate1())
-            .set_selection_strategy(SelectionStrategy::LargestFirst)
+            .set_selection_strategy(SelectionStrategy::SmallestFirst)
             .set_change_address(change_address.clone())
             .add_inputs(plan.inputs.clone());
         for (o, amount) in outputs.iter().zip(&plan.amounts) {

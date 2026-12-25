@@ -280,3 +280,101 @@
   gap: var(--dw-space-s);
   padding-top: var(--dw-space-s);
 }
+
+/* ------------------------------------------------------------------ longer languages, a narrow phone, large text */
+
+/* One-line labels whose words are longer than English's: at most the share of the screen's width at which the longest
+   still fits, so only a large text size on a narrow phone reaches it. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.ph-group-title, .page-settings .settings-card-title) {
+  font-size: min(var(--dw-type-footnote-medium-size), 3.75vw);
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) :is(.page-masternodes .tab, .page-masternodes .page-column .segmented > .segment, .marketplace-toolbar .segmented > .segment) {
+  font-size: min(var(--ph-footnote-size), 3.55vw);
+}
+
+[data-layout="compact"]:lang(ru) .page-joinDashPay .top-intro-title {
+  font-size: min(var(--ph-large-title-size), 8.4vw);
+}
+
+[data-layout="compact"]:lang(ru) .more-profile-title {
+  font-size: min(var(--dw-type-title3-medium-size), 5.6vw);
+}
+
+[data-layout="compact"]:is(:lang(ru), :lang(uk)) .page-masternodes .mg-list [data-testid^="mn-row-"] .mg-row-meta {
+  font-size: min(var(--dw-type-footnote-size), 3.7vw);
+}
+
+[data-layout="compact"]:lang(es) .page-masternodes .mg-list [data-testid^="proposal-row-"] > .mg-row-trailing > .chip {
+  font-size: min(var(--dw-type-caption1-medium-size), max(11px, 3.3vw));
+}
+
+/* The top bar's title keeps clear of its buttons; Android's is larger. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .compact-topbar-title {
+  font-size: min(var(--ph-headline-size), 5.1vw);
+}
+
+[data-layout="compact"][data-os="android"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .compact-topbar > .compact-back + .compact-topbar-title {
+  font-size: min(calc(22rem / 16), 6.9vw);
+}
+
+/* Swap: the step's name is whole, "All swaps" under it where both don't fit; and the coin, never over its arrow,
+   goes under the row's words where both don't fit. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-panel-head:has(> .dex-steps) {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-step.is-active {
+  white-space: normal;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .fold-row.ph-item {
+  flex-wrap: wrap;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .fold-row.ph-item > .ph-item-title {
+  flex: 1 1 auto;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .fold-row.ph-item > .ph-item-value {
+  flex: 0 1 auto;
+  max-width: calc(100% - 26px);
+  margin-inline: auto 26px;
+}
+
+/* In the 26 px the coin keeps for it (18 and the row's gap), so it never wraps to a line alone. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .fold-row.ph-item > .ph-item-value + .ph-item-chevron {
+  margin-inline-start: -26px;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .dex-fold-asset {
+  white-space: normal;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-swap .dex-picker-wrap .fold-row-title {
+  font-size: min(var(--dw-type-body-size), 4.75vw);
+}
+
+/* The recovery phrase's one German word, with the row's chevron after it. */
+[data-layout="compact"]:lang(de) .page-settings .settings-card [data-testid$="-phrase"] > .ph-item-title {
+  font-size: min(var(--dw-type-body-size), 5vw);
+}
+
+/* A tile's name takes a second line. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .money-product-title {
+  font-size: min(var(--ph-caption-size), 3.9vw);
+  text-align: center;
+  white-space: normal;
+}
+
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ko), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) .page-masternodes .mg-list [data-testid^="proposal-row-"] :is(.mg-row-title, .mg-row-line > .mg-row-you) {
+  overflow-wrap: anywhere;
+  white-space: normal;
+}
+
+/* A history row's title beside a wide amount: more lines before it is cut. No hyphens: a username may be in
+   it. */
+[data-layout="compact"]:is(:lang(de), :lang(es), :lang(fr), :lang(it), :lang(ja), :lang(pl), :lang(pt), :lang(ru), :lang(tr), :lang(uk)) [data-testid^="tx-"] > .tx-row-text > .tx-row-title {
+  -webkit-line-clamp: 4;
+  line-clamp: 4;
+}

@@ -1,6 +1,6 @@
 // A phone's amounts with the unit: `text`, short (`Display.brief`), and whether it dropped digits; `whole`,
 // every duff with trailing zeros trimmed (`Display.exact`), for money leaving the wallet. `null` in a window,
-// which shows every amount exactly.
+// which writes its amounts itself.
 
 import { useContext, useMemo } from "react";
 import { LaunchContext } from "../app/launch";
@@ -18,7 +18,6 @@ export function usePhoneAmount(): PhoneAmount | null {
   const discreet = useUi((s) => s.discreet);
   return useMemo(() => {
     if (!compact || !network) return null;
-    // The device's own rules, as the callers' figures: a narrow window shortens nothing.
     const shown = display({ unit, decimalDigits }, network);
     return (duffs: number) => {
       if (discreet) return { text: shown.masked(), exact: true, whole: shown.masked() };

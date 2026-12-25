@@ -18,6 +18,7 @@ import { home } from "./catalog/home";
 import { lock } from "./catalog/lock";
 import { marketplace } from "./catalog/marketplace";
 import { masternodes } from "./catalog/masternodes";
+import { native } from "./catalog/native";
 import { network } from "./catalog/network";
 import { notifications } from "./catalog/notifications";
 import { onboarding } from "./catalog/onboarding";
@@ -26,8 +27,10 @@ import { platform } from "./catalog/platform";
 import { rates } from "./catalog/rates";
 import { receive } from "./catalog/receive";
 import { routes } from "./catalog/routes";
+import { services } from "./catalog/services";
 import { settings } from "./catalog/settings";
 import { shell } from "./catalog/shell";
+import { signing } from "./catalog/signing";
 import { storeUpgrade } from "./catalog/storeUpgrade";
 import { tokens } from "./catalog/tokens";
 import { tools } from "./catalog/tools";
@@ -48,6 +51,7 @@ export const en = {
   onboarding,
   dex,
   giftCards,
+  services,
   explore,
   walletconnect,
   home,
@@ -56,6 +60,7 @@ export const en = {
   pay,
   coins,
   platform,
+  signing,
   contacts,
   dashpay,
   coinjoin,
@@ -65,4 +70,5 @@ export const en = {
   masternodes,
   tools,
   transfer,
+  native,
 } as const satisfies Tree;
