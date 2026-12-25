@@ -1588,7 +1588,8 @@ export function resetChainData(answer: WifiAnswer | null): Promise<null> {
 /**
  * Edits a wallet's birth height. Lower than its filter checkpoint: a
  * rescan of the wallet from `height` is scheduled. Above the known
- * tip: `height_out_of_range`.
+ * tip: `height_out_of_range`. `answer`: to "Wait for Wi-Fi?", if a phone
+ * asked, as in `resetChainData`.
  */
 export function setBirthHeight(walletId: string, height: number, answer: WifiAnswer | null): Promise<null> {
   return invoke<null>("set_birth_height", { walletId, height, answer });
