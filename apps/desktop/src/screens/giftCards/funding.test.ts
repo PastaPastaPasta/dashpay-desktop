@@ -699,12 +699,31 @@ describe("a payment whose app closed while its Dash moved", () => {
     await expect(estimateWithShielded(unread({ purchaseMoves: vi.fn().mockRejectedValue(locked) }), WALLET_A, short, spec(), ORDER)).rejects.toBe(locked);
   });
 
+  it.each(["vault.locked", "network_not_open", "shielded.store_closed"] as const)("says %s where neither the moves nor the status can be read, not that the Dash wallet falls short", async (code) => {
+    const moves = appError(code);
+    const status = appError(code);
+    const read = (purchaseMoves: unknown, shieldedStatus: unknown, refusal: unknown = noCoins) =>
+      expect(estimateWithShielded(api({ purchaseMoves: vi.fn().mockRejectedValue(purchaseMoves), shieldedStatus: vi.fn().mockRejectedValue(shieldedStatus) }), WALLET_A, vi.fn().mockRejectedValue(refusal), spec(), ORDER)).rejects;
+    await read(moves, status).toBe(moves);
+    // One of the two reads is enough to know it.
+    await read(moves, appError("storage")).toBe(moves);
+    await read(appError("storage"), status).toBe(status);
+    // A payment refused for another reason keeps that one.
+    const cancelled = appError("send.cancelled");
+    await read(moves, status, cancelled).toBe(cancelled);
+    // Shielded that is not active has moved nothing.
+    await expect(estimateWithShielded(api({ purchaseMoves: vi.fn().mockRejectedValue(moves), shieldedStatus: vi.fn(async () => ({ active: false }) as ShieldedStatus) }), WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), ORDER)).rejects.toBe(noCoins);
+  });
+
   it("keeps the payment's own refusal where no move can be on its way, or it is no shortfall", async () => {
     const unread = (over = {}) => api({ purchaseMoves: vi.fn().mockRejectedValue(appError("storage")), ...over });
     const refusedWith = (a: ReturnType<typeof api>, e: unknown) => expect(estimateWithShielded(a, WALLET_A, vi.fn().mockRejectedValue(e), spec(), ORDER)).rejects.toBe(e);
     await refusedWith(unread({ shieldedStatus: vi.fn(async () => status({ active: false })) }), noCoins);
     await refusedWith(unread({ shieldedStatus: vi.fn(async () => null) }), noCoins);
-    await refusedWith(unread({ shieldedStatus: vi.fn().mockRejectedValue(appError("platform.signer_unavailable")) }), noCoins);
+    // A missing signer says nothing of what is on its way.
+    const signer = vi.fn().mockRejectedValue(appError("platform.signer_unavailable"));
+    await refusedWith(unread({ shieldedStatus: signer }), noCoins);
+    await refusedWith(unread({ purchaseMoves: signer, shieldedStatus: signer }), noCoins);
     await refusedWith(unread(), appError("send.cancelled"));
     // Read, and nothing on its way: a balance still confirming is said as before.
     await refusedWith(api({ shieldedStatus: vi.fn(async () => status({ balance: "0" })) }), noCoins);

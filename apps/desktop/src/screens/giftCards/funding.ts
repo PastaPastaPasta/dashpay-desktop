@@ -128,8 +128,12 @@ function sent(who: string, duffs: number, available: bigint) {
 
 type OrderApi = Pick<Backend, "purchaseMoves" | "stopPurchaseMoves">;
 
-/** Refusals that say themselves what to do, where trying again would not help. */
-const OWN_WORDS = ["vault.locked", "platform.signer_unavailable", "network_not_open", "shielded.store_closed"] as const;
+/** The wallet is locked or closed, or its Shielded data is: any read says so, whatever the wallet holds. */
+const CLOSED = ["vault.locked", "network_not_open", "shielded.store_closed"] as const;
+
+/** Refusals that say themselves what to do, where trying again would not help. A missing signer is about the wallet's
+ * keys, not a closed wallet: where the status can't be read either, a payment's own refusal stands. */
+const OWN_WORDS = [...CLOSED, "platform.signer_unavailable"] as const;
 
 /** An order's earlier moves could not be read or given up, before this payment moved or paid anything. */
 function unchecked(e: unknown): never {
@@ -318,7 +322,7 @@ const PASSING = ["storage", "internal", "platform.unavailable"] as const;
 /** `estimate`'s answer, or where the Dash wallet falls short and Shielded covers it, the payment as the review
  * shows it (`estimateFunded`). `purchase`: the order paid, whose moves count. Where they can't be read, a Dash wallet
  * that falls short may still have Dash of theirs on its way: that is said, not the shortfall, unless
- * Shielded is not active, so that nothing can have moved from it. */
+ * Shielded is not active. A wallet that locked or closed at either read says so. */
 export async function estimateWithShielded(api: FundingApi & OrderApi, walletId: string, estimate: (spec: DraftSpec) => Promise<TxEstimate>, spec: DraftSpec, purchase?: PurchaseIntent): Promise<FundedEstimate> {
   let refusal: unknown;
   const ask = async (): Promise<{ paid: TxEstimate } | { refused: true }> => {
@@ -331,8 +335,16 @@ export async function estimateWithShielded(api: FundingApi & OrderApi, walletId:
   };
   const read = await withMoves(api, walletId, purchase, ask).catch(async (unread: unknown) => {
     const amount = fundableAmount(spec);
-    const short = amount !== null && paymentShortfall(refusal, amount) !== null;
-    if (short && (await api.shieldedStatus(walletId).then((s) => s?.active === true, (e: unknown) => PASSING.some((c) => hasCode(e, c))))) throw unread;
+    if (amount === null || paymentShortfall(refusal, amount) === null) return null;
+    const active = await api.shieldedStatus(walletId).then(
+      (s) => s?.active === true,
+      (e: unknown) => {
+        const closed = [unread, e].find((read) => CLOSED.some((c) => hasCode(read, c)));
+        if (closed) throw closed;
+        return PASSING.some((c) => hasCode(e, c));
+      },
+    );
+    if (active) throw unread;
     return null;
   });
   if (read && "paid" in read.answer) return read.answer.paid;
