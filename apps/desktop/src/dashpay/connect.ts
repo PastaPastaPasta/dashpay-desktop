@@ -121,6 +121,7 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
 /** What a refusal says, for the window's network `network` (a directory name). */
 export function connectErrorText(e: unknown, network: string, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.connect.err.check");
+  if (e.code === "signer.no_secret") return t("home.keysFirst");
   if (e.code === "platform.restored") return t("dashpay.connect.err.platformRestored");
   if (e.code === "platform.unavailable") return t("dashpay.connect.err.platformUnavailable");
   if (e.code === "connect.network" && e.data?.kind === "connectNetwork")

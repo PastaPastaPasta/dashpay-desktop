@@ -687,6 +687,12 @@ fn install_mark(dir: &Path) -> Result<[u8; pin_unlock::MARK_LEN], DeviceStoreErr
     Ok(mark)
 }
 
+/// Whether `dir` has its install mark. Never makes one: a phone backup leaves the mark out, so data
+/// with no mark came out of one, and the phone it is on now never had the PIN's key.
+pub(crate) fn has_install_mark(dir: &Path) -> bool {
+    std::fs::read(dir.join(MARK_FILE)).is_ok_and(|bytes| bytes.len() == pin_unlock::MARK_LEN)
+}
+
 fn keep_out_of_backups(path: &Path) {
     if let Err(e) = exclude_from_backup(path) {
         tracing::warn!(error = %e, "the PIN install mark may be backed up");
@@ -951,6 +957,12 @@ pub struct DeviceUnlockStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub new_pin_due: Option<bool>,
+    /// The wallet is locked, the phone lost its PIN's key, and no recovery
+    /// phrase in it is backed up: the vault can give way to an empty one
+    /// (`startOverWithPin`).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub start_over_due: Option<bool>,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -1376,6 +1388,7 @@ impl DeviceUnlock {
                     pin_reason,
                     pin_unknown,
                     new_pin_due: None,
+                    start_over_due: None,
                 });
             }
         }
@@ -1414,6 +1427,7 @@ impl DeviceUnlock {
             pin_reason,
             pin_unknown,
             new_pin_due: None,
+            start_over_due: None,
         })
     }
 
@@ -1443,6 +1457,15 @@ impl DeviceUnlock {
             None => store.confirm(&prompt),
         })
         .await
+    }
+
+    /// The phone has a lock of its own that this app can ask. [`Self::confirm_owner`] alone lets a
+    /// phone without one through.
+    pub(crate) async fn require_phone_lock(&self) -> Result<(), AppError> {
+        match self.availability().await?.reason {
+            None => Ok(()),
+            Some(reason) => Err(DeviceStoreError::Unavailable(reason).into()),
+        }
     }
 
     /// `secret` in a new `kind` slot, after the prompt; returns its label.
@@ -2171,6 +2194,20 @@ impl DeviceUnlock {
         pin: &str,
     ) -> Result<String, AppError> {
         self.write_pin(dir, None, None, secret, pin, PinMark::Superseding)
+            .await
+    }
+
+    /// [`Self::create_pin`] in a `turn` the caller already has.
+    pub(crate) async fn create_pin_replacing(
+        &self,
+        _turn: &PinTurn<'_>,
+        dir: &Path,
+        previous: Option<Slot>,
+        replaces: Option<&[u8]>,
+        secret: &DeviceSecret,
+        pin: &str,
+    ) -> Result<String, AppError> {
+        self.write_pin(dir, previous, replaces, secret, pin, PinMark::Unmarked)
             .await
     }
 

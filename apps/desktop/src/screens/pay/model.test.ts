@@ -844,6 +844,10 @@ describe("Choose coins' Select all", () => {
     expect(selectAllCoins([...mixed, ...plain], [key(11)])).toEqual({ none: false, next: [key(11), key(0), key(1)] });
   });
 
+  it("leaves out what else is on the CoinJoin account: the payment refuses it", () => {
+    expect(selectAllCoins([coin(5, { coinjoinAccount: true }), ...plain], [])).toEqual({ none: false, next: [key(0), key(1)] });
+  });
+
   it("clears every visible coin once it has nothing left to take, and no hidden one", () => {
     expect(selectAllCoins([...mixed, ...plain], [key(0), key(11), key(1)])).toEqual({ none: true, next: [] });
     expect(selectAllCoins([plain[0]], [key(0), key(1)])).toEqual({ none: true, next: [key(1)] });

@@ -685,12 +685,12 @@ export function Pay({
     : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
-  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
+  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins, routeConfirm !== null);
   const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource, coinsChosen) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -1167,7 +1167,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
@@ -1198,7 +1198,7 @@ export function Pay({
                     <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
                   </div>
                 ) : (
-                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 )}
               </section>
             )}

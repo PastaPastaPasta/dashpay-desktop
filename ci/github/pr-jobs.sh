@@ -29,6 +29,7 @@ readers() {
     apps/desktop/src/api/generated/* | apps/desktop/src/fixture/handlers.ts) echo dw-app ;;
     apps/desktop/src/fixture/vectors/*) echo dw-app dw-engine ;;
     apps/desktop/src/dashpay/editProfile.ts | docs/contracts/*) echo dw-engine ;;
+    apps/desktop/src/i18n/catalog/onboarding.ts) echo dw-vault ;;
     docs/design/E0-13-facade-coverage.md) echo dw-app ;;
     docs/release/*.asc | docs/release/signing-identities.json) echo dw-app dw-update-manifest ;;
     rust/crates/dw-store-upgrade/data/* | rust/crates/dw-uri/testdata/app_connect/*) echo dw-engine ;;

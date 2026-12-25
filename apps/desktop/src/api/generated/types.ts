@@ -1699,7 +1699,13 @@ pinUnknown: boolean,
  * recovery phrase was never backed up: a new PIN can be set now
  * (`replaceLostPin`), and after the next lock nothing opens it.
  */
-newPinDue?: boolean, };
+newPinDue?: boolean,
+/**
+ * The wallet is locked, the phone lost its PIN's key, and no recovery
+ * phrase in it is backed up: the vault can give way to an empty one
+ * (`startOverWithPin`).
+ */
+startOverDue?: boolean, };
 
 export type DexAsset = {
 /**
@@ -6740,6 +6746,11 @@ coinjoinDenominated: boolean,
  * Completed mixing rounds; `null` when not denominated or unknown.
  */
 coinjoinRounds: number | null,
+/**
+ * On the CoinJoin account: a payment from coins picked by hand refuses
+ * it. It takes a denomination that is on an ordinary account.
+ */
+coinjoinAccount: boolean,
 /**
  * Spendable now: mature, not locked or reserved, keys available.
  */

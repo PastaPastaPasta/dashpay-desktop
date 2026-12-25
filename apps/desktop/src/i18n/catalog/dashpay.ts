@@ -303,7 +303,8 @@ export const dashpay = {
     },
     watchOnly: "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
     trezor: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
-    "watchOnly@mobile": "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this device.",
+    /** Also for a wallet whose keys this phone lost, with a username under way. */
+    "watchOnly@mobile": "Add this wallet's keys to join DashPay or to finish joining. Never enter a hardware wallet's recovery words on this device.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
     shieldedReadiness: {

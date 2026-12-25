@@ -237,6 +237,8 @@ export interface CreditsInputs {
   /** The display's mask for a hidden amount. */
   masked: string;
   discreet: boolean;
+  /** The wallet's keys are not on this device: no top-up can be signed. */
+  keyless?: boolean;
 }
 
 /** A row of the wallet that belongs to `main`: by its identity id, else by its index. */
@@ -280,7 +282,7 @@ export function creditsModel(main: IdentitySummary, i: CreditsInputs): CreditsMo
     .filter(ofIdentity(main))
     .map((s): StuckRow => ({ step: s.step, title: s.state === "willBeSent" ? PROFILE_COPY.stuck.willBeSent : PROFILE_COPY.stuck.maybeSent, text: PROFILE_COPY.stuck.text }));
   // A stuck funding or a pending lock refuses the next top-up (m4 §2.8): say so before Confirm.
-  const reason = stuck.length > 0 ? stuck[0].title : pending.length > 0 ? PROFILE_COPY.credits.pendingFirst : i.toppingUp ? PROFILE_COPY.credits.toppingUp : null;
+  const reason = i.keyless ? t("home.keysFirst") : stuck.length > 0 ? stuck[0].title : pending.length > 0 ? PROFILE_COPY.credits.pendingFirst : i.toppingUp ? PROFILE_COPY.credits.toppingUp : null;
   return {
     level,
     figure,

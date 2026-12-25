@@ -86,6 +86,9 @@ export function notSelectable(u: Utxo): string | null {
   return t("pay.notSelectable.notSpendable");
 }
 
+/** Why a payment from chosen coins can't take a coin: Send's list doesn't offer what the payment refuses. */
+export const notPayable = (u: Utxo): string | null => (u.coinjoinAccount ? t("components.coins.coinjoin") : notSelectable(u));
+
 /** A coin Select all and an address's row take: one not locked yet (someone else's payment still
  * confirming) is ticked on its own, as Dash Core's coin control never lists it. */
 export function bulkSelectable(u: Utxo): boolean {
@@ -99,7 +102,7 @@ export function bulkSelectable(u: Utxo): boolean {
 export function selectAllCoins(visible: readonly Utxo[], selected: readonly string[]): { none: boolean; next: string[] | null } {
   const chosen = new Set(selected);
   const shown = new Set(visible.map((u) => outpointKey(u.outpoint)));
-  const taken = visible.filter((u) => bulkSelectable(u) && !u.coinjoinDenominated).map((u) => outpointKey(u.outpoint));
+  const taken = visible.filter((u) => bulkSelectable(u) && !u.coinjoinDenominated && !u.coinjoinAccount).map((u) => outpointKey(u.outpoint));
   const none = taken.every((key) => chosen.has(key)) && selected.some((key) => shown.has(key));
   if (none) return { none, next: selected.filter((key) => !shown.has(key)) };
   return { none, next: taken.length === 0 ? null : [...new Set([...selected, ...taken])] };

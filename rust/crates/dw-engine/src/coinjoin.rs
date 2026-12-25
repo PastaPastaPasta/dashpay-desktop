@@ -2101,6 +2101,20 @@ impl NetworkSession {
         .await
     }
 
+    /// [`Self::stop_mixing`] for every wallet of a vault that locks for good.
+    pub(crate) async fn stop_all_mixing(self: &Arc<Self>) -> Result<(), EngineError> {
+        let this = Arc::clone(self);
+        self.on_runtime(async move {
+            let wallets: Vec<WalletId> = this.coinjoin.mixers().keys().copied().collect();
+            for wallet_id in wallets {
+                this.halt_mixing(wallet_id, StopReason::VaultLocked);
+                this.refresh_coinjoin_status(wallet_id).await;
+            }
+            Ok(())
+        })
+        .await
+    }
+
     /// Stops a wallet's loop and sessions and records why.
     pub(crate) fn halt_mixing(&self, wallet_id: WalletId, reason: StopReason) {
         let collateral: Vec<(SpendOwner, Vec<OutPoint>)>;

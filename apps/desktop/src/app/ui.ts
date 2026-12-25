@@ -150,7 +150,7 @@ export interface UiState {
   /** Forgot passphrase is open (U-02 D11). Not a dialog: it starts on the lock screen and
    * stays open after the recovery unlocks the vault, to say what happened. */
   forgotPassphrase: boolean;
-  /** The lock screen's sheet for a wallet whose key the phone lost and that has no recovery phrase. */
+  /** Start over is open: like Forgot passphrase, over the lock screen and then over the open wallet. */
   startOver: boolean;
   /** Settings ▸ Wipe is open: onboarding stays closed while the wipe runs and while its sheet
    * reports a stop, so a vault that could not be deleted is said, not covered (U-04 D33). */

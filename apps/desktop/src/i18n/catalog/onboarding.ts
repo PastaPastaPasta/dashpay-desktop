@@ -308,7 +308,7 @@ export const onboarding = {
     /** A phone whose build makes PIN wallets resets to a new PIN. */
     titlePin: "Reset PIN",
     resetPin: "Your PIN was reset.",
-    resettingPin: "Resetting the PIN…",
+    resettingPin: "Resetting the PIN. This can take a few minutes on a poor connection.",
     prompt: "Enter the recovery phrase of one of your wallets.",
     reset: "Your passphrase was reset.",
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
@@ -319,15 +319,30 @@ export const onboarding = {
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
     unnamedWallet: "Wallet {id}",
-    resetting: "Resetting the passphrase…",
+    resetting: "Resetting the passphrase. This can take a few minutes on a poor connection.",
     unavailable: "There's no wallet here to recover.",
+    "unavailable@mobile": "There's no wallet here to recover. To set a new PIN, delete the app and its data, install it again and add your wallet. This removes every wallet, masternode key, backup and gift card in the app.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
   },
-  /** A phone that lost a wallet's key, and no recovery phrase to restore it with. */
+  /** A phone that lost a wallet's key, and no recovery phrase at hand: an empty vault takes the old one's place. */
   startOver: {
-    /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
+    title: "Start over",
+    /** The lock screen's second way, under "Restore with recovery phrase". */
     open: "No recovery phrase?",
+    lead: "This phone lost the key to your wallet. You can go on with a new PIN and add your wallet again.",
+    safe: "Your Dash isn't lost. You still see your balance and can receive.",
+    keys: "To pay again, see your gift cards and swaps, or finish transfers under way, you need the wallet's file, keys or recovery phrase. Without one of them, nobody can move the Dash.",
+    gone: "These don't come back: masternode keys you added by hand, unused invitation links, and who your Shielded payments went to, with their messages.",
+    kept: "The old wallet data stays on this phone until you wipe the wallet.",
+    lockFirst: "Set a screen lock in your phone's settings first.",
+    /** The phone's lock can't be asked, perhaps only for now. */
+    notNow: "This phone's lock can't be checked right now. Close this and try again later.",
+    working: "Starting over. This can take a few minutes on a poor connection.",
+    done: "Your new PIN is set. Add your wallet's file or recovery phrase to pay again. Single keys go in under Settings ▸ Backups.",
+    later: "Later",
+    add: "Add wallet",
+    /** The four texts of the sheet where the app can't start over: a phrase was backed up, or the phone can't be asked. */
     needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
     /** The way that deletes nothing comes first. */
     byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",

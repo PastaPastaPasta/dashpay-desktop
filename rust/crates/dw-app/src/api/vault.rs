@@ -371,6 +371,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: `WalletSummary.watchOnly` and `LockStatus.walletsWithSecrets` report it",
     ),
     (
+        "Vault::holds_nothing",
+        "internal: whether an open vault whose key the phone lost takes a new PIN; `device_unlock_status` reports that as `newPinDue`",
+    ),
+    (
         "Vault::has_wallet_mnemonic",
         "internal: `WalletSummary.hasMnemonic` reports it",
     ),
@@ -1111,14 +1115,52 @@ async fn was_pin_wallet(state: &AppState, session: &NetworkSession) -> bool {
 /// See [`WayBackIn`]. No prompt; an answer to act on is read under the
 /// [`PinLimit`]. A key whose state can't be read is not lost.
 async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBackIn, AppError> {
+    let (pin, key) = vault_key(state, session).await?;
+    match key {
+        VaultKey::Held => return Ok(WayBackIn::Open),
+        VaultKey::Unreadable => return Ok(WayBackIn::Phrase),
+        VaultKey::Lost => {}
+    }
+    let status = session.vault().status();
+    // A lock the phone has but this app can't ask leaves out the one proof of who sets the PIN.
+    let asks = matches!(
+        state.device.availability().await?.reason,
+        None | Some(DeviceUnavailableReason::NoSecureLockScreen)
+    );
+    // A vault that holds nothing has nothing to keep from whoever holds the phone.
+    let certain = status.state == dw_vault::LockState::Unlocked
+        && asks
+        && !pin.as_ref().is_some_and(|pin| state.device.may_be_spent(pin))
+        && (session.vault().holds_nothing()
+            || a_phrase_is_pending(
+                session,
+                was_pin_wallet(state, session).await,
+                state.device.new_pin_stays(session),
+            ));
+    Ok(if certain { WayBackIn::NewPin } else { WayBackIn::Phrase })
+}
+
+/// What the phone says of the key that opens the session's vault, without a prompt.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum VaultKey {
+    Held,
+    /// The PIN's key and its biometric item's, or the device slot's, is gone for good. A key whose
+    /// state can't be read is not lost: that is the error.
+    Lost,
+    /// The file that names the slot can't be read.
+    Unreadable,
+}
+
+/// See [`VaultKey`], with the vault's PIN slot.
+async fn vault_key(state: &AppState, session: &NetworkSession) -> Result<(Option<Slot>, VaultKey), AppError> {
     let unreadable = |e: &AppError| e.code_str() == AppCode::DeviceUnlockKeyLost.as_str();
     let kept = state.device.kept_way(session);
     if matches!(kept, Some(KeptWay::Phrase { .. })) {
-        return Ok(WayBackIn::Phrase);
+        return Ok((None, VaultKey::Unreadable));
     }
     let pin = match pin_slot(state, session).await {
         Ok(slot) => slot,
-        Err(e) if unreadable(&e) => return Ok(WayBackIn::Phrase),
+        Err(e) if unreadable(&e) => return Ok((None, VaultKey::Unreadable)),
         Err(e) => return Err(e),
     };
     let awaited = kept.is_some() || state.device.awaits_new_pin(session).is_some();
@@ -1138,24 +1180,55 @@ async fn way_back_in(state: &AppState, session: &NetworkSession) -> Result<WayBa
         None => match device_slot(state, session).await {
             Ok(Some(device)) => key_is_lost(state, &device).await,
             Ok(None) => awaited,
-            Err(e) if unreadable(&e) => return Ok(WayBackIn::Phrase),
+            Err(e) if unreadable(&e) => return Ok((None, VaultKey::Unreadable)),
             Err(e) => return Err(e),
         },
     };
-    if !lost {
-        return Ok(WayBackIn::Open);
+    Ok((pin, if lost { VaultKey::Lost } else { VaultKey::Held }))
+}
+
+/// Whether the phone lost a PIN wallet's key, and the vault may give way to an empty one with nothing
+/// but the phone's own lock and a new PIN: `Ok`, or why not. Strict wherever it can't be told that the
+/// phone, not wrong PINs, took the key:
+/// - wrong PINs delete it only while every phrase is backed up, so every wallet's must be recorded as
+///   not backed up. Whoever has one that is restores with it instead, which does the same;
+/// - the last attempt was not made in this process, and no change that failed took the index with it;
+/// - the app's data did not come out of a phone backup, which leaves the install mark behind.
+async fn start_over_allowed(state: &AppState, session: &NetworkSession) -> Result<(), AppError> {
+    if state.device.kept_way(session).is_some() {
+        return Err(restore_needed());
     }
-    let status = session.vault().status();
-    // A lock the phone has but this app can't ask leaves out the one proof of who sets the PIN.
-    let asks = matches!(
-        state.device.availability().await?.reason,
-        None | Some(DeviceUnavailableReason::NoSecureLockScreen)
-    );
-    let certain = status.state == dw_vault::LockState::Unlocked
-        && asks
-        && !pin.as_ref().is_some_and(|pin| state.device.may_be_spent(pin))
-        && a_phrase_is_pending(session, was_pin_wallet(state, session).await, state.device.new_pin_stays(session));
-    Ok(if certain { WayBackIn::NewPin } else { WayBackIn::Phrase })
+    let (pin, key) = vault_key(state, session).await?;
+    let pin = match (pin, key) {
+        (Some(pin), VaultKey::Lost) => pin,
+        (Some(pin), VaultKey::Held) => {
+            // A store that can't say is its own error, not a PIN that works.
+            state.device.key_state(&pin).await?;
+            return Err(pin_required());
+        }
+        _ => return Err(restore_needed()),
+    };
+    let status: LockStatus = session.vault().status().into();
+    let wallets = &status.wallets_with_secrets;
+    // One that still mixes counts as locked: `NetworkSession::start_over` locks it fully first.
+    let certain = session.vault().lock_state() != dw_vault::LockState::Unlocked
+        && !state.device.may_be_spent(&pin)
+        && crate::device_unlock::has_install_mark(session.data_dir())
+        && (wallets.is_empty()
+            || crate::phrase_backup::read(session.data_dir())
+                .is_ok_and(|facts| !facts.phrase_only && wallets.iter().all(|w| facts.of(w) == Some(PhraseBackup::Pending))));
+    if certain { Ok(()) } else { Err(restore_needed()) }
+}
+
+/// Before a PIN item is read or made on data that has no install mark, which makes one: such data came
+/// out of a phone backup, and its record may be older than a phrase check ([`start_over_allowed`]).
+/// `phraseOnly` keeps that, until the PIN is given.
+fn keep_missing_mark(session: &NetworkSession, limit: &PinLimit<'_>) -> Result<(), AppError> {
+    let dir = session.data_dir();
+    if crate::device_unlock::has_install_mark(dir) || session.vault().holds_nothing() {
+        return Ok(());
+    }
+    crate::phrase_backup::set_phrase_only(dir, true, limit).map_err(|e| EngineError::Storage(e).into())
 }
 
 /// Whether the record says of a wallet in the vault that its recovery phrase
@@ -1269,6 +1342,7 @@ async fn pin_secret(
     if !crate::pin_unlock::well_formed(&pin) {
         return Err(AppError::app(AppCode::PinRejected, "a PIN is six or four digits"));
     }
+    keep_missing_mark(session, turn.limit())?;
     let cap = saved_pin_cap(session, turn.limit());
     match state.device.pin_attempt(&turn, &slot, pin, cap).await {
         Ok(secret) => {
@@ -1618,6 +1692,9 @@ async fn device_unlock_status_of(
     }
     // Only a lost key or a failed save makes one due: a healthy wallet's status asks nothing more.
     let asks = device.key_lost || state.device.settled(session).is_err();
+    if status.state != dw_vault::LockState::Unlocked && device.key_lost && device.pin {
+        device.start_over_due = start_over_allowed(state, session).await.is_ok().then_some(true);
+    }
     if status.state == dw_vault::LockState::Unlocked && asks {
         // Whatever can't be read here leaves the rest of the status as it is.
         match way_back_in(state, session).await {
@@ -2559,11 +2636,16 @@ commands! {
         };
         let limit = state.device.pin_limit().await;
         let status: LockStatus = session.vault().status().into();
+        // A PIN wallet is made with its record: one with none lost it, and it may have said that
+        // every phrase is backed up.
+        let gone = !status.wallets_with_secrets.is_empty()
+            && pin_slot(&state, &session).await.map_or(true, |pin| pin.is_some());
         let facts = crate::phrase_backup::migrate(
             session.data_dir(),
             &status.wallets_with_secrets,
             &later,
             unlisted,
+            gone,
             &limit,
         )
         .map_err(|e| AppError::new(EngineCode::Internal, e))?;
@@ -2696,17 +2778,20 @@ commands! {
     /// Deletes the vault once it holds no secrets (`vault.not_empty`): the
     /// last step of "Delete All" after every wallet was removed. The
     /// credential must be the passphrase on an encrypted vault. Idempotent.
-    #[facade("NetworkSession::revoking_vault_op", "Vault::destroy")]
+    /// On a phone the kept copies of earlier vaults go too: the app has no way
+    /// to open one there.
+    #[facade("NetworkSession::revoking_vault_op", "Vault::destroy", "Vault::destroy_with_copies")]
     fn destroy_vault(state, credential: CredentialSpec) -> LockStatus {
         let credential = CredentialInput::from(credential);
         let session = state.session().await?;
         let _changes = state.device.changes().await;
         let credential = credential.resolve(&state, &session, &[GrantPurpose::Wipe], None).await?;
         let device = credential.device_slot().cloned();
+        let on_phone = state.device.on_phone().await;
         let status = session
             .revoking_vault_op(RevokeCause::Lock, move |v| {
                 credential.check_vault(v)?;
-                v.destroy(credential.as_credential())
+                if on_phone { v.destroy_with_copies(credential.as_credential()) } else { v.destroy(credential.as_credential()) }
             })
             .await;
         let status = match (status, device) {
@@ -3412,6 +3497,9 @@ commands! {
             Err(e) => return Err(e),
         };
         let before = session.vault().vault_id();
+        let limit = state.device.pin_limit().await;
+        keep_missing_mark(&session, &limit)?;
+        drop(limit);
         let secret = DeviceSecret::generate()?;
         let label = match state
             .device
@@ -3453,6 +3541,79 @@ commands! {
         Ok(VaultRecovery {
             status: session.vault().status().into(),
             wallets_without_secrets: lost.iter().map(hex::encode).collect(),
+        })
+    }
+
+    /// Start over: the phone lost a PIN wallet's key and no phrase in the
+    /// vault is backed up (`startOverDue` in the status). The vault gives way
+    /// to an empty one under a new secret sealed under `pin`, and the old file
+    /// is kept aside; every wallet is listed in the result and watch-only
+    /// until its file, keys or phrase is imported. `app.pin_required` while
+    /// the wallet still opens, `app.restore_needed` wherever it can't be told
+    /// that the phone lost the key. The phone's own lock is asked first (one
+    /// system prompt); without one it is `app.device_unlock_unavailable`. The
+    /// vault file changes only when the new one is in place.
+    #[facade("NetworkSession::start_over", "Vault::start_over")]
+    fn start_over_with_pin(state, pin: String, prompt: DevicePrompt) -> VaultRecovery {
+        let pin = Zeroizing::new(pin);
+        check_new_pin(&pin)?;
+        let session = state.session().await?;
+        let _changes = state.device.changes().await;
+        settled(&state, &session).await?;
+        let limit = state.device.pin_limit().await;
+        start_over_allowed(&state, &session).await?;
+        drop(limit);
+        state.device.require_phone_lock().await?;
+        state.device.confirm_owner(prompt).await?;
+        // The prompt may have been up for long: all of it is read again, and holds to the end.
+        let turn = state.device.pin_turn().await;
+        start_over_allowed(&state, &session).await?;
+        state.device.require_phone_lock().await?;
+        let dir = session.data_dir().to_owned();
+        let before = session.vault().vault_id();
+        let previous = pin_slot(&state, &session).await?;
+        // The lost PIN's, and one an earlier start over or restore that stopped left pending.
+        let old = match &before {
+            Some(vault_id) => state.device.pin_slots_to_replace(&dir, vault_id).await?,
+            None => Vec::new(),
+        };
+        // As for a new vault: a wallet added to it is pending until its check.
+        crate::phrase_backup::mark_migrated(&dir, turn.limit()).map_err(EngineError::Storage)?;
+        let secret = DeviceSecret::generate()?;
+        let label = state.device.create_pin_replacing(&turn, &dir, previous, before.as_deref(), &secret, &pin).await?;
+        // Read back before the vault goes by it: nothing else will open the new one.
+        if let Err(e) = state.device.reads_back(&turn, &label, &pin, &secret).await {
+            state.device.abandon(&dir, SlotKind::Pin, label).await;
+            return Err(e);
+        }
+        drop(pin);
+        let replaced = session.start_over(secret.passphrase()).await.map_err(AppError::from);
+        drop(secret);
+        let wallets = match (replaced, session.vault().vault_id()) {
+            (result, Some(vault_id)) if before.as_ref() != Some(&vault_id) => {
+                if state.device.commit(&dir, SlotKind::Pin, label, vault_id).await {
+                    for old in &old {
+                        state.device.drop_slot(old).await;
+                    }
+                }
+                forget_device(&state, &session, &[SlotKind::Device, SlotKind::Biometric, SlotKind::PinBiometric]).await;
+                forget_set_aside(&state, &session).await;
+                result?
+            }
+            (Err(e), _) if may_have_written(&e) => {
+                tracing::warn!(error = %e, "the start over's vault write failed; its PIN slot stays pending");
+                state.device.hold_unsettled(&session);
+                return Err(e);
+            }
+            (result, _) => {
+                state.device.abandon(&dir, SlotKind::Pin, label).await;
+                result?;
+                return Err(AppError::new(EngineCode::Internal, "the new vault has no id"));
+            }
+        };
+        Ok(VaultRecovery {
+            status: session.vault().status().into(),
+            wallets_without_secrets: wallets.iter().map(hex::encode).collect(),
         })
     }
 
