@@ -131,4 +131,7 @@ check "until it is late" 'wrote "No candidate for 2026-01-05: no commit with mai
 ci "$g:full" "$f:full"; cut_at "05 20:35"
 check "the first candidate of the next version is rc.1" 'at_commit v1.0.2-rc.1 "$g"'
 
+git push -q origin :refs/tags/v1.0.2-rc.1; tag v1.0.2-rc.998 "$g" "06 02:35"; h=$(commit code); no_issue; ci "$h:full"; cut_at "07 02:35"
+check "no candidate past rc.998, which phone builds refuse" 'wrote "1.0.2 already has rc.998" && ! has v1.0.2-rc.999'
+
 exit $fail

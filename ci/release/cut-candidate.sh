@@ -127,6 +127,11 @@ if git rev-parse --quiet --verify "$tags/v$version" >/dev/null; then
   exit 0
 fi
 n=$(git for-each-ref --format='%(refname)' "$tags/v$version-rc.*" | sed -nE 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -n 1)
+if ((${n:-0} >= 998)); then
+  report "No candidate: $version already has rc.$n, and phone builds take no higher number (ci/github/mobile-version.sh)." \
+    "Merge a version bump (docs/release/CHECKLIST.md, section 2)."
+  exit 0
+fi
 tag="v$version-rc.$((${n:-0} + 1))"
 
 if [[ -n $dry ]]; then
