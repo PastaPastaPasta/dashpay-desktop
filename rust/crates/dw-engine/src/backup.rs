@@ -1672,10 +1672,13 @@ impl OwnBackup {
         if !std::fs::symlink_metadata(path)?.is_file() {
             return Ok(None);
         }
+        let file = dw_fs::open_regular_read(path)?;
+        if file.metadata()?.len() > MAX_FILE_BYTES {
+            return Ok(None);
+        }
         let mut bytes = Vec::new();
-        dw_fs::open_regular_read(path)?
-            .take(MAX_FILE_BYTES + 1)
-            .read_to_end(&mut bytes)?;
+        // It may grow meanwhile.
+        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
         if bytes.len() as u64 > MAX_FILE_BYTES {
             return Ok(None);
         }

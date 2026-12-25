@@ -190,9 +190,8 @@ impl TxDraft {
                 .await
                 .map_err(|e| lease_failure(e, 0))?,
         };
-        if lease.payment().is_none() {
-            return Err(SendFailure::GrantInvalid.into());
-        }
+        let of_lease = lease.payment().ok_or(SendFailure::GrantInvalid)?;
+        self.check_named(Some(of_lease), &r)?;
         let outflow = external_sent.saturating_add(r.plan.fee);
         let purpose = BudgetPurpose::Spend;
         let (charge, signer) =

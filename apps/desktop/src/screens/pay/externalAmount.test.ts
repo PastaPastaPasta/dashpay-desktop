@@ -136,15 +136,15 @@ describe("externalAmount", () => {
       assetSymbol: "USDC",
       assetDecimals: 6,
     };
-    expect(formatExternalAvailable(99_999_810, "dash", SHOWN, pricing, "en-US")).toBe("0.99999810 DASH");
-    expect(formatExternalAvailable(99_999_810, "fiat", SHOWN, pricing, "en-US")).toBe("$32.49 (0.99999810 DASH)");
-    expect(formatExternalAvailable(99_999_810, "asset", SHOWN, pricing, "en-US")).toBe("≈ 32.49 USDC (0.99999810 DASH)");
+    expect(formatExternalAvailable(99_999_810, "dash", SHOWN, pricing, "en-US")).toBe("0.9999 DASH");
+    expect(formatExternalAvailable(99_999_810, "fiat", SHOWN, pricing, "en-US")).toBe("$32.49 (0.9999 DASH)");
+    expect(formatExternalAvailable(99_999_810, "asset", SHOWN, pricing, "en-US")).toBe("≈ 32.49 USDC (0.9999 DASH)");
 
     expect(formatExternalSecondary(50_000_000, "dash", SHOWN, pricing, "en-US")).toBe("$16.25 · ≈ 16.25 USDC");
-    expect(formatExternalSecondary(50_000_000, "fiat", SHOWN, pricing, "en-US")).toBe("≈ 0.50000000 DASH · ≈ 16.25 USDC");
-    expect(formatExternalSecondary(50_000_000, "asset", SHOWN, pricing, "en-US")).toBe("≈ 0.50000000 DASH · $16.25");
+    expect(formatExternalSecondary(50_000_000, "fiat", SHOWN, pricing, "en-US")).toBe("≈ 0.50 DASH · ≈ 16.25 USDC");
+    expect(formatExternalSecondary(50_000_000, "asset", SHOWN, pricing, "en-US")).toBe("≈ 0.50 DASH · $16.25");
 
-    expect(duffsToUnitInput(50_000_000, "dash", SHOWN, pricing)).toBe("0.50000000");
+    expect(duffsToUnitInput(50_000_000, "dash", SHOWN, pricing)).toBe("0.50");
     expect(duffsToUnitInput(50_000_000, "fiat", SHOWN, pricing)).toBe("16.25");
     expect(duffsToUnitInput(50_000_000, "asset", SHOWN, pricing)).toBe("16.25");
   });

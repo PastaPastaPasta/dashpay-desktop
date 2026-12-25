@@ -1693,7 +1693,7 @@ fn t2_testnet_requests() {
 
 #[cfg(unix)]
 #[path = "requests_tests/kill9.rs"]
-mod kill9;
+pub(crate) mod kill9;
 
 /// The contract vector of `dashpay_accept_request`'s grant rules (U-07, Sol
 /// r1 #3), in the step language `apps/desktop/src/fixture/accept.test.ts`

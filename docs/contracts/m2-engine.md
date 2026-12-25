@@ -399,7 +399,7 @@ Calls that no longer return `NotImplemented`, with the decisions the open points
   - The policy (spend limit, last passphrase time) is in the file twice: a plain copy for display while locked,
     and a copy sealed under the DEK that `authorize` checks. Editing the plain copy makes `authorize` fail with
     `vault.corrupt`; it cannot raise the limit or reset the 7-day clock.
-  - `QuickUnlock` issues `Spend` up to the limit and `SignMessage`. Every other purpose is
+  - `QuickUnlock` issues `Payment` and `Spend` up to the limit and `SignMessage`. Every other purpose is
     `vault.credential_required`. A wrong key is `vault.quick_unlock_unavailable` and does not count toward the
     passphrase throttle. The lock state does not change: on a locked vault the grant carries its own key, as a
     passphrase grant does.

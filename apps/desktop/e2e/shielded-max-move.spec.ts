@@ -3,6 +3,7 @@ import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, openTransfer, SHELL_WIDTHS, THEMES, trackPageErrors, type Theme } from "./helpers";
 import { callsOf, lastGrant, reconciles } from "./transfer";
 import { expectSameParts, partBoxes } from "./mobile/moneyGeometry";
+import { exact, short } from "../src/format/amount";
 
 // Transfer ▸ Shielded → Dash wallet over more notes than one transition takes: Max is the whole balance
 // less every transition's fee, reviewed and authorised once, one row in Activity; a balance too split for
@@ -14,7 +15,7 @@ import { expectSameParts, partBoxes } from "./mobile/moneyGeometry";
 const fee = (notes: number) => 100_000_000n + 31_425_600n * BigInt(Math.max(notes, 2)) + 112_340_000n;
 /** Seven and a half in nine notes: Max, in whole duffs. */
 const WHOLE = (750_000_000_000n - fee(6) - fee(3)) / 1000n;
-const shown = (duffs: bigint) => (Number(duffs) / 1e8).toFixed(8);
+const shown = (duffs: bigint) => exact(Number(duffs), false);
 
 async function shot(page: Page, name: string) {
   const dir = process.env.DW_SHOTS;
@@ -37,7 +38,7 @@ for (const theme of THEMES) {
   test(`Max from Shielded is the whole balance less every transition's fee, reviewed and sent as one (${theme})`, async ({ page }) => {
     const errors = await open(page, "shielded-nine-notes", theme);
     await openTransfer(page, "shieldedToCore");
-    await expect(page.getByTestId("transfer-from")).toContainText("7.50000000");
+    await expect(page.getByTestId("transfer-from")).toContainText("7.50");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
     await expect(page.getByTestId("transfer-limit")).toHaveText("");
     await shot(page, `${theme}-desktop-form`);
@@ -83,7 +84,7 @@ for (const theme of THEMES)
     const errors = await open(page, "shielded-many-notes", theme);
     await openTransfer(page, "shieldedToCore");
     const whole = (660_000_000_000n - 11n * fee(6)) / 1000n;
-    await expect(page.getByTestId("transfer-from")).toContainText("6.60000000 tDASH");
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60 tDASH");
     await expect(page.getByTestId("transfer-limit")).toHaveText("");
     await page.getByTestId("transfer-max").click();
     // The field writes the figure with its trailing zeros dropped.
@@ -114,13 +115,13 @@ for (const theme of THEMES)
     const one = 60_000_000_000n - fee(6);
     const most = (5n * one) / 1000n;
     const rest = (6n * one) / 1000n;
-    await expect(page.getByTestId("transfer-from")).toContainText("6.60000000 tDASH");
+    await expect(page.getByTestId("transfer-from")).toContainText("6.60 tDASH");
     await expect(page.getByTestId("transfer-from")).not.toContainText(" of ");
-    await expect(page.getByTestId("transfer-limit-take")).toHaveText(`Up to ${shown(most).replace(/0+$/, "")} tDASH per move`);
+    await expect(page.getByTestId("transfer-limit-take")).toHaveText(`Up to ${short(Number(most), false)} tDASH per move`);
     await shot(page, `${theme}-desktop-limit`);
     await page.getByTestId("transfer-limit-take").click();
     await expect(page.getByTestId("transfer-amount")).toHaveValue(shown(most));
-    await expect(page.getByTestId("transfer-limit")).toHaveText(`Later moves: ${shown(rest).replace(/0+$/, "")} tDASH`);
+    await expect(page.getByTestId("transfer-limit")).toHaveText(`Later moves: ${short(Number(rest), false)} tDASH`);
     // The press keeps its focus as its words change.
     await expect(page.getByTestId("transfer-limit-take")).toBeFocused();
     await page.getByTestId("transfer-amount").fill("");
@@ -215,7 +216,7 @@ test("the window: notes each over one withdrawal's limit move to the Dash wallet
   await expect(page.getByTestId("transfer-continue")).toBeEnabled();
   for (const amount of ["500.01", "100000"]) {
     await page.getByTestId("transfer-amount").fill(amount);
-    await expect(page.getByTestId("transfer-fee")).toContainText("Move up to 500.00000000 tDASH first");
+    await expect(page.getByTestId("transfer-fee")).toContainText("Move up to 500.00 tDASH first");
     await expect(page.getByTestId("transfer-fee")).not.toContainText("Not enough");
     await expect(page.getByTestId("transfer-continue")).toBeDisabled();
   }
@@ -293,7 +294,7 @@ for (const theme of THEMES)
       await expect(move).toHaveCount(1);
       await expect(legs).toHaveCount(0);
       // The move's amount, both transitions' (fee apart): 5.99625240 + 1.49699380.
-      await expect(move).toContainText("7.4932");
+      await expect(move).toContainText("7.49");
       await shot(page, `${theme}-desktop-activity-move-${to}`);
       // The count is the list's: the move once, its legs not at all, under every filter. A CoinJoin
       // group is one line of the transactions it says it holds.

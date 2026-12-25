@@ -77,11 +77,10 @@ export interface OpenSession {
 
 export function useSharedText(network: NetworkInfo) {
   const shown = useDisplay(network);
-  const dash = (d: number) => shown.briefLine(d);
-  /** Exact, for what a PIN approves. */
-  const exact = (d: number) => shown.withUnit(d);
+  /** Exact: what these sheets state is approved, compared (`termsDiff`) or paid. */
+  const dash = shown.withUnit;
   const t = useT();
-  return { shown, dash, exact, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
+  return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }
 
 const LANDING = ["choose", "terms", "invitation"] as const;
@@ -442,7 +441,7 @@ function DiscardUnreadable({ wallet, network, session, onDone }: { wallet: Walle
 function AbandonSheet({ wallet, network, code, charge, again = false, testId, abandon, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; again?: boolean; testId: string; abandon: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
   const [busy, setBusy] = useState(false);
@@ -488,7 +487,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: exact(charge) }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: dash(charge) }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
         {again && <p data-testid={`${testId}-again`}>{t(`${P}.spendBack.again`, { charge: dash(charge) })}</p>}
         <p className="mg-muted">{t(`${P}.abandon.after`)}</p>
         <label className="mg-choice">
@@ -523,7 +522,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
 function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; resend: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
   const [busy, setBusy] = useState(false);
@@ -565,7 +564,7 @@ function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: {
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: exact(charge) }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: dash(charge) }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
         <CredentialField c={credential} busy={busy} testId={testId} />
         <footer className="mg-sheet-footer">
           <span className="mg-actions">
@@ -611,7 +610,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const b = useBackend();
   const prefs = useUi((s) => s.prefs);
   const refresh = useMasternodesRefresh();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
   /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
@@ -1147,7 +1146,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
               v.primary === "lock"
                 ? t("components.pinStep.shared.lock")
                 : v.primary === "approveMaintenance" && approveMaintenanceCap(s, actorFeeAccepted) > 0
-                  ? t("components.pinStep.shared.approveFee", { amount: exact(approveMaintenanceCap(s, actorFeeAccepted)) })
+                  ? t("components.pinStep.shared.approveFee", { amount: dash(approveMaintenanceCap(s, actorFeeAccepted)) })
                   : v.primary === "approve" || v.primary === "approveMaintenance"
                     ? t("components.pinStep.shared.approve")
                     : v.primary === "sendMaintenance"
@@ -1347,7 +1346,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   const t = useT();
   const b = useBackend();
   const refresh = useMasternodesRefresh();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const cap = grantCap(action, s) ?? 0;
   const ask = t(action === "sign" ? `${P}.row.signAsk` : `${P}.row.sendAsk`);
   // A grant of a share's whole debit always asks on an encrypted vault: the signing window never covers it.
@@ -1393,7 +1392,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   return (
     <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => (!busy || (credential.stepOpen && !credential.answering)) && onDone(null)}>
       <div className="mg-sheet-body form-stack mg-step">
-        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: exact(cap) }))}>{text}</p>
+        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: dash(cap) }))}>{text}</p>
         {funding && (
           <p className="mg-muted" data-testid={`sh-${action}-funding`}>
             {funding}

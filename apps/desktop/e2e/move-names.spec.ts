@@ -17,7 +17,7 @@ const NAMES: [string, string, string, RegExp][] = [
   ["15", "Withdraw", "internalTransfer", /^\d/],
   ["16", "Received", "received", /^\+/],
   ["17", "Unshield", "internalTransfer", /^\d/],
-  ["18", "Sent to yourself", "internalTransfer", /^[-−]/],
+  ["18", "Sent to yourself", "internalTransfer", /^\u2066?[-−]/],
   // No record names it, but it is the payout of the Platform move Activity shows beside it.
   ["19", "Withdraw", "internalTransfer", /^\d/],
 ];

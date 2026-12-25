@@ -385,6 +385,8 @@ export const settings = {
     "removeKeepsBackups@mobile": "Its automatic backups stay on this device, but the app can't restore it from them.",
     /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
     removeKeepsEarlier: "Its earlier backup files stay on this device.",
+    /** Remove and Wipe, in place of the line on backups that stay, while their list is still read or could not be. */
+    backupsMayStay: "Backup files may stay behind.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",

@@ -12,7 +12,7 @@ test("history uses plain titles, a negative self-send fee, and expandable mixing
   await expect(page.getByText("Asset lock", { exact: true })).toHaveCount(0);
 
   const self = page.getByRole("button", { name: /Sent to yourself/ }).first();
-  await expect(self).toContainText("\u22120.00000226");
+  await expect(self).toContainText("\u2212\u2060<0.0001");
   await self.click();
   await expect(page.getByTestId("tx-detail-title")).toHaveText("Sent to yourself");
   await expect(page.getByTestId("tx-detail-amount")).toContainText("\u22120.00000226");
