@@ -12,6 +12,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
+import { walletScanned } from "./walletScanned";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
 import { shieldedRead } from "../shielded/arrivals";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
@@ -829,6 +830,15 @@ export function useWalletScanHeight(walletId: string) {
     queryFn: scanHeightFetcher(b, walletId, () => void client.invalidateQueries({ queryKey: keys.scanHeight(walletId) })),
     retry: false,
   });
+}
+
+/** Whether this wallet's scan has reached the tip (walletScanned.ts); `undefined` while it is being read. */
+export function useWalletScanned(walletId: string, wanted = true): boolean | undefined {
+  const sync = useSyncStatus();
+  const scan = useWalletScanHeight(walletId);
+  const scanned = walletScanned(walletId, sync.raw, scan.data);
+  if (!wanted) return undefined;
+  return scanned || !((sync.raw == null && !sync.isError) || scan.isPending) ? scanned : undefined;
 }
 
 /** Whether this wallet's empty lists are final (`catchUpArrival`), whether its row list is caught up

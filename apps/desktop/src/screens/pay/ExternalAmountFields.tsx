@@ -153,6 +153,8 @@ export function useExternalPayAmount({
   available,
   maxBudget,
   choice,
+  maxFrom,
+  waits,
   address,
   pending,
 }: {
@@ -170,8 +172,11 @@ export function useExternalPayAmount({
   discreet: boolean;
   available: number | undefined;
   maxBudget: number | null;
-  /** The balance that pays, for Max. */
+  /** The balance that pays, and the one whose Max it is. */
   choice: FundsChoice;
+  maxFrom: FundsChoice;
+  /** Shielded would pay, once the wallet's first scan is done. */
+  waits: boolean;
   address: string | null;
   pending: number;
 }): ExternalPayAmount {
@@ -376,7 +381,7 @@ export function useExternalPayAmount({
     if (!asset || !address || !isMainnet) return;
     const seq = ++maxSeqRef.current;
     try {
-      const quote = await quoteSellMax(b, walletId, asset, address, null, maxBudget, choice);
+      const quote = await quoteSellMax(b, walletId, asset, address, null, maxBudget, maxFrom);
       if (activeMaxScope.current !== maxScope || maxSeqRef.current !== seq) return;
       const usable = quote ? dashStringToDuffs(quote.fromAmount) : null;
       if (usable !== null) {
@@ -386,10 +391,11 @@ export function useExternalPayAmount({
         setPinned({ duffs: usable, mode: "floor" });
         setMaxedFrom(available);
       } else {
-        const shortfall = pendingShortfall(1, 0, pending, shown.withUnit);
+        const shortfall = waits ? null : pendingShortfall(1, 0, pending, shown.withUnit);
+        const none = t(waits ? "errors.stillSyncing" : "common.noSpendable");
         setMaxRefusal({
-          text: shortfall ?? t("common.noSpendable"),
-          line: shortfall ? pendingLine(pending, shown.withUnit) : { line: t("pay.amountLine.noDash") },
+          text: shortfall ?? none,
+          line: waits ? { line: t("pay.amountLine.maxRefused"), hint: none } : shortfall ? pendingLine(pending, shown.withUnit) : { line: t("pay.amountLine.noDash") },
         });
       }
     } catch (e) {

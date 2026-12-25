@@ -1,12 +1,13 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CoinJoinStatus, PurchaseIntent, PurchaseMove, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
+import type { CoinJoinStatus, PurchaseIntent, PurchaseMove, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, SyncStatus, TxEstimate, Utxo } from "../../api/generated/types";
 import type { Backend } from "../../api/backend";
 import { SHIELDED_CODES } from "../../api/pending";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
+import { forgetScanned } from "../../api/walletScanned";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
-import { coinsPay, comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, fundingWords, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
+import { coinsPay, comingCovers, coveredWith, estimateFunded, estimateWithShielded, FEE_ROOM, feeBeyondRoom, fundedEstimate, fundingWords, paymentShortfall, forgetFunding, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
 
 const short = (needed: number, available: number) => ({ needed: BigInt(needed), available: BigInt(available), quoted: true });
 
@@ -49,6 +50,8 @@ function api(over: Partial<Parameters<typeof runFunding>[0]> = {}) {
     coinjoinStatus: vi.fn(async () => mixing(0)),
     utxos: vi.fn(async () => coins(1)),
     spendUnconfirmedChange: vi.fn(async () => true),
+    syncStatus: vi.fn(async () => ({ running: true, caughtUp: true, tipHeight: 2_000_000 }) as SyncStatus),
+    walletScanHeight: vi.fn(async (): Promise<number | null> => 2_000_000),
     ...over,
   };
 }
@@ -56,6 +59,7 @@ function api(over: Partial<Parameters<typeof runFunding>[0]> = {}) {
 afterEach(() => {
   resetShielded();
   resetFunding();
+  forgetScanned();
   vi.useRealTimers();
 });
 
@@ -232,12 +236,21 @@ describe("a Dash wallet of many coins", () => {
     expect((await estimateFunded(api({ shieldedMoveQuote: whole, utxos: twenty }), WALLET_A, five, held))?.fundedBy?.arrives).toBe(5 * INVOICE - 5_000_000 + FEE_ROOM + feeBeyondRoom(21, 5));
   });
 
-  it("reads no coins where the refusal names the fee, or the Dash wallet's are left alone", async () => {
-    for (const refusal of [feeShort(5_000_000), noCoins]) {
+  it("reads no coins where the Dash wallet's are left alone", async () => {
+    for (const refusal of [feeShort(SMALL_CHANGE), noCoins]) {
       const a = api({ utxos: vi.fn().mockRejectedValue(new Error("offline")) });
       expect(await estimateFunded(a, WALLET_A, spec(), refusal)).not.toBeNull();
       expect(a.utxos).not.toHaveBeenCalled();
     }
+  });
+
+  it("counts its coins against the most one payment spends where the refusal names the fee too", async () => {
+    const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), feeShort(5_000_000));
+    expect(await of(499)).not.toBeNull();
+    expect(await of(500)).toBeNull();
+    expect(await estimateFunded(api({ utxos: vi.fn().mockRejectedValue(new Error("offline")) }), WALLET_A, spec(), feeShort(5_000_000))).toBeNull();
+    // The fee the refusal names is that of its coins: none is counted twice.
+    expect((await of(50))?.fundedBy?.arrives).toBe((await of(1))?.fundedBy?.arrives);
   });
 
   it("is not funded where the payment would spend more coins than one can: nothing moves for it", async () => {
@@ -276,6 +289,9 @@ describe("a swap's deposit", () => {
     expect(await of({ shieldedStatus: vi.fn(async () => status({ spendsAvailable: false })) })).toBe(0);
     expect(await of({ shieldedStatus: vi.fn(async () => null) })).toBe(0);
     expect(await of({ shieldedMoveQuote: vi.fn().mockRejectedValue(new Error("offline")) })).toBe(0);
+    // More coins than one payment spends: the two never pay together, and Shielded alone still does.
+    expect(await of({ utxos: vi.fn(async () => coins(500)) })).toBe(0);
+    expect(await shieldedAdds({ ...api({ utxos: vi.fn(async () => coins(500)) }), shieldedMost: most("100000000000") }, WALLET_A, true)).toBeGreaterThan(0);
   });
 
   it("of Max is an amount the wallet can then fund", async () => {
@@ -313,6 +329,81 @@ describe("a swap's deposit", () => {
       expect(adds).toBeGreaterThan(43_000_000);
       expect(await estimateFunded(a, WALLET_A, spec({ amount: 5_000_000 + adds }), held), `notes ${i}`).not.toBeNull();
     }
+  });
+});
+
+describe("a wallet whose first scan is not done", () => {
+  const behind = { walletScanHeight: vi.fn(async (): Promise<number | null> => 1_998_000) };
+  const syncing = "The wallet is still syncing. Try again once it has finished.";
+  const plan = { credits: "12545868000", arrives: 12_545_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12820868500" } };
+  const pays = async () => Promise.reject(noCoins);
+
+  it("has no payment funded from Shielded, and says it is syncing", async () => {
+    await expect(estimateFunded(api(behind), WALLET_A, spec(), noCoins)).rejects.toMatchObject({ text: syncing });
+    for (const over of [
+      { syncStatus: vi.fn(async () => ({ running: true, caughtUp: false, tipHeight: 2_000_000 }) as SyncStatus) },
+      { syncStatus: vi.fn().mockRejectedValue(new Error("offline")) },
+      { walletScanHeight: vi.fn(async () => null) },
+    ])
+      await expect(estimateFunded(api(over), WALLET_A, spec(), noCoins)).rejects.toMatchObject({ text: syncing });
+    expect(await shieldedAdds({ ...api(behind), shieldedMost: vi.fn(async () => ({ whole: "100000000000" }) as never) }, WALLET_A)).toBe(0);
+  });
+
+  it("is only short where Shielded can't pay either", async () => {
+    expect(await estimateFunded(api({ ...behind, shieldedStatus: vi.fn(async () => status({ balance: "0" })) }), WALLET_A, spec(), noCoins)).toBeNull();
+  });
+
+  it("moves nothing at Send", async () => {
+    const a = api(behind);
+    await expect(runFunding(a, WALLET_A, pays, spec(), plan, "g", Date.now() + 60_000, String, async () => undefined)).rejects.toMatchObject({ text: syncing, moved: false });
+    expect(a.shieldedMove).not.toHaveBeenCalled();
+  });
+
+  it("still counts on Dash an earlier payment moved, which moves nothing", async () => {
+    await runFunding(api(), WALLET_A, pays, spec(), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect((await estimateFunded(api(behind), WALLET_A, spec(), noCoins))?.fundedBy?.credits).toBeNull();
+  });
+
+  it("has its scan read before the payment is asked for the last time: nothing comes between that and the move", async () => {
+    const order: string[] = [];
+    const a = api({
+      walletScanHeight: vi.fn(async () => (order.push("scan"), 2_000_000)),
+      shieldedMove: vi.fn(async () => (order.push("move"), moved("done"))),
+    });
+    await runFunding(a, WALLET_A, async () => (order.push("ask"), Promise.reject(noCoins)), spec(), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect(order.slice(0, 3)).toEqual(["scan", "ask", "move"]);
+  });
+
+  it("is funded once the scan is done, also while a new block is looked through", async () => {
+    expect(await estimateFunded(api(), WALLET_A, spec(), noCoins)).not.toBeNull();
+    const block = { syncStatus: vi.fn(async () => ({ running: true, caughtUp: false, tipHeight: 2_000_001 }) as SyncStatus) };
+    expect(await estimateFunded(api(block), WALLET_A, spec(), noCoins)).not.toBeNull();
+  });
+});
+
+describe("a removed wallet", () => {
+  const plan = { credits: "12545868000", arrives: 12_545_678, cost: 275_191, grant: { maxDuffs: 0, maxCredits: "12820868500" } };
+  const lacking = { needed: BigInt(INVOICE), available: 0n, quoted: true };
+  const fund = (a: ReturnType<typeof api>, walletId = WALLET_A, purchase?: PurchaseIntent) =>
+    runFunding(a, walletId, () => Promise.reject(noCoins), spec(), plan, "g", 0, String, async () => undefined, "moved", purchase).catch(() => undefined);
+
+  it("takes what was on its way with it, and no other wallet's", async () => {
+    await fund(api());
+    await fund(api(), "other");
+    expect([comingCovers(WALLET_A, lacking), comingCovers("other", lacking)]).toEqual([true, true]);
+    forgetFunding(WALLET_A);
+    expect([comingCovers(WALLET_A, lacking), comingCovers("other", lacking)]).toEqual([false, true]);
+  });
+
+  it("keeps nothing of a move that answers after it went", async () => {
+    let answer!: (o: ShieldedMoveOutcome) => void;
+    const a = api({ shieldedMove: vi.fn(() => new Promise<ShieldedMoveOutcome>((r) => (answer = r))) });
+    const running = fund(a);
+    await vi.waitFor(() => expect(a.shieldedMove).toHaveBeenCalled());
+    forgetFunding(WALLET_A);
+    answer(moved("done"));
+    await running;
+    expect(comingCovers(WALLET_A, lacking)).toBe(false);
   });
 });
 
