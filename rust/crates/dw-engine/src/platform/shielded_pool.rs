@@ -1654,6 +1654,18 @@ pub(super) enum To {
     Platform(PlatformAddress, Option<TopUpIntent>),
 }
 
+impl To {
+    /// What a spend to it is quoted as, a withdrawal for `purpose`.
+    fn quoting(&self, purpose: super::MovePurpose) -> Quoting<'_> {
+        match self {
+            Self::Shielded(_, text) => Quoting::Send(text),
+            Self::Token(_, payment) => Quoting::Token(payment),
+            Self::Core(..) => Quoting::Withdraw(Some(purpose)),
+            Self::Platform(..) => Quoting::Unshield,
+        }
+    }
+}
+
 /// `to` as a Platform address of `network`.
 pub(super) fn platform_address(
     network: Network,
@@ -2289,7 +2301,8 @@ pub(super) struct Armed<'s> {
     pub(super) lease: Lease,
 }
 
-/// A spend of `credits` under a `ShieldedSpend` lease from `grant`,
+/// A spend of `credits` to `to` (to the wallet's own Dash wallet: for
+/// `purpose`) under a `ShieldedSpend` lease from `grant`,
 /// charged the total of its quote under the hold, so what the lease is
 /// charged is what the library builds (Opus r1 m1). One the library could
 /// not confirm is `Pending` with the record the library keeps of it
@@ -2298,13 +2311,14 @@ async fn spend(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    spend: (u64, Quoting<'_>),
+    (credits, purpose): (u64, super::MovePurpose),
     grant: &str,
     to: &To,
     memo: [u8; MEMO_BYTES],
 ) -> Result<Spent, ShieldedError> {
     let flow = FlowKind::ShieldedSpend;
-    let armed = arm(session, wallet, lib, spend, grant, flow).await?;
+    let of = (credits, to.quoting(purpose));
+    let armed = arm(session, wallet, lib, of, grant, flow).await?;
     send_armed(session, wallet, lib, armed, to, memo).await
 }
 
@@ -2731,10 +2745,7 @@ pub(super) async fn send_token(
     token_settled(session, wallet, lib).await?;
     // The signing window's limit counts DASH, not tokens.
     session.require_asked(grant).map_err(PlatformError::from)?;
-    let To::Token(_, payment) = &to else {
-        unreachable!("a token transfer pays with tokens")
-    };
-    let of = (0, Quoting::Token(payment));
+    let of = (0, super::MovePurpose::Own);
     spend(session, wallet, lib, of, grant, &to, [0; MEMO_BYTES]).await?;
     Ok(())
 }
@@ -2762,7 +2773,7 @@ pub(crate) async fn send(
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
-    let of = (credits, Quoting::Send(to.trim()));
+    let of = (credits, super::MovePurpose::Own);
     let to = To::Shielded(address, to.trim().to_owned());
     let payee = (options.tip).map(|payee| PayeeSlot::set(session, wallet, payee));
     let spent = spend(session, wallet, lib, of, grant, &to, memo).await?;
@@ -2818,8 +2829,8 @@ pub(crate) async fn unshield_fee(
         None => lib.receive_address().await?,
     };
     let address = core_address(lib.network(), &to)?;
-    let of = (credits, Quoting::Withdraw(Some(purpose)));
     let to_core = To::Core(address, purchase);
+    let of = (credits, purpose);
     let spent = spend(session, wallet, lib, of, grant, &to_core, [0; MEMO_BYTES]).await?;
     let fee = spent.fee;
     Ok((outcome(credits, to.trim().to_owned(), spent), fee))
@@ -2862,7 +2873,7 @@ pub(crate) async fn unshield_to_platform_fee(
     let address = own_platform_address(lib, to).await?;
     unshield_to_platform_plan(lib, credits, None).await?;
     let to = To::Platform(address, top_up);
-    let of = (credits, Quoting::Unshield);
+    let of = (credits, super::MovePurpose::Own);
     let spent = spend(session, wallet, lib, of, grant, &to, [0; MEMO_BYTES]).await?;
     let outcome = UnshieldToPlatformOutcome {
         credits,
