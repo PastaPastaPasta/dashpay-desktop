@@ -5,7 +5,7 @@
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
-import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
+import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus, ShieldedReadiness } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
@@ -236,6 +236,12 @@ export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) =>
  * the page is open: no event may come that asks for it. With spends from Shielded turned off, which
  * the engine refuses as it does an unanswered read, it is not offered. `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
+  return useShieldedRead(walletId, enabled, identityOnly).readiness;
+}
+
+/** The same, with how its latest read went: an earlier answer is kept while a later read runs or
+ * fails, and says nothing of what arrived since. */
+export function useShieldedRead(walletId: string, enabled = true, identityOnly = false): { readiness: ShieldedReadiness | null; latest: "reading" | "read" | "failed" } {
   const b = useBackend();
   const read = useQuery({
     queryKey: shieldedReadinessKey(walletId, identityOnly),
@@ -254,9 +260,12 @@ export function useShieldedReadiness(walletId: string, enabled = true, identityO
     refetchInterval: (q) => (q.state.status === "error" ? READINESS_AGAIN_MS : false),
   });
   const spendsOff = shieldedSpendsOff(useShieldedStatus(walletId, false, enabled).data);
-  if (!enabled) return null;
-  if (spendsOff) return SHIELDED_NOT_OFFERED;
-  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);
+  if (!enabled) return { readiness: null, latest: "read" };
+  if (spendsOff) return { readiness: SHIELDED_NOT_OFFERED, latest: "read" };
+  return {
+    readiness: read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null),
+    latest: read.isFetching ? "reading" : read.isError ? "failed" : "read",
+  };
 }
 
 /** Whether the wallet's Shielded store stays closed this session (`shielded.store_closed`). */

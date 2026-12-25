@@ -67,6 +67,26 @@ for (const [what, change, why] of [
     expect(errors).toEqual([]);
   });
 
+test("a phone that asked keeps asking once Shielded is read again, and after an earlier answer that it could not pay", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { balance: "0", notes: ["0"] });
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await setShielded(page, { quoteFails: true });
+  await settle(page);
+  await page.getByTestId("join-create").tap();
+  const without = page.getByTestId("privacy-without");
+  await expect(without).toBeEnabled();
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  await setShielded(page, { quoteFails: false });
+  await settle(page);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await without.tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
 test("with Shielded spends turned off, a phone goes on with the Dash wallet: there is nothing to choose", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity-mainnet");
   await setShielded(page, { spendsAvailable: false });

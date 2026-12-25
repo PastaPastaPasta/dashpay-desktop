@@ -184,6 +184,8 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const b = useBackend();
   const wiz = useModel(wizardFor(b, walletId));
   const finder = useModel(identitiesFor(b, walletId));
+  // The model is Settings' too: only a search started here is said here.
+  const [searched, setSearched] = useState(false);
   // A row's Finish transfers and Continue have no review of their own: their PIN steps say what
   // they finish or continue, and the most the PIN approves.
   const exact = useFormats(network, "exact");
@@ -248,7 +250,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
   const stopped = rows.data?.findLast((r) => r.phase === "failed" && r.fundsCommitted && r.failure?.retryable === false);
   // One whose payment another device used first, its identity not found here: the engine refuses
   // every start until it is, so Dash asked for would buy nothing.
-  const lost = !invitation && status?.kind === "noIdentity" ? rows.data?.findLast((r) => r.failure?.code === "registration.registered_elsewhere") : undefined;
+  const lost = !invitation && joining ? rows.data?.findLast((r) => r.failure?.code === "registration.registered_elsewhere") : undefined;
   // DP5-03 D5: the invitation's own claim first, whatever its status says.
   const claim = invitation ? claimRow(rows.data, invitation.linkId) : undefined;
   const extra = rows.data?.findLast((r) => isExistingNamePair(r) && r.phase !== "done" && (!r.failure || r.failure.retryable));
@@ -341,6 +343,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
         return navigate("home");
       }
       case "findIdentity":
+        setSearched(true);
         return void finder.discover();
       case "profile":
         leave();
@@ -425,7 +428,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     });
     return (
       <Page route="joinDashPay" title={pageTitle}>
-        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} onAction={onScreenAction} inputs={inputs} share={share} search={screen.actions.some((a) => a.kind === "findIdentity") ? finder : null} />
+        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} onAction={onScreenAction} inputs={inputs} share={share} search={screen.actions.some((a) => a.kind === "findIdentity") ? { running: finder.running, result: searched ? finder.result : null, grants: finder.grants } : null} />
       </Page>
     );
   }
