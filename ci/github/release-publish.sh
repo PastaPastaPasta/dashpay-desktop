@@ -547,7 +547,7 @@ differs_from_manifest() {
 # did not make, or with other files, is refused.
 UNDER_TEST=
 find_under_test() {
-  local id info
+  local id info page
   release_row "$tag"
   UNDER_TEST=none
   [[ -n "$ROW" ]] || return 0
@@ -559,7 +559,7 @@ find_under_test() {
       differs_from_manifest "$id" >&2 || die "$tag is published with other files than signed-manifest.json (above); ship the next version instead"
       page=$(gh api "repos/$repo/releases/$id" --jq '.body // ""') || die "$tag: cannot read the page of release $id"
       [[ "$info" == "false true "* ]] ||
-        [[ "$(python3 -I "$here/../release/release-page.py" state <<<"$page")" =~ ^(released|promoted)$ ]] ||
+        [[ "$(python3 -I "$here/../release/release-page.py" state <<< "$page")" =~ ^(released|promoted)$ ]] ||
         die "$tag is a full release, but its page says that it is not released: somebody published it by hand. Take it back: ci/release/promote.sh --take-back $tag"
       UNDER_TEST=published ;;
     *) die "$tag has a draft release this workflow did not make ($id: $info); delete it by hand first" ;;
@@ -567,7 +567,7 @@ find_under_test() {
 }
 # 1 to 3 of the header, from wherever an earlier run stopped.
 publish_under_test() {
-  local id aid name digest f body
+  local id aid name digest f body there
   find_under_test
   if [[ "$UNDER_TEST" == published ]]; then
     echo "release-publish: $tag is published with exactly these files; leaving it as it is"
@@ -590,11 +590,13 @@ publish_under_test() {
     gh api -X PATCH "repos/$repo/releases/$id" --input "$body" --silent || die "$tag: cannot update the draft release $id"
   fi
   # What an earlier run left: whole files stay, the rest goes.
+  there=$(gh api "repos/$repo/releases/$id/assets" --paginate --jq '.[] | [.id, .name, (if .state == "uploaded" then (.digest // "none") else "none" end | ltrimstr("sha256:"))] | @tsv') ||
+    die "$tag: cannot list the assets of the draft $id; run this again to continue"
   while IFS=$'\t' read -r aid name digest; do
     [[ -n "$aid" ]] || continue
     [[ "$digest" != "$(jq -r --arg k "$name" '.files[$k] // "not a file of this release"' "$manifest")" ]] || continue
     gh api -X DELETE "repos/$repo/releases/assets/$aid" --silent || die "$tag: cannot delete the incomplete asset $name of the draft"
-  done < <(gh api "repos/$repo/releases/$id/assets" --paginate --jq '.[] | [.id, .name, (if .state == "uploaded" then (.digest // "none") else "none" end | ltrimstr("sha256:"))] | @tsv')
+  done <<< "$there"
   local have
   have=$(whole_assets "$id" | cut -f2)
   for f in "${attest_files[@]}"; do

@@ -23,13 +23,11 @@ set -euo pipefail
 tag=
 repo=
 record=
-baseline=
 while (($#)); do
   case "$1" in
     --tag) tag=${2:?}; shift 2 ;;
     --repo) repo=${2:?}; shift 2 ;;
     --record) record=${2:?}; shift 2 ;;
-    --baseline) baseline=${2:?}; shift 2 ;;
     *) echo "promotion-gate: unknown option: $1" >&2; exit 1 ;;
   esac
 done
@@ -56,7 +54,7 @@ jq -e --arg t "$tag" '.tag_name == $t and .prerelease == true and .draft == fals
   die "the release $tag is not a published pre-release"
 [[ "$(jq -r .author.login "$work/release.json")" == "github-actions[bot]" ]] || die "the release $tag was not published by the workflow"
 [[ "$(jq .immutable "$work/release.json")" == true ]] || die "the release $tag is not immutable: its files could have been replaced"
-state=$(jq -r '.body // ""' "$work/release.json" | python3 -I "$here/release-page.py" state)
+state=$(state_of < "$work/release.json") || die "cannot tell what the page of $tag says"
 [[ "$state" == under-test ]] || die "the page of $tag is '$state', not that of a version under test"
 
 # Its files: GitHub's own checksum of each asset against the release's SHA256SUMS.
@@ -94,7 +92,7 @@ apps=()
 app_test() { # app_test WORKFLOW TITLE COMMAND
   local want="$2 of $tag, SHA256SUMS $sums" run status conclusion rid head
   run=$(gh api "repos/$repo/actions/workflows/$1/runs?event=workflow_dispatch&branch=main&per_page=100" \
-    --jq "[.workflow_runs[] | select(.display_title == \"$want\")] | sort_by(.created_at) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.head_sha)\"") ||
+    --jq "[.workflow_runs[] | select(.display_title == \"$want\")] | sort_by(.created_at, .id) | last // empty | \"\(.status) \(.conclusion) \(.id) \(.head_sha)\"") ||
     die "cannot list the runs of $1"
   read -r status conclusion rid head <<< "${run:-none none none none}"
   [[ "$status $conclusion" == "completed success" ]] ||
@@ -102,22 +100,13 @@ app_test() { # app_test WORKFLOW TITLE COMMAND
   git merge-base --is-ancestor "$head" refs/remotes/origin/main || die "$2: run $rid did not run on a commit of main"
   apps+=("$2|$rid")
 }
-app_test macos-qa.yml "macOS app test" "gh workflow run macos-qa.yml --ref main"
-app_test rc-smoke.yml "Windows app test" "gh workflow run rc-smoke.yml --ref main"
-app_test linux-smoke.yml "Linux app test" "gh workflow run linux-smoke.yml --ref main"
+for test in "${app_tests[@]}"; do
+  IFS='|' read -r workflow name _ <<< "$test"
+  app_test "$workflow" "$name" "gh workflow run $workflow --ref main"
+done
 
 age=$(jq '((now - (.published_at | fromdate)) / 3600) | floor' "$work/release.json")
-back=$(gh api "repos/$repo/releases" --paginate --jq '.[] | select((.draft | not) and .prerelease and (.tag_name | test("^v[0-9]+\\.[0-9]+\\.[0-9]+$"))
-  and ((.body // "") | test("(^|\n)<!-- taken-back -->"))) | .tag_name') || die "cannot list the versions that were taken back"
-# Those between Latest and this version, in order.
-back=$(printf '%s\n' "$latest" "$back" "$tag" | grep . | sort -t. -k1.2,1n -k2,2n -k3,3n -u |
-  awk -v from="$latest" -v to="$tag" '$0 == to { exit } from == "" || seen { print } $0 == from { seen = 1 }')
-if [[ -n "$baseline" ]]; then
-  {
-    printf 'latest=%s\n' "$latest"
-    printf 'taken-back=%s\n' "$back"
-  } > "$baseline"
-fi
+taken_back_since "$latest" "$tag"
 compared=
 formats=
 for old in $latest $back; do

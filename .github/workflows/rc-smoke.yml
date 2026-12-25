@@ -36,9 +36,10 @@ on:
 permissions:
   contents: read
 
-# Deduplicate concurrent dispatches for the same ref, tag, commit and theme; light and dark stay distinct.
+# Deduplicate concurrent dispatches for the same ref, tag, commit, files and theme; light and dark stay distinct, and a run
+# without `sums` never cancels the app test that promotion-gate.sh waits for.
 concurrency:
-  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.theme }}
+  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.sums }}-${{ inputs.theme }}
   cancel-in-progress: true
 
 defaults:
@@ -72,7 +73,7 @@ jobs:
           pattern='*-windows-x64-setup.exe'
           cd "$RUNNER_TEMP/assets"
           gh release download "$TAG" -R "$REPO" -p "$pattern" -p SHA256SUMS
-          got=$(sha256sum SHA256SUMS | cut -d' ' -f1)
+          got=$(sha256sum < SHA256SUMS | cut -d' ' -f1)
           [[ -z "$EXPECTED_SUMS" || "$got" == "$EXPECTED_SUMS" ]] || { echo "::error::this release's SHA256SUMS is $got, not $EXPECTED_SUMS"; exit 1; }
           file=$(ls $pattern)
           line=$(grep -E "^[0-9a-f]{64}  $file\$" SHA256SUMS) || { echo "::error::$file is not in SHA256SUMS"; exit 1; }

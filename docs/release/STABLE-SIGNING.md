@@ -51,14 +51,18 @@ only when all of these hold, and otherwise rejects the run and says why:
 3. The tag, the commit and, if there is one, the candidate are the ones that were announced, and `stable-gate.sh` passes
    from its own checkout. A run called "Sign vX.Y.Z at <commit> for a pre-release, …" has no summary before the approval, only
    its title:
-   - The title's commit is the announced one and the one the tag names (`git rev-parse "vX.Y.Z^{commit}"`). The job signs
-     no other, even if the tag moves later. Run the gate with `--route prerelease --sha <that commit>`.
+   - The title's commit is the announced one and the one the tag names (`git fetch --force origin tag vX.Y.Z`, then
+     `git rev-parse "vX.Y.Z^{commit}"`). The job signs no other, even if the tag moves later. Run the gate with
+     `--route prerelease --sha <that commit>`.
    - The title also names the build and the Windows signature's commit. They are the ones that were announced. The job
      checks them itself: the build's attestations, and the signature against the pinned publisher.
    - Nobody has tested the app from these files yet, and this is the last decision of the second account. After it, the
      gate for Latest decides by the app tests alone. So if something about the version should wait, reject the run or open
      a `release-hold` now.
-4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
+4. The tag is annotated and signed by a known key: `git fetch --force origin tag vX.Y.Z`, then `git verify-tag vX.Y.Z`.
+   On a machine that does not know the key, GitHub's answer counts if the tag's page also shows our account as the
+   tagger: "Verified" there, or `gh api repos/dashpay/dashpay-desktop/git/tags/$(git rev-parse vX.Y.Z) --jq
+   .verification.verified`. Without `--force`, git keeps an older copy of a tag that has moved.
 5. An expedite reason, if there is one, is true.
 6. If the gate names earlier Nightly runs that were not green, they are accounted for: open each and know why.
 7. If the tag's Release run warns that a Linux bundle ships a library the third-party license notice does not cover, you
@@ -94,7 +98,10 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
    are not offered it.
 5. **Test those files.** `ci/release/promotion-gate.sh --tag "$TAG" --repo "$R"` says what is missing and prints the
    command for each installed-app run (macOS, Windows, Linux). A run counts only for the checksum of `SHA256SUMS` in its
-   title. Anybody can run the gate: it only reads.
+   title. Anybody can run the gate: it only reads. While there is no stable update to find (nothing is Latest, or its
+   update manifest is missing or expired; `ci/github/stable-feed.sh` says so), the app tests accept that the app finds
+   nothing published. They then cannot tell a build with a wrong update address from a right one, so check by hand
+   that the next version after that one is offered.
 6. **Promote it**, from an up-to-date checkout of `main`: `ci/release/promote.sh "$TAG" --repo "$R"`. It refuses unless
    the gate passes. Then one call makes the release Latest and replaces the notice on its page by the gate's record: the
    checksum and every run the decision rests on.
@@ -107,11 +114,11 @@ its gate; `promote.sh` says so, and the way out is to take it back.
 
 **A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, or since one that
 was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be
-able to go back. `ci/release/stored-formats.sh` decides, by the
-migrations, version constants and stored types listed in `ci/release/stored-formats.txt`, in both versions and on `main`.
-The Rust lint job fails when a version constant, or a type inside a listed one, is missing from the list. It does not see
-a type that is stored without being listed, a changed encoding whose version nobody raised, nor changes to
-`shielded.sqlite`, whose tables the pinned library changes without a version.
+able to go back. `ci/release/stored-formats.sh` decides, by the migrations, version constants and stored types listed in
+`ci/release/stored-formats.txt`, in both versions and on `main`. Where these lists disagree, the strictest entry counts,
+and the script prints which one. The Rust lint job fails when a version constant, or a type inside a listed one, is
+missing from the list. It does not see a type that is stored without being listed, a changed encoding whose version
+nobody raised, nor changes to `shielded.sqlite`, whose tables the pinned library changes without a version.
 
 **A version that fails its tests** is never promoted, and its number is used up: ship the fix as the next one. Say so on
 its page with the command below.
@@ -122,15 +129,21 @@ its page with the command below.
 ci/release/promote.sh --take-back "$TAG" --reason "What is wrong, for users" --repo "$R"
 ```
 
-It is a pre-release again with a warning at the top of its page, and the newest version that is still out is Latest. If
-there is none, nothing is Latest until the next one, and installed copies say that no update information is published.
-A version whose page says that it is under test or taken back never counts as out, even if somebody made it a full
-release by hand; the script names it. An app that is open and has already found the bad version still offers it until it
-checks again. The version can never be promoted again. Copies that already updated stay on it until the next version.
+It is a pre-release again with a warning at the top of its page and "(taken back)" in its title, and the newest version
+that is still out is Latest. If there is none, nothing is Latest until the next one, and installed copies say that no
+update information is published. A version whose page or title says that it is under test or taken back never counts as
+out, even if somebody made it a full release by hand; the script names it. An app that is open and has already found the
+bad version still offers it until it checks again. The version can never be promoted again. Copies that already updated
+stay on it until the next version.
 
 **Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
-looks at Latest again afterwards. If an older version won all the same, it puts the newest one back. If Latest is ever
-older than it should be, run `ci/release/promote.sh` for the newest released version again.
+looks at Latest again afterwards. If Latest changed while the gate ran, it asks to be run again, because the formats
+were compared with the version before. If that happened in the moment between the last check and the write, it finds out
+right after the write, makes the version a pre-release under test again, and asks the same. A version that is taken back
+while somebody promotes it stays taken back: a promotion never writes the title, finds the word there in the answer to
+its own write, and takes the version back again. Until then, for a moment, it is Latest: GitHub has no way to make both
+in one step. If an older version won all the same, it puts the newest one back. If Latest is ever older than it should
+be, run `ci/release/promote.sh` for the newest released version again.
 
 **What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
 workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.

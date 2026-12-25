@@ -1,14 +1,20 @@
 #!/usr/bin/env python3
-"""A stand-in for `gh` with GitHub's releases behind it, for promotion-test.sh. State: $FAKE/state.json.
+"""A stand-in for `gh` with GitHub's releases and runs behind it, for promotion-test.sh and ship-test.sh. State:
+$FAKE/state.json.
 
 It follows GitHub's rules where they matter here: a draft or a pre-release is never Latest, published releases are
 immutable, Latest falls back to the newest full release (by our IDs; GitHub goes by the commit's date), and a release
-published without make_latest=false becomes Latest. STALE=N: the N reads of releases after a write answer from before it.
+published without make_latest=false becomes Latest. A write with a conditional header is refused. STALE=N: the N reads of releases after a write answer from before it.
 After every write it appends the state of Latest to $FAKE/history.
 
-`gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
-person's work, right before write N.
+Lists of runs start with the newest, and times are whole seconds: all runs that are dispatched here start in the same one.
+A dispatched run gets the title that the workflow's own `run-name` gives it, from the files in $WORKFLOWS.
 
+`gh attestation verify` accepts the files whose SHA-256 is in $FAKE/attested. MEANWHILE=N runs $FAKE/meanwhile, another
+person's work, right before write N, and MEANWHILE_CALL=N right before call N of `gh` since $FAKE/calls was removed.
+
+FAIL_READ=TEXT fails the calls with TEXT in their path or options, all of them or the first FAIL_TIMES since $FAKE/failed was removed,
+and with MEANWHILE_CALL only from call FAIL_FROM on.
 FAIL_AT=N with FAIL=before|after|kill breaks write N: refused, done but answered with an error, or done and the caller
 killed.
 """
@@ -17,6 +23,7 @@ import hashlib
 import json
 import os
 import pathlib
+import re
 import shutil
 import signal
 import subprocess
@@ -39,6 +46,9 @@ def stale():
 
 def fail(text):
     print(f"gh: {text}", file=sys.stderr)
+    if sys.argv[1:2] == ["api"] and "(HTTP " in text and "--silent" not in sys.argv:
+        # As the real one: the body of the error goes to stdout, and --jq does not apply. It may end in a line break.
+        sys.stdout.write(json.dumps({"message": text}) + ("\n" if os.environ.get("FAIL_BODY") == "line" else ""))
     sys.exit(1)
 
 
@@ -49,10 +59,6 @@ def full(r):
 def latest():
     chosen = [r for r in db["releases"] if full(r) and r["id"] == db.get("latest")]
     return (chosen or sorted((r for r in db["releases"] if full(r)), key=lambda r: r["id"], reverse=True) or [None])[0]
-
-
-def etag(release):
-    return '"' + hashlib.sha256(json.dumps(release, sort_keys=True).encode()).hexdigest() + '"'
 
 
 def write(change):
@@ -69,6 +75,8 @@ def write(change):
     if os.environ.get("STALE"):
         shutil.copy(state_file, root / "before.json")
         (root / "stale-reads").write_text(os.environ["STALE"])
+    if os.environ.get("MEANWHILE_CALL"):
+        shutil.copy(root / "calls", root / "write-call")
     result = change()
     state_file.write_text(json.dumps(db))
     now = latest()
@@ -103,12 +111,75 @@ def change_release(r, fields):
     return r
 
 
+def title(workflow, inputs, ref):
+    """The workflow's run-name, evaluated as GitHub does it: && and || give one of their sides, a missing input is empty."""
+    text = (pathlib.Path(os.environ["WORKFLOWS"]) / workflow).read_text(encoding="utf-8")
+    found = re.search(r"^run-name: (.*)$", text, re.M)
+    if not found:
+        return re.search(r"^name: (.*)$", text, re.M).group(1)
+
+    class Inputs:
+        def __getattr__(self, name):
+            return inputs.get(name, "")
+
+    def value(match):
+        code = match.group(1).replace("&&", " and ").replace("||", " or ")
+        return str(eval(code, {"inputs": Inputs(), "format": lambda s, *a: s.format(*a)}))  # noqa: S307 - our own files
+    return re.sub(r"\$\{\{ (.*?) \}\}", value, found.group(1))
+
+
+def dispatch(args):
+    workflow, inputs, ref = args[2], {}, ""
+    for option, value in zip(args, args[1:]):
+        if option == "--ref":
+            ref = value
+        if option == "-f":
+            key, text = value.split("=", 1)
+            inputs[key] = text
+    known = (pathlib.Path(os.environ["WORKFLOWS"]) / workflow).read_text(encoding="utf-8")
+    for key in inputs:
+        if not re.search(rf"(?m)^      {key}:$", known):
+            fail(f"Unexpected inputs provided: {key} (HTTP 422)")
+    db["next"] += 1
+    db["runs"].setdefault(workflow, []).append({
+        "id": db["next"], "event": "workflow_dispatch", "status": "queued", "conclusion": None, "run_attempt": 1, "head_branch": ref,
+        "display_title": title(workflow, inputs, ref), "inputs": inputs, "head_sha": db["heads"][ref],
+        "created_at": "2026-01-05T00:00:00Z"})
+    state_file.write_text(json.dumps(db))
+
+
+def listed(runs, query):
+    for part in query.split("&"):
+        key, _, value = part.partition("=")
+        field = {"branch": "head_branch", "event": "event", "head_sha": "head_sha"}.get(key)
+        if field:
+            runs = [r for r in runs if r.get(field) == value]
+    return sorted(runs, key=lambda r: (r["created_at"], r["id"]), reverse=True)
+
+
 def main():
     args = sys.argv[1:]
+    if os.environ.get("MEANWHILE_CALL"):
+        calls = root / "calls"
+        n = int(calls.read_text()) + 1 if calls.exists() else 1
+        calls.write_text(str(n))
+        if str(n) == os.environ["MEANWHILE_CALL"] and (root / "meanwhile").exists():
+            (root / "meanwhile").rename(root / "meanwhile-done")
+            subprocess.run(["bash", str(root / "meanwhile-done")], check=True)
+            os.environ.pop("MEANWHILE_CALL")
+            sys.exit(subprocess.run([sys.executable, *sys.argv], check=False).returncode)
     if not os.environ.get("GH_TOKEN"):
         fail("To use GitHub CLI in a GitHub Actions workflow, set the GH_TOKEN environment variable")
-    if os.environ.get("FAIL_READ") and args[0] == "api" and args[1].endswith(os.environ["FAIL_READ"]):
-        fail("Bad Gateway (HTTP 502)")
+    if os.environ.get("FAIL_READ") and args[0] == "api" and os.environ["FAIL_READ"] in " ".join(args[1:]):
+        failed = root / "failed"
+        n = len(failed.read_text()) if failed.exists() else 0
+        early = os.environ.get("MEANWHILE_CALL") and int((root / "calls").read_text()) < int(os.environ.get("FAIL_FROM", "0"))
+        if n < int(os.environ.get("FAIL_TIMES", "1000")) and not early:
+            failed.write_text("x" * (n + 1))
+            fail("Bad Gateway (HTTP 502)")
+    if args[:2] == ["workflow", "run"]:
+        dispatch(args)
+        return
     if args[:2] == ["attestation", "verify"]:
         have = hashlib.sha256(pathlib.Path(args[2]).read_bytes()).hexdigest()
         if have not in (root / "attested").read_text().split():
@@ -133,7 +204,7 @@ def main():
         return
     if args[0] != "api":
         fail(f"unexpected call: {args}")
-    method, path, jq, fields, headers, silent, include, i = "GET", None, None, {}, {}, False, False, 1
+    method, path, jq, fields, silent, conditional, i = "GET", None, None, {}, False, False, 1
     while i < len(args):
         a = args[i]
         if a in ("-X", "--jq", "--input", "-f", "-F", "-H"):
@@ -145,20 +216,19 @@ def main():
             elif a == "--input":
                 fields = json.loads(pathlib.Path(v).read_text())
             elif a == "-H":
-                key, value = v.split(":", 1)
-                headers[key.lower()] = value.strip()
-            elif a != "-H":
+                conditional = conditional or v.lower().startswith("if-")
+            else:
                 k, v = v.split("=", 1)
                 fields[k] = json.loads(v) if a == "-F" else v
             i += 2
             continue
         if a == "--silent":
             silent = True
-        elif a == "--include":
-            include = True
         elif a != "--paginate":
             path = a.removeprefix("repos/o/r/")
         i += 1
+    if conditional and method != "GET":
+        fail("Conditional request headers are not allowed in unsafe requests unless supported by the endpoint (HTTP 400)")
     parts = path.split("?")[0].split("/")
     out = None
     if method == "GET" and parts[0] == "releases" and parts[1:2] != ["assets"]:
@@ -195,9 +265,6 @@ def main():
             out = by("id", parts[1])
             if method == "PATCH":
                 def patch():
-                    wanted = headers.get("if-match")
-                    if wanted and wanted != etag(out):
-                        fail("Precondition Failed (HTTP 412)")
                     publishes = out["draft"] and fields.get("draft") is False
                     r = change_release(out, fields)
                     if publishes:
@@ -212,18 +279,26 @@ def main():
     elif parts[:2] == ["actions", "workflows"]:
         if parts[2] not in db["runs"]:
             fail("Not Found (HTTP 404)")
-        out = {"workflow_runs": db["runs"][parts[2]]}
+        out = {"workflow_runs": listed(db["runs"][parts[2]], path.partition("?")[2]) if "heads" in db else db["runs"][parts[2]]}
+    elif parts[:2] == ["actions", "runs"] and parts[-1] == "rerun-failed-jobs":
+        for runs in db["runs"].values():
+            for r in runs:
+                if str(r["id"]) == parts[2]:
+                    r.update(status="queued", conclusion=None, run_attempt=r["run_attempt"] + 1)
+        state_file.write_text(json.dumps(db))
     elif parts[:2] == ["actions", "runs"]:
-        out = {"jobs": [{"name": n, "conclusion": "success"} for n in
-                        ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)")]}
+        run = next((r for runs in db["runs"].values() for r in runs if str(r["id"]) == parts[2]), {})
+        out = {"jobs": [{"name": n, "conclusion": "success"} for n in run.get(
+            "jobs", ("Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)", "Regtest suites (T1)"))]}
+    elif parts[:2] == ["git", "tags"]:
+        out = {"verification": {"verified": bool(db.get("verified"))}}
+    elif parts[0] == "git":
+        what = db.get("signatures", {}).get(parts[-1]) or fail("Not Found (HTTP 404)")
+        out = {"object": {"sha": what["sha"]}} if parts[1] == "ref" else {"tree": [{"path": p} for p in what["files"]]}
     else:
         fail(f"unexpected path {path}")
     if out is None or silent:
         return
-    if include and method == "GET" and isinstance(out, dict):
-        print("HTTP/2 200 OK")
-        print(f"ETag: {etag(out)}")
-        print()
     text = json.dumps(out)
     if jq:
         text = subprocess.run(["jq", "-r", jq], input=text, capture_output=True, text=True, check=True).stdout

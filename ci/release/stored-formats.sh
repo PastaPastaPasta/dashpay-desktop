@@ -4,7 +4,8 @@
 #
 #   ci/release/stored-formats.sh changed OLD NEW [--phones]
 #       prints each stored format that differs between the two commits; no output means none does. A format only one of
-#       them has differs too. Formats of the phone apps count only with --phones: a stable release ships desktop files
+#       them has differs too. Formats of the phone apps count only with --phones: a stable release ships desktop files.
+#       What it ignores, and where the lists disagree, goes to stderr
 #   ci/release/stored-formats.sh check
 #       the list names every version constant in rust/, and nothing that is gone
 #
@@ -16,7 +17,11 @@ list=ci/release/stored-formats.txt
 
 entries() { grep -vE '^(#|$)' || true; }
 die() { echo "::error::stored-formats: $*" >&2; exit 1; }
-has() { [[ -n "$(git ls-tree "$1" -- "$2")" ]]; } # has COMMIT PATH
+has() { # has COMMIT PATH
+  local there
+  there=$(git ls-tree "$1" -- "$2") || die "cannot look for $2 at $1"
+  [[ -n "$there" ]]
+}
 
 # definition NAME: the Rust struct or enum NAME from stdin with its serde attributes, without comments and other attributes.
 # Prints nothing when it is not there, and fails when it does not end.
@@ -60,7 +65,7 @@ value() {
   text=$(git show "$1:$2") || die "cannot read $2 at $1"
   case $3 in
     type:*) definition "${3#type:}" <<< "$text" || die "cannot read ${3#type:} in $2 at $1 to its end" ;;
-    *) grep -E "(^|[^A-Za-z0-9_])const $3: " <<< "$text" || true ;;
+    *) python3 -I ci/release/rust-constant.py "$3" <<< "$text" || die "cannot read $3 in $2 at $1 to its end" ;;
   esac
 }
 
@@ -68,7 +73,8 @@ case ${1:-} in
 changed)
   old=$(git rev-parse --verify "${2:?OLD}^{commit}") new=$(git rev-parse --verify "${3:?NEW}^{commit}")
   [[ -z "${4:-}" || "$4" == --phones ]] || { echo "unknown option: $4" >&2; exit 2; }
-  # A constant can have moved since: the lists of both versions count, and the one here, which decides where they disagree.
+  # A constant can have moved since: the lists of both versions count, and the one here. Where they disagree, "stored" wins
+  # over "phone", and that over "-": no single line in one of them can switch the wait off.
   here=$(entries < "$list") || die "cannot read $list"
   [[ -n "$here" ]] || die "$list is empty"
   has "$new" "$list" || die "$3 has no $list, so nothing says what it stores"
@@ -77,7 +83,21 @@ changed)
   [[ -n "$news" ]] || die "$list is empty at $3"
   olds= # a version from before the list
   if has "$old" "$list"; then olds=$(git show "$old:$list") || die "cannot read $list at $2"; olds=$(entries <<< "$olds"); fi
-  all=$(printf '%s\n' "$here" "$news" "$olds" | awk 'NF { key = $0; sub(/^(-|phone) /, "", key); if (!seen[key]++) print }')
+  all=$(printf '%s\n' "$here" "$news" "$olds" | awk '
+    NF {
+      rank = $1 == "-" ? 1 : $1 == "phone" ? 2 : 3
+      key = $0
+      sub(/^(-|phone) /, "", key)
+      if (!(key in best)) order[++n] = key
+      if (best[key] && best[key] != rank) differ[key] = 1
+      if (rank > best[key]) { best[key] = rank; line[key] = $0 }
+    }
+    END {
+      for (i = 1; i <= n; i++) {
+        print line[order[i]]
+        if (order[i] in differ) print "stored-formats: the lists disagree about this one, and the strictest counts: " line[order[i]] > "/dev/stderr"
+      }
+    }')
   compared=0
   while read -r path name rest; do
     line=$path${name:+ $name}${rest:+ $rest}
@@ -91,6 +111,7 @@ changed)
     if [[ -z "$was$is" ]]; then
       # Only on main: newer than both versions. In a list of theirs, it must be there.
       ! grep -qxF -- "$line" <<< "$news"$'\n'"$olds" || die "the list names $path${name:+ $name}, but neither $2 nor $3 has it"
+      echo "stored-formats: ignored, because only the list here names it and neither $2 nor $3 has it: $line" >&2
       continue
     fi
     compared=$((compared + 1))
@@ -106,7 +127,7 @@ check)
   dup=$(uniq -d <<< "$listed")
   [[ -z "$dup" ]] || { echo "::error file=$list::listed twice: $dup" >&2; rc=1; }
   # Unit tests in files of their own are left out; their constants describe other versions' files.
-  found=$(git grep --untracked -hoE --heading 'const ([A-Z0-9]+_)*(SCHEMA|FORMAT|VERSION|VER)(_[A-Z0-9]+)*: ' -- 'rust/crates/*.rs' 'rust/bin/*.rs' \
+  found=$(git grep --untracked -hoE --heading 'const ([A-Z0-9]+_)*((SCHEMA|FORMAT|VERSION|VER)(_[A-Z0-9]+)*|[A-Z0-9]+_V): ' -- 'rust/crates/*.rs' 'rust/bin/*.rs' \
     ':!*/tests/*' ':!*/tests.rs' ':!*_tests.rs' ':!*/testing.rs' |
     awk '/^rust\// { path = $0; next } { sub(/^const /, ""); sub(/: $/, ""); print path, $0 }' | LC_ALL=C sort -u)
   while read -r line; do
@@ -130,12 +151,16 @@ check)
     for inner in $(sed -E 's/#\[[^]]*\]//' <<< "$body" | tail -n +2 | grep -oE '[A-Z][A-Za-z0-9]*[a-z][A-Za-z0-9]*' | LC_ALL=C sort -u); do
       # A field's type, or what an enum's variant holds; not the variant's own name.
       grep -qE "(:|\\(|<|, ?)[^=]*(^|[^A-Za-z0-9_])$inner([^A-Za-z0-9_]|$)" <<< "$(tail -n +2 <<< "$body")" || continue
-      # Every type of that name in the crate: which of them is meant is for a person to say.
+      # An alias in the same file names no type of ours; what it stands for is the reader's to check.
+      ! grep -qE "^(pub(\\([^)]*\\))? )?type $inner( |<)" "$path" || continue
+      # The one in the same file; without one there, every type of that name in the crate: which is meant is for a person to say.
+      files=$(git grep --untracked -lE "^(pub(\\([^)]*\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs") || files=
+      ! grep -qxF "$path" <<< "$files" || files=$path
       while read -r file; do
         [[ -n "$file" ]] || continue
         grep -qxF "$file type:$inner" <<< "$all" ||
           { echo "::error file=$list::$path ${name#type:} holds a $inner, and the list does not name the one in $file" >&2; rc=1; }
-      done < <(git grep --untracked -lE "^(pub(\\([^)]*\\))? )?(struct|enum) $inner( |<|\\(|;|$)" -- "$(cut -d/ -f1-3 <<< "$path")/src/*.rs")
+      done <<< "$files"
     done
   done < <(awk '$2 ~ /^type:/' <<< "$all")
   exit "$rc"

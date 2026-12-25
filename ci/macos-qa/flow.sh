@@ -209,19 +209,9 @@ updates() {
   fi
   "$ax" press "$pid" '^Check for updates$' 60 AXButton || return 1
   r=$("$ax" wait "$pid" '^(DashPay Desktop is up to date\.|DashPay Desktop .* is available\.|DashPay Desktop could not reach|No update information|This build of DashPay Desktop does not update itself|This build doesn.t update itself|This copy can.t update itself|Couldn.t reach the update server|DashPay Desktop is running from the disk image|The update did not pass)' 120) || return 1
-  if [[ "$r" != "DashPay Desktop is up to date." && "$r" != *"is available."* ]]; then
-    local err rc=0
-    err=$(mktemp)
-    gh api "repos/$REPO/releases/latest" >/dev/null 2>"$err" || rc=$?
-    if ((rc)) && grep -q 'HTTP 404' "$err" && [[ "$r" == "No update information has been published"* ]]; then
-      echo "update check has the expected no-Latest result: $r"
-    else
-      echo "update check result: $r"
-      rm -f "$err"
-      return 1
-    fi
-    rm -f "$err"
-  fi
+  # DW_QA_NO_FEED=1: there is no stable update to find (ci/github/stable-feed.sh).
+  [[ "$r" == "DashPay Desktop is up to date." || "$r" == *"is available."* ]] ||
+    [[ "${DW_QA_NO_FEED:-}" == 1 && "$track" == off && "$r" == "No update information"* ]] || { echo "update check result: $r"; return 1; }
   echo "update check with release candidates $track: $r"
 }
 # Opt-in (DW_QA_UPDATE_INSTALL=1, on an older release): download the update the check found,
