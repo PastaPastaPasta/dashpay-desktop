@@ -502,11 +502,15 @@ xvfb-run -a pnpm e2e:tauri        # the tauri-driver smoke (or DISPLAY from `age
 scripts/atspi-walk-docker.sh OUT  # the screen-reader check (AT-SPI names), built and run in Docker
 ```
 
-**Four Chromium shards in `playwright.yml`, WebKit + visual in `nightly.yml`.** The Chromium suite runs across four shards
-(`Playwright / shard 1 of 4` .. `4 of 4`, `timeout-minutes: 60` each), and `Playwright / report` merges the blob reports
-into the one HTML report of the `ui-playwright` artifact, with all shards' `test-results/`. The required check
-`UI tests (Playwright, axe)` fails unless the whole suite passed: a shard that failed, was cancelled or was skipped fails
-it. On a pull request that changes no UI it passes without running them.
+**Four Chromium shards in `playwright.yml`, WebKit + visual in `nightly.yml`.** Full Chromium runs assign desktop spec
+files by descending size to the currently lightest shard, then run four shards (`Playwright / shard 1 of 4` .. `4 of
+4`, `timeout-minutes: 60` each). `Playwright / report` merges their blob reports into the one HTML report of the
+`ui-playwright` artifact, with all shards' `test-results/`. The required check `UI tests (Playwright, axe)` fails unless
+the selected suite passed. On a pull request, a changed desktop spec runs as an affected-spec check, ordinary renderer
+changes run the smoke specs (`scenarios`, `screens`, `a11y`), and layout, fixture, dependency or UI-CI changes run all
+four shards. A pull request that changes no UI passes without running them. Main merges and dispatches always call the
+full four-shard suite, and the four-hourly main schedule keeps post-merge full coverage when no merge follows. WebKit
+and visual baselines remain nightly coverage.
 In `nightly.yml`, `ui-playwright-webkit` runs the WebKit suite in two shards (`--project=webkit`), plus the
 Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh`
 on shard 1.

@@ -1,0 +1,43 @@
+#!/usr/bin/env bash
+# Select the Chromium Playwright files for a workflow shard. Full runs assign files by descending byte size to the
+# currently lightest shard. That keeps large specs from landing together, while smoke and affected runs stay one job.
+set -euo pipefail
+
+mode=${1:?mode}
+shard=${2:?shard}
+shards=${3:?shards}
+(( shard >= 1 && shard <= shards )) || { echo "invalid shard $shard/$shards" >&2; exit 2; }
+
+if [[ $mode == smoke ]]; then
+  printf '%s\n' e2e/scenarios.spec.ts e2e/screens.spec.ts e2e/a11y.spec.ts
+  exit 0
+fi
+
+if [[ $mode == affected ]]; then
+  git diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
+    sed -n 's#^apps/desktop/##p' |
+    grep -vE '^(e2e/mobile/|e2e/layout-sweep\.spec\.ts$)' || true
+  exit 0
+fi
+
+[[ $mode == full ]] || { echo "unknown Playwright mode '$mode'" >&2; exit 2; }
+tmp=$(mktemp -d)
+trap 'rm -rf "$tmp"' EXIT
+for ((i = 1; i <= shards; i++)); do : > "$tmp/$i"; done
+
+declare -a weights
+for ((i = 1; i <= shards; i++)); do weights[i]=0; done
+while read -r size file; do
+  lightest=1
+  for ((i = 2; i <= shards; i++)); do
+    (( weights[i] < weights[lightest] )) && lightest=$i
+  done
+  printf '%s\n' "$file" >> "$tmp/$lightest"
+  weights[lightest]=$((weights[lightest] + size))
+done < <(
+  find e2e -type f -name '*.spec.ts' \
+    ! -path 'e2e/mobile/*' ! -name 'layout-sweep.spec.ts' -print0 |
+    while IFS= read -r -d '' file; do wc -c < "$file" | awk -v f="$file" '{ print $1, f }'; done |
+    sort -nr -k1,1 -k2,2
+)
+cat "$tmp/$shard"

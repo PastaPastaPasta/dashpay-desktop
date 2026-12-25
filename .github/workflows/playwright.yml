@@ -1,11 +1,28 @@
-# The Chromium Playwright suite on the fixture backend, light and dark, with axe: four shards (`--shard`), each a blob
-# report, and one job that merges them into the one HTML report. ci.yml calls it on main and on a dispatch, ui.yml on
-# pull requests; each has the job "UI tests (Playwright, axe)", which passes only when this workflow did. WebKit and the
+# The Chromium Playwright suite on the fixture backend, light and dark, with axe. Full runs use four size-balanced
+# file shards, while pull requests can select one smoke or affected-spec shard. Each shard writes a blob report and one
+# job merges them into the one HTML report. ci.yml calls the full suite on main and on a dispatch, ui.yml on pull
+# requests. Each has the job "UI tests (Playwright, axe)", which passes only when this workflow did. WebKit and the
 # visual baselines run in nightly.yml (docs/ci.md, "UI tests").
 name: Playwright
 
 on:
   workflow_call:
+    inputs:
+      mode:
+        description: "full, smoke, or affected"
+        required: false
+        type: string
+        default: full
+      shards:
+        description: "JSON array of shard numbers"
+        required: false
+        type: string
+        default: "[1, 2, 3, 4]"
+      shard_count:
+        description: "Number of shards in the JSON array"
+        required: false
+        type: number
+        default: 4
 
 permissions:
   contents: read
@@ -16,13 +33,13 @@ defaults:
 
 jobs:
   shard:
-    name: shard ${{ matrix.shard }} of 4
+    name: shard ${{ matrix.shard }} of ${{ inputs.shard_count }}
     runs-on: ubuntu-24.04
     timeout-minutes: 60
     strategy:
       fail-fast: false
       matrix:
-        shard: [1, 2, 3, 4]
+        shard: ${{ fromJSON(inputs.shards) }}
     # The browsers and their libraries, pinned to @playwright/test in package.json (bump both).
     # No Rust and no engine: the renderer runs on the fixture backend.
     container:
@@ -35,6 +52,7 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
+          fetch-depth: 2
           persist-credentials: false
       - uses: pnpm/action-setup@ea17c68df8912ef543352723c149a84f56e3d413 # v6.1.0
         with:
@@ -46,15 +64,27 @@ jobs:
           have=$(pnpm exec playwright --version)
           [[ "$have" == "Version $want" ]] || { echo "::error::image has $have, package.json pins $want"; exit 1; }
       - run: pnpm build:fixture
+      - name: Select Playwright files
+        id: select
+        env:
+          MODE: ${{ inputs.mode }}
+          SHARD: ${{ matrix.shard }}
+          SHARDS: ${{ inputs.shard_count }}
+        run: |
+          mapfile -t files < <(../../ci/github/playwright-files.sh "$MODE" "$SHARD" "$SHARDS")
+          ((${#files[@]} > 0)) || { echo "::error::no Playwright files selected for $MODE shard $SHARD/$SHARDS"; exit 1; }
+          printf 'files=%s\n' "${files[*]}" >> "$GITHUB_OUTPUT"
       - name: playwright test (Chromium, light and dark, axe, errors, lock report, security)
         env:
           CI: "1"
           SHARD: ${{ matrix.shard }}
+          FILES: ${{ steps.select.outputs.files }}
         run: |
+          read -r -a files <<< "$FILES"
           PLAYWRIGHT_BLOB_OUTPUT_DIR="blob-report/chromium" PLAYWRIGHT_BLOB_OUTPUT_NAME="report-chromium-$SHARD.zip" \
-            pnpm exec playwright test --project=chromium --shard="$SHARD/4" --reporter=list,blob --output "test-results/chromium"
+            pnpm exec playwright test --project=chromium "${files[@]}" --reporter=list,blob --output "test-results/chromium"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: ui-playwright-shard-${{ matrix.shard }}
           path: |
@@ -63,12 +93,12 @@ jobs:
           if-no-files-found: warn
           retention-days: 3
 
-  # Merging needs no browser, so it runs without the Playwright image. It runs in a cancelled run too, so on a light
-  # runner: one that waited for a hosted runner there would keep its replacement from starting.
+  # Merging needs no browser, so it runs without the Playwright image. A superseded run stops before reserving this
+  # light runner.
   report:
     name: report
     needs: shard
-    if: ${{ always() }}
+    if: ${{ !cancelled() }}
     runs-on: ${{ github.event_name == 'pull_request' && github.event.pull_request.head.repo.full_name != github.repository && 'ubuntu-24.04' || vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 15
     defaults:
@@ -102,7 +132,7 @@ jobs:
           done
           pnpm exec playwright merge-reports --reporter html blob-report
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
-        if: always()
+        if: ${{ !cancelled() }}
         with:
           name: ui-playwright
           path: |

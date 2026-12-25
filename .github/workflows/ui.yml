@@ -1,5 +1,6 @@
 # Chromium Playwright on pull requests that need it (ci/github/pr-jobs.sh, docs/ci.md, "Pull request checks"). In a workflow
-# of its own, so that a push cancels and a re-run repeats these tests apart from the Rust suite.
+# of its own, so that a push cancels and a re-run repeats these tests apart from the Rust suite. Routine renderer changes
+# run a smoke set, a changed desktop spec runs by itself, and broad UI changes run the four-shard suite.
 #
 # A draft does not run them. GitHub counts a skipped required check as passed, so the last job always runs, and on a draft
 # that needs the tests it goes by another name: the required check "UI tests (Playwright, axe)" is then missing, which
@@ -29,6 +30,7 @@ jobs:
     timeout-minutes: 10
     outputs:
       ui: ${{ steps.jobs.outputs.ui }}
+      ui_mode: ${{ steps.jobs.outputs.ui_mode }}
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -42,6 +44,10 @@ jobs:
     needs: changes
     if: ${{ !cancelled() && !github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') }}
     uses: ./.github/workflows/playwright.yml
+    with:
+      mode: ${{ needs.changes.outputs.ui_mode }}
+      shards: ${{ needs.changes.outputs.ui_mode == 'full' && '[1, 2, 3, 4]' || '[1]' }}
+      shard_count: ${{ needs.changes.outputs.ui_mode == 'full' && 4 || 1 }}
 
   ui-playwright:
     name: ${{ github.event.pull_request.draft && !(needs.changes.result == 'success' && needs.changes.outputs.ui == 'false') && 'UI tests wait for Ready for review' || 'UI tests (Playwright, axe)' }}
