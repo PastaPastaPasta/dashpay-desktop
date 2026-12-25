@@ -866,6 +866,10 @@ pub struct CoinInfo {
     /// Rounds of a CoinJoin denomination (input-chain walk); `None` for
     /// other coins and unknown chains ("n/a").
     pub coinjoin_rounds: Option<u32>,
+    /// On the CoinJoin account: a payment from coins picked by hand refuses
+    /// it ([`WalletCoin::payment_may_choose`]). It takes a denomination that
+    /// is on an ordinary account.
+    pub coinjoin_account: bool,
     pub spendable: bool,
     /// Can fund an ordinary asset lock under the library's final-input policy.
     pub asset_lock_spendable: bool,
@@ -1872,6 +1876,7 @@ impl NetworkSession {
                         coinjoin_denominated: m.denominated(),
                         coinjoin_rounds: (m.denominated() && m.rounds >= 0)
                             .then_some(m.rounds as u32),
+                        coinjoin_account: c.coinjoin_account,
                         spendable: can_spend && c.chosen_selectable(height),
                         asset_lock_spendable: c.asset_lock_selectable(height),
                         excluded: c.excluded,

@@ -871,8 +871,7 @@ test.describe("a username paid from chosen coins", () => {
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await coins(page, "free");
-    // This route's quote is asked for again with the amount only, not when coins change.
-    await page.getByTestId("pay-amount").fill("0.02");
+    await expect(page.getByTestId("pay-problem")).toHaveCount(0);
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     // Their Dash address instead: another balance, then the Dash wallet again. The coins stay chosen.
     await page.getByTestId("pay-from-shielded").getByRole("radio").check();

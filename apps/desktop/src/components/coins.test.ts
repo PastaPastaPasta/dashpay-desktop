@@ -22,6 +22,7 @@ const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   isCoinbase: false,
   coinjoinDenominated: coinjoinRounds !== null,
   coinjoinRounds,
+  coinjoinAccount: coinjoinRounds !== null,
   spendable: true,
   assetLockSpendable: true,
   excluded: null,
@@ -29,13 +30,14 @@ const coin = (vout: number, coinjoinRounds: number | null): Utxo => ({
   receivedUnconfirmed: false,
 });
 
-const statusCells = (coins: Utxo[]) => {
+const rowsOf = (coins: Utxo[], paying = false, selected: string[] = []) => {
   const html = renderToStaticMarkup(
     createElement(CoinTable, {
       coins,
       shown: display({ unit: "dash", decimalDigits: 2 }, { kind: "testnet", dirName: "testnet", unitName: "tDASH" }),
-      selected: new Set<string>(),
+      selected: new Set(selected),
       onToggle: () => {},
+      paying,
     }),
   );
   return coins.map((_, vout) => html.split(`data-testid="coin-abababab-${vout}"`)[1]?.split("</tr>")[0] ?? "");
@@ -52,11 +54,34 @@ describe("the coin table's figure column", () => {
 
 describe("coin status (#1684)", () => {
   it("names a CoinJoin coin's rounds without calling an unfinished coin mixed", () => {
-    const [zero, one, two, plain] = statusCells([coin(0, 0), coin(1, 1), coin(2, 2), coin(3, null)]);
+    const [zero, one, two, plain] = rowsOf([coin(0, 0), coin(1, 1), coin(2, 2), coin(3, null)]);
     expect(zero).toContain("0 mixing rounds");
     expect(one).toContain("1 mixing round<");
     expect(two).toContain("2 mixing rounds");
     for (const row of [zero, one, two, plain]) expect(row).not.toContain("Mixed");
+  });
+
+  it("a payment's list doesn't offer a coin of the CoinJoin account and says so; a mixed one on an ordinary account it does", () => {
+    const restored = { ...coin(1, 4), coinjoinAccount: false };
+    const collateral = { ...coin(2, null), coinjoinAccount: true };
+    const locked = { ...coin(3, 4), userLocked: true, spendable: false };
+    const coins = [coin(0, 4), restored, collateral, locked, coin(4, null)];
+    const says = "CoinJoin coin";
+    const listed = rowsOf(coins, true);
+    expect(listed.map((row) => row.includes(says))).toEqual([true, false, true, true, false]);
+    expect(listed.map((row) => row.includes("disabled"))).toEqual([true, false, true, true, false]);
+    expect(listed[1]).toContain("4 mixing rounds");
+    // Its row doesn't explain another status than the one it shows.
+    const waiting = [coin(0, 4), { ...coin(1, 4), pendingUnproven: true }].map((u) => ({ ...u, receivedUnconfirmed: true }));
+    for (const row of rowsOf(waiting, true)) expect(row).not.toMatch(/waits for the payment|isn&#x27;t spendable/);
+    expect(rowsOf(waiting)[0]).toContain("waits for the payment");
+    expect(rowsOf(waiting)[1]).toContain("isn&#x27;t spendable");
+    // One ticked already (in Tools) can still be unticked.
+    expect(rowsOf(coins, true, [`${"ab".repeat(32)}:0`])[0]).not.toContain("disabled");
+    // Tools offers them all but the locked one.
+    const tools = rowsOf(coins);
+    expect(tools.some((row) => row.includes(says))).toBe(false);
+    expect(tools.map((row) => row.includes("disabled"))).toEqual([false, false, false, true, false]);
   });
 });
 

@@ -6757,6 +6757,11 @@ coinjoinDenominated: boolean,
  */
 coinjoinRounds: number | null,
 /**
+ * On the CoinJoin account: a payment from coins picked by hand refuses
+ * it. It takes a denomination that is on an ordinary account.
+ */
+coinjoinAccount: boolean,
+/**
  * Spendable now: mature, not locked or reserved, keys available.
  */
 spendable: boolean,

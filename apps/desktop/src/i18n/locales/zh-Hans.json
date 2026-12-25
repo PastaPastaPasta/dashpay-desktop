@@ -608,6 +608,7 @@
   "components.coins.bytes": "字节",
   "components.coins.caption": "此钱包的币",
   "components.coins.change": "找零",
+  "components.coins.coinjoin": "CoinJoin 币",
   "components.coins.count": {"other":"{count} 个币"},
   "components.coins.fee": "手续费",
   "components.coins.mixingRounds": {"other":"{count} 轮混币"},
