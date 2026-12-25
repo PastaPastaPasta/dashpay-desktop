@@ -813,7 +813,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         isCoinbase: false,
         isChange: false,
         coinjoinDenominated: false,
-        coinjoinRounds: 0,
+        coinjoinRounds: null,
         userLocked: false,
         reserved: false,
         label: null,

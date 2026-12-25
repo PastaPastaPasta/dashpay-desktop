@@ -84,6 +84,8 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), true, recipients, changeAddress, fee!),
     enabled: summed,
   });
+  // Whether a payment takes the coins doesn't hang on the fee, which may still be missing.
+  const chosen = useChosenSummary(walletId, advanced.selected, !plain).data;
   // A chosen coin that is spent meanwhile has no row to untick: it goes with the next change.
   const listed = useMemo(() => new Set(utxos.data?.map((u) => outpointKey(u.outpoint))), [utxos.data]);
   const gone = advanced.selected.some((key) => !listed.has(key));
@@ -102,7 +104,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0 && !gone) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  const problem = gone || s?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  const problem = gone || chosen?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
   // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (

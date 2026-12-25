@@ -649,6 +649,27 @@ test.describe("Pay", () => {
           await expect(page.getByTestId("pay-continue")).toBeEnabled();
         });
 
+    test("without a usable fee the list still says so", async ({ page }) => {
+      await chooseTwo(page, "0.1");
+      await page.getByTestId("coins-done").click();
+      await page.getByTestId("fee-custom").check();
+      await expect(page.getByTestId("fee-rate")).toHaveValue("");
+      await change(page, { userLocked: true, spendable: false });
+      await page.getByTestId("coin-choose").click();
+      await expect(problemOf(page)).toHaveText(REASON);
+      await expect(problemOf(page)).toBeVisible();
+      await expect(quantityOf(page)).toBeHidden();
+    });
+
+    test("while a new choice is summed up, the form shows no figure of the one before", async ({ page }) => {
+      await chooseTwo(page, "");
+      const release = await page.evaluateHandle(() => window.__dwFixture!.hold("coin_selection_summary", undefined, true));
+      await rowOf(page, "7.50").locator("input").check();
+      await expect(label(page)).toHaveCount(0);
+      await release.evaluate((r) => r());
+      await expect(label(page)).toHaveText(/^3 coins · 10\.19/);
+    });
+
     test("a second recipient without an amount changes nothing about it", async ({ page }) => {
       await chooseTwo(page, "0.1");
       await page.getByTestId("coins-done").click();

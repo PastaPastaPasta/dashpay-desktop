@@ -11,7 +11,7 @@ import type { OutPoint, Recipient } from "../api/generated/types";
 import { installFixture, type FixtureHandle } from "./index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID as W, SECOND_WALLET_ID } from "./scenarios";
 import { registered } from "./dashpay";
-import { classifyAddress, paymentUri, parseAmount, qrMatrix } from "./send";
+import { classifyAddress, paymentUri, parseAmount, qrMatrix, receiveAddress } from "./send";
 
 const PAYEE = "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd";
 const PASS = { kind: "passphrase", passphrase: FIXTURE_PASSPHRASE } as const;
@@ -351,6 +351,18 @@ describe("fixture send engine", () => {
     const d = await draftFor(pay(100_000));
     await cmd.draftSetSource(d, { kind: "outpoints", outpoints });
     await expect(cmd.draftEstimate(d)).rejects.toMatchObject({ code: "send.outpoint_unavailable" });
+  });
+
+  it("takes a coin another wallet of the install sent when it is chosen", async () => {
+    const main = fixture.world.wallets[0];
+    const other = { ...structuredClone(main), summary: { ...main.summary, walletId: "ab".repeat(32) }, coins: [] as typeof main.coins };
+    fixture.world.wallets.push(other);
+    const address = receiveAddress(other, other.receive.firstUnused, null).address;
+    const { d, p } = await prepared({ ...pay(100_000), address });
+    await cmd.draftBroadcast(d, p.handle);
+    const [coin] = other.coins;
+    const s = await cmd.coinSelectionSummary(other.summary.walletId, [coin.outpoint], true, [], null, { kind: "recommended", targetBlocks: 6 }, false);
+    expect(s).toMatchObject({ quantity: 1, amount: 100_000, unavailable: [] });
   });
 
   it("requires a passphrase for a spend grant while every payment needs authentication", async () => {

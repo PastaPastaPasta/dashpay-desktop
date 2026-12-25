@@ -4,7 +4,7 @@
 
 import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, useSyncExternalStore, type ReactNode, type Ref } from "react";
 import { flushSync } from "react-dom";
-import { keepPreviousData, useQuery, useQueryClient } from "@tanstack/react-query";
+import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { errorMessage } from "../../api/errorText";
 import { keys, useBackend, usePaymentPending } from "../../api/queries";
 import { useShownSync } from "../../api/syncDisplay";
@@ -401,7 +401,6 @@ export function useChosenSummary(walletId: string, keys: readonly string[], on =
     queryKey: ["coins", walletId, "chosen", keys] as const,
     queryFn: () => b.coinSelectionSummary(walletId, keys.map(outpointOf), true, [], null, { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS }),
     enabled: on && keys.length > 0,
-    placeholderData: keepPreviousData,
   });
 }
 
