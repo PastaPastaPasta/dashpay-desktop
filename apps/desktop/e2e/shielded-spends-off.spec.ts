@@ -54,12 +54,23 @@ async function toShieldedConfirm(page: Page) {
   await expect(page.getByTestId("shielded-quote")).toBeVisible();
 }
 
+/** Home where Shielded can't be spent; `reached` checks that nothing asked the engine for a spend or an address. */
+async function spendsOff(page: Page, theme: Theme) {
+  const errors = await open(page, "shielded-spends-off", theme);
+  await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
+  return {
+    reached: async () => {
+      expect(await spendCalls(page)).toBe(0);
+      expect(await callsOf(page, "shielded_receive_address")).toBe(0);
+      expect(errors).toEqual([]);
+    },
+  };
+}
+
 test.describe("Shielded spends off", () => {
   for (const theme of FUNCTIONAL_THEMES) {
-    test(`every spend from Shielded and every way into it waits with its reason (${theme})`, async ({ page }) => {
-      const errors = await open(page, "shielded-spends-off", theme);
-      await expect(page.getByTestId("breakdown-shielded")).toContainText("1.25");
-
+    test(`Pay from Shielded waits with its reason (${theme})`, async ({ page }) => {
+      const { reached } = await spendsOff(page, theme);
       await page.getByTestId("sidebar-pay").click();
       await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText("Not available in this version");
       await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeEnabled();
@@ -71,16 +82,25 @@ test.describe("Shielded spends off", () => {
       await expect.poll(() => reasonOf(page, "pay-continue")).toBe(REASON);
       await expect(page.getByTestId("pay-address-form").locator(".form-field").first().locator(".field-hint")).toHaveCount(0);
       await shot(page, `${theme}-pay-route-off`);
+      // The form asks for a quote 300 ms after the last key.
+      await page.waitForTimeout(500);
+      await reached();
+    });
 
-      await page.getByTestId("sidebar-home").click();
-      for (const route of ["shieldedToCore", "shieldedToPlatform", "coreToShielded"] as const) {
+    for (const route of ["shieldedToCore", "shieldedToPlatform", "coreToShielded"] as const)
+      test(`Transfer ${route} waits with its reason (${theme})`, async ({ page }) => {
+        const { reached } = await spendsOff(page, theme);
         await openTransfer(page, route);
         await expect(page.getByTestId("transfer-unavailable")).toHaveText(route === "coreToShielded" ? SHIELD_IN : REASON);
         await expect(page.getByTestId("transfer-continue")).toBeDisabled();
         await shot(page, `${theme}-transfer-${route}-off`);
         expect(await seriousAxeViolations(page)).toEqual([]);
         await page.getByTestId("transfer-cancel").click();
-      }
+        await reached();
+      });
+
+    test(`Shielded picked as where Platform's Dash goes waits with its reason, and the lists open in place (${theme})`, async ({ page }) => {
+      const { reached } = await spendsOff(page, theme);
       await openTransfer(page, "platformToCore");
       await page.getByTestId("transfer-to").click();
       await page.getByTestId("transfer-picker-shielded").click();
@@ -104,7 +124,11 @@ test.describe("Shielded spends off", () => {
       await expect(from).toHaveAttribute("data-pool", "platform");
       await page.keyboard.press("Escape");
       await expect(page.getByTestId("transfer-body")).toHaveCount(0);
+      await reached();
+    });
 
+    test(`Receive shows no Shielded address and says why (${theme})`, async ({ page }) => {
+      const { reached } = await spendsOff(page, theme);
       await page.getByTestId("sidebar-receive").click();
       await page.getByTestId("shielded-receive-open").click();
       await expect(page.getByTestId("shielded-receive-spends-off")).toHaveText(RECEIVE);
@@ -112,10 +136,7 @@ test.describe("Shielded spends off", () => {
       await expect(page.getByTestId("shielded-receive-qr")).toHaveCount(0);
       await shot(page, `${theme}-receive-off`);
       expect(await seriousAxeViolations(page)).toEqual([]);
-
-      expect(await spendCalls(page)).toBe(0);
-      expect(await callsOf(page, "shielded_receive_address")).toBe(0);
-      expect(errors).toEqual([]);
+      await reached();
     });
   }
 

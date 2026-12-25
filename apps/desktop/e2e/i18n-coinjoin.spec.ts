@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedExplainerDismissed } from "./coinjoin";
-import { authorize, fixtureUrl, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, keepToasts, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): CoinJoin under the two pseudo-locales (./pseudo.ts): the CoinJoin page
@@ -26,11 +26,12 @@ async function openCoinJoin(page: Page, scenario: string, theme: Theme, lang: st
 const AMOUNTS = [/^[\p{Nd}.,٫٬\s•*<\u2066\u2069]+ (t?DASH|mDASH|μDASH|duffs)(, [\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs))*$/u];
 
 /** Move mixed coins ▸ Move to Shielded, approved; `prep` sets how the fixture's lock ends. */
-async function shieldMove(page: Page, theme: Theme, lang: string, prep: string) {
+async function shieldMove(page: Page, theme: Theme, lang: string, prep: string, toast = false) {
   await openCoinJoin(page, "coinjoin-move", theme, lang);
   await page.evaluate(prep);
   await page.getByTestId("coinjoin-move-shield").click();
   await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
+  if (toast) await keepToasts(page);
   await authorize(page, page.getByTestId("move-mixed-confirm"));
 }
 
@@ -198,7 +199,7 @@ const STATES: Record<string, State> = {
   "move-shielded-waiting": {
     roots: ["toast"],
     open: async (page, theme, lang) => {
-      await shieldMove(page, theme, lang, SHIELD_OUTCOMES["waiting"]);
+      await shieldMove(page, theme, lang, SHIELD_OUTCOMES["waiting"], true);
       await expect(page.getByTestId("move-mixed-sheet")).toHaveCount(0);
       await expect(page.getByTestId("toast")).toBeVisible();
     },
