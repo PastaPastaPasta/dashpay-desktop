@@ -41,7 +41,7 @@ import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, newNamesCost, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
@@ -1613,9 +1613,9 @@ export const HANDLERS: Handlers = {
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
-    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId));
-    const { contested, lockDuffs, feeDuffs, totalDuffs, credits: names } = costs(label, request.temporaryLabel);
-    const credits = request.identityOnly ? CREATE_CREDITS : names;
+    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId), request.temporaryLabel);
+    const { contested, lockDuffs, feeDuffs, totalDuffs } = costs(label, request.temporaryLabel);
+    const credits = request.identityOnly ? CREATE_CREDITS : newNamesCost(label, request.temporaryLabel).credits;
     return {
       contested,
       lockDuffs,
@@ -2008,7 +2008,7 @@ export const HANDLERS: Handlers = {
       if (source.url.includes("huge")) throw fail("avatar.too_large", "image too large");
       url = source.url;
     } else if (source.kind === "gravatar") {
-      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "email: not an e-mail address");
+      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "invalid argument: not an e-mail address");
       if (source.email.startsWith("nobody@")) throw fail("avatar.fetch_failed", "fetch failed: 404");
       url = `https://gravatar.com/avatar/fixture-${pictures.prepares.length}?s=400&d=404`;
     } else {

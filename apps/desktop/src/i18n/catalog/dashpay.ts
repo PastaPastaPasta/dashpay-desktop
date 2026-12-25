@@ -98,7 +98,7 @@ export const dashpay = {
     contested: "This username would also need a vote. Add a digit from 2 to 9, or use 20 characters or more.",
     same: "Your instant username must be different from the contested one",
     /** `username` is "@" and the name. */
-    confirm: "You chose {username} as an instant username. It can't be changed once it's registered.",
+    confirm: "Instant username: {username}",
     success: "Until then, friends can find you as “{instant}”. If you win “{requested}”, you keep both.",
     failure: "“{username}” couldn't be registered, so you have no username to use during the vote.",
     failureExtra: "The instant username “{username}” could not be registered.",
@@ -347,7 +347,7 @@ export const dashpay = {
       title: "Choose your Dash username",
       addTitle: "Add a Dash username",
       field: "Username",
-      /** Beside an ⓘ that explains voting; shown only for a name that goes to a vote. */
+      /** A voted name whose vote's time left is not known: in place of `availability.vote` and `confirm.vote`. */
       contested: "This username goes to a vote.",
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
@@ -426,38 +426,38 @@ export const dashpay = {
       locked: "This username is blocked",
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
+      /** A name the network votes on, beside an ⓘ that explains voting. `duration` is how long the
+       * vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
+      vote: "Needs a vote ({duration}).",
+      /** Follows `vote` or `name.contested`. `amount` has its unit. */
+      voteFee: "Fee: about {amount}.",
     },
     confirm: {
       title: "Confirm your username",
       addTitle: "Confirm your new username",
-      message: "{username} can't be changed once it's registered.",
-      /** The phone's fee card (Dash wallet quotes): the username fee, the network fee and the total. */
+      message: "A username can't be changed once it's registered.",
+      /** The total, and the network fee beside the username fee under Details. */
       offer: {
         networkFee: "Network fee",
         total: "Total",
-        /** `duration` as in `contested`; shown only for a contested name. */
-        contested: "The network votes on this name for {duration}. If someone else gets it, the voting fee isn't returned.",
       },
       fee: "Username fee",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
-      contested:
-        "The network votes on this username for {duration}. If it isn't approved, the payment isn't returned and you can choose another username.",
-      /** `duration` as in `contested`. */
-      contestedCredits:
-        "The network votes on this username for {duration}. If it isn't approved, the voting fee isn't returned.",
+      vote: "Goes to a vote for {duration}.",
+      /** Follows `vote` or `name.contested`; "it" is the username. */
+      voteLost: "If someone else gets it or it's blocked, the payment isn't returned.",
+      /** The same where the vote takes its fee alone: from the DashPay balance, or an invitation. */
+      voteLostFee: "If someone else gets it or it's blocked, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
       sourceEstimate: "Estimated fee. The final amount is confirmed after you choose a username.",
       shortfall: "You need at least {amount} to create this username.",
-      /** `credits` is a number of credits. */
-      fromCredits: "Paid from your DashPay balance: up to {amount}",
       /** Paid from the Platform balance (C-funding F9). `total`, `funding` and `fee` are amounts:
        * `funding` what the identity receives, exactly; `fee` the Platform fee, about; `total` both. */
       fromPlatform: "Up to {total} leaves your Platform balance, including a fee of up to {fee}. Your DashPay balance starts at {funding}.",
       /** Paid from the Shielded balance (C-funding F20). Every placeholder is an amount with its
        * unit. */
       shielded: {
-        leaves: "{denomination} leaves your Shielded balance.",
         fee: "Network fee: about {fee}.",
         starts: "The username and profile are paid from {start}. About {left} stays in your DashPay balance for contacts and profile changes.",
         /** `starts` when nothing is left after the username and profile. */

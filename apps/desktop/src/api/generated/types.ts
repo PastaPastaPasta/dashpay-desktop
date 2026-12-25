@@ -286,9 +286,10 @@ createdAt: number, sizeBytes: number,
  */
 automatic: boolean,
 /**
- * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
- * completed or not; `false` too when the sheet could not be shown); the file stays in the
- * app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
+ * On a phone, whether the share sheet saved the file outside the app, when it can tell:
+ * `true` for iOS's Save to Files, `false` when iOS's sheet was closed or could not be shown;
+ * the file stays in the app's backups. `null` for every other way out, on Android, on a
+ * computer and in lists.
  */
 shared: boolean | null, };
 
@@ -1193,9 +1194,10 @@ export type CoreExportFormatName = "dumpWallet" | "importDescriptorsJson" | "wal
  */
 export type CoreExportReport = { path: string, format: CoreExportFormatName, keyCount: number, warnings: Array<CoreExportWarningName>,
 /**
- * On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
- * completed or not; `false` too when the sheet could not be shown); the app keeps no copy
- * past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
+ * On a phone, whether the share sheet saved the file outside the app, when it can tell:
+ * `true` for iOS's Save to Files, `false` when iOS's sheet was closed or could not be shown;
+ * the app keeps no copy past the sheet either way. `null` for every other way out, on Android
+ * and on a computer.
  */
 shared: boolean | null, };
 
@@ -4927,7 +4929,7 @@ dataBase64: string, };
 /**
  * How the share sheet closed, as far as the OS tells.
  */
-export type ShareOutcome = "shared" | "cancelled";
+export type ShareOutcome = "saved" | "shared" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 
@@ -5202,7 +5204,16 @@ requestAccepted: string,
 /**
  * `{who}` for a contact the wallet has no name for.
  */
-someone: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string, };
+someone: string, shortcutReceive: string, shortcutSend: string, shortcutScan: string,
+/**
+ * The notifications' category in Android's settings.
+ */
+notifications: string,
+/**
+ * What the desktop's menus and dialogs say, by their English
+ * ([`super::texts`]); empty on a phone.
+ */
+native: { [key in string]: string }, };
 
 export type ShieldOutcome = {
 /**

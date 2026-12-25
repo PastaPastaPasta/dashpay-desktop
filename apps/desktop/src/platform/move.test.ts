@@ -284,9 +284,9 @@ describe("moveBlock", () => {
 });
 
 describe("invalidArgumentText", () => {
-  it("shows the engine's detail as a sentence, from the reason or the message", () => {
-    expect(invalidArgumentText({ message: "m", data: { kind: "reason", reason: "Consolidate coins first" } })).toBe("Consolidate coins first.");
-    expect(invalidArgumentText({ message: "Too many coins.", data: null })).toBe("Too many coins.");
-    expect(invalidArgumentText({ message: " ", data: null })).toBe("That was not accepted.");
+  it("says what a person can mend, from the reason or the message, never the engine's words", () => {
+    expect(invalidArgumentText({ message: "invalid argument: not a username" })).toBe("This isn't a username.");
+    expect(invalidArgumentText({ message: "price overflow" })).toBe("That was not accepted.");
+    expect(invalidArgumentText({ message: " " })).toBe("That was not accepted.");
   });
 });

@@ -58,7 +58,6 @@ describe("Swap step 1", () => {
         amountMask: null,
         assets,
         catalogPending: false,
-        nearError: null,
         onRetryCatalog: noop,
         step: "amount",
         setStep: noop,

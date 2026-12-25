@@ -937,8 +937,9 @@ impl NativeDevice for Phone {
             }
         }
         match outcome {
-            Ok(true) => Ok(ShareOutcome::Shared),
-            Ok(false) => Ok(ShareOutcome::Cancelled),
+            Ok(tauri_plugin_dw_device::Shared::Saved) => Ok(ShareOutcome::Saved),
+            Ok(tauri_plugin_dw_device::Shared::Sent) => Ok(ShareOutcome::Shared),
+            Ok(tauri_plugin_dw_device::Shared::Cancelled) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
     }
@@ -1167,11 +1168,30 @@ impl NativeDevice for Phone {
             shortcut("send", &texts.shortcut_send),
             shortcut("scan", &texts.shortcut_scan),
         ];
+        #[cfg(target_os = "android")]
+        name_channel(&self.app, &texts.notifications);
         super::notices::set_texts(texts);
         self.app
             .dw_device()
             .set_shortcuts(&shortcuts)
             .map_err(failed)
+    }
+}
+
+/// Names the plugin's channel, which it calls "Default" at every start.
+/// Making a channel that exists changes its name and description alone: how
+/// it sounds, and what the user chose for it, stay.
+#[cfg(target_os = "android")]
+fn name_channel(app: &AppHandle, name: &str) {
+    use tauri_plugin_notification::{Channel, NotificationExt as _};
+    if name.is_empty() {
+        return;
+    }
+    if let Err(e) = app
+        .notification()
+        .create_channel(Channel::builder("default", name).build())
+    {
+        tracing::warn!("the notification channel keeps its name: {e}");
     }
 }
 

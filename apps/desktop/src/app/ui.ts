@@ -111,6 +111,8 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** Counts what sent someone to Settings ▸ Backups for the open wallet: a wallet picked there before gives way. */
+  backupsAsked: number;
   /** The card (its test id) Settings opens at, as a search result asks; Settings clears it once there. */
   settingsFocus: string | null;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
@@ -239,6 +241,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  backupsAsked: 0,
   settingsFocus: null,
   exploreTab: null,
   exploreShown: "spend",

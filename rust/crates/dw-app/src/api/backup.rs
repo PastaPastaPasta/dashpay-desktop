@@ -23,6 +23,8 @@ use crate::api::vault::adding_wallet;
 use crate::dto::{NetworkInfo, mirror_enum};
 use crate::error::{AppCode, AppError};
 use crate::ipc::commands;
+#[cfg(any(mobile, test))]
+use crate::shell::device::ShareOutcome;
 use crate::state::parse_wallet_id;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
@@ -47,9 +49,10 @@ pub struct BackupSummary {
     pub size_bytes: u64,
     /// Written by the automatic rotation rather than on request.
     pub automatic: bool,
-    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
-    /// completed or not; `false` too when the sheet could not be shown); the file stays in the
-    /// app's backups. `null` when it cannot (Android's chooser), on a computer and in lists.
+    /// On a phone, whether the share sheet saved the file outside the app, when it can tell:
+    /// `true` for iOS's Save to Files, `false` when iOS's sheet was closed or could not be shown;
+    /// the file stays in the app's backups. `null` for every other way out, on Android, on a
+    /// computer and in lists.
     pub shared: Option<bool>,
 }
 
@@ -342,9 +345,10 @@ pub struct CoreExportReport {
     pub format: CoreExportFormatName,
     pub key_count: u32,
     pub warnings: Vec<CoreExportWarningName>,
-    /// On a phone, whether the share sheet sent the file out, when it can tell (iOS: an activity
-    /// completed or not; `false` too when the sheet could not be shown); the app keeps no copy
-    /// past the sheet either way. `null` when it cannot (Android's chooser) and on a computer.
+    /// On a phone, whether the share sheet saved the file outside the app, when it can tell:
+    /// `true` for iOS's Save to Files, `false` when iOS's sheet was closed or could not be shown;
+    /// the app keeps no copy past the sheet either way. `null` for every other way out, on Android
+    /// and on a computer.
     pub shared: Option<bool>,
 }
 
@@ -859,14 +863,16 @@ async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) 
     )
 }
 
-/// What a share sheet's answer says of the file. `certain`: the platform's "shared" and
-/// "cancelled" are the file's (iOS: an activity completed or not). Android's chooser reports only
-/// that a target was picked, and may hear of one too late, so neither answer is the file's there:
-/// `None`. A sheet that could not be shown sent nothing anywhere.
+/// What a share sheet's answer says of the file: `true` only where it was saved. What went to
+/// something the user picked may be kept there or not (a copy, a print, a message): `None`.
+/// `certain`: the platform's "cancelled" is the file's (iOS); Android's chooser may hear of a
+/// target too late. A sheet that could not be shown sent nothing anywhere.
 #[cfg(any(mobile, test))]
-fn shared_of(outcome: Result<bool, AppError>, certain: bool) -> Option<bool> {
+fn shared_of(outcome: Result<ShareOutcome, AppError>, certain: bool) -> Option<bool> {
     match outcome {
-        Ok(sent) => certain.then_some(sent),
+        Ok(ShareOutcome::Saved) => Some(true),
+        Ok(ShareOutcome::Shared) => None,
+        Ok(ShareOutcome::Cancelled) => certain.then_some(false),
         Err(e) => {
             eprintln!("dw-app: share of the written file: {}", e.code_str());
             Some(false)
@@ -878,16 +884,17 @@ fn shared_of(outcome: Result<bool, AppError>, certain: bool) -> Option<bool> {
 mod tests {
     use super::*;
 
-    /// A share sheet's answer as the file's: sent or not where the platform can tell (iOS),
-    /// unknown where it cannot (Android's chooser), and not sent when the sheet never showed.
+    /// A share sheet's answer as the file's: saved only where the platform names that, not sent
+    /// where it was closed (iOS) or never showed, unknown for everything else.
     #[test]
     fn a_share_counts_only_as_far_as_the_platform_can_tell() {
         let no_sheet = || Err(AppError::app(AppCode::Device, "no sheet"));
-        assert_eq!(shared_of(Ok(true), true), Some(true));
-        assert_eq!(shared_of(Ok(false), true), Some(false));
+        assert_eq!(shared_of(Ok(ShareOutcome::Saved), true), Some(true));
+        assert_eq!(shared_of(Ok(ShareOutcome::Shared), true), None);
+        assert_eq!(shared_of(Ok(ShareOutcome::Cancelled), true), Some(false));
         assert_eq!(shared_of(no_sheet(), true), Some(false));
-        assert_eq!(shared_of(Ok(true), false), None);
-        assert_eq!(shared_of(Ok(false), false), None);
+        assert_eq!(shared_of(Ok(ShareOutcome::Shared), false), None);
+        assert_eq!(shared_of(Ok(ShareOutcome::Cancelled), false), None);
         assert_eq!(shared_of(no_sheet(), false), Some(false));
     }
 
