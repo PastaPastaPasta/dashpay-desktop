@@ -1195,6 +1195,50 @@ fn an_overtaken_adds_payment_is_given_up_by_itself() {
     }
 }
 
+/// So is one whose rival the wallet knows ChainLocked, where the store has no
+/// row of that spend: the same proof ends its step.
+#[test]
+fn an_overtaken_adds_payment_is_given_up_on_what_the_wallet_knows() {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+    let funding_type = platform_wallet::AssetLockFundingType::AssetLockAddressTopUp;
+    let lock = asset_lock(&engine, &session, id, &[a, b], funding_type);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let session = super::reopen(&engine, session);
+    start_spv(&engine, &session);
+    let rival = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: a,
+            ..Default::default()
+        }],
+        output: vec![dashcore::TxOut {
+            value: COIN - 1_000,
+            script_pubkey: fresh_address(&engine, &session, id).script_pubkey(),
+        }],
+        ..foreign()
+    };
+    let txs = vec![paid, rival];
+    let block = block_with(txs.clone()).block_hash();
+    let before = dashcore::BlockHash::from_byte_array([1; 32]);
+    header_chain(&session, &[(TIP, before), (TIP + 1, block)]);
+    chain_lock(&engine, &session, id, TIP, before);
+    mined(&engine, &session, id, TIP + 1, txs);
+    wait_spend_stored(&session, id, a);
+    let given_up = || {
+        settle_at_tip(&engine, &session, id, TIP + 1);
+        store_db(&session)
+            .execute_batch("DELETE FROM core_block_spends")
+            .unwrap();
+        session.hub.final_spends.lock().unwrap().clear();
+        engine.block_on(session.settle_every_unsent());
+        (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned())
+    };
+    assert!(!given_up(), "mined, not ChainLocked");
+    chain_lock(&engine, &session, id, TIP + 1, block);
+    assert!(given_up());
+}
+
 /// A stopped payment's coin that became final in this session is not counted
 /// until the next start: Repair says that, not that the coin is spent.
 #[test]
@@ -1225,10 +1269,16 @@ fn a_stopped_payments_uncounted_coin_is_not_called_spent() {
         Err(EngineError::StuckFunding(refusal)) => refusal,
         other => panic!("{:?}", other.map(drop)),
     };
-    assert_eq!(
-        listed(),
-        StuckFundingRefusal::LockCoinsUncounted(lock.txid())
-    );
+    let uncounted = StuckFundingRefusal::LockCoinsUncounted(lock.txid());
+    // Not while the store can't be asked: the coin may be spent.
+    let db = store_db(&session);
+    db.execute_batch("ALTER TABLE core_block_spends RENAME TO away")
+        .unwrap();
+    session.hub.final_spends.lock().unwrap().clear();
+    assert_eq!(listed(), StuckFundingRefusal::LockInputsSpent(lock.txid()));
+    db.execute_batch("ALTER TABLE away RENAME TO core_block_spends")
+        .unwrap();
+    assert_eq!(listed(), uncounted);
     // Said only of a stopped payment, and of a coin the wallet knows.
     for missing in [lock.txid(), a.txid] {
         let take = |h: &mut crate::history::WalletHistory| h.txs.remove(&missing).unwrap();
@@ -1372,6 +1422,11 @@ fn wait_spend_stored(session: &NetworkSession, id: WalletId, coin: OutPoint) {
     });
 }
 
+fn store_db(session: &NetworkSession) -> rusqlite::Connection {
+    let path = session.data_dir().join(crate::session::WALLET_DB_FILE);
+    rusqlite::Connection::open(path).unwrap()
+}
+
 fn store_reads(session: &NetworkSession) -> usize {
     (session.hub.final_spend_reads).load(std::sync::atomic::Ordering::SeqCst)
 }
@@ -1384,7 +1439,16 @@ async fn finally_spent(
     let wallet = session.wallet(&id).await.unwrap();
     let coins = coins.iter().copied().collect();
     let spent = session.finally_spent(id, &wallet, &coins).await;
-    spent.into_keys().collect()
+    spent.by.into_keys().collect()
+}
+
+/// Whether a look at `coins` could tell for each.
+fn told(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, coins: &[OutPoint]) -> bool {
+    engine.block_on(async {
+        let wallet = session.wallet(&id).await.unwrap();
+        let coins = coins.iter().copied().collect();
+        session.finally_spent(id, &wallet, &coins).await.complete
+    })
 }
 
 /// A wallet whose coin `a` another device sent away in the block at `TIP + 1`,
@@ -1462,8 +1526,11 @@ fn an_earlier_answer_at_the_tip_does_not_hide_a_spend_with_no_header() {
     assert!(look(&[a]).is_empty());
     assert_eq!(store_reads(&session), reads, "the rescan moved the tip");
     assert!(look(&[a, b]).is_empty());
+    let told = |coins: &[OutPoint]| told(&engine, &session, id, coins);
+    assert!(!told(&[a]) && !told(&[a, b]) && told(&[b]));
     header_chain(&session, &chain);
     assert_eq!(look(&[a]), [a]);
+    assert!(told(&[a, b]));
 }
 
 /// A coin not spent when the ChainLock came, before the scan reached the block

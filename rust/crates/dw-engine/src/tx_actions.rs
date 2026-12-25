@@ -2248,6 +2248,16 @@ pub(crate) struct FinalSpends {
     spent: HashMap<OutPoint, Txid>,
 }
 
+/// What [`NetworkSession::finally_spent`] found.
+#[derive(Default)]
+pub(crate) struct SpentCoins {
+    /// Each coin a final block spent, with its spender.
+    pub(crate) by: HashMap<OutPoint, Txid>,
+    /// Whether it could tell for every coin asked about: `false` where the
+    /// store or the headers could not be read, or lack the block of a spend.
+    pub(crate) complete: bool,
+}
+
 fn spent_of(spent: &HashMap<OutPoint, Txid>, coins: &HashSet<OutPoint>) -> HashMap<OutPoint, Txid> {
     (spent.iter())
         .filter(|(coin, _)| coins.contains(coin))
@@ -6273,16 +6283,17 @@ impl NetworkSession {
         wallet: WalletId,
         handle: &platform_wallet::PlatformWallet,
         coins: &HashSet<OutPoint>,
-    ) -> HashMap<OutPoint, Txid> {
+    ) -> SpentCoins {
         let (Some(at), Ok(live)) = (chain_tip(handle).await, self.live()) else {
-            return HashMap::new();
+            return SpentCoins::default();
         };
         let mut asked = coins.clone();
         {
             let known = lock_known(&self.hub.final_spends);
             if let Some(known) = known.get(&wallet).filter(|known| known.at == at) {
                 if coins.is_subset(&known.asked) {
-                    return spent_of(&known.spent, coins);
+                    let by = spent_of(&known.spent, coins);
+                    return SpentCoins { by, complete: true };
                 }
                 asked.extend(&known.asked);
             }
@@ -6295,7 +6306,7 @@ impl NetworkSession {
             persister.block_spent_outpoints(&wallet.0).ok()
         });
         let Ok(Some(mut spends)) = read.await else {
-            return HashMap::new();
+            return SpentCoins::default();
         };
         spends.retain(|coin, spend| asked.contains(coin) && spend.height <= at.chain_lock_height);
         let mut spent = HashMap::new();
@@ -6305,7 +6316,7 @@ impl NetworkSession {
             let heights = spends.values().map(|spend| spend.height).collect();
             let chain_lock = (at.chain_lock_height, at.chain_lock_hash);
             let Some(active) = self.headers_under(chain_lock, heights).await else {
-                return HashMap::new();
+                return SpentCoins::default();
             };
             for (coin, spend) in spends {
                 if active.get(&spend.height) == Some(&spend.block_hash) {
@@ -6315,7 +6326,10 @@ impl NetworkSession {
                 }
             }
         }
-        let answer = spent_of(&spent, coins);
+        let answer = SpentCoins {
+            by: spent_of(&spent, coins),
+            complete: unsure.is_disjoint(coins),
+        };
         // A slow look must not replace what a later one read at a newer tip.
         if chain_tip(handle).await == Some(at) {
             let mut known = lock_known(&self.hub.final_spends);

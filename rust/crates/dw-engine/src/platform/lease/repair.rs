@@ -221,7 +221,8 @@ impl NetworkSession {
                 let accounts = info.core_wallet.accounts.all_funding_accounts();
                 (accounts.iter()).any(|a| coins.iter().any(|c| a.utxos.contains_key(c)))
             };
-            Ok(!counted && (this.finally_spent(wallet_id, &wallet, &coins).await).is_empty())
+            let spent = this.finally_spent(wallet_id, &wallet, &coins).await;
+            Ok(!counted && spent.complete && spent.by.is_empty())
         });
         uncounted.await.unwrap_or(false)
     }

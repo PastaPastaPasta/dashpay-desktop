@@ -44,12 +44,13 @@
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
 //! release an older build wrote is the device clock's alone.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
 use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
 use dashcore::{OutPoint, TxIn, Txid};
+use key_wallet::wallet::ManagedWalletInfo;
 use platform_wallet::changeset::{
     AssetLockChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
 };
@@ -257,7 +258,7 @@ impl NetworkSession {
         if coins.is_empty() {
             return Ok(());
         }
-        let spent = self.finally_spent(wallet, &handle, &coins).await;
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
         if spent.is_empty() {
             return Ok(());
         }
@@ -324,20 +325,13 @@ impl NetworkSession {
         let coins = (found.locks.iter())
             .flat_map(|(_, inputs)| inputs.iter().copied())
             .collect();
-        let spent = self.finally_spent(wallet, &handle, &coins).await;
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
         let state = crate::wallet_read::info_of(&handle).await?;
-        // The history keeps a ChainLocked transaction, key-wallet does not.
-        let lost = |(lock, inputs): &(Txid, Vec<OutPoint>)| {
-            (inputs.iter()).any(|i| spent.get(i).is_some_and(|spender| spender != lock))
-                || self.hub.history.read(&wallet, |txs| {
-                    txs.iter().any(|(txid, e)| {
-                        txid != lock
-                            && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
-                            && crate::coins::tx_chain_locked(&state.core_wallet, txid)
-                    })
-                })
-        };
-        let open: Vec<_> = found.locks.iter().filter(|lock| !lost(lock)).collect();
+        let open: Vec<_> = (found.locks.iter())
+            .filter(|(lock, inputs)| {
+                !self.overtaken(wallet, &state.core_wallet, &spent, *lock, inputs)
+            })
+            .collect();
         drop(state);
         if open.is_empty() {
             return Ok(true);
@@ -356,6 +350,27 @@ impl NetworkSession {
             (snapshot.coins.iter()).any(|c| c.utxo.outpoint == *o && c.utxo.is_confirmed)
         };
         Ok(open.iter().all(|(_, inputs)| inputs.iter().all(unspent)))
+    }
+
+    /// Whether another final transaction spent one of `inputs`, the coins of
+    /// `lock`: `spent` as the store tells, or one the wallet knows ChainLocked.
+    /// The history keeps such a transaction, key-wallet does not.
+    fn overtaken(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+        spent: &HashMap<OutPoint, Txid>,
+        lock: Txid,
+        inputs: &[OutPoint],
+    ) -> bool {
+        (inputs.iter()).any(|i| spent.get(i).is_some_and(|by| *by != lock))
+            || self.hub.history.read(&wallet, |txs| {
+                txs.iter().any(|(txid, e)| {
+                    *txid != lock
+                        && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
+                        && crate::coins::tx_chain_locked(core, txid)
+                })
+            })
     }
 
     /// Abandons each asset lock payment one of whose coins another final
@@ -398,11 +413,14 @@ impl NetworkSession {
         let coins = (locks.iter())
             .flat_map(|(_, inputs)| inputs.iter().copied())
             .collect();
-        let spent = self.finally_spent(wallet, &handle, &coins).await;
-        for (txid, inputs) in locks {
-            if !(inputs.iter()).any(|i| spent.get(i).is_some_and(|by| *by != txid)) {
-                continue;
-            }
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
+        match crate::wallet_read::info_of(&handle).await {
+            Ok(info) => locks.retain(|(txid, inputs)| {
+                self.overtaken(wallet, &info.core_wallet, &spent, *txid, inputs)
+            }),
+            Err(_) => return,
+        }
+        for (txid, _) in locks {
             match self.abandon_admitted(wallet, txid).await {
                 Ok(()) => {
                     tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned");
