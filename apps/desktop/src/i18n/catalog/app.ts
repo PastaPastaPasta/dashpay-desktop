@@ -93,6 +93,8 @@ export const app = {
   rescan: {
     running: "The wallet is catching up. You can send once it's done.",
     interrupted: "The last check was interrupted. Finish it in Repair ▸ Rescan before sending.",
+    /** Toast at a start that found block data missing: the wallets are scanned again from there. */
+    blocksMissed: "Some blocks were missed. The wallet is checking them again now. You can send once it's done.",
   },
   /** Every coin of the Dash wallet is held until a rescan checks what a chain reorganization gave back. */
   rescanHold: {

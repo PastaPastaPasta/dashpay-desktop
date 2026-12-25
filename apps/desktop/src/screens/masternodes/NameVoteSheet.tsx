@@ -32,7 +32,7 @@ import { failureText } from "../pay/model";
 import { t as tr, useT } from "../../i18n";
 import { useNodeNames } from "../../masternodes/queries";
 import { StatusChip, useNowSecs } from "./common";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 
 /** What each choice does, under its title. */
 const stillText = (at: Date) => tr("masternodes.names.result.still", { time: timeOfDay(at) });
@@ -249,23 +249,25 @@ function NameVoteForm({
           {last}
         </p>
       )}
-      <div className="mg-spread mg-vote-bottom">
-        <p className="mg-muted mg-small mg-flush mg-vote-note">{NameText.limitNote(allowed)}</p>
-        <CredentialField c={credential} busy={busy} testId="name-vote" className="mg-vote-credential" />
-      </div>
-      <footer className="mg-sheet-footer">
-        <span className="mg-sheet-footer-note" data-testid="name-vote-selection">
-          {selectionNote(picked)}
-        </span>
-        <span className="mg-actions ph-footer">
-          <DashButton variant="tintedGray" size="medium" data-testid="name-vote-cancel" disabled={busy} onClick={onCancel}>
-            {t("masternodes.names.sheet.cancel")}
-          </DashButton>
-          <DashButton type="submit" variant="filledBlue" size="medium" data-testid="name-vote-send" disabled={busy || closed || choice === null || picked.length === 0 || !credential.ready}>
-            <span className="mg-vote-send-label">{busy ? t("masternodes.names.sheet.voting") : compactVoteButtonText(choice, contest)}</span>
-          </DashButton>
-        </span>
-      </footer>
+      <CredentialFoot c={credential}>
+        <div className="mg-spread mg-vote-bottom">
+          <p className="mg-muted mg-small mg-flush mg-vote-note">{NameText.limitNote(allowed)}</p>
+          <CredentialField c={credential} busy={busy} testId="name-vote" className="mg-vote-credential" />
+        </div>
+        <footer className="mg-sheet-footer">
+          <span className="mg-sheet-footer-note" data-testid="name-vote-selection">
+            {selectionNote(picked)}
+          </span>
+          <span className="mg-actions ph-footer">
+            <DashButton variant="tintedGray" size="medium" data-testid="name-vote-cancel" disabled={busy} onClick={onCancel}>
+              {t("masternodes.names.sheet.cancel")}
+            </DashButton>
+            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="name-vote-send" disabled={busy || closed || choice === null || picked.length === 0 || !credential.ready}>
+              <span className="mg-vote-send-label">{busy ? t("masternodes.names.sheet.voting") : compactVoteButtonText(choice, contest)}</span>
+            </DashButton>
+          </span>
+        </footer>
+      </CredentialFoot>
     </form>
   );
 }

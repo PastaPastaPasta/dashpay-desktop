@@ -316,7 +316,7 @@ export interface Backend {
   cardsrelayGiftCardMerchants(): Promise<CardsRelayMerchant[]>;
   cardsrelayGiftCardLogo(merchantId: string): Promise<string | null>;
   cardsrelayGiftCardMerchant(merchantId: string, name: string): Promise<CardsRelayMerchant>;
-  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number): Promise<CardsRelayOrder>;
+  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder>;
   cardsrelayGiftCardOrders(walletId: string): Promise<CardsRelayOrder[]>;
   cardsrelayGiftCardDetails(walletId: string, orderId: string): Promise<CardsRelayOrderDetails>;
   cardsrelayGiftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
@@ -445,7 +445,8 @@ export interface Backend {
   /** Deletes a wallet and its data with a `wipe` grant (IOS-110). */
   removeWallet(walletId: string, grantId: string): Promise<null>;
   importWatchOnly(xpub: string, options: WatchOnlyOptions): Promise<string>;
-  trezorAccount(): Promise<TrezorAccount>;
+  /** Reads the account at `path` (`null`: the first Dash account) and has its first address confirmed. */
+  trezorAccount(path: string | null): Promise<TrezorAccount>;
   importTrezorAccount(xpub: string): Promise<string>;
   trezorMessageSupported(message: string): Promise<boolean>;
   trezorVerifyAddress(walletId: string, address: string): Promise<null>;

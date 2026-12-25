@@ -25,7 +25,7 @@ pub enum ExperimentalFeature {
     IdentityToPlatformAddresses,
     /// DashPay registration funded from Platform addresses (off on mainnet by default).
     PlatformRegistration,
-    /// DashPay registration funded from Shielded balance (off on mainnet by default).
+    /// DashPay registration funded from Shielded balance (on by default).
     ShieldedRegistration,
     /// Contact payments from Platform balance (off on mainnet by default).
     PlatformContactPayment,
@@ -96,12 +96,12 @@ impl ExperimentalFeature {
             | Self::CoinJoinConversions
             | Self::IdentityToPlatformAddresses
             | Self::PlatformRegistration
-            | Self::ShieldedRegistration
             | Self::PlatformContactPayment
             | Self::ShieldedRemainderRecover => network != Network::Mainnet,
             Self::PlatformAddressSends => {
                 network != Network::Mainnet || crate::platform::ADDRESS_SENDS_ON_MAINNET
             }
+            Self::ShieldedRegistration => true,
             Self::ShieldedSpends => crate::platform::release_keyset_spends(network),
         }
     }
@@ -180,7 +180,7 @@ mod tests {
         );
         assert!(!ExperimentalFeature::PlatformRegistration.default_for(&DashNetwork::Mainnet));
         assert!(ExperimentalFeature::PlatformRegistration.default_for(&DashNetwork::Testnet));
-        assert!(!ExperimentalFeature::ShieldedRegistration.default_for(&DashNetwork::Mainnet));
+        assert!(ExperimentalFeature::ShieldedRegistration.default_for(&DashNetwork::Mainnet));
         assert!(ExperimentalFeature::ShieldedRegistration.default_for(&DashNetwork::Testnet));
         assert!(!ExperimentalFeature::PlatformContactPayment.default_for(&DashNetwork::Mainnet));
         assert!(ExperimentalFeature::PlatformContactPayment.default_for(&DashNetwork::Testnet));

@@ -80,6 +80,8 @@ pub struct CoinSelectionSummary {
     pub change: u64,
     pub change_to_fee: bool,
     pub insufficient_funds: bool,
+    /// Why the coins cannot pay when more of them would not help.
+    pub refusal: Option<SummaryRefusal>,
     pub fee_tolerance_per_input: u64,
     pub unavailable: Vec<OutPoint>,
 }
@@ -87,6 +89,16 @@ pub struct CoinSelectionSummary {
 /// A P2PKH script: the automatic change's, and a recipient's whose address is
 /// not known.
 const CHANGE_SCRIPT_LEN: usize = 25;
+
+/// Why a payment from the chosen coins is refused, other than for too little
+/// Dash ([`CoinSelectionSummary::insufficient_funds`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum SummaryRefusal {
+    /// A recipient that pays the fee would get dust or nothing.
+    TooSmallAfterFee,
+    /// The coins are more than one transaction takes.
+    TxTooLarge,
+}
 
 /// A recipient of the payment coin control sums up, as far as it is entered.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -148,11 +160,16 @@ fn summarize(
                 (plan.estimated_size, plan.fee)
             }
             Err(e) => {
-                s.insufficient_funds = matches!(
-                    e,
+                match e {
                     PlanError::AmountExceedsBalance { .. }
-                        | PlanError::AmountWithFeeExceedsBalance { .. }
-                );
+                    | PlanError::AmountWithFeeExceedsBalance { .. } => s.insufficient_funds = true,
+                    PlanError::AmountTooSmallAfterFee { .. } => {
+                        s.refusal = Some(SummaryRefusal::TooSmallAfterFee);
+                    }
+                    PlanError::TooManyInputs { .. } | PlanError::Overflow => {
+                        s.refusal = Some(SummaryRefusal::TxTooLarge);
+                    }
+                }
                 sized(sizes().without_change)
             }
         }
@@ -242,8 +259,8 @@ impl NetworkSession {
                 let fence = this.coin_fence(wallet_id).await?;
                 this.coin_snapshot(&fence, &wallet).await?
             };
-            let unspent: HashMap<OutPoint, &Utxo> = (snapshot.coins.iter())
-                .map(|c| (c.utxo.outpoint, &c.utxo))
+            let mut unspent: HashMap<OutPoint, Utxo> = (snapshot.coins.into_iter())
+                .map(|c| (c.utxo.outpoint, c.utxo))
                 .collect();
             let mut seen = HashSet::new();
             let mut coins = Vec::new();
@@ -252,8 +269,8 @@ impl NetworkSession {
                 if !seen.insert(outpoint) {
                     continue;
                 }
-                match unspent.get(&outpoint) {
-                    Some(utxo) => coins.push((*utxo).clone()),
+                match unspent.remove(&outpoint) {
+                    Some(utxo) => coins.push(utxo),
                     None => unavailable.push(outpoint),
                 }
             }
@@ -389,6 +406,31 @@ mod tests {
                 }
             }
         }
+    }
+
+    /// Why coins cannot pay when more of them would not help: said as such,
+    /// not as too little Dash.
+    #[test]
+    fn the_summary_tells_a_refusal_from_too_little_dash() {
+        let rate = FeeRate::new(100_000);
+        let said = |coins: &[Utxo], amount, subtract| {
+            let outputs = outputs(&[amount], subtract);
+            let s = summarize(coins, &outputs, CHANGE_SCRIPT_LEN, rate, false);
+            (s.insufficient_funds, s.refusal, s.change)
+        };
+        let small = Some(SummaryRefusal::TooSmallAfterFee);
+        let one = coins(&[100_000_000]);
+        assert_eq!(said(&one, 23_145, true), (false, small, 0), "with change");
+        assert_eq!(said(&one, 23_146, true), (false, None, 99_976_854));
+        assert_eq!(said(&one, 23_145, false), (false, None, 99_954_255));
+        let tiny = coins(&[19_745]);
+        assert_eq!(said(&tiny, 19_745, true), (false, small, 0), "all of it");
+        assert_eq!(said(&tiny, 19_745, false), (true, None, 0));
+        let many = |count| coins(&vec![1_000_000; count]);
+        assert_eq!(said(&many(500), 100_000_000, false).1, None);
+        let large = (false, Some(SummaryRefusal::TxTooLarge), 0);
+        assert_eq!(said(&many(501), 100_000_000, false), large);
+        assert_eq!(said(&many(501), 600_000_000, false), (true, None, 0));
     }
 
     #[test]

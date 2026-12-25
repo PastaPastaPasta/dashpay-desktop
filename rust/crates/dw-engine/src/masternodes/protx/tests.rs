@@ -247,6 +247,8 @@ impl Fx {
     fn restart(&mut self, coins: &[(u8, u64)]) {
         *self.session.close_load_wait.lock().unwrap() = Some(std::time::Duration::from_secs(180));
         let chainlock = self.session.hub.best_chainlock();
+        // The close waits, seconds, for the app database's last reference.
+        *self.lib.db.lock().unwrap() = None;
         assert!(
             self.engine
                 .block_on(self.engine.close_network(DashNetwork::Regtest))
@@ -796,7 +798,9 @@ impl Fx {
 
     /// Starts SPV and waits until it runs.
     fn run_spv(&self) {
-        self.engine.block_on(self.session.start_spv()).unwrap();
+        self.engine
+            .block_on(self.session.start_spv_unreachable())
+            .unwrap();
         let deadline = std::time::Instant::now() + std::time::Duration::from_secs(300);
         while self.session.spv_state().unwrap() != crate::SpvState::Running {
             assert!(std::time::Instant::now() < deadline, "SPV never ran");

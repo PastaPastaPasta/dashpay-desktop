@@ -588,6 +588,29 @@ test("B-74: a paid card's copy icons take a phone's tap", async ({ page }) => {
   await expectTapRoomOn(page, page.locator(".gift-order-details-body .copy-button"), "Details' copy icons");
 });
 
+test("right to left, a store's Latin name reads in its own order as the sheet's title", async ({ page }) => {
+  // On one line: a wrapped name could hide words that changed places.
+  await storesAll(page, "&network=mainnet&lang=ar");
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Bean & Barrel Coffee" }).first().tap();
+  const title = page.getByTestId("explore-merchant-sheet").locator(".sheet-title");
+  await expect(title).toHaveText("Bean & Barrel Coffee");
+  const words = await title.evaluate((h) => {
+    const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    const out: { word: string; left: number; top: number }[] = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of n.textContent!.matchAll(/\w+/g)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const r = range.getBoundingClientRect();
+        out.push({ word: m[0], left: r.left, top: Math.round(r.top / 8) });
+      }
+    return out.sort((a, b) => a.top - b.top || a.left - b.left).map((w) => w.word);
+  });
+  expect(words).toEqual(["Bean", "Barrel", "Coffee"]);
+  expect(new Set(await title.evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h); return [...r.getClientRects()].map((x) => Math.round(x.top / 8)); })).size, "one line").toBe(1);
+});
+
 test("B-75: right to left, Stores' chevrons point to the row's end and a place's address reads in its own order", async ({ page }) => {
   await storesAll(page, "&network=mainnet&lang=ar");
   const flipped = await page.locator(".explore-row .explore-chevron").evaluateAll((els) => els.map((e) => new DOMMatrix(getComputedStyle(e).transform).a));

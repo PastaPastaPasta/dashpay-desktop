@@ -10125,6 +10125,62 @@ fn signed_trezor_payment(
     (fixture, payment, signed)
 }
 
+/// The device gets the paths of its own account, whatever path that is,
+/// not those of the wallet's slot that watches it.
+#[test]
+fn trezor_payment_of_a_custom_path_names_the_devices_paths() {
+    let mut f = fixture_on(DashNetwork::Testnet, false);
+    let software = f.wallet;
+    let device = f.import_watch_only(&f.first_xpub()).unwrap();
+    f.wallet = device;
+    let path = "m/9'/7/0'";
+    f.engine
+        .block_on(f.session.appdb_op(move |db| {
+            db.set_setting(
+                &device.to_string(),
+                crate::multiwallet::TREZOR_PATH_SETTING,
+                Some(path),
+            )
+        }))
+        .unwrap();
+    // Verify and Sign message go by the same path.
+    let own = f.own_address();
+    let account = f.engine.block_on(f.session.device_account(device)).unwrap();
+    let (address, at) = f
+        .engine
+        .block_on(f.session.hardware_address(device, &account, own.clone()))
+        .unwrap();
+    assert_eq!(address.to_string(), own);
+    assert_eq!(at, format!("{path}/0/0").parse().unwrap());
+    f.remember_previous(f.credit_with_prev(110, COIN));
+    let draft = f.draft(vec![pay(FOREIGN, COIN / 2)]);
+    let payment = f.engine.block_on(draft.create_unsigned()).unwrap();
+    let before = f
+        .engine
+        .block_on(f.session.analyze_psbt(Some(device), payment.clone()))
+        .unwrap();
+    assert_eq!(before.signability, PsbtSignability::Trezor);
+    f.wallet = software;
+    let mut signed = f.sign_psbt(&payment, f.spend_grant(COIN)).unwrap();
+    assert!(dw_psbt::finalize(&mut signed));
+    f.wallet = device;
+    f.engine
+        .block_on(f.session.sign_device_payment(
+            device,
+            payment,
+            f.spend_grant(before.total.unwrap()),
+            "send".into(),
+            move |account, _, paths, change, _| {
+                assert_eq!(account.path().to_string(), path);
+                let at = |address: &str| format!("{path}/{address}").parse().unwrap();
+                assert_eq!(paths.values().collect::<Vec<_>>(), [&at("0/0")]);
+                assert_eq!(change.unwrap().1, at("1/0"));
+                Ok(signed)
+            },
+        ))
+        .unwrap();
+}
+
 #[test]
 fn trezor_cancel_during_preflight_leaves_the_spend_grant_unused() {
     let f = trezor_fixture();
@@ -10490,7 +10546,9 @@ fn invoice_payment_recovered_in_activity_cannot_be_resent() {
         matches!(result, Err(EngineError::InvalidArgument(message)) if message.contains("gift card order"))
     );
 
-    f.engine.block_on(f.session.start_spv()).unwrap();
+    f.engine
+        .block_on(f.session.start_spv_unreachable())
+        .unwrap();
     f.engine.block_on(async {
         tokio::time::timeout(Duration::from_secs(30), async {
             while !matches!(f.session.spv_state().unwrap(), crate::SpvState::Running) {

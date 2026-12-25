@@ -501,9 +501,15 @@ fn test_qt_114_watch_only_wallet_from_an_account_xpub() {
     assert_eq!(first.derivation_path, "m/44'/1'/0'/0/0");
     assert_eq!(first.address, address_at(ABANDON_12, "m/44'/1'/0'/0/0"));
     assert!(matches!(
-        engine.block_on(s.trezor_account("pair".into())),
+        engine.block_on(s.trezor_account("pair".into(), None)),
         Err(EngineError::Hardware(dw_engine::HardwareError::Unsupported))
     ));
+    for path in ["", "m", "44'/1'/0'", "m/44'/1'/x'", "m/1/2/3/4/5/6/7"] {
+        assert!(matches!(
+            engine.block_on(s.trezor_account("pair".into(), Some(path.into()))),
+            Err(EngineError::Hardware(dw_engine::HardwareError::InvalidPath))
+        ));
+    }
 
     // Survives a restart (rebuilt from wallet.sqlite like any wallet).
     engine

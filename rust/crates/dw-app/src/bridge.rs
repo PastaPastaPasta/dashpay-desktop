@@ -340,12 +340,15 @@ pub enum NoticeCodeName {
     /// As `exportStagingDeleted`, but it could not be deleted: the detail is
     /// its path, for the user to delete. Again at each open until deleted.
     ExportStagingNotDeleted,
+    /// The stored chain data had empty places that wallets had been scanned
+    /// past: they are scanned again from there.
+    BlocksMissed,
 }
 
 mirror_enum!(NoticeCode => NoticeCodeName {
     PlatformContextUnavailable, SpvError, UncleanShutdown, SyncStalled, BackupFailed,
     WalletSecretNotDeleted, DashPayStartupIncomplete, DispatchRecordMissing, UnscopedDispatch,
-    DispatchJournalUnavailable, PlatformTrustMismatch, ExportStagingDeleted, ExportStagingNotDeleted
+    DispatchJournalUnavailable, PlatformTrustMismatch, ExportStagingDeleted, ExportStagingNotDeleted, BlocksMissed
 });
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, TS)]
@@ -944,6 +947,7 @@ mod tests {
     fn snapshot(caught_up: bool, peers: u32, filters: u32) -> SyncSnapshot {
         SyncSnapshot {
             running: true,
+            checking: None,
             phases: vec![
                 SyncPhaseProgress {
                     phase: SyncPhase::Headers,
@@ -1386,6 +1390,7 @@ mod tests {
                     network: network(),
                     snapshot: SyncSnapshot {
                         running: true,
+                        checking: None,
                         phases: vec![phase; 40],
                         scan: None,
                         active_phase: Some(SyncPhase::FilterHeaders),

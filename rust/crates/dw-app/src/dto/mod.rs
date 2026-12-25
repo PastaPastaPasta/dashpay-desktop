@@ -694,11 +694,21 @@ impl From<ScanProgress> for ScanStatus {
     }
 }
 
+/// The stored chain data is read through before the sync runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DataCheckStatus {
+    /// `null` for a check that says nothing of its way.
+    pub percent: Option<u8>,
+}
+
 /// Raw sync state; the renderer derives the percentage (damping is the host's job).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     pub running: bool,
+    /// Set while the start takes a while and `running` is not yet.
+    pub checking: Option<DataCheckStatus>,
     /// One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
     pub phases: Vec<SyncPhaseStatus>,
     pub scan: Option<ScanStatus>,
@@ -716,6 +726,7 @@ impl From<SyncSnapshot> for SyncStatus {
     fn from(s: SyncSnapshot) -> Self {
         let SyncSnapshot {
             running,
+            checking,
             phases,
             scan,
             active_phase,
@@ -728,6 +739,7 @@ impl From<SyncSnapshot> for SyncStatus {
         } = s;
         SyncStatus {
             running,
+            checking: checking.map(|dw_engine::DataCheck { percent }| DataCheckStatus { percent }),
             phases: phases
                 .into_iter()
                 .take(MAX_SYNC_PHASES)
