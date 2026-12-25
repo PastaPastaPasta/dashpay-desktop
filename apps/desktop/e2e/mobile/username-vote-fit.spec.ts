@@ -128,7 +128,13 @@ test("a Shielded balance that couldn't be read, then is: nothing moves on Confir
       }),
     );
   await quoteFails(true);
-  await join(page, "satoshi-fan");
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  // The Dash wallet's payment is public: a phone asks before it pays from there instead.
+  await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.");
+  await page.getByTestId("pay-with-core").tap();
+  await page.getByTestId("registration-next").tap();
+  await page.getByTestId("registration-name-field").fill("satoshi-fan");
   await page.getByTestId("registration-next").tap();
   await page.getByTestId("instant-offer-decline").tap();
   await expect(page.getByTestId("registration-pay")).toBeEnabled();

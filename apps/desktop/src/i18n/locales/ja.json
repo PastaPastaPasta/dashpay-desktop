@@ -1373,6 +1373,7 @@
   "dashpay.failure.refundedPlatform": "ユーザー名を作成できませんでした。Platform残高から手数料とペナルティが差し引かれました。残りはそのままです。",
   "dashpay.failure.refundedShielded": "ユーザー名を登録できませんでした。支払いの一部はペナルティとして差し引かれ、残りはPlatform残高に入りました。",
   "dashpay.failure.registeredElsewhere": "自分のDashPayアイデンティティは、この復元フレーズを使う別の端末が、同じシールド資金で先に作成しました。支払いは一度だけです。",
+  "dashpay.failure.registeredElsewhereMissing": "自分のDashPayアイデンティティは、この復元フレーズを使う別の端末が、同じシールド資金で先に作成しました。支払いは一度だけです。DashPay Desktopは、そのアイデンティティをまだ見つけられません。後でもう一度検索するか、当面は別の端末でDashPayを使ってください。",
   "dashpay.failure.shieldedNotReady": "シールド残高は今は支払いに使えません。何も支払われていません。しばらくしてからもう一度お試しください。",
   "dashpay.failure.shieldedRefused": "シールド残高からの支払いは成立しなかったため、何も支払われていません。もう一度お試しいただけます。",
   "dashpay.failure.stoppedWith": "{code}で停止しました。",

@@ -35,6 +35,8 @@ vi.mock("../../dashpay/queries", async (original) => ({
   useUsernameQuote: () => state.core,
   useUsernameQuoteRead: () => ({ data: state.core ?? undefined, isError: false }),
   useShieldedReadiness: () => state.readiness,
+  useShieldedRead: () => ({ readiness: state.readiness, latest: "read" }),
+  useShieldedClosed: () => false,
   usePlatformSource: () => state.platform,
   useVote: () => ({ left: null, closed: null }),
 }));
@@ -98,7 +100,7 @@ describe("PrivacyStep heading and body", () => {
   });
 
   it("uses Pay for your username and omits the privacy body when Shielded is not offered", () => {
-    for (const r of [READINESS_FAILED, readiness("poolActive"), readiness("featureOn"), readiness("denomination")]) {
+    for (const r of [readiness("poolActive"), readiness("featureOn"), readiness("denomination")]) {
       const html = renderStep(r);
       expect(html).toContain('data-testid="registration-pay-with"');
       expect(html).toContain("Pay for your username");
@@ -110,6 +112,14 @@ describe("PrivacyStep heading and body", () => {
       expect(html).not.toContain('data-testid="pay-with-shielded"');
       expect(html).not.toContain('data-testid="privacy-shield-first"');
     }
+  });
+
+  it("says that Shielded could not be read beside a Dash wallet that can pay, and picks neither", () => {
+    const html = renderStep(READINESS_FAILED);
+    expect(html).toContain("Make your username private");
+    expect(html).toContain('data-testid="pay-with-shielded-reason"');
+    expect(html).toContain('data-testid="pay-with-core"');
+    expect(html).not.toContain('checked=""');
   });
 
   it("keeps the privacy title, and no body under it, when Shielded is offered and can pay", () => {
@@ -169,29 +179,38 @@ describe("autoSource: a phone's choice of where a username is paid from", () => 
   const core = row("core");
 
   it("pays from Shielded when it can pay now", () => {
-    expect(autoSource({ kind: "sources", rows: [row("shielded"), core], preselect: "shielded", platform: null }, core, "read")).toBe("shielded");
+    expect(autoSource({ kind: "sources", rows: [row("shielded"), core], preselect: "shielded", platform: null }, core, "read", "read")).toBe("shielded");
   });
 
   it("pays from the Dash wallet when Shielded cannot (or is not offered) and the Dash wallet can", () => {
-    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "read")).toBe("core");
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, core, "read")).toBe("core");
+    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "read", "read")).toBe("core");
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, core, "read", "read")).toBe("core");
+  });
+
+  it("never picks the Dash wallet by itself while Shielded could not be read: it may have enough", () => {
+    const unread = { kind: "sources" as const, rows: [row("shielded", "Dash Platform did not answer. Try again."), core], preselect: null, platform: null };
+    expect(autoSource(unread, core, "read", "failed")).toBeNull();
+    // An earlier answer that it could not pay is kept, and says nothing of what arrived since.
+    const nothing = { kind: "tip" as const, tip: { kind: "nothing" as const, title: "", text: "" }, corePays: true, shieldFirst: true, platform: null };
+    expect(autoSource(nothing, core, "read", "failed")).toBeNull();
+    expect(autoSource(nothing, core, "read", "reading")).toBe("wait");
   });
 
   it("never picks Platform by itself: its payment is public, which the step says", () => {
     const platform = row("platform");
-    expect(autoSource({ kind: "sources", rows: [platform], preselect: null, platform: null }, row("core", "Not enough here."), "read")).toBeNull();
+    expect(autoSource({ kind: "sources", rows: [platform], preselect: null, platform: null }, row("core", "Not enough here."), "read", "read")).toBeNull();
   });
 
   it("waits while a source is still being read", () => {
-    expect(autoSource({ kind: "loading", platform: null }, core, "read")).toBe("wait");
-    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "reading")).toBe("wait");
+    expect(autoSource({ kind: "loading", platform: null }, core, "read", "read")).toBe("wait");
+    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "reading", "read")).toBe("wait");
   });
 
   it("keeps the step when neither can pay, or the Dash wallet's quote was refused", () => {
     const short = row("core", "Not enough here.");
-    expect(autoSource({ kind: "short", platform: null }, short, "read")).toBeNull();
-    expect(autoSource({ kind: "sources", rows: [short], preselect: null, platform: null }, short, "read")).toBeNull();
-    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, short, "read")).toBeNull();
-    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "failed")).toBeNull();
+    expect(autoSource({ kind: "short", platform: null }, short, "read", "read")).toBeNull();
+    expect(autoSource({ kind: "sources", rows: [short], preselect: null, platform: null }, short, "read", "read")).toBeNull();
+    expect(autoSource({ kind: "tip", tip: { kind: "nothing", title: "", text: "" }, corePays: true, shieldFirst: true, platform: null }, short, "read", "read")).toBeNull();
+    expect(autoSource({ kind: "sources", rows: [core], preselect: null, platform: null }, core, "failed", "read")).toBeNull();
   });
 });

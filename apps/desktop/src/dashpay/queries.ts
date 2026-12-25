@@ -5,11 +5,11 @@
 import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
-import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
+import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus, ShieldedReadiness } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
-import { keys, mainIdentityOf, mainSummaryOf, useBackend, useKeyless, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
+import { keys, mainIdentityOf, mainSummaryOf, useBackend, useKeyless, useLockStatus, useShieldedStatus, useSyncStatus, useWallets } from "../api/queries";
 import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
@@ -22,7 +22,8 @@ import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { namesState, QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
-import { noteShieldedRegistrations } from "../shielded/flow";
+import { noteShieldedRegistrations, shieldedClosedReason } from "../shielded/flow";
+import { shieldedSpendsOff } from "../shielded/spends";
 
 export const dashpayKeys = {
   registrationsAll: ["dashpay", "registrations"] as const,
@@ -264,8 +265,15 @@ export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) =>
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
  * Join page quotes (the denomination covers a plain name; the engine ignores the request's). A
  * read that failed is `READINESS_FAILED`, unless an earlier one answered, and is made again while
- * the page is open: no event may come that asks for it. `null` while unread. */
+ * the page is open: no event may come that asks for it. With spends from Shielded turned off, which
+ * the engine refuses as it does an unanswered read, it is not offered. `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
+  return useShieldedRead(walletId, enabled, identityOnly).readiness;
+}
+
+/** The same, with how its latest read went: an earlier answer is kept while a later read runs or
+ * fails, and says nothing of what arrived since. */
+export function useShieldedRead(walletId: string, enabled = true, identityOnly = false): { readiness: ShieldedReadiness | null; latest: "reading" | "read" | "failed" } {
   const b = useBackend();
   const read = useQuery({
     queryKey: shieldedReadinessKey(walletId, identityOnly),
@@ -283,9 +291,17 @@ export function useShieldedReadiness(walletId: string, enabled = true, identityO
     retry: false,
     refetchInterval: (q) => (q.state.status === "error" ? READINESS_AGAIN_MS : false),
   });
-  if (!enabled) return null;
-  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);
+  const spendsOff = shieldedSpendsOff(useShieldedStatus(walletId, false, enabled).data);
+  if (!enabled) return { readiness: null, latest: "read" };
+  if (spendsOff) return { readiness: SHIELDED_NOT_OFFERED, latest: "read" };
+  return {
+    readiness: read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null),
+    latest: read.isFetching ? "reading" : read.isError ? "failed" : "read",
+  };
 }
+
+/** Whether the wallet's Shielded store stays closed this session (`shielded.store_closed`). */
+export const useShieldedClosed = (walletId: string, enabled = true) => shieldedClosedReason(useShieldedStatus(walletId, false, enabled).error) !== null;
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform
  * balance, or its refusal, which is the row's reason; `undefined` while unread. */

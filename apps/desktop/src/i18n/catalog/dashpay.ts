@@ -173,6 +173,10 @@ export const dashpay = {
      * with the same recovery phrase (C-funding F12): one payment, for that identity. */
     registeredElsewhere:
       "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once.",
+    /** The same while this wallet has not found that identity: under a button that looks for it
+     * again, or where a new registration was refused for it. */
+    registeredElsewhereMissing:
+      "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once. DashPay Desktop can't find that identity yet. Look for it again later, or use DashPay on the other device for now.",
     /** A Shielded-funded run whose readiness no longer held when it was about to pay. */
     shieldedNotReady: "Your Shielded balance can't pay right now. Nothing was spent. Try again in a moment.",
     /** A Shielded payment that was refused before it was sent. */

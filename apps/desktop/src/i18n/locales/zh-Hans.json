@@ -1373,6 +1373,7 @@
   "dashpay.failure.refundedPlatform": "无法创建用户名。已从您的 Platform 余额中扣除手续费和罚金，其余部分未动。",
   "dashpay.failure.refundedShielded": "无法注册用户名。付款的一部分作为罚金被扣留，其余部分已进入您的 Platform 余额。",
   "dashpay.failure.registeredElsewhere": "使用您助记词的另一台设备已先用同一笔屏蔽资金创建了您的 DashPay 身份。您只付了一次款。",
+  "dashpay.failure.registeredElsewhereMissing": "使用您助记词的另一台设备已先用同一笔屏蔽资金创建了您的 DashPay 身份。您只付了一次款。DashPay Desktop 暂时还找不到该身份。请稍后再查找一次，或者暂时在另一台设备上使用 DashPay。",
   "dashpay.failure.shieldedNotReady": "您的屏蔽余额目前无法付款。没有花费任何资金。请稍后重试。",
   "dashpay.failure.shieldedRefused": "从您的屏蔽余额发出的付款未成功，因此没有花费任何资金。您可以重试。",
   "dashpay.failure.stoppedWith": "停止原因：{code}。",

@@ -347,6 +347,8 @@ export type ScreenActionKind =
   | "reconfirm"
   | "done"
   | "wallet"
+  /** Search again for the identity another device registered. */
+  | "findIdentity"
   | "profile"
   | "settings"
   | "votingInfo"
@@ -364,8 +366,8 @@ const WELCOME_KINDS: readonly WelcomeStepKind[] = ["editProfile", "findFriends",
 export const welcomeSteps = (): { kind: WelcomeStepKind; title: string }[] =>
   WELCOME_KINDS.map((kind) => ({ kind, title: t(`dashpay.registration.welcome.${kind}.title`) }));
 
-/** What the wallet's keys must sign, at once or at the end of the steps it opens. */
-export const SIGNED_ACTIONS: ReadonlySet<ScreenActionKind> = new Set<ScreenActionKind>(["continue", "moveToCore", "finish", "another", "reconfirm", "instantRetry", "reviewName"]);
+/** What needs the wallet's keys, at once or at the end of the steps it opens. */
+export const SIGNED_ACTIONS: ReadonlySet<ScreenActionKind> = new Set<ScreenActionKind>(["continue", "moveToCore", "finish", "another", "reconfirm", "instantRetry", "reviewName", "findIdentity"]);
 
 /** Continue runs no step that asks for approval: a Shielded payment is only checked again, or only this
  * device's own steps are left. */
@@ -504,10 +506,12 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
       : failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
     // The identity found is the wallet's: it is shown, and no new one is offered.
     if (f.code === "registration.identity_found") return foundModel(i.mainName ?? null);
-    // The search may not have found the one another device registered: nothing to show, and still
-    // no new one is offered (the engine refuses its start too, C-funding F12).
+    // The search may not have found the one another device registered: it can be searched for again,
+    // and still no new one is offered (the engine refuses its start too, C-funding F12).
     if (f.code === "registration.registered_elsewhere")
-      return i.hasIdentity === false ? base("failed", REG_COPY.failed.title, [why], [act("wallet", REG_COPY.done.action)]) : foundModel(i.mainName ?? null, why);
+      return i.hasIdentity === false
+        ? base("failed", REG_COPY.failed.title, [t("dashpay.failure.registeredElsewhereMissing")], [act("findIdentity", t("settings.identities.findMine")), act("wallet", REG_COPY.done.action)])
+        : foundModel(i.mainName ?? null, why);
     if (row.identityOnly && f.code === "invitation.already_has_identity")
       return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))]);
     const recovery = row.fundsCommitted ? [REG_COPY.recovery] : [];
@@ -683,7 +687,7 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
   if (hasCode(e, "registration.identity_found")) return t("dashpay.registration.startError.identityFound");
   if (hasCode(e, "registration.identity_out_of_reach")) return t("dashpay.registration.startError.identityOutOfReach");
   // Known to exist, not found by this wallet: a start pays for no other (C-funding F12).
-  if (hasCode(e, "registration.registered_elsewhere")) return t("dashpay.failure.registeredElsewhere");
+  if (hasCode(e, "registration.registered_elsewhere")) return t("dashpay.failure.registeredElsewhereMissing");
   if (hasCode(e, "registration.identity_unchecked")) return t("dashpay.registration.startError.identityUnchecked");
   if (hasCode(e, "registration.already_has_username")) return t("dashpay.registration.startError.hasUsername");
   if (hasCode(e, "registration.in_progress")) return t("dashpay.registration.startError.inProgress");

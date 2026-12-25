@@ -26,7 +26,7 @@ import { FiatLine, timeText, useFiat } from "../../fiat/rates";
 import { useCompact } from "../../app/layout";
 import { placePageFocus } from "../../app/currentPage";
 import { known } from "../../format/homeBalance";
-import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedReadiness, useUsernameCheck, useUsernameQuoteRead, useVote, useVotePrice } from "../../dashpay/queries";
+import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlatformSource, useShieldedClosed, useShieldedRead, useUsernameCheck, useUsernameQuoteRead, useVote, useVotePrice } from "../../dashpay/queries";
 import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { homographSafe, INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
@@ -52,7 +52,8 @@ import {
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
-import { isWaitingForSync, roundedCost, shortfallOf, type CardStep, type StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, READINESS_FAILED, roundedCost, shortfallOf, type CardStep, type StatusInputs } from "../../dashpay/status";
+import type { IdentitiesModel } from "../../dashpay/identities";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
@@ -889,11 +890,12 @@ function SourceChoice({ id, row, note, selected, wiz, onPick, regular = false }:
 
 const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => PRIVACY_COPY.shieldedNote, core: () => PRIVACY_COPY.coreNote, platform: () => PRIVACY_COPY.platformNote };
 
-type CoreState = "reading" | "read" | "failed";
+type ReadState = "reading" | "read" | "failed";
 
 /** What the source step reads: the step itself, one row per source (balances as a list shows
- * them), and whether the Dash wallet's quote is read yet. */
-function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false) {
+ * them), and whether the Dash wallet's quote is read yet. `slow`: a read of the Shielded balance that
+ * still runs counts as one that failed, until it answers. */
+function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false, slow = false) {
   const b = useBackend();
   const shown = useDisplay(network);
   const prefs = useUi((s) => s.prefs);
@@ -901,9 +903,13 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
   const shieldedOn = isExperimentalEnabled(prefs, network, "shieldedRegistration");
   const coreRead = useUsernameQuoteRead(walletId, true, identityOnly);
   const core = coreRead.data ?? null;
-  const coreState: CoreState = core !== null ? "read" : coreRead.isError ? "failed" : "reading";
+  const coreState: ReadState = core !== null ? "read" : coreRead.isError ? "failed" : "reading";
   const pools = usePoolBalances(walletId);
-  const readiness = useShieldedReadiness(walletId, shieldedOn, identityOnly);
+  const read = useShieldedRead(walletId, shieldedOn, identityOnly);
+  const hangs = slow && read.latest === "reading";
+  const shieldedState = hangs ? "failed" : read.latest;
+  const readiness = hangs ? read.readiness ?? READINESS_FAILED : read.readiness;
+  const shieldedClosed = useShieldedClosed(walletId, shieldedOn);
   const platform = usePlatformSource(walletId, platformOn, identityOnly);
   const shieldedDuffs = known(pools.shielded) ? pools.shielded : null;
   const platformDuffs = known(pools.platform) ? pools.platform : null;
@@ -919,6 +925,7 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     platform,
     shieldedDuffs,
     readiness,
+    shieldedClosed,
     shieldedHold: pools.shieldedHold,
     shieldedArriving,
     amount: inputs.amount,
@@ -938,23 +945,34 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
     step.kind === "sources"
       ? { ...step, rows: step.rows.map(brief), platform: step.platform && brief(step.platform) }
       : { ...step, platform: step.platform && brief(step.platform) };
-  return { step: briefStep, rows: payWithRows(pay).map(brief), coreState, core, platform, readiness };
+  return { step: briefStep, rows: payWithRows(pay).map(brief), coreState, shieldedState, core, platform, readiness };
 }
 
 /** A phone does not ask where a new username is paid from (owner: no user action needed for it):
  * Shielded when it can pay now, else the Dash wallet when it can. `"wait"` while one is still being
  * read; `null` when neither can pay, so the step shows why, or Platform for the user to pick: its
- * payment is public. The fee screen's "Pay with" row changes it. */
-export function autoSource(step: SourceStep, core: PaySourceRow, coreState: CoreState): PaySource | "wait" | null {
+ * payment is public. So is the Dash wallet's, so it is the user's pick too when the latest read of
+ * the Shielded balance (`shieldedState`) failed: it may have enough by now. An
+ * earlier answer that Shielded can pay stands: it pays privately, and the fee screen asks for a quote of
+ * its own before it can. The fee screen's "Pay with" row changes it. */
+export function autoSource(step: SourceStep, core: PaySourceRow, coreState: ReadState, shieldedState: ReadState): PaySource | "wait" | null {
   if (step.kind === "loading") return "wait";
   if (step.kind === "sources" && step.preselect === "shielded") return "shielded";
   if (coreState === "reading") return "wait";
-  return coreState === "read" && core.reason === null ? "core" : null;
+  if (coreState === "failed" || core.reason !== null || shieldedState === "failed") return null;
+  return shieldedState === "reading" ? "wait" : "core";
 }
 
 /** The wizard sessions (their `mode`) a phone moved past the source step: Back from the name
  * leaves instead of landing on a step it never showed. */
 const autoPicked = new WeakSet<object>();
+
+/** The sessions whose source step a phone showed because the Shielded balance could not be read: a
+ * later read that answers changes what it offers, and the pick stays the user's. */
+const asked = new WeakSet<object>();
+
+/** How long a phone waits for a read of the Shielded balance: one can hang while a Shielded pass runs. */
+const READ_LASTS_MS = 5_000;
 
 /** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
  * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
@@ -967,7 +985,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const b = useBackend();
   const compact = useCompact();
   const [advanced, setAdvanced] = useState(false);
-  const { step, rows, coreState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
+  const [slow, setSlow] = useState(false);
+  const { step, rows, coreState, shieldedState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly, slow);
   // Only a source step after the name is about one.
   const { closed } = useStepVote(wiz, walletId, network, wiz.sourceDeferred ? wiz.label : "");
   const shown = useDisplay(network);
@@ -979,7 +998,16 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const skips = compact && !wiz.sourceDeferred && !waitingForSync;
   const leaving = skips && autoPicked.has(wiz.mode);
   // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
-  const auto = skips && !leaving && wiz.source === null ? autoSource(step, rows[0], coreState) : null;
+  const auto = skips && !leaving && wiz.source === null && !asked.has(wiz.mode) ? autoSource(step, rows[0], coreState, shieldedState) : null;
+  useEffect(() => {
+    if (auto !== "wait") return;
+    const timer = setTimeout(() => setSlow(true), READ_LASTS_MS);
+    return () => clearTimeout(timer);
+  }, [auto]);
+  const asks = skips && !leaving && auto === null && shieldedState === "failed";
+  useEffect(() => {
+    if (asks) asked.add(wiz.mode);
+  }, [asks, wiz]);
   useEffect(() => {
     if (leaving) return void wiz.close();
     if (auto === null || auto === "wait") return;
@@ -1247,6 +1275,7 @@ export function RegistrationScreen({
   onAction,
   inputs,
   share = null,
+  search = null,
 }: {
   wiz: RegistrationWizard;
   model: ScreenModel;
@@ -1262,6 +1291,8 @@ export function RegistrationScreen({
   inputs: StatusInputs;
   /** Whose username the welcome's Share my username shows, once known. */
   share?: { walletId: string; identity: string; username: string | null } | null;
+  /** The search `findIdentity` runs: what it came to, and its passphrase prompt. */
+  search?: Pick<IdentitiesModel, "running" | "result" | "grants"> | null;
 }) {
   const tr = useT();
   useModel(wiz);
@@ -1278,7 +1309,11 @@ export function RegistrationScreen({
   useEffect(() => {
     if (!sheetOpen) setSharing(false);
   }, [sheetOpen]);
+  const prompt = search?.grants;
+  // The search is over once the identity is found another way: its prompt goes with it.
+  useEffect(() => (prompt ? () => prompt.cancel() : undefined), [prompt]);
   const { step } = model;
+  const busy = wiz.running !== null || (search?.running ?? null) !== null;
   const keyless = (kind: ScreenActionKind) => inputs.keyless === true && SIGNED_ACTIONS.has(kind) && !(unsigned && kind === "continue");
   const welcome = model.kind === "done";
   const compact = useCompact();
@@ -1392,6 +1427,11 @@ export function RegistrationScreen({
           {REG_COPY.finished(wiz.finished)}
         </p>
       )}
+      {search?.result && (
+        <p className={search.result.ok ? "registration-line" : "form-problem"} role={search.result.ok ? "status" : "alert"} data-testid="registration-search-result">
+          {search.result.text}
+        </p>
+      )}
       <ErrorLine wiz={wiz} inputs={inputs} claim={claim} fromPlatform={fromPlatform} />
       {welcome && (
         <WelcomeSteps
@@ -1413,17 +1453,18 @@ export function RegistrationScreen({
             // A window's welcome leads with its next steps; a phone's one way on is its primary.
             variant={i === 0 && (!welcome || compact) ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
-            disabled={wiz.running !== null || keyless(a.kind)}
+            disabled={busy || keyless(a.kind)}
             why={keyless(a.kind) ? tr("home.keysFirst") : null}
             whyId={`${id}-keyless`}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}
           >
-            {wiz.running !== null && i === 0 && <span className="spinner" aria-hidden="true" />}
+            {busy && i === 0 && <span className="spinner" aria-hidden="true" />}
             {a.label}
           </DashButton>
         ))}
       </ActionBar>
       <GrantSheet grants={wiz.grants} />
+      {search && <GrantSheet grants={search.grants} />}
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
       {sharing && share && sheetOpen && (
         <ShareSheet

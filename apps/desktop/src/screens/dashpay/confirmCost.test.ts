@@ -53,6 +53,8 @@ vi.mock("../../dashpay/queries", async (original) => {
     useClaimQuote: read,
     useNameCredits: () => ({ ...read(), data: mock.quote && (mock.quote as RegistrationQuote).grant }),
     useShieldedReadiness: () => null,
+    useShieldedRead: () => ({ readiness: null, latest: "read" }),
+    useShieldedClosed: () => false,
     usePlatformSource: () => undefined,
     useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
     useVote: () => ({ left: mock.voteFor, closed: mock.voteClosed }),
