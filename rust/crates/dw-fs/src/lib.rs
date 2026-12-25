@@ -50,6 +50,7 @@
 //! only create what is missing.
 
 pub mod cache_dir;
+pub mod held_dir;
 pub mod instance;
 #[cfg(windows)]
 mod owner_only;

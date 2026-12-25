@@ -1065,6 +1065,12 @@ impl PlatformRuntime {
         }
     }
 
+    /// Tests: reads `true` once a stop or close cancels the start that runs.
+    #[cfg(test)]
+    pub(crate) fn stopping(&self) -> Option<watch::Receiver<bool>> {
+        (guard(&self.supervisor).as_ref()).map(|s| s.cancel.subscribe())
+    }
+
     /// Cancels the supervisor and waits for it (not for its key work: see
     /// [`KeyWork::wait_idle`]). Statuses it left at `Starting` become
     /// `NotRun`. `closing`: the session is closing.

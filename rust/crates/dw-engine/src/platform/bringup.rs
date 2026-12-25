@@ -467,7 +467,11 @@ impl NetworkSession {
         {
             return;
         }
-        if let Err(e) = self.start_spv_inner(&manager).await {
+        if let Err(e) = self.start_spv_inner(&manager, Some(&cancel)).await {
+            if *cancel.borrow() {
+                tracing::warn!(error = %e, "SPV was stopped before it had started");
+                return;
+            }
             guard(&self.platform.supervisor).take();
             // No supervisor takes a refresh asked for meanwhile.
             self.platform.shielded_refreshes.drop_all();

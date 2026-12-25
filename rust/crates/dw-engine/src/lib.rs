@@ -25,6 +25,7 @@ pub mod backup;
 mod blocking_io_tests;
 mod bounded_read;
 mod chain_files;
+mod chain_gaps;
 pub mod coinjoin;
 mod coins;
 pub mod compat;
@@ -169,7 +170,9 @@ pub use send::{
     RECOMMENDED_FEE_PER_KB, Recipient, SMALL_CHANGE, SendFailure, TxDraft, TxEstimate,
 };
 pub use session::{CreatedWallet, NetworkSession, SessionOptions, WalletBalances, WalletId};
-pub use sync::{PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot};
+pub use sync::{
+    DataCheck, PeerInfo, RescanFrom, ScanProgress, SyncPhase, SyncPhaseProgress, SyncSnapshot,
+};
 pub use tools::{
     BUILD_VERSION, ChainLockInfo, ENGINE_VERSION, EngineWarning, HistoryGap, MasternodeCount,
     NodeInfo, RescanProgress, USER_AGENT, WarningCode,

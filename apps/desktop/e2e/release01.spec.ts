@@ -417,6 +417,10 @@ test.describe("network choice", () => {
       expect(await world(page, (w) => w.pending.networkChoice?.saved)).toBe(false);
       await page.getByTestId(button).click();
       await expect(page.getByTestId(step)).toBeVisible();
+      if (button === "onboarding-trezor") {
+        await page.getByTestId("hardware-advanced").locator("summary").click();
+        await expect(page.getByTestId("hardware-account-path")).toHaveText("m/44'/5'/0'");
+      }
       expect(await activeNetwork(page)).toBe("mainnet");
       expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "mainnet", saved: true });
       expect(errors).toEqual([]);
@@ -492,6 +496,10 @@ test.describe("network choice", () => {
       await setKnobs(page, {});
       await page.getByTestId(button).click();
       await expect(page.getByTestId(step)).toBeVisible();
+      if (button === "onboarding-trezor") {
+        await page.getByTestId("hardware-advanced").locator("summary").click();
+        await expect(page.getByTestId("hardware-account-path")).toHaveText("m/44'/1'/0'");
+      }
       expect(await activeNetwork(page)).toBe("testnet");
       expect(await world(page, (w) => w.pending.networkChoice)).toEqual({ chosen: "testnet", saved: true });
       expect(errors).toEqual([]);

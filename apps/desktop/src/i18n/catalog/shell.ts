@@ -105,6 +105,8 @@ export const shell = {
   status: {
     connecting: "Connecting…",
     notSyncing: "Not syncing",
+    /** The start reads through the blocks stored on this device before it connects; a percentage can follow. */
+    checkingData: "Checking stored blocks…",
     upToDate: "Up to date",
     synchronizing: "Synchronizing with network…",
     syncProgress: "Sync progress",

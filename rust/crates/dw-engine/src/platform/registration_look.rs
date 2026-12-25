@@ -52,7 +52,7 @@ use crate::{NetworkSession, WalletId};
 /// How many empty identity indexes in a row end a search: a bring-up's, and
 /// one for an identity that Platform says exists.
 const NEAR_GAP: u32 = 5;
-const FAR_GAP: u32 = 20;
+pub(super) const FAR_GAP: u32 = 20;
 
 /// How long a search that found nothing serves, in seconds: a second try, not
 /// a screen come back to after the app was away.
@@ -61,6 +61,13 @@ const SEARCH_LASTS: u64 = 10 * 60;
 /// The mark of a registration started in a wallet with no identity, in the
 /// wallet's local scope of `app.sqlite`, by draft. Drafts are never reused.
 const FIRST_PREFIX: &str = "registration.first.";
+
+/// The keys, by identity, of when a search first missed one that another
+/// device registered with notes this wallet chose (Unix seconds), and how many
+/// have. Platform proved that it exists, and it leaves no lock a look could go
+/// by. In the wallet's own scope, which a backup carries: a restored wallet must
+/// not pay for another either.
+const MISSED_PREFIX: &str = "dp_registration_elsewhere_missing/";
 
 /// What the look came to, short of an error.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -71,16 +78,81 @@ pub(super) enum Look {
     Found,
     /// One exists that the wallet cannot find; said once a session.
     OutOfReach,
+    /// One another device registered with this wallet's notes ([`missed`])
+    /// exists, and the wallet still cannot find it: nothing pays for another.
+    Elsewhere,
+}
+
+/// Keeps, durably, that a search missed `identity`, which Platform proved
+/// another device registered with notes `wallet` chose; since when, and how
+/// many searches have.
+pub(super) async fn missed(
+    session: &NetworkSession,
+    wallet: WalletId,
+    identity: &str,
+    now: u64,
+) -> Result<(u64, u32), PlatformError> {
+    let scope = wallet.to_string();
+    let key = format!("{MISSED_PREFIX}{identity}");
+    (session.appdb_op(move |db| {
+        let (since, searches) = (db.setting(&scope, &key)?)
+            .and_then(|text| {
+                let (since, searches) = text.split_once(' ')?;
+                Some((since.parse().ok()?, searches.parse::<u32>().ok()?))
+            })
+            .unwrap_or((now, 0));
+        let searches = searches.saturating_add(1);
+        db.set_setting_durable(&scope, &key, Some(&format!("{since} {searches}")))?;
+        Ok((since, searches))
+    }))
+    .await
+    .map_err(PlatformError::from)
+}
+
+/// Searches again for the identities [`missed`] that the wallet still does not
+/// hold.
+async fn look_elsewhere<L: RegistrationLib>(
+    session: &NetworkSession,
+    wallet: WalletId,
+    lib: &L,
+) -> Result<Look, PlatformError> {
+    let scope = wallet.to_string();
+    let missed = (session.appdb_op(move |db| db.settings_with_prefix(&scope, MISSED_PREFIX)))
+        .await
+        .map_err(PlatformError::from)?;
+    let missing = async || {
+        let held = lib.identities().await?;
+        let mut missed = (missed.iter()).filter_map(|(key, _)| key.strip_prefix(MISSED_PREFIX));
+        Ok::<_, PlatformError>(missed.any(|id| !held.iter().any(|(_, held)| held == id)))
+    };
+    if !missing().await? {
+        return Ok(Look::Clear);
+    }
+    // As in [`search_once`].
+    if lib.claim_hold() == Some(RegistrationWait::Sync) {
+        return Err(PlatformError::ContextUnavailable);
+    }
+    let searched = lib.search_identities(FAR_GAP).await;
+    if !missing().await? {
+        return Ok(Look::Found);
+    }
+    searched?;
+    tracing::info!(wallet_id = %wallet, "an identity another device registered with this wallet's notes is still not found");
+    Ok(Look::Elsewhere)
 }
 
 /// Looks for an identity the wallet does not know. Reads Platform only for a
 /// registration lock no row and no step of this install accounts for, and that
-/// no look of this session passed.
+/// no look of this session passed, and for an identity [`missed`].
 pub(super) async fn unknown_identity<L: RegistrationLib>(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &L,
 ) -> Result<Look, PlatformError> {
+    match look_elsewhere(session, wallet, lib).await? {
+        Look::Clear => {}
+        look => return Ok(look),
+    }
     let ledger = Ledger::load(session, wallet, lib).await?;
     let checks = &session.platform.identity_checks;
     let passed = checks.cleared(wallet);

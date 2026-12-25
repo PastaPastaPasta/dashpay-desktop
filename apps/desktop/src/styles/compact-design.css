@@ -384,6 +384,10 @@
   text-wrap: balance;
 }
 
+[data-layout="compact"] .sheet-title-end {
+  display: inline-block;
+}
+
 /* iOS: room above and below the title, inside the × column's 44 while it is one line (so it sits where
    it always has), keeping two lines 2 under the grabber. Android's title has the header's own padding. */
 [data-layout="compact"]:not([data-os="android"]) .sheet-title {
@@ -711,10 +715,12 @@
   font-variant-numeric: tabular-nums;
 }
 
+/* On a narrow phone with large text the bar gives way before the word beside it. */
 [data-layout="compact"] .hero-sync-track {
   position: relative;
-  flex: none;
+  flex: 0 1000 auto;
   width: 44px;
+  min-width: 0;
   height: 4px;
   overflow: hidden;
   border-radius: var(--dw-radius-capsule);

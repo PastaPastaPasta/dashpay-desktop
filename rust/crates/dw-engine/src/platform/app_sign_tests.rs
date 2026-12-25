@@ -1147,6 +1147,105 @@ fn batch_st(
     }))
 }
 
+/// A change to a token's rules shows who gets the right it gives above the
+/// change itself, and says how much of a long change it shows.
+#[test]
+fn describe_rule_change_names_its_taker_first() {
+    use dpp::data_contract::associated_token::token_configuration_convention::TokenConfigurationConvention;
+    use dpp::data_contract::associated_token::token_configuration_convention::v0::TokenConfigurationConventionV0;
+    use dpp::data_contract::associated_token::token_configuration_item::TokenConfigurationChangeItem as Change;
+    use dpp::data_contract::associated_token::token_configuration_localization::TokenConfigurationLocalization;
+    use dpp::data_contract::associated_token::token_configuration_localization::v0::TokenConfigurationLocalizationV0;
+    use dpp::data_contract::change_control_rules::authorized_action_takers::AuthorizedActionTakers as Who;
+    use dpp::state_transition::batch_transition::batched_transition::token_config_update_transition::{
+        TokenConfigUpdateTransition, v0::TokenConfigUpdateTransitionV0,
+    };
+    use dpp::state_transition::batch_transition::batched_transition::token_transition::TokenTransition;
+
+    let f = SignFixture::new();
+    let me = (f.net.identities.lock().unwrap())
+        .get(&id(ME))
+        .unwrap()
+        .clone();
+    let key = me.public_keys().get(&1).unwrap();
+    let rows = |change: Change| {
+        let st = batch_st(
+            id(ME),
+            vec![BatchedTransition::Token(TokenTransition::ConfigUpdate(
+                TokenConfigUpdateTransition::V0(TokenConfigUpdateTransitionV0 {
+                    base: token_base(id(50)),
+                    update_token_configuration_item: change,
+                    public_note: None,
+                }),
+            ))],
+        );
+        let desc = describe_transition(&st, &me, key, &BTreeMap::new(), DashNetwork::Regtest);
+        assert!(!desc.description_complete);
+        let fields = &desc.items[0].fields;
+        let from = (fields.iter())
+            .position(|f| f.label == "Who gets it" || f.label == "Change")
+            .unwrap();
+        (fields[from..].iter())
+            .map(|f| (f.label.clone(), f.value.clone()))
+            .collect::<Vec<_>>()
+    };
+
+    let other = format!("Identity {}", b58(&id(RECIPIENT)));
+    for (change, who) in [
+        (
+            Change::ManualMinting(Who::Identity(id(RECIPIENT))),
+            other.as_str(),
+        ),
+        (Change::Freeze(Who::Group(3)), "Group 3 of the contract"),
+        (
+            Change::MaxSupplyAdminGroup(Who::ContractOwner),
+            "The contract's owner",
+        ),
+        (
+            Change::UnfreezeAdminGroup(Who::MainGroup),
+            "The contract's main group",
+        ),
+        (Change::EmergencyAction(Who::NoOne), "Nobody"),
+        (Change::MainControlGroup(Some(1)), "Group 1 of the contract"),
+        (
+            Change::NewTokensDestinationIdentity(Some(id(RECIPIENT))),
+            other.as_str(),
+        ),
+    ] {
+        let text = format!("{change:?}");
+        let rows = rows(change);
+        assert_eq!(rows[0], ("Who gets it".into(), who.into()), "{text}");
+        assert_eq!(rows[1], ("Change".into(), text));
+        assert_eq!(rows.len(), 2);
+    }
+    assert_eq!(
+        rows(Change::MaxSupply(Some(7))),
+        [("Change".to_owned(), "MaxSupply(Some(7))".to_owned())]
+    );
+
+    let words = |n: u8| {
+        TokenConfigurationLocalization::V0(TokenConfigurationLocalizationV0 {
+            should_capitalize: true,
+            singular_form: format!("coin{n}"),
+            plural_form: format!("coins{n}"),
+        })
+    };
+    let long = Change::Conventions(TokenConfigurationConvention::V0(
+        TokenConfigurationConventionV0 {
+            localizations: (10..40).map(|n| (format!("l{n}"), words(n))).collect(),
+            decimals: 2,
+        },
+    ));
+    let total = format!("{long:?}").chars().count();
+    assert!(total > 1024);
+    let rows = rows(long);
+    assert_eq!(rows[0].1.chars().count(), 1024);
+    assert_eq!(
+        rows[1],
+        ("Characters shown".into(), format!("1024 of {total}"))
+    );
+}
+
 fn token_base(contract_id: Identifier) -> dpp::state_transition::batch_transition::batched_transition::token_base_transition::TokenBaseTransition{
     use dpp::state_transition::batch_transition::batched_transition::token_base_transition::{
         TokenBaseTransition, v0::TokenBaseTransitionV0,
@@ -1212,7 +1311,7 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         })
     };
 
-    // 1. Crafted token names (bidi, control, format, >64 chars) are refused -> base units only.
+    // 1. Crafted token names (bidi, control, format, >64 chars, quotation marks) are refused -> base units only.
     let buy = batch_st(
         id(ME),
         vec![BatchedTransition::Token(TokenTransition::DirectPurchase(
@@ -1228,6 +1327,11 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         "Coin\nFake",
         "Coin\u{200B}Zero",
         &"T".repeat(65),
+        // Quotation marks.
+        "Coin\"1",
+        "Coin”1",
+        "Coin″1",
+        "Coin''1",
     ] {
         let contracts = BTreeMap::from([(
             contract_id,
@@ -1249,6 +1353,16 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
             "crafted token name must not appear: {}",
             desc.summary
         );
+        // The sheet names the token by its contract.
+        for (label, value) in [
+            ("Contract ID", b58(&contract_id)),
+            ("Token position", "0".to_owned()),
+        ] {
+            assert!(
+                (desc.items[0].fields.iter()).any(|f| f.label == label && f.value == value),
+                "{label} of {crafted:?}"
+            );
+        }
         for item in &desc.items {
             assert!(!has_forbidden(&item.heading));
             for field in &item.fields {
@@ -1294,7 +1408,9 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         doc_desc.summary
     );
     assert!(
-        doc_desc.summary.contains("Create order0.01 document"),
+        doc_desc
+            .summary
+            .contains("Create order\u{FFFD}0.01↵\u{FFFD} document"),
         "got {}",
         doc_desc.summary
     );
@@ -1303,7 +1419,7 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         .iter()
         .find(|f| f.label == "Document type")
         .unwrap();
-    assert_eq!(doc_type_field.value, "order0.01");
+    assert_eq!(doc_type_field.value, "order\u{FFFD}0.01↵\u{FFFD}");
 
     let bounded_key = IdentityPublicKeyInCreation::V0(IdentityPublicKeyInCreationV0 {
         id: 11,
@@ -1343,7 +1459,7 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
     assert!(
         bounds_field
             .value
-            .starts_with("Document type order0.01 in contract ")
+            .starts_with("Document type order\u{FFFD}0.01↵\u{FFFD} in contract ")
     );
 
     // 3. Crafted public_note on Transfer, Mint, and Burn.
@@ -1396,17 +1512,18 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
             "note leaked: {}",
             note_field.value
         );
-        assert_eq!(note_field.value, "Pay0.01now");
+        assert_eq!(note_field.value, "Pay\u{FFFD}0.01↵\u{FFFD}now");
+        assert!(!desc.description_complete);
     }
 
-    // Overlong public_note is capped to 64 characters.
+    // An overlong public_note shows its first 256 characters.
     let long_note_st = batch_st(
         id(ME),
         vec![BatchedTransition::Token(TokenTransition::Burn(
             TokenBurnTransition::V0(TokenBurnTransitionV0 {
                 base: token_base(contract_id),
                 burn_amount: 1,
-                public_note: Some("n".repeat(100)),
+                public_note: Some("n".repeat(300)),
             }),
         ))],
     );
@@ -1422,9 +1539,14 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         .iter()
         .find(|f| f.label == "Public note")
         .unwrap();
-    assert_eq!(long_field.value.chars().count(), 64);
+    assert_eq!(long_field.value.chars().count(), 256);
+    // A row of its own says so, and the raw fields hold all of it.
+    let cut = (long_desc.items[0].fields.iter()).find(|f| f.label == "Characters shown");
+    assert_eq!(cut.unwrap().value, "256 of 300");
+    assert!(!long_desc.description_complete);
+    assert!(long_desc.raw_fields_json.contains(&"n".repeat(300)));
 
-    // Control-only document_type_name falls back to "(invalid)" and control-only public_note is omitted.
+    // Control-only document_type_name falls back to "(invalid)" and control-only public_note shows a sign.
     let empty_doc_st = batch_st(
         id(ME),
         vec![BatchedTransition::Document(DocumentTransition::Create(
@@ -1467,12 +1589,8 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
         &good_contracts,
         DashNetwork::Regtest,
     );
-    assert!(
-        !empty_note_desc.items[0]
-            .fields
-            .iter()
-            .any(|f| f.label == "Public note")
-    );
+    let note = (empty_note_desc.items[0].fields.iter()).find(|f| f.label == "Public note");
+    assert_eq!(note.unwrap().value, "\u{FFFD}");
 
     // 4. Crafted contested index, document property names, and document property values.
     use dpp::platform_value::Value;
@@ -1546,10 +1664,48 @@ fn describe_sanitizes_crafted_token_name_document_type_bounds_and_public_note() 
             .find(|f| f.label == label)
             .map(|f| f.value.as_str())
     };
-    assert_eq!(find_field("Contested index"), Some("byTeam0.01"));
-    assert_eq!(find_field("title0.01"), Some("Pay0.01now"));
-    assert_eq!(find_field("tags"), Some(r#"["ab", "cd"]"#));
-    assert_eq!(find_field("meta"), Some(r#"{"k1":"v2"}"#));
+    for (label, value) in [
+        ("Contested index", "byTeam\u{FFFD}0.01↵\u{FFFD}"),
+        ("title\u{FFFD}0.01↵", "Pay\u{FFFD}0.01\u{FFFD}↵now"),
+        ("tags\u{FFFD}", "[\"a\u{FFFD}b\", \"c\u{FFFD}d\"]"),
+        ("meta\u{FFFD}", "{\"k\u{FFFD}1\":\"v\u{FFFD}2\"}"),
+    ] {
+        assert_eq!(find_field(label), Some(value));
+    }
+    // The raw fields write such characters out.
+    let raw = &contest_desc.raw_fields_json;
+    assert!(
+        !raw.chars()
+            .any(|c| c != '\n' && has_forbidden(&c.to_string()))
+    );
+    assert!(raw.contains("Pay\\u202e0.01"), "{raw}");
+
+    // A name too long to show whole ends in a sign.
+    let long_doc_st = batch_st(
+        id(ME),
+        vec![BatchedTransition::Document(DocumentTransition::Create(
+            DocumentCreateTransition::V0(DocumentCreateTransitionV0 {
+                base: DocumentBaseTransition::V0(DocumentBaseTransitionV0 {
+                    id: id(64),
+                    identity_contract_nonce: 4,
+                    document_type_name: "d".repeat(65),
+                    data_contract_id: contract_id,
+                }),
+                entropy: [0u8; 32],
+                data: BTreeMap::new(),
+                prefunded_voting_balance: None,
+            }),
+        ))],
+    );
+    let long_doc = describe_transition(
+        &long_doc_st,
+        &me,
+        key,
+        &BTreeMap::new(),
+        DashNetwork::Regtest,
+    );
+    let cut = format!("#1: Create {}… document", "d".repeat(64));
+    assert_eq!(long_doc.summary, cut);
 }
 
 #[test]
@@ -2386,15 +2542,12 @@ mod named_token_actions {
         assert_eq!(destroy.warnings, vec![SignWarning::MovesFunds]);
     }
 
-    /// A name its contract made up stays inside its quotes.
+    /// The sentences read with a token's name and without one.
     #[test]
-    fn a_crafted_token_name_cannot_pass_for_the_sentence() {
-        let name = "x” for 0.01 DASH “y";
-        assert_eq!(
-            app_sign_describe::format_token_amount(5, Some(name), Some(0)),
-            "5 “x for 0.01 DASH y” (5 base units)"
-        );
-        // Without a usable name the sentences still read.
+    fn a_token_is_named_in_quotes_or_by_its_base_units() {
+        let amount = |name| app_sign_describe::format_token_amount(5, name, Some(0));
+        assert_eq!(amount(Some("Coin")), "5 “Coin” (5 base units)");
+        assert_eq!(amount(None), "5 base units");
         let (does, _) = app_sign_tokens::describe(
             &TokenTransition::Claim(TokenClaimTransition::V0(TokenClaimTransitionV0 {
                 base: token_base(id(TOKEN)),

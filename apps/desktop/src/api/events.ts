@@ -26,8 +26,9 @@ import { withoutPrivateDetails } from "./pending";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
-import { announceable, feedSync, resetSyncProgress } from "./syncDisplay";
+import { announceable, endSync, feedSync } from "./syncDisplay";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
+import { onBlocksMissed, readBlocksMissed } from "../app/blocksMissed";
 import { forgetCreatedWallet } from "../app/createdWallet";
 
 /** DP1-09 D28: a status read while a sync pass held the wallet's state is `startupIncomplete` (the
@@ -285,9 +286,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
     if (event.kind === "notice" && event.code === "backupFailed") showShellToast(t("settings.backups.automaticFailed.toast"));
     if (event.kind === "notice" && isExportStagingNotice(event.code)) onExportStagingNotice(event.code, event.detail);
+    if (event.kind === "notice" && event.code === "blocksMissed") onBlocksMissed(network);
     // The engine's own reading, as it arrives: the display's (api/syncDisplay.ts) and what decides
     // below. Not the query's, which only follows once its refetch is back.
-    if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) resetSyncProgress(backend);
+    if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) endSync(backend);
     if (event.kind === "sync") feedSync(backend, event.status);
     // A payment that arrives while the app is open is announced (toast, bell, Receive); what the
     // sync found on catching up is not news (`toAnnounce`). The smoothed display never decides this.
@@ -398,7 +400,9 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
-  void readExportStagingNotices(() => backend.recentNotices(), network).catch(() => undefined);
+  const recent = (async () => backend.recentNotices())();
+  void readExportStagingNotices(() => recent, network).catch(() => undefined);
+  void recent.then((notices) => readBlocksMissed(notices, network)).catch(() => undefined);
   return () => {
     stopReconcile();
     stopHeldNews();

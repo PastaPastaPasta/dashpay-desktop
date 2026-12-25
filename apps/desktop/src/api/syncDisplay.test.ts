@@ -1,12 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { NEWS_MS, SETTLE_MS, syncPercent } from "../format/sync";
 import type { SyncStatus } from "./generated/types";
-import { announceable, feedSync, rawSync, readTicket, resetSync, resetSyncProgress, shownSync, showSyncForWallet, watchSync } from "./syncDisplay";
+import { announceable, endSync, feedSync, rawSync, readTicket, resetSync, resetSyncProgress, shownSync, showSyncForWallet, watchSync } from "./syncDisplay";
 
 const owner = {};
 const status = (caughtUp: boolean, behind = 0): SyncStatus => ({
   running: true,
   phases: [{ phase: "headers", currentHeight: 1000 - behind, targetHeight: 1000, done: caughtUp }],
+  checking: null,
   scan: null,
   activePhase: null,
   tipHeight: 1000,
@@ -160,6 +161,31 @@ describe("overall sync progress", () => {
     feedSync(owner, { ...status(false), running: false });
     feedSync(owner, status(false, 900));
     expect(shown()).toBeCloseTo(10);
+  });
+});
+
+describe("a check of the stored blocks", () => {
+  const checking = (percent: number | null): SyncStatus => ({ ...status(false), running: false, checking: { percent } });
+  it("ends with the reading that says so, and with its session or its stopped start even if none does", () => {
+    feedSync(owner, checking(43));
+    expect(shownSync(owner)!.checking).toEqual({ percent: 43 });
+    feedSync(owner, { ...status(false), running: false });
+    expect(shownSync(owner)!.checking).toBeNull();
+    feedSync(owner, checking(null));
+    const heard = vi.fn();
+    const stop = watchSync(owner, heard);
+    endSync(owner);
+    expect([rawSync(owner)!.checking, shownSync(owner)!.checking]).toEqual([null, null]);
+    expect(heard).toHaveBeenCalled();
+    stop();
+  });
+  it("goes on when another wallet is chosen, or a repair starts the percentage over", () => {
+    showSyncForWallet(owner, "a");
+    feedSync(owner, checking(null));
+    showSyncForWallet(owner, "b");
+    expect(shownSync(owner)!.checking).toEqual({ percent: null });
+    resetSyncProgress(owner);
+    expect(shownSync(owner)!.checking).toEqual({ percent: null });
   });
 });
 
