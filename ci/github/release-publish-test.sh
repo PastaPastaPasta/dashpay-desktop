@@ -597,6 +597,9 @@ check "phone builds, candidate: the notes are the notes file plus an install sec
   'log_has "--notes-file $OUT/release-notes.md" && head -n "$(wc -l < "$here/../../docs/release/0.1.0-notes.md")" "$OUT/release-notes.md" | cmp -s - "$here/../../docs/release/0.1.0-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$APK)" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$IPA)" "$OUT/release-notes.md" && grep -qF "unsigned" "$OUT/release-notes.md" && [[ $(notes_sum) == "$notes_before" ]]'
 check "phone builds, candidate: the notes say these are test builds that open mainnet, and never that the IPA ran on a device" \
   'grep -qF "for testers only" "$OUT/release-notes.md" && grep -qF "opens mainnet" "$OUT/release-notes.md" && grep -qF "Not yet run on a device" "$OUT/release-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+sed -n '/^## Phone test builds$/,$p' "$OUT/release-notes.md" > "$work/phone-section.md"
+check "phone builds, candidate: the phone section has one line per paragraph and item (GitHub shows every line break)" \
+  '[[ $(grep -c . "$work/phone-section.md") -eq 4 ]]'
 DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=11 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "phone builds, candidate, rerun: the complete 11-asset release is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
 fs_reset
@@ -1271,10 +1274,10 @@ ch_commit one; ch_tag v1.0.0 1
 ch_commit "merge: fix(send): a (#2)"; ch_commit "merge: docs: b (#3)"; ch_tag v1.0.1-rc.1 2
 ch_commit "merge: feat(pay): c (#4)"; ch_commit "merge: test(pay): d (#5)"; ch_tag v0.0.0-rel1 3; ch_commit "fix: e (#6)"; ch_tag v1.0.1-rc.2 4
 ch_tag v1.0.1-rc.3 5
-printf '## Changes since v1.0.0\n\n- fix(send): a (#2)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.0...v1.0.1-rc.1)\n' > "$work/changes-rc1"
+printf '<details>\n<summary><strong>Changes since v1.0.0</strong></summary>\n\n- fix(send): a (#2)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.0...v1.0.1-rc.1)\n\n</details>\n' > "$work/changes-rc1"
 check "changes: the first candidate of a version lists what merged since the last stable release" \
   'changes v1.0.1-rc.1 && cmp "$work/changes.out" "$work/changes-rc1"'
-printf '## Changes since v1.0.1-rc.1\n\n- feat(pay): c (#4)\n- fix: e (#6)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.1-rc.1...v1.0.1-rc.2)\n' > "$work/changes-rc2"
+printf '<details>\n<summary><strong>Changes since v1.0.1-rc.1</strong></summary>\n\n- feat(pay): c (#4)\n- fix: e (#6)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.1-rc.1...v1.0.1-rc.2)\n\n</details>\n' > "$work/changes-rc2"
 check "changes: the next one lists features, then fixes, since the candidate before it, whatever other tags lie between" \
   'changes v1.0.1-rc.2 && cmp "$work/changes.out" "$work/changes-rc2"'
 check "changes: a second tag on one commit lists the same" \
@@ -1283,11 +1286,12 @@ check "changes: nothing without an earlier tag" 'changes v1.0.0 && [[ ! -s "$wor
 for i in $(seq 160); do ch_commit "fix: number $i"; done; ch_tag v1.0.1-rc.4 6
 check "changes: 150 lines at most, and the rest counted" \
   'changes v1.0.1-rc.4 && [[ $(grep -c "^- fix" "$work/changes.out") -eq 150 ]] && grep -qxF -- "- and 10 more" "$work/changes.out"'
-ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f \g (#7)'; ch_tag v1.0.1-rc.5 7
+ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f &#64;h \g (#7)'; ch_commit $'fix(y): cr\r~~~\r# h (#8)'; ch_tag v1.0.1-rc.5 7
 cat > "$work/changes-odd" <<'ODD'
-- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @<!-- -->f \\g (#7)
+- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @<!-- -->f \&#64;h \\g (#7)
+- fix(y): cr ~~~ # h (#8)
 ODD
-check "changes: a title makes no link, image, tag, code or mention" \
+check "changes: a title makes no link, image, tag, code, mention or second line" \
   'changes v1.0.1-rc.5 && grep "^- " "$work/changes.out" | cmp - "$work/changes-odd"'
 page() ( # page <limit>: a candidate's page of a list, notes and a phone section
   tag=v1.0.1-rc.2 under_test=0 body_limit=$1
@@ -1317,6 +1321,50 @@ for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
   sn "$notes_file"
   check "stable notes: ${notes_file##*/} renders for a stable release, with no marker left" \
     '[[ $sn_rc -eq 0 && -s "$work/sn.out" ]] && ! grep -qE "^(<!-- /?candidate -->|<!-- stable|/stable -->)$" "$work/sn.out"'
+done
+# --- the layout of a release page (CHECKLIST.md §3): GitHub shows every line break of a body, and Markdown in a <details>
+# section only between blank lines. The notes up to 1.0.0 are older than this rule.
+layout() { # layout FILE: prints each line of a release body that breaks the rule, fails when there is one
+  python3 -I - "$1" <<'PY'
+import re, sys
+
+text = re.sub(r"<!--.*?-->", lambda m: "\n" * m.group().count("\n"), open(sys.argv[1], encoding="utf-8").read(), flags=re.S)
+lines = text.split("\n") + [""]
+own_line = re.compile(r"\s*([-*+] |\d+[.)] |#{1,6} |\||<|```|~~~)")
+source = open(sys.argv[1], encoding="utf-8").read().split("\n") + [""]
+bad, fence, before = [], False, ""
+for n, line in enumerate(lines[:-1], 1):
+    if line.lstrip("> ").startswith(("```", "~~~")):
+        fence, before = not fence, ""
+        continue
+    if fence:
+        continue
+    if "</summary>" in line and source[n].strip():
+        bad.append(f"line {n}: no blank line after </summary>")
+    if line.strip() == "</details>" and lines[n - 2].strip():
+        bad.append(f"line {n}: no blank line before </details>")
+    prose = re.sub(r"^\s*>\s?", "", line)
+    if prose.strip() and before and not own_line.match(prose):
+        bad.append(f"line {n}: continues the line above: {prose.strip()[:60]}")
+    before = "" if re.match(r"\s*(#{1,6} |\||<|\[!)", prose) else prose.strip()
+print("\n".join(bad))
+sys.exit(bool(bad))
+PY
+}
+for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
+  case "${notes_file##*/}" in 0.*-notes.md | 1.0.0-notes.md) continue ;; esac
+  sn "$notes_file"
+  check "layout: ${notes_file##*/} has no wrapped text and blank lines inside each <details>, for a candidate and a stable release" \
+    'layout "$notes_file" >&2 && layout "$work/sn.out" >&2'
+done
+check "layout: the generated list of a candidate's changes keeps to it" 'layout "$work/changes-rc2" >&2 && layout "$work/changes.out" >&2'
+printf '%s\n' '- one' '  two' > "$work/wrapped.md"
+printf '%s\n' '> [!NOTE]' '> one' '> two' > "$work/quoted.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '- one' '' '</details>' > "$work/tight.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '' '- one' '</details>' > "$work/tight-end.md"
+printf '%s\n' '<details>' '<summary>a</summary>' '<!-- candidate -->' '- one' '' '</details>' > "$work/tight-marker.md"
+for broken in wrapped quoted tight tight-end tight-marker; do
+  check "layout: refuses a $broken body" '! layout "$work/$broken.md" > /dev/null'
 done
 sn "$here/../../docs/release/1.0.0-notes.md"
 check "stable notes: 1.0.0 says that its installer and checksums are signed, and nothing about unsigned ones or phone builds" \

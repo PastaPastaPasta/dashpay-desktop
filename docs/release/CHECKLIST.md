@@ -45,11 +45,14 @@ first candidate.
 ## 3. Write the notes
 
 `release-publish.sh` uses `docs/release/X.Y.Z-notes.md` as the GitHub release body for `vX.Y.Z` and every
-`vX.Y.Z-rc.N`; without the file the release gets a one-line body. A candidate's page starts with a generated list of
-the features and fixes merged since the last tag, so it doesn't wait for this file (a page over GitHub's limit goes
-without the list). Follow
-[`0.1.0-notes.md`](0.1.0-notes.md):
+`vX.Y.Z-rc.N`; without the file the release gets a one-line body. A candidate's page starts with a collapsed, generated
+list of the features and fixes merged since the last tag, so it doesn't wait for this file (a page over GitHub's limit
+goes without the list). Follow [`1.0.1-notes.md`](1.0.1-notes.md):
 
+- [ ] **Easy to scan.** Open on the page: the warnings, a few **Highlights** and a **Download** table with a link per
+      system (in a "stable" block: a candidate's file names differ). Everything else is in `<details>` sections by area,
+      with a blank line after `<summary>` and before `</details>`.
+- [ ] **One line per paragraph and list item.** GitHub shows every line break in a release body, so don't wrap the text.
 - [ ] Title `# DashPay Desktop X.Y.Z`, one paragraph on what the app is, and the bold warning while there is no
       completed security review ("No third-party security audit has been done. Use small amounts only.").
 - [ ] **What is in X.Y**: by area, as the user sees it.
