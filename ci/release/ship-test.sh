@@ -154,6 +154,12 @@ before_release() {
   check "a failed build is re-run once" 'says 10 "failed jobs run once more" && [[ $(last release.yml .run_attempt) == 2 ]]'
   ended release.yml failure; ship
   check "and a second failure is for a person" 'says 1 "the build failed twice"'
+  # A Nightly that skips its suites, because an earlier one passed them, is green and counts for nothing itself.
+  skipped='.runs["nightly.yml"] += [(.runs["nightly.yml"][0] | .id = 90 | .jobs = ["decide"] | .status = "completed" | .conclusion = "success" | .created_at = "2026-01-06T00:00:00Z")]'
+  to_windows; set_state "$skipped"; ship
+  check "a green Nightly that skipped its suites starts no new one when a full one passed" 'says 11 "windows-signature.sh" && [[ $(count nightly.yml) == 2 ]]'
+  to_windows; ended nightly.yml failure; set_state "$skipped"; ship
+  check "nor does it hide a full one that is red" 'says 1 "nightly.yml is red on v1.0.1"'
   to_windows; windows; ended ci.yml failure; ship
   check "a red CI stops it before signing" 'says 1 "ci.yml is red on v1.0.1" && [[ $(count release-sign-stable.yml) == 0 ]]'
   to_sign; ended release-sign-stable.yml failure; ship
@@ -195,7 +201,17 @@ after_publishing() {
   ship --again windows
   check "--again windows runs only that one anew" 'says 10 "the Windows app test" && [[ $(count rc-smoke.yml) == 2 && $(count macos-qa.yml) == 1 ]]'
   to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success; set_state '.issues["release-hold"] = [{number: 7}]'; ship
-  check "a hold opened during the tests keeps it from Latest" 'says 1 "stays a pre-release" && [[ $(latest) == v1.0.0 ]]'
+  check "a hold opened during the tests keeps it from Latest" 'says 1 "the promotion of v1.0.1 did not finish" && grep -q "release-hold issues: 7" "$work/out" && [[ $(latest) == v1.0.0 ]]'
+  # A version before it comes out right before the promotion's write, which is the first write here.
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success
+  git push -q -f origin v1.0.0:refs/tags/v0.9.5
+  set_state '.releases += [.releases[] | select(.tag_name == "v1.0.0") | .id = 0 | .tag_name = "v0.9.5" | .body = "<!-- taken-back -->\nx\n<!-- /taken-back -->\n" | .prerelease = true] | .releases |= map(if .tag_name == "v1.0.0" then .prerelease = true | .body = "<!-- under-test -->\nx\n<!-- /under-test -->\n" else . end) | .latest = 0'
+  echo "jq '.releases |= map(if .tag_name == \"v1.0.0\" then .prerelease = false | .body = \"\" else . end)' '$FAKE/state.json' > '$FAKE/s'; mv '$FAKE/s' '$FAKE/state.json'" > "$FAKE/meanwhile"
+  MEANWHILE=1 ship
+  check "a promotion that is undone is not taken for a release, and no update test starts" \
+    'says 1 "the promotion of v1.0.1 did not finish" && grep -q "under test again; run this again" "$work/out" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 && $(count linux-smoke.yml) == 1 ]]'
+  ship
+  check "and the next call promotes it" 'says 10 "v1.0.1 is released" && [[ $(latest) == v1.0.1 && $(count linux-smoke.yml) == 2 ]]'
 }
 
 others() {
