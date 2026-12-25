@@ -112,6 +112,7 @@ export async function setDash(page: Page, duffs: number, how: "spendable" | "con
       isCoinbase: false,
       coinjoinDenominated: false,
       coinjoinRounds: null,
+      coinjoinAccount: false,
       spendable,
       assetLockSpendable: spendable,
       excluded: null,

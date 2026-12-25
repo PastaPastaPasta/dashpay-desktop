@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { hasCode, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
-import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
+import { BackendContext, keys, useBackend, useDexAssets, useKeyless, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -48,7 +48,7 @@ import { buildExternalPricing, duffsToUnitInput, fiatAmountToDuffs, formatExtern
 import { draftSpec, FormField, useEstimate, usePaySheets } from "../pay/form";
 import { FromStep } from "../pay/PayFromBalance";
 import { sourceLabel } from "../pay/fromBalance";
-import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "../pay/payFunds";
+import { fundsRefusal, fundsRows, tileSays, useChosenFunds, usePayFunds, type FundsChoice } from "../pay/payFunds";
 import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import type { DraftSpec } from "../pay/useDraft";
@@ -407,6 +407,8 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   }, [mode.kind, chosenBuyAsset, defaultBuy]);
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
+  const keyless = useKeyless(walletId);
+  const sealed = keyless && (ordersQuery.isError || orders.length > 0);
 
   useEffect(() => {
     if (!dexPrefill) return;
@@ -673,7 +675,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         // A phone: the two ways as two rows of one group, no title repeating its button.
         <ul className="ph-group dex-portal-rows" role="list" data-testid="dex-portal-rows">
           <li>
-            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
+            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={keyless || (agreed && buyableCount === 0)} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </ActionOnPhone>
           </li>
@@ -689,7 +691,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
             <div className="dex-portal-copy">
               <h2>{t("dex.portal.buyTitle")}</h2>
             </div>
-            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
+            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={keyless || (agreed && buyableCount === 0)} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </DashButton>
           </section>
@@ -712,8 +714,15 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         </div>
       )}
 
+      {/* The wallet's keys sealed them: the read fails only where there are some, and those read before it lost them
+          can't be opened. A swap to Dash is saved under those keys too: Buy waits for them. */}
+      {keyless && (
+        <p className="field-hint" role="status" data-testid="dex-orders-sealed">
+          {t(sealed ? "dex.portal.keysFirst" : "home.keysFirst")}
+        </p>
+      )}
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
-      {orders.length > 0 && (
+      {orders.length > 0 && !sealed && (
         <section className="card-l1 dex-panel" data-testid="dex-orders">
           <div className="dex-panel-head">
             <h2>{t("dex.portal.activeSwaps")}</h2>
@@ -1124,8 +1133,6 @@ export function SellFlow({
   // Send's, while CoinJoin holds the Dash wallet to a budget: the two balances never pay together.
   const joined = prefillBanner?.maxBudget == null;
   const funds = usePayFunds(walletId, choice, spendable, !wallet.watchOnly, joined);
-  // Where the two never pay together, Max is the larger one's.
-  const maxOf: FundsChoice = joined || funds.choice !== "auto" ? funds.choice : (funds.reach ?? 0) > (funds.own ?? 0) ? "shielded" : "core";
   const pending = usePaymentPending(walletId).confirming;
   const [unit, setUnit] = useState<ExternalUnit>(prefillBanner?.externalAmount ? "asset" : "dash");
   const exactOutput = unit === "asset";
@@ -1167,9 +1174,8 @@ export function SellFlow({
     : exactOutput && !assetReady ? t("dex.sell.inputOnly")
     : exactOutput && asset ? amountProblemText(t, amountText, asset.symbol, asset.decimals)
     : amountProblemText(t, amountText, "DASH", 8);
-  const balanceProblem = (deposit: number | null) => deposit !== null && funds.available !== undefined && funds.short(deposit)
-    ? pendingShortfall(deposit, funds.available, pending, shown.withUnit) ?? t("dex.sell.exceedsBalance")
-    : null;
+  const balanceProblem = (deposit: number | null) =>
+    deposit !== null && funds.short(deposit) ? fundsRefusal(funds, deposit, pending, shown.withUnit).text ?? t("dex.sell.exceedsBalance") : null;
   const shortfall = balanceProblem(duffs);
 
   const normalizedDebouncedSell = normalizeDecimalInput(amountForQuote);
@@ -1206,7 +1212,7 @@ export function SellFlow({
   const liveQuote = useQuery({
     queryKey: ["dex", walletId, "sell-live", asset?.id, normalizedSellAmount, destination, exactOutput, reviewIdentity],
     queryFn: () => isMaxInput && shortfall === null
-      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget, maxOf)
+      ? quoteSellMax(b, walletId, asset!, destination, duffs, maxInput.budget, funds.maxFrom)
       : b.dexQuote(walletId, {
         direction: "sell",
         assetId: asset!.id,
@@ -1283,12 +1289,12 @@ export function SellFlow({
 
   const reviewShortfall = exactOutput ? balanceProblem(pinned?.amountDuffs ?? null) : shortfall;
   const txProblem = general ?? (estimate.isError ? failureText(estimate.error, shown.chain, shown.amountUnit) : ready ? null : reviewShortfall);
-  const noMax = pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
+  const noMax = funds.waiting && funds.choice !== "core" ? t("errors.stillSyncing") : pendingShortfall(1, 0, pending, shown.withUnit) ?? t("common.noSpendable");
   const reviewQuoteProblem = amountFormatProblem ?? shortfall ?? (liveQuote.isError
     ? isMaxInput ? sellMaxError(liveQuote.error, shown.withUnit) : sellLimitText(liveQuote.error, shown.withUnit) ?? errorMessage(liveQuote.error, t("dex.sell.quoteError"))
     : liveQuote.isSuccess ? (liveQuote.data === null ? noMax : t("dex.sell.quoteError")) : null);
   const max = useMutation({
-    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, maxOf),
+    mutationFn: (selected: DexAsset) => quoteSellMax(b, walletId, selected, dryAddress, null, null, funds.maxFrom),
   });
   const { reset: resetMaxResult } = max;
   const maxRequest = useRef(0);
@@ -1428,7 +1434,7 @@ export function SellFlow({
                 amount={{
                   ...units,
                   value: unit === "fiat" ? fiatText : amountText,
-                  shownError: amountProblem,
+                  shownError: tileSays(funds, amountProblem) ? null : amountProblem,
                   maxError: maxProblem,
                   secondary: formatExternalSecondary(estimatedDuffs, unit, caption, { ...pricing, assetPriceUsd: null }, b.locale),
                   maxDisabled: preview || !asset || asset.halted || locked || wallet.watchOnly || max.isPending,

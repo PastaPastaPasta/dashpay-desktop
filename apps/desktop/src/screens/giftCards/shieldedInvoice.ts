@@ -9,7 +9,8 @@ import type { Backend } from "../../api/backend";
 import type { CardsRelayNetwork, GiftInvoice, NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
 import { Said } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
-import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
+import { keys, useBackend, useShieldedMost, useShieldedStatus, useWalletScanned } from "../../api/queries";
+import { readScanned } from "../../api/walletScanned";
 import { outsideShieldedSpend, shieldedErrorText, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import type { DirectPayment } from "../pay/model";
@@ -28,10 +29,11 @@ const creditsOf = (duffs: bigint): string => String(duffs * CREDITS_PER_DUFF);
 export const shieldedSends = (status: ShieldedStatus | null): boolean => !!status?.active && status.ready && !shieldedSpendsOff(status) && status.unrecordedSpends.length === 0;
 
 /** How to place a CardsRelay order of about `needed` duffs the Dash wallet can't pay alone: `shielded` where
- * one send from Shielded pays all of it, else `core` (which funding.ts may still fund from both). */
-export async function cardsrelayNetwork(api: Pick<Backend, "shieldedStatus" | "shieldedReceiveAddress" | "shieldedSendQuote">, walletId: string, needed: bigint): Promise<CardsRelayNetwork> {
+ * one send from Shielded pays all of it, else `core` (which funding.ts may still fund from both). Before the
+ * wallet's first scan is done the Dash wallet only seems short, as for a move (`refuseUnscanned`). */
+export async function cardsrelayNetwork(api: Pick<Backend, "shieldedStatus" | "shieldedReceiveAddress" | "shieldedSendQuote" | "syncStatus" | "walletScanHeight">, walletId: string, needed: bigint): Promise<CardsRelayNetwork> {
   try {
-    if (!shieldedSends(await api.shieldedStatus(walletId))) return "core";
+    if (!shieldedSends(await api.shieldedStatus(walletId)) || !(await readScanned(api, walletId))) return "core";
     // The seller's address comes with the order: the wallet's own is quoted, at the same fee.
     const { address } = await api.shieldedReceiveAddress(walletId);
     await api.shieldedSendQuote(walletId, address, creditsOf(withRoom(needed)));
@@ -47,10 +49,11 @@ export async function cardsrelayNetwork(api: Pick<Backend, "shieldedStatus" | "s
 export function useShieldedPaysWhole(walletId: string, needed: bigint | null): boolean | undefined {
   const wanted = needed !== null;
   const status = useShieldedStatus(walletId, false, wanted);
-  const usable = shieldedSends(status.data ?? null);
+  const scanned = useWalletScanned(walletId, wanted);
+  const usable = shieldedSends(status.data ?? null) && scanned !== false;
   const most = useShieldedMost(walletId, "send", wanted && usable);
   if (!wanted) return false;
-  if (status.isPending || (usable && most.isPending)) return undefined;
+  if (status.isPending || (usable && scanned === undefined) || (usable && most.isPending)) return undefined;
   return usable && !!most.data && BigInt(most.data.one) >= withRoom(needed) * CREDITS_PER_DUFF;
 }
 

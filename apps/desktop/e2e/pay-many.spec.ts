@@ -78,9 +78,10 @@ for (const theme of FUNCTIONAL_THEMES)
     await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("Alice");
     await expect(page.getByTestId("pay-confirm-recipient-0")).toContainText("0.30");
     await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("Bob");
+    await expect(page.getByTestId("pay-confirm-label-source")).toHaveCount(0);
     const fee = Number((await page.getByTestId("pay-confirm-fee").innerText()).replace(/[^0-9.]/g, ""));
     await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText(exact(Math.round((0.2 - fee) * 1e8), false));
-    await expect(page.getByTestId("pay-confirm-subtract-many")).toContainText("of the fee is subtracted from Bob's amount");
+    await expect(page.getByTestId("pay-confirm-subtract-many")).toContainText(`of the fee is subtracted from ${SECOND}'s amount`);
     await shot(page, "pay-many-confirm", theme);
     await page.getByTestId("pay-confirm-passphrase").fill("demo");
     await page.getByTestId("pay-confirm-send").click();

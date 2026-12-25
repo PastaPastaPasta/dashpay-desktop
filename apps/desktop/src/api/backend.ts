@@ -371,6 +371,9 @@ export interface Backend {
   /** A new PIN (its digits) for the open wallet whose key the phone lost (`newPinDue`), behind the
    * phone's own lock where it has one. Phones only. */
   replaceLostPin?(newPin: string): Promise<DeviceUnlockStatus | null>;
+  /** An empty vault under a new PIN (its digits) in place of one whose key the phone lost
+   * (`startOverDue`), behind the phone's own lock; every wallet stays, watch-only. Phones only. */
+  startOver?(pin: string): Promise<VaultRecovery>;
   /** This build can make and open a PIN wallet; until the native PIN commands land only the fixture
    * build can, and the screens offer the phone's lock instead (docs/design/MOBILE-UNLOCK.md). */
   readonly pinSupported?: boolean;

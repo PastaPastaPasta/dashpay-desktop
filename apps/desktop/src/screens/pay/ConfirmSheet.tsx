@@ -104,6 +104,24 @@ function coinsText(coins: Advanced): string {
   return coins.coins === "selected" ? tr("pay.confirm.selectedCoins", { count: coins.selected.length }) : USING[coins.coins];
 }
 
+/** The name beside a payee's address. One from a payment link (`linkLabel`) says so: the address is what the payment
+ * goes to. */
+function PayeeLabel({ label, linkLabel }: { label?: string | null; linkLabel: string }) {
+  const t = useT();
+  const name = linkLabel || label;
+  if (!name) return null;
+  return (
+    <>
+      <span className="confirm-label verbatim">{name}</span>
+      {linkLabel !== "" && (
+        <span className="confirm-label-source" data-testid="pay-confirm-label-source">
+          {t("pay.confirm.linkLabel")}
+        </span>
+      )}
+    </>
+  );
+}
+
 export function ConfirmSheet({
   confirmed,
   spec,
@@ -118,10 +136,13 @@ export function ConfirmSheet({
   contact,
   wallet,
   tip,
+  linkLabel = "",
   unsigned = false,
   trezor = false,
 }: {
   tip?: TipRecipient;
+  /** The name a payment link or a scanned code gave the first recipient; "" where the user or the address book gave it. */
+  linkLabel?: string;
   contact?: ConfirmContact;
   /** Another open wallet in this app that the payment pays directly. */
   wallet?: WalletPayee;
@@ -945,7 +966,7 @@ export function ConfirmSheet({
     try {
       const { txid } = await draft.broadcast(d, prepared.handle);
       const note = draft.sentNote?.(prepared.handle);
-      attempt.outcome({ kind: "sent", txid, ...sent, ...(note && { note }) });
+      attempt.outcome({ kind: "sent", txid, ...sent, ...note });
     } catch (e) {
       // "Not sent" only when the engine released it, held it back before its hand-off, or the
       // window locked before it was asked (then it is abandoned here); nothing else is abandoned
@@ -1075,14 +1096,14 @@ export function ConfirmSheet({
           ) : many && received ? (
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
-                {r.label && <span className="confirm-label verbatim">{r.label}</span>}
+                <PayeeLabel label={r.label} linkLabel={i === 0 ? linkLabel : ""} />
                 <span className="address-full">{compact ? <AddressLine address={r.address} /> : r.address}</span>
                 <AmountText text={shown.exact(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
-              {recipient.label && <span className="confirm-label verbatim">{recipient.label}</span>}
+              <PayeeLabel label={recipient.label} linkLabel={linkLabel} />
               <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}
@@ -1157,7 +1178,7 @@ export function ConfirmSheet({
               <p className="placeholder-note" data-testid="pay-confirm-subtract-many">
                 {t.rich("pay.confirm.subtractNoteMany", {
                   amount: `${shown.exact(deducted)} ${unit}`,
-                  address: <span className="verbatim">{("label" in subtracting && subtracting.label) || ("address" in subtracting ? subtracting.address : "")}</span>,
+                  address: <span className="verbatim">{"address" in subtracting && subtracting.address}</span>,
                 })}
               </p>
             )

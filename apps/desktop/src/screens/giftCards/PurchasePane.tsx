@@ -17,7 +17,7 @@ import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { useGiftCountry } from "./country";
 import { FavoriteStar } from "./FavoriteStar";
-import { coveredWith, useShieldedReach } from "./funding";
+import { coveredWith, useShieldedReach, useShieldedWaiting } from "./funding";
 import { cardsrelayNetwork, useShieldedPaysWhole } from "./shieldedInvoice";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
@@ -430,6 +430,7 @@ export function PurchasePane({
   const paysWhole = useShieldedPaysWhole(wallet.walletId, dashShort && chosen?.provider === "cardsrelay" && chosen.shielded ? dashShort.needed : null);
   const estimatedShort = dashShort && shielded !== undefined && paysWhole === false && !coveredWith(dashShort, shielded) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
+  const waiting = useShieldedWaiting(wallet.walletId, short !== null);
   const blocker = quoteBlocker(chosen, {
     busy,
     watchOnly: wallet.watchOnly,
@@ -860,7 +861,7 @@ export function PurchasePane({
           )}
 
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
-          {short && !busy && <InsufficientNote short={short} network={network} />}
+          {short && !busy && (waiting > 0 && coveredWith(short, waiting) ? <p className="form-problem" role="alert" data-testid="gift-syncing">{t("errors.stillSyncing")}</p> : <InsufficientNote short={short} network={network} />)}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
           {(said?.instructions || said?.terms) && (

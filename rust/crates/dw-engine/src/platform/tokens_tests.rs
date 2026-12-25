@@ -499,6 +499,12 @@ fn config_of_prefers_english_then_any_name_then_none() {
     );
     assert!(!german.keeps_transfer_history);
 
+    let quoted = config_of(&localized(&[("en", "a\"b", "Gems")], 0, false));
+    assert_eq!(
+        (quoted.singular.as_str(), quoted.plural.as_str()),
+        ("", "Gems")
+    );
+
     let bare = config_of(&localized(&[], 16, false));
     assert_eq!((bare.singular.as_str(), bare.decimals), ("", 16));
 }

@@ -5450,6 +5450,47 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.confirm-label-source {
+  display: block;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.merchant-memo {
+  display: grid;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+.merchant-memo-text {
+  margin: 0;
+  /* Four lines, fewer on a low screen: the sheet's own words and its button keep their place. */
+  max-height: min(4 * var(--dw-type-subhead-line) + 2 * var(--dw-space-s), 13vh);
+  padding: var(--dw-space-s);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+.connect-key-note > p,
+.connect-token-lines {
+  margin: 0;
+}
+
+.connect-token-lines {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .confirm .form-problem {
   margin: 0;
 }
@@ -9143,6 +9184,16 @@ button.bell-row-open:focus-visible {
   justify-content: space-between;
   gap: var(--dw-space-m);
   margin: 0;
+}
+
+/* Why the row's button is off: under both, the text still beside the button. */
+.pending-transfer-row:has(> .dash-button-why) {
+  flex-wrap: wrap;
+}
+
+.pending-transfer-row:has(> .dash-button-why) > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
 }
 
 /* A payment's username may run 63 characters with nowhere to break: it wraps inside the row, each line filled. */

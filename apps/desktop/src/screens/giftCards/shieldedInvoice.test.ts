@@ -1,5 +1,6 @@
-import { describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { ShieldedSpendQuote, ShieldedStatus } from "../../api/generated/types";
+import { forgetScanned } from "../../api/walletScanned";
 import { WALLET_A } from "../../onboarding/testWorld";
 import { cardsrelayNetwork, directEstimate } from "./shieldedInvoice";
 
@@ -10,6 +11,8 @@ const quoteOf = (credits: string, feeCredits = "211000001"): ShieldedSpendQuote 
 };
 
 const api = (over: object = {}) => ({
+  syncStatus: vi.fn(async () => ({ caughtUp: true, tipHeight: 2_000_000 }) as never),
+  walletScanHeight: vi.fn(async (): Promise<number | null> => 2_000_000),
   shieldedStatus: vi.fn(async () => status()),
   shieldedReceiveAddress: vi.fn(async () => ({ address: "tdash1zown" }) as never),
   shieldedSendQuote: vi.fn(async (_w: string, _to: string, credits: string) => quoteOf(credits)),
@@ -17,10 +20,20 @@ const api = (over: object = {}) => ({
 });
 
 describe("how a CardsRelay order the Dash wallet can't pay is placed", () => {
+  beforeEach(() => forgetScanned());
+
   it("is Shielded where one send pays it, with room for the seller's price", async () => {
     const a = api();
     expect(await cardsrelayNetwork(a, WALLET_A, 12_000_000n)).toBe("shielded");
     expect(a.shieldedSendQuote).toHaveBeenCalledExactlyOnceWith(WALLET_A, "tdash1zown", "12600000000");
+  });
+
+  it("is Core until the wallet's first scan is done: its Dash wallet only seems short till then", async () => {
+    const a = api({ walletScanHeight: vi.fn(async () => 1_998_000) });
+    expect(await cardsrelayNetwork(a, WALLET_A, 12_000_000n)).toBe("core");
+    expect(a.shieldedSendQuote).not.toHaveBeenCalled();
+    a.walletScanHeight.mockResolvedValue(2_000_000);
+    expect(await cardsrelayNetwork(a, WALLET_A, 12_000_000n)).toBe("shielded");
   });
 
   it("is Core where Shielded can't send it whole, or can't send now", async () => {

@@ -98,8 +98,8 @@ async function piggy(page: Page, theme: Theme) {
   await page.getByLabel("Search merchants").fill("Market");
 }
 
-/** CardsRelay on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. */
-async function cardsrelayOrder(page: Page, theme: Theme, duffs: number, price: string | null = null, network: "testnet" | "mainnet" = "testnet") {
+/** CardsRelay on and its $25 card picked, the Dash wallet holding `duffs`. */
+async function cardsrelayCard(page: Page, theme: Theme, duffs: number, price: string | null = null, network: "testnet" | "mainnet" = "testnet") {
   await page.goto(fixtureUrl("funded", theme, `&network=${network}`));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
@@ -110,6 +110,12 @@ async function cardsrelayOrder(page: Page, theme: Theme, duffs: number, price: s
   if (price !== null) await pricesOn(page, price);
   await openGift(page, "fixture barcode");
   await page.getByTestId("gift-amount-2500").click();
+}
+
+/** `cardsrelayCard`'s card as an unpaid order at its checkout. */
+async function cardsrelayOrder(...card: Parameters<typeof cardsrelayCard>) {
+  const [page] = card;
+  await cardsrelayCard(...card);
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   const panel = page.getByTestId("cardsrelay-account-panel");
@@ -139,6 +145,14 @@ async function noMoveSheet(page: Page) {
 }
 
 const AUTH = ["authorize", "authorize_set"];
+
+/** The wallet's scan is `behind` blocks short of the tip. */
+const scanBehind = (page: Page, behind: number) =>
+  page.evaluate((behind) => {
+    const { world, emit } = window.__dwFixture!;
+    world.wallets[0].scanHeight = world.sync.tipHeight! - behind;
+    emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+  }, behind);
 
 for (const theme of FUNCTIONAL_THEMES) {
   test(`a wallet with only a Shielded balance buys a CardsRelay card as any other: one review, one Send (${theme})`, async ({ page }) => {
@@ -222,9 +236,9 @@ test("a Shielded payment not confirmed yet is never offered a second time", asyn
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
 });
 
-test("a small card one Shielded send pays is offered where Shielded could not move the Dash first", async ({ page }) => {
-  // About 0.0124 DASH at $2,000. A move brings the payment's 0.002 for its fee too, so Shielded is short of that way alone.
-  await page.addInitScript(() => {
+/** Shielded holds 0.016 DASH from the start. */
+const littleShielded = (page: Page) =>
+  page.addInitScript(() => {
     const at = setInterval(() => {
       const s = window.__dwFixture?.world.pending.shielded;
       if (!s) return;
@@ -232,8 +246,24 @@ test("a small card one Shielded send pays is offered where Shielded could not mo
       clearInterval(at);
     }, 5);
   });
+
+test("a small card one Shielded send pays is offered where Shielded could not move the Dash first", async ({ page }) => {
+  // About 0.0124 DASH at $2,000. A move brings the payment's 0.002 for its fee too, so Shielded is short of that way alone.
+  await littleShielded(page);
   await cardsrelayOrder(page, "light", 0, "2000");
   await expect(page.getByTestId("cardsrelay-refund-address")).toContainText("less the network fee");
+});
+
+test("a card only one Shielded send would pay waits for a restored wallet's first scan too", async ({ page }) => {
+  await littleShielded(page);
+  await cardsrelayCard(page, "light", 0, "2000");
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+  await scanBehind(page, 2_000);
+  await expect(page.getByTestId("gift-syncing")).toHaveText("The wallet is still syncing. Try again once it has finished.");
+  await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+  await scanBehind(page, 0);
+  await expect(page.getByTestId("gift-syncing")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
 });
 
 test("Refresh asks for a Shielded order's quote again", async ({ page }) => {
@@ -370,6 +400,21 @@ test("a PiggyCards card is quoted and paid from a Shielded-only wallet, with no 
   expect(await made(page, ["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"])).toEqual(["gift_card_create_order", "unshield_to_core", "gift_card_broadcast"]);
   expect(await changeMade(page)).toEqual([]);
   await noMoveSheet(page);
+});
+
+test("a card Shielded would pay waits for a restored wallet's first scan, and says so", async ({ page }) => {
+  await piggy(page, "light");
+  await dashWalletHolds(page, 0);
+  await scanBehind(page, 2_000);
+  await pricesOn(page, "190");
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").click();
+  await expect(page.getByTestId("gift-syncing")).toHaveText("The wallet is still syncing. Try again once it has finished.");
+  await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+  await scanBehind(page, 0);
+  await expect(page.getByTestId("gift-syncing")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
 });
 
 test("a Dash wallet that holds part of the price takes only the rest from Shielded", async ({ page }) => {

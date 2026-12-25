@@ -76,6 +76,7 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
             "check_mnemonic",
             "recover_with_mnemonic",
             "recover_with_pin",
+            "start_over_with_pin",
             "recover_with_device",
         ],
     ),

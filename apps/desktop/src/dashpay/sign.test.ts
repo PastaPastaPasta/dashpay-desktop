@@ -265,3 +265,9 @@ describe("SignFlow over fixture IPC", () => {
     ui.set({ appConnect: null, appConnectQueue: [], appSign: null, appSignQueue: [] });
   });
 });
+
+describe("a wallet without its keys", () => {
+  it("is told what it needs, not to try again", () => {
+    expect(signErrorText({ code: "signer.no_secret", message: "", data: null }, "testnet")).toBe("Add this wallet's keys first.");
+  });
+});

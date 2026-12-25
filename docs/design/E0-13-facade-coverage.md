@@ -437,6 +437,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::spv_running` | dw-engine/src/platform/runtime.rs | `spv_running` |
 | `NetworkSession::spv_state` | dw-engine/src/platform/runtime.rs | `spv_state` |
 | `NetworkSession::start_mixing` | dw-engine/src/coinjoin.rs | `start_mixing` |
+| `NetworkSession::start_over` | dw-engine/src/keys.rs | `start_over_with_pin` |
 | `NetworkSession::start_spv` | dw-engine/src/platform/bringup.rs | `start_spv` |
 | `NetworkSession::stash_invitation` | dw-engine/src/platform/invitations.rs | `stash_invitation` |
 | `NetworkSession::stash_link` | dw-engine/src/platform/invitations.rs | excluded (shell): internal: links reach the stash through `take_links` and `route_link` (shell::links::Inbox::intake), so a link's text never comes from the renderer as its own command |
@@ -517,6 +518,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::delete_masternode_keys` | dw-vault/src/vault/masternode.rs | excluded (vault): internal: reached through `Masternodes::untrack` and `detach_key` (MG-03 D8, MG-00 D22) |
 | `Vault::delete_wallet_secret` | dw-vault/src/vault.rs | excluded (vault): internal: `removeWallet` and a failed import delete a wallet's records |
 | `Vault::destroy` | dw-vault/src/vault.rs | `destroy_vault` |
+| `Vault::destroy_with_copies` | dw-vault/src/vault.rs | `destroy_vault` |
 | `Vault::device_approval_eligible` | dw-vault/src/vault/device.rs | `device_approval_eligible` |
 | `Vault::device_available` | dw-vault/src/vault/device.rs | `quick_unlock_provider` |
 | `Vault::dir` | dw-vault/src/vault.rs | excluded (vault): internal: a path the engine owns |
@@ -537,6 +539,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::has_wallet_secret` | dw-vault/src/vault.rs | excluded (vault): internal: `WalletSummary.watchOnly` and `LockStatus.walletsWithSecrets` report it |
 | `Vault::hold_key` | dw-vault/src/vault.rs | excluded (vault): internal: key holds back the lease table's grants |
 | `Vault::hold_stashed_link` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine holds an open claim's link against the stash's expiry and eviction (DP5-03 D12); never a host's |
+| `Vault::holds_nothing` | dw-vault/src/vault.rs | excluded (vault): internal: whether an open vault whose key the phone lost takes a new PIN; `device_unlock_status` reports that as `newPinDue` |
 | `Vault::keep_signing_window_until_locked` | dw-vault/src/vault.rs | excluded (vault): internal: a phone's app keeps the window until the lock for every vault it opens (shell::vault_lock::window_lasts) |
 | `Vault::lock` | dw-vault/src/vault.rs | excluded (vault): internal: `lock` goes through NetworkSession::lock_vault, which revokes the leases around the vault's own lock |
 | `Vault::lock_for_mixing` | dw-vault/src/vault.rs | excluded (vault): internal: `autoLock` goes through NetworkSession::auto_lock_vault, which revokes the leases around it |
@@ -598,6 +601,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::signing_window_open` | dw-vault/src/vault.rs | excluded (vault): internal: `quick_unlock_policy` reports it; the host does not call it |
 | `Vault::signing_window_remaining` | dw-vault/src/vault.rs | excluded (vault): internal: `quick_unlock_policy` reports the duff still left in the window |
 | `Vault::signing_window_until_locked` | dw-vault/src/vault.rs | excluded (vault): internal: `quick_unlock_policy` reports it as `signingWindowSecs` 0 |
+| `Vault::start_over` | dw-vault/src/vault.rs | `start_over_with_pin` |
 | `Vault::stash_link` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's `NetworkSession::stash_link` calls it after classifying the link itself (DP5-01 D3) |
 | `Vault::stashed_links` | dw-vault/src/vault/links.rs | excluded (vault): internal: reached through `NetworkSession::stashed_links` (`stashed_links`) |
 | `Vault::status` | dw-vault/src/vault.rs | `bitrefill_gift_card_account`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_cancel_sign_in`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `bitrefill_gift_card_logo`, `bitrefill_gift_card_merchant`, `bitrefill_gift_card_merchants`, `bitrefill_gift_card_open_claim`, `bitrefill_gift_card_orders`, `bitrefill_gift_card_purchase`, `bitrefill_gift_card_resume`, `bitrefill_gift_card_sign_in`, `bitrefill_gift_card_sign_out`, `cardsrelay_gift_card_account`, `cardsrelay_gift_card_broadcast`, `cardsrelay_gift_card_delete_order`, `cardsrelay_gift_card_details`, `cardsrelay_gift_card_draft`, `cardsrelay_gift_card_login`, `cardsrelay_gift_card_logo`, `cardsrelay_gift_card_merchant`, `cardsrelay_gift_card_merchants`, `cardsrelay_gift_card_open_claim`, `cardsrelay_gift_card_orders`, `cardsrelay_gift_card_pay_shielded`, `cardsrelay_gift_card_purchase`, `cardsrelay_gift_card_sign_in`, `cardsrelay_gift_card_sign_out`, `cardsrelay_gift_card_verify`, `change_pin`, `ctx_gift_card_account`, `ctx_gift_card_broadcast`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `ctx_gift_card_login`, `ctx_gift_card_logo`, `ctx_gift_card_merchant`, `ctx_gift_card_merchants`, `ctx_gift_card_open_claim`, `ctx_gift_card_open_request`, `ctx_gift_card_orders`, `ctx_gift_card_post_due`, `ctx_gift_card_purchase`, `ctx_gift_card_request_broadcast`, `ctx_gift_card_sign_in`, `ctx_gift_card_sign_out`, `ctx_gift_card_verify`, `device_unlock_status`, `dex_assets`, `dex_open_explorer`, `dex_orders`, `dex_prepare_sell_draft`, `dex_quote`, `dex_refresh_order`, `dex_sell_broadcast`, `dex_sell_max`, `gift_card_account`, `gift_card_accounts`, `gift_card_brands`, `gift_card_broadcast`, `gift_card_catalog`, `gift_card_create_order`, `gift_card_delete_order`, `gift_card_details`, `gift_card_draft`, `gift_card_logo`, `gift_card_open_claim`, `gift_card_open_terms`, `gift_card_orders`, `gift_card_products`, `gift_card_sign_in`, `gift_card_sign_out`, `gift_card_signup`, `gift_card_verify_email`, `lock_status`, `set_pin_biometric`, `walletconnect_approve_proposal`, `walletconnect_disconnect`, `walletconnect_pair`, `walletconnect_proposals`, `walletconnect_reject_proposal`, `walletconnect_reset_saved_sessions`, `walletconnect_retry_save`, `walletconnect_sessions` |

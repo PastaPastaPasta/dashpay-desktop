@@ -886,12 +886,8 @@ fn is_unicode_format(c: char) -> bool {
 }
 
 fn clean_text(raw: &str, max_bytes: usize) -> String {
-    let filtered: String = raw
-        .chars()
-        .filter(|&c| !is_unicode_format(c))
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    cap_text(filtered.trim().to_owned(), max_bytes)
+    let filtered: String = raw.chars().filter(|&c| !is_unicode_format(c)).collect();
+    cap_text(dw_uri::text::visible_line(&filtered, max_bytes).unwrap_or_default(), max_bytes)
 }
 
 fn proposal_dto(
@@ -1314,7 +1310,7 @@ fn check_approving_wallet(session: &NetworkSession, wid: &WalletId) -> Result<()
     }
     if !session.vault().has_wallet_secret(&wid.0) {
         return Err(AppError::invalid_argument(
-            "A watch-only wallet cannot connect to apps. Choose a wallet with a recovery phrase.",
+            "This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.",
         ));
     }
     Ok(())
@@ -1590,6 +1586,8 @@ mod tests {
     fn clean_text_strips_unicode_bidi_and_format_characters() {
         let spoofed = "Dash\u{202E}evil\u{2066}App\u{200B}\u{FEFF}\u{00AD}\tOK";
         assert_eq!(clean_text(spoofed, 128), "DashevilApp OK");
+        assert_eq!(clean_text("متجر «العم» Zoé's 花店", 128), "متجر «العم» Zoé's 花店");
+        assert_eq!(clean_text("a\u{3164}\nb", 128), "a b");
     }
 
     #[test]

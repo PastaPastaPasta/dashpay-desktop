@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "./base";
-import { fromMore, openPhone, settle } from "./phone";
+import { fromMore, openPhone, horizontalOverflow, settle } from "./phone";
 
 // On a phone: Transfer offers Mixing, and Send's Advanced offers Fully mixed funds only, to a wallet that asked
 // for CoinJoin (app/coinJoinAsked.ts); Restore defaults asks first, as its own text says what it ends.
@@ -44,6 +44,13 @@ test("Send ▸ Advanced: a wallet holding CoinJoin coins keeps Fully mixed funds
   await openPhone(page, "tools-coinjoin");
   await payWith(page);
   await expect(page.getByTestId("coin-choice-mixed")).toBeVisible();
+  // Its coins on the CoinJoin account can't be picked by hand: the payment refuses them. The row says so.
+  await page.getByTestId("coin-choice-selected").tap();
+  const joined = page.getByTestId(/^coin-[0-9a-f]{8}-\d+$/).filter({ hasText: "CoinJoin coin" });
+  await expect(joined).toHaveCount(3);
+  await expect(joined.locator("input:disabled")).toHaveCount(3);
+  await expect(page.getByTestId("coin-table").locator("input:enabled")).toHaveCount(5);
+  expect(await horizontalOverflow(page)).toEqual([]);
 });
 
 test("Restore defaults asks first: Close keeps every setting and mixing goes on; Restore restores them", async ({ page }) => {
