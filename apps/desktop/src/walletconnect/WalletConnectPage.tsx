@@ -4,6 +4,7 @@ import { useEffect, useState, type FormEvent } from "react";
 import type { NetworkInfo, WalletConnectProposal, WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { device } from "../app/device";
+import { useKeysFirst } from "../app/useKeysFirst";
 import { DashButton } from "../components/basics";
 import { CameraScanSheet } from "../components/CameraScanSheet";
 import { ScanScreen } from "../components/ScanScreen";
@@ -26,6 +27,7 @@ import "./walletconnect.css";
 /** Experimental WalletConnect v2 page (mainnet and testnet). */
 export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; network: NetworkInfo }) {
   const t = useT();
+  const keysFirst = useKeysFirst(wallet.walletId);
   const backend = useBackend();
   const queryClient = useQueryClient();
 
@@ -487,7 +489,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
           <LoadingState testId="walletconnect-sessions-loading" text={t("walletconnect.loading")} />
         ) : sessions.length === 0 ? (
           <p className="field-hint" data-testid="walletconnect-no-sessions">
-            {t("walletconnect.noSessions")}
+            {keysFirst ?? t("walletconnect.noSessions")}
           </p>
         ) : (
           <ul className="wc-list">

@@ -368,6 +368,17 @@ pub struct ShieldedSendOptions {
     /// publishes: held while an earlier spend may still go through, and named
     /// in the history.
     pub tip: Option<ShieldPayee>,
+    /// The invoice the send pays, once: refused while it has a payment that
+    /// went out or may have.
+    pub invoice: Option<ShieldedInvoice>,
+}
+
+/// An invoice a shielded send pays ([`crate::NetworkSession::invoice_payment`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct ShieldedInvoice {
+    pub key: [u8; 32],
+    /// The latest the payment may be handed to the network.
+    pub deadline: tokio::time::Instant,
 }
 
 /// What a spend of `credits` from the pool costs: a shielded send or an
@@ -988,8 +999,9 @@ impl DashPay {
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         valid_payee(options.tip.as_ref())?;
         let wallet = self.wallet_id;
+        let invoice = options.invoice;
         on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
-            pool::send(
+            let sent = pool::send(
                 &session,
                 wallet,
                 &lib,
@@ -998,7 +1010,11 @@ impl DashPay {
                 &grant,
                 options,
             )
-            .await
+            .await;
+            if let (Err(_), Some(invoice)) = (&sent, invoice) {
+                super::shielded_invoice::settle_failed(&session, wallet, invoice.key).await;
+            }
+            sent
         })
         .await
     }

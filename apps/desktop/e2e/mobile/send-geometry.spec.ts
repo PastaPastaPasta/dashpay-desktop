@@ -155,20 +155,16 @@ test("Status unknown keeps its Close on a phone, as main: the user does not know
   await expect(page.getByTestId("pay-result")).toHaveCount(0);
 });
 
-test("B-28, D-60: every outcome's mark is one size; the sent actions read top to bottom", async ({ page }, info) => {
-  const marks: Record<string, { width: number; height: number }> = {};
-  for (const outcome of [null, "rejected", "unknown"]) {
-    await result(page, info.project.name, outcome);
+for (const outcome of ["sent", "rejected", "unknown"] as const)
+  test(`B-28, D-60: every outcome's mark is one size (${outcome})${outcome === "sent" ? "; its actions read top to bottom" : ""}`, async ({ page }, info) => {
+    await result(page, info.project.name, outcome === "sent" ? null : outcome);
     const mark = await box(page.locator(".result > :is(svg.success-mark, .vbadge):visible"));
-    marks[outcome ?? "sent"] = { width: mark.width, height: mark.height };
-    if (outcome === null) {
-      const order = await page.getByTestId("pay-result").locator(".sheet-actions .dash-button").evaluateAll((bs) => bs.map((b) => ({ id: (b as HTMLElement).dataset.testid, y: b.getBoundingClientRect().y })));
-      expect(order.map((b) => b.id), "reading order").toEqual(["pay-result-view", "pay-result-close"]);
-      expect(order[0].y).toBeLessThan(order[1].y);
-    }
-  }
-  for (const m of Object.values(marks)) expect(m).toEqual({ width: 64, height: 64 });
-});
+    expect({ width: mark.width, height: mark.height }).toEqual({ width: 64, height: 64 });
+    if (outcome !== "sent") return;
+    const order = await page.getByTestId("pay-result").locator(".sheet-actions .dash-button").evaluateAll((bs) => bs.map((b) => ({ id: (b as HTMLElement).dataset.testid, y: b.getBoundingClientRect().y })));
+    expect(order.map((b) => b.id), "reading order").toEqual(["pay-result-view", "pay-result-close"]);
+    expect(order[0].y).toBeLessThan(order[1].y);
+  });
 
 test("a refusal's Details open under its reason, never over it, inside the gutters; the code reads as a review row", async ({ page }, info) => {
   await result(page, info.project.name, "rejected");

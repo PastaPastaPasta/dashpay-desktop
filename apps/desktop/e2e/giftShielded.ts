@@ -47,17 +47,34 @@ export async function reaches(page: Page, duffs: number) {
   }, duffs);
 }
 
-/** Testnet with CardsRelay on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. */
-export async function cardsrelayOrder(page: Page, theme: Theme, duffs: number) {
-  await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
+/** The wallet knows a price for DASH, in US dollars. */
+export async function pricesOn(page: Page, price: string) {
+  await page.evaluate((price) => {
+    const f = window.__dwFixture!;
+    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
+    f.world.rates.cached = [{ code: "USD", price, rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
+    f.emit({ kind: "rates" });
+  }, price);
+}
+
+/** CardsRelay on and its $25 card picked, the Dash wallet holding `duffs`. */
+export async function cardsrelayCard(page: Page, theme: Theme, duffs: number, price: string | null = null, network: "testnet" | "mainnet" = "testnet") {
+  await page.goto(fixtureUrl("funded", theme, `&network=${network}`));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
   await page.getByRole("checkbox", { name: "CardsRelay", exact: true }).check({ timeout: 3000 });
   await toStores(page);
   await expect(giftRow(page, "fixture barcode")).toBeVisible();
   await dashWalletHolds(page, duffs);
+  if (price !== null) await pricesOn(page, price);
   await openGift(page, "fixture barcode");
   await page.getByTestId("gift-amount-2500").click();
+}
+
+/** `cardsrelayCard`'s card as an unpaid order at its checkout. */
+export async function cardsrelayOrder(...card: Parameters<typeof cardsrelayCard>) {
+  const [page] = card;
+  await cardsrelayCard(...card);
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();
   const panel = page.getByTestId("cardsrelay-account-panel");

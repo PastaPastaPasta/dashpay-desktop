@@ -291,6 +291,7 @@ export const giftCards = {
     issuing: "CardsRelay is issuing your card. Some cards take a few minutes, and a card that fails is retried before any refund. This order stays here until it is done.",
     delayed: "This card is issued a little after payment, usually within a few minutes.",
     refundTo: "Refunds go to {address} in this wallet.",
+    refundToLessFee: "Refunds go to {address} in this wallet, less the network fee.",
     reason: {
       quoteExpired: "The payment window closed. A payment that still arrives within 24 hours of the order is honoured; a later one is refunded to this wallet.",
       underpaid: "The payment was too small. CardsRelay refunds it to this wallet, or accepts it if it was only slightly short. Don't send the difference.",

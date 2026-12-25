@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import type { NetworkInfo } from "../../api/generated/types";
 import { amountSize } from "../../components/AmountInput";
 import { display } from "../../format/display";
-import { phoneFee } from "./form";
+import { phoneFee, phoneFeeAtMost } from "./form";
 
 const TESTNET: NetworkInfo = { kind: "testnet", dirName: "testnet", unitName: "tDASH" };
 const phone = display({ unit: "dash", decimalDigits: 2 }, TESTNET, true);
@@ -20,6 +20,12 @@ describe("a fee as a phone says it", () => {
   it("shortened with no price, and says so when digits went", () => {
     expect(phoneFee(45_678, phone, null)).toBe("about 0.0004 tDASH");
     expect(phoneFee(110_000, phone, null)).toBe("0.0011 tDASH");
+  });
+});
+
+describe("a phone's fee cap", () => {
+  it("keeps the exact figure instead of saying under or about", () => {
+    expect(phoneFeeAtMost(226, phone)).toBe("0.00000226 tDASH");
   });
 });
 

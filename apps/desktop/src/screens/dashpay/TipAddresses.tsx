@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useId, useRef, useState } from "react";
 import { summaryMark } from "../../components/stepSummary";
 import { useQuery } from "@tanstack/react-query";
 import { hasCode } from "../../api/backend";
@@ -6,6 +6,7 @@ import type { GrantRequest, TipChange, TipKindName } from "../../api/generated/t
 import { keys, useBackend, usePlatformAddresses } from "../../api/queries";
 import { openPayForm } from "../../app/ui";
 import { useCompact } from "../../app/layout";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { AddressLine } from "../../components/AddressLine";
 import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
@@ -77,6 +78,8 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
   const [review, setReview] = useState<Review | null>(null);
   const [busy, setBusy] = useState(false);
   const [reading, setReading] = useState(false);
+  const keysFirst = useKeysFirst(walletId);
+  const keysNoteId = useId();
   const open = useRef(true);
   useEffect(() => {
     open.current = true;
@@ -169,7 +172,7 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
               <p className="sheet-text" {...summaryMark(t(review.change.address ? "components.pinStep.publishTip" : "components.pinStep.removeTip"), review.change.address ?? review.previous ?? "")}>{t(!review.change.address ? "dashpay.tips.removal" : review.change.kind === "shielded" ? "dashpay.tips.public" : "dashpay.tips.reuse")}</p>
               <div className="sheet-actions">
                 <DashButton variant="tintedGray" disabled={busy} onClick={() => setReview(null)}>{t("dashpay.tips.back")}</DashButton>
-                <DashButton variant={review.change.address ? "filledBlue" : "plainRed"} disabled={busy} data-testid="tip-confirm" arm onClick={() => void confirm()}>
+                <DashButton variant={review.change.address ? "filledBlue" : "plainRed"} disabled={busy || keysFirst !== null} why={keysFirst} data-testid="tip-confirm" arm onClick={() => void confirm()}>
                   {t(review.change.address ? "dashpay.tips.publish" : "dashpay.tips.remove")}
                 </DashButton>
               </div>
@@ -180,6 +183,7 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
               {problem && <p role="alert" className="form-problem">{problem}</p>}
 {read.isError && <p role="alert" className="form-problem">{t(hasCode(read.error, "profile.unsupported_contract") ? "dashpay.tips.unsupported" : hasCode(read.error, "platform.timeout") ? "common.tookTooLong" : "dashpay.tips.failed")}</p>}
               {list && !compact && <p className="sheet-text">{t("dashpay.tips.public")}</p>}
+              {list && keysFirst && <p className="field-hint" id={keysNoteId} data-testid="tip-keys-first">{keysFirst}</p>}
               {list && <div className="tip-list">{kinds.map(kind => {
                 const address = list[kind];
                 const label = t(`dashpay.tips.${kind}`);
@@ -190,12 +194,12 @@ function TipSheet({ walletId, identity, onClose }: Props & { onClose: () => void
                     <div className="tip-kind">
                       <h3>{label}</h3>
                       {address && <CopyValue value={address} label={label} mono truncate ltr line={compact} />}
-                      {waiting && (kind === "shielded" ? shielded.isError : platform.isError) && <p className="sheet-text">{t("dashpay.tips.wait")}</p>}
+                      {waiting && !keysFirst && (kind === "shielded" ? shielded.isError : platform.isError) && <p className="sheet-text">{t("dashpay.tips.wait")}</p>}
                     </div>
                     <div className="tip-actions">
-                      {address && <DashButton size="small" variant="tintedGray" disabled={busy || checking} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
+                      {address && <DashButton size="small" variant="tintedGray" disabled={busy || checking || keysFirst !== null} why={keysFirst} whyId={keysNoteId} onClick={() => void preview(kind, true)}>{t("dashpay.tips.remove")}</DashButton>}
                       {(kind !== "shielded" || !address || (shielded.isSuccess && address !== shielded.data)) && (
-                        <DashButton size="small" variant="tintedBlue" disabled={busy || checking || waiting} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
+                        <DashButton size="small" variant="tintedBlue" data-testid={`tip-publish-${kind}`} disabled={busy || checking || waiting || keysFirst !== null} why={keysFirst} whyId={keysNoteId} onClick={() => void preview(kind, false)}>{t(address ? "dashpay.tips.replace" : "dashpay.tips.publish")}</DashButton>
                       )}
                     </div>
                   </section>

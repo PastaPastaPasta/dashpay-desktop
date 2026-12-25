@@ -85,6 +85,8 @@ export interface ShieldedWorld {
   pendingShields: PendingShield[];
   activity: ShieldedActivity[];
   next: SpendResult;
+  /** The next gift card's Shielded payment goes out and its record can't be read. */
+  recordLost?: boolean;
   /** Spends whose result is not confirmed (`pending`): the library re-sends them itself. */
   unresolved: UnresolvedSpend[];
   /** Spends of unknown result whose record was lost (DEC-1057). */

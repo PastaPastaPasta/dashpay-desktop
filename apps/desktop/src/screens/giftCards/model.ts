@@ -166,6 +166,8 @@ export type ProviderOffer =
   | {
       provider: "cardsrelay";
       merchantId: string;
+      /** An order for it can ask to be paid from Shielded (off on mainnet for now). */
+      shielded: boolean;
       discountBps: number;
       paymentCents: number;
       instantDelivery: boolean;
@@ -676,6 +678,7 @@ export function pickOffersForAmount(
     offers.push({
       provider: "cardsrelay",
       merchantId: relayed.id,
+      shielded: relayed.shielded,
       discountBps: relayed.discountBps,
       paymentCents: discountedCents(cents, relayed.discountBps),
       instantDelivery: !relayed.delayed,

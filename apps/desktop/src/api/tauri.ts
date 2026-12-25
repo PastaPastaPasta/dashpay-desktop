@@ -372,6 +372,7 @@ export class IpcBackend implements Backend {
   cardsrelayGiftCardDeleteOrder = asks("cardsrelay", cmd.cardsrelayGiftCardDeleteOrder);
   cardsrelayGiftCardDraft = asks("cardsrelay", cmd.cardsrelayGiftCardDraft);
   cardsrelayGiftCardBroadcast = asks("cardsrelay", cmd.cardsrelayGiftCardBroadcast);
+  cardsrelayGiftCardPayShielded = asks("cardsrelay", cmd.cardsrelayGiftCardPayShielded);
   dexAssets = asks("swap", cmd.dexAssets);
   dexSellMax = asks("swap", cmd.dexSellMax);
   dexQuote = asks("swap", cmd.dexQuote);

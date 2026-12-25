@@ -3,7 +3,7 @@ import { orderMessage } from "../../api/errorText";
 import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { keys, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
@@ -1432,7 +1432,7 @@ function CardsRelayOrderPane({
           <OrderMeta orderId={details.order.id} />
           {details.order.refundAddress && details.order.status !== "fulfilled" && (
             <p className="field-hint" data-testid="cardsrelay-refund-address">
-              {t("giftCards.cardsrelay.refundTo", { address: details.order.refundAddress })}
+              {t(details.order.network === "shielded" ? "giftCards.cardsrelay.refundToLessFee" : "giftCards.cardsrelay.refundTo", { address: details.order.refundAddress })}
             </p>
           )}
         </>
@@ -1440,7 +1440,10 @@ function CardsRelayOrderPane({
 
       <OrderFooter
         refreshing={info.isFetching}
-        onRefresh={() => void info.refetch()}
+        onRefresh={() => {
+          void info.refetch();
+          void client.invalidateQueries({ queryKey: [...keys.coinsAll(walletId), "estimate"] });
+        }}
         canDelete={canDelete}
         requiresConfirm={() => !isSafeOneClick()}
         paidWarning={paidWarning}

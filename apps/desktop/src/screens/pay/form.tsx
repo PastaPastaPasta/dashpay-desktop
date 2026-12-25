@@ -880,6 +880,11 @@ export function phoneFee(duffs: number, shown: Shown, fiat: ((duffs: number) => 
   return short === shown.exact(duffs) ? `${short} ${shown.name}` : t("pay.form.feeAbout", { amount: short, unit: shown.name });
 }
 
+/** A phone's fee cap: keep the exact amount so compact wording never rounds below the limit. */
+export function phoneFeeAtMost(duffs: number, shown: Shown): string {
+  return shown.withUnit(duffs);
+}
+
 /** Below this a fee is "under" it (0.0001 DASH). */
 const TINY_FEE = 10_000;
 
