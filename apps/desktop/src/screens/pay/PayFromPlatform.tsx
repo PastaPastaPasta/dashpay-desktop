@@ -3,6 +3,7 @@
 // shows how it ended.
 
 import { summaryMark } from "../../components/stepSummary";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { leaveFinishedFlow } from "../../app/navigation";
 import { tipName, type TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState, type ReactNode, type Ref } from "react";
@@ -288,9 +289,10 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   const sheetOpen = flow.running ? !flow.dismissed : confirmed !== null || flow.step !== "confirm";
 
   const q = quote.data;
-  const problem = waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : max ? null : (amount.error ?? null);
+  const keysFirst = useKeysFirst(walletId);
+  const problem = keysFirst ?? (waiting ? C.waiting : quote.isError ? (hasCode(quote.error, "platform.timeout") ? t("common.tookTooLong") : (platformHoldText(quote.error, false) ?? sendErrorText(quote.error, credits, activity.data))) : max ? null : (amount.error ?? null));
   // An operation is single use: after an attempt, Confirm waits for a quote taken since.
-  const ready = !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
+  const ready = keysFirst === null && !flow.running && !recipientBusy && !waiting && !!q && !quote.isFetching && !quote.isError && asked !== null && !flow.isSpent(q.operation);
   const requote = quote.refetch;
   const handledAttempts = useRef(flow.attempts);
   useEffect(() => {
@@ -378,7 +380,7 @@ export function PayFromPlatform({ tip, walletId, network, to, amount, onSent, on
   const earlier = held?.to && (
     <div className="field-hint" data-testid="platform-send-earlier">
       <p>{C.earlier(credits(held.credits), held.to)}</p>
-      <DashButton variant="tintedBlue" size="small" data-testid="platform-send-retry-held" disabled={flow.running} onClick={() => void retryHeld()}>
+      <DashButton variant="tintedBlue" size="small" data-testid="platform-send-retry-held" disabled={flow.running || keysFirst !== null} why={keysFirst} onClick={() => void retryHeld()}>
         {C.retryThat}
       </DashButton>
       {flow.noRetry && flow.step === "confirm" && (

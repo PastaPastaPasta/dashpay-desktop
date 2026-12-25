@@ -1043,3 +1043,8 @@ describe("the flow over the fixture", () => {
   });
 });
 
+describe("a wallet without its keys", () => {
+  it("is told what it needs, not to try again", () => {
+    expect(connectErrorText({ code: "signer.no_secret", message: "", data: null }, "testnet")).toBe("Add this wallet's keys first.");
+  });
+});

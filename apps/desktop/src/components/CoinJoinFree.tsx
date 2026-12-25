@@ -35,16 +35,17 @@ export function useCoinJoinFree(walletId: string, network: NetworkInfo, opts: { 
   return { run, sheets };
 }
 
-/** The row: the figure in its one name, then the action. `before`: what the screen does first (a list closes). */
-export function CoinJoinFree({ text, onFree, testId, before }: { text: string; onFree: () => void; testId: string; before?: () => void }) {
+/** The row: the figure in its one name, then the action; `onFree` null, the action is off. `before`: what the screen does first (a list closes). */
+export function CoinJoinFree({ text, onFree, testId, before }: { text: string; onFree: (() => void) | null; testId: string; before?: () => void }) {
   return (
     <button
       type="button"
       className="coinjoin-free"
       data-testid={testId}
+      disabled={onFree === null}
       onClick={() => {
         before?.();
-        onFree();
+        onFree?.();
       }}
     >
       <span className="coinjoin-free-words">

@@ -952,6 +952,8 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  * Deletes the vault once it holds no secrets (`vault.not_empty`): the
  * last step of "Delete All" after every wallet was removed. The
  * credential must be the passphrase on an encrypted vault. Idempotent.
+ * On a phone the kept copies of earlier vaults go too: the app has no way
+ * to open one there.
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });
@@ -1150,6 +1152,21 @@ export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<Devic
  */
 export function recoverWithPin(walletId: string, mnemonic: string, bip39Passphrase: string, pin: string): Promise<VaultRecovery> {
   return invoke<VaultRecovery>("recover_with_pin", { walletId, mnemonic, bip39Passphrase, pin });
+}
+
+/**
+ * Start over: the phone lost a PIN wallet's key and no phrase in the
+ * vault is backed up (`startOverDue` in the status). The vault gives way
+ * to an empty one under a new secret sealed under `pin`, and the old file
+ * is kept aside; every wallet is listed in the result and watch-only
+ * until its file, keys or phrase is imported. `app.pin_required` while
+ * the wallet still opens, `app.restore_needed` wherever it can't be told
+ * that the phone lost the key. The phone's own lock is asked first (one
+ * system prompt); without one it is `app.device_unlock_unavailable`. The
+ * vault file changes only when the new one is in place.
+ */
+export function startOverWithPin(pin: string, prompt: DevicePrompt): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("start_over_with_pin", { pin, prompt });
 }
 
 /**
@@ -5787,6 +5804,7 @@ export type CommandArgs = {
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
   recover_with_pin: { walletId: string; mnemonic: string; bip39Passphrase: string; pin: string };
+  start_over_with_pin: { pin: string; prompt: DevicePrompt };
   set_pin_biometric: { pin: string; on: boolean; prompt: DevicePrompt };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
@@ -6432,6 +6450,7 @@ export type CommandResults = {
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
+  start_over_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
@@ -7079,6 +7098,7 @@ export const COMMANDS: Record<CommandName, string> = {
   passphrase_to_pin: "vault",
   device_to_pin: "vault",
   recover_with_pin: "vault",
+  start_over_with_pin: "vault",
   set_pin_biometric: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
@@ -8110,6 +8130,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "check_mnemonic",
   "recover_with_mnemonic",
   "recover_with_pin",
+  "start_over_with_pin",
   "recover_with_device",
   "forget_picked_file",
   "drop_phrase_check",

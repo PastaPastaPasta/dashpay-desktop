@@ -410,3 +410,30 @@ fn the_mixing_loop_runs_through_auto_lock_and_stops_on_a_manual_lock() {
         .and_then(|m| m.stop_reason);
     assert_eq!(reason, Some(StopReason::VaultLocked));
 }
+
+/// A start over from there locks fully first, and mixing has stopped when it answers: the wallet, whose
+/// keys are gone, does not mix again by itself once they are back.
+#[test]
+fn a_start_over_stops_mixing_that_goes_on_after_auto_lock() {
+    let f = fixture(true);
+    f.enable_coinjoin();
+    for n in 1..=4 {
+        f.credit_coinjoin(n, COIN);
+    }
+    let w = f.wallet;
+    f.engine.block_on(f.session.start_mixing(w)).unwrap();
+    auto_lock(&f);
+    assert!(status(&f).mixing_continues);
+
+    let new = zeroize::Zeroizing::new(b"another pass phrase".to_vec());
+    let lost = f.engine.block_on(f.session.start_over(new)).unwrap();
+    assert_eq!(lost, vec![w.0]);
+    assert!(!f.session.coinjoin.is_mixing(&w));
+    let after = status(&f);
+    assert_eq!(after.state, LockState::Unlocked);
+    assert!(!after.mixing_continues);
+    assert_eq!(
+        f.session.coinjoin_status(w).unwrap().stop_reason,
+        Some(StopReason::VaultLocked)
+    );
+}

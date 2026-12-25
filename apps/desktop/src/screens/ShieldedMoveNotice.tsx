@@ -42,10 +42,10 @@ async function focusAfterDismiss(at: number) {
   else focusHomeAfterDismiss();
 }
 
-/** Lines that name where the rest goes: those a finish may still run. */
+/** Lines that name where the rest goes: those a finish may still run, and the wallet's keys can. */
 const NAMES_TO = new Set<MoveLine["kind"]>(["needsUser", "stalled"]);
 
-export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinisher; flow: ShieldedFlow; network: NetworkInfo }) {
+export function ShieldedMoveNotices({ mover, flow, network, keyless }: { mover: MoveFinisher; flow: ShieldedFlow; network: NetworkInfo; keyless: boolean }) {
   const tr = useT();
   useModel(mover);
   useModel(flow);
@@ -58,6 +58,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const lines = mover.lines.filter((l) => l.kind !== "stopped" || BigInt(l.moved) > 0n);
   if (lines.length === 0) return null;
   const busy = flow.running || flow.quietRunning || mover.busy;
+  const why = keyless ? tr("home.keysFirst") : null;
   const finish = (m: MoveLine) => (m.kind === "needsUser" ? () => void mover.byUser(m.id) : undefined);
   const dismiss = (m: MoveLine) => () => {
     const at = lines.findIndex((l) => l.id === m.id);
@@ -66,7 +67,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
   const xOff = (m: MoveLine) => busy && m.kind !== "stopped";
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
   const to = (m: MoveLine) =>
-    NAMES_TO.has(m.kind) && m.address ? (
+    NAMES_TO.has(m.kind) && !keyless && m.address ? (
       <span className="address-to">
         {m.syncing && (
           <span className="address-to-state" data-testid={`shielded-move-${m.kind}-syncing`}>
@@ -91,7 +92,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               title={lineText(m)}
               titleTestId={`shielded-move-${m.kind}-text`}
               caption={m.kind === "waiting" ? S.unrecorded.title : to(m)}
-              action={run && { label: S.card.finish, testId: `shielded-move-${m.kind}-action`, run, disabled: busy }}
+              action={run && { label: S.card.finish, testId: `shielded-move-${m.kind}-action`, run, disabled: busy || keyless, why }}
               onDismiss={dismiss(m)}
               dismissTestId={`shielded-move-${m.kind}-dismiss`}
               dismissOff={xOff(m)}
@@ -112,7 +113,7 @@ export function ShieldedMoveNotices({ mover, flow, network }: { mover: MoveFinis
               {to(m)}
             </span>
             {run && (
-              <DashButton variant="tintedBlue" size="small" data-testid={`shielded-move-${m.kind}-action`} disabled={busy} onClick={run}>
+              <DashButton variant="tintedBlue" size="small" data-testid={`shielded-move-${m.kind}-action`} disabled={busy || keyless} why={why} onClick={run}>
                 {S.card.finish}
               </DashButton>
             )}
