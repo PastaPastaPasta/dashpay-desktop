@@ -1099,6 +1099,22 @@ mod tests {
     use super::*;
 
     #[test]
+    fn a_purchase_or_nothing_said_is_a_payment() {
+        let order = || PurchaseIntent {
+            provider: "piggy".into(),
+            order: "7".into(),
+            duffs: 1,
+        };
+        for said in [None, Some(MovePurposeName::Payment), Some(MovePurposeName::Own)] {
+            let what = MovePurposeName::what(said, Some(order()));
+            assert_eq!(what, engine::MoveFor::Purchase(order().into()));
+        }
+        let own = MovePurposeName::what(Some(MovePurposeName::Own), None);
+        assert_eq!(own, engine::MoveFor::Own);
+        assert_eq!(MovePurposeName::what(None, None), engine::MoveFor::Payment);
+    }
+
+    #[test]
     fn unconfirmed_shielded_spends_cross_as_queued() {
         let engine = engine::ShieldedSpendOutcome {
             credits: 1,

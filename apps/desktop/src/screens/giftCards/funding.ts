@@ -375,8 +375,8 @@ export async function runFunding(
     const credits = plan.credits;
     if (purchase) {
       // Asked before anything is given up or moved for the order: the move itself is refused then too.
-      const wait = paymentSyncText((await api.paymentSync?.().catch(() => null)) ?? "ready");
-      if (wait !== null) throw new PayFundingRefused(wait);
+      const notReady = paymentSyncText((await api.paymentSync?.().catch(() => null)) ?? "ready");
+      if (notReady !== null) throw new PayFundingRefused(notReady);
       // Dash the review did not count on is in, as of a move an earlier version made for this card: all of
       // the reviewed move would be too much.
       const counts = Number(first.short.available) + arriving(who, first.short.available);

@@ -564,6 +564,25 @@ describe("a payment whose app closed while its Dash moved", () => {
       }
     });
 
+    it("keeps an outcome it did not learn unknown for the next payment, and one it did not see made", async () => {
+      const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped").mockResolvedValueOnce("ready");
+      const noAnswer = engine();
+      vi.mocked(noAnswer.a.shieldedMove).mockImplementationOnce((async () => {
+        noAnswer.kept.push({ ...ORDER, brings: MOVED, arriving: true });
+        return moved("pending");
+      }) as never);
+      for (const p of [plan, { ...plan, credits: null }])
+        await expect(runFunding({ ...noAnswer.a, paymentSync }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: MAY });
+
+      resetFunding();
+      const two = engine();
+      const again = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped").mockResolvedValueOnce("ready");
+      const pay = (p: object) => runFunding({ ...two.a, paymentSync: again }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p as never, "g", soon(), said, noWait, undefined, ORDER);
+      await expect(pay(plan)).rejects.toMatchObject({ text: expect.stringContaining("is in your Dash wallet or on its way there") });
+      two.kept.push({ ...ORDER, brings: 1_000, arriving: true });
+      await expect(pay({ ...plan, credits: null })).rejects.toMatchObject({ text: MAY });
+    });
+
     it("says of a move this session saw go that its Dash is there or on its way", async () => {
       const { a } = engine();
       const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");

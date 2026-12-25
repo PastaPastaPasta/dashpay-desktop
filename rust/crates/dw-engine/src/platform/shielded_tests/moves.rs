@@ -4069,6 +4069,26 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
     }
 }
 
+/// A gift card order's move is a payment's: `MoveFor::Purchase` waits for the
+/// sync as `MoveFor::Payment` does, and the user's own does not.
+#[test]
+fn a_purchases_move_is_a_payments() {
+    use crate::platform::MoveFor;
+    let fx = Fixture::new(0);
+    sync_is(&fx, crate::SpvState::Stopped);
+    let code = |what: MoveFor| {
+        let dashpay = fx.s.dashpay(fx.wallet);
+        let call = dashpay.shielded_move(To::Core, DASH, "none".into(), false, None, what);
+        fx.engine.block_on(call).unwrap_err().code().to_owned()
+    };
+    assert_eq!(
+        code(MoveFor::Purchase(an_order())),
+        "platform.sync_not_ready"
+    );
+    assert_eq!(code(MoveFor::Payment), "platform.sync_not_ready");
+    assert_ne!(code(MoveFor::Own), "platform.sync_not_ready");
+}
+
 /// A start looks through the stored blocks, and so does a restart, which holds
 /// the lifecycle meanwhile: both say so once it takes a while.
 #[test]
@@ -4211,9 +4231,10 @@ fn every_transition_of_a_move_for_a_purchase_names_it() {
             probed(&fx, &lib);
             let (wallet, grant) = (fx.wallet, fx.grant(10 * DASH));
             let to = (To::Core, named.then(|| purchase.clone()));
+            sync_is(&fx, crate::SpvState::Running);
             run(&fx, &lib, move |s, lib| async move {
-                let own = (false, crate::platform::MovePurpose::Own);
-                moves::start(&s, wallet, &*lib, to, credits, &grant, own).await
+                let payment = (false, crate::platform::MovePurpose::Payment);
+                moves::start(&s, wallet, &*lib, to, credits, &grant, payment).await
             })
             .unwrap();
             assert_eq!(*lib.probed.lock().unwrap(), vec![named; transitions]);
