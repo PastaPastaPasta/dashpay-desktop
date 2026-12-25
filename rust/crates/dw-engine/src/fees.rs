@@ -226,8 +226,8 @@ impl NetworkSession {
     /// address that is no Dash address counts as an ordinary (P2PKH) one.
     /// Selected coins that are no longer unspent coins of the wallet are
     /// listed in `unavailable` and left out of the sums, and so, with a
-    /// recipient, are those a payment refuses: locked, reserved or not of a
-    /// funding account ([`SendFailure::OutpointUnavailable`]).
+    /// recipient, are those a payment refuses: locked, reserved, immature or
+    /// not of a funding account ([`SendFailure::OutpointUnavailable`]).
     ///
     /// [`SendFailure::OutpointUnavailable`]: crate::SendFailure::OutpointUnavailable
     pub async fn coin_selection_summary(

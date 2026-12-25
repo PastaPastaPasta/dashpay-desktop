@@ -617,6 +617,32 @@ test.describe("Pay", () => {
       await expect(page.getByTestId("pay-continue")).toBeEnabled();
     });
 
+  test("coin control: a chosen coin that is spent meanwhile goes with the next choice (QT-074)", async ({ page }) => {
+    await open(page);
+    await fillPayment(page, PAYEE, "0.1");
+    await openPaySection(page, "pay-more-options");
+    await page.getByTestId("coin-choice-selected").check();
+    const row = (amount: string) => page.getByTestId("coin-table").locator("tbody tr").filter({ has: page.getByRole("cell", { name: amount, exact: true }) });
+    const quantity = page.getByTestId("coin-summary").locator("dd").first();
+    const problem = page.getByTestId("coin-insufficient");
+    await row("0.19698287").locator("input").check();
+    await row("2.50").locator("input").check();
+    await expect(quantity).toHaveText("2");
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const wallet = f.world.wallets[0];
+      wallet.coins = wallet.coins.filter((c) => c.amount !== 19_698_287);
+      f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+    });
+    await expect(row("0.19698287")).toHaveCount(0);
+    await expect(problem).toHaveText("A selected coin is no longer available. Choose the coins again.");
+    await row("7.50").locator("input").check();
+    await expect(problem).toHaveCount(0);
+    await expect(quantity).toHaveText("2");
+    await page.getByTestId("coins-done").click();
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
   test("a fully mixed payment refused as an absurd fee offers Subtract fee (MX-FEE)", async ({ page }) => {
     await open(page);
     // Re-smoke 2 §3c: two fully mixed 0.100001 coins; 0.1 without Subtract fee leaves 0.100002 as fee.

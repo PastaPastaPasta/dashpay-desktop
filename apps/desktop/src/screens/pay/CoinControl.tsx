@@ -84,8 +84,12 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), recipients, changeAddress, fee!),
     enabled: summed,
   });
-  const toggle = (key: string, on: boolean) =>
-    onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
+  // A chosen coin that is spent meanwhile has no row to untick: it goes with the next change.
+  const choose = (keys: string[]) => {
+    const listed = new Set(utxos.data?.map((u) => outpointKey(u.outpoint)));
+    onChange({ ...advanced, selected: keys.filter((key) => listed.has(key)) });
+  };
+  const toggle = (key: string, on: boolean) => choose(on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key));
   const visible = useMemo(() => {
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
@@ -104,7 +108,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     <>
       <div className="coins-toolbar">
         <SearchField value={search} onChange={setSearch} label={t("pay.coins.search")} testId="coins-search" />
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => all.next && onChange({ ...advanced, selected: all.next })} disabled={all.next === null}>
+        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => all.next && choose(all.next)} disabled={all.next === null}>
           {all.none ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
         </DashButton>
       </div>

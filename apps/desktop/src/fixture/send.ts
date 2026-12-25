@@ -396,7 +396,7 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
   rescanHeld(world);
   const reach = (u: Utxo) =>
     isFreeUnconfirmed(u) && (source.kind === "outpoints" || (source.kind === "any" && world.settings.spendUnconfirmedChange && isOwnUnconfirmed(wallet, u)));
-  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || reach(u));
+  const coins = wallet.coins.filter((u) => isFree(u) || reach(u));
   const picked = pickCoins(world, wallet, coins, source);
   return source.kind === "any"
     ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
@@ -418,6 +418,10 @@ const mixerIdle = (world: World, wallet: FixtureWallet) => {
 
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
+const isFree = (u: Utxo) => u.spendable && !u.reserved && !u.userLocked;
+/** dw-engine `payment_may_choose`: chosen coins are send-account coins only, never the CoinJoin account's. */
+const paymentMayChoose = (world: World, u: Utxo) => (isFree(u) || isFreeUnconfirmed(u)) && (isSendAccount(u) || isRestoredDenom(world, u));
+
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
@@ -437,9 +441,7 @@ function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: C
       return coins.filter(isFullyMixed);
     case "outpoints":
       return source.outpoints.map((o) => {
-        // Selected coins are send-account coins only: a CoinJoin coin reads as unavailable
-        // (dw-engine coins.rs:626-630 collects them `send_account = false`; send/mod.rs:875-881).
-        const u = coins.find((x) => sameOutpoint(x.outpoint, o) && (isSendAccount(x) || isRestoredDenom(world, x)));
+        const u = coins.find((x) => sameOutpoint(x.outpoint, o) && paymentMayChoose(world, x));
         if (!u) throw fail("send.outpoint_unavailable", "coin unavailable", { kind: "outpoint", txid: o.txid, vout: o.vout });
         return u;
       });
@@ -880,9 +882,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
     coin_selection_summary: ({ walletId, outpoints, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
-      // With a recipient, only the coins a payment takes when they are chosen (`pickCoins`).
-      const takes = (u: Utxo) => recipients.length === 0 || ((u.spendable || isFreeUnconfirmed(u)) && (isSendAccount(u) || isRestoredDenom(world, u)));
-      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && takes(u)));
+      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (recipients.length === 0 || paymentMayChoose(world, u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = recipients.reduce((n, r) => n + r.amount, 0);
