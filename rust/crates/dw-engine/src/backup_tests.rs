@@ -1709,18 +1709,19 @@ fn a_passphrase_change_makes_over_only_what_is_an_automatic_backup() {
     let at = |id: WalletId, year: u32| {
         (session.backup_directory()).join(format!("{id}.{year}-01-01-00-00.{EXTENSION}"))
     };
-    let mut left = vec![at(id, 2017), at(WalletId([9; 32]), 2018)];
+    let left = [at(id, 2017), at(WalletId([9; 32]), 2018)];
     engine
         .block_on(session.backup_wallet(id, left[0].clone(), None))
         .unwrap();
     std::fs::copy(&old, &left[1]).unwrap();
     #[cfg(unix)]
-    {
+    let left = {
         let outside = dir.path().join("outside.dwbackup");
         std::fs::copy(&old, &outside).unwrap();
         std::os::unix::fs::symlink(&outside, at(id, 2019)).unwrap();
-        left.extend([outside, at(id, 2019)]);
-    }
+        let [saved, other] = left;
+        [saved, other, outside, at(id, 2019)]
+    };
     let read = || -> Vec<_> { left.iter().map(|p| std::fs::read(p).unwrap()).collect() };
     let before = read();
 

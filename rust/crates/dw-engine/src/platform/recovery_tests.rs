@@ -4133,6 +4133,8 @@ fn unfinished_transfers_after_a_skipped_bring_up_ask_for_and_wait_on_its_rerun()
 fn a_finish_of_an_untracked_lock_does_not_wait_on_the_rerun() {
     let dir = dw_testutil::private_tempdir();
     let (engine, s, id, platform) = skipped_at_restart(dir.path());
+    let wait = Duration::from_secs(120);
+    *guard(&s.platform.bring_up_waits) = Some((wait, wait));
     let zero = "0000000000000000000000000000000000000000000000000000000000000000";
     let started = Instant::now();
     let finished = engine.block_on(s.dashpay(id).finish_transfer(
@@ -4145,11 +4147,7 @@ fn a_finish_of_an_untracked_lock_does_not_wait_on_the_rerun() {
         matches!(&finished, Err(PlatformError::InvalidArgument { detail }) if detail.contains("no tracked lock")),
         "{finished:?}"
     );
-    assert!(
-        started.elapsed() < Duration::from_secs(5),
-        "{:?}",
-        started.elapsed()
-    );
+    assert!(started.elapsed() < wait / 2, "{:?}", started.elapsed());
     assert_eq!(startup(&s, id), StartupStatus::NotRun);
     assert_eq!(platform.bring_ups.load(Ordering::SeqCst), 1);
     engine.block_on(engine.shutdown()).unwrap();
