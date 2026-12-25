@@ -60,6 +60,7 @@ import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
 import { DroppedNoticeBanner } from "./DroppedNoticeBanner";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 import { HistoryGapNotice } from "./HistoryGapNotice";
+import { WifiWaitNotice } from "./WifiWaitNotice";
 import { OwnAddressNotice } from "./OwnAddressNotice";
 import { ShieldedClosedNotice } from "./ShieldedClosedNotice";
 import { usePlatformHold } from "./PlatformMoveSheet";
@@ -1405,6 +1406,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         </div>
       </div>
       <div className="home-notices" data-testid="home-notices" onWheel={wheelPastNotices}>
+        <WifiWaitNotice />
         <RestoredBanner />
         <RestoredStatePanel />
         <UpgradeNoticeBanner />

@@ -123,7 +123,8 @@ export interface Backend {
   shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
   /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
   shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
-  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
+  /** `forPayment`: a payment waits for this Dash, so it is refused while the sync waits for Wi-Fi. */
+  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number, forPayment?: boolean): Promise<ShieldedMoveOutcome>;
   /** Runs the rest of an unfinished move under a grant of at least what is left of its reviewed total. */
   shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
   shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
@@ -643,6 +644,10 @@ export interface Backend {
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
   startSpv(): Promise<null>;
+  /** A phone: holds the download back until the connection is free, or (`false`) starts it now. */
+  syncWaitForWifi(wait: boolean): Promise<null>;
+  /** Whether the download waits for Wi-Fi. */
+  syncWaitsForWifi(): Promise<boolean>;
   /** Deletes the headers and filters; SPV must be stopped (`spv_running`). */
   resetChainData(): Promise<null>;
   /** Open wallets whose history starts before the stored block data; `null`: none, or no data yet. */

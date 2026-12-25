@@ -846,7 +846,10 @@ async fn open_window_network(
 /// Starts SPV on the window's `network` as the launch starts it there; a
 /// failed start leaves the network open, readable offline.
 async fn start_window_spv(state: &AppState, s: &Arc<NetworkSession>, network: &DashNetwork) {
-    if !state.launch.starts_spv_on(network) {
+    if !state.launch.starts_spv_on(network)
+        || crate::wifi_wait::holds(state).await
+        || crate::wifi_wait::awaits_a_wallet(state, s).await
+    {
         return;
     }
     #[cfg(test)]

@@ -248,6 +248,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "lastLockReport",
   "leases",
   "dispatchStatus",
+  // A restore's answer about its download, given before the lock: it holds or starts the sync only.
+  "syncWaitForWifi",
   "checkMnemonic",
   "recoverWithMnemonic",
   // The wallets' ids and names: Forgot passphrase's choice, and the wallet a tapped notification names.

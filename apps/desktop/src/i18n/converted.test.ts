@@ -47,6 +47,8 @@ const ALLOWED_FRAGMENTS: Record<string, string[]> = {
   "screens/HomeShortcuts.tsx": ["home.shortcuts.backupTile"],
   "screens/dashpay/TipAddresses.tsx": ["dashpay.tips.…"],
   "screens/masternodes/SharedSetup.tsx": ["….label"],
+  // A button named as the user reads it on that button.
+  "screens/RoutePending.tsx": ["pay.route.card.finish"],
   // A label and its value (`common.labelled`).
   "screens/masternodes/WithdrawAllSheet.tsx": ["….row.refused"],
   // A company's name.

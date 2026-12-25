@@ -262,18 +262,30 @@ export const onboarding = {
     words: "Words",
     mistake: "Wrong word. Try again.",
   },
+  /** Before a restore's download over mobile data or another connection that may charge for it. */
+  download: {
+    title: "Wait for Wi-Fi?",
+    text: "Restoring may download up to {size}. Your connection may charge for data.",
+    now: "Download now",
+    wait: "Wait for Wi-Fi",
+  },
   options: {
     custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",
     "bip39Hint@mobile": "Only if the wallet was created with one.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
     "coreCompat@mobile": "Dash Core phrase",
+    /** A phone asks it beside the phrase; `firstUsedUnknown`, the default, scans everything. */
+    firstUsed: "When did you first use this wallet?",
+    firstUsedUnknown: "I don't know",
+    firstUsedHint: "A date is faster, but Dash received before it won't show in your balance. You can change the date in Tools ▸ Repair.",
+    firstUsedClear: "Clear",
+    fromDate: "From {date}",
     scanFrom: "Scan the blockchain from",
     "scanFrom@mobile": "Look for payments",
     genesis: "The beginning (slowest, finds every transaction)",
     "genesis@mobile": "From the beginning",
     date: "The date the wallet was created",
-    "date@mobile": "From the wallet's date",
     dateLabel: "Wallet creation date",
     height: "A block height",
     "height@mobile": "From a block height",
@@ -424,6 +436,8 @@ export const onboarding = {
       /** Its write failed, and only the open app still has the key: never say to close it. */
       new_pin_unsaved: "The new PIN wasn't saved. Set it again in Security before the wallet locks.",
       restore_needed: "This phone can no longer open your wallet once it locks. Restore it with its recovery phrase first.",
+      /** A payment that needs Dash moved to the Dash wallet first. "Download now" is Home's button. */
+      sync_waits_for_wifi: "Nothing was paid. The sync waits for Wi-Fi. Connect to Wi-Fi, or choose Download now on Home, then try again.",
       pin_biometric_changed: "Enter your PIN.",
       pin_biometric_unavailable: "Enter your PIN.",
       pin_required: "Enter your PIN.",

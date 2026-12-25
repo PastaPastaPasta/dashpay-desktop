@@ -84,7 +84,10 @@ pub fn run() {
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
         let loaded = handle.clone();
-        shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
+        shell.on_page_loaded(Box::new(move || {
+            page_loaded(&loaded);
+            send_awake(&loaded, awake());
+        }));
     }
     if let Err(e) = handle
         .dw_device()
@@ -478,6 +481,104 @@ pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
 /// [`page_loaded`] repeats the last one; only [`send_front`] takes one, so
 /// nothing reaches `front` past the check.
 struct Decided(());
+
+/// Whether the screen is kept on ([`super::awake`]). Held for a moment only:
+/// the engine's event thread takes it.
+fn keeper() -> std::sync::MutexGuard<'static, super::awake::Keeper> {
+    static KEEPER: std::sync::Mutex<super::awake::Keeper> =
+        std::sync::Mutex::new(super::awake::Keeper::new());
+    KEEPER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Copied out, so nothing that waits holds the keeper.
+fn awake() -> bool {
+    keeper().on()
+}
+
+fn send_awake(app: &AppHandle<Wry>, on: bool) {
+    if let Some(shell) = super::shell(app) {
+        shell.send(super::ShellEvent::Awake { on });
+    }
+}
+
+/// Keeps the screen on while a long catch-up runs. Called on the engine's
+/// event thread.
+pub(crate) fn follow_sync(event: &crate::bridge::AppEvent) {
+    let (was, quiet, on) = {
+        let mut keeper = keeper();
+        let was = keeper.on();
+        (was, keeper.hear(event), keeper.on())
+    };
+    if let Some(quiet) = quiet {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(super::awake::STALL_GRACE).await;
+            let was = awake();
+            keeper().give_up(quiet);
+            if was && !awake() {
+                show_awake();
+            }
+        });
+    }
+    if was != on {
+        show_awake();
+    }
+}
+
+/// Tells the plugin and the renderer. The plugin call waits for the main
+/// thread, so it is made on another; one at a time, each with what holds by
+/// then.
+fn show_awake() {
+    static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _one = CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let on = awake();
+        tracing::info!(on, "screen kept on for the sync");
+        if let Err(e) = app.dw_device().set_keep_awake(on) {
+            tracing::warn!(error = %e, "the screen's sleep was not changed");
+        }
+        send_awake(&app, on);
+    });
+}
+
+/// How often a waiting download looks at the connection.
+const WIFI_CHECK: Duration = Duration::from_secs(5);
+
+/// Starts the download that waits for Wi-Fi ([`crate::wifi_wait`]) once the
+/// connection is free. The OS suspends the app while it is away, and the
+/// timer with it.
+pub(crate) fn watch_for_wifi() {
+    static WATCHING: AtomicBool = AtomicBool::new(false);
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    if WATCHING.swap(true, Ordering::SeqCst) {
+        return;
+    }
+    tauri::async_runtime::spawn(async move {
+        while let Some(state) = app.try_state::<AppState>()
+            && crate::wifi_wait::waits(&state.data_root)
+        {
+            tokio::time::sleep(WIFI_CHECK).await;
+            if crate::wifi_wait::waits(&state.data_root)
+                && crate::wifi_wait::is_free(&state).await
+                && let Err(e) = crate::wifi_wait::start(&state).await
+            {
+                tracing::warn!(code = e.code_str(), "the waiting download did not start");
+            }
+        }
+        WATCHING.store(false, Ordering::SeqCst);
+        // A wait that began since the last look found this watch still up.
+        if app
+            .try_state::<AppState>()
+            .is_some_and(|state| crate::wifi_wait::waits(&state.data_root))
+        {
+            watch_for_wifi();
+        }
+    });
+}
 
 /// Tells the renderer the app is not in front.
 fn send_absent(app: &AppHandle<Wry>, state: super::Presence) {
@@ -1040,6 +1141,10 @@ impl NativeDevice for Phone {
             Native::Off => Located::Off,
             Native::Unavailable => Located::Unavailable,
         })
+    }
+
+    fn metered(&self) -> DeviceResult<bool> {
+        self.app.dw_device().metered().map_err(failed)
     }
 
     fn open_in_app(&self, url: &str) -> DeviceResult<()> {

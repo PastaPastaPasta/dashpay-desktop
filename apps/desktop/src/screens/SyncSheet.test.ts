@@ -4,7 +4,7 @@ import { describe, expect, it } from "vitest";
 import type { SyncStatus } from "../api/generated/types";
 import { NOT_SETTLED, settleSync } from "../format/sync";
 import { t } from "../i18n";
-import { phaseText, processingBlock, scanNotes, stalledMinutes } from "./SyncSheet";
+import { longCatchUp, phaseText, processingBlock, scanNotes, stalledMinutes } from "./SyncSheet";
 
 const phase = (over: object) => ({ phase: "filters" as const, currentHeight: 600, targetHeight: 1000, done: false, ...over });
 
@@ -31,6 +31,17 @@ describe("the new-block hold", () => {
     expect(processingBlock(raw)).toBe(false);
     expect(processingBlock(settleSync({ synced: true, heldSince: null }, raw, 0).status)).toBe(true);
     expect(processingBlock(settleSync(NOT_SETTLED, raw, 0).status)).toBe(false);
+  });
+});
+
+describe("a long catch-up", () => {
+  const sync = (over: object, p: object = {}) => ({ running: true, caughtUp: false, phases: [phase({ currentHeight: 1_000, targetHeight: 6_000, ...p })], ...over }) as unknown as SyncStatus;
+  it("asks to keep the app open from 5,000 blocks", () => {
+    expect(longCatchUp(sync({}))).toBe(true);
+    expect(longCatchUp(sync({}, { currentHeight: 1_001 }))).toBe(false);
+    expect(longCatchUp(sync({}, { currentHeight: null }))).toBe(false);
+    expect(longCatchUp(sync({ caughtUp: true }))).toBe(false);
+    expect(longCatchUp(sync({ running: false }))).toBe(false);
   });
 });
 

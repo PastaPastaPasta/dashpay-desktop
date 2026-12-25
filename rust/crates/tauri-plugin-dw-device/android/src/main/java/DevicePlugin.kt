@@ -19,6 +19,7 @@ import android.graphics.drawable.ColorDrawable
 import android.location.Location
 import android.location.LocationManager
 import android.location.LocationRequest
+import android.net.ConnectivityManager
 import android.net.Uri
 import android.os.Build
 import android.os.Bundle
@@ -26,6 +27,7 @@ import android.os.Handler
 import android.os.CancellationSignal
 import android.os.Looper
 import android.os.PersistableBundle
+import android.os.PowerManager
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
 import android.provider.OpenableColumns
@@ -112,6 +114,11 @@ class SecureArgs {
 
 @InvokeArg
 class BrightArgs {
+  var on: Boolean = false
+}
+
+@InvokeArg
+class AwakeArgs {
   var on: Boolean = false
 }
 
@@ -614,13 +621,50 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
         WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
       }
       window.attributes = attributes
-      if (args.on) {
-        window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      } else {
-        window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
-      }
+      bright = args.on
+      keepScreen()
       invoke.resolve()
     }
+  }
+
+  private var bright = false
+  private var awake = false
+  private var saverWatched = false
+
+  /** The screen on while a long catch-up runs, unless Battery Saver is on. Android ends it by itself while the app is away. */
+  @Command
+  fun setKeepAwake(invoke: Invoke) {
+    val args = invoke.parseArgs(AwakeArgs::class.java)
+    activity.runOnUiThread {
+      awake = args.on
+      if (awake && !saverWatched) {
+        saverWatched = true
+        val saver = object : BroadcastReceiver() {
+          override fun onReceive(context: Context, intent: Intent) = keepScreen()
+        }
+        ContextCompat.registerReceiver(
+          activity, saver, IntentFilter(PowerManager.ACTION_POWER_SAVE_MODE_CHANGED), ContextCompat.RECEIVER_NOT_EXPORTED,
+        )
+      }
+      keepScreen()
+      invoke.resolve()
+    }
+  }
+
+  private fun keepScreen() {
+    val saving = ContextCompat.getSystemService(activity, PowerManager::class.java)?.isPowerSaveMode == true
+    if (bright || (awake && !saving)) {
+      activity.window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    } else {
+      activity.window.clearFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
+    }
+  }
+
+  /** Whether the connection may charge for data; Android says yes without one. */
+  @Command
+  fun metered(invoke: Invoke) {
+    val network = ContextCompat.getSystemService(activity, ConnectivityManager::class.java)
+    invoke.resolve(JSObject().put("metered", network?.isActiveNetworkMetered ?: false))
   }
 
   /**

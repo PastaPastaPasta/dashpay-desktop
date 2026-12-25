@@ -157,6 +157,14 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(model.state).toEqual({ kind: "done", text: RepairText.resetDone });
   });
 
+  it("a reset says the sync waits where a phone's download waits for Wi-Fi", async () => {
+    const { api, grants } = setup();
+    const model = new RepairModel({ ...api, syncWaitsForWifi: async () => true }, grants, WALLET_A);
+    model.ask("resetChainData");
+    await model.confirm();
+    expect(model.state).toEqual({ kind: "done", text: "The chain data was deleted. It syncs again on Wi-Fi." });
+  });
+
   it("QT148_resetWhileSPVRunsReportsTheEngineCode, and sync starts again", async () => {
     const { model, api, calls } = setup();
     api.resetChainData.mockRejectedValueOnce(appError("spv_running"));

@@ -44,6 +44,11 @@ export const home = {
     /** No network, or no peer answering: what is shown may be out of date. */
     offline: "No connection",
   },
+  /** A restore's download held back until the phone is on Wi-Fi. */
+  wifiWait: {
+    title: "Waiting for Wi-Fi",
+    now: "Download now",
+  },
   /** The breakdown under the hero: each pool's name and what it is. */
   pools: {
     core: { title: "Dash", subtitle: "Dash wallet" },

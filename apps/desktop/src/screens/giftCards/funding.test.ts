@@ -3,7 +3,7 @@ import type { CoinJoinStatus, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedS
 import type { Backend } from "../../api/backend";
 import { SHIELDED_CODES } from "../../api/pending";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
-import { resetShielded } from "../../shielded/flow";
+import { resetShielded, shieldedErrorText } from "../../shielded/flow";
 import { PayFundingRefused } from "../pay/model";
 import type { DraftSpec } from "../pay/useDraft";
 import { comingCovers, coveredWith, estimateFunded, FEE_ROOM, feeBeyondRoom, fundedEstimate, paymentShortfall, resetFunding, runFunding, shieldedAdds, sizeMove, SMALL_CHANGE } from "./funding";
@@ -324,10 +324,19 @@ describe("funding a payment", () => {
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(feeShort(100)).mockResolvedValue(paid);
     const waits: number[] = [];
     await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "move-grant", Date.now() + 600_000, said, async (ms) => void waits.push(ms))).resolves.toEqual(went);
-    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false);
+    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false, undefined, true);
     // Asked once before the move, then until it can pay.
     expect(estimate).toHaveBeenCalledTimes(4);
     expect(waits).toEqual([2_000, 2_000]);
+  });
+
+  it("refuses while the sync waits for Wi-Fi, also a payment that Dash already on its way would pay", async () => {
+    const pay = (a: ReturnType<typeof api>) => runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 1_000, said, noWait);
+    await expect(pay(api())).rejects.toMatchObject({ text: expect.stringMatching(/^The payment could not be sent in time\./) });
+    expect(comingCovers(WALLET_A, short(INVOICE, 0))).toBe(true);
+    const waiting = api({ syncWaitsForWifi: vi.fn(async () => true) });
+    await expect(pay(waiting)).rejects.toMatchObject({ text: expect.stringMatching(/^Nothing was paid\. The sync waits for Wi-Fi\./) });
+    expect(waiting.shieldedMove).not.toHaveBeenCalled();
   });
 
   it("waits for a move whose result is not known yet as for one that is done", async () => {
@@ -343,6 +352,9 @@ describe("funding a payment", () => {
     await expect(failed).rejects.toBeInstanceOf(PayFundingRefused);
     await expect(failed).rejects.toMatchObject({ text: "refused: shielded.pool_too_small" });
     expect(estimate).toHaveBeenCalledOnce();
+    // Refused while the sync waits for Wi-Fi: in the words every such payment says.
+    const held = runFunding(api({ shieldedMove: vi.fn().mockRejectedValue(appError("app.sync_waits_for_wifi")) }), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, (e) => shieldedErrorText(e, String, String, "out"), noWait);
+    await expect(held).rejects.toMatchObject({ text: expect.stringMatching(/^Nothing was paid\. The sync waits for Wi-Fi\./) });
     // A move that stopped before anything went is its refusal too.
     const stopped = runFunding(api({ shieldedMove: vi.fn(async () => moved("stopped")) }), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait);
     await expect(stopped).rejects.toMatchObject({ text: "refused: shielded.spend_refused" });

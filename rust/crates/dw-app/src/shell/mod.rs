@@ -12,6 +12,8 @@
 
 #[cfg_attr(not(target_os = "linux"), allow(dead_code))]
 pub mod appimage;
+#[cfg(any(mobile, test))]
+pub(crate) mod awake;
 #[cfg_attr(desktop, allow(dead_code))]
 pub mod away;
 pub mod camera;
@@ -81,6 +83,9 @@ pub enum ShellEvent {
         #[ts(optional, type = "number")]
         away_ms: Option<u64>,
     },
+    /// A phone's screen is kept on, or no longer, while a long catch-up runs
+    /// (`shell::awake`).
+    Awake { on: bool },
     /// The system Paste button (`device_paste_button`) was tapped: its text
     /// follows as `Pasted` with the same `id`.
     PasteBegan {

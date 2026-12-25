@@ -175,6 +175,8 @@ export const shell = {
     done: "Done",
     /** Under "Up to date" while the status bar holds it through a new block (the rows may read 99.9%). */
     processingBlock: "Processing the latest block…",
+    /** A phone's first scan or a long catch-up: it stops while the app is away. */
+    keepOpen: "Keep DashPay open until this finishes.",
     waiting: "Waiting",
     /** `current` and `target` are block heights; `percent` is formatted. */
     progress: "{current} of {target} ({percent})",

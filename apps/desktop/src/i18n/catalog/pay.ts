@@ -767,6 +767,9 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Payment pending. This can take a few minutes.",
       movingAuto: "Sending… This can take a few minutes.",
+      /** Its Dash moved, or may have, and the sync waits for Wi-Fi. "Download now" is Home's button, {resume} this
+       * sheet's: the approval to pay by itself ends with a lock, a restart or ten minutes. */
+      waitsForWifi: "Not paid yet. The sync waits for Wi-Fi. Connect to Wi-Fi, or choose Download now on Home. You may then need to choose {resume} here.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",

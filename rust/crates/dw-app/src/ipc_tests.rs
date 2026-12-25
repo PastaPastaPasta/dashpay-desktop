@@ -2601,11 +2601,17 @@ fn launched_on_mainnet() -> Demo {
 }
 
 fn launched_on_mainnet_with_sync(sync: Option<bool>) -> Demo {
-    let demo = Demo::launched(|launch, _| {
+    launched_on_mainnet_with(sync, KdfParams::TEST)
+}
+
+/// With `kdf` at the floor or above, a passphrase vault can be made on testnet.
+fn launched_on_mainnet_with(sync: Option<bool>, kdf: KdfParams) -> Demo {
+    let edit = |launch: &mut LaunchOptions, _: &std::path::Path| {
         launch.network = DashNetwork::Mainnet;
         launch.network_given = false;
         launch.sync = sync;
-    });
+    };
+    let demo = Demo::launched_with_kdf(edit, kdf);
     *demo.state().test_endpoints.lock().unwrap() = Some(crate::api::network::SessionSettings {
         dapi_addresses: vec!["https://127.0.0.1:1".into()],
         quorum_url: Some("https://127.0.0.1:1".into()),
@@ -3177,6 +3183,225 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
         "testnet"
     );
     assert_eq!(started(), [DashNetwork::Testnet]);
+}
+
+/// A phone whose connection charges for data as `metered` says; asked while
+/// `answers` is set, the user has just said "Wait for Wi-Fi".
+#[derive(Clone, Default)]
+struct PhoneData {
+    metered: Arc<std::sync::atomic::AtomicBool>,
+    answers: Arc<std::sync::atomic::AtomicBool>,
+    root: std::path::PathBuf,
+}
+
+impl crate::shell::device::NativeDevice for PhoneData {
+    fn info(&self) -> crate::shell::device::DeviceInfo {
+        crate::shell::device::DeviceInfo::desktop()
+    }
+    fn metered(&self) -> crate::shell::device::DeviceResult<bool> {
+        use std::sync::atomic::Ordering::SeqCst;
+        if self.answers.swap(false, SeqCst) {
+            crate::wifi_wait::begin(&self.root).unwrap();
+        }
+        Ok(self.metered.load(SeqCst))
+    }
+}
+
+fn on_a_phone(demo: &Demo, metered: bool) -> PhoneData {
+    let phone = PhoneData {
+        root: demo.data_root(),
+        ..PhoneData::default()
+    };
+    phone
+        .metered
+        .store(metered, std::sync::atomic::Ordering::SeqCst);
+    demo.state().shell.set_native(Arc::new(phone.clone()));
+    phone
+}
+
+fn wait_until(what: impl Fn() -> bool) {
+    let since = std::time::Instant::now();
+    while !what() {
+        assert!(since.elapsed() < std::time::Duration::from_secs(60));
+        std::thread::sleep(std::time::Duration::from_millis(50));
+    }
+}
+
+/// Nothing syncs over a connection that may charge for data before there is a
+/// wallet to sync, and so before a restore could ask; then it starts by itself.
+#[test]
+fn a_phone_without_a_wallet_syncs_nothing_over_mobile_data() {
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    on_a_phone(&demo, true);
+    let running = || demo.ok("spv_running", json!({})) == json!(true);
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    assert_eq!(*demo.state().spv_started.lock().unwrap(), []);
+    assert!(!running());
+    // Another network's wallet, told late, is not this one's.
+    let state = demo.state();
+    tauri::async_runtime::block_on(crate::wifi_wait::wallet_added(&state, "mainnet")).unwrap();
+    assert!(!running());
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    wait_until(running);
+}
+
+/// "Wait for Wi-Fi", said while the first wallet's sync starts, still holds it.
+#[test]
+fn an_answer_to_wait_holds_the_first_wallets_sync() {
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    let phone = on_a_phone(&demo, true);
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    phone
+        .answers
+        .store(true, std::sync::atomic::Ordering::SeqCst);
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    // Asked what the connection costs once SPV has started, and only then.
+    wait_until(|| !phone.answers.load(std::sync::atomic::Ordering::SeqCst));
+    wait_until(|| demo.ok("spv_running", json!({})) == json!(false));
+    assert_eq!(demo.ok("sync_waits_for_wifi", json!({})), json!(true));
+}
+
+/// A restore's download asked to wait for Wi-Fi: SPV stays off at every open
+/// while the connection may charge for data, and starts once it is free or
+/// the user starts it.
+#[test]
+fn a_download_that_waits_for_wifi_starts_on_a_free_connection() {
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    let metered = on_a_phone(&demo, false).metered;
+    let started = || demo.state().spv_started.lock().unwrap().clone();
+    let waits = || demo.ok("sync_waits_for_wifi", json!({})) == json!(true);
+    dw_engine::network_choice::write_network_choice(
+        &demo.data_root(),
+        dw_engine::network_choice::NetworkChoice::Mainnet,
+    )
+    .unwrap();
+    demo.ok("open_network", json!({}));
+    assert_eq!(started(), [DashNetwork::Mainnet]);
+    assert!(!waits());
+
+    metered.store(true, std::sync::atomic::Ordering::SeqCst);
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    assert!(waits());
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet], "still on mobile data");
+    assert!(waits());
+
+    metered.store(false, std::sync::atomic::Ordering::SeqCst);
+    demo.ok("switch_network", json!({ "network": "mainnet" }));
+    assert_eq!(started(), [DashNetwork::Mainnet, DashNetwork::Mainnet]);
+    assert!(!waits());
+
+    // Repair's restart goes on waiting; the user's own start does not.
+    metered.store(true, std::sync::atomic::Ordering::SeqCst);
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    demo.ok("start_spv", json!({}));
+    assert!(waits());
+    assert_eq!(demo.ok("spv_running", json!({})), json!(false));
+    demo.ok("sync_wait_for_wifi", json!({ "wait": false }));
+    assert!(!waits());
+}
+
+/// A restore's answer about its download holds or starts the sync though the
+/// wallet locked meanwhile. Whether the sync waits is not told to a locked window.
+#[test]
+fn a_locked_wallet_takes_the_answer_about_its_download() {
+    let demo = launched_on_mainnet_with(Some(true), KdfParams::FLOOR);
+    on_a_phone(&demo, true);
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let running = || demo.ok("spv_running", json!({})) == json!(true);
+    wait_until(running);
+    let waits = || crate::wifi_wait::waits(&demo.data_root());
+    demo.ok("lock", json!({}));
+
+    assert_eq!(demo.ok("device_metered", json!({})), json!(true));
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    assert!(waits());
+    demo.err("sync_waits_for_wifi", json!({}), "vault.locked");
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert!(!running());
+
+    demo.ok("lock", json!({}));
+    demo.ok("sync_wait_for_wifi", json!({ "wait": false }));
+    assert!(!waits());
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert!(running());
+}
+
+/// While the sync waits for Wi-Fi, a payment that needs Dash moved to the
+/// Dash wallet first is refused before anything else is looked at. A plain
+/// move is not.
+#[test]
+fn a_payment_that_needs_the_sync_is_refused_while_it_waits_for_wifi() {
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    on_a_phone(&demo, true);
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let wallet = wallet["walletId"].as_str().unwrap().to_owned();
+    let route = |source: &str| {
+        let args = json!({
+            "walletId": wallet, "source": source,
+            "recipient": "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf",
+            "amountDuffs": 100_000, "step1Credits": "102000000",
+            "spendGrant": "none", "grant": "none", "confirmUnrecorded": false,
+        });
+        demo.call("send_route_start", args).unwrap_err()["code"].clone()
+    };
+    let moving = |for_payment: Option<bool>| {
+        let args = json!({
+            "walletId": wallet, "to": "core", "credits": "102000000",
+            "grant": "none", "confirmUnrecorded": false,
+            "progressId": null, "forPayment": for_payment,
+        });
+        demo.call("shielded_move", args).unwrap_err()["code"].clone()
+    };
+    let held = json!("app.sync_waits_for_wifi");
+    let paying = || [route("shielded"), route("platform"), moving(Some(true))];
+    assert!(!paying().contains(&held));
+
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    assert_eq!(paying(), [held.clone(), held.clone(), held.clone()]);
+    assert_ne!(moving(None), held);
+    assert_ne!(moving(Some(false)), held);
+    assert_eq!(
+        demo.ok("send_routes", json!({ "walletId": wallet })),
+        json!([])
+    );
+
+    demo.ok("sync_wait_for_wifi", json!({ "wait": false }));
+    assert!(!paying().contains(&held));
+}
+
+/// A phone whose shell can't tell what the connection costs goes on waiting.
+#[test]
+fn an_unknown_connection_is_not_a_free_one() {
+    struct Phone;
+    impl crate::shell::device::NativeDevice for Phone {
+        fn info(&self) -> crate::shell::device::DeviceInfo {
+            crate::shell::device::DeviceInfo::desktop()
+        }
+        fn metered(&self) -> crate::shell::device::DeviceResult<bool> {
+            Err(crate::shell::device::DeviceError::Failed("busy".into()))
+        }
+    }
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    demo.state().shell.set_native(Arc::new(Phone));
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    assert_eq!(demo.ok("sync_waits_for_wifi", json!({})), json!(true));
+}
+
+/// A computer is never asked what its connection costs: nothing waits.
+#[test]
+fn a_computer_never_waits_for_wifi() {
+    let demo = launched_on_mainnet_with_sync(Some(true));
+    demo.ok("switch_network", json!({ "network": "testnet" }));
+    demo.ok("sync_wait_for_wifi", json!({ "wait": true }));
+    assert_eq!(demo.ok("sync_waits_for_wifi", json!({})), json!(false));
 }
 
 /// #1867 on a phone's start: opening the window's network before the renderer

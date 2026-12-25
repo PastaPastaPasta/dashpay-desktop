@@ -12,6 +12,7 @@ import type { AutoLockClock } from "../settings/autoLock";
 import { DEFAULT_PREFS, ui } from "./ui";
 import { installDeviceBridge, webDeviceInfo, device } from "./device";
 import { LOCK_ON_LEAVE_SECS } from "../settings/autoLock";
+import { deviceUnlockKey } from "./useDeviceUnlock";
 import { startVaultLockGuard } from "./vaultLockGuard";
 import { lockedBy, promptMayStart, promptWaitsForTap } from "./lockPromptWait";
 import { overOwnSurface, ownSurfaceUntilReturn } from "./appPresence";
@@ -744,6 +745,61 @@ describe("a phone counts the time away from the app", () => {
     page.set("visible");
     await flushMicrotasks();
     expect(backend.autoLock).not.toHaveBeenCalled();
+    guard.dispose();
+  });
+
+  it("while the shell keeps the screen on, no touch for the Auto-Lock time locks, a minute at least", async () => {
+    phone();
+    const { clock, backend, guard, emitShell, target } = setup({ autoLockSecs: 1, page: fakePage(), shellKeepsClock: true });
+    await flushMicrotasks();
+    emitShell({ kind: "awake", on: true });
+    clock.advance(50_000);
+    target.dispatchEvent(new Event("pointerdown"));
+    clock.advance(59_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    // Under a system surface, or away, the shell's clock counts instead; back in front it starts anew.
+    emitShell({ kind: "presence", state: "covered" });
+    clock.advance(5 * 60_000);
+    emitShell({ kind: "presence", state: "front" });
+    clock.advance(59_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    clock.advance(1_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
+    guard.dispose();
+  });
+
+  it("once the screen may sleep again, or with Never, nothing locks in front", async () => {
+    phone();
+    for (const [autoLockSecs, on] of [[60, false], [null, true]] as const) {
+      const { clock, backend, guard, emitShell } = setup({ autoLockSecs, page: fakePage(), shellKeepsClock: true });
+      await flushMicrotasks();
+      emitShell({ kind: "awake", on: true });
+      emitShell({ kind: "awake", on });
+      clock.advance(3600_000);
+      await flushMicrotasks();
+      expect(backend.autoLock).not.toHaveBeenCalled();
+      guard.dispose();
+    }
+  });
+
+  it("a wallet whose lost key waits for a new PIN is not locked in front, until it has one", async () => {
+    phone();
+    const { clock, backend, client, guard, emitShell } = setup({ autoLockSecs: 60, page: fakePage(), shellKeepsClock: true });
+    await flushMicrotasks();
+    emitShell({ kind: "awake", on: true });
+    const key = deviceUnlockKey(client.getQueryData<LockStatus>(keys.lockStatus));
+    clock.advance(30_000);
+    client.setQueryData(key, { newPinDue: true });
+    clock.advance(3600_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).not.toHaveBeenCalled();
+    client.setQueryData(key, {});
+    clock.advance(60_000);
+    await flushMicrotasks();
+    expect(backend.autoLock).toHaveBeenCalledTimes(1);
     guard.dispose();
   });
 

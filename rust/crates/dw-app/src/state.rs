@@ -207,6 +207,8 @@ pub struct AppState {
     /// it opens the network without Platform.
     #[cfg(test)]
     pub(crate) before_platform_off_open: StdMutex<Option<Box<dyn Fn() + Send + Sync>>>,
+    /// The network whose SPV stays off until it has a wallet ([`crate::wifi_wait`]).
+    pub(crate) sync_awaits_a_wallet: StdMutex<Option<String>>,
     /// Test seam: the networks the window started SPV on, in order.
     #[cfg(test)]
     pub(crate) spv_started: StdMutex<Vec<dw_engine::DashNetwork>>,
@@ -733,7 +735,20 @@ impl AppState {
                     ) {
                         tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
                     }
+                    if let crate::bridge::AppEvent::WalletCreated { network, .. } = event {
+                        let (app, network) = (route_app.clone(), network.clone());
+                        tauri::async_runtime::spawn(async move {
+                            if let Some(state) = app.try_state::<AppState>()
+                                && let Err(e) =
+                                    crate::wifi_wait::wallet_added(&state, &network).await
+                            {
+                                tracing::warn!(code = e.code_str(), "the sync did not start");
+                            }
+                        });
+                    }
                     // A payment while a phone app is in the background: an OS notification.
+                    #[cfg(mobile)]
+                    crate::shell::mobile::follow_sync(event);
                     #[cfg(mobile)]
                     crate::shell::notices::observe(
                         &route_app,
@@ -842,6 +857,7 @@ impl AppState {
             before_rollback: StdMutex::default(),
             #[cfg(test)]
             before_platform_off_open: StdMutex::default(),
+            sync_awaits_a_wallet: StdMutex::default(),
             #[cfg(test)]
             spv_started: StdMutex::default(),
         })

@@ -47,6 +47,7 @@ pub mod state;
 pub mod updates;
 #[cfg(test)]
 mod upgrade_path_tests;
+mod wifi_wait;
 
 use std::path::Path;
 use std::sync::Arc;

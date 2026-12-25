@@ -1592,10 +1592,26 @@ export function setBirthHeight(walletId: string, height: number): Promise<null> 
  * Starts SPV. Returns once the start is scheduled: the wallets'
  * DashPay bring-up runs first, `spvState` is `starting` meanwhile and
  * `spvStateChanged` reports the start. Idempotent while starting or
- * running.
+ * running. A download that waits for Wi-Fi (`sync_wait_for_wifi`) goes
+ * on waiting.
  */
 export function startSpv(): Promise<null> {
   return invoke<null>("start_spv");
+}
+
+/**
+ * `wait`: holds the download back until the phone's connection is free
+ * (`device_metered`), after a restart too. Not `wait`: starts it now.
+ */
+export function syncWaitForWifi(wait: boolean): Promise<null> {
+  return invoke<null>("sync_wait_for_wifi", { wait });
+}
+
+/**
+ * Whether the download waits for Wi-Fi (`sync_wait_for_wifi`).
+ */
+export function syncWaitsForWifi(): Promise<boolean> {
+  return invoke<boolean>("sync_waits_for_wifi");
 }
 
 /**
@@ -3231,9 +3247,10 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
 /**
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
+ * `for_payment`: a payment waits for this Dash.
  */
-export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedMoveOutcome> {
-  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId });
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, forPayment: boolean | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, forPayment });
 }
 
 /**
@@ -4027,6 +4044,14 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
  */
 export function deviceLocate(fresh: boolean): Promise<Located> {
   return invoke<Located>("device_locate", { fresh });
+}
+
+/**
+ * Whether the phone's connection may charge for data; `true` without a
+ * connection.
+ */
+export function deviceMetered(): Promise<boolean> {
+  return invoke<boolean>("device_metered");
 }
 
 /**
@@ -5809,6 +5834,8 @@ export type CommandArgs = {
   reset_chain_data: {  };
   set_birth_height: { walletId: string; height: number };
   start_spv: {  };
+  sync_wait_for_wifi: { wait: boolean };
+  sync_waits_for_wifi: {  };
   stop_spv: {  };
   spv_running: {  };
   spv_state: {  };
@@ -6010,7 +6037,7 @@ export type CommandArgs = {
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
-  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; forPayment: boolean | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
   shielded_moves: { walletId: string };
@@ -6106,6 +6133,7 @@ export type CommandArgs = {
   device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
+  device_metered: {  };
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
@@ -6450,6 +6478,8 @@ export type CommandResults = {
   reset_chain_data: null;
   set_birth_height: null;
   start_spv: null;
+  sync_wait_for_wifi: null;
+  sync_waits_for_wifi: boolean;
   stop_spv: null;
   spv_running: boolean;
   spv_state: SpvStateName;
@@ -6747,6 +6777,7 @@ export type CommandResults = {
   device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
+  device_metered: boolean;
   device_uncover: null;
   device_page_loaded: null;
   device_set_texts: null;
@@ -7093,6 +7124,8 @@ export const COMMANDS: Record<CommandName, string> = {
   reset_chain_data: "chain",
   set_birth_height: "chain",
   start_spv: "chain",
+  sync_wait_for_wifi: "chain",
+  sync_waits_for_wifi: "chain",
   stop_spv: "chain",
   spv_running: "chain",
   spv_state: "chain",
@@ -7390,6 +7423,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
+  device_metered: "device",
   device_uncover: "device",
   device_page_loaded: "device",
   device_set_texts: "device",
@@ -7659,6 +7693,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "app.new_pin_needed",
   "app.restore_needed",
   "app.new_pin_unsaved",
+  "app.sync_waits_for_wifi",
   "invalid_config",
   "invalid_argument",
   "network_not_open",
@@ -8072,6 +8107,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "trezor_cancel",
   "bitrefill_gift_card_cancel_sign_in",
   "start_spv",
+  "sync_wait_for_wifi",
   "take_links",
   "route_link",
   "shell_sync",
@@ -8081,6 +8117,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "scan_qr_image",
   "classify_address",
   "device_info",
+  "device_metered",
   "device_haptic",
   "device_share",
   "device_set_status_bar",

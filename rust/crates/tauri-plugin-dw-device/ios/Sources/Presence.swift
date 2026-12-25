@@ -1,4 +1,5 @@
 import CoreLocation
+import Network
 import Tauri
 import UIKit
 import WebKit
@@ -25,6 +26,10 @@ struct PasteBeganEvent: Encodable {
 }
 
 struct BrightArgs: Decodable {
+  var on: Bool
+}
+
+struct AwakeArgs: Decodable {
   var on: Bool
 }
 
@@ -106,6 +111,7 @@ extension DevicePlugin {
   @objc func presenceAway() {
     away = true
     restoreBrightness()
+    keepScreen()
     // The renderer places it again for its button on return; nothing pastes while away.
     pasteControl?.removeFromSuperview()
     pasteControl = nil
@@ -125,6 +131,7 @@ extension DevicePlugin {
     }
     away = false
     if brightWanted && savedBrightness == nil { applyBrightness() }
+    keepScreen()
     send("front")
     // Back to the in-app browser: the shell decided the return on `front`, the browser goes on.
     browse()
@@ -145,6 +152,7 @@ extension DevicePlugin {
       } else if !args.on {
         self.restoreBrightness()
       }
+      self.keepScreen()
       invoke.resolve()
     }
   }
@@ -156,7 +164,6 @@ extension DevicePlugin {
   func applyBrightness() {
     if savedBrightness == nil { savedBrightness = screen.brightness }
     screen.brightness = 1
-    UIApplication.shared.isIdleTimerDisabled = true
     NSLog("dw-bright: on (was %.2f)", Double(savedBrightness ?? -1))
   }
 
@@ -166,7 +173,41 @@ extension DevicePlugin {
       savedBrightness = nil
       NSLog("dw-bright: restored %.2f", Double(saved))
     }
-    UIApplication.shared.isIdleTimerDisabled = false
+  }
+
+  // MARK: Screen on
+
+  /// The screen on while a long catch-up runs, unless Low Power Mode is on or the app is away.
+  @objc public func setKeepAwake(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(AwakeArgs.self)
+    DispatchQueue.main.async {
+      if args.on && !self.lowPowerWatched {
+        self.lowPowerWatched = true
+        NotificationCenter.default.addObserver(
+          forName: .NSProcessInfoPowerStateDidChange, object: nil, queue: .main
+        ) { [weak self] _ in self?.keepScreen() }
+      }
+      self.awakeWanted = args.on
+      self.keepScreen()
+      invoke.resolve()
+    }
+  }
+
+  func keepScreen() {
+    let awake = awakeWanted && !ProcessInfo.processInfo.isLowPowerModeEnabled
+    UIApplication.shared.isIdleTimerDisabled = !away && (brightWanted || awake)
+  }
+
+  // MARK: Connection
+
+  /// Whether the connection may charge for data (cellular, a hotspot); true without one.
+  @objc public func metered(_ invoke: Invoke) {
+    let monitor = NWPathMonitor()
+    monitor.pathUpdateHandler = { path in
+      monitor.cancel()
+      invoke.resolve(["metered": path.status != .satisfied || path.isExpensive])
+    }
+    monitor.start(queue: DispatchQueue(label: "dw-metered"))
   }
 
   // MARK: Settings

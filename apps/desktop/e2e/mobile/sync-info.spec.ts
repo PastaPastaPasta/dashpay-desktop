@@ -75,6 +75,15 @@ for (const c of CASES)
     await expectWholeFigures(page.getByTestId("tools-information").locator(".tool-figure"));
   });
 
+for (const c of CASES)
+  test(`${c.os}: a long first sync asks to keep the app open`, async ({ page }, info) => {
+    test.skip(info.project.name !== c.project, `${c.project} only`);
+    await openPhone(page, "empty-syncing", "light", c.extra, c.os);
+    await page.getByTestId("hero-sync").tap();
+    await expect(page.getByTestId("sync-sheet-keep-open")).toHaveText("Keep DashPay open until this finishes.");
+    await expect(page.getByTestId("sync-sheet-scan")).toHaveCount(0);
+  });
+
 // rc.63 field report: a long look through past blocks says so on the phone too, and Information carries
 // where it is.
 for (const c of CASES)
@@ -89,6 +98,7 @@ for (const c of CASES)
     await settle(page);
     await expect(sheet.getByTestId("sync-sheet-scan")).toContainText("Keep DashPay open");
     await expect(sheet.getByTestId("sync-sheet-went-back")).toBeVisible();
+    await expect(sheet.getByTestId("sync-sheet-keep-open"), "said once").toHaveCount(0);
     await openPhone(page, "sync-long-scan", "light", `${c.extra}&textScale=1.3`, c.os);
     await fromMore(page, "tools-information");
     await page.getByTestId("information-sync").waitFor();
