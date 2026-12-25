@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -238,6 +238,25 @@ test("a name typed mid-sync whose vote closes on the source step: no Dash is ask
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   expect(errors).toEqual([]);
 });
+
+for (const later of [false, true])
+  test(`a vote that closes ${later ? "long after" : "while"} the payment step starts to wait for a Shielded balance whose read hangs takes its place`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl("dashpay-no-identity", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await setShielded(page, { quoteHangs: true });
+    await setSyncing(page, true);
+    await go(page, "joinDashPay");
+    await page.getByTestId("join-create").click();
+    await page.getByTestId("registration-sync-wait").waitFor();
+    await closesIn(page, "wilma", 3600);
+    await page.getByTestId("registration-name-field").fill("wilma");
+    await setSyncing(page, false);
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await page.getByTestId("registration-next").click();
+    await closedOutlivesAHangingRead(page, press(page), later);
+    expect(errors).toEqual([]);
+  });
 
 test("a name nobody new gets stays so on the payment step, and the focus goes to its title", async ({ page }) => {
   test.slow();

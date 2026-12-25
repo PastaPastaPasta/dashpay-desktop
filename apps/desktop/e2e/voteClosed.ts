@@ -620,6 +620,40 @@ export async function refusedBeforeASource(page: Page, press: Press, asks: () =>
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
 }
 
+/** The payment step of a name typed while the wallet synced, as the Shielded balance is read and no answer comes: the vote
+ * closes at once, or (`later`) once a step no longer waits for such a read. That takes the step's place and keeps it. */
+export async function closedOutlivesAHangingRead(page: Page, press: Press, later: boolean) {
+  const step = page.getByTestId("registration-pay-with");
+  await expect(step).toHaveAttribute("data-kind", "loading");
+  if (later) await page.waitForTimeout(6_000);
+  const paying = page.locator('[data-testid^="pay-with-"], [data-testid="registration-source-cost"], [data-testid="registration-receive"], [data-testid="registration-pay"], [data-testid="registration-next"], [data-testid="registration-confirm"], .registration .spinner');
+  const says = async () => {
+    await expect(step).toHaveAttribute("data-kind", "closed");
+    await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
+    await expect(page.getByTestId("registration-choose-another")).toBeEnabled();
+    await expect(paying).toHaveCount(0);
+  };
+  await closeVote(page, "wilma");
+  await namesChanged(page);
+  await says();
+  // Every step drawn from here on, by its kind.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __kinds: (string | null)[] }).__kinds = []) as (string | null)[];
+    const look = () => {
+      const kind = document.querySelector("section.registration")?.getAttribute("data-kind") ?? null;
+      if (seen.at(-1) !== kind) seen.push(kind);
+    };
+    look();
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await page.waitForTimeout(later ? 1_000 : 6_500);
+  await says();
+  expect(await page.evaluate(() => (window as unknown as { __kinds: (string | null)[] }).__kinds)).toEqual(["closed"]);
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText(CLOSED);
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => /^(start_registration|resume_registration|authorize)/.test(c)))).toEqual([]);
+}
+
 /** Continue waits for the network, and the vote's explanation is opened meanwhile: nothing opens over it, and Continue
  * goes on when it is pressed again. */
 export async function explainedWhileAsking(page: Page, press: Press) {

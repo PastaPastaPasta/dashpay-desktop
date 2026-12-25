@@ -2,7 +2,7 @@ import { setDash, setShielded, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -184,6 +184,21 @@ test("a name nobody new gets stays so on the payment step, and the focus goes to
   await expect(page.getByTestId("registration-pay-with")).toBeVisible();
   await goneAtThePaymentStep(page, press(page));
 });
+
+for (const later of [false, true])
+  test(`a vote that closes ${later ? "long after" : "while"} the payment step starts to wait for a Shielded balance whose read hangs takes its place`, async ({ page }, info) => {
+    await openPhone(page, "dashpay-no-identity", "light", "", osOf(info.project.name));
+    await setShielded(page, { quoteHangs: true });
+    await setSyncing(page, true);
+    await WAYS["of a new identity"].name(page);
+    await page.getByTestId("registration-sync-wait").waitFor();
+    await closesIn(page, "wilma", 3600);
+    await page.getByTestId("registration-name-field").fill("wilma");
+    await setSyncing(page, false);
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await page.getByTestId("registration-next").tap();
+    await closedOutlivesAHangingRead(page, press(page), later);
+  });
 
 for (const [what, quoteFails, shielded] of [
   ["can pay", false, async (page: Page) => expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeEnabled()],
