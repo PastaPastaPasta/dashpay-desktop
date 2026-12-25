@@ -40,9 +40,12 @@ export const transfer = {
   wholeBalance: "This moves the spendable balance on your Platform addresses.",
   platformToCoreIntro: "Your Platform balance moves to your Dash wallet.",
   fee: "Fee about {fee} · You receive about {receive}",
+  /** Platform → Shielded's form line: the quoted debit is the approval cap. */
+  feeAtMost: "Fee up to {fee} · You receive about {receive}",
   /** A phone's: `fee` is "< $0.01", "$0.05" or "about 0.0011 DASH". */
   /** A phone's fee line: the fee alone; what arrives is on To's second line. */
   feePhone: "Fee {fee}",
+  feePhoneAtMost: "Fee up to {fee}",
   quoting: "Working out the fee…",
   /** Under a transfer's progress once its call has run for a second (it may wait for the wallet's start-up). */
   preparing: "Preparing the transfer…",

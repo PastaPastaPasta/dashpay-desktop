@@ -18,7 +18,7 @@ printf '{\n  "name": "app",\n  "version": "1.0.0",\n  "dependencies": {\n    "a"
 printf '[package]\nversion = "1"\n[features]\n# fuzzing\nfee-meter = ["drive/full"]\n' > rust/crates/dw-engine/Cargo.toml
 printf '[package]\n' > rust/crates/dw-units/Cargo.toml
 printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde = "1"\n' > rust/Cargo.toml
-printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
+printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn fee_source() { fee_source_value }\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
   apps/desktop/e2e/{home.spec.ts,axe.ts,mobile/{home.spec,phone}.ts,visual.spec.ts-snapshots/home.png} apps/desktop/playwright.config.ts \
   docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
@@ -93,6 +93,7 @@ for file in withdrawal credit_transfer shielded_pool; do
 done
 expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/dashpay.rs 's/x/y/'
 expect "a bound in platform_moves.rs does" "fees=true" "$moves" 's/(1, 2)/(1, 3)/'
+expect "a shield fee reserve in platform_moves.rs does" "fees=true" "$moves" 's/fee_source_value/shield_fee_reserve_credits/'
 expect "its other code does not" "fees=false" "$moves" 's/fn label/fn name/'
 expect "nor does a comment about a bound" "fees=false" "$moves" 's/the band/a band/'
 expect "the fee-meter feature does" "fees=true" $engine/Cargo.toml 's/drive.full/drive/'
