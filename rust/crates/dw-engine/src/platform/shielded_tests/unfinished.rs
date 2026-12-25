@@ -594,6 +594,27 @@ fn finishing_one_output_of_a_lock_leaves_its_other_output_listed() {
     assert_eq!(listed(&fx, &lib).unwrap()[0].vout, 1);
 }
 
+/// This device's own lock, used by an apply Platform gave no proof of, is
+/// settled by what Platform then proves.
+#[test]
+fn an_own_lock_its_finish_used_is_settled() {
+    let fx = Fixture::new(0);
+    let own = lock(1, LockStatus::InstantSendLocked);
+    let lib = Arc::new(FakeShielded {
+        locks: vec![own.clone()],
+        own: Some(HashSet::from([own.outpoint.txid])),
+        ..FakeShielded::default()
+    });
+    *lib.script.lock().unwrap() = Some(lock_script(&fx));
+    *lib.sign_next.lock().unwrap() = vec![DerivationPath::from_str(LOCK_KEY).unwrap()];
+    lib.uses_locks.store(true, Ordering::SeqCst);
+    answer(&lib, Ok(Applied::Unknown));
+    let (finished, _) = finish(&fx, &lib, own.outpoint);
+    assert_eq!(finished.unwrap(), LockFinish::Applied);
+    assert!(lib.settles.lock().unwrap().contains(&own.outpoint.txid));
+    assert!(pending_of(&fx, &lib).is_empty());
+}
+
 /// The kind's records, as a finish reads them.
 fn marks(fx: &Fixture, lib: &Arc<FakeShielded>) -> (Marks, Marks) {
     let wallet = fx.wallet;

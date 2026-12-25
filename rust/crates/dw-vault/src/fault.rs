@@ -9,6 +9,13 @@ use std::sync::Mutex;
 /// Where the armed write fails.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum Fault {
+    /// The copy kept of a replaced vault, before anything is written.
+    KeepCopy,
+    /// The directory's fsync after that copy, before anything else is written.
+    KeepCopySync,
+    /// The directory's fsync after a wipe moved everything aside, before anything
+    /// is deleted.
+    WipeSync,
     /// The directory's fsync after the rename (the file is on disk, the
     /// vault's memory still has the old one).
     DirSync,

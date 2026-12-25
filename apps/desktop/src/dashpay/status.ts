@@ -119,6 +119,8 @@ export interface StatusInputs {
   closedVoteUnread?: boolean;
   /** While the own contest is open: what the instant username's offer reads (D4 reversed). */
   instant?: InstantInputs;
+  /** The wallet's keys are not on this device (api/queries.ts `useKeyless`). */
+  keyless?: boolean;
 }
 
 /** `table` with `rest`'s members, its getters kept (a spread would read them once). */
@@ -476,6 +478,20 @@ export function homeCardPending(i: StatusInputs): boolean {
  * identity whose credits are low or depleted has DP1-10's card (S19, S20, D8).
  */
 export function homeCard(i: StatusInputs): CardModel | null {
+  const c = cardFor(i);
+  return c && i.keyless ? withoutKeys(c) : c;
+}
+
+/** What the wallet's keys must sign: off until they are back, and the card says so. */
+const NEEDS_KEYS = new Set<CardActionKind>(["join", "continue", "moveToCore", "chooseName", "buyCredits", "instantName", "instantRetry"]);
+
+function withoutKeys(c: CardModel): CardModel {
+  const off = (a: CardAction | null) => (a && NEEDS_KEYS.has(a.kind) ? { ...a, disabled: true } : a);
+  const held = [c.action, c.secondary].some((a) => a !== null && NEEDS_KEYS.has(a.kind));
+  return held ? { ...c, lines: [...c.lines, t("home.keysFirst")], action: off(c.action), secondary: off(c.secondary) } : c;
+}
+
+function cardFor(i: StatusInputs): CardModel | null {
   if (i.statusError) return card("error", "problem", COPY.error.title, [COPY.error.message], { action: action("retry", COPY.error.action) });
   const s = i.status;
   switch (s?.kind) {

@@ -333,6 +333,59 @@ impl From<engine::IncomingTransfer> for IncomingTransfer {
     }
 }
 
+/// The gift card payment a move from Shielded to the Dash wallet is made
+/// for: the order `order` of the seller `provider`, and what its invoice
+/// asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseIntent {
+    pub provider: String,
+    pub order: String,
+    pub duffs: u64,
+}
+
+impl From<PurchaseIntent> for engine::PurchaseIntent {
+    fn from(p: PurchaseIntent) -> Self {
+        let PurchaseIntent {
+            provider,
+            order,
+            duffs,
+        } = p;
+        engine::PurchaseIntent {
+            provider,
+            order,
+            duffs,
+        }
+    }
+}
+
+/// A move made for a gift card order that went, or still may.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseMove {
+    /// The payment it was made for (`PurchaseIntent.duffs`).
+    pub duffs: u64,
+    /// What it brings to the Dash wallet at least, in duffs.
+    pub brings: u64,
+    /// The Dash wallet can't spend it yet.
+    pub arriving: bool,
+}
+
+impl From<engine::PurchaseMove> for PurchaseMove {
+    fn from(m: engine::PurchaseMove) -> Self {
+        let engine::PurchaseMove {
+            duffs,
+            brings,
+            arriving,
+        } = m;
+        PurchaseMove {
+            duffs,
+            brings,
+            arriving,
+        }
+    }
+}
+
 /// What "Move to Dash wallet" takes and pays out.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

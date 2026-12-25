@@ -1879,7 +1879,8 @@
   gap: var(--dw-space-m);
   min-width: 0;
   min-height: 48px;
-  padding: var(--dw-space-xxs) 0 var(--dw-space-xxs) var(--dw-space-l);
+  padding-block: var(--dw-space-xxs);
+  padding-inline: var(--dw-space-l) 0;
   border: 0;
   border-radius: var(--ph-radius-card) 0 0 var(--ph-radius-card);
   background: transparent;
@@ -1999,6 +2000,7 @@
    its title is never cut. */
 [data-layout="compact"] .home-notice > div.home-join-open .home-join-title {
   display: block;
+  overflow-wrap: anywhere;
   overflow: visible;
   -webkit-line-clamp: none;
   line-clamp: none;

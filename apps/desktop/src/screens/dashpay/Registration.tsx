@@ -44,6 +44,7 @@ import {
   platformRefusalText,
   REG_COPY,
   RULE_TEXT,
+  SIGNED_ACTIONS,
   startErrorText,
   voteEntry,
   voteFeeText,
@@ -64,6 +65,7 @@ import { ShareSheet } from "./ShareSheet";
 import { IdentityTopUp } from "./TopUpSheet";
 import { WelcomeSteps } from "./Welcome";
 import { IdentityTransfer } from "./IdentityTransfer";
+import { OldIdentityOffer, OldIdentitySheet } from "./OldIdentity";
 
 export function StepHeader({ n, title, id, titleRef }: { n: 1 | 2; title: string; id: string; titleRef?: RefObject<HTMLHeadingElement | null> }) {
   useT();
@@ -1241,6 +1243,7 @@ export function RegistrationScreen({
   waiting,
   claim = false,
   fromPlatform = false,
+  unsigned = false,
   onAction,
   inputs,
   share = null,
@@ -1253,6 +1256,8 @@ export function RegistrationScreen({
   claim?: boolean;
   /** The row is paid from the Platform balance: its refusals in that balance's words. */
   fromPlatform?: boolean;
+  /** Its Continue asks for no approval (`continuesUnsigned`). */
+  unsigned?: boolean;
   onAction: (kind: ScreenActionKind) => void;
   inputs: StatusInputs;
   /** Whose username the welcome's Share my username shows, once known. */
@@ -1262,6 +1267,8 @@ export function RegistrationScreen({
   useModel(wiz);
   const id = useId();
   const [votingInfo, setVotingInfo] = useState(false);
+  const [movingTo, setMovingTo] = useState<string | null>(null);
+  const oldKey = useRef<HTMLButtonElement>(null);
   const [sharing, setSharing] = useState(false);
   // As on My Profile, sharing follows the engine's link for the name shown. An open sheet closes
   // once that link is refused or the name is gone, and waits for another click.
@@ -1272,6 +1279,7 @@ export function RegistrationScreen({
     if (!sheetOpen) setSharing(false);
   }, [sheetOpen]);
   const { step } = model;
+  const keyless = (kind: ScreenActionKind) => inputs.keyless === true && SIGNED_ACTIONS.has(kind) && !(unsigned && kind === "continue");
   const welcome = model.kind === "done";
   const compact = useCompact();
   // A phone's stepper says the payment is confirming and the run goes on without the screen.
@@ -1371,7 +1379,14 @@ export function RegistrationScreen({
           <RegistrationStepper step={step} claim={claim} kind={model.kind} />
         </CompactOnly>
       )}
-      {model.identity && <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />}
+      {model.identity && (
+        <>
+          <IdentityTransfer key={model.identity} walletId={wiz.walletId} identity={model.identity} />
+          <OldIdentityOffer walletId={wiz.walletId} buttonRef={oldKey} onOpen={() => setMovingTo(model.identity ?? null)} />
+        </>
+      )}
+      {/* Beside the offer, not in it: the first username to arrive takes the offer away, and the result stays. */}
+      {movingTo !== null && <OldIdentitySheet walletId={wiz.walletId} identity={movingTo} returnFocus={() => oldKey.current ?? title.current} onClose={() => setMovingTo(null)} />}
       {wiz.finished && (
         <p className="registration-line verbatim" role="status" data-testid="registration-finished">
           {REG_COPY.finished(wiz.finished)}
@@ -1386,6 +1401,11 @@ export function RegistrationScreen({
           onStep={(kind) => (kind === "share" ? setSharing(true) : onAction(kind))}
         />
       )}
+      {model.actions.some((a) => keyless(a.kind)) && (
+        <p className="registration-line" id={`${id}-keyless`} data-testid="registration-keyless">
+          {tr("home.keysFirst")}
+        </p>
+      )}
       <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton
@@ -1393,7 +1413,9 @@ export function RegistrationScreen({
             // A window's welcome leads with its next steps; a phone's one way on is its primary.
             variant={i === 0 && (!welcome || compact) ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
-            disabled={wiz.running !== null}
+            disabled={wiz.running !== null || keyless(a.kind)}
+            why={keyless(a.kind) ? tr("home.keysFirst") : null}
+            whyId={`${id}-keyless`}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}
           >
             {wiz.running !== null && i === 0 && <span className="spinner" aria-hidden="true" />}

@@ -412,7 +412,7 @@ export const errors = {
     mainnetAndTestnet: "WalletConnect is available on mainnet and testnet only.",
     enableFirst: "Turn on WalletConnect in Settings first.",
     unlock: "Unlock the wallet to use WalletConnect.",
-    watchOnly: "A watch-only wallet can't connect to apps. Choose a wallet with a recovery phrase.",
+    watchOnly: "This wallet is watch-only. Add its file, keys or recovery phrase to connect it to apps.",
     reconnect: "This app's connection has no wallet any more. Connect it again.",
     unavailable: "WalletConnect isn't available right now.",
     notDisconnected: "The app could not be disconnected, because the change could not be saved.",

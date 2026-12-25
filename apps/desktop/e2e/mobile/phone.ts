@@ -446,3 +446,12 @@ export async function stopPaintedTops(page: Page) {
     return w.__painted;
   });
 }
+
+/** The wallet's keys are not on this phone, as after a start over. */
+export const keysGone = (page: Page) =>
+  page.evaluate(() => {
+    const { world: w, emit } = window.__dwFixture!;
+    const { summary } = w.wallets[0];
+    Object.assign(summary, { watchOnly: true, hasMnemonic: false });
+    emit({ kind: "walletLoadChanged", network: w.launch.network.dirName, walletId: summary.walletId, loaded: true });
+  });

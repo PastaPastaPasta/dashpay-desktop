@@ -114,6 +114,10 @@ describe("credits (IOS-069, AND-078)", () => {
     expect(creditsModel(alice({ creditLevel: "empty", balance: "4000000" }), credits())).toMatchObject({ warning: PROFILE_COPY.credits.empty, topUp: { primary: true } });
   });
 
+  it("without the wallet's keys Top up is off and says why", () => {
+    expect(creditsModel(alice(), credits({ keyless: true })).topUp).toMatchObject({ disabled: true, reason: "Add this wallet's keys first." });
+  });
+
   it("C4, C5 (D9): an unknown balance, a stale one", () => {
     expect(creditsModel(alice({ balance: null, creditLevel: null, balanceStale: true }), credits())).toMatchObject({ level: "unknown", figure: null, estimate: null, updating: false });
     expect(creditsModel(alice({ balanceStale: true }), credits()).updating).toBe(true);

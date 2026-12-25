@@ -2270,12 +2270,21 @@ fn spent_of(spent: &HashMap<OutPoint, Txid>, coins: &HashSet<OutPoint>) -> HashM
         .collect()
 }
 
-/// Whether `coin`, once free, is counted only after the next start: key-wallet
-/// credits none of a payment that became final since the wallet was loaded.
-pub(crate) fn waits_for_a_start(core: &ManagedWalletInfo, coin: &OutPoint) -> bool {
-    let funds = core.accounts.all_funding_accounts();
-    !(funds.iter()).any(|a| a.utxos.contains_key(coin))
-        && (core.accounts.all_accounts().iter()).any(|a| a.transaction_is_finalized(&coin.txid))
+/// Whether one of `coins`, once free, is counted only after the next start:
+/// key-wallet credits none of a payment that became final since the wallet was
+/// loaded.
+pub(crate) fn waits_for_a_start(
+    core: &ManagedWalletInfo,
+    coins: impl IntoIterator<Item = OutPoint>,
+) -> bool {
+    let (funds, accounts) = (
+        core.accounts.all_funding_accounts(),
+        core.accounts.all_accounts(),
+    );
+    coins.into_iter().any(|coin| {
+        !(funds.iter()).any(|a| a.utxos.contains_key(&coin))
+            && (accounts.iter()).any(|a| a.transaction_is_finalized(&coin.txid))
+    })
 }
 
 /// `None` before the wallet's first ChainLock.
@@ -3959,9 +3968,11 @@ impl NetworkSession {
             // before the history's word on each coin's own payment, which may
             // not have heard that it is final.
             if let Some(taken) = taken
-                && (released.iter())
-                    .filter(|o| !taken.contains_key(o) && !still_spent.contains(o))
-                    .any(|o| waits_for_a_start(&info.core_wallet, o))
+                && waits_for_a_start(
+                    &info.core_wallet,
+                    (released.iter().copied())
+                        .filter(|o| !taken.contains_key(o) && !still_spent.contains(o)),
+                )
             {
                 return Ok(BTreeSet::new());
             }

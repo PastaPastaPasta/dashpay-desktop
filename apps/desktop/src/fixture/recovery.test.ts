@@ -338,3 +338,12 @@ it("an unsaved phrase backup destroys no PIN before it is saved, and a PIN attem
     expect(restarted(world).phraseBackups).toEqual({ a: full ? "pending" : "verified" });
   }
 });
+
+it("a PIN attempt saves no phrase backup while another wallet's is still to be made", () => {
+  const phone = { recordFull: true, pin: true, pinFailed: 0 };
+  const world = { phone, passphrase: pinCredential("135790"), phraseBackups: { a: "pending", b: "pending" }, lock: { state: "locked", encrypted: true, walletsWithSecrets: ["a", "b"] }, coinjoin: {}, dashpay: {} } as unknown as World;
+  recordPhraseBackup(world, "a", "verified");
+  phone.recordFull = false;
+  expect(() => checkPin(world, "000000")).toThrow();
+  expect(restarted(world).phraseBackups).toEqual({ a: "pending", b: "pending" });
+});

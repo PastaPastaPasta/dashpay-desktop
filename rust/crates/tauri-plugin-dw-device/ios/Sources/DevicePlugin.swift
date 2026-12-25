@@ -65,6 +65,9 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
   var presence = "front"
   var brightWanted = false
   var savedBrightness: CGFloat?
+  /// Presence.swift: a long catch-up wants the screen on, and Low Power Mode is followed.
+  var awakeWanted = false
+  var lowPowerWatched = false
   var pasteControl: UIView?
   var pasteTarget: PasteTarget?
   /// The look the current Paste control was made with.

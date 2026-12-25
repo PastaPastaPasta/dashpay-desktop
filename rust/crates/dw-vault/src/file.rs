@@ -244,23 +244,8 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     let tmp = dir.join(TMP_NAME);
     // A temp file a crash left (or anything else there) is never reused or
     // followed: the new one is created fresh, so it is 0600 from the start.
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
-    {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-    }
+    remove_if_there(&tmp)?;
+    write_new(&tmp, &bytes)?;
     std::fs::rename(&tmp, file_path(dir))?;
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
     if crate::fault::take(dir, crate::fault::Fault::DirSync) {
@@ -271,14 +256,48 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     Ok(())
 }
 
+/// Writes a file that is not there yet (mode 0600), and fsyncs it.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+/// [`write_new`] for a replaced copy, whose name [`sync_dir`] then makes durable. Windows has no fsync of
+/// a directory: there the copy gets its name in a move that is written through.
+#[cfg(not(windows))]
+fn write_copy(_dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_new(path, bytes)
+}
+
+#[cfg(windows)]
+fn write_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = dir.join(TMP_NAME);
+    remove_if_there(&tmp)?;
+    write_new(&tmp, bytes)?;
+    dw_fs::rename_write_through(&tmp, path, false)
+}
+
 /// Prefix of the copies `Vault::recover_with_mnemonic` keeps of a replaced
 /// vault file (`vault.dwv.replaced-<unix seconds>`).
 pub(crate) const REPLACED_PREFIX: &str = "vault.dwv.replaced-";
 
 /// Copies the current vault file to `vault.dwv.replaced-<now>` (mode 0600;
 /// `-<now>-<n>` when that name is taken, so no earlier copy is replaced)
-/// and returns the copy's path.
+/// and returns the copy's path. Durable, its name too, before the vault it is
+/// a copy of may go: it can be the only one with the keys.
 pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultError> {
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::KeepCopy) {
+        return Err(std::io::Error::other("injected copy failure").into());
+    }
     let source = std::fs::read(file_path(dir))?;
     let mut n = 0u32;
     let copy = loop {
@@ -288,24 +307,32 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
             format!("{REPLACED_PREFIX}{now}-{n}")
         };
         let path = dir.join(name);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        match opts.open(&path) {
-            Ok(mut f) => {
-                f.write_all(&source)?;
-                f.sync_all()?;
-                break path;
-            }
+        match write_copy(dir, &path, &source) {
+            Ok(()) => break path,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
             Err(e) => return Err(e.into()),
         }
     };
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::KeepCopySync) {
+        return Err(std::io::Error::other("injected sync failure").into());
+    }
+    sync_dir(dir)?;
     Ok(copy)
+}
+
+/// Makes a name added to or removed from `dir` durable, where the system can. A
+/// folder that is not there has none.
+pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
+    #[cfg(unix)]
+    match std::fs::File::open(dir) {
+        Ok(dir) => dir.sync_all()?,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    #[cfg(not(unix))]
+    let _ = dir;
+    Ok(())
 }
 
 /// How many replaced copies are in `dir`. A directory that can't be read
@@ -320,25 +347,113 @@ pub(crate) fn replaced_copies(dir: &Path) -> u32 {
     })
 }
 
+/// The vault file's name while a wipe is under way.
+const WIPING_NAME: &str = "vault.dwv.wiping";
+
+/// Prefix of a replaced copy's name while a wipe is under way.
+const WIPING_PREFIX: &str = "vault.dwv.wiping-";
+
+/// The files in `dir` whose names start with `prefix`, with the rest of each name.
+fn named(dir: &Path, prefix: &str) -> std::io::Result<Vec<(PathBuf, String)>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
+    };
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if let Some(rest) = entry.file_name().to_string_lossy().strip_prefix(prefix) {
+            found.push((entry.path(), rest.to_owned()));
+        }
+    }
+    Ok(found)
+}
+
+/// [`remove_all`], and the replaced copies too. Everything is moved out of the way
+/// first: until that is on disk nothing is deleted, and a failure moves it all
+/// back. From then on the wipe holds: what can't be deleted now goes at the next
+/// start ([`finish_wipe`]), as when the app ends in between.
+pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
+    let mut moved = Vec::new();
+    if let Err(e) = set_aside(dir, &mut moved) {
+        for (from, to) in moved.iter().rev() {
+            if let Err(back) = std::fs::rename(to, from) {
+                tracing::warn!(error = %back, "a file did not go back after a wipe that failed");
+            }
+        }
+        if let Err(back) = sync_dir(dir) {
+            tracing::warn!(error = %back, "the vault folder was not synced after a wipe that failed");
+        }
+        return Err(e.into());
+    }
+    if let Err(e) = finish_wipe(dir) {
+        tracing::warn!(error = %e, "a wipe is finished at the next start");
+    }
+    Ok(())
+}
+
+/// The wipe's moves, each noted in `moved` as (from, to), and their fsync.
+fn set_aside(dir: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result<()> {
+    let mut moves = vec![(file_path(dir), dir.join(WIPING_NAME))];
+    for (copy, rest) in named(dir, REPLACED_PREFIX)? {
+        moves.push((copy, dir.join(format!("{WIPING_PREFIX}{rest}"))));
+    }
+    for (from, to) in moves {
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::WipeSync) {
+        return Err(std::io::Error::other("injected sync failure"));
+    }
+    sync_dir(dir)
+}
+
+/// Deletes what a wipe moved out of the way, where one began. Where there is a
+/// vault again, the copies under their own names may be its own: they stay. What
+/// can't be deleted is the error, after the rest was tried.
+pub(crate) fn finish_wipe(dir: &Path) -> Result<(), VaultError> {
+    let aside = dir.join(WIPING_NAME);
+    let mut files = named(dir, WIPING_PREFIX)?;
+    if files.is_empty() && !aside.try_exists()? {
+        return Ok(());
+    }
+    if !file_path(dir).try_exists()? {
+        files.extend(named(dir, REPLACED_PREFIX)?);
+        files.push((dir.join(TMP_NAME), String::new()));
+    }
+    let mut failed = None;
+    for (file, _) in files {
+        if let Err(e) = remove_if_there(&file) {
+            failed = Some(e);
+        }
+    }
+    // The mark goes last.
+    match failed {
+        Some(e) => return Err(e.into()),
+        None => remove_if_there(&aside)?,
+    }
+    Ok(sync_dir(dir)?)
+}
+
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
+}
+
 /// Deletes the vault file and its temp file, then fsyncs the directory.
 /// Replaced copies are kept. Missing files are not an error.
 pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
     for path in [file_path(dir), dir.join(TMP_NAME)] {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
+        remove_if_there(&path)?;
     }
-    #[cfg(unix)]
-    {
-        match std::fs::File::open(dir) {
-            Ok(d) => d.sync_all()?,
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
-    }
-    Ok(())
+    Ok(sync_dir(dir)?)
 }
 
 #[cfg(test)]
@@ -358,5 +473,28 @@ mod tests {
         assert!(read(dir.path()).unwrap().is_none());
         std::fs::write(file_path(dir.path()), b"{not json").unwrap();
         assert!(matches!(read(dir.path()), Err(VaultError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_wipe_whose_moves_are_not_on_disk_puts_everything_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let names = || {
+            let mut names: Vec<_> = named(dir, "").unwrap().into_iter().map(|f| f.1).collect();
+            names.sort();
+            names
+        };
+        let before = ["vault.dwv", "vault.dwv.replaced-1", "vault.dwv.replaced-2"];
+        for name in before {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        crate::fault::arm(dir, crate::fault::Fault::WipeSync);
+        assert!(remove_all_and_copies(dir).is_err());
+        assert_eq!(names(), before);
+        for name in before {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), name.as_bytes());
+        }
+        remove_all_and_copies(dir).unwrap();
+        assert!(names().is_empty());
     }
 }

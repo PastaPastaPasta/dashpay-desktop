@@ -576,3 +576,18 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs(READY, { statusError: true, mainUnread: true }))).toBe(false);
   });
 });
+
+describe("a wallet whose keys are not on this device", () => {
+  const paused = inputs({ kind: "registering", draft: "reg-1" } as DashPayStatus, { registration: row({ running: false, waiting: null, failure: failure("platform.unavailable") }) });
+  it("holds what its keys must sign, and says so", () => {
+    expect(homeCard(paused)?.action).toMatchObject({ kind: "continue", disabled: false });
+    const held = homeCard({ ...paused, keyless: true });
+    expect(held?.action).toMatchObject({ kind: "continue", disabled: true });
+    expect(held?.lines.at(-1)).toBe(t("home.keysFirst"));
+    const both = homeCard({ ...paused, registration: row({ running: false, waiting: "paymentHeld" }), keyless: true });
+    expect([both?.action?.disabled, both?.secondary?.disabled]).toEqual([true, true]);
+  });
+  it("leaves the rest of its cards as they are", () => {
+    for (const i of [inputs(undefined, { statusError: true }), inputs({ kind: "noIdentity", reason: "watchOnly" } as DashPayStatus)]) expect(homeCard({ ...i, keyless: true })).toEqual(homeCard(i));
+  });
+});

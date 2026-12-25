@@ -198,6 +198,24 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await expect(sheet(page)).toHaveCount(0);
 });
 
+test("while the new PIN is being set the sheet says so, and nothing in it moves", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1&prompt=hold");
+  await expect(sheet(page)).toBeVisible();
+  const key = page.getByTestId("lost-pin-new").getByRole("button", { name: "5", exact: true });
+  await expect(async () => {
+    const at = await key.boundingBox();
+    await page.waitForTimeout(150);
+    expect(await key.boundingBox()).toEqual(at);
+  }).toPass();
+  const before = await key.boundingBox();
+  await setNewPin(page);
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("Setting the new PIN. This can take a few minutes on a poor connection.");
+  expect(await key.boundingBox()).toEqual(before);
+  await page.evaluate(() => window.__dwFixture!.answerPrompt("cancel"));
+  await expect(page.getByTestId("lost-pin-why")).toContainText("write down your recovery phrase");
+  expect(await key.boundingBox()).toEqual(before);
+});
+
 test("with no network the written-down phrase and the new PIN are still said at once", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();
@@ -390,6 +408,19 @@ test("the words of a wallet they bring back only in part say to keep its file or
     else await expect(page.getByTestId("recovery-keys")).toHaveCount(0);
     expect(words.join(" ")).toBe(SECOND_PHRASE);
   }
+});
+
+test("a wallet whose phrase misses its old addresses is told to keep its file once the phrase is written down", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, legacyIssued: true };
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+  });
+  await expect(page.getByTestId("lost-pin-why")).toContainText("write down your recovery phrase");
+  await answerCheck(page, await showPhrase(page));
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
 });
 
 test("a link that takes its place only puts it off", async ({ page }) => {

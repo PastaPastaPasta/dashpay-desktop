@@ -246,6 +246,8 @@ pub(crate) struct PlatformRuntime {
     /// The background checks of restored transfers, and what their proved
     /// reads showed in this session (`unfinished_auto`).
     pub(crate) auto_checks: super::unfinished_auto::AutoChecks,
+    /// The checks of this install's open shields.
+    pub(super) own_shield_checks: super::shield_used::OwnChecks,
     /// The same for the identity locks a restore found (`restored_locks`).
     pub(super) identity_checks: super::restored_locks::IdentityChecks,
     /// The token adds checking now (`tokens.rs`).
@@ -379,6 +381,10 @@ pub(crate) struct PlatformRuntime {
     /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
+    /// The gift card payment each wallet's withdrawal about to sign is for
+    /// (`incoming::PurchaseSlot`).
+    pub(crate) purchase_intents:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::incoming::PurchaseLink>>,
     /// Each wallet's Shielded-funded registration create about to sign
     /// (`registration_shielded::CreateIntent`).
     pub(crate) registration_intents: std::sync::Mutex<
@@ -750,6 +756,7 @@ impl PlatformRuntime {
             app_sign: Default::default(),
             not_own: Default::default(),
             auto_checks: Default::default(),
+            own_shield_checks: Default::default(),
             identity_checks: Default::default(),
             token_adds: Default::default(),
             #[cfg(test)]
@@ -803,6 +810,7 @@ impl PlatformRuntime {
             fund_holds: Arc::default(),
             shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
+            purchase_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]

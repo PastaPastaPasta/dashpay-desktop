@@ -1,15 +1,18 @@
 import { createElement } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
-import type { IdentitySummary } from "../../api/generated/types";
-import { BackendContext } from "../../api/queries";
+import type { IdentitySummary, WalletSummary } from "../../api/generated/types";
+import { BackendContext, keys } from "../../api/queries";
 import { ui } from "../../app/ui";
 import { canAddUsername, primaryErrorText, PROFILE_COPY } from "../../dashpay/profile";
 import { availabilityLine, canChoose, namedModel, REG_COPY } from "../../dashpay/registration";
 import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { appError } from "../../onboarding/testWorld";
 import { addUsername, ProfileDetails } from "./MyProfile";
+
+vi.mock("../../app/useKeysFirst", () => ({ useKeysFirst: () => null }));
 
 const identity = (over: Partial<IdentitySummary> = {}): IdentitySummary =>
   ({
@@ -30,10 +33,14 @@ const identity = (over: Partial<IdentitySummary> = {}): IdentitySummary =>
     ...over,
   }) as IdentitySummary;
 
-const details = (main: IdentitySummary, contest: string | null = null) =>
-  renderToStaticMarkup(
-    createElement(BackendContext.Provider, { value: {} as Backend }, createElement(ProfileDetails, { walletId: "w", main, contest })),
+const details = (main: IdentitySummary, contest: string | null = null, watchOnly = false) => {
+  const client = new QueryClient();
+  client.setQueryData(keys.wallets, [{ walletId: "w", watchOnly } as WalletSummary]);
+  const profile = createElement(ProfileDetails, { walletId: "w", main, contest });
+  return renderToStaticMarkup(
+    createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: {} as Backend }, profile)),
   );
+};
 
 describe("Add extra username and primary-name chooser on My profile", () => {
   beforeEach(() => {
@@ -56,6 +63,14 @@ describe("Add extra username and primary-name chooser on My profile", () => {
     expect(single).toContain("@alice");
     // Single username needs no primary chooser.
     expect(single).not.toContain('data-testid="profile-set-primary"');
+  });
+
+  it("offers a move with an old identity's key, except to a wallet without its keys", () => {
+    for (const names of [[], ["alice"]]) {
+      const main = identity({ names, mainName: names[0] ?? null });
+      expect(details(main)).toContain('data-testid="old-identity-open"');
+      expect(details(main, null, true)).not.toContain('data-testid="old-identity-open"');
+    }
   });
 
   it("renders the primary-name chooser with badge and accessible Set as primary buttons for multiple usernames", () => {
