@@ -51,7 +51,8 @@ pub struct ScanProgress {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct DataCheck {
     /// Of the app's own look (`chain_gaps`), at the first start after an
-    /// update; `None` for dash-spv's check, which says nothing of its way.
+    /// update or when a file is missing; `None` for dash-spv's check, which
+    /// says nothing of its way.
     pub percent: Option<u8>,
 }
 
@@ -808,7 +809,7 @@ impl crate::NetworkSession {
             }
             this.stop_spv_inner(&manager).await?;
             this.start_spv_inner(&manager, None).await?;
-            this.emit_spv_running();
+            this.spv_runs().await;
             Ok(())
         })
         .await
