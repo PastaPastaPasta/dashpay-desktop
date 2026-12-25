@@ -9,10 +9,14 @@ import type { NetworkInfo, TxEstimate } from "../../api/generated/types";
 import { subscribeWalletGate, walletGateClosed } from "../../api/lockGate";
 import { keys, useBackend, useShieldedStatus } from "../../api/queries";
 import { t } from "../../i18n";
+import { pendingShortfall } from "../../format/spendable";
 import { listed } from "../../network/choice";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import { useFormats } from "../ShieldedSheet";
-import { comingCovers, FEE_ROOM, fundableAmount, fundingWords, paymentShortfall, useShieldedFunding, useShieldedReach, type FundedEstimate, type FundingWords } from "../giftCards/funding";
+import {
+  comingCovers, fundableAmount, fundingWords, paymentShortfall, SMALL_CHANGE, useShieldedFunding, useShieldedLimits, useShieldedReach, useShieldedWaiting, ShieldedWaits,
+  type FundedEstimate, type FundingWords, type ShieldedLimits,
+} from "../giftCards/funding";
 import { sourceLabel, type FromRow } from "./fromBalance";
 import { PayFundingRefused, type PayFunding } from "./model";
 import { asideCovers, CUT, estimateAlone, runAlone } from "./shieldedAlone";
@@ -27,10 +31,19 @@ export interface PayFunds {
    * unread, `null` where it can't pay. */
   own: number | undefined;
   reach: number | null | undefined;
-  /** What the chosen balance pays at most, before the fee; `undefined` while the Dash wallet is unread. */
+  /** What Shielded pays of a payment at most, its fee left out; `undefined` while unread. */
+  limits: ShieldedLimits | undefined;
+  /** What Shielded holds, in duffs, while it can't pay only because the wallet's first scan is not done; else 0. */
+  waiting?: number;
+  /** What the chosen balance pays at most: Shielded's part with its fee left out, the Dash wallet's before the
+   * fee; `undefined` while a balance it needs is unread, or Shielded, picked, waits (`waiting`). */
   available: number | undefined;
   /** What the choice left to the wallet would pay at most. */
   any: number | undefined;
+  /** The balance whose Max is the choice's: where both together pay less than one, that one. */
+  maxFrom: FundsChoice;
+  /** Both balances may pay together. */
+  joined: boolean;
   /** This wallet can spend from Shielded: there is a choice to offer. */
   offered: boolean;
   /** Whether `duffs` is more than the choice pays. Never while Shielded is still being read, or while Dash an
@@ -44,35 +57,54 @@ export interface PayFunds {
 
 /** `joined`: both balances may pay together (not while CoinJoin holds the Dash wallet to a budget). */
 export function payFunds(
-  { choice, own, reach, offered, joined = true }: Pick<PayFunds, "choice" | "own" | "reach" | "offered"> & { joined?: boolean },
+  { choice, own, reach, limits, offered, waiting = 0, joined = true }: Pick<PayFunds, "choice" | "own" | "reach" | "limits" | "offered" | "waiting"> & { joined?: boolean },
   /** Dash an earlier move from Shielded brought covers `duffs`: with nothing else, or with the Dash wallet's own. */
   covered: { alone(duffs: number): boolean; joined(duffs: number): boolean } = { alone: () => false, joined: () => false },
 ): PayFunds {
-  const shielded = reach ?? 0;
-  const any = own === undefined ? undefined : joined ? own + shielded : Math.max(own, shielded);
-  const available = choice === "core" ? own : choice === "shielded" ? (reach === undefined ? undefined : shielded) : any;
+  const { alone, joint } = limits ?? { alone: 0, joint: 0 };
+  // A small change in the Dash wallet is left out of a payment Shielded funds (funding.ts `counted`).
+  const both = own !== undefined && joined && own > SMALL_CHANGE ? own + joint : 0;
+  const any = own === undefined ? undefined : Math.max(own, alone, both);
+  const most = choice === "core" ? own : choice === "shielded" ? (limits === undefined ? undefined : alone) : any;
+  const available = waiting > 0 && choice === "shielded" ? undefined : most;
   const pays = (by: FundsChoice) => (duffs: number): PaidFrom | null => {
-    if (by !== "core" && (shielded >= duffs + FEE_ROOM || covered.alone(duffs))) return "shielded";
-    if (by === "shielded" || own === undefined || (by === "auto" && reach === undefined)) return null;
+    if (by !== "core" && (alone >= duffs || covered.alone(duffs))) return "shielded";
+    if (by === "shielded" || own === undefined || (by === "auto" && limits === undefined)) return null;
     if (own >= duffs) return "core";
-    return by === "auto" && ((joined && own + shielded >= duffs) || covered.joined(duffs)) ? "both" : null;
+    return by === "auto" && (both >= duffs || covered.joined(duffs)) ? "both" : null;
   };
   return {
-    choice, own, reach, available, any, offered,
-    short: (duffs) => available !== undefined && duffs > available && (choice === "core" || (reach !== undefined && !covered.alone(duffs) && (choice === "shielded" || !covered.joined(duffs)))),
+    choice, own, reach, limits, available, any, offered, waiting, joined,
+    maxFrom: choice !== "auto" ? choice : alone > Math.max(own ?? 0, both) ? "shielded" : joined ? "auto" : "core",
+    short: (duffs) => most !== undefined && duffs > most && (choice === "core" || (limits !== undefined && !covered.alone(duffs) && (choice === "shielded" || !covered.joined(duffs)))),
     from: pays(choice),
     fromAny: pays("auto"),
   };
+}
+
+/** The picked balance's own tile says why it can't pay: the form does not say it again. */
+export const tileSays = (funds: PayFunds, problem: string | null): boolean => !!funds.waiting && funds.choice === "shielded" && problem === t("errors.stillSyncing");
+
+/** Why the choice does not pay `duffs` (`short`), in words where they are not the form's own: Shielded, which holds
+ * enough, waits for the wallet's first scan; or what is still confirming in the Dash wallet (`pending`) would do. */
+export function fundsRefusal(funds: PayFunds, duffs: number, pending: number, format: (duffs: number) => string): { why: "syncing" | "confirming"; text: string } | { why: "short"; text: null } {
+  const { choice, joined, waiting = 0, own = 0 } = funds;
+  const held = choice === "core" ? 0 : choice === "shielded" ? waiting : joined ? own + waiting : waiting;
+  if (waiting > 0 && duffs <= held) return { why: "syncing", text: t("errors.stillSyncing") };
+  const confirming = choice === "shielded" ? null : pendingShortfall(duffs, funds.available ?? 0, pending, format);
+  return confirming === null ? { why: "short", text: null } : { why: "confirming", text: confirming };
 }
 
 /** `own`: what the Dash wallet can put into the payment. `wanted`: one is being entered. */
 export function usePayFunds(walletId: string, choice: FundsChoice, own: number | undefined, wanted: boolean, joined = true): PayFunds {
   const status = useShieldedStatus(walletId, false, wanted).data;
   const reach = useShieldedReach(walletId, wanted);
+  const limits = useShieldedLimits(walletId, reach, own);
+  const waiting = useShieldedWaiting(walletId, wanted);
   const offered = wanted && !!status?.active && !shieldedSpendsOff(status);
   return payFunds(
     // A choice made while Shielded was offered does not outlive it.
-    { choice: offered ? choice : "auto", own, reach, offered, joined },
+    { choice: offered ? choice : "auto", own, reach, limits, offered, waiting, joined },
     {
       alone: (duffs) => asideCovers(walletId, duffs),
       joined: (duffs) => comingCovers(walletId, { needed: BigInt(duffs), available: BigInt(own ?? 0), quoted: false }),
@@ -94,7 +126,7 @@ export function fundsRows(funds: PayFunds, core: Omit<FromRow, "source">, amount
   const from = duffs === null || duffs <= 0 ? null : funds.fromAny(duffs);
   return [
     { source: "auto", label: t("pay.funds.any"), balance: funds.any === undefined ? null : amount(funds.any), reason: null, ...(from && { detail: FROM_TEXT[from]() }) },
-    { source: "shielded", label: sourceLabel("shielded"), balance: funds.reach === undefined ? null : amount(funds.reach ?? 0), reason: funds.reach === undefined || (funds.reach ?? 0) > 0 ? null : t("pay.contact.from.empty") },
+    { source: "shielded", label: sourceLabel("shielded"), ...(funds.waiting ? { balance: null, reason: t("errors.stillSyncing") } : { balance: funds.reach === undefined ? null : amount(funds.reach ?? 0), reason: funds.reach === undefined || (funds.reach ?? 0) > 0 ? null : t("pay.contact.from.empty") }) },
     own,
   ];
 }
@@ -163,7 +195,8 @@ export function useChosenFunds<T extends DraftApi>(walletId: string, draft: T, n
         if (choice === "core") return own as TxEstimate;
         const alone = await estimateAlone(b, walletId, spec).catch((e: unknown) => {
           // What an earlier move left is unknown: nothing more moves until it is. The Dash wallet still pays what it can.
-          if (choice === "shielded" || "refusal" in own) throw e;
+          // One that waits for the wallet's scan leaves the rest to both: Dash on its way to them may pay.
+          if (choice === "shielded" || ("refusal" in own && !(joined && e instanceof ShieldedWaits))) throw e;
           return null;
         });
         if (alone) return alone;

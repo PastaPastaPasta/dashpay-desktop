@@ -590,6 +590,32 @@ pub struct DexOrder {
     pub updated_at: u64,
 }
 
+impl DexOrder {
+    /// The order as the app shows it: a coin whose name the app would not
+    /// list goes by its chain and its contract, or a `?` on its chain without
+    /// one. The saved order keeps its name.
+    fn shown(mut self) -> Self {
+        if dw_uri::text::check_ticker(&self.symbol).is_err() {
+            let contract: String = (self.asset_id.split_once('-'))
+                .map(|(_, contract)| contract.split('~').next().unwrap_or_default())
+                .unwrap_or_default()
+                .chars()
+                .filter(char::is_ascii_alphanumeric)
+                .collect();
+            let chain = match chain_display_name(&self.chain) {
+                "External" if dw_uri::text::check_ticker(&self.chain).is_ok() => self.chain.as_str(),
+                chain => chain,
+            };
+            self.symbol = match contract.len() {
+                0 => format!("? ({chain})"),
+                n if n <= 12 => format!("{chain} {contract}"),
+                n => format!("{chain} {}…{}", &contract[..6], &contract[n - 4..]),
+            };
+        }
+        self
+    }
+}
+
 async fn open_mainnet(state: &AppState) -> Result<(Arc<NetworkSession>, u64), AppError> {
     let (session, epoch) = state.session_and_epoch().await?;
     if *session.network() != DashNetwork::Mainnet {
@@ -1090,6 +1116,14 @@ fn fold_near_tokens(tokens: &[providers::NearToken]) -> NearFold {
     }
 }
 
+/// The chain and the symbol of a Maya pool's asset (`ETH.USDC-0X…`), or
+/// `None` for one the app doesn't list.
+fn maya_coin(asset: &str) -> Option<(String, String)> {
+    let (chain, rest) = asset.split_once('.').unwrap_or((asset, ""));
+    let symbol = rest.split(['.', '-']).next()?.to_ascii_uppercase();
+    providers::lists_coin("Maya", &symbol).then(|| (chain.to_ascii_uppercase(), symbol))
+}
+
 async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), AppError> {
     if let Some(hit) = state.dex.cached() {
         return Ok(hit);
@@ -1147,18 +1181,9 @@ async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), 
             continue;
         }
         let key = pool.asset.to_ascii_uppercase();
-        let chain = pool
-            .asset
-            .split('.')
-            .next()
-            .unwrap_or("")
-            .to_ascii_uppercase();
-        let sym_part = pool.asset.split('.').nth(1).unwrap_or("");
-        let symbol = sym_part
-            .split('-')
-            .next()
-            .unwrap_or(sym_part)
-            .to_ascii_uppercase();
+        let Some((chain, symbol)) = maya_coin(&pool.asset) else {
+            continue;
+        };
         let is_maya_halted = maya_global_halt || maya_halted_chains.contains(&chain);
 
         if let Some(existing) = by_key.get_mut(&key) {
@@ -2092,7 +2117,7 @@ commands! {
                 let _ = store.save(&orders[idx]).await;
             }
         }
-        Ok(orders)
+        Ok(orders.into_iter().map(DexOrder::shown).collect())
     }
 
     /// Refreshes a persisted DEX order's live status from NEAR Intents or Maya Protocol,
@@ -2126,7 +2151,7 @@ commands! {
             if orders[idx].status == DexOrderStatus::Completed
                 && orders[idx].outbound_tx_hash.is_some()
             {
-                return Ok(orders.swap_remove(idx));
+                return Ok(orders.swap_remove(idx).shown());
             }
         }
 
@@ -2213,7 +2238,7 @@ commands! {
             orders[idx].updated_at = now;
             store.save(&orders[idx]).await?;
         }
-        Ok(orders.swap_remove(idx))
+        Ok(orders.swap_remove(idx).shown())
     }
 
     /// Creates a `TxDraft` preconfigured for a Sell swap deposit (plain P2PKH for NEAR
@@ -2876,6 +2901,40 @@ mod tests {
             Some(LIMITED.to_owned())
         );
         assert_eq!(check_sell_draft(Some("  ".into()), 2_000, 1_000, &near).unwrap(), None);
+    }
+
+    #[test]
+    fn a_maya_pool_is_listed_by_a_plain_symbol() {
+        let coin = |chain: &str, symbol: &str| Some((chain.to_owned(), symbol.to_owned()));
+        assert_eq!(maya_coin("eth.usdc-0xA0b8"), coin("ETH", "USDC"));
+        assert_eq!(maya_coin("BTC.BTC"), coin("BTC", "BTC"));
+        for asset in ["ETH.a b-0xA0b8", "ETH.a\"b", "ETH.", "ETH"] {
+            assert_eq!(maya_coin(asset), None, "{asset}");
+        }
+    }
+
+    #[test]
+    fn a_stored_order_shows_a_listed_name_or_its_chain_and_contract() {
+        let order = |asset: &str, symbol: &str| DexOrder {
+            asset_id: asset.into(),
+            symbol: symbol.into(),
+            ..buy_order("dep", DexOrderStatus::Swapping, 1, "1.0")
+        };
+        let usdc = "SOL.USDC-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v";
+        assert_eq!(order(usdc, "USDC").shown().symbol, "USDC");
+        for (asset, chain, name) in [
+            (usdc, "SOL", "Solana EPjFWd…Dt1v"),
+            ("SOL.X-abc123", "SOL", "Solana abc123"),
+            ("SOL.X", "SOL", "? (Solana)"),
+            ("NEW.X-abc123", "NEW", "NEW abc123"),
+        ] {
+            let shown = DexOrder {
+                chain: chain.into(),
+                ..order(asset, "a b")
+            }
+            .shown();
+            assert_eq!((shown.symbol.as_str(), shown.asset_id.as_str()), (name, asset));
+        }
     }
 
     #[test]
