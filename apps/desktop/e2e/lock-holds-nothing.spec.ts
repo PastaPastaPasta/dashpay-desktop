@@ -101,12 +101,15 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
 });
 
 /** The engine locks on its own (auto-lock, the tray, another window): its event comes first, and
- * the status read it prompts is held, so the window sees the event and an old status. */
-async function engineLocks(page: Page) {
-  await page.evaluate(() => {
+ * the status read it prompts is held, so the window sees the event and an old status. Returns how
+ * many calls there were as the event went out: one made before it is no locked window's. */
+async function engineLocks(page: Page): Promise<number> {
+  return page.evaluate(() => {
     const f = window.__dwFixture!;
+    const asked = f.calls.length;
     f.world.lock = { ...f.world.lock, state: "locked" };
     f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "locked" });
+    return asked;
   });
 }
 
@@ -121,8 +124,7 @@ test("from the lock event on, before the status says locked, the window holds an
   const rows = (await rowTexts(page)).filter(Boolean);
 
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
-  const asked = (await calls(page)).length;
-  await engineLocks(page);
+  const asked = await engineLocks(page);
   await expectHoldsNothing(page, words, rows);
   await page.evaluate(() => {
     const f = window.__dwFixture!;
@@ -146,8 +148,7 @@ test("a payment that arrives between the lock event and the status read is looke
   await expect(page.getByTestId("hero")).toContainText(BALANCE);
 
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
-  const asked = (await calls(page)).length;
-  await engineLocks(page);
+  const asked = await engineLocks(page);
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     f.emit({ kind: "newTransactions", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, txids: [f.world.wallets[0].rows[0].txid], live: [true], count: 1, catchUp: false });

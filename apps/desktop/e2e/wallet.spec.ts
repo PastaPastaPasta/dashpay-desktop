@@ -743,7 +743,8 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-subtract-offer")).toHaveCount(0);
   });
 
-  test("Available counts what the coin source can spend, and the over-balance refusal says so (PAY-MIX)", async ({ page }) => {
+  /** Unmixed 0.5, partly mixed 1.00001 (mixing) and fully mixed 0.100001, and a payment of `amount`. */
+  async function payOverMixing(page: Page, amount = "0.8") {
     await open(page);
     // Re-smoke 2 §3b on W1: unmixed 0.5, partly mixed 1.00001 (mixing), fully mixed 0.100001.
     await world(page, (w) => {
@@ -768,7 +769,11 @@ test.describe("Pay", () => {
     });
     // The mixer changed under Home's cached status: say so, as the engine's event does.
     await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
-    await fillPayment(page, PAYEE, "0.8");
+    await fillPayment(page, PAYEE, amount);
+  }
+
+  test("Available counts what a normal payment can spend, and the over-balance refusal says so (PAY-MIX)", async ({ page }) => {
+    await payOverMixing(page);
     // The normal source: unmixed coins only (not the 1.60001100 the wallet holds).
     await expect(page.getByText("Available: 0.50 tDASH")).toBeVisible();
     const reason =
@@ -780,14 +785,22 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await expect(page.getByTestId("pay-continue")).toHaveAccessibleDescription(reason);
     expect(await seriousAxeViolations(page)).toEqual([]);
+  });
 
+  test("Available counts what fully mixed funds can spend (PAY-MIX)", async ({ page }) => {
+    await payOverMixing(page);
     await openPaySection(page, "pay-more-options");
     await page.getByTestId("coin-choice-mixed").check();
     await expect(page.getByTestId("pay-problem")).toHaveText("Not enough fully mixed funds: 0.100001 tDASH available.");
     // A refusal replaces the hint under the amount; within the funds it is back.
     await page.getByTestId("pay-amount").fill("0.05");
     await expect(page.getByText("Available (fully mixed): 0.10 tDASH")).toBeVisible();
+  });
 
+  test("Available counts what the selected coins can spend (PAY-MIX)", async ({ page }) => {
+    await payOverMixing(page, "0.05");
+    await expect(page.getByText("Available: 0.50 tDASH")).toBeVisible();
+    await openPaySection(page, "pay-more-options");
     await page.getByTestId("coin-choice-selected").check();
     await expect(page.getByText(/^Available/)).toHaveCount(0);
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).check();
@@ -798,7 +811,6 @@ test.describe("Pay", () => {
     await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin is no longer available. Choose the coins again.");
     await expect(page.getByText(/^Available/)).toHaveCount(0);
-
   });
 
   test("a refusal under Selected coins gives no normal-payment or mixing advice (PAY-MIX r1)", async ({ page }) => {
