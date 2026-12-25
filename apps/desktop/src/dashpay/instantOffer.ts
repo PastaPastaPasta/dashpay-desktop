@@ -61,13 +61,14 @@ const closesBefore = (network: NetworkKind) => (network === "mainnet" ? WEEK_SEC
 
 /** Calls `reread` once the open vote `availability` tells of should have closed: the engine's next answer decides. An answer
  * that came after that time was asked for before it, or the vote is the wallet's own, which stays open to it: read again
- * once, `late` holding the ends of the votes that were. Nothing for a vote with no known end. Returns the cancel. */
-export function rereadAtClose(network: NetworkKind, availability: NameAvailability | undefined, reread: () => void, late: Set<number>, now = Date.now()): (() => void) | undefined {
+ * once, `late` holding the names and ends of the votes that were (`name`: this one's). Nothing for a vote with no known end. Returns the cancel. */
+export function rereadAtClose(network: NetworkKind, name: string, availability: NameAvailability | undefined, reread: () => void, late: Set<string>, now = Date.now()): (() => void) | undefined {
   if (availability?.kind !== "contestOpen" || !availability.joinable || availability.endsAt === null) return undefined;
   const wait = (availability.endsAt - closesBefore(network) + 1) * 1000 - now;
   if (wait <= 0) {
-    if (!late.has(availability.endsAt)) {
-      late.add(availability.endsAt);
+    const vote = `${availability.endsAt} ${name}`;
+    if (!late.has(vote)) {
+      late.add(vote);
       reread();
     }
     return undefined;

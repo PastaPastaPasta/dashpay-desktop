@@ -641,7 +641,7 @@ export function platformRefusalText(e: unknown, amount: (duffs: number) => strin
 /** Refusals that come before anything is signed and speak of no earlier payment, beside those of a name, an invitation or a
  * locked wallet. */
 const UNPAID: readonly string[] = [
-  "platform.insufficient_credits", "platform.grant_exceeded", "platform.feature_off", "platform.restored",
+  "platform.insufficient_credits", "platform.grant_exceeded", "platform.feature_off", "platform.restored", "signer.no_secret",
   "registration.funding_insufficient", "registration.coins_locked", "registration.not_synced", "registration.quote_changed", "registration.shielded_not_ready",
   "registration.already_has_username", "registration.identity_found", "registration.identity_out_of_reach", "registration.identity_unchecked",
 ];

@@ -97,8 +97,8 @@ function useAvailability(walletId: string, label: string, network: NetworkInfo, 
   const b = useBackend();
   const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
   const name = nameKey(walletId, label, network);
-  const late = useRef(new Set<number>());
-  useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch(), late.current) : undefined), [enabled, network.kind, data, refetch]);
+  const late = useRef(new Set<string>());
+  useEffect(() => (enabled ? rereadAtClose(network.kind, name, data, () => void refetch(), late.current) : undefined), [enabled, network.kind, name, data, refetch]);
   const newest = () => nameAnswers.newest(name);
   useSyncExternalStore(nameAnswers.subscribe, newest, newest);
   return nameAnswers.shown(name, data);

@@ -108,7 +108,7 @@ describe("when an open vote is read again", () => {
   it.each(["mainnet", "testnet"] as const)("on %s, once the engine takes no payment for one any more", (network) => {
     const reread = vi.fn();
     // Open for ten more seconds.
-    rereadAtClose(network, contest(true, NOW + MARGIN[network] + 10), reread, new Set());
+    rereadAtClose(network, "wilma", contest(true, NOW + MARGIN[network] + 10), reread, new Set());
     vi.advanceTimersByTime(10_000);
     expect(reread).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1_000);
@@ -120,8 +120,8 @@ describe("when an open vote is read again", () => {
   it("not for a vote with no known end, one closed, or one left open for good", () => {
     const reread = vi.fn();
     for (const a of [undefined, contest(true, null), contest(false), contest(null), contest(true, 9_223_372_036_854_775), { kind: "available", contested: true, votePollMs: 5_400_000 } as const])
-      expect(rereadAtClose("testnet", a, reread, new Set())).toBeUndefined();
-    rereadAtClose("testnet", contest(true, NOW + MARGIN.testnet + 10), reread, new Set())!();
+      expect(rereadAtClose("testnet", "wilma", a, reread, new Set())).toBeUndefined();
+    rereadAtClose("testnet", "wilma", contest(true, NOW + MARGIN.testnet + 10), reread, new Set())!();
     vi.runAllTimers();
     expect(reread).not.toHaveBeenCalled();
   });
@@ -130,13 +130,15 @@ describe("when an open vote is read again", () => {
 describe("an answer that came after the vote closed, and still says open", () => {
   it("is read again once, and never again for the wallet's own, which stays open to it", () => {
     const reread = vi.fn();
-    const late = new Set<number>();
+    const late = new Set<string>();
     const own = contest(true, NOW + 60);
-    for (let i = 0; i < 5; i++) expect(rereadAtClose("testnet", { ...own }, reread, late, NOW * 1000)).toBeUndefined();
+    for (let i = 0; i < 5; i++) expect(rereadAtClose("testnet", "wilma", { ...own }, reread, late, NOW * 1000)).toBeUndefined();
     expect(reread).toHaveBeenCalledTimes(1);
-    // Another name's.
-    rereadAtClose("testnet", contest(true, NOW + 61), reread, late, NOW * 1000);
+    // Another vote on the name, and another name's vote that ends with the first.
+    rereadAtClose("testnet", "wilma", contest(true, NOW + 61), reread, late, NOW * 1000);
     expect(reread).toHaveBeenCalledTimes(2);
+    rereadAtClose("testnet", "betty", contest(true, NOW + 60), reread, late, NOW * 1000);
+    expect(reread).toHaveBeenCalledTimes(3);
   });
 });
 
@@ -169,7 +171,7 @@ describe("whether the last thing pressed may have paid", () => {
   it("is ruled out only by an error known to come before a payment", () => {
     for (const registersName of [false, true]) {
       expect(mayHavePaid(null, registersName)).toBe(false);
-      for (const code of ["name.contest_open", "name.taken", "name.locked", "platform.insufficient_credits", "platform.grant_exceeded", "registration.quote_changed", "registration.not_synced", "vault.locked", "invitation.expired"] as const) expect(of(code, registersName), code).toBe(false);
+      for (const code of ["name.contest_open", "name.taken", "name.locked", "platform.insufficient_credits", "platform.grant_exceeded", "signer.no_secret", "registration.quote_changed", "registration.not_synced", "vault.locked", "invitation.expired"] as const) expect(of(code, registersName), code).toBe(false);
       // The outcome is unknown, or an earlier payment is.
       for (const code of ["platform.broadcast_unknown", "platform.will_be_sent", "platform.proof_invalid", "internal", "sdk", "registration.in_progress", "registration.funding_unknown_recent", "registration.payment_consumed"] as const) expect(of(code, registersName), code).toBe(true);
       for (const e of [new Error("lost"), "lost", undefined]) expect(mayHavePaid(e, registersName)).toBe(true);
