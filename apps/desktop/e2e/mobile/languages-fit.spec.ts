@@ -9,6 +9,7 @@ import { authorize, dashArrived } from "../helpers";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
+import { NAME_STATES } from "../approvalNames";
 import { askToSign, SIGN_STATES } from "../signSheets";
 
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
@@ -126,6 +127,7 @@ const SHEETS: Case[] = [
       await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
     },
   },
+  ...Object.entries(NAME_STATES).map(([name, { scenario, go }]) => ({ name: name.replace(/^sheet-/, ""), scenario, open: async (page: Page) => void (await go(page)) })),
   ...Object.entries(OLD_IDENTITY_STEPS).map(([step, open]) => ({
     name: `old-identity-${step}`,
     scenario: "dashpay-one-username",

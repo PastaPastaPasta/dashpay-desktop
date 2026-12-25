@@ -53,7 +53,7 @@ export interface DraftApi {
   paymentRequest?: RequestFacts;
   /** What else a sent payment says (the merchant's answer to a payment request), by its prepared
    * handle, once `broadcast` returned. */
-  sentNote?: (prepared: number) => string | undefined;
+  sentNote?: (prepared: number) => { note: string; memo?: string } | undefined;
   /** Writes `spec` into the draft and estimates it. */
   estimate(spec: DraftSpec): Promise<TxEstimate>;
   /** What `estimate` (this draft's, of `spec`) counted on from another balance, to be moved before the

@@ -11,7 +11,7 @@ import { useBackend } from "../api/queries";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
-import { bindingText, criticalText } from "./connect";
+import { appName, bindingText, criticalText } from "./connect";
 import { platformAmount } from "./profile";
 
 export type ConnectedAppsApi = Pick<
@@ -214,7 +214,7 @@ export class ConnectedAppsModel extends Model {
       this.quote = null;
       this.quoteError = null;
       this.disconnectError = null;
-      this.disconnectedLabel = app.label;
+      this.disconnectedLabel = appName(app);
       this.lastDone = done;
       this.changed();
       this.onDisconnected();

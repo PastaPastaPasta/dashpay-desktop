@@ -736,8 +736,9 @@ export function psbtKeepsOutputs(c: Confirmed, a: PsbtAnalysis): boolean {
 
 export type Outcome =
   /** `note`: what else went through (an accepted contact request, DP3-06 D12). `waits`: it spends a
-   * coin someone else sent that is not confirmed yet, so it confirms only after that payment. */
-  | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
+   * coin someone else sent that is not confirmed yet, so it confirms only after that payment. `memo`: the
+   * merchant's own words, shown as theirs. */
+  | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; memo?: string; waits?: boolean }
   /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }

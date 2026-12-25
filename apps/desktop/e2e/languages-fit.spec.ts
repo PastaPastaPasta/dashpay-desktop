@@ -12,6 +12,7 @@ import { OLD_IDENTITY_STEPS } from "./oldIdentity";
 import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
 import { TREZOR_STATES } from "./trezorStates";
+import { NAME_STATES } from "./approvalNames";
 
 /** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
 const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Page) => Promise<void>): State => ({
@@ -111,6 +112,7 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...NAME_STATES,
   ...Object.fromEntries(
     Object.entries(OLD_IDENTITY_STEPS).map(([step, go]): [string, State] => [
       `sheet-old-identity-${step}`,
