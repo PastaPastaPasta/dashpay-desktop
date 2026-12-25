@@ -60,4 +60,11 @@ describe("the names after a move", () => {
     await read;
     expect(refreshUsernames).toHaveBeenCalledTimes(2);
   });
+
+  it("are read again when a refusal comes after the unlock", async () => {
+    resetWalletGate();
+    const refreshUsernames = vi.fn().mockRejectedValueOnce(locked).mockResolvedValue(null);
+    await readMovedNames({ refreshUsernames }, new QueryClient(), "w", "me");
+    expect(refreshUsernames).toHaveBeenCalledTimes(2);
+  });
 });

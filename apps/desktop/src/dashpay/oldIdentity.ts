@@ -5,7 +5,7 @@
 import type { QueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { OldIdentityCheck } from "../api/generated/types";
-import { refusedWhileLocked, walletGateClosed, whenUnlocked } from "../api/lockGate";
+import { refusedWhileLocked, whenUnlocked } from "../api/lockGate";
 import { platformHoldText } from "../api/platformHold";
 import { t } from "../i18n";
 import { settleTrade } from "./marketplace";
@@ -50,13 +50,14 @@ export function moveErrorText(e: unknown, earlier = false): string {
 }
 
 /** Reads the names of `identity` that a move may have changed. A wallet that locked during the move reads them
- * after the unlock; what waits for it holds no key. */
+ * after the unlock, also when dw-app's refusal, which it holds for two seconds, comes after the unlock. What waits
+ * holds no key. */
 export async function readMovedNames(b: Pick<Backend, "refreshUsernames">, queries: QueryClient, walletId: string, identity: string): Promise<void> {
   await whenUnlocked();
   try {
     await b.refreshUsernames(walletId, identity);
   } catch (e) {
-    if (refusedWhileLocked(e) && walletGateClosed()) return readMovedNames(b, queries, walletId, identity);
+    if (refusedWhileLocked(e)) return readMovedNames(b, queries, walletId, identity);
   }
   await settleTrade(queries, walletId, null);
 }
