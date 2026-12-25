@@ -3061,6 +3061,7 @@ fn the_coin_summary_says_what_the_estimate_of_two_coins_and_two_recipients_does(
                 let said = f.engine.block_on(f.session.coin_selection_summary(
                     f.wallet,
                     coins.clone(),
+                    true,
                     recipients,
                     None,
                     fee,
@@ -3122,6 +3123,7 @@ fn the_coin_summary_says_what_the_drafts_estimate_does() {
             let said = f.engine.block_on(f.session.coin_selection_summary(
                 f.wallet,
                 vec![coin],
+                true,
                 vec![SummaryRecipient {
                     address: Some(to.to_owned()),
                     amount,
@@ -3188,10 +3190,10 @@ fn the_coin_summary_gives_the_drafts_reason() {
     }
 }
 
-/// A coin is locked, or reserved by another payment, after it was chosen: with
-/// a payment entered it is unavailable, as the payment says, and in no sum,
-/// though the other coin would do. Without one, as in Tools, it counts, and
-/// once it is free again. So too for a paired Trezor's account.
+/// A coin is locked, or reserved by another payment, after it was chosen: for
+/// a payment, its amount entered or not, it is unavailable, as the payment and
+/// Max say, and in no sum, though the other coin would do. In Tools it counts,
+/// and for the payment once it is free again. So too for a paired Trezor's account.
 #[test]
 fn the_coin_summary_leaves_out_a_chosen_coin_the_payment_refuses() {
     for (reserved, trezor) in [(false, false), (true, false), (false, true)] {
@@ -3225,16 +3227,30 @@ fn the_coin_summary_leaves_out_a_chosen_coin_the_payment_refuses() {
             "{reserved}: {paid:?}"
         );
         let fee = FeeMode::Recommended { target_blocks: 6 };
-        let listed = f.engine.block_on(f.session.coin_selection_summary(
+        let without_amount = |payment| {
+            let said = f.engine.block_on(f.session.coin_selection_summary(
+                f.wallet,
+                chosen.to_vec(),
+                payment,
+                Vec::new(),
+                None,
+                fee,
+                false,
+            ));
+            let said = said.unwrap();
+            (said.quantity, said.amount, said.unavailable)
+        };
+        assert_eq!(without_amount(false), (2, 2 * COIN, Vec::new()));
+        assert_eq!(without_amount(true), (1, COIN, vec![b]), "{reserved}");
+        let max = f.engine.block_on(f.session.max_spendable(
             f.wallet,
-            chosen.to_vec(),
-            Vec::new(),
-            None,
+            CoinSource::Outpoints(chosen.to_vec()),
             fee,
-            false,
         ));
-        let listed = listed.unwrap();
-        assert_eq!((listed.quantity, listed.unavailable), (2, Vec::new()));
+        assert!(
+            matches!(&max, Err(EngineError::Send(SendFailure::OutpointUnavailable(o))) if *o == b),
+            "{reserved}: {max:?}"
+        );
 
         // Free again.
         match prepared {
@@ -3273,6 +3289,7 @@ impl Fixture {
         let said = self.engine.block_on(self.session.coin_selection_summary(
             self.wallet,
             coins.to_vec(),
+            true,
             vec![crate::SummaryRecipient {
                 address: Some(FOREIGN.to_owned()),
                 amount,
@@ -7208,17 +7225,18 @@ mod normal_payment_beside_mixing {
         d
     }
 
-    /// Tools reads the summary without a payment: a chosen CoinJoin coin
-    /// counts there, and is not called gone. A payment refuses it.
+    /// A chosen CoinJoin coin counts in Tools and is not called gone. A payment
+    /// refuses it, and Send says so before an amount is entered too.
     #[test]
-    fn the_coin_summary_counts_a_chosen_coinjoin_coin_until_there_is_a_payment() {
+    fn the_coin_summary_counts_a_chosen_coinjoin_coin_in_tools_only() {
         let f = fixture(false);
         let plain = f.credit(1, UNMIXED);
         let mixed = coinjoin_coin(&f, 3, MIXED, 8);
-        let said = |recipients| {
+        let said = |payment, recipients| {
             let s = f.engine.block_on(f.session.coin_selection_summary(
                 f.wallet,
                 vec![plain, mixed],
+                payment,
                 recipients,
                 None,
                 RECOMMENDED,
@@ -7227,13 +7245,14 @@ mod normal_payment_beside_mixing {
             let s = s.unwrap();
             (s.quantity, s.amount, s.unavailable)
         };
-        assert_eq!(said(Vec::new()), (2, UNMIXED + MIXED, Vec::new()));
+        assert_eq!(said(false, Vec::new()), (2, UNMIXED + MIXED, Vec::new()));
+        assert_eq!(said(true, Vec::new()), (1, UNMIXED, vec![mixed]));
         let pay = crate::SummaryRecipient {
             address: Some(FOREIGN.into()),
             amount: MIXED,
             subtract_fee: false,
         };
-        assert_eq!(said(vec![pay]), (1, UNMIXED, vec![mixed]));
+        assert_eq!(said(true, vec![pay]), (1, UNMIXED, vec![mixed]));
         let d = draft(&f, MIXED);
         d.set_source(CoinSource::Outpoints(vec![plain, mixed]))
             .unwrap();

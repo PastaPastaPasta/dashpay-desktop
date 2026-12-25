@@ -222,7 +222,7 @@ impl From<EngineFeePolicy> for FeePolicy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoinSelectionSummary {
-    /// Selected coins that are still unspent and selectable.
+    /// Selected coins that count: all but the `unavailable` ones.
     pub quantity: u32,
     pub amount: u64,
     pub bytes: u32,
@@ -237,7 +237,9 @@ pub struct CoinSelectionSummary {
     /// Why the coins cannot pay when more of them would not help.
     pub refusal: Option<SummaryRefusal>,
     pub fee_tolerance_per_input: u64,
-    /// Selected coins that are spent or gone (QT-074).
+    /// Selected coins that are spent or gone (QT-074), and for a payment those
+    /// it refuses now: locked, reserved, immature, or a CoinJoin account's.
+    /// Those can become available again.
     pub unavailable: Vec<OutPoint>,
 }
 

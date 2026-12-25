@@ -87,6 +87,34 @@ test("Done stays where it is when the coins' problem takes fewer lines", async (
   expect(await done.boundingBox()).toEqual(place);
 });
 
+test("a chosen coin locked meanwhile counts neither in the list nor in the form's row", async ({ page }, info) => {
+  const os = info.project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "funded", "light", "", os);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  for (const amount of ["0.19698287", "2.50"]) await page.getByTestId("coin-table").locator("li").filter({ hasText: amount }).first().locator("input").check();
+  const quantity = page.getByTestId("coin-summary").locator("dd").first();
+  await expect(quantity).toHaveText("2");
+  const lock = (on: boolean) =>
+    page.evaluate((on) => {
+      const f = window.__dwFixture!;
+      const wallet = f.world.wallets[0];
+      Object.assign(wallet.coins.find((c) => c.amount === 19_698_287)!, { userLocked: on, spendable: !on });
+      f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+    }, on);
+  await lock(true);
+  await expect(quantity).toHaveText("1");
+  await expect(page.getByTestId("coin-insufficient")).toBeVisible();
+  await page.getByTestId("coins-done").tap();
+  await expect(page.getByTestId("coin-choose")).toContainText(/1 coin · 2\.50/);
+  await lock(false);
+  await expect(page.getByTestId("coin-choose")).toContainText(/2 coins · 2\.69/);
+});
+
 test("Choose coins sorts by amount from the phone sheet", async ({ page }) => {
   await openPhone(page, "fiat-testnet-dashpay", "light", "", "android");
   await page.getByTestId("tab-money").tap();

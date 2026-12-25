@@ -459,6 +459,25 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("coins-done").click();
     await expect(chooser.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    // The wallet's coins are all spent while the list is open: it says so and lets the choice go.
+    await chooser.getByTestId("coin-choose").click();
+    const spend = (all: boolean) =>
+      page.evaluate((all) => {
+        const f = window.__dwFixture!;
+        const wallet = f.world.wallets[0];
+        const kept = window as unknown as { coins?: typeof wallet.coins };
+        if (all) [kept.coins, wallet.coins] = [wallet.coins, []];
+        else wallet.coins = kept.coins!;
+        f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+      }, all);
+    await spend(true);
+    const sheet = page.getByTestId("coins-sheet");
+    await expect(sheet).toContainText("A selected coin is no longer available. Choose the coins again.");
+    await page.getByTestId("coins-select-all").click();
+    await expect(sheet).toContainText("This wallet has no coins yet.");
+    await spend(false);
+    for (const amount of ["0.19698287", "0.2"]) await coinRow(page, amount).locator("input").check();
+    await page.getByTestId("coins-done").click();
     // None chosen asks for coins; any funds pays, and the chooser stays where it was.
     await chooser.getByTestId("coin-choose").click();
     for (const amount of ["0.19698287", "0.2"]) await coinRow(page, amount).locator("input").uncheck();

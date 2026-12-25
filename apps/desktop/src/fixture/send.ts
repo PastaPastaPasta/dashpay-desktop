@@ -879,13 +879,17 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           assetLockSpendable: isAssetLockSpendable(coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
-    coin_selection_summary: ({ walletId, outpoints, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
+    coin_selection_summary: ({ walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
-      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (recipients.length === 0 || paymentMayChoose(world, u))));
+      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (!payment || paymentMayChoose(world, u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = recipients.reduce((n, r) => n + r.amount, 0);
+      const unavailable = outpoints.filter((_, i) => !found[i]);
+      // As fees.rs `summarize`: no coin, no transaction.
+      if (usable.length === 0)
+        return { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: pay > 0, refusal: null, feeTolerancePerInput: 0, unavailable };
       const subtract = recipients.some((r) => r.subtractFee);
       const network = world.launch.network.dirName;
       const sized = (outputs: number, change: boolean) => {
@@ -919,7 +923,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         insufficientFunds,
         refusal,
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
-        unavailable: outpoints.filter((_, i) => !found[i]),
+        unavailable,
       };
     },
     max_spendable: ({ walletId, source, fee }, { world }) => maxSpendable(world, wallet(world, walletId), source, fee),
