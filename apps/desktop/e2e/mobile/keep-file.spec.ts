@@ -133,6 +133,22 @@ for (const unlock of ["pin", "passphrase"] as const)
     expect(await read(page)).toEqual([named.id]);
   });
 
+test("Backups opens for the named wallet though another one was picked there before", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
+  const [open, other] = await page.evaluate(() => window.__dwFixture!.world.wallets.map(({ summary }) => summary));
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup-wallet").tap();
+  await page.getByTestId(`settings-backup-wallet-${other.walletId.slice(0, 8)}`).tap();
+  await expect(page.getByTestId("settings-backup-wallet")).toContainText(other.name);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+  await withoutPhrase(page, 1);
+  await notice(page).getByRole("button").tap();
+  await page.getByTestId("keep-file-backups").tap();
+  await expect(page.getByTestId("settings-backup-wallet")).toContainText(open.name);
+  await page.getByTestId("settings-backup").tap();
+  await expect(page.getByTestId("settings-backup-sheet")).toContainText(open.name);
+});
+
 for (const tablet of [false, true])
   test(`each of several wallets has its own way to its backups, and only its line counts as read${tablet ? ", on a tablet too" : ""}`, async ({ page }) => {
     if (tablet) {

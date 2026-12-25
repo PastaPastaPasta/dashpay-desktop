@@ -9,7 +9,7 @@ import { chooseFilePath, fileErrorText } from "../../app/files";
 import { noteKeepFileRead } from "../../app/keepFile";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
-import { CaptureGuard, ui, useSecretScreen } from "../../app/ui";
+import { CaptureGuard, ui, useSecretScreen, useUi } from "../../app/ui";
 import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
@@ -52,8 +52,9 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
   onOpen: (wallet: WalletSummary) => void;
 }) {
   const t = useT();
-  const [selection, setSelection] = useState<{ activeWalletId: string | null; walletId: string | null }>({ activeWalletId, walletId: null });
-  if (selection.activeWalletId !== activeWalletId) setSelection({ activeWalletId, walletId: null });
+  const asked = useUi((s) => s.backupsAsked);
+  const [selection, setSelection] = useState<{ activeWalletId: string | null; asked: number; walletId: string | null }>({ activeWalletId, asked, walletId: null });
+  if (selection.activeWalletId !== activeWalletId || selection.asked !== asked) setSelection({ activeWalletId, asked, walletId: null });
   const id = useId();
   const chosen = own.find((w) => w.walletId === selection.walletId) ?? own.find((w) => w.walletId === activeWalletId) ?? own[0];
   const backup = kind === "backup";
@@ -66,7 +67,7 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
           tone="green"
           choices={own.map((w) => ({ value: w.walletId, label: walletDisplayName(w), testId: `settings-${kind}-wallet-${w.walletId.slice(0, 8)}` }))}
           current={chosen?.walletId ?? ""}
-          onPick={(walletId) => setSelection({ activeWalletId, walletId })}
+          onPick={(walletId) => setSelection({ activeWalletId, asked, walletId })}
           testId={`settings-${kind}-wallet`}
         >
         <div className="settings-row">
@@ -78,7 +79,7 @@ function WalletFileCard({ kind, own, activeWalletId, onOpen }: {
             className="settings-select verbatim"
             data-testid={`settings-${kind}-wallet`}
             value={chosen?.walletId ?? ""}
-            onChange={(event) => setSelection({ activeWalletId, walletId: event.target.value })}
+            onChange={(event) => setSelection({ activeWalletId, asked, walletId: event.target.value })}
           >
             {own.map((wallet) => (
               <option key={wallet.walletId} value={wallet.walletId}>

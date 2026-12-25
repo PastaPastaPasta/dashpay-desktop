@@ -39,7 +39,7 @@ export function KeepFileNotice() {
   const toBackups = (w: WalletSummary) => {
     noteKeepFileRead([w.walletId]);
     if (ui.get().walletId !== w.walletId) switchWallet(w.walletId);
-    navigate("settings", { settingsTab: "backups" });
+    navigate("settings", { settingsTab: "backups", backupsAsked: ui.get().backupsAsked + 1 });
   };
   /** Each wallet's line; one of several has its name over it and its own way to its backups under it. */
   const lines = (of: readonly WalletSummary[], className: string) =>

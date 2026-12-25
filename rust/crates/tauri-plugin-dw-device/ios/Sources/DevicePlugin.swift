@@ -673,8 +673,9 @@ class DevicePlugin: Plugin, UIGestureRecognizerDelegate, WKScriptMessageHandler 
       sheet.popoverPresentationController?.sourceRect = CGRect(
         x: root.view.bounds.midX, y: root.view.bounds.midY, width: 0, height: 0)
       sheet.completionWithItemsHandler = { activity, completed, _, error in
-        var reply = ["outcome": completed && error == nil ? "shared" : "cancelled"]
-        if let activity = activity { reply["activity"] = activity.rawValue }
+        var reply = ["outcome": completed ? "shared" : "cancelled"]
+        // One that failed on the way may have sent the file or not: not named, it counts as neither.
+        if error == nil, let activity = activity { reply["activity"] = activity.rawValue }
         invoke.resolve(reply)
       }
       root.present(sheet, animated: true)

@@ -154,11 +154,11 @@ export const settings = {
     /** A backup was written; `path` is its file. */
     backedUp: "The backup was written to {path}.",
     "backedUp@mobile": "The backup was saved. Keep the file safe: you need its passphrase to restore it.",
-    /** A phone whose share sheet can't tell whether the backup left (Android), over `savedIt`. */
+    /** A phone whose share sheet can't tell whether the backup was saved (Android; on an iPhone all but Save to Files), over `savedIt`. */
     backedUpUnsure: "Did you save the backup? The app can't tell. Keep the file safe: you need its passphrase to restore it.",
     /** The share sheet closed and sent the backup nowhere: the sheet offers it again. */
     backupNotSaved: "The backup wasn't saved outside the app. Try again and choose where to save it.",
-    /** A phone's share sheet that can't tell whether the backup left (Android): the user says it did. */
+    /** Under `backedUpUnsure`: the user says it was. */
     savedIt: "I saved it",
     /** Show Folder before any automatic backup made the folder. */
     noFolderYet: "No backups yet. The first automatic backup creates the folder.",
