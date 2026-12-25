@@ -373,18 +373,25 @@ export async function ownVoteIsAnswered(page: Page, press: Press) {
 }
 
 /** Home, opened with the wallet's registrations not read yet: the card of an identity whose vote closed after the payment
- * says so from the start, and never offers a username as if nothing had happened. The page was opened with
- * `hold=registrations`. */
-export async function homeSaysWhyAtOnce(page: Page, text: string) {
+ * says so from the start, and never offers a username as if nothing had happened. `open` opens the page with
+ * `hold=registrations`; a held read answers with what the wallet had when it was asked, so the row is there before the app. */
+export async function homeSaysWhyAtOnce(page: Page, open: () => Promise<unknown>, text: string) {
   const card = page.getByTestId("dashpay-card");
-  await page.evaluate(() => {
-    const { dashpay } = window.__dwFixture!.world;
-    const now = Math.floor(Date.now() / 1000);
-    dashpay.registrations = [{
-      draft: "paid", phase: "done", identityOnly: false, label: "wilma", temporaryLabel: null, identity: dashpay.identities[0].identity, txid: "f0".repeat(32), waiting: null, holdsKey: false,
-      running: false, fundsCommitted: true, contestEndsAt: null, failure: null, nameFailure: "name.contest_open", profileFailure: null, invitation: null, fromPlatform: false, fromShielded: false, createdAt: now, updatedAt: now,
-    }];
+  await page.addInitScript(() => {
+    Object.defineProperty(window, "__dwFixture", {
+      configurable: true,
+      set(fixture: NonNullable<typeof window.__dwFixture>) {
+        Object.defineProperty(window, "__dwFixture", { configurable: true, writable: true, value: fixture });
+        const { dashpay } = fixture.world;
+        const now = Math.floor(Date.now() / 1000);
+        dashpay.registrations = [{
+          draft: "paid", phase: "done", identityOnly: false, label: "wilma", temporaryLabel: null, identity: dashpay.identities[0].identity, txid: "f0".repeat(32), waiting: null, holdsKey: false,
+          running: false, fundsCommitted: true, contestEndsAt: null, failure: null, nameFailure: "name.contest_open", profileFailure: null, invitation: null, fromPlatform: false, fromShielded: false, createdAt: now, updatedAt: now,
+        }];
+      },
+    });
   });
+  await open();
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("registrations") && window.__dwFixture!.calls.includes("identities"))).toBe(true);
   await page.waitForTimeout(400);
   await expect(page.locator('[data-testid="dashpay-card"][data-state="noUsername"]')).toHaveCount(0);
@@ -397,8 +404,8 @@ export async function homeSaysWhyAtOnce(page: Page, text: string) {
         const at = `${Math.round(card.getBoundingClientRect().height)} ${card.textContent}`;
         if (!seen.includes(at)) seen.push(at);
       }
-      requestAnimationFrame(look);
     };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, characterData: true, attributes: true });
     look();
     window.__dwFixture!.release("registrations");
   });

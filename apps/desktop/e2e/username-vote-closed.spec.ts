@@ -202,9 +202,10 @@ for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }])
   });
 
 test("Home says at once why there is no username", async ({ page }) => {
-  await page.goto(fixtureUrl("dashpay-no-username", "light", "&hold=registrations"));
-  await page.getByTestId("toolbar").waitFor();
-  await homeSaysWhyAtOnce(page, PAID);
+  await homeSaysWhyAtOnce(page, async () => {
+    await page.goto(fixtureUrl("dashpay-no-username", "light", "&hold=registrations"));
+    await page.getByTestId("toolbar").waitFor();
+  }, PAID);
 });
 
 for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }]) {

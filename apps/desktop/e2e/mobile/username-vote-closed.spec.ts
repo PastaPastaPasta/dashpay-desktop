@@ -157,8 +157,7 @@ for (const way of ["of a new identity", "from an invitation"])
 
 test("Home says at once why there is no username", async ({ page }, info) => {
   await page.setViewportSize({ width: 320, height: 568 });
-  await openPhone(page, "dashpay-no-username", "light", "&hold=registrations", osOf(info.project.name));
-  await homeSaysWhyAtOnce(page, PAID);
+  await homeSaysWhyAtOnce(page, () => openPhone(page, "dashpay-no-username", "light", "&hold=registrations", osOf(info.project.name)), PAID);
 });
 
 test("the wallet's own open vote has nothing to go on to, and an instant username can be had", async ({ page }, info) => {
