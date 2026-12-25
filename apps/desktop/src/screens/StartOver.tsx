@@ -28,7 +28,8 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   // and so may a status not read yet.
   const byHand = step === "what" && unlock != null && (unlock.startOverDue !== true || (unlock.available === false && unlock.reason === "osTooOld"));
   // The wallet may lock again before the last step is answered: adding one waits for the PIN.
-  const open = useLockStatus().data?.state === "unlocked";
+  const lock = useLockStatus().data;
+  const open = lock?.state === "unlocked";
   const start = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -50,7 +51,8 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
       {byHand && (
         <>
           <p className="sheet-text">{t("onboarding.startOver.needs")}</p>
-          <p className="sheet-text">{t("onboarding.startOver.byPhrase")}</p>
+          {/* A vault that holds no wallet's keys takes no phrase. */}
+          {lock?.walletsWithSecrets.length !== 0 && <p className="sheet-text">{t("onboarding.startOver.byPhrase")}</p>}
           <p className="sheet-text">{t("onboarding.startOver.how")}</p>
           <p className="sheet-warning" role="note">
             {t("onboarding.startOver.removes")}

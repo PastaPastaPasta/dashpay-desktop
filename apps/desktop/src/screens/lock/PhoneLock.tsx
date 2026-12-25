@@ -54,8 +54,6 @@ interface Props extends Feedback {
   pending: boolean;
   report: ReactNode;
   mixingContinues: boolean;
-  /** The phone lost the PIN's key, and the vault may give way to an empty one. */
-  onStartOver?: () => void;
   quick: ReactNode;
   pin?: Pin;
   unlock: Unlock;

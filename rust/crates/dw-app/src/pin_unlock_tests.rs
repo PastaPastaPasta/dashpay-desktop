@@ -5447,6 +5447,10 @@ fn locked_after_a_failed_way_back_the_key_reads_as_lost() {
         (&json!(true), &json!(true), &Value::Null),
         "{status}"
     );
+    // What became of the key can't be told from here: nothing gives way to an empty vault.
+    assert!(!start_over_due(&demo));
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
 }
 
 /// An index that can't be read leaves the phrase only. A restore that then fails, and can't put that
