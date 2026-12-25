@@ -421,7 +421,8 @@ export async function runFunding(
     if (!scanned) throw new ShieldedWaits();
     if (purchase) {
       // Asked before anything is given up or moved for the order: the move itself is refused then too.
-      const notReady = paymentSyncText((await api.paymentSync?.().catch(() => null)) ?? "ready");
+      const sync = api.paymentSync ? await api.paymentSync().catch(() => null) : "ready";
+      const notReady = sync === null ? t("pay.sync.unread") : paymentSyncText(sync);
       if (notReady !== null) throw new PayFundingRefused(notReady);
       // Dash the review did not count on is in, as of a move an earlier version made for this card: all of
       // the reviewed move would be too much.

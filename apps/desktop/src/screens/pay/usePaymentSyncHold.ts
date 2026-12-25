@@ -1,14 +1,27 @@
 import { useEffect, useState } from "react";
-import { usePaymentSync } from "../../api/queries";
+import { useBackend, usePaymentSync } from "../../api/queries";
+import { t } from "../../i18n";
 import { paymentSyncText } from "./paymentSync";
 
 /** How long a start may take before the review says that it takes longer than usual. */
 export const STARTING_LIMIT_MS = 60_000;
 
-/** What a review says while a payment that waits for Dash (`waits`) can't be sent yet, `null` when it can. Nothing is
- * approved or moved meanwhile, and the review closes as ever. */
-export function usePaymentSyncHold(waits: boolean): string | null {
-  const state = usePaymentSync(waits).data;
+/** How long the wallet's first answer may take before the review says that there is none. */
+export const ANSWER_LIMIT_MS = 1_000;
+
+/** `text`: why the payment is held; `null` before the first answer. It comes well within the moment Send takes no press
+ * anyway (`ARM_MS`), so Send keeps its look until then. */
+export interface SyncHold {
+  held: boolean;
+  text: string | null;
+}
+const FREE: SyncHold = { held: false, text: null };
+
+/** What holds a payment that waits for Dash (`waits`) in its review: it goes only once the wallet answered that it syncs.
+ * Nothing is approved or moved meanwhile, and the review closes as ever. */
+export function usePaymentSyncHold(waits: boolean): SyncHold {
+  const asks = useBackend().paymentSync !== undefined;
+  const { data: state, isError } = usePaymentSync(waits);
   const starting = waits && state === "starting";
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -19,5 +32,19 @@ export function usePaymentSyncHold(waits: boolean): string | null {
       setLate(false);
     };
   }, [starting]);
-  return waits && state ? paymentSyncText(state, late) : null;
+  const pending = waits && asks && state === undefined && !isError;
+  const [silent, setSilent] = useState(false);
+  useEffect(() => {
+    if (!pending) return;
+    const timer = setTimeout(() => setSilent(true), ANSWER_LIMIT_MS);
+    return () => {
+      clearTimeout(timer);
+      setSilent(false);
+    };
+  }, [pending]);
+  if (!waits || !asks) return FREE;
+  if (isError || silent) return { held: true, text: t("pay.sync.unread") };
+  if (state === undefined) return { held: true, text: null };
+  const text = paymentSyncText(state, late);
+  return { held: text !== null, text };
 }

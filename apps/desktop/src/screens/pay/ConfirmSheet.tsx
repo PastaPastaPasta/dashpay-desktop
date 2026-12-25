@@ -302,7 +302,7 @@ export function ConfirmSheet({
   // A payment another balance funds first also spends what that move takes.
   const funding = useMemo(() => draft.funding?.(estimate, spec) ?? null, [draft, estimate, spec]);
   // Dash still on its way pays this one: nothing sees it land while the sync is not running.
-  const syncHold = usePaymentSyncHold(funding !== null);
+  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(funding !== null);
   // The payment's own part of the total: the move's cost is the other balance's, under the move's grant.
   const payTotal = total - (funding?.cost ?? 0);
   const coveredAmount = funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
@@ -544,7 +544,7 @@ export function ConfirmSheet({
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   // The status line of a payment another balance funds says it takes longer; the buttons keep their words.
   const statusText = funded && !creatingUnsigned && !checkingContact ? t("pay.confirm.sendingFunded") : busyText;
-  const pinBlocked = busy || syncHold !== null || !opened || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
+  const pinBlocked = busy || syncHeld || !opened || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
   useEffect(() => {
@@ -608,7 +608,7 @@ export function ConfirmSheet({
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
   const send = async (withDevice = false) => {
-    if (inFlight.current || !actions.send || busy || syncHold !== null || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || (pinSecret.current === null ? countdown > 0 : !opened)) return;
+    if (inFlight.current || !actions.send || busy || syncHeld || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || (pinSecret.current === null ? countdown > 0 : !opened)) return;
     if (withDevice && (!device || requestExpired)) return;
     if (!withDevice && prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
@@ -1245,7 +1245,7 @@ export function ConfirmSheet({
                 onChange={(e) => setPassphrase(e.target.value)}
               />
               {device && actions.send && (
-                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" arm armKey={detailsClosed} disabled={busy || syncHold !== null || requestExpired || !waitKnown || retryAt !== null} onClick={() => void send(true)}>
+                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" arm armKey={detailsClosed} aria-disabled={syncHeld} disabled={busy || syncHold !== null || requestExpired || !waitKnown || retryAt !== null} onClick={() => void send(true)}>
                   {t("settings.security.deviceSend", { provider: device })}
                 </DashButton>
               )}
@@ -1317,7 +1317,7 @@ export function ConfirmSheet({
           )}
           {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
           {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} whyId={syncHold !== null && !busy ? `${fieldId}-sync` : undefined} why={busy || promptAhead ? null : syncHold !== null ? syncHold : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} aria-disabled={syncHeld} disabled={busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} whyId={syncHold !== null && !busy ? `${fieldId}-sync` : undefined} why={busy || promptAhead ? null : syncHold !== null ? syncHold : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
                 : hardware

@@ -702,6 +702,14 @@ describe("a payment whose app closed while its Dash moved", () => {
       }
     });
 
+    it("moves nothing and gives up nothing where the sync can't be asked", async () => {
+      const { a } = engine();
+      const b = { ...a, paymentSync: vi.fn().mockRejectedValue(appError("internal")) };
+      const refused = { text: "Can't check right now whether the wallet is syncing. Nothing was paid. Try again in a moment.", moved: false };
+      await expect(runFunding(b, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject(refused);
+      expect([a.stopPurchaseMoves, a.shieldedMove].map((f) => vi.mocked(f).mock.calls.length)).toEqual([0, 0]);
+    });
+
     it("keeps an outcome it did not learn unknown for the next payment, and one it did not see made", async () => {
       const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped").mockResolvedValueOnce("ready");
       const noAnswer = engine();

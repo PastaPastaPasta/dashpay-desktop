@@ -7,6 +7,8 @@ export const pay = {
     late: "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.",
     checking: "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.",
     stopped: "Syncing has stopped, so this payment can't be sent. Nothing was paid.",
+    /** The wallet gave no answer whether it syncs. In the review it goes once there is one. */
+    unread: "Can't check right now whether the wallet is syncing. Nothing was paid. Try again in a moment.",
     /** The sync stopped once Dash was moved for the payment, and before the payment itself was sent. */
     moved: "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet.",
     /** The same where it is not known whether that Dash was moved. */
@@ -783,6 +785,8 @@ export const pay = {
       /** The sync stopped while the first step was on its way, or may have been; `pay.sync.restart` follows. `{resume}`:
        * the button that goes on where the payment does not by itself. */
       movingSyncOff: "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose {resume}.",
+      /** The sync stopped once the first step was in, before the payment itself was sent; `pay.sync.restart` follows. */
+      readySyncOff: "Not paid yet. The Dash for this payment is in your Dash wallet. The payment goes on by itself once the sync runs, or when you choose {resume}.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",
