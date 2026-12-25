@@ -20,6 +20,8 @@
 # every check that can refuse runs before anything is attested or written, and a run that stopped half way is continued
 # by dispatching it again.
 name: Publish signed release
+# ship.sh finds the run by this title.
+run-name: ${{ inputs.sign_run_id && format('{0} {1} from signing run {2}', inputs.dry_run && 'Dry run of' || 'Publish', inputs.tag, inputs.sign_run_id) || format('Publish signed release {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -372,7 +374,8 @@ jobs:
           DW_UNDER_TEST: ${{ inputs.sign_run_id && '1' || '' }}
           DW_SIGNING_REQUIRED: "1"
           GH_TOKEN: ${{ github.token }}
-        run: ci/github/release-publish.sh publish
+        # Run twice, it continues where it stopped, or leaves a release that is complete as it is.
+        run: ci/github/retry.sh 2 ci/github/release-publish.sh publish
       - name: Clean up staging draft release after successful publish
         if: ${{ !inputs.dry_run && !inputs.signed_artifact && !inputs.sign_run_id }}
         env:
