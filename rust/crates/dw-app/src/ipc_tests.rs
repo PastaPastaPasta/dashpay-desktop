@@ -3133,6 +3133,57 @@ fn a_switch_refuses_while_a_wallet_mixes() {
     assert_eq!(demo.active(), "testnet");
 }
 
+/// The page's commands reach the sync's owner: a start and a stop have happened
+/// when they return, and a reset lets the sync go on as it was.
+#[test]
+fn start_stop_and_reset_go_through_the_syncs_owner() {
+    let demo = launched_on_mainnet();
+    demo.ok("open_network", json!({}));
+    let running = || demo.ok("spv_running", json!({})) == json!(true);
+    assert!(!running(), "launched without a sync");
+    demo.ok("reset_chain_data", json!({}));
+    assert!(!running(), "a reset starts none that was off");
+    demo.ok("start_spv", json!({}));
+    assert!(running());
+    demo.ok("reset_chain_data", json!({}));
+    demo.ok("start_spv", json!({}));
+    assert!(running());
+    demo.ok("stop_spv", json!({}));
+    assert!(!running());
+}
+
+/// "Wait for Wi-Fi?" is a phone's question. Its answer is kept and taken back,
+/// also while the wallet is locked, and a computer syncs on whatever it says.
+#[test]
+fn an_answer_about_wifi_is_kept_and_taken_back_and_a_computer_never_waits() {
+    let demo = launched_on_mainnet();
+    demo.ok("open_network", json!({}));
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    demo.ok("start_spv", json!({}));
+    let kept = || {
+        let file = demo.data_root().join("wifi-answer-mainnet.json");
+        std::fs::read_to_string(file).ok()
+    };
+    let answer = |answer: &str, for_import: bool| {
+        let args = json!({ "answer": answer, "forImport": for_import });
+        demo.ok("answer_wifi", args)
+    };
+    answer("wait", false);
+    let first = kept().expect("stored before the command returns");
+    demo.ok("lock", json!({}));
+    let number = answer("downloadNow", true);
+    assert_ne!(kept().unwrap(), first);
+    demo.ok(
+        "wifi_import_ended",
+        json!({ "answer": number, "failed": true }),
+    );
+    assert_eq!(kept(), Some(first), "the one before it holds again");
+    assert_eq!(demo.ok("sync_wait", json!({}))["waits"], false);
+    demo.ok("unlock", json!({ "passphrase": "typed" }));
+    assert_eq!(demo.ok("spv_running", json!({})), true);
+}
+
 /// Row 74 r1: with sync on, the switch starts SPV on the network it opens,
 /// not only on the launch network.
 #[test]

@@ -347,6 +347,7 @@ async fn an_answer_holds_after_a_restart() {
         chain.calls().is_empty(),
         "nobody has looked at the connection"
     );
+    assert!(again.owner.asks_connection());
     let shown = again.owner.shown();
     assert!(shown.waits && !shown.paused);
     again.owner.looked(true, true);
@@ -392,7 +393,7 @@ async fn a_computer_starts_it_once_for_each_time_it_was_asked_and_never_waits() 
     rig.owner.wake();
     tokio::time::sleep(RETRY_MOST).await;
     assert!(chain.calls().is_empty(), "it ended by itself and stays off");
-    assert_eq!(rig.owner.shown().waits, false);
+    assert!(!rig.owner.shown().waits && !rig.owner.asks_connection());
     rig.owner.reset().await.unwrap();
     rig.rest().await;
     assert_eq!(chain.calls(), ["reset", "start"]);

@@ -376,6 +376,7 @@ impl SyncOwner {
     }
 
     /// Whether a look at the phone's connection could change anything.
+    #[cfg(any(mobile, test))]
     pub(crate) fn asks_connection(&self) -> bool {
         let w = lock(&self.wanted);
         self.phone && w.asked == Some(true) && (w.answer.is_some() || w.empty)
@@ -383,6 +384,7 @@ impl SyncOwner {
 
     /// What a look at the phone's connection found. `front`: the app came back
     /// to the front, so an older look says nothing.
+    #[cfg(any(mobile, test))]
     pub(crate) fn looked(&self, free: bool, front: bool) {
         let changed = {
             let mut w = lock(&self.wanted);
