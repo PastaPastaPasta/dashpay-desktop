@@ -7,6 +7,7 @@
 use tokio::sync::MutexGuard;
 
 use super::errors::PlatformError;
+use super::incoming::PurchaseIntent;
 use super::startup_status::SpvState;
 use crate::{EngineError, NetworkSession};
 
@@ -18,6 +19,26 @@ pub enum MovePurpose {
     /// The user's own move, or a payment that is done with it: it may go while
     /// the sync is off, and the wallet shows it once the sync runs again.
     Own,
+}
+
+/// What a move from Shielded is for ([`super::DashPay::shielded_move`]).
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveFor {
+    /// A payment of this gift card order waits for the Dash, which is found
+    /// by it again after a restart.
+    Purchase(PurchaseIntent),
+    Payment,
+    Own,
+}
+
+impl MoveFor {
+    pub(super) fn split(self) -> (MovePurpose, Option<PurchaseIntent>) {
+        match self {
+            Self::Purchase(purchase) => (MovePurpose::Payment, Some(purchase)),
+            Self::Payment => (MovePurpose::Payment, None),
+            Self::Own => (MovePurpose::Own, None),
+        }
+    }
 }
 
 /// Whether a payment that waits for Dash on its way can start now.

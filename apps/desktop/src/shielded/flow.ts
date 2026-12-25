@@ -997,9 +997,9 @@ export class ShieldedFlow extends Model {
       case "out":
         // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
         if (r.to) return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to, grant, confirmUnrecorded, this.progressId, "own") };
-        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "core", r.credits, grant, confirmUnrecorded, this.progressId, "own")) };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "core", r.credits, grant, confirmUnrecorded, this.progressId, undefined, "own")) };
       case "toPlatform":
-        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "platform", r.credits, grant, confirmUnrecorded, this.progressId, "own")) };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "platform", r.credits, grant, confirmUnrecorded, this.progressId, undefined, "own")) };
     }
   }
 }

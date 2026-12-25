@@ -493,8 +493,9 @@ export class OnboardingModel extends Model {
     return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed) && this.birthDateError === null;
   }
 
+  /** Whether Advanced holds a choice; a phone asks the wallet's date on the phrase's own screen. */
   get customRestoreOptions(): boolean {
-    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart !== "genesis";
+    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart === "height" || (this.scanStart === "date" && !this.phone);
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */

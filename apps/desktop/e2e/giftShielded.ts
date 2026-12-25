@@ -42,6 +42,7 @@ export async function reaches(page: Page, duffs: number) {
       { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: false, reserved: false, userLocked: false },
     ];
     w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
+    for (const p of f.world.pending.shielded!.purchases ?? []) p.arrived = true;
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   }, duffs);
 }

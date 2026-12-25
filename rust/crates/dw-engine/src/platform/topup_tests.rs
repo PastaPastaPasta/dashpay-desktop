@@ -62,7 +62,7 @@ pub(super) fn options() -> crate::SessionOptions {
 }
 
 pub(super) struct Fixture {
-    dir: tempfile::TempDir,
+    pub(super) dir: tempfile::TempDir,
     pub(super) engine: Engine,
     pub(super) session: Arc<NetworkSession>,
     pub(super) wallet: WalletId,
@@ -130,7 +130,15 @@ pub(super) fn fixture(encrypted: bool) -> Fixture {
 
 /// [`fixture`] with the session opened with `opts`.
 pub(super) fn fixture_with(encrypted: bool, opts: crate::SessionOptions) -> Fixture {
-    let dir = dw_testutil::private_tempdir();
+    fixture_in(dw_testutil::private_tempdir(), encrypted, opts)
+}
+
+/// [`fixture_with`] with its data in `dir`.
+pub(super) fn fixture_in(
+    dir: tempfile::TempDir,
+    encrypted: bool,
+    opts: crate::SessionOptions,
+) -> Fixture {
     let engine = engine_at(dir.path());
     let session = engine
         .block_on(engine.open_network(DashNetwork::Regtest, opts))

@@ -821,14 +821,41 @@ test("restore on a phone: a word not in the list is underlined and named under t
 test("restore on a phone: the creation date is the app's own date control, not the browser's", async ({ page }) => {
   await openPhone(page, "no-wallet", "light", "", "android");
   await page.getByTestId("onboarding-restore").tap();
-  await page.getByTestId("restore-advanced").tap();
-  await page.getByTestId("restore-scan-date").tap();
-  const sheet = page.getByTestId("restore-advanced-sheet");
-  await expect(sheet.locator('input[type="date"]')).toHaveCount(0);
+  await expect(page.locator('input[type="date"]')).toHaveCount(0);
+  await pickDate(page, "restore-first-used", "2024-03-15");
+  await expect(page.getByTestId("restore-first-used")).toHaveAttribute("data-value", "2024-03-15");
   await expect(page.getByRole("alert")).toHaveCount(0);
-  await pickDate(page, "restore-date", "2024-03-15");
-  await expect(page.getByTestId("restore-date")).toHaveAttribute("data-value", "2024-03-15");
+});
+
+test("restore on a phone asks when the wallet was first used beside the phrase: skipped by default, a date can be taken back, nothing moves", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await page.getByTestId("onboarding-restore").tap();
+  const field = page.getByTestId("restore-first-used");
+  const clear = page.getByTestId("restore-first-used-clear");
+  await expect(page.getByTestId("onboarding")).toContainText("When did you first use this wallet?");
+  await expect(field).toHaveText("I don't know");
+  await expect(page.locator(".first-used")).toContainText("Dash received before it won't show in your balance.");
+  await expect(clear).toBeHidden();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await expect(page.getByTestId("restore-finish")).toBeEnabled();
+  const places = () => Promise.all([field, page.getByTestId("restore-advanced"), page.getByTestId("restore-finish")].map((l) => l.boundingBox()));
+  const before = await places();
+  await pickDate(page, "restore-first-used", "2024-03-15");
+  await expect(field).toHaveText("Mar 15, 2024");
+  expect(await places()).toEqual(before);
+  // Advanced names the same start, and a height there takes its place.
+  const advanced = page.getByTestId("restore-advanced");
+  await expect(advanced).toHaveText("Advanced options: extra recovery word");
+  await advanced.tap();
+  const sheet = page.getByTestId("restore-advanced-sheet");
+  await expect(sheet.locator(".check-row").filter({ has: page.getByTestId("restore-scan-genesis") })).toHaveText("From Mar 15, 2024");
+  await expect(page.getByTestId("restore-scan-genesis")).toBeChecked();
+  await expect(page.getByTestId("restore-scan-date")).toHaveCount(0);
   await expect(page.getByTestId("restore-scan-start")).toContainText("The scan starts at block");
+  await sheet.locator(".sheet-close").tap();
+  await clear.tap();
+  await expect(field).toHaveText("I don't know");
+  expect(await places()).toEqual(before);
 });
 
 test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {

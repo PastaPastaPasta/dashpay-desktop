@@ -3179,6 +3179,53 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
     assert_eq!(started(), [DashNetwork::Testnet]);
 }
 
+/// A first start on Wi-Fi: the chain syncs, and the new recovery phrase is on the
+/// screen of a phone someone puts down. The screen may go off. Once the wallet is
+/// there, and locks by itself, it is kept on.
+#[test]
+fn a_first_start_lets_the_screen_go_off_over_the_new_recovery_phrase() {
+    use crate::shell::awake::{Keeper, locks_itself, tests::quiet_for};
+    let demo = Demo::new();
+    demo.open();
+    let session = demo.state().session_for_lock().expect("a session");
+    let mut keeper = Keeper::new();
+    let mut now = std::time::Instant::now();
+    let mut syncs_on_wifi = || {
+        now += std::time::Duration::from_secs(5);
+        keeper.hear(&quiet_for(1));
+        let question = keeper.asks(now).expect("a long catch-up");
+        keeper.allow(question, locks_itself(&session, Some(60)));
+        keeper.on()
+    };
+    demo.ok(
+        "generate_mnemonic",
+        json!({ "wordCount": 12, "language": "english" }),
+    );
+    assert!(!syncs_on_wifi());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    assert!(!syncs_on_wifi());
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    assert!(syncs_on_wifi());
+}
+
+/// A phone's screen is not kept on over a recovery phrase before there is a
+/// wallet, nor over one that no lock covers.
+#[test]
+fn only_a_wallet_that_locks_itself_keeps_a_phones_screen_on() {
+    for (passphrase, locks) in [(json!("typed"), true), (Value::Null, false)] {
+        let demo = Demo::new();
+        demo.open();
+        let session = demo.state().session_for_lock().expect("a session");
+        let locks_itself = || crate::shell::awake::locks_itself(&session, Some(60));
+        assert!(!locks_itself());
+        demo.ok("create_vault", json!({ "passphrase": passphrase }));
+        assert!(!locks_itself(), "the phrase is still on the screen");
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        assert_eq!(locks_itself(), locks);
+        assert!(!crate::shell::awake::locks_itself(&session, None), "Never");
+    }
+}
+
 /// #1867 on a phone's start: opening the window's network before the renderer
 /// asks opens and syncs nothing on a first run.
 #[test]

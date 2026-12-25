@@ -210,7 +210,7 @@ pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
     KeyPurpose, KeyType, NamesCheck, SecurityLevel,
 };
-pub use incoming::{IncomingTransfer, Pool};
+pub use incoming::{IncomingTransfer, Pool, PurchaseIntent, PurchaseMove};
 pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };
@@ -221,7 +221,7 @@ pub use names::{
     UsernameCheck, UsernameRule, UsernameRuleCheck, check_username,
 };
 pub use notifications::{DashPayEvent, EventKind, EventPage, MAX_NEWS};
-pub use payment_sync::{MovePurpose, PaymentSync};
+pub use payment_sync::{MoveFor, MovePurpose, PaymentSync};
 pub use payments::{
     ActivityDirection, ActivityFilter, ActivityItem, ActivityPage, ContactPayOutcome,
     ContactPayQuote, Counterparty, LockResolution, PaymentLock, PaymentSource, PayoutState,

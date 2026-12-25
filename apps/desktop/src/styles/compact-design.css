@@ -686,7 +686,7 @@
   align-items: center;
   gap: var(--dw-space-s);
   min-height: 26px;
-  max-width: calc(100vw - 2 * var(--compact-gutter-start) - 96px);
+  max-width: calc(100vw - 2 * var(--compact-gutter-start));
   padding: 0 var(--dw-space-m);
   border: 0;
   border-radius: var(--dw-radius-capsule);
@@ -715,10 +715,11 @@
   font-variant-numeric: tabular-nums;
 }
 
-/* On a narrow phone with large text the bar gives way before the word beside it. */
+/* Gives way to a longer language's text, so the percentage stays whole: at a small ratio the text shrinks by a part of a
+   pixel too, and that is enough for an ellipsis. */
 [data-layout="compact"] .hero-sync-track {
   position: relative;
-  flex: 0 1000 auto;
+  flex: 0 1000000 auto;
   width: 44px;
   min-width: 0;
   height: 4px;

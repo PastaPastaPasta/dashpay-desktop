@@ -41,7 +41,7 @@ use clap::{Args, Parser, Subcommand};
 use dw_engine::platform::{
     ActivityFilter, AvatarChange, AvatarError, AvatarSize, AvatarSource, BearerSecret,
     ContactError, ContactQuery, ContactSection, ContactSort, CreditsError, DashPay, FlowKind,
-    GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId,
+    GrantAction, GrantRequest, IdentityError, InitialProfile, InvitationError, LockKindId, MoveFor,
     MovePurpose, MoveToCoreQuote, NameError, PlatformError, PrivateDetails, ProfileBaseline,
     ProfileEdit, ProfileError, RegistrationError, RegistrationFunding, RegistrationRequest,
     RegistrationWait, ScannedCode, ShieldedError, ShieldedMoveTo, ShieldedSpendKind,
@@ -1958,14 +1958,9 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
             }
             let grant = ctx.platform_op(&dp, quote.grant)?;
             let started = std::time::Instant::now();
-            let outcome = ctx.block_on(dp.shielded_move(
-                to,
-                credits,
-                grant,
-                confirm_unrecorded,
-                MovePurpose::Own,
-                None,
-            ))?;
+            let own = MoveFor::Own;
+            let outcome =
+                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None, own))?;
             let seconds = started.elapsed().as_secs_f64();
             Ok(json!({"quote": quote, "outcome": outcome, "seconds": seconds}))
         }

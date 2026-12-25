@@ -129,6 +129,7 @@ fn startup_status_maps_the_library_and_serializes_as_the_facade() {
     for (ours, json) in [
         (StartupStatus::NotRun, "not_run"),
         (StartupStatus::Starting, "starting"),
+        (StartupStatus::WaitingForNetwork, "waiting_for_network"),
         (StartupStatus::IdentityUnsettled, "identity_unsettled"),
     ] {
         assert_eq!(serde_json::to_value(ours).unwrap(), json);

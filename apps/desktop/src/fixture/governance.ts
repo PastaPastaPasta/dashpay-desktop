@@ -584,6 +584,17 @@ export function governanceScenarios(base: Base) {
       w.governance.mine[id(w)] = [EVERY_STATE[1]];
       return w;
     },
+    /** The status bar at its fullest: the voting item beside Shielded's first scan, or its failed pass. */
+    "governance-shielded-syncing": (t: ThemeName | null) => {
+      const w = governanceBase(base, t);
+      Object.assign(w.pending.shielded!, { ready: false, balance: "0", scan: { checked: 42_000, total: 100_000 } });
+      return w;
+    },
+    "governance-shielded-failed": (t: ThemeName | null) => {
+      const w = governanceBase(base, t);
+      w.pending.shielded!.lastPassFailed = true;
+      return w;
+    },
     /** The `gov-mine` mock: an own proposal in every MG-06 state. */
     "governance-mine": (t: ThemeName | null) => {
       const w = governanceBase(base, t);

@@ -143,7 +143,7 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
   const aside: Aside = { address: null, known, credits: BigInt(credits), unknown: true, lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
   asides.set(walletId, [...kept(walletId), aside]);
   try {
-    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, "payment"));
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, undefined, "payment"));
     aside.address = outcome.view.address;
     aside.unknown = moveSpend(outcome).state === "pending";
     aside.until = Date.now() + ON_THE_WAY_MS;

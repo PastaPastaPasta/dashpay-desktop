@@ -1136,17 +1136,27 @@ impl DashPay {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `what` a move to
+    /// Core is for: a payment's starts only while the sync runs
+    /// ([`PlatformError::SyncNotReady`], the grant kept), and a gift card's is
+    /// kept with its order before it is sent, so a restart finds it
+    /// ([`Self::purchase_moves`]). An order without a seller, an id or an
+    /// amount, or of a move to Platform, is `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
         credits: u64,
         grant: String,
         confirm_unrecorded: bool,
-        purpose: super::MovePurpose,
         progress_id: Option<u32>,
+        what: super::MoveFor,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        let (purpose, purchase) = what.split();
+        if let Some(purchase) = &purchase {
+            purchase.check(to)?;
+        }
+        let to = (to, purchase.map(Into::into));
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::start(
                 &session,
@@ -1199,6 +1209,22 @@ impl DashPay {
         let wallet = self.wallet_id;
         on_pool(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// Gives up the rest of the moves made for the gift card order `order`
+    /// of `provider` that were cut off part way, as
+    /// [`Self::shielded_move_dismiss`] does for one: before a payment of the
+    /// order moves that rest itself.
+    pub async fn stop_purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, _| async move {
+            super::shielded_move::stop_for_purchase(&session, wallet, &provider, &order).await
         })
         .await
     }

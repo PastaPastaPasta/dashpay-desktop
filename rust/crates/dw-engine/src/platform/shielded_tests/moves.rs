@@ -11,6 +11,7 @@ use dpp::shielded::compute_shielded_unshield_fee;
 use dpp::shielded::compute_shielded_withdrawal_fee;
 
 use super::super::PaymentSync;
+use super::super::incoming::PurchaseIntent;
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
     account_0, lay_out_of, plan_of, plan_of_sources, prune_now, read_all, read_raw,
@@ -56,16 +57,8 @@ fn start(
 ) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
     let (wallet, grant) = (fx.wallet, grant.to_owned());
     run(fx, lib, move |s, lib| async move {
-        moves::start(
-            &s,
-            wallet,
-            &*lib,
-            to,
-            credits,
-            &grant,
-            (false, crate::platform::MovePurpose::Own),
-        )
-        .await
+        let own = (false, crate::platform::MovePurpose::Own);
+        moves::start(&s, wallet, &*lib, (to, None), credits, &grant, own).await
     })
 }
 
@@ -140,6 +133,7 @@ fn record_of(notes: &[ShieldedNote], credits: u64, noted: &[StepNote]) -> MoveRe
         dismissed: false,
         opening: false,
         tag: None,
+        purchase: None,
     }
 }
 
@@ -1321,6 +1315,7 @@ fn a_platform_address_not_in_the_account_yet_waits_and_finishes_once_it_is() {
         dismissed: false,
         opening: false,
         tag: None,
+        purchase: None,
     };
     let lib = wallet_of(notes);
     spend_notes(&lib, &record.steps[0]);
@@ -3844,6 +3839,44 @@ fn an_untagged_or_older_record_reads_unreadable_and_its_notes_move_again() {
     }
 }
 
+/// A record that is not text reads unreadable, and stops the payments of its
+/// own gift card order alone.
+#[test]
+fn a_record_that_is_not_text_fails_its_own_order_alone() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = tagged(
+        &fx,
+        &record_of(&notes, 7 * DASH, &[StepNote::Done, StepNote::Planned]),
+    );
+    let purchase = PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    };
+    record.purchase = Some(purchase.into());
+    let lib = wallet_of(notes);
+    put_as_is(&fx, &record);
+    let path = fx.s.data_dir().join(dw_appdb::APP_DB_FILE);
+    let db = rusqlite::Connection::open(path).unwrap();
+    let sql = "UPDATE settings_kv SET value = CAST(X'FF' AS TEXT) WHERE key = 'shielded-move:feed'";
+    assert_eq!(db.execute(sql, []).unwrap(), 1);
+
+    let read = |order: &str| {
+        let dashpay = fx.s.dashpay(fx.wallet);
+        (fx.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+    };
+    let refused = read("7").unwrap_err();
+    assert!(refused.to_string().contains("unreadable"), "{refused}");
+    assert!(read("8").unwrap().is_empty());
+    let wallet = fx.wallet;
+    run(&fx, &lib, move |s, _| async move {
+        moves::stop_for_purchase(&s, wallet, "piggy", "8").await
+    })
+    .unwrap();
+    assert_unreadable(&fx, &lib, "feed");
+}
+
 /// A record whose step count or totals are out of bounds reads unreadable,
 /// even under the wallet's own tag: its sums never overflow, and it never
 /// runs.
@@ -3924,7 +3957,22 @@ fn a_move_tagged_under_a_leases_own_key_finishes_under_the_vaults() {
     assert_eq!(done.view.moved_credits, all);
 }
 
-/// `start` for a payment.
+/// `start` for a payment, `purchase` the gift card order it pays.
+fn start_for(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+    (to, purchase): (To, Option<PurchaseIntent>),
+    credits: u64,
+    grant: &str,
+) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
+    let (wallet, grant) = (fx.wallet, grant.to_owned());
+    let to = (to, purchase.map(Into::into));
+    let payment = (false, crate::platform::MovePurpose::Payment);
+    run(fx, lib, move |s, lib| async move {
+        moves::start(&s, wallet, &*lib, to, credits, &grant, payment).await
+    })
+}
+
 fn start_payment(
     fx: &Fixture,
     lib: &Arc<FakeShielded>,
@@ -3932,11 +3980,15 @@ fn start_payment(
     credits: u64,
     grant: &str,
 ) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
-    let (wallet, grant) = (fx.wallet, grant.to_owned());
-    let purpose = crate::platform::MovePurpose::Payment;
-    run(fx, lib, move |s, lib| async move {
-        moves::start(&s, wallet, &*lib, to, credits, &grant, (false, purpose)).await
-    })
+    start_for(fx, lib, (to, None), credits, grant)
+}
+
+fn an_order() -> PurchaseIntent {
+    PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    }
 }
 
 fn sync_is(fx: &Fixture, state: crate::SpvState) {
@@ -3961,10 +4013,15 @@ fn not_ready<T: std::fmt::Debug>(r: Result<T, ShieldedError>, state: PaymentSync
 #[test]
 fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
     use crate::SpvState::{Running, Starting, Stopped};
-    for credits in [DASH / 2, 7 * DASH] {
+    let purchases = [None, Some(an_order())];
+    for (credits, order) in (purchases.iter()).flat_map(|p| [(DASH / 2, p), (7 * DASH, p)]) {
         let fx = Fixture::new(0);
         let lib = wallet_of(nine());
         let grant = fx.grant(8 * DASH);
+        let start_payment = |fx: &Fixture, lib: &_, to: To, credits, grant: &str| {
+            let order = order.clone().filter(|_| to == To::Core);
+            start_for(fx, lib, (to, order), credits, grant)
+        };
         for (state, said) in [
             (Stopped, PaymentSync::Stopped),
             (Starting, PaymentSync::Starting),
@@ -3982,6 +4039,11 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
             assert!(!read, "refused at once, before any note is chosen");
         }
         assert!(records(&fx).is_empty(), "nothing was planned");
+        let scope = dw_appdb::local_scope(&fx.wallet.to_string());
+        let written =
+            fx.s.appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-"));
+        let written = fx.engine.block_on(written).unwrap();
+        assert_eq!(written, [], "nor linked to its order");
         // A start, a stop or a restart is under way.
         sync_is(&fx, Running);
         let held = fx.s.platform.lifecycle.try_lock().unwrap();
@@ -4063,9 +4125,17 @@ fn the_sync_cannot_stop_while_a_payments_grant_is_redeemed() {
             let paying = Arc::clone(&s);
             let task = tokio::spawn(async move {
                 let ask = (false, crate::platform::MovePurpose::Payment);
-                moves::start(&paying, wallet, &*lib, To::Core, DASH / 2, &grant, ask)
-                    .await
-                    .map(drop)
+                moves::start(
+                    &paying,
+                    wallet,
+                    &*lib,
+                    (To::Core, None),
+                    DASH / 2,
+                    &grant,
+                    ask,
+                )
+                .await
+                .map(drop)
             });
             let mut in_a_row = 0;
             for _ in 0..200 {
@@ -4087,4 +4157,173 @@ fn the_sync_cannot_stop_while_a_payments_grant_is_redeemed() {
         held
     };
     assert!(held_while_redeeming());
+}
+
+/// #2688: every transition of a move made for a gift card payment names the
+/// payment to the hook, of one transition or several, and of a move a
+/// restart cut off once it is finished.
+#[test]
+fn every_transition_of_a_move_for_a_purchase_names_it() {
+    use super::super::incoming::MovePurchase;
+    let purchase = MovePurchase::from(PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    });
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let probed = |fx: &Fixture, lib: &Arc<FakeShielded>| {
+        let (s, wallet, want) = (Arc::clone(&fx.s), fx.wallet, purchase.clone());
+        *lib.probe.lock().unwrap() = Some(Box::new(move || {
+            let links = s.platform.purchase_intents.lock().unwrap();
+            links.get(&wallet).is_some_and(|l| l.purchase == want)
+        }));
+    };
+    for (credits, transitions) in [(DASH, 1), (all, 2)] {
+        for named in [true, false] {
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            probed(&fx, &lib);
+            let (wallet, grant) = (fx.wallet, fx.grant(10 * DASH));
+            let to = (To::Core, named.then(|| purchase.clone()));
+            run(&fx, &lib, move |s, lib| async move {
+                let own = (false, crate::platform::MovePurpose::Own);
+                moves::start(&s, wallet, &*lib, to, credits, &grant, own).await
+            })
+            .unwrap();
+            assert_eq!(*lib.probed.lock().unwrap(), vec![named; transitions]);
+            let left = fx.s.platform.purchase_intents.lock().unwrap().len();
+            assert_eq!(left, 0, "nothing stands once the call returned");
+        }
+    }
+
+    // Cut off between its transitions. The tag does not cover the payment,
+    // so an older app finishes the record too.
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = tagged(
+        &fx,
+        &record_of(&notes, all, &[StepNote::Done, StepNote::Planned]),
+    );
+    record.purchase = Some(purchase.clone());
+    let lib = wallet_of(notes);
+    spend_notes(&lib, &record.steps[0]);
+    put_as_is(&fx, &record);
+    probed(&fx, &lib);
+    let done = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+    assert_eq!(done.view.state, State::Done);
+    assert_eq!(*lib.probed.lock().unwrap(), [true]);
+}
+
+/// #2688: a payment that moves the rest of its order's cut off move itself
+/// gives that move up first: no finish runs it any more. Another order's,
+/// and a move for no order, still finish.
+#[test]
+fn a_stopped_purchases_move_is_never_finished() {
+    let all = 7 * DASH + DASH / 2 - wfee(6) - wfee(3);
+    let ours = |order: &str| PurchaseIntent {
+        provider: "piggy".into(),
+        order: order.into(),
+        duffs: 12_345_678,
+    };
+    for (made_for, stopped) in [(Some("7"), true), (Some("8"), false), (None, false)] {
+        let fx = Fixture::new(0);
+        let notes = nine();
+        let mut record = tagged(
+            &fx,
+            &record_of(&notes, all, &[StepNote::Done, StepNote::Planned]),
+        );
+        record.purchase = made_for.map(|order| ours(order).into());
+        let lib = wallet_of(notes);
+        spend_notes(&lib, &record.steps[0]);
+        put_as_is(&fx, &record);
+        assert_eq!(views(&fx, &lib)[0].state, State::Unfinished);
+        let wallet = fx.wallet;
+        run(&fx, &lib, move |s, _| async move {
+            moves::stop_for_purchase(&s, wallet, "piggy", "7").await
+        })
+        .unwrap();
+        let view = &views(&fx, &lib)[0];
+        let sent = finish(&fx, &lib, "feed", &fx.grant(10 * DASH)).unwrap();
+        if stopped {
+            assert_eq!(
+                (view.state, view.moved_credits),
+                (State::Stopped, record.steps[0].credits)
+            );
+            assert_eq!(sent.view.state, State::Stopped);
+            assert!(lib.spent().is_empty(), "nothing leaves Shielded");
+        } else {
+            assert_eq!(view.state, State::Unfinished, "{made_for:?}");
+            assert_eq!(sent.view.state, State::Done, "{made_for:?}");
+        }
+    }
+}
+
+/// A move's payment is no part of its record, which is written as a version
+/// before payments were kept writes it: such an app rewrites the record and
+/// leaves the payment, which goes with the record in the end.
+#[test]
+fn a_moves_purchase_outlives_an_older_app_rewriting_its_record() {
+    let fx = Fixture::new(0);
+    let notes = nine();
+    let mut record = record_of(&notes, 7 * DASH, &[StepNote::Done, StepNote::Planned]);
+    let bare = serde_json::to_string(&record).unwrap();
+    let purchase = PurchaseIntent {
+        provider: "piggy".into(),
+        order: "7".into(),
+        duffs: 12_345_678,
+    };
+    record.purchase = Some(purchase.into());
+    assert_eq!(serde_json::to_string(&record).unwrap(), bare);
+    let mut record = tagged(&fx, &record);
+    put_as_is(&fx, &record);
+    let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+    let read = || fx.engine.block_on(read_all(&s, wallet));
+    assert_eq!(read(), [record.clone()]);
+
+    record.steps[1].noted = StepNote::Done;
+    let rewritten = serde_json::to_string(&record).unwrap();
+    (fx.engine).block_on(write_raw(&s, wallet, "feed", &rewritten));
+    assert_eq!(read(), [record.clone()]);
+
+    let lib = wallet_of(notes);
+    for step in &record.steps {
+        spend_notes(&lib, step);
+    }
+    run(&fx, &lib, move |s, lib| async move {
+        prune_now(&s, wallet, &*lib).await
+    });
+    assert!(read().is_empty());
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let left = (fx.engine)
+        .block_on(s.appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-move")))
+        .unwrap();
+    assert_eq!(left, []);
+}
+
+/// A payment that could not be found again by its order is refused, and so
+/// is one for a move that never reaches the Dash wallet.
+#[test]
+fn a_move_is_refused_for_a_purchase_it_could_not_be_found_by() {
+    let of = |provider: &str, order: &str, duffs| PurchaseIntent {
+        provider: provider.into(),
+        order: order.into(),
+        duffs,
+    };
+    let fx = Fixture::new(0);
+    sync_is(&fx, crate::SpvState::Running);
+    let asked = |to: To, purchase: PurchaseIntent| {
+        let purchase = crate::platform::MoveFor::Purchase(purchase);
+        let dashpay = fx.s.dashpay(fx.wallet);
+        let call = dashpay.shielded_move(to, DASH, "none".into(), false, None, purchase);
+        let refused = fx.engine.block_on(call).unwrap_err();
+        refused.code() == "invalid_argument"
+    };
+    assert!(asked(To::Platform, of("piggy", "7", 1)));
+    assert!(asked(To::Core, of("", "7", 1)));
+    assert!(asked(To::Core, of("piggy", "", 1)));
+    assert!(asked(To::Core, of("piggy", "7", 0)));
+    assert!(
+        !asked(To::Core, of("piggy", "7", 1)),
+        "refused for its grant"
+    );
 }
