@@ -46,6 +46,9 @@ async function unlock(page: Page) {
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 }
 
+/** Home with the wallet's balance, which a busy machine may take more than an expectation's 5 s to read after an unlock. */
+const homeShown = (page: Page) => page.getByTestId("hero").filter({ hasText: BALANCE }).waitFor();
+
 /** The text of the first few history rows on screen. */
 const rowTexts = (page: Page) => page.locator("[data-txid]").evaluateAll((els) => els.slice(0, 3).map((e) => (e as HTMLElement).innerText.split("\n").find((l) => /\d/.test(l)) ?? ""));
 
@@ -61,7 +64,7 @@ test("a launch while locked holds and reads nothing of the wallet until the unlo
   expect(asked.filter((c) => !LOCKED_CALLS.has(c))).toEqual([]);
 
   await unlock(page);
-  await expect(page.getByTestId("hero")).toContainText(BALANCE);
+  await homeShown(page);
   await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Main");
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   const rows = (await rowTexts(page)).filter(Boolean);
@@ -147,7 +150,7 @@ test("a payment that arrives between the lock event and the status read is looke
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
-  await expect(page.getByTestId("hero")).toContainText(BALANCE);
+  await homeShown(page);
 
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
   const asked = await engineLocks(page);
@@ -585,7 +588,7 @@ test("lost events while in use show the lock screen while the status read never 
 test("Home after the unlock has its hidden title focused, with no ring", async ({ page }) => {
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
-  await expect(page.getByTestId("hero")).toBeVisible();
+  await homeShown(page);
   const title = page.locator(".app-pages main h1");
   await expect(title).toHaveText("Home");
   await expect(title).toBeFocused();
