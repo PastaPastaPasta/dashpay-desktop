@@ -190,10 +190,54 @@ test("locking the wallet drops the sheet and its key", async ({ page }) => {
   await page.getByTestId("old-identity-open").click();
   await page.getByTestId("old-identity-key").fill("fixture-key-carol");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await unlock(page);
+  await expect(sheet(page)).toHaveCount(0);
+});
+
+async function unlock(page: Page) {
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.keyboard.press("Enter");
   await expect(page.getByTestId("lock-field")).toHaveCount(0);
+}
+
+for (const answer of ["done", "lost"] as const) {
+  test(`a move the lock cut off shows the username after the unlock (answer ${answer})`, async ({ page }) => {
+    const errors = await openProfile(page, "dashpay-one-username");
+    await page.getByTestId("old-identity-open").click();
+    await lookUp(page, "fixture-key-carol");
+    if (answer === "lost") await page.evaluate(() => window.__dwFixture!.fail("old_identity_transfer", "artifact"));
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("old_identity_transfer"));
+    await page.getByTestId("old-identity-move").click();
+    await expect(page.getByTestId("old-identity-move")).toHaveText("Moving…");
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+    await page.getByTestId("lock-field").waitFor();
+    await expect(sheet(page)).toHaveCount(0);
+    await release.evaluate((resume) => resume());
+    await page.waitForTimeout(300);
+    expect(await calls(page, "refresh_usernames")).toBe(0);
+    await unlock(page);
+    await expect(sheet(page)).toHaveCount(0);
+    await expect.poll(() => calls(page, "refresh_usernames")).toBe(1);
+    await expect(page.getByTestId("profile-name-row")).toHaveCount(answer === "done" ? 2 : 1);
+    expect(await calls(page, "old_identity_transfer")).toBe(1);
+    expect(errors).toEqual([]);
+  });
+}
+
+test("a key being looked up when the wallet locks shows nothing after the unlock", async ({ page }) => {
+  const errors = await openProfile(page, "dashpay-one-username");
+  await page.getByTestId("old-identity-open").click();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("old_identity_check"));
+  await lookUp(page, "fixture-key-carol");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-field").waitFor();
+  await release.evaluate((resume) => resume());
+  await unlock(page);
+  await expect(page.getByTestId("page-profile")).toBeVisible();
   await expect(sheet(page)).toHaveCount(0);
+  await page.getByTestId("old-identity-open").click();
+  await expect(page.getByTestId("old-identity-key")).toHaveValue("");
+  expect(errors).toEqual([]);
 });
 
 for (const theme of FUNCTIONAL_THEMES) {

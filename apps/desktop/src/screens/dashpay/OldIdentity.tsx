@@ -2,7 +2,7 @@
 // doesn't hold (#2095). The key is asked for, used to look up the identity's usernames and to sign
 // the move, and dropped when the sheet goes back or closes. It is never stored.
 
-import { useId, useRef, useState, type FormEvent, type RefObject } from "react";
+import { useEffect, useId, useRef, useState, type FormEvent, type RefObject } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useWallets } from "../../api/queries";
 import { useStillOpen } from "../../app/stillOpen";
@@ -10,8 +10,7 @@ import { CaptureGuard } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CopyValue, DetailRow } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
-import { settleTrade } from "../../dashpay/marketplace";
-import { checkErrorText, mayHaveMoved, moveErrorText, refusalText, type FoundOldIdentity } from "../../dashpay/oldIdentity";
+import { checkErrorText, mayHaveMoved, moveErrorText, readMovedNames, refusalText, type FoundOldIdentity } from "../../dashpay/oldIdentity";
 import { PROFILE_COPY } from "../../dashpay/profile";
 import { useT } from "../../i18n";
 
@@ -47,7 +46,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const [moved, setMoved] = useState<string | null>(null);
   const [busy, setBusy] = useState(false);
   const running = useRef(false);
-  /** A move failed: it may still have landed, so the names are read once more on closing. */
+  /** A move failed: it may still have landed, so the names are read once more as the sheet goes. */
   const unanswered = useRef(false);
   /** The names a move of which `mayHaveMoved`. */
   const unsure = useRef(new Set<string>());
@@ -82,11 +81,10 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
       return () => (check.kind === "ready" ? choose(check) : setProblem({ text: () => refusalText(check) }));
     }, (e) => () => checkErrorText(e));
   };
-  const readNames = () =>
-    void b
-      .refreshUsernames(walletId, identity)
-      .catch(() => undefined)
-      .then(() => settleTrade(queries, walletId, null));
+  const readNames = () => void readMovedNames(b, queries, walletId, identity);
+  useEffect(() => () => {
+    if (unanswered.current) void readMovedNames(b, queries, walletId, identity);
+  }, [b, queries, walletId, identity]);
   const move = (from: string, label: string) =>
     void run(async () => {
       await b.oldIdentityTransfer(walletId, identity, from, label, key.trim());
@@ -99,12 +97,9 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
       unanswered.current = true;
       const earlier = unsure.current.has(label);
       if (mayHaveMoved(e)) unsure.current.add(label);
+      if (!open.current) readNames();
       return () => moveErrorText(e, earlier);
     });
-  const close = () => {
-    if (unanswered.current) readNames();
-    onClose();
-  };
   const back = () => {
     setKey("");
     setFound(null);
@@ -119,7 +114,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
   const left = found?.names.filter((n) => n !== moved) ?? [];
   const step = moved !== null ? "done" : found ? "choose" : "key";
   return (
-    <Sheet title={t(step === "done" ? `${P}.done.title` : `${P}.title`)} width="small" testId="old-identity-sheet" focusKey={step} closable={!busy || step === "key"} returnFocus={returnFocus} onClose={close}>
+    <Sheet title={t(step === "done" ? `${P}.done.title` : `${P}.title`)} width="small" testId="old-identity-sheet" focusKey={step} closable={!busy || step === "key"} returnFocus={returnFocus} onClose={onClose}>
       {step === "done" ? (
         <div className="form-stack" data-testid="old-identity-done">
           <p className="sheet-text verbatim" role="status">
@@ -140,7 +135,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
                 {t(`${P}.done.another`)}
               </DashButton>
             )}
-            <DashButton variant="filledBlue" size="large" data-testid="old-identity-finish" data-result-action onClick={close}>
+            <DashButton variant="filledBlue" size="large" data-testid="old-identity-finish" data-result-action onClick={onClose}>
               {t(`${P}.done.done`)}
             </DashButton>
           </div>
@@ -222,7 +217,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
           </div>
           {line}
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" size="large" type="button" data-dismiss onClick={close}>
+            <DashButton variant="tintedGray" size="large" type="button" data-dismiss onClick={onClose}>
               {t("common.cancel")}
             </DashButton>
             <DashButton variant="filledBlue" size="large" type="submit" data-testid="old-identity-find" disabled={busy || key.trim() === ""}>

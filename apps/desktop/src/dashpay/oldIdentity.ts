@@ -1,10 +1,14 @@
 // Moving a username from an identity the wallet doesn't hold, with one of that identity's private
-// keys: what the check's answers and the move's refusals say.
+// keys: what the check's answers and the move's refusals say, and
+// the names read again after a move.
 
-import { hasCode } from "../api/backend";
+import type { QueryClient } from "@tanstack/react-query";
+import { hasCode, type Backend } from "../api/backend";
 import type { OldIdentityCheck } from "../api/generated/types";
+import { refusedWhileLocked, walletGateClosed, whenUnlocked } from "../api/lockGate";
 import { platformHoldText } from "../api/platformHold";
 import { t } from "../i18n";
+import { settleTrade } from "./marketplace";
 
 export type FoundOldIdentity = Extract<OldIdentityCheck, { kind: "ready" }>;
 
@@ -43,4 +47,16 @@ export function moveErrorText(e: unknown, earlier = false): string {
   if (hasCode(e, "platform.insufficient_credits")) return t("dashpay.oldIdentity.problem.credits");
   if (!earlier && (["invalid_argument", "identity.not_found", "internal"] as const).some((code) => hasCode(e, code))) return t("dashpay.oldIdentity.problem.failed");
   return t("dashpay.oldIdentity.problem.unsure");
+}
+
+/** Reads the names of `identity` that a move may have changed. A wallet that locked during the move reads them
+ * after the unlock; what waits for it holds no key. */
+export async function readMovedNames(b: Pick<Backend, "refreshUsernames">, queries: QueryClient, walletId: string, identity: string): Promise<void> {
+  await whenUnlocked();
+  try {
+    await b.refreshUsernames(walletId, identity);
+  } catch (e) {
+    if (refusedWhileLocked(e) && walletGateClosed()) return readMovedNames(b, queries, walletId, identity);
+  }
+  await settleTrade(queries, walletId, null);
 }
