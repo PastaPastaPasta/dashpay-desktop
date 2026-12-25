@@ -174,6 +174,29 @@ fn an_approval_signs_only_the_amount_the_payee_was_said_to_get() {
     assert_eq!(paid.summary().total_sent, approved.amount);
 }
 
+/// A payment is never named without what each payee gets.
+#[test]
+fn a_payment_missing_a_payees_amount_has_no_id() {
+    let network = dashcore::Network::Regtest;
+    let to = vec![pay(FOREIGN, AMOUNT), pay(&elsewhere(), AMOUNT)];
+    let recipients = validate_recipients(to, network).unwrap();
+    let id = |received: &[u64]| {
+        super::super::approval::payment_id(
+            network,
+            &WalletId([1; 32]),
+            &recipients,
+            received,
+            None,
+            &ChangeTarget::Auto,
+            None,
+        )
+    };
+    assert!(matches!(id(&[AMOUNT]), Err(EngineError::Internal(_))));
+    let named = id(&[AMOUNT, AMOUNT]).unwrap();
+    assert_eq!(id(&[AMOUNT, AMOUNT, 0]).unwrap(), named);
+    assert_ne!(id(&[AMOUNT, AMOUNT - 1]).unwrap(), named);
+}
+
 /// So does a lease made from it, and so is each payee's own amount: the
 /// same total split otherwise is another payment.
 #[test]

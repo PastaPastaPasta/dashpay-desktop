@@ -76,10 +76,11 @@ impl Digest {
 
 /// The id of a payment to `recipients` (or, with `contact`, to that contact)
 /// with `change` and a swap's `memo`. `received`: what each recipient gets,
-/// less than its amount when the fee comes out of it. The coins, the fee rate
-/// and the labels are not in it: what else they change is the fee the wallet
-/// pays, which the grant caps.
-fn payment_id(
+/// less than its amount when the fee comes out of it; a plan's other outputs
+/// may follow, and none may be missing. The coins, the fee rate and the labels
+/// are not in it: what else they change is the fee the wallet pays, which the
+/// grant caps.
+pub(super) fn payment_id(
     network: dashcore::Network,
     wallet: &WalletId,
     recipients: &[ValidRecipient],
@@ -87,7 +88,12 @@ fn payment_id(
     contact: Option<&Pair>,
     change: &ChangeTarget,
     memo: Option<&[u8]>,
-) -> [u8; 32] {
+) -> Result<[u8; 32], EngineError> {
+    if received.len() < recipients.len() {
+        return Err(EngineError::Internal(
+            "a payee's amount is missing from the payment".into(),
+        ));
+    }
     let mut d = Digest::new("payment", network, wallet);
     d.field(&(recipients.len() as u64).to_le_bytes());
     for (r, received) in recipients.iter().zip(received) {
@@ -120,7 +126,7 @@ fn payment_id(
         }
         None => d.field(b"none"),
     }
-    d.finish()
+    Ok(d.finish())
 }
 
 fn psbt_id(
@@ -146,7 +152,11 @@ impl Resolved {
     }
 
     /// The id of the payment this plan makes.
-    pub(super) fn payment_id(&self, network: dashcore::Network, wallet: &WalletId) -> [u8; 32] {
+    pub(super) fn payment_id(
+        &self,
+        network: dashcore::Network,
+        wallet: &WalletId,
+    ) -> Result<[u8; 32], EngineError> {
         payment_id(
             network,
             wallet,
@@ -166,11 +176,13 @@ impl TxDraft {
         &self,
         named: Option<[u8; 32]>,
         r: &Resolved,
-    ) -> Result<(), SendFailure> {
-        if named.is_some_and(|named| named != r.payment_id(self.network(), &self.wallet_id)) {
-            return Err(SendFailure::GrantInvalid);
+    ) -> Result<(), EngineError> {
+        match named {
+            Some(named) if named != r.payment_id(self.network(), &self.wallet_id)? => {
+                Err(SendFailure::GrantInvalid.into())
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// The terms of the payment the draft makes as it stands, for its
@@ -219,7 +231,7 @@ impl TxDraft {
                 state.contact.as_ref(),
                 &state.change,
                 state.swap_memo.as_deref(),
-            ),
+            )?,
             wallet: self.wallet_id,
             payees,
             amount: received.iter().sum(),
@@ -278,7 +290,7 @@ impl NetworkSession {
             None,
             &ChangeTarget::Auto,
             None,
-        );
+        )?;
         Ok(PaymentTerms {
             id,
             wallet,
