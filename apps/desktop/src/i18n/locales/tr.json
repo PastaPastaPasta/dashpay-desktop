@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "Bir adrese gönder",
   "pay.toAddress.label": "Etiket",
   "pay.toAddress.labelHint": "Adresle birlikte adres defterinize kaydedilir.",
+  "pay.toAddress.linkLabelHint": "Bu ad bağlantıdan geliyor ve kaydedilmez. Ad kaydetmek için kendiniz yazın.",
   "pay.toAddress.linkUsername": "Bağlantı, alıcıyı {username} olarak adlandırıyor. Ad doğrulanmadı.",
   "pay.toAddress.message": "Mesaj",
   "pay.toAddress.messageHint": "Bu cüzdanda işlemle birlikte saklanır; alıcıya gönderilmez.",

@@ -1,6 +1,6 @@
 import { expect, test } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { LINK_NAME, LINK_PAYEE, askNameless, openUri, reviewLink } from "./approvalNames";
+import { LINK_NAME, LINK_PAYEE, NOT_SAVED, SAVED, askNameless, namesInDraft, openUri, reviewLink } from "./approvalNames";
 import { seriousAxeViolations } from "./axe";
 import { shortId } from "../src/contacts/model";
 import { APP_ID, quoted } from "./connect";
@@ -19,11 +19,25 @@ test("a link's name for the payee says it is the link's, and the address stands 
   await expect(row.getByTestId("pay-confirm-label-source")).toHaveText("Name from the link, not verified");
   await fontsReady(page);
   expect(await seriousAxeViolations(page)).toEqual([]);
+  // The payment itself goes without the name, so nothing saves it to the address book.
+  expect(await namesInDraft(page)).toEqual([null]);
   await page.getByTestId("pay-confirm-cancel").click();
+  const note = page.getByTestId("pay-add-note");
+  await expect(note).toContainText(NOT_SAVED);
   await page.getByTestId("pay-label").fill("Zoé");
+  await expect(note).toContainText(SAVED);
+  await expect(note).not.toContainText(NOT_SAVED);
   await page.getByTestId("pay-continue").click();
   await expect(row).toContainText("Zoé");
   await expect(row.getByTestId("pay-confirm-label-source")).toHaveCount(0);
+  expect(await namesInDraft(page)).toEqual(["Zoé"]);
+  // Written by the user, the same words are the user's.
+  await page.getByTestId("pay-confirm-cancel").click();
+  await page.getByTestId("pay-label").fill(LINK_NAME);
+  await page.getByTestId("pay-continue").click();
+  await expect(row).toContainText(LINK_NAME);
+  await expect(row.getByTestId("pay-confirm-label-source")).toHaveCount(0);
+  expect(await namesInDraft(page)).toEqual([LINK_NAME]);
   expect(errors).toEqual([]);
 });
 
@@ -44,6 +58,7 @@ test("a payment to several marks only the link's name, and the fee's note says t
   await expect(page.getByTestId("pay-confirm-recipient-0").getByTestId("pay-confirm-label-source")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-recipient-1")).toContainText("Bob");
   await expect(page.getByTestId("pay-confirm-label-source")).toHaveCount(1);
+  expect(await namesInDraft(page)).toEqual([null, "Bob"]);
   const note = page.getByTestId("pay-confirm-subtract-many");
   await expect(note).toContainText(LINK_PAYEE);
   await expect(note).not.toContainText(LINK_NAME);
@@ -60,6 +75,22 @@ test("a name from the user's own address book is not marked", async ({ page }) =
   await page.getByTestId("pay-continue").click();
   await expect(page.getByTestId("pay-confirm-address")).toContainText(name);
   await expect(page.getByTestId("pay-confirm-label-source")).toHaveCount(0);
+  expect(await namesInDraft(page)).toEqual([name]);
+});
+
+test("a link's payment is sent without the link's name, also on Try again", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await reviewLink(page);
+  await page.evaluate(() => void (window.__dwFixture!.world.send.broadcast = "unknown"));
+  await page.getByTestId("pay-confirm-passphrase").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByTestId("pay-result-unknown")).toBeVisible();
+  expect(await namesInDraft(page)).toEqual([null]);
+  await page.evaluate(() => void (window.__dwFixture!.world.send.broadcast = "ok"));
+  await page.getByTestId("pay-result-retry").click();
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible();
+  expect(await namesInDraft(page)).toEqual([null]);
 });
 
 test("a merchant's long message scrolls inside its own box, under the wallet's sentence", async ({ page }) => {

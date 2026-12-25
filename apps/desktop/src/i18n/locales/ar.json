@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "الإرسال إلى عنوان",
   "pay.toAddress.label": "التسمية",
   "pay.toAddress.labelHint": "تُحفظ في دفتر العناوين مع العنوان.",
+  "pay.toAddress.linkLabelHint": "هذا الاسم من الرابط ولا يُحفظ. لحفظ اسم، اكتبه بنفسك.",
   "pay.toAddress.linkUsername": "يسمي الرابط المستفيد {username}. لم يتم التحقق من الاسم.",
   "pay.toAddress.message": "رسالة",
   "pay.toAddress.messageHint": "تُحفظ مع المعاملة في هذه المحفظة؛ ولا تُرسل إلى المستفيد.",

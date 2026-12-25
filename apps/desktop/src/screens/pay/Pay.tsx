@@ -190,13 +190,14 @@ export function Pay({
   };
   const [label, setLabel] = useState(prefill?.label ?? "");
   const labelOrigin = useRef<"none" | "user" | "link" | "saved">(prefill?.label ? "link" : "none");
-  /** The name a link or a scanned code gave: the review says whose word it is while the field still holds it. */
+  /** The name a link or a scanned code gave, until the user writes in the field: the review says whose word it is, and
+   * the payment goes without it, so that it is not saved to the address book as a name of the user's. */
   const [linkLabel, setLinkLabel] = useState(prefill?.label ?? "");
   const [reviewedLinkLabel, setReviewedLinkLabel] = useState("");
   const setLabelFrom = (origin: "none" | "user" | "link" | "saved", value: string) => {
     labelOrigin.current = value === "" ? "none" : origin;
     setLabel(value);
-    if (origin !== "user") setLinkLabel(origin === "link" ? value : "");
+    setLinkLabel(origin === "link" ? value : "");
     // A label or message a link or a scan filled is shown, even after the note was folded away.
     if (origin !== "user" && value !== "") setNoteOpen(null);
   };
@@ -781,7 +782,7 @@ export function Pay({
       ? { identity, contact, amount: duffs, subtractFee, note: note.trim() || null }
       : targetWalletId !== null
         ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
-        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label: linkLabel === "" ? label : "", message }) : null;
   const summed = typeof duffs === "number" && more.every((r) => r.amount !== null)
     ? [{ address: contact === null && address?.route === "core" ? address.address : null, amount: duffs, subtractFee }, ...more.map((r) => ({ address: r.recipient?.address ?? null, amount: r.amount!, subtractFee: r.subtractFee }))]
     : [];
@@ -1277,7 +1278,7 @@ export function Pay({
                             return phoneLabel ? <FormField label={t("pay.options.note")}>{(p) => field(p)}</FormField> : field();
                           })()}
                           {phoneLabel && (
-                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                            <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                               {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                             </FormField>
                           )}
@@ -1337,7 +1338,7 @@ export function Pay({
                     <>
                       {/* A username's published address is never saved to the address book under a label. */}
                       {!tip && (
-                        <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                        <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                           {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                         </FormField>
                       )}

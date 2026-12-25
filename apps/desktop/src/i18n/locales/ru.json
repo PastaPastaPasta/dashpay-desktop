@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "Отправить на адрес",
   "pay.toAddress.label": "Метка",
   "pay.toAddress.labelHint": "Сохраняется в адресной книге вместе с адресом.",
+  "pay.toAddress.linkLabelHint": "Это имя взято из ссылки и не сохраняется. Чтобы сохранить имя, введите его сами.",
   "pay.toAddress.linkUsername": "В ссылке получатель назван {username}. Это имя не проверено.",
   "pay.toAddress.message": "Сообщение",
   "pay.toAddress.messageHint": "Хранится вместе с транзакцией в этом кошельке; получателю не отправляется.",

@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "An eine Adresse senden",
   "pay.toAddress.label": "Bezeichnung",
   "pay.toAddress.labelHint": "Wird mit der Adresse in deinem Adressbuch gespeichert.",
+  "pay.toAddress.linkLabelHint": "Dieser Name stammt aus dem Link und wird nicht gespeichert. Gib zum Speichern einen eigenen ein.",
   "pay.toAddress.linkUsername": "Der Link nennt als Empfänger {username}. Der Name ist nicht verifiziert.",
   "pay.toAddress.message": "Nachricht",
   "pay.toAddress.messageHint": "Wird mit der Transaktion in dieser Wallet gespeichert, nicht an den Empfänger gesendet.",

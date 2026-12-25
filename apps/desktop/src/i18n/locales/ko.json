@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "주소로 보내기",
   "pay.toAddress.label": "라벨",
   "pay.toAddress.labelHint": "주소와 함께 주소록에 저장됩니다.",
+  "pay.toAddress.linkLabelHint": "이 이름은 링크에 담긴 것이며 저장되지 않습니다. 이름을 저장하려면 직접 입력하세요.",
   "pay.toAddress.linkUsername": "링크에 적힌 받는 사람: {username}. 이 이름은 검증되지 않았습니다.",
   "pay.toAddress.message": "메시지",
   "pay.toAddress.messageHint": "이 지갑의 거래에 보관되며 받는 사람에게는 전송되지 않습니다.",

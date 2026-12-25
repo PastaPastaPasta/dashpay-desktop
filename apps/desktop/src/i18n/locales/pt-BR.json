@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "Enviar para um endereço",
   "pay.toAddress.label": "Etiqueta",
   "pay.toAddress.labelHint": "É salva no seu livro de endereços junto com o endereço.",
+  "pay.toAddress.linkLabelHint": "Este nome vem do link e não é salvo. Para salvar um nome, digite um seu.",
   "pay.toAddress.linkUsername": "O link chama o destinatário de {username}. O nome não é verificado.",
   "pay.toAddress.message": "Mensagem",
   "pay.toAddress.messageHint": "Fica com a transação nesta carteira; não é enviada ao destinatário.",

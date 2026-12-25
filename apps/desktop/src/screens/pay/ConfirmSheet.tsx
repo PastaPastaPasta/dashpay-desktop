@@ -104,14 +104,16 @@ function coinsText(coins: Advanced): string {
   return coins.coins === "selected" ? tr("pay.confirm.selectedCoins", { count: coins.selected.length }) : USING[coins.coins];
 }
 
-/** The name beside a payee's address. One from a payment link says so: the address is what the payment goes to. */
-function PayeeLabel({ label, fromLink }: { label?: string | null; fromLink: boolean }) {
+/** The name beside a payee's address. One from a payment link (`linkLabel`) says so: the address is what the payment
+ * goes to. */
+function PayeeLabel({ label, linkLabel }: { label?: string | null; linkLabel: string }) {
   const t = useT();
-  if (!label) return null;
+  const name = linkLabel || label;
+  if (!name) return null;
   return (
     <>
-      <span className="confirm-label verbatim">{label}</span>
-      {fromLink && (
+      <span className="confirm-label verbatim">{name}</span>
+      {linkLabel !== "" && (
         <span className="confirm-label-source" data-testid="pay-confirm-label-source">
           {t("pay.confirm.linkLabel")}
         </span>
@@ -1072,14 +1074,14 @@ export function ConfirmSheet({
           ) : many && received ? (
             many.map((r, i) => (
               <DetailRow key={r.address} label={i === 0 ? t("pay.confirm.recipients", { count: many.length }) : ""} testId={`pay-confirm-recipient-${i}`}>
-                <PayeeLabel label={r.label} fromLink={i === 0 && r.label === linkLabel} />
+                <PayeeLabel label={r.label} linkLabel={i === 0 ? linkLabel : ""} />
                 <span className="address-full">{compact ? <AddressLine address={r.address} /> : r.address}</span>
                 <AmountText text={shown.exact(received[i])} unitName={unit} glyph={false} />
               </DetailRow>
             ))
           ) : (
             <DetailRow label={t("pay.confirm.payTo")} testId="pay-confirm-address">
-              <PayeeLabel label={recipient.label} fromLink={recipient.label === linkLabel} />
+              <PayeeLabel label={recipient.label} linkLabel={linkLabel} />
               <span className="address-full">{compact ? <AddressLine address={recipient.address} /> : recipient.address}</span>
             </DetailRow>
           )}

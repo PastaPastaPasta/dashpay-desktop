@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "向地址发送",
   "pay.toAddress.label": "标签",
   "pay.toAddress.labelHint": "与地址一起保存到您的地址簿。",
+  "pay.toAddress.linkLabelHint": "此名称来自链接，不会保存。如需保存名称，请自行输入。",
   "pay.toAddress.linkUsername": "链接中的收款人名为 {username}。该名称未经验证。",
   "pay.toAddress.message": "留言",
   "pay.toAddress.messageHint": "与交易一起保存在此钱包中；不会发送给收款人。",

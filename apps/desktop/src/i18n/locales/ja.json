@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "アドレスへ送金",
   "pay.toAddress.label": "ラベル",
   "pay.toAddress.labelHint": "アドレスと一緒にアドレス帳に保存されます。",
+  "pay.toAddress.linkLabelHint": "この名前はリンク内のもので、保存されません。名前を保存するには、自分で入力してください。",
   "pay.toAddress.linkUsername": "リンクは受取人を{username}としています。この名前は検証されていません。",
   "pay.toAddress.message": "メッセージ",
   "pay.toAddress.messageHint": "このウォレットに取引と一緒に保存されます。受取人には送信されません。",

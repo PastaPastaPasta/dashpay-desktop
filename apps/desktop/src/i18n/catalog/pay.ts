@@ -222,6 +222,8 @@ export const pay = {
     addressBook: "Address book…",
     label: "Label",
     labelHint: "Saved to your address book with the address.",
+    /** Instead of `labelHint`, while the field holds the name a payment link or a scanned code gave. */
+    linkLabelHint: "This name comes from the link and isn't saved. To save a name, write your own.",
     message: "Message",
     messageHint: "Kept with the transaction in this wallet; not sent to the payee.",
     reviewPsbt: "Review PSBT",

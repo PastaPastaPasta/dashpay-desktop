@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "Wyślij na adres",
   "pay.toAddress.label": "Etykieta",
   "pay.toAddress.labelHint": "Zapisywana w książce adresowej razem z adresem.",
+  "pay.toAddress.linkLabelHint": "Ta nazwa pochodzi z linku i nie jest zapisywana. Aby zapisać nazwę, wpisz własną.",
   "pay.toAddress.linkUsername": "Link podaje odbiorcę: {username}. Ta nazwa nie jest zweryfikowana.",
   "pay.toAddress.message": "Wiadomość",
   "pay.toAddress.messageHint": "Zapisywana z transakcją w tym portfelu; nie jest wysyłana do odbiorcy.",

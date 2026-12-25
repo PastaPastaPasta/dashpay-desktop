@@ -6054,6 +6054,7 @@
   "pay.toAddress.form": "Envoyer à une adresse",
   "pay.toAddress.label": "Libellé",
   "pay.toAddress.labelHint": "Enregistré dans votre carnet d’adresses avec l’adresse.",
+  "pay.toAddress.linkLabelHint": "Ce nom est tiré du lien et n’est pas enregistré. Pour enregistrer un nom, saisissez-en un vous-même.",
   "pay.toAddress.linkUsername": "Le lien désigne le bénéficiaire {username}. Ce nom n’est pas vérifié.",
   "pay.toAddress.message": "Message",
   "pay.toAddress.messageHint": "Conservé avec la transaction dans ce portefeuille ; non envoyé au bénéficiaire.",
