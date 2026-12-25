@@ -183,10 +183,13 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
         expect(sent.match(/role="alert"/g)).toHaveLength(1);
         expect(sent).not.toContain('data-testid="registration-pay"');
         expect(sent).toContain('data-testid="registration-choose-another"');
-        // One known to come before a payment says no more than the closed vote does.
+        // One known to come before a payment says no more than the closed vote does: nothing was pressed since it closed.
         const unpaid = confirm(mode, source, { code: "vault.locked", message: "", data: null });
         expect(unpaid.match(/data-testid="registration-(error|vote-closed)"/g)).toEqual(['data-testid="registration-error"']);
-        expect(unpaid.includes("Nothing was paid")).toBe(closed === "name.contest_open");
+        for (const html of [unpaid, confirm(mode, source)]) {
+          expect(html).toContain(`>${text}<`);
+          expect(html).not.toContain("Nothing was paid");
+        }
       }
   });
 
@@ -233,11 +236,12 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
     for (const gone of ["registration-shortfall", "registration-shielded-block", "registration-quote-failed", "registration-top-up", "registration-cost", "registration-from", "registration-pay-with"])
       expect(html, gone).not.toContain(`data-testid="${gone}"`);
-    // The network's own answer says the same, with no start refused.
+    // The network's own answer, with no start refused, leaves out what was paid: no window knows all that was pressed.
+    const unasked = html.replace(" Nothing was paid.", "");
     mock.voteClosed = "name.contest_open";
-    expect(confirm(mode, source, null, temporary)).toBe(html);
+    expect(confirm(mode, source, null, temporary)).toBe(unasked);
     // The refusal that was there first says less.
-    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(html);
+    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(unasked);
   });
 
   it("a start under way decides itself: Confirm stays as it is until it answers", () => {

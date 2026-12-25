@@ -2,7 +2,7 @@ import { setDash, setShielded, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -222,7 +222,7 @@ for (const [what, quoteFails] of [["can pay", false], ["can't be read", true]] a
     await setShielded(page, { quoteFails: true });
     await voteIs(page, "wilma", "closed");
     await namesChanged(page);
-    await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+    await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
     for (const id of ["registration-source", "registration-cost", "registration-quote-failed", "registration-pay", "registration-receive"]) await expect(page.getByTestId(id)).toHaveCount(0);
     expect(await page.evaluate(() => window.__dwFixture!.calls.includes("start_registration"))).toBe(false);
   });

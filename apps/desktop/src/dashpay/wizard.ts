@@ -12,6 +12,7 @@ import { Model } from "../onboarding/model";
 import { GrantModel, namedElsewhere, type NamedRequest } from "../tools/grant";
 import type { StepSummary } from "../components/stepSummary";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
+import { homographSafe } from "./instantOffer";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
 import { continuesUnsigned, isExistingNamePair, mayHavePaid } from "./registration";
 import { QUOTE_REQUEST } from "./status";
@@ -154,6 +155,11 @@ export class RegistrationWizard extends Model {
   /** The last error before `error` that may mean a payment. A press cancelled at the passphrase, or refused before it paid,
    * says nothing of the one before it, so this stays until Confirm is left or a call ends well (`sent`). */
   #before: unknown = null;
+  /** The names a press may have paid for, as the network compares them, until a call for one ends well. Leaving a step or
+   * the wizard, or going from a claim to Join, forgets none. */
+  readonly #maybePaid = new Set<string>();
+  /** The name the last call was for. */
+  #pressed = "";
   /** `registration.in_progress` past wedged fundings (m4 §2.2): the blockers the user is asked
    * to start past, each one the engine named so far. */
   wedge: string[] | null = null;
@@ -384,12 +390,13 @@ export class RegistrationWizard extends Model {
           return this.fromShielded ? outsideShieldedSpend(this.walletId, () => start().then((d) => (shieldedRegistrationStarted(this.walletId, d), d))) : start();
         }, named);
         if (draft !== null) this.#started(draft);
+        return draft !== null;
       } catch (e) {
         // The refused quote is never paid again: Pay waits for one read since.
         if (hasCode(e, "registration.quote_changed")) this.requoteAt = Date.now();
         throw e;
       }
-    });
+    }, request.label);
   }
 
   /** The wedge copy was confirmed: start past every blocker named so far. */
@@ -413,7 +420,7 @@ export class RegistrationWizard extends Model {
       if (continuesUnsigned(row)) {
         await spend(() => this.api.resumeRegistration(this.walletId, row.draft, null));
         this.draft = row.draft;
-        return;
+        return true;
       }
       // A claim row's grant is the row's (D20): its invitation's quote refuses a claim that landed.
       // A Platform-funded row's too: a quote of its addresses refuses while its payment
@@ -424,7 +431,8 @@ export class RegistrationWizard extends Model {
       const said = this.describe.resume?.(row, grant);
       const done = await this.#withGrant(grant, (g) => spend(() => this.api.resumeRegistration(this.walletId, row.draft, g.id)).then(() => true), said && namedElsewhere(said));
       if (done) this.draft = row.draft;
-    });
+      return done === true;
+    }, row.label);
   }
 
   /** Choose another username (R6, R7, R10): an unfinished row is discarded first, and only while
@@ -502,7 +510,8 @@ export class RegistrationWizard extends Model {
         this.named = { label, result: outcome };
         this.step = null;
       }
-    });
+      return outcome !== null;
+    }, label);
   }
 
   /** The error shown goes, and one it stood in front of that may mean a payment is shown again. */
@@ -517,6 +526,12 @@ export class RegistrationWizard extends Model {
    * whatever becomes of the vote. */
   get sent(): unknown {
     return mayHavePaid(this.error, this.mode.kind === "credits" && this.temporaryLabel === null) ? this.error : this.#before;
+  }
+
+  /** Whether "Nothing was paid" is true to say: the last press was refused with `code`, and no press before it for that name
+   * may have paid. A vote that closes with nothing pressed says nothing of money. */
+  refusedUnpaid(code: AppError["code"]): boolean {
+    return hasCode(this.error, code) && !this.#maybePaid.has(this.#pressed);
   }
 
   /** The step was left, and what was said on it goes. */
@@ -541,17 +556,21 @@ export class RegistrationWizard extends Model {
     return got ? got.value : null;
   }
 
-  /** One call at a time; its refusal is kept for the screen. */
-  async #call(kind: RunningCall, run: () => Promise<void>) {
+  /** One call at a time; its refusal is kept for the screen. `label`: the name it may pay for; `run` then answers whether it
+   * ended well. */
+  async #call(kind: RunningCall, run: () => Promise<boolean | void>, label = "") {
     if (this.running) return;
     this.running = kind;
+    const name = homographSafe(label);
+    this.#pressed = name;
     this.#before = this.sent;
     this.error = null;
     this.changed();
     try {
-      await run();
+      if (await run()) this.#maybePaid.delete(name);
       if (this.error === null) this.#before = null;
     } catch (e) {
+      if (name !== "" && mayHavePaid(e, kind !== "start")) this.#maybePaid.add(name);
       const draft = hasCode(e, "registration.in_progress") && e.data?.kind === "draft" ? e.data.draft : null;
       if (draft !== null && kind === "start") await this.#inProgress(draft, e);
       else if (hasCode(e, "registration.identity_found")) {

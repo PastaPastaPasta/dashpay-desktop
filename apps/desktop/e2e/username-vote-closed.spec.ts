@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, NOTHING_PAID, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -230,7 +230,7 @@ test("a name typed mid-sync whose vote closes on the source step: no Dash is ask
   await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "short");
   await expect(page.getByTestId("registration-no-funds")).toContainText("Add");
   await closesSoon(page, "wilma");
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED, { timeout: 15_000 });
   for (const gone of ["registration-no-funds", "registration-receive", "registration-source-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
   await page.getByTestId("registration-choose-another").click();
   await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);

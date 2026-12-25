@@ -96,14 +96,15 @@ export function InstantConfirmation({ label }: { label: string | null }) {
   return <p className="registration-line verbatim" data-testid="registration-confirm-instant">{INSTANT_COPY.confirm(label)}</p>;
 }
 
-/** The last call's refusal (`error`: another one); a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
+/** The last call's refusal (`error`: another one; a vote closed with nothing pressed says nothing of money); a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
  * the Platform balance (`fromPlatform`: the wizard's source, or the row's) in that balance's. */
 export function ErrorLine({ wiz, inputs, error = wiz.error, claim = false, fromPlatform = wiz.fromPlatform }: { wiz: RegistrationWizard; inputs: StatusInputs; error?: unknown; claim?: boolean; fromPlatform?: boolean }) {
   useT();
   if (error === null) return null;
+  const unpaid = !hasCode(error, "name.contest_open") || wiz.refusedUnpaid("name.contest_open");
   return (
     <p className="registration-error" role="alert" data-testid="registration-error">
-      {claim || wiz.mode.kind === "invitation" ? claimErrorText(error, inputs.amount) : startErrorText(error, inputs.amount, inputs.discreet, fromPlatform, wiz.identityOnly)}
+      {!unpaid ? t("dashpay.registration.availability.voteClosed") : claim || wiz.mode.kind === "invitation" ? claimErrorText(error, inputs.amount) : startErrorText(error, inputs.amount, inputs.discreet, fromPlatform, wiz.identityOnly)}
     </p>
   );
 }
@@ -703,8 +704,8 @@ export function useStepVote(wiz: RegistrationWizard, walletId: string, network: 
   return { voteFor: vote.left, closed };
 }
 
-/** Why nobody pays for this name any more. Beside an error that may mean a payment it says nothing of money, and that error
- * stays the one alert. */
+/** Why nobody pays for this name any more, with "Nothing was paid" only as the answer to a press (`ErrorLine`). Beside an
+ * error that may mean a payment it says nothing of money, and that error stays the one alert. */
 export function VoteClosedLine({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
   const refusal = { code: closed, message: "", data: null } satisfies AppError;
   if (wiz.sent === null) return <ErrorLine wiz={wiz} inputs={inputs} error={refusal} />;

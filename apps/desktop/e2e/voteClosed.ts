@@ -174,7 +174,7 @@ export async function closesByItselfAtConfirm(page: Page, press: Press, opts: { 
   await opts.then?.();
   const asked = await lookups(page);
   await closesSoon(page, "wilma");
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED, { timeout: 15_000 });
   expect(await lookups(page)).toBeGreaterThanOrEqual(asked + 2);
   for (const gone of ["registration-pay", "registration-top-up", "registration-cost", "registration-shortfall", "registration-quote-failed", "registration-from", "registration-confirm-contested", "registration-confirm-instant", "claim-paid", "claim-recipient", "topup-sheet"])
     await expect(page.getByTestId(gone), gone).toHaveCount(0);
@@ -229,7 +229,7 @@ export async function closedOutlivesTheNetwork(page: Page, press: Press) {
   await another.focus();
   await offline(page, true);
   await readAgain();
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   for (const gone of ["registration-pay", "registration-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
   await expect(another).toBeFocused();
   await press("registration-choose-another");
@@ -293,11 +293,11 @@ export async function goneAtConfirm(page: Page, press: Press, pay: () => Promise
   await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
   await voteIs(page, "wilma", "closed");
   await namesChanged(page);
-  await says(NOTHING_PAID)();
+  await says(CLOSED)();
   await late.evaluate((f) => f());
   await page.waitForTimeout(300);
-  await outlivesTheStep(page, says(NOTHING_PAID));
-  for (const [now, text] of [["closed", NOTHING_PAID], ["taken", TAKEN], ["closed", NOTHING_PAID], ["blocked", BLOCKED]] as const) {
+  await outlivesTheStep(page, says(CLOSED));
+  for (const [now, text] of [["closed", CLOSED], ["taken", TAKEN], ["closed", CLOSED], ["blocked", BLOCKED]] as const) {
     await voteIs(page, "wilma", now);
     await namesChanged(page);
     await says(text)();
@@ -376,8 +376,8 @@ export async function refusedThenAnother(page: Page, press: Press, pay: () => Pr
 const MAY_BE_SENT = "It may have been sent. Check Activity before you try again.";
 
 /** What was sent from Confirm may have been paid for: that stays on screen, as the one alert, whatever becomes of the vote,
- * and nothing there says that nothing was paid. It goes where it always did, as Confirm is left for the name. `fit`: in
- * every language, too. From the name step. */
+ * and nothing there says that nothing was paid. It goes where it always did, as Confirm is left for the name; that nothing
+ * was paid isn't said for this name after it either. `fit`: in every language, too. From the name step. */
 export async function mayBeSentStays(page: Page, press: Press, pay: () => Promise<void>, command: "register_name" | "start_registration", fit = false) {
   const confirm = page.getByTestId("registration-confirm");
   const error = page.getByTestId("registration-error");
@@ -434,6 +434,23 @@ export async function mayBeSentStays(page: Page, press: Press, pay: () => Promis
   await expect(error).toHaveText(MAY_BE_SENT);
   await press("registration-choose-another");
   await expect(line(page)).toHaveText(CLOSED);
+  // On to Confirm again, where the vote closes with nothing pressed, and then as the answer to a press.
+  await becomes("open");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await press("instant-offer-decline");
+  for (const pressed of [false, true]) {
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await expect(error).toHaveCount(0);
+    if (pressed) {
+      await voteIs(page, "wilma", "closed");
+      await pay();
+    } else await becomes("closed");
+    await expect(error).toHaveText(CLOSED);
+    await expect(confirm).not.toContainText("Nothing was paid");
+    await expect(page.getByTestId("registration-pay")).toHaveCount(0);
+    await becomes("open");
+  }
 }
 
 /** The network's next answer after a refusal is word for word the one from before it: Confirm is as it was, with nothing
@@ -526,7 +543,7 @@ export async function closedOutlivesTheNameStep(page: Page) {
 export async function goneAtThePaymentStep(page: Page, press: Press) {
   const step = page.getByTestId("registration-pay-with");
   const pick = step.locator("input[type=radio]:enabled, .dash-button:enabled").first();
-  for (const [now, text] of [["closed", NOTHING_PAID], ["taken", TAKEN], ["blocked", BLOCKED]] as const) {
+  for (const [now, text] of [["closed", CLOSED], ["taken", TAKEN], ["blocked", BLOCKED]] as const) {
     await voteIs(page, "wilma", "open");
     await namesChanged(page);
     await expect(step).not.toHaveAttribute("data-kind", "closed");
@@ -594,7 +611,7 @@ export async function refusedBeforeASource(page: Page, press: Press, asks: () =>
   await closeVote(page, "wilma");
   await namesChanged(page);
   await expect(step).toHaveAttribute("data-kind", "closed");
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   await expect(sources).toHaveCount(0);
   await press("registration-choose-another");
   await expect(line(page)).toHaveText(CLOSED);
@@ -652,7 +669,7 @@ export async function closesUnderTheWedge(page: Page, press: Press, pay: () => P
   await closeVote(page, "wilma");
   await namesChanged(page);
   await expect(wedge).toHaveCount(0);
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
   await press("registration-choose-another");
   await type(page, "wilma-77");

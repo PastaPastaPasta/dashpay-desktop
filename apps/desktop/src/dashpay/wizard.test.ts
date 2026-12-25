@@ -210,6 +210,72 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ named: { label: "bob-77" }, error: null, sent: null });
   });
 
+  it("nothing was paid only where the last press was refused for the name and none before it may have paid, whatever was left, closed or claimed since", async () => {
+    const maySent = appError("platform.broadcast_unknown");
+    const gone = appError("name.contest_open");
+    const ways = {
+      start: { mode: { kind: "core" }, call: "startRegistration" },
+      claim: { mode: { kind: "invitation", linkId: "L", contestedAllowed: true, inviter: null }, call: "startRegistration" },
+      name: { mode: { kind: "credits", identity: "ID", extra: true }, call: "registerName" },
+    } as const;
+    type Way = keyof typeof ways;
+    for (const first of Object.keys(ways) as Way[]) {
+      const { wiz, api } = setup();
+      const to = (way: Way, label: string) => {
+        wiz.begin(ways[way].mode);
+        wiz.setLabel(label);
+        wiz.next();
+      };
+      const press = () => (wiz.mode.kind === "credits" ? wiz.registerName("ID", { maxDuffs: 0, maxCredits: "2000000000" }) : wiz.confirm(quote("x")));
+      const refused = async (way: Way) => {
+        api[ways[way].call].mockRejectedValueOnce(gone);
+        await press();
+        expect(wiz.error).toBe(gone);
+        return wiz.refusedUnpaid("name.contest_open");
+      };
+      to(first, "wilma");
+      // Nothing pressed yet: the vote may close, and nothing is said of money.
+      expect(wiz.refusedUnpaid("name.contest_open"), first).toBe(false);
+      expect(await refused(first), first).toBe(true);
+      api[ways[first].call].mockRejectedValueOnce(maySent);
+      await press();
+      expect(wiz, first).toMatchObject({ error: maySent, sent: maySent });
+      wiz.back();
+      wiz.next();
+      expect(wiz, first).toMatchObject({ error: null, sent: null });
+      expect(wiz.refusedUnpaid("name.contest_open"), first).toBe(false);
+      expect(await refused(first), `${first}, left and come back`).toBe(false);
+      wiz.close();
+      // However else the name is asked for, and as the network compares it.
+      for (const way of Object.keys(ways) as Way[]) {
+        to(way, "W1LMA");
+        expect(await refused(way), `${first}, then ${way}`).toBe(false);
+        to(way, "xena");
+        expect(await refused(way), `${first}, another name by ${way}`).toBe(true);
+      }
+      // A press the user cancels at the passphrase ends nothing.
+      to("start", "wilma");
+      vi.spyOn(wiz.grants, "withGrant").mockResolvedValueOnce(null);
+      await press();
+      expect(await refused("start"), `${first}, cancelled`).toBe(false);
+      await press();
+      expect(wiz, first).toMatchObject({ step: null, error: null });
+      to("start", "wilma");
+      expect(await refused("start"), `${first}, ended well`).toBe(true);
+    }
+    // A registration that went on may have paid for it too.
+    const { wiz, api } = setup();
+    api.resumeRegistration.mockRejectedValueOnce(maySent);
+    await wiz.resume(row({ draft: "reg-1", label: "wilma" }));
+    wiz.close();
+    wiz.begin({ kind: "core" });
+    wiz.setLabel("wilma");
+    wiz.next();
+    api.startRegistration.mockRejectedValueOnce(gone);
+    await wiz.confirm(quote("x"));
+    expect(wiz.refusedUnpaid("name.contest_open")).toBe(false);
+  });
+
   it("a start that shows another screen leaves behind that one before it may have paid", async () => {
     const maySent = appError("platform.broadcast_unknown");
     const other = appError("registration.in_progress", { kind: "draft", draft: "reg-1" });
