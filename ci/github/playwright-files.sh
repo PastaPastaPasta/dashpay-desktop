@@ -30,7 +30,7 @@ if [[ $mode == targeted ]]; then
     printf '%s\n' "${specs[@]}"
   else
     for i in "${!specs[@]}"; do
-      (( i % shards + 1 == shard )) && printf '%s\n' "${specs[i]}"
+      (( (i + 1) % shards + 1 == shard )) && printf '%s\n' "${specs[i]}"
     done
   fi
   exit 0

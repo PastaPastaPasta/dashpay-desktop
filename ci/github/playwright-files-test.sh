@@ -32,11 +32,13 @@ git config user.name selector-test
 git config user.email selector-test@example.invalid
 printf 'base\n' > apps/desktop/e2e/home.spec.ts
 printf 'base\n' > apps/desktop/e2e/other.spec.ts
+printf 'base\n' > apps/desktop/e2e/scenarios.spec.ts
 printf 'phone\n' > apps/desktop/e2e/mobile/phone.spec.ts
 git add .
 git commit -qm base
 printf 'changed\n' > apps/desktop/e2e/home.spec.ts
 printf 'new\n' > apps/desktop/e2e/new.spec.ts
+printf 'changed\n' > apps/desktop/e2e/scenarios.spec.ts
 git add .
 git commit -qm change
 targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 1)
@@ -47,8 +49,8 @@ targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright
 echo "ok: targeted specs plus smoke from apps/desktop"
 targeted_one=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 2)
 targeted_two=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 2 2)
-[[ "$targeted_one" == *e2e/scenarios.spec.ts* && "$targeted_one" == *e2e/screens.spec.ts* && "$targeted_two" != *e2e/scenarios.spec.ts* ]] || {
-  echo "FAIL: two-shard targeted split did not keep smoke on shard 1" >&2
+[[ "$targeted_one" == *e2e/scenarios.spec.ts* && "$targeted_one" == *e2e/new.spec.ts* && "$targeted_two" == *e2e/home.spec.ts* && "$targeted_two" != *e2e/scenarios.spec.ts* ]] || {
+  echo "FAIL: two-shard targeted split did not keep smoke on shard 1 and a changed spec on shard 2" >&2
   exit 1
 }
 echo "ok: targeted two-shard split"
