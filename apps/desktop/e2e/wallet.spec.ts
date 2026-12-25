@@ -608,7 +608,7 @@ test.describe("Pay", () => {
     for (const [state, patch, says] of [
       ["locked", { userLocked: true, spendable: false }, "Locked"],
       ["reserved", { reserved: true, spendable: false }, "Reserved by a payment in progress"],
-      ["a CoinJoin coin", { coinjoinDenominated: true, coinjoinRounds: 4 }, "4 mixing rounds"],
+      ["a CoinJoin coin", { coinjoinDenominated: true, coinjoinRounds: 4 }, "CoinJoin coin"],
       ["spent", null, null],
     ] as const)
       for (const amount of ["0.1", ""])
@@ -806,11 +806,25 @@ test.describe("Pay", () => {
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).check();
     await expect(page.getByText("Available (selected coins): 0.50 tDASH")).toBeVisible();
     expect(await seriousAxeViolations(page)).toEqual([]);
-    // A CoinJoin coin is no Selected coin for the engine (`send.outpoint_unavailable`): no figure, the reason.
+    // A coin on the CoinJoin account is no Selected coin for the engine (`send.outpoint_unavailable`): not offered.
+    for (const amount of ["0.100001", "1.00001"]) {
+      const row = page.getByTestId("coin-table").locator("tbody tr").filter({ has: page.getByRole("cell", { name: amount, exact: true }) });
+      await expect(row.locator("input")).toBeDisabled();
+      await expect(row).toContainText("CoinJoin coin");
+    }
+    // On an ordinary account (after a restore) the same coin is.
+    await world(page, (w) => {
+      const { txid, vout } = w.wallets[0].coins.find((c) => c.amount === 10_000_100)!.outpoint;
+      w.coinjoin.restoredOutpoints = [`${txid}:${vout}`];
+    });
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const { walletId, balances } = f.world.wallets[0].summary;
+      f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId, balances: balances! });
+    });
     await page.getByRole("checkbox", { name: /^Use 0\.50 / }).uncheck();
     await page.getByRole("checkbox", { name: /^Use 0\.100001 / }).check();
-    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin is no longer available. Choose the coins again.");
-    await expect(page.getByText(/^Available/)).toHaveCount(0);
+    await expect(page.getByText("Available (selected coins): 0.10 tDASH")).toBeVisible();
   });
 
   test("a refusal under Selected coins gives no normal-payment or mixing advice (PAY-MIX r1)", async ({ page }) => {

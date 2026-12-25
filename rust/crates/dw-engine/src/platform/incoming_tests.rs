@@ -857,3 +857,54 @@ fn a_held_move_beside_its_cancel_stays_listed() {
     (w.moves[0].state, w.moves[0].can_land) = (State::Failed, false);
     assert!(w.ids().is_empty());
 }
+
+/// #2688: a move made for a gift card payment is arriving until the coin
+/// list may spend its payout: not while the unlock is unmined and not known
+/// as the wallet's own. Of two orders of one amount each has its own move.
+#[test]
+fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
+    let link = |order: &str| PurchaseLink {
+        purchase: PurchaseIntent {
+            provider: "piggy".into(),
+            order: order.into(),
+            duffs: 1_990_000,
+        }
+        .into(),
+        script: hex::encode(core().as_bytes()),
+        credits: 2 * C * 1_000_000,
+        at: AT,
+    };
+    let links = HashMap::from([([1; 32], link("a")), ([2; 32], link("b"))]);
+    let mut withdrawals: Vec<OwnWithdrawal> = [3, 1, 2]
+        .map(|n| withdrawal(n, 2 * C * 1_000_000))
+        .into_iter()
+        .collect();
+    withdrawals[0].credits = 5 * C * 1_000_000;
+    withdrawals[0].duffs = 5_000_000;
+    withdrawals[2].at = AT + 1;
+    let read = |unlocks: Vec<(Unlock, Standing)>, own: &[u8]| -> Vec<(bool, String)> {
+        let own = (own.iter())
+            .map(|n| Txid::from_byte_array([*n; 32]))
+            .collect();
+        purchase_moves(&[], &withdrawals, (unlocks, &own), &links)
+            .into_iter()
+            .map(|(purchase, made)| {
+                assert_eq!((made.duffs, made.brings), (1_990_000, 2_000_000 - CORE_FEE));
+                (made.arriving, purchase.order.clone())
+            })
+            .collect()
+    };
+    let of = |arriving: [bool; 2]| {
+        let orders = [order_hash("piggy", "a"), order_hash("piggy", "b")];
+        arriving.into_iter().zip(orders).collect::<Vec<_>>()
+    };
+    let paid = |n: u8| unlock(n, 2_000_000 - CORE_FEE);
+    assert_eq!(read(vec![], &[]), of([true, true]));
+    let unmined = vec![(paid(1), Standing::Minable)];
+    assert_eq!(read(unmined.clone(), &[]), of([true, true]));
+    assert_eq!(read(unmined, &[1]), of([false, true]));
+    let settled = vec![(paid(1), Standing::Settled)];
+    assert_eq!(read(settled, &[]), of([false, true]));
+    let both = vec![(paid(1), Standing::Settled), (paid(2), Standing::Settled)];
+    assert_eq!(read(both, &[]), of([false, false]));
+}

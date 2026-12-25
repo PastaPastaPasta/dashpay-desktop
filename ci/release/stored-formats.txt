@@ -80,6 +80,8 @@ rust/crates/dw-app/src/api/gift_cards/mod.rs type:GiftInvoice
 rust/crates/dw-app/src/phrase_backup.rs type:Stored
 rust/crates/dw-engine/src/masternodes/shared/dissolve.rs type:DissolveRecord
 rust/crates/dw-engine/src/masternodes/shared/key_change.rs type:Funded
+rust/crates/dw-engine/src/platform/incoming.rs type:MovePurchase
+rust/crates/dw-engine/src/platform/incoming.rs type:PurchaseLink
 rust/crates/dw-engine/src/platform/platform_moves.rs type:Baseline
 rust/crates/dw-engine/src/platform/platform_moves.rs type:FromShieldedRecord
 rust/crates/dw-engine/src/platform/platform_moves.rs type:FundRecord

@@ -40,6 +40,26 @@ Only confirmed absence enables choosing a username. A failed ownership lookup as
 to retry rather than reporting an empty result. The normal owned-name selection picks
 the first name when there is no preferred name. Choosing a new username later uses the same identity.
 
+### With a private key of the old identity (#2095)
+
+A user who kept a raw key but not the old wallet moves the username from here: **Use a private key**, under the
+identity ID on the ready screen and under the usernames in My profile (a phone's Usernames sheet), with or without a
+username already. The sheet takes one key (WIF or hex), finds its identity on Platform by the key's hash, lists the
+usernames that identity owns, and signs the DPNS transfer to this wallet's identity with that key.
+
+- **One use, never stored.** Importing identity keys was considered in #2095 and declined: identity keys here are
+  derived from the phrase for each signature, so kept ones would need vault storage and a second signing path, and the
+  phrase would not restore them.
+- **Only the name moves.** The old identity keeps its balance, contacts and profile, and pays the fee. The sheet says so
+  before the key is asked for and again before the move.
+- **Only a wallet with its keys.** A watch-only wallet, or one recovered without its phrase, couldn't manage a username
+  that arrived, so it gets no offer and the engine refuses it.
+- **No PIN step.** The wallet signs and spends nothing; the pasted key is the authority. The engine takes only an
+  identity of this wallet as the recipient.
+- **Which key.** Platform takes a username transfer from a High or Critical authentication key. The Master key, a
+  transfer key, a disabled or expired one, and one bound to another contract are each refused before anything is signed.
+- **A lost answer** is settled by a proved read of the owner, so trying again never moves a name twice.
+
 ## The engine's states (inventory)
 
 `RegistrationStatus` (m4 §2.2, §3) gives each row's `phase`, `waiting`, `failure`, `fundsCommitted`, `holdsKey`,

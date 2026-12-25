@@ -139,6 +139,8 @@ export interface World {
   phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
+  /** Those of wallets left without keys by a start over: typed again, each gives its own wallet its keys back. */
+  sealedPhrases?: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
   /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */
@@ -1777,8 +1779,9 @@ const SCENARIOS = {
     w.dashpay.addresses = "failed";
     return w;
   },
-  /** Platform's start stopped short while the Dash network, which it needs, still syncs. */
-  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }), sync: syncing() }),
+  /** Platform's start ended unanswered before the Dash network's masternode list: the engine runs it
+   * again once that is in, and says so (`dashpay_startup`). */
+  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "waitingForNetwork" }), sync: syncing() }),
   /** Shielded's sync status cannot be read: the bar says so, never Synced. */
   "shielded-sync-unread": (t) => {
     const w = base(t);
@@ -1805,6 +1808,24 @@ const SCENARIOS = {
     const w = base(t);
     w.pending.shielded!.pendingShields = [{ txid: "c0ffee01".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: true }];
     lockedFromCore(w, 50_000_000);
+    return w;
+  },
+  /** Two payments whose Dash was used, with no sign that it arrived: one to a username, one to an address. */
+  "shielded-payment-unconfirmed": (t) => {
+    const w = base(t);
+    const paid = { proved: true, consumptionUnknown: true, used: true, recipient: "tdash1z" + "p".repeat(76) };
+    w.pending.shielded!.pendingShields = [
+      { txid: "c0ffee05".repeat(8), duffs: 50_000_000, recipientUser: { identity: IDENTITY.bob, username: "bob", displayName: null, avatarUrl: null }, ...paid },
+      { txid: "c0ffee06".repeat(8), duffs: 25_000_000, ...paid },
+    ];
+    const at = Math.floor(FIXTURE_NOW.getTime() / 1000) - 600;
+    w.wallets[0].rows = [
+      ...w.pending.shielded!.pendingShields.map((p): TxRow => ({
+        txid: p.txid, recordIndex: 0, txType: "assetLock", category: "sent", status: { kind: "confirmed", confirmations: 4, instantLocked: true, chainLocked: true, maturesIn: null }, timestamp: at, blockHeight: 1_200_400, amount: -(p.duffs + 226), fee: 226, address: null, label: null, purpose: { kind: "shieldPayment", activityId: null }, ...(p.recipientUser ? { counterparty: p.recipientUser } : {}), countsTowardBalance: true, involvesWatchOnly: false,
+      })),
+      ...w.wallets[0].rows,
+    ];
+    lockedFromCore(w, 75_000_000);
     return w;
   },
   /** A spend of unknown result whose record was lost (DEC-1057): sends and moves need a confirmation. */

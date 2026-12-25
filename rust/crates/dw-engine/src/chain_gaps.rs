@@ -6,19 +6,19 @@
 //! wrong later.
 //!
 //! One look at all of dash-spv's files, at the first start with this code and
-//! before dash-spv opens them, finds what is left. A wallet scanned past an
-//! empty place goes back to just below it. The filters from there up are
-//! deleted and fetched again. With one among the headers all chain data goes,
-//! as in a reset: dash-spv would delete it too, but file by file, which cut
-//! short could leave the next empty place. So too with one among the filter
-//! headers, which no scan reads. Every wallet then goes back over its last
-//! blocks ([`over_a_fork`]).
+//! before dash-spv opens them, finds what is left; a later start looks again
+//! only when a filter file is missing ([`a_filter_file_is_missing`]). A wallet
+//! scanned past an empty place goes back to just below it. The filters from
+//! there up are deleted and fetched again. With one among the headers all
+//! chain data goes, as in a reset: dash-spv would delete it too, but file by
+//! file, which cut short could leave the next empty place. So too with one
+//! among the filter headers, which no scan reads. Every wallet then goes back
+//! over its last blocks ([`over_a_fork`]).
 
 use std::cell::Cell;
 use std::io::{self, Read};
 use std::path::{Path, PathBuf};
 use std::sync::Arc;
-use std::sync::atomic::Ordering;
 
 use dw_fs::held_dir::{EntryKind, HeldDir};
 use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
@@ -152,6 +152,29 @@ fn files(folder: &HeldDir) -> io::Result<Vec<(u32, String)>> {
     Ok(files)
 }
 
+/// Whether a file is missing between the lowest and the highest filter file.
+/// dash-spv deletes damaged chain data file by file, in no order, and takes
+/// what is left of a deletion cut short for whole: so this is asked at every
+/// start. Among the headers it notices a missing file itself.
+fn a_filter_file_is_missing(data_dir: &Path) -> io::Result<bool> {
+    let Some(folder) = hold(&data_dir.join(SPV_DIR).join(FILTERS.folder))? else {
+        return Ok(false);
+    };
+    let files = files(&folder)?;
+    // As in [`find`], none past the last height there can be.
+    let numbers = files
+        .iter()
+        .map(|(number, _)| *number)
+        .filter(|number| heights(&FILTERS, *number).is_some());
+    Ok(numbers.clone().zip(numbers.skip(1)).any(|(a, b)| b - a > 1))
+}
+
+/// The first and the last height a file of `store` holds.
+fn heights(store: &Store, number: u32) -> Option<(u32, u32)> {
+    let start = number.checked_mul(store.per_file)?;
+    Some((start, start.checked_add(store.per_file - 1)?))
+}
+
 /// The bytes of a stored file, or `None` for what is no regular file: a
 /// link's target is never read, and nothing here waits for a pipe.
 fn read_file(folder: &HeldDir, name: &str) -> io::Result<Option<Vec<u8>>> {
@@ -194,10 +217,10 @@ fn find(
     // Where the next file starts, once an item was seen.
     let mut next: Option<u32> = None;
     for (number, name) in files(folder)? {
-        let heights = (number.checked_mul(store.per_file))
-            .and_then(|start| Some((start, start.checked_add(store.per_file - 1)?)));
         // Past the last height there can be, as every file after it.
-        let Some((start, last)) = heights else { break };
+        let Some((start, last)) = heights(store, number) else {
+            break;
+        };
         if let Some(missing) = next.filter(|next| *next < start) {
             empty.get_or_insert(missing);
         }
@@ -246,16 +269,17 @@ fn find(
 }
 
 /// Deletes the filters `found` in `folder` from the file that holds `height`,
-/// the first missing one, up. Those without a filter go first, which leaves
-/// every gap as it is, then the highest. So whatever ends it halfway, the
-/// next look finds what is left of the same gaps, or none and a filter in the
-/// highest file: dash-spv goes on above that one, and would start over from
-/// an empty file.
-fn cut(data_dir: &Path, folder: &HeldDir, found: &Found, height: u32) -> io::Result<()> {
-    let from = height / FILTERS.per_file;
-    let above = found.files.iter().filter(|file| file.number >= from);
-    let (filled, empty): (Vec<_>, Vec<_>) = above.partition(|file| file.filled);
-    for file in empty.into_iter().chain(filled.into_iter().rev()) {
+/// the first missing one if any, up, and every file without a filter: a number
+/// missing beside one is no gap, and no later start may take it for one. Those
+/// go first, which leaves every gap as it is, then the highest. So whatever
+/// ends it halfway, the next look finds what is left of the same gaps, or none
+/// and a filter in the highest file: dash-spv goes on above that one, and would
+/// start over from an empty file.
+fn cut(data_dir: &Path, folder: &HeldDir, found: &Found, height: Option<u32>) -> io::Result<()> {
+    let above = |file: &&Segment| height.is_some_and(|h| file.number >= h / FILTERS.per_file);
+    let (filled, empty): (Vec<_>, Vec<_>) = found.files.iter().partition(|file| file.filled);
+    let filled = filled.into_iter().filter(above);
+    for file in empty.into_iter().chain(filled.rev()) {
         unless_held(|| folder.remove(&file.name))?;
         crate::chain_files::cut(data_dir, "chain_gaps.cut")?;
     }
@@ -363,8 +387,9 @@ impl Look {
             };
         }
         self.unchanged()?;
-        if let (Some(folder), Some(gap)) = (&self.folders[1].1, self.filters.gaps.first()) {
-            cut(data_dir, folder, &self.filters, gap.first)?;
+        if let Some(folder) = &self.folders[1].1 {
+            let height = self.filters.gaps.first().map(|gap| gap.first);
+            cut(data_dir, folder, &self.filters, height)?;
             #[cfg(test)]
             tests::deleted();
         }
@@ -387,13 +412,19 @@ impl NetworkSession {
         manager: &Manager,
         cancel: Option<&watch::Receiver<bool>>,
     ) -> Result<(), EngineError> {
-        // Every restart ends here: its caller can hold `wallet_lifecycle`.
-        if self.chain_looked.load(Ordering::SeqCst) {
+        let looked = self.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, LOOKED));
+        let looked = looked.await?.is_some();
+        let dir = self.data_dir().to_path_buf();
+        let missing = move || a_filter_file_is_missing(&dir);
+        let missing = blocking_io(&self.rt, self.data_dir(), "chain data", missing).await??;
+        if looked && !missing {
             return Ok(());
         }
-        let looked = self.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, LOOKED));
-        if looked.await?.is_some() {
-            return Ok(());
+        if looked {
+            tracing::warn!("a stored filter file is missing: the chain data is looked through");
+            // A repair cut short can leave no number missing, but a gap lower down.
+            self.appdb_op(|db| db.set_setting_durable(dw_appdb::GLOBAL_SCOPE, LOOKED, None))
+                .await?;
         }
         let (dir, hub) = (self.data_dir().to_path_buf(), Arc::clone(&self.hub));
         let cancel = cancel.cloned();
@@ -414,10 +445,9 @@ impl NetworkSession {
         let look = blocking_io(&self.rt, self.data_dir(), "chain data", look).await??;
         let stores = [&look.filters, &look.headers, &look.filter_headers];
         let unknown = stores.iter().any(|found| found.unknown);
-        if stores.iter().any(|found| !found.gaps.is_empty()) {
+        if missing || stores.iter().any(|found| !found.gaps.is_empty()) {
             self.repair_gaps(manager, look).await?;
         }
-        self.chain_looked.store(true, Ordering::SeqCst);
         if unknown {
             // dash-spv converts such a file, or deletes all chain data file by
             // file: the next start looks at what is there then.
@@ -528,7 +558,7 @@ impl NetworkSession {
             headers,
             filter_headers,
             wallets = open.len() + closed,
-            "the stored chain data had empty places: wallets go back to scan again"
+            "the stored chain data is repaired: a wallet scanned past an empty place goes back to it"
         );
         Ok(())
     }
@@ -633,6 +663,80 @@ pub(crate) mod tests {
             }
         }
         store(data_dir, &FILTERS, number, bytes);
+    }
+
+    /// Full filter files `0..count` without their checksums, as an older
+    /// version stored them: dash-spv adds them when it opens the files.
+    pub(crate) fn write_unchecked(data_dir: &Path, count: u32) {
+        let folder = data_dir.join(SPV_DIR).join(FILTERS.folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        let filters = [1, 0].repeat(FILTERS.per_file as usize);
+        for number in 0..count {
+            std::fs::write(folder.join(format!("segment_{number:06}.dat")), &filters).unwrap();
+        }
+        let version = data_dir.join(SPV_DIR).join("version.json");
+        std::fs::write(version, r#"{"version": 3}"#).unwrap();
+    }
+
+    /// dash-spv's own store, filled as it fills it: from below as it syncs,
+    /// downwards when older filters are kept beside the new ones, and anew
+    /// from a restored wallet's birth. At no time is a file missing in it.
+    #[tokio::test]
+    async fn filters_as_dash_spv_stores_them_miss_no_file() {
+        use dash_spv::test_utils::{FilterStorage, PersistentFilterStorage, PersistentStorage};
+        let dir = tempfile::tempdir().unwrap();
+        let spv = dir.path().join(SPV_DIR);
+        let mut store = PersistentFilterStorage::open(&spv).await.unwrap();
+        let upwards = |from: u32, to: u32| (from..to).collect::<Vec<_>>();
+        let downwards = |from: u32, to: u32| (from..to).rev().collect::<Vec<_>>();
+        let mut most = 0;
+        for (heights, anew) in [
+            (upwards(21_500, 31_000), false),
+            (downwards(9_000, 21_500), false),
+            (upwards(31_000, 35_000), false),
+            (upwards(3_000, 19_000), true),
+        ] {
+            if anew {
+                store.clear_filters().await.unwrap();
+            }
+            for height in heights {
+                store.store_filter(height, &[1]).await.unwrap();
+                if height % 700 == 0 {
+                    store.persist(&spv).await.unwrap();
+                }
+                if height % 50 == 0 {
+                    assert!(!a_filter_file_is_missing(dir.path()).unwrap(), "{height}");
+                    most = most.max(numbers(dir.path()).len());
+                }
+            }
+        }
+        assert!(most > 10, "{most}");
+    }
+
+    #[test]
+    fn a_missing_filter_file_is_told_from_its_neighbours_names() {
+        let dir = tempfile::tempdir().unwrap();
+        let missing = || a_filter_file_is_missing(dir.path()).unwrap();
+        assert!(!missing(), "no folder");
+        let folder = dir.path().join(SPV_DIR).join(FILTERS.folder);
+        std::fs::create_dir_all(&folder).unwrap();
+        assert!(!missing(), "no file");
+        for number in 300..1_700 {
+            std::fs::write(folder.join(format!("segment_{number:06}.dat")), b"").unwrap();
+        }
+        for foreign in [
+            "segment_000001.dat.tmp",
+            "segment_1 (2).dat",
+            ".DS_Store",
+            "segment_4294967295.dat",
+        ] {
+            std::fs::write(folder.join(foreign), b"").unwrap();
+        }
+        assert!(!missing());
+        for number in [900, 1_200] {
+            std::fs::remove_file(folder.join(format!("segment_{number:06}.dat"))).unwrap();
+            assert!(missing());
+        }
     }
 
     /// As [`write`], a header file.
@@ -954,7 +1058,7 @@ pub(crate) mod tests {
         std::fs::rename(&spv, &away).unwrap();
         std::fs::rename(moved.path().join(SPV_DIR), &spv).unwrap();
         let folder = look.folders[1].1.as_ref().unwrap();
-        cut(dir.path(), folder, &look.filters, 2_000).unwrap();
+        cut(dir.path(), folder, &look.filters, Some(2_000)).unwrap();
         assert_eq!(numbers(dir.path()), [0, 1, 2, 3]);
         assert_eq!(std::fs::read_dir(away.join("filters")).unwrap().count(), 1);
     }

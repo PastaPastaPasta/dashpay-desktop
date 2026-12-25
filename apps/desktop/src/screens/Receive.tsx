@@ -82,7 +82,8 @@ function qrUsername(included: boolean | undefined, username: UseQueryResult<stri
 /** A watch-only (Trezor) wallet's address on a network the device knows: the line has its check button. */
 function useVerifies(walletId: string, network: NetworkInfo) {
   const watchOnly = useWallets(false).data?.find((wallet) => wallet.walletId === walletId)?.watchOnly;
-  return !!watchOnly && (network.kind === "mainnet" || network.kind === "testnet");
+  // A phone opens no Trezor.
+  return !!watchOnly && !device.info.mobile && (network.kind === "mainnet" || network.kind === "testnet");
 }
 
 /** A window's card while its address is read: what comes under the code with it, hidden, so it takes its room from
@@ -159,7 +160,7 @@ function VerifyAddress({ walletId, address, network }: { walletId: string; addre
   const t = useT();
   const [state, setState] = useState<"idle" | "waiting" | "verified">("idle");
   const [error, setError] = useState<string | null>(null);
-  if (!watchOnly || (network.kind !== "mainnet" && network.kind !== "testnet")) return null;
+  if (!watchOnly || device.info.mobile || (network.kind !== "mainnet" && network.kind !== "testnet")) return null;
   const verify = async () => {
     setState("waiting");
     setError(null);

@@ -13,8 +13,8 @@ import { GrantModel, namedElsewhere, type NamedRequest } from "../tools/grant";
 import type { StepSummary } from "../components/stepSummary";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
-import { isExistingNamePair, onlyLocalCompletionRemains } from "./registration";
-import { checksAgain, QUOTE_REQUEST } from "./status";
+import { continuesUnsigned, isExistingNamePair } from "./registration";
+import { QUOTE_REQUEST } from "./status";
 import { outsideShieldedSpend, shieldedRegistrationStarted } from "../shielded/flow";
 
 export type WizardApi = Pick<
@@ -401,7 +401,7 @@ export class RegistrationWizard extends Model {
       // Its funding spends in the run the resume starts, after the call returns.
       const spend = <T,>(fn: () => Promise<T>) =>
         row.fromShielded ? outsideShieldedSpend(this.walletId, () => fn().then((v) => (shieldedRegistrationStarted(this.walletId, row.draft), v))) : fn();
-      if (checksAgain(row) || onlyLocalCompletionRemains(row)) {
+      if (continuesUnsigned(row)) {
         await spend(() => this.api.resumeRegistration(this.walletId, row.draft, null));
         this.draft = row.draft;
         return;

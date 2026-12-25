@@ -8,6 +8,7 @@ import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
+import { OLD_IDENTITY_STEPS } from "./oldIdentity";
 import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
 import { TREZOR_STATES } from "./trezorStates";
@@ -22,6 +23,10 @@ const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Pag
     await then?.(page);
   },
 });
+
+/** Two payments into Shielded whose Dash was used, with no sign that they arrived. */
+const unconfirmed = (go: (page: Page) => Promise<void>): State => ({ scenario: "shielded-payment-unconfirmed", clock: true, go });
+const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
 
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
@@ -50,11 +55,18 @@ const STATES: Record<string, State> = {
   "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
   "repair-payment-stopped": stuckAdd("stopped"),
   "repair-coins-uncounted": stuckAdd("uncounted"),
+  "payment-unconfirmed-home": unconfirmed((page) => page.getByTestId("pending-unconfirmed").first().waitFor()),
+  "payment-unconfirmed-list": unconfirmed(async (page) => (await page.getByTestId("breakdown-shielded").click(), await page.getByTestId("pending-unconfirmed-note").first().waitFor())),
+  "payment-unconfirmed-details": unconfirmed(async (page) => (await page.locator(UNCONFIRMED_ROW).first().click(), await page.getByTestId("tx-detail-unconfirmed").waitFor())),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   // The status bar's title, DashPay's card and each reason in Sync progress.
   "home-platform-not-synced": { scenario: "dashpay-look-failed", go: (page) => page.getByTestId("dashpay-card").waitFor() },
   "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
+  "home-waits-for-network": { scenario: "platform-waits-for-network", go: (page) => page.getByTestId("dashpay-card").waitFor() },
+  "home-shielded-syncing": { scenario: "shielded-syncing", go: (page) => page.getByTestId("hero").waitFor() },
+  "home-voting-shielded-syncing": { scenario: "governance-shielded-syncing", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
+  "home-voting-shielded-not-synced": { scenario: "governance-shielded-failed", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
   "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
   "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
   "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
@@ -73,6 +85,12 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...Object.fromEntries(
+    Object.entries(OLD_IDENTITY_STEPS).map(([step, go]): [string, State] => [
+      `sheet-old-identity-${step}`,
+      { scenario: "dashpay-one-username", go: async (page) => (await navigate(page, "profile"), await go(page)) },
+    ]),
+  ),
   ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
   ...TREZOR_STATES,
 };
@@ -95,5 +113,6 @@ for (const [name, state] of Object.entries(STATES))
       await page.mouse.move(0, 0);
       const dir = process.env.DW_LANG_SHOTS && info.project.name === "webkit" ? join(process.env.DW_LANG_SHOTS, "window", name) : null;
       if (dir) mkdirSync(dir, { recursive: true });
-      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined);
+      // There the status bar's voting item gives way so that the sync's text stays whole.
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined, name.startsWith("home-voting-") ? /^(cut|out of its control): status-governance / : undefined);
     });

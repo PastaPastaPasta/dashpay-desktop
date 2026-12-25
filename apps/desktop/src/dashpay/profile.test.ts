@@ -52,7 +52,7 @@ const statusInputs = (rest: Partial<StatusInputs>): StatusInputs => ({
   registration: undefined,
   lock: "unlocked",
   syncPercent: null,
-  awaitsNetwork: false,
+  networkStopped: false,
   date: (secs) => `day ${secs}`,
   amount,
   discreet: false,
@@ -112,6 +112,10 @@ describe("credits (IOS-069, AND-078)", () => {
   it("C2, C3 (D8): the low and empty warnings make Top up the primary action", () => {
     expect(creditsModel(alice({ creditLevel: "low", balance: "1000000000" }), credits())).toMatchObject({ warning: PROFILE_COPY.credits.low, topUp: { primary: true } });
     expect(creditsModel(alice({ creditLevel: "empty", balance: "4000000" }), credits())).toMatchObject({ warning: PROFILE_COPY.credits.empty, topUp: { primary: true } });
+  });
+
+  it("without the wallet's keys Top up is off and says why", () => {
+    expect(creditsModel(alice(), credits({ keyless: true })).topUp).toMatchObject({ disabled: true, reason: "Add this wallet's keys first." });
   });
 
   it("C4, C5 (D9): an unknown balance, a stale one", () => {

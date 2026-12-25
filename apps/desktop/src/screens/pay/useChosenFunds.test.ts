@@ -251,7 +251,7 @@ it.each([[{ giftOrder: true }, "Check the order before you pay again."], [{ gift
   const base = { ...order, estimate } as unknown as DraftApi;
   let draft!: DraftApi;
   function Page() {
-    draft = useShieldedFunding(WALLET_A, base, network, 0, "Dash moved.");
+    draft = useShieldedFunding(WALLET_A, base, network, 0, { moved: "Dash moved." });
     return null;
   }
   const noop = () => {};

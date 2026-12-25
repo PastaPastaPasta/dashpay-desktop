@@ -6051,6 +6051,235 @@ fn missing_filters_among_those_of_an_older_release_are_found() {
     assert_eq!(numbers(&data), [0; 0]);
 }
 
+/// dash-spv deletes damaged chain data file by file. Ended halfway, by the app
+/// or by an error, it leaves filters with a file missing among them, which it
+/// takes for whole. The look is done long since, but whatever opens the data
+/// next looks again, in this session or a later one: the wallet goes back to
+/// the missing filters, and the user hears of it once.
+#[test]
+fn a_filter_file_missing_at_a_later_start_is_found() {
+    use crate::chain_gaps::tests::{numbers, write_unchecked};
+    for start in ["reopened", "restarted", "peers", "rebuilt"] {
+        let dir = tempfile::tempdir().unwrap();
+        let told = Arc::new(Told::default());
+        let (engine, mut session) =
+            open_engine_heard(dir.path().join("data"), offline(), told.clone());
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, 7_000);
+        let data = session.data_dir().to_path_buf();
+        write_unchecked(&data, 4);
+        for _ in 0..2 {
+            start_offline_spv(&engine, &session);
+            assert_eq!(numbers(&data), [0, 1, 2, 3], "{start}");
+            assert_eq!(replay_record(&engine, &session, id), None, "{start}");
+            engine.block_on(session.stop_spv()).unwrap();
+        }
+
+        let running = matches!(start, "peers" | "rebuilt");
+        if running {
+            start_offline_spv(&engine, &session);
+        }
+        std::fs::remove_file(data.join("spv/filters/segment_000001.dat")).unwrap();
+        match start {
+            "reopened" => session = reopen(&engine, session),
+            // One that held a lock the check takes would wait for itself.
+            "peers" => engine
+                .block_on(async {
+                    let limit = std::time::Duration::from_secs(60);
+                    tokio::time::timeout(limit, session.rotate_peers()).await
+                })
+                .expect("the restart ends")
+                .unwrap(),
+            "rebuilt" => session.request_rebroadcast_rebuild(),
+            _ => {}
+        }
+        if !running {
+            start_offline_spv(&engine, &session);
+        }
+        let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+        while told.times() == 0 {
+            assert!(std::time::Instant::now() < deadline, "{start}: not told");
+            std::thread::sleep(std::time::Duration::from_millis(10));
+        }
+        let back = Some((1_999, 7_000));
+        assert_eq!(replay_record(&engine, &session, id), back, "{start}");
+        engine.block_on(session.stop_spv()).unwrap();
+        assert_eq!(numbers(&data), [0], "{start}");
+
+        start_offline_spv(&engine, &session);
+        engine.block_on(session.stop_spv()).unwrap();
+        assert_eq!(replay_record(&engine, &session, id), back, "{start}");
+        assert_eq!(told.times(), 1, "{start}");
+    }
+}
+
+/// dash-spv refuses a second client beside a running one: the start went on only
+/// because the chain data's check, which finds nothing here, stopped the first.
+#[test]
+fn the_chain_data_is_checked_with_no_client_left() {
+    let dir = tempfile::tempdir().unwrap();
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    start_offline_spv(&engine, &session);
+    let s = Arc::clone(&session);
+    engine
+        .block_on(session.on_runtime(async move { s.start_spv_inner(&*s.manager()?, None).await }))
+        .unwrap();
+    assert_eq!(session.spv_state().unwrap(), crate::SpvState::Running);
+    engine.block_on(session.stop_spv()).unwrap();
+}
+
+/// The repair of a missing file is cut short once the files above it are gone:
+/// no number is missing any more, but a gap further down is still there.
+#[test]
+fn a_repair_of_a_missing_file_cut_short_is_ended_by_the_next_start() {
+    use crate::chain_gaps::tests::{numbers, write};
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 9_000);
+    let data = session.data_dir().to_path_buf();
+    let repair = |session: &Arc<NetworkSession>| {
+        let manager = session.manager().unwrap();
+        engine.block_on(session.repair_chain_gaps(&manager, None))
+    };
+    for number in 0..5 {
+        write(&data, number, |_| true);
+    }
+    repair(&session).unwrap();
+
+    write(&data, 1, |place| !(100..=200).contains(&place));
+    std::fs::remove_file(data.join("spv/filters/segment_000003.dat")).unwrap();
+    dw_appdb::fault::arm(&data, "chain_gaps.cut", dw_appdb::fault::Stage::After);
+    repair(&session).unwrap_err();
+    assert_eq!(numbers(&data), [0, 1, 2]);
+
+    let session = reopen(&engine, session);
+    repair(&session).unwrap();
+    assert_eq!(numbers(&data), [0]);
+    assert_eq!(replay_record(&engine, &session, id), Some((2_099, 9_000)));
+}
+
+const DELETION_ROOT: &str = "DWD_DELETION_ROOT";
+/// Enough filter files for a deletion that takes a while.
+const DELETION_FILES: u32 = 3_000;
+
+/// Starts SPV on chain data with one damaged filter file, scanned to its end.
+#[test]
+#[ignore = "the child process of the kill test below"]
+fn cut_deletion_child() {
+    let Some(root) = std::env::var_os(DELETION_ROOT) else {
+        return;
+    };
+    let root = std::path::PathBuf::from(root);
+    let (engine, session) = open_spv_engine(root.join("data"));
+    create_vault(&engine, &session);
+    let id = import_from_genesis(&engine, &session);
+    store_checkpoint(&engine, &session, id, DELETION_FILES * 2_000 - 1);
+    let data = session.data_dir().to_path_buf();
+    crate::chain_gaps::tests::write_unchecked(&data, DELETION_FILES);
+    start_offline_spv(&engine, &session);
+    engine.block_on(session.stop_spv()).unwrap();
+    let damaged = data.join("spv/filters/segment_001500.dat");
+    let mut bytes = std::fs::read(&damaged).unwrap();
+    bytes[0] ^= 1;
+    std::fs::write(&damaged, bytes).unwrap();
+    std::fs::write(root.join("ready.tmp"), data.to_str().unwrap()).unwrap();
+    std::fs::rename(root.join("ready.tmp"), root.join("ready")).unwrap();
+    let _ = engine.block_on(session.start_spv());
+    std::thread::sleep(std::time::Duration::from_secs(120));
+}
+
+/// The app is killed while dash-spv itself deletes damaged chain data. The
+/// next start finds the filters missing among those left, though the look is
+/// done, and the wallet goes back to them. A kill before the first or after
+/// the last file leaves none missing: then another child is killed. On a file
+/// system that lists its files in order (tmpfs) none ever is.
+#[test]
+#[ignore = "kills a child process (nightly)"]
+fn kill9_chain_data_deleted_in_part_is_looked_through_again() {
+    use crate::chain_gaps::tests::numbers;
+    use std::process::{Command, Stdio};
+    let hole = |left: &[u32]| {
+        (left.windows(2))
+            .find(|pair| pair[1] - pair[0] > 1)
+            .map(|pair| pair[0] + 1)
+    };
+    let (dir, missing) = (0..10)
+        .find_map(|_| {
+            let dir = dw_testutil::private_tempdir();
+            let mut child = Command::new(std::env::current_exe().unwrap())
+                .args(["restore_tests::cut_deletion_child", "--exact", "--ignored"])
+                .env(DELETION_ROOT, dir.path())
+                .stdin(Stdio::null())
+                .stdout(Stdio::null())
+                .stderr(Stdio::null())
+                .spawn()
+                .unwrap();
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(120);
+            let ready = dir.path().join("ready");
+            while !ready.exists() {
+                assert!(child.try_wait().unwrap().is_none(), "the child ended");
+                assert!(std::time::Instant::now() < deadline, "the child hangs");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+            let data = std::path::PathBuf::from(std::fs::read_to_string(ready).unwrap());
+            let files = || std::fs::read_dir(data.join("spv/filters")).map_or(0, |d| d.count());
+            while files() == DELETION_FILES as usize {
+                assert!(std::time::Instant::now() < deadline, "nothing is deleted");
+            }
+            child.kill().unwrap();
+            child.wait().unwrap();
+            hole(&numbers(&data)).map(|missing| (dir, missing))
+        })
+        .expect("a deletion cut short");
+
+    let (engine, session) = open_spv_engine(dir.path().join("data"));
+    let id = WalletId(session.manager().unwrap().list_wallet_ids_blocking()[0]);
+    let first = missing * 2_000;
+    start_offline_spv(&engine, &session);
+    engine.block_on(session.stop_spv()).unwrap();
+    let back = Some((first - 1, DELETION_FILES * 2_000 - 1));
+    assert_eq!(replay_record(&engine, &session, id), back);
+    let left = numbers(session.data_dir());
+    assert_eq!(hole(&left), None);
+    assert!(left.last().is_none_or(|last| last * 2_000 < first));
+}
+
+/// A number missing beside files without a filter is no gap, so the look has
+/// no wallet to set back. It deletes those files, whichever end they are at,
+/// and no later start takes the number for a missing file again.
+#[test]
+fn a_number_missing_beside_empty_files_is_looked_at_once() {
+    use crate::chain_gaps::tests::{numbers, write};
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 15_000);
+    let data = session.data_dir().to_path_buf();
+    let repair = |session: &Arc<NetworkSession>| {
+        let manager = session.manager().unwrap();
+        (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap();
+    };
+    for number in [2, 3] {
+        write(&data, number, |_| true);
+    }
+    repair(&session);
+
+    for number in [0, 5, 6] {
+        write(&data, number, |_| false);
+    }
+    std::fs::write(data.join("spv/filters/segment_4294967295.dat"), b"x").unwrap();
+    std::fs::write(data.join("spv/filters/segment_1 (copy).dat"), b"x").unwrap();
+    let session = reopen(&engine, session);
+    repair(&session);
+    assert_eq!(numbers(&data), [2, 3, u32::MAX]);
+    assert_eq!(replay_record(&engine, &session, id), None);
+
+    // A further look would find this.
+    write(&data, 2, |place| !(100..=200).contains(&place));
+    let session = reopen(&engine, session);
+    repair(&session);
+    assert_eq!(numbers(&data), [2, 3, u32::MAX]);
+    assert_eq!(replay_record(&engine, &session, id), None);
+}
+
 /// A file of a form the look does not know may be one dash-spv is about to
 /// convert: the next start looks again.
 #[test]

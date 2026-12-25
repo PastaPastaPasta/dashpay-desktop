@@ -10,18 +10,20 @@
 import { QueryObserver, type QueryClient } from "@tanstack/react-query";
 import { createContext, useContext } from "react";
 import type { Backend } from "../api/backend";
-import type { LockStatus } from "../api/generated/types";
+import type { DeviceUnlockStatus, LockStatus } from "../api/generated/types";
 import { closeWalletGate, lockGeneration, lockUnconfirmed, subscribeWalletGate, walletGateClosed } from "../api/lockGate";
 import { keys } from "../api/queries";
 import { inTauri } from "../api/tauri";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
-import { ACTIVITY_EVENTS, armedFor, AutoLockTimer, LOCK_ON_LEAVE_SECS, type AutoLockClock } from "../settings/autoLock";
+import { ACTIVITY_EVENTS, armedFor, AutoLockTimer, AWAKE_LOCK_MIN_SECS, LOCK_ON_LEAVE_SECS, type AutoLockClock } from "../settings/autoLock";
 import { SecurityText } from "../settings/security";
 import { shortcutFor } from "./shellBridge";
 import { ui } from "./ui";
 import { device } from "./device";
 import { watchAppPresence } from "./appPresence";
+import { noteScreenAwake } from "./screenAwake";
+import { deviceUnlockKey } from "./useDeviceUnlock";
 import { lockedBy, promptMayStart } from "./lockPromptWait";
 import { appBack, appLeft } from "../components/sheetExit";
 
@@ -83,6 +85,8 @@ export function startVaultLockGuard(
   // Keep `keys.lockStatus` alive indefinitely even when App/Shell unmount on a root crash so
   // TanStack Query's 5-minute default `gcTime` cannot evict it and disarm longer Auto-Lock timers.
   client.setQueryDefaults(keys.lockStatus, { gcTime: Infinity });
+  // So does what says that a new PIN is due (`newPinMayBeDue`).
+  client.setQueryDefaults(keys.deviceUnlock, { gcTime: Infinity });
   const lockObserver = new QueryObserver<LockStatus>(client, {
     queryKey: keys.lockStatus,
     enabled: false,
@@ -94,6 +98,9 @@ export function startVaultLockGuard(
   let armedSecs: number | null = null;
   /** A phone is away from the app: its Auto-Lock runs from the leaving, not from the last tap. */
   let away = false;
+  /** A phone's shell keeps the screen on for a long catch-up, and the user is in front of it. */
+  let awake = false;
+  let inFront = true;
   let crashed = false;
   let lockExpired = false;
   let lockError: string | null = null;
@@ -129,6 +136,13 @@ export function startVaultLockGuard(
   const canAutoLock = (): boolean => {
     const status = currentStatus();
     return armedFor(status?.state, status?.encrypted) && !walletGateClosed();
+  };
+
+  /** The phone lost this open wallet's key and asks for a new PIN: once locked, only its phrase opens it.
+   * It may have, until its state was read. */
+  const newPinMayBeDue = () => {
+    const unlock = client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(currentStatus()));
+    return unlock === undefined || unlock?.newPinDue === true;
   };
 
   const executeLock = (source: "manual" | "auto"): Promise<boolean> => {
@@ -189,10 +203,15 @@ export function startVaultLockGuard(
       return;
     }
     // A phone counts only the time away from the app, as the official Dash wallets do: in front it
-    // never locks on its own, whatever the tapping. The leaving arms it (`onLeave`).
+    // never locks on its own, whatever the tapping. The leaving arms it (`onLeave`). Except while
+    // its screen is kept on: then no sleep ever takes the user away. Not while a new PIN is due.
     if (device.info.mobile) {
-      armedSecs = ui.get().prefs.autoLockSecs;
-      if (!away) timer.disarm();
+      const secs = ui.get().prefs.autoLockSecs;
+      const changed = secs !== armedSecs;
+      armedSecs = secs;
+      if (away) return;
+      if (!awake || !inFront || secs === null || lockExpired || newPinMayBeDue()) timer.disarm();
+      else if (changed || !timer.armed) timer.arm(Math.max(secs, AWAKE_LOCK_MIN_SECS), expire);
       return;
     }
     // Never arm a fresh countdown while an overdue lock is still required.
@@ -270,6 +289,7 @@ export function startVaultLockGuard(
 
   const unsubObserver = lockObserver.subscribe(() => syncAutoLock());
   const unsubCache = client.getQueryCache().subscribe((e) => {
+    if (e.query.queryKey[0] === keys.deviceUnlock[0]) return syncAutoLock();
     if (e.query.queryKey[0] !== keys.lockStatus[0]) return;
     const cached = client.getQueryData<LockStatus>(keys.lockStatus);
     if (cached !== undefined) knownStatus = cached;
@@ -291,6 +311,9 @@ export function startVaultLockGuard(
 
   const unlistenShell = backend.onShellEvent((event) => {
     if (disposed) return;
+    if (event.kind === "awake") noteScreenAwake((awake = event.on));
+    if (event.kind === "presence") inFront = event.state === "front";
+    if (event.kind === "awake" || event.kind === "presence") syncAutoLock();
     // A phone app's shell says when the user left it (the page's own `onLeave` never comes there).
     if (event.kind === "presence" && event.state === "away") {
       promptMayStart();

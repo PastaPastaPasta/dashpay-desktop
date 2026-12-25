@@ -57,7 +57,7 @@ describe("Join DashPay asks once (Home: the card and the sidebar, not the toolba
     registration: undefined,
     lock: "unlocked",
     syncPercent: null,
-    awaitsNetwork: false,
+    networkStopped: false,
     date: String,
     amount: String,
     discreet: false,

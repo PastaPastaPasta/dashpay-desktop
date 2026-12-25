@@ -51,7 +51,7 @@ const SCANNING = { ...NO_SHIELDED, ready: false, scanning: true };
 
 const coin = (amount: number, over: Partial<Utxo> = {}): Utxo => ({
   outpoint: { txid: "7a".repeat(32), vout: 0 }, address: "yXbH3JxbVWgEzq6aZDyEbNQx5PtUfZvvXZ", amount, confirmations: 6, blockHeight: 1, timestamp: 1, instantLocked: true, chainLocked: true,
-  userLocked: false, reserved: false, label: null, isChange: false, isCoinbase: false, coinjoinDenominated: false, coinjoinRounds: null, spendable: true, assetLockSpendable: true, excluded: null,
+  userLocked: false, reserved: false, label: null, isChange: false, isCoinbase: false, coinjoinDenominated: false, coinjoinRounds: null, coinjoinAccount: false, spendable: true, assetLockSpendable: true, excluded: null,
   pendingUnproven: false, receivedUnconfirmed: false, ...over,
 });
 const LOCKED = { userLocked: true, spendable: false, assetLockSpendable: false } as const;
@@ -362,7 +362,7 @@ describe("Platform can't be read until the Dash network has synced far enough to
 
   it("a wallet not looked through yet says it waits for the network, and offers no username", async () => {
     const app = start("empty-activity", NO_SHIELDED);
-    app.world.dashpay.status = { kind: "startupIncomplete", startup: "discoveryFailed" };
+    app.world.dashpay.status = { kind: "startupIncomplete", startup: "waitingForNetwork" };
     app.world.sync = { ...app.world.sync, caughtUp: false, activePhase: "masternodes", phases: app.world.sync.phases.map((p) => (p.phase === "masternodes" ? { ...p, done: false } : p)) };
     const html = await app.settled();
     expect(html).toContain("Waiting for the Dash network");

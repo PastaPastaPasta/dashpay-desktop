@@ -74,6 +74,7 @@ mod names_check;
 mod notifications;
 #[cfg(test)]
 mod notifications_tests;
+mod old_identity;
 pub(crate) mod payment_locks;
 mod payments;
 #[cfg(test)]
@@ -123,6 +124,7 @@ pub(crate) mod runtime;
 #[cfg(test)]
 mod runtime_tests;
 pub(crate) mod shield_drain;
+mod shield_used;
 mod shielded;
 mod shielded_bound;
 #[cfg(test)]
@@ -208,7 +210,7 @@ pub use identity::{
     FoundBy, FoundIdentity, IdentityDetail, IdentityKeyInfo, IdentityRefresh, IdentitySummary,
     KeyPurpose, KeyType, NamesCheck, SecurityLevel,
 };
-pub use incoming::{IncomingTransfer, Pool};
+pub use incoming::{IncomingTransfer, Pool, PurchaseIntent, PurchaseMove};
 pub use invitations::{
     InvitationInvalidReason, InvitationStatus, StashedLink, StashedLinkKind, TakenLink,
 };
@@ -219,6 +221,7 @@ pub use names::{
     UsernameCheck, UsernameRule, UsernameRuleCheck, check_username,
 };
 pub use notifications::{DashPayEvent, EventKind, EventPage, MAX_NEWS};
+pub use old_identity::OldIdentityCheck;
 pub use payments::{
     ActivityDirection, ActivityFilter, ActivityItem, ActivityPage, ContactPayOutcome,
     ContactPayQuote, Counterparty, LockResolution, PaymentLock, PaymentSource, PayoutState,

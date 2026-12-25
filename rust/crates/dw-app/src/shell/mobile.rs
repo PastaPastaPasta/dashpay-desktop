@@ -84,7 +84,10 @@ pub fn run() {
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
         let loaded = handle.clone();
-        shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
+        shell.on_page_loaded(Box::new(move || {
+            page_loaded(&loaded);
+            show_awake();
+        }));
     }
     if let Err(e) = handle
         .dw_device()
@@ -478,6 +481,83 @@ pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
 /// [`page_loaded`] repeats the last one; only [`send_front`] takes one, so
 /// nothing reaches `front` past the check.
 struct Decided(());
+
+/// Whether the screen is kept on ([`super::awake`]). Held for a moment only:
+/// the engine's event thread takes it.
+fn keeper() -> std::sync::MutexGuard<'static, super::awake::Keeper> {
+    static KEEPER: std::sync::Mutex<super::awake::Keeper> =
+        std::sync::Mutex::new(super::awake::Keeper::new());
+    KEEPER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Copied out, so nothing that waits holds the keeper.
+fn awake() -> bool {
+    keeper().on()
+}
+
+fn send_awake(app: &AppHandle<Wry>, on: bool) {
+    if let Some(shell) = super::shell(app) {
+        shell.send(super::ShellEvent::Awake { on });
+    }
+}
+
+/// Changes the keeper, and shows it if that changes the screen.
+fn change_keeper(change: impl FnOnce(&mut super::awake::Keeper)) {
+    let changed = {
+        let mut keeper = keeper();
+        let was = keeper.on();
+        change(&mut keeper);
+        was != keeper.on()
+    };
+    if changed {
+        show_awake();
+    }
+}
+
+/// Keeps the screen on while a long catch-up runs. Called on the engine's
+/// event thread.
+pub(crate) fn follow_sync(event: &crate::bridge::AppEvent) {
+    let (mut quiet, mut asks) = (None, None);
+    change_keeper(|keeper| {
+        quiet = keeper.hear(event);
+        asks = keeper.asks(Instant::now());
+    });
+    if let Some(quiet) = quiet {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(super::awake::STALL_GRACE).await;
+            change_keeper(|keeper| keeper.give_up(quiet));
+        });
+    }
+    if let (Some(question), Some(app)) = (asks, APP.get().cloned()) {
+        tauri::async_runtime::spawn_blocking(move || {
+            let session = (app.try_state::<AppState>()).and_then(|state| state.session_for_lock());
+            // A connection that can't be told may charge.
+            let allowed = session
+                .is_some_and(|session| super::awake::locks_itself(&session, auto_lock_secs(&app)))
+                && matches!(app.dw_device().metered(), Ok(false));
+            change_keeper(|keeper| keeper.allow(question, allowed));
+        });
+    }
+}
+
+/// Tells the plugin and the renderer. The plugin call waits for the main
+/// thread, so it is made on another; one at a time, each with what holds by
+/// then.
+fn show_awake() {
+    static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _one = CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let on = awake();
+        tracing::info!(on, "screen kept on for the sync");
+        if let Err(e) = app.dw_device().set_keep_awake(on) {
+            tracing::warn!(error = %e, "the screen's sleep was not changed");
+        }
+        send_awake(&app, on);
+    });
+}
 
 /// Tells the renderer the app is not in front.
 fn send_absent(app: &AppHandle<Wry>, state: super::Presence) {
