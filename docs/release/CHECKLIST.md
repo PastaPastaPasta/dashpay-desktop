@@ -209,7 +209,7 @@ reaches signing secrets, CI's Apple credentials):
 | `docs/release/signing-identities.json` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml`, stable builds, `sign-stable-release.sh` | Pins 40-hex `pgp_fingerprint` and `pgp_backup_fingerprint`, 10-char `apple_team_id`, and `windows_leaf_sha256` (`sha256:<64-hex>`) via reviewed PR | Fails closed (placeholders rejected) |
 | `docs/release/release-backup-key.asc` | repo file (at tag) | stable builds, `sign-stable-release.sh` | The backup key, which stable apps also accept on an update manifest; never verifies `SHA256SUMS.asc` | Only the release key signs manifests |
 | `docs/release/release-key.asc` | repo file (at tag) | `release-attach.sh`, `release-publish-signed.yml` | Pinned armored PGP release public key (never loaded from `detached-sigs/<tag>`). A candidate signed in CI is checked against `ci_pgp_fingerprint` and `docs/release/ci-release-key.asc` instead, a separate key that never verifies a stable release ([`CI-SIGNING.md`](CI-SIGNING.md)) | Fails closed |
-| `environment: release` | GitHub environment (0 secrets) | `release-publish-signed.yml` | Restricts signed-publish runs to `v*` tags + required reviewers | Manual workflow protection only |
+| `environment: release` | GitHub environment (0 secrets) | `release-publish-signed.yml` | Restricts signed-publish runs to `v*` tags | Manual workflow protection only |
 | `DW_ALLOW_UNSIGNED_STABLE` | repo variable (escape hatch) | `release.yml`, `release-publish.sh` | Set to `1` only when intentionally publishing an unsigned pre-1.0 `vX.Y.Z` tag | Final `vX.Y.Z` tags fail closed and wait for signatures |
 
 Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
@@ -225,8 +225,8 @@ Rollout steps before 1.0 (full commands in [`SIGNING.md`](SIGNING.md)):
   not the placeholders.
 - **Before 2028-08-16:** extend the backup key's expiry, re-pin it, and ship a release built from the refreshed
   export ([`STABLE-UPDATES.md`](STABLE-UPDATES.md#the-keys)).
-- **Required reviewers.** The secret-less `release` environment should list required reviewers. Check Settings ▸
-  Environments ▸ release. The detached signatures need no setup: they go to this repository's branch
+- **Required reviewers.** The secret-less `release` environment has none; the second account approves a stable release
+  in `stable-signing` ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)). The detached signatures need no setup: they go to this repository's branch
   `detached-sigs/<tag>` (`ci/release/push-detached-sigs.sh`).
 - **Release candidates:** an ordinary `-rc.N` tag (rc.6 on) ships a Developer ID signed, notarized and stapled
       `.dmg`, an unsigned Windows installer, and no `SHA256SUMS.asc`. The Install notes say so (notarized macOS;
