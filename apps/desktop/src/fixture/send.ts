@@ -768,6 +768,9 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         reserved: false,
         label: null,
         isChange: true,
+        // Automatic change always goes to an ordinary account, whatever coin paid.
+        coinjoinDenominated: false,
+        coinjoinRounds: null,
         spendable: true,
         assetLockSpendable: true,
         pendingUnproven: false,
