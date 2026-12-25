@@ -154,6 +154,10 @@ test("Change PIN: a wrong current PIN, and a confirmation that does not match, s
     await enterPin(page, "settings-pin", digits);
     await expect(page.getByTestId("settings-pin-sheet")).toContainText(title);
     await page.waitForTimeout(500);
+    // A busy browser draws fewer frames in that time.
+    await page
+      .waitForFunction((title) => (window as unknown as { __f: { title: string }[] }).__f.filter((f) => f.title.includes(title)).length > 5, title, { polling: 50, timeout: 15_000 })
+      .catch(() => undefined);
     const frames = (await stopFrames(page)).filter((f) => f.title.includes(title));
     expect(frames.length, title).toBeGreaterThan(5);
     expect(frames.filter((f) => f.shaking).length, `${title}: ${JSON.stringify(frames.slice(0, 12))}`).toBe(0);
