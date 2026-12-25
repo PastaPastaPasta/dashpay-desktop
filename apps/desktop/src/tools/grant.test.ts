@@ -2,6 +2,7 @@
 // that arrives for a request no longer waiting is revoked, never handed on.
 
 import { describe, expect, it, vi } from "vitest";
+import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { quickValue } from "../api/quickUnlock";
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { GrantModel, grantPurposes, namedElsewhere, notePressedAction } from "./grant";
@@ -16,7 +17,9 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
-  it("asks a wallet without its keys for no passphrase, but still for what attached keys sign", async () => {
+  it("on a phone asks a wallet without its keys for no PIN, but still for what attached keys sign", async () => {
+    const computer = device.info;
+    installDeviceBridge({ info: webDeviceInfo("", "?device=android") });
     const { api, calls } = fakeVault();
     const wallet = (rest: object) => ({ ...api, listWallets: async () => [{ walletId: WALLET_A, watchOnly: true, trezor: false, ...rest }] }) as unknown as typeof api;
     const grants = new GrantModel(wallet({}));
@@ -31,6 +34,14 @@ describe("GrantModel", () => {
       model.cancel();
       await answer;
     }
+    // A Trezor that this wallet does not name may sign for it.
+    installDeviceBridge({ info: computer });
+    const there = new GrantModel(wallet({}));
+    let given = false;
+    const answer = there.obtain(SPEND, WALLET_A).then(() => (given = true));
+    await until(() => given || there.pending !== null);
+    there.cancel();
+    await answer;
   });
 
   it("counts the whole payment against the device limit before offering approval", () => {

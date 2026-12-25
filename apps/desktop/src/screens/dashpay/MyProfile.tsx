@@ -10,7 +10,7 @@ import { TipButton, TipRow } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { Backend } from "../../api/backend";
 import type { IdentitySummary, PendingTopUp, NetworkInfo } from "../../api/generated/types";
-import { mainIdentityOf, useBackend, useDashPayShell, useKeyless, useWallets } from "../../api/queries";
+import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
 import { navigate, setLeaveGuard, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { device } from "../../app/device";
@@ -116,7 +116,7 @@ export function ProfileHeader({
   const tr = useT();
   const b = useBackend();
   const h = headerModel(main, contest);
-  const keyless = useKeyless(walletId);
+  const keysFirst = useKeysFirst(walletId);
   const [sharing, setSharing] = useState(false);
   const [connecting, setConnecting] = useState(false);
   const share = useRef<HTMLButtonElement>(null);
@@ -142,7 +142,7 @@ export function ProfileHeader({
         {h.names !== "named" && (
           <div className="profile-username-actions">
             {h.names === "none" && contest === null && (
-              <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" disabled={keyless} why={keyless ? tr("home.keysFirst") : null} onClick={() => chooseName(b, walletId, main.identity, false)}>
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-choose-name" disabled={keysFirst !== null} why={keysFirst} onClick={() => chooseName(b, walletId, main.identity, false)}>
                 {PROFILE_COPY.chooseName}
               </DashButton>
             )}
@@ -556,7 +556,7 @@ function PhoneProfile({
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const h = headerModel(main, contest?.label ?? null);
-  const keyless = useKeyless(walletId);
+  const keysFirst = useKeysFirst(walletId);
   const C = PROFILE_COPY.credits;
   const balance = main.balance === null ? null : creditBalance(main.balance, costs.data, discreet, (duffs) => `${shown.brief(duffs)} ${shown.name}`, shown.masked());
   const note = model.warning?.title ?? model.pending[0]?.title ?? model.stuck[0]?.title ?? null;
@@ -571,7 +571,7 @@ function PhoneProfile({
         testId="profile-header"
       >
         {h.names === "none" && contest === null && (
-          <DashButton variant="tintedBlue" data-testid="profile-choose-name" disabled={keyless} why={keyless ? tr("home.keysFirst") : null} onClick={() => chooseName(b, walletId, main.identity, false)}>
+          <DashButton variant="tintedBlue" data-testid="profile-choose-name" disabled={keysFirst !== null} why={keysFirst} onClick={() => chooseName(b, walletId, main.identity, false)}>
             {PROFILE_COPY.chooseName}
           </DashButton>
         )}

@@ -47,6 +47,7 @@ const WAITS: Record<string, { scenario: string; extra?: string; go: (page: Page)
     },
     off: "token-send",
   },
+  "a look for own identities": { scenario: "dashpay-identities", go: (page) => fromMore(page, "settings-advanced"), off: "identities-find-mine" },
   "a signed message": { scenario: "funded", go: (page) => page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "signVerify" })), off: "sign-sign" },
   "a swap to Dash": {
     scenario: "funded",

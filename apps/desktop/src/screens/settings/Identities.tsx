@@ -4,7 +4,8 @@
 
 import { useId, useRef, useState } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { mainIdentityOf, useBackend, useDashPayShell, useKeyless, useWallets } from "../../api/queries";
+import { mainIdentityOf, useBackend, useDashPayShell, useWallets } from "../../api/queries";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { navigate, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, RowIcon } from "../../components/adaptive";
@@ -74,6 +75,7 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
   const [open, setOpen] = useState<string | null>(null);
   const [finding, setFinding] = useState(false);
   const compact = useCompact();
+  const keysFirst = useKeysFirst(walletId);
   const page = listModel(list);
   const balance = (credits: string | null) =>
     credits === null ? C.unknown : creditBalance(credits, costs, discreet, (duffs) => shown.briefWithUnit(duffs), shown.masked());
@@ -85,13 +87,18 @@ function IdentitiesCard({ walletId, network }: { walletId: string; network: Netw
         <ActionOnPhone icon="sync" tone="green" chevron={false} variant="tintedBlue" size="small" data-testid="identities-refresh-all" disabled={busy || page.kind !== "rows"} onClick={() => void model.refreshAll()}>
           {C.refreshAll}
         </ActionOnPhone>
-        <ActionOnPhone icon="wallet" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy} onClick={() => void model.discover()}>
+        <ActionOnPhone icon="wallet" chevron={false} variant="tintedBlue" size="small" data-testid="identities-find-mine" disabled={busy || keysFirst !== null} onClick={() => void model.discover()}>
           {C.findMine}
         </ActionOnPhone>
         <ActionOnPhone icon="search" tone="gray" variant="tintedGray" size="small" data-testid="identities-look-up" aria-expanded={compact ? undefined : finding} aria-haspopup={compact ? "dialog" : undefined} onClick={() => setFinding(!finding)}>
           {C.lookUp}
         </ActionOnPhone>
       </div>
+      {keysFirst && (
+        <p className="field-hint" data-testid="identities-keys-first">
+          {keysFirst}
+        </p>
+      )}
       {header && <ResultLine ok={header.ok} text={header.text} testId="identities-result" />}
       {/* A phone looks one up in a sheet over the page: nothing under it moves (screen-level phone branch). */}
       {finding &&
@@ -158,11 +165,11 @@ function ResultLine({ ok, text, testId }: { ok: boolean; text: string; testId: s
 }
 
 function IdentityRowView({ row, model, balance, onKeys }: { row: IdentityRow; model: IdentitiesModel; balance: (c: string | null) => string; onKeys: () => void }) {
-  const tr = useT();
+  useT();
   const b = useBackend();
   const id = useId();
   const walletId = model.walletId;
-  const keysFirst = useKeyless(walletId) ? tr("home.keysFirst") : null;
+  const keysFirst = useKeysFirst(walletId);
   const busy = model.running !== null;
   const result = model.result?.identity === row.identity ? model.result : null;
   return (
@@ -256,7 +263,7 @@ function DetailSheet({ walletId, identity, model, onClose }: { walletId: string;
   const tr = useT();
   const b = useBackend();
   const id = useId();
-  const keysFirst = useKeyless(walletId) ? tr("home.keysFirst") : null;
+  const keysFirst = useKeysFirst(walletId);
   const [giving, setGiving] = useState<string | null>(null);
   const closeButton = useRef<HTMLButtonElement>(null);
   const q = useIdentityDetail(walletId, identity);

@@ -399,10 +399,10 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
 /// there is a vault again, the copies may be its own: they stay.
 pub(crate) fn finish_wipe(dir: &Path) -> Result<(), VaultError> {
     let aside = dir.join(WIPING_NAME);
-    if !aside.exists() {
+    if !aside.try_exists()? {
         return Ok(());
     }
-    if !file_path(dir).exists() {
+    if !file_path(dir).try_exists()? {
         remove_replaced_copies(dir)?;
     }
     remove_if_there(&aside)?;

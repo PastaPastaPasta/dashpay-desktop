@@ -4,6 +4,7 @@
 // One request at a time; the screen shows the prompt while `pending` is set.
 
 import { hasCode, type Backend } from "../api/backend";
+import { device } from "../app/device";
 import type { AppError, AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus, PaymentTarget } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
@@ -183,9 +184,10 @@ export class GrantModel extends Model {
     }
   }
 
-  /** Refuses what a wallet without its keys can't sign, as the engine would after the passphrase. A Trezor signs. */
+  /** On a phone, refuses what a wallet without its keys can't sign, as the engine would after the PIN. On a computer a
+   * Trezor may hold them, whether the wallet says so or not. */
   async #checkKeys(purpose: GrantAsk, walletId: string | null) {
-    if (walletId === null || !WALLET_SIGNS.has(purpose.kind)) return;
+    if (!device.info.mobile || walletId === null || !WALLET_SIGNS.has(purpose.kind)) return;
     const wallets = await this.api.listWallets?.().catch(() => []);
     if (wallets?.some((w) => w.walletId === walletId && w.watchOnly && !w.trezor)) throw { code: "signer.no_secret", message: "the wallet's keys are not on this device", data: null } satisfies AppError;
   }
