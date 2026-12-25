@@ -15,7 +15,7 @@ import { showToast } from "../components/toast";
 import { errorMessage } from "../api/errorText";
 import type { ChosenNetwork, NetworkInfo } from "../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { useBackend, useRestored, useWallets } from "../api/queries";
+import { useBackend, useBackups, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
 import { noteKeepFileRead } from "../app/keepFile";
 import { ui, useSecretScreen } from "../app/ui";
@@ -28,6 +28,7 @@ import { OnboardingModel, type OnboardingFlow, type OnboardingStep } from "../on
 import { useT } from "../i18n";
 import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onboarding/welcomeIntent";
 import { saysHowToCopy } from "../settings/files";
+import { BackupMade, BackupOf, ListedBackupRows, useBackupWallets } from "./settings/ListedBackups";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { MAX_ACCOUNT } from "../onboarding/trezorPath";
@@ -356,9 +357,11 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
   const ready = walletReadyToOpen(model.walletId, wallets.data);
   const listFailed = !ready && wallets.isError;
   const keepFile = useKeysAreItsBackup(model.restoredIds);
+  // The file is one inside the app: Home goes on saying so until a copy is outside.
+  const fromApp = model.file?.fromApp === true;
   const open = () => {
     setOpening(true);
-    if (keepFile) noteKeepFileRead(model.restoredIds);
+    if (keepFile && !fromApp) noteKeepFileRead(model.restoredIds);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
   const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
@@ -395,7 +398,7 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
       )}
       {keepFile && (
         <p className="onboarding-text" role="status" data-testid="onboarding-keep-file">
-          {t("settings.backups.keysOnly")}
+          {t(fromApp ? "settings.backups.inAppOnly" : "settings.backups.keysOnly")}
         </p>
       )}
       {listFailed && (
@@ -656,6 +659,15 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
       setBrowsing(false);
     }
   };
+  // A phone's own backups: of a wallet that was removed, or from before everything was deleted.
+  const { present, known } = useBackupWallets();
+  const listed = (useBackups(device.info.mobile).data ?? []).filter((b) => known && !present(b));
+  const open = async (listedPath: string) => {
+    if (busy) return;
+    setChooseError(null);
+    setPath(listedPath);
+    await file.inspectListed(listedPath);
+  };
   if (file.step === "path" || confirming || reading || !plan || !file.info)
     return (
       <>
@@ -673,6 +685,14 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
           <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={busy} onClick={() => void choose()}>
             {t("onboarding.file.choose")}
           </DashButton>
+          {listed.length > 0 && (
+            <div className="onboarding-listed" data-testid="restore-file-listed">
+              <p className="form-hint">{t("onboarding.file.listed")}</p>
+              <div className="ph-group">
+                <ListedBackupRows backups={listed} disabled={busy} onOpen={(b) => void open(b.path)} />
+              </div>
+            </div>
+          )}
           {device.info.capabilities.fileManager && <div className="form-field">
             <label htmlFor={`${id}-path`}>{t("onboarding.file.path")}</label>
             <input
@@ -720,15 +740,24 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
   const [passphrase, setPassphrase] = useState("");
   const [name, setName] = useState("");
   const backup = plan.kind === "dwBackup";
+  // One of the app's own is told by when it was made: its file's name is only a long id.
+  const inApp = useBackups(device.info.mobile).data;
+  const listed = file.fromApp ? inApp?.find((b) => b.path === file.path) : undefined;
   return (
     <>
       <Title>{t("onboarding.file.title")}</Title>
       <p className="onboarding-text" data-testid="restore-file-kind">
-        {fileKindText(t, info)}
+        {listed ? <BackupOf backup={listed} /> : fileKindText(t, info)}
       </p>
-      <p className="form-hint mono" data-testid="restore-file-chosen">
-        {device.info.capabilities.fileManager ? file.path : file.path.split("/").pop()}
-      </p>
+      {listed ? (
+        <p className="onboarding-text" data-testid="restore-file-made">
+          <BackupMade backup={listed} />
+        </p>
+      ) : (
+        <p className="form-hint mono" data-testid="restore-file-chosen">
+          {device.info.capabilities.fileManager ? file.path : file.path.split("/").pop()}
+        </p>
+      )}
       <form
         className="onboarding-form form-stack"
         onSubmit={(e) => {

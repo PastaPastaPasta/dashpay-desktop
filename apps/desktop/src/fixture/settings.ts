@@ -110,7 +110,7 @@ export interface FixtureFile {
   /** A backup's or an encrypted wallet.dat's passphrase. */
   passphrase?: string;
   /** A backup's wallets and their phrases (`null`: watch-only). */
-  wallets?: { walletId: string; name: string; phrase: string | null }[];
+  wallets?: { walletId: string; name: string; phrase: string | null; hasMnemonic?: boolean }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
   refusal?: "compat.not_flushed" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
@@ -509,6 +509,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
       recordListedBackup(world, destPath);
+      world.settings.backups.push({ path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: null });
       return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: sharedAnswer(world) };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
@@ -524,7 +525,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       if (passphrase !== f.passphrase) throw fail("backup.wrong_passphrase", "wrong backup passphrase");
       const known = f.wallets.find((b) => world.wallets.some((x) => x.summary.walletId === b.walletId));
       if (known) throw fail("backup.already_exists", "the wallet already exists", { kind: "wallet", walletId: known.walletId });
-      return f.wallets.map((b) => register(ctx, b.walletId, b.name, b.phrase));
+      return f.wallets.map((b) => register(ctx, b.walletId, b.name, b.phrase, false, b.hasMnemonic));
     },
     automatic_backups: ({ walletId }, { world }) => {
       const listed = world.settings.backups
@@ -532,6 +533,16 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
         .toSorted((a, b) => b.createdAt - a.createdAt);
       for (const b of listed) recordListedBackup(world, b.path);
       return listed;
+    },
+    backups: (_, { world }) => {
+      const listed = world.settings.backups.toSorted((a, b) => b.createdAt - a.createdAt);
+      for (const b of listed) recordListedBackup(world, b.path);
+      return listed;
+    },
+    share_backup: ({ path }, { world }) => {
+      if (world.lock.state !== "unlocked") throw fail("vault.locked", "the vault is locked");
+      if (!world.tools.files.listedBackups.includes(path)) throw fail("invalid_argument", "path must be chosen through the file dialog");
+      return sharedAnswer(world);
     },
     automatic_backup_failures: (_, { world }) =>
       world.settings.backupFailures.filter((f) => world.wallets.some((w) => w.summary.walletId === f.walletId)),

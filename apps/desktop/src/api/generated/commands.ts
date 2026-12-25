@@ -1819,6 +1819,24 @@ export function automaticBackups(walletId: string | null): Promise<Array<BackupS
 }
 
 /**
+ * Every backup in the app's own folder, newest first: the automatic
+ * ones and those of `backup_wallet`, told apart by `automatic`.
+ */
+export function backups(): Promise<Array<BackupSummary>> {
+  return invoke<Array<BackupSummary>>("backups");
+}
+
+/**
+ * "Save a copy": hands a backup that `backups` listed to a
+ * phone's share sheet. The answer is `BackupSummary.shared`'s. Needs the
+ * vault unlocked (`vault.locked`). `app.device_unsupported` on a computer,
+ * which shows the folder instead.
+ */
+export function shareBackup(path: string): Promise<boolean | null> {
+  return invoke<boolean | null>("share_backup", { path });
+}
+
+/**
  * Wallets whose latest automatic backup failed, and when. A wallet's
  * entry goes when one succeeds, when automatic backups are turned off
  * and with the wallet.
@@ -5834,6 +5852,8 @@ export type CommandArgs = {
   backup_wallet: { walletId: string; fileName: string; backupPassphrase: string | null };
   restore_backup: { path: string; passphrase: string | null };
   automatic_backups: { walletId: string | null };
+  backups: {  };
+  share_backup: { path: string };
   automatic_backup_failures: {  };
   backup_directory: {  };
   open_backup_directory: {  };
@@ -6475,6 +6495,8 @@ export type CommandResults = {
   backup_wallet: BackupSummary;
   restore_backup: Array<string>;
   automatic_backups: Array<BackupSummary>;
+  backups: Array<BackupSummary>;
+  share_backup: boolean | null;
   automatic_backup_failures: Array<AutomaticBackupFailure>;
   backup_directory: string;
   open_backup_directory: null;
@@ -7118,6 +7140,8 @@ export const COMMANDS: Record<CommandName, string> = {
   backup_wallet: "backup",
   restore_backup: "backup",
   automatic_backups: "backup",
+  backups: "backup",
+  share_backup: "backup",
   automatic_backup_failures: "backup",
   backup_directory: "backup",
   open_backup_directory: "backup",

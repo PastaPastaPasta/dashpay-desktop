@@ -21,8 +21,9 @@
 
 use std::io::{BufRead, Read};
 use std::path::{Path, PathBuf};
-use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use base64::Engine as _;
 use dw_appdb::{SqlValue, TableRows};
@@ -553,6 +554,53 @@ fn vault_failure(e: VaultError) -> EngineError {
     }
 }
 
+/// Wrong passphrases typed for backups this vault wrote, and for any in the
+/// app's own folder (one from before a wipe may take the same). Most are not
+/// checked as the vault's, whose count would lock the unlock out, but whoever
+/// holds an unlocked wallet must not try its passphrase on them without end:
+/// they wait as long as the vault's own would. Kept while the session is open;
+/// a restart needs the unlock.
+#[derive(Default)]
+struct Guesses {
+    failed: u32,
+    last: Option<Instant>,
+}
+
+impl Guesses {
+    fn wait(&self, now: Instant) -> Option<u64> {
+        let since = now.saturating_duration_since(self.last?);
+        let wait = Duration::from_secs(dw_vault::throttle_wait_secs(self.failed));
+        let left = wait.checked_sub(since)?;
+        (!left.is_zero()).then(|| left.as_secs() + 1)
+    }
+
+    /// Runs `open` unless a wait is on, and counts its wrong passphrase. A
+    /// right one starts the count anew where it `proves` whose wallet it is:
+    /// who knows only an earlier passphrase goes on counting.
+    fn guess<T>(
+        &mut self,
+        proves: bool,
+        now: impl Fn() -> Instant,
+        open: impl FnOnce() -> Result<T, VaultError>,
+    ) -> Result<T, VaultError> {
+        if let Some(retry_after_secs) = self.wait(now()) {
+            return Err(VaultError::Throttled { retry_after_secs });
+        }
+        let opened = open();
+        match &opened {
+            Ok(_) if proves => *self = Self::default(),
+            Ok(_) => {}
+            // The slot refused it, then the vault, whose own wait is on.
+            Err(VaultError::WrongPassphrase { .. } | VaultError::Throttled { .. }) => {
+                self.failed = self.failed.saturating_add(1);
+                self.last = Some(now());
+            }
+            Err(_) => {}
+        }
+        opened
+    }
+}
+
 /// Opens one bundle of a restore. A bundle of another vault opens only with
 /// its passphrase. One this vault wrote also opens with this vault's key,
 /// under a `RevealSecret` grant authorized with the credential a reveal of
@@ -564,12 +612,15 @@ fn vault_failure(e: VaultError) -> EngineError {
 /// passphrase is checked as the vault's (and counted) only for a bundle
 /// that just the vault's key opens with it ([`Vault::own_key_only`]: one
 /// made before a passphrase change, after its slot was tried, or an
-/// automatic backup from before `encrypt`).
+/// automatic backup from before `encrypt`). Without `typed`, a secret only
+/// the device keeps opens the vault: no words the user types can be it, and
+/// guessing an old passphrase must not lock out the PIN.
 fn open_bundle(
     vault: &Vault,
     bundle: &WalletBackupBundle,
     passphrase: Option<&[u8]>,
     header: &[u8],
+    typed: bool,
 ) -> Result<(dw_vault::WalletSecret, Zeroizing<Vec<u8>>), VaultError> {
     let by_slot = || vault.open_backup_bundle(bundle, passphrase, None, header);
     let wallet = match bundle.wallet_id() {
@@ -581,7 +632,7 @@ fn open_bundle(
     } else {
         match (by_slot(), passphrase) {
             (Err(VaultError::WrongPassphrase { .. } | VaultError::CredentialRequired), Some(p))
-                if vault.own_key_only(bundle) =>
+                if typed && vault.own_key_only(bundle) =>
             {
                 Credential::Passphrase(p)
             }
@@ -794,6 +845,9 @@ impl NetworkSession {
         ) {
             return Err(BackupFailure::VaultLocked.into());
         }
+        let typed = !self.vault_is_device_bound().await;
+        let guesses = Arc::clone(&self.backups.guesses);
+        let in_app = path.parent() == Some(self.backup_directory().as_path());
         // Read and open every bundle before anything is stored.
         let opened = self
             .on_runtime(async move {
@@ -814,12 +868,18 @@ impl NetworkSession {
                     let ids = bundle_ids(&header, &body)?;
                     let mut out = Vec::new();
                     for (bundle, id) in body.bundles.iter().zip(ids) {
-                        let (secret, plain) = open_bundle(
-                            &vault,
-                            bundle,
-                            passphrase.as_deref().map(|p| &p[..]),
-                            header_line,
-                        )
+                        let open = || {
+                            let passphrase = passphrase.as_deref().map(|p| &p[..]);
+                            open_bundle(&vault, bundle, passphrase, header_line, typed)
+                        };
+                        let (secret, plain) = if in_app || vault.wrote_bundle(bundle) {
+                            // Where only the device opens the vault, no passphrase is at stake.
+                            let proves = !typed || vault.takes_current_passphrase(bundle);
+                            let mut guesses = guesses.lock().unwrap_or_else(|e| e.into_inner());
+                            guesses.guess(proves, Instant::now, open)
+                        } else {
+                            open()
+                        }
                         .map_err(vault_failure)?;
                         let payload: Payload = serde_json::from_slice(&plain)
                             .map_err(|e| BackupFailure::Corrupt(format!("payload: {e}")))?;
@@ -1100,6 +1160,18 @@ impl NetworkSession {
         let (dir, network) = (self.backup_directory(), self.network.dir_name());
         self.on_runtime(async move {
             tokio::task::spawn_blocking(move || list_automatic(&dir, &network, wallet)).await?
+        })
+        .await
+    }
+
+    /// Every backup in the network's backup folder, newest first: the
+    /// automatic ones and those of "Back up wallet" (`automatic` says which).
+    /// Rotation and its count never look at the latter.
+    pub async fn backups(self: &Arc<Self>) -> Result<Vec<BackupInfo>, EngineError> {
+        drop(self.try_enter()?);
+        let (dir, network) = (self.backup_directory(), self.network.dir_name());
+        self.on_runtime(async move {
+            tokio::task::spawn_blocking(move || list_all(&dir, &network)).await?
         })
         .await
     }
@@ -1819,6 +1891,7 @@ pub(crate) struct BackupRuntime {
     /// follow it: taken before every other lock.
     old_copies: tokio::sync::Mutex<()>,
     device_bound: std::sync::OnceLock<DeviceBound>,
+    guesses: Arc<Mutex<Guesses>>,
     /// Wallets whose automatic backup is being written.
     in_flight: std::sync::Mutex<std::collections::HashSet<WalletId>>,
     /// Tests: how often it ran, and how often its run ended.
@@ -1882,6 +1955,56 @@ impl BackupRuntime {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
+}
+
+/// The complete backups directly in `dir`, no links: those the rotation made,
+/// under their own names, and those the user asked for, under any.
+fn list_all(dir: &Path, network: &str) -> Result<Vec<BackupInfo>, EngineError> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(e) => e,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e.into()),
+    };
+    let mut out = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        let name = entry.file_name().to_string_lossy().into_owned();
+        let path = entry.path();
+        if name.starts_with('.') || path.extension().is_none_or(|e| e != EXTENSION) {
+            continue;
+        }
+        // Of the entry itself: a link is none of the app's own files.
+        let Ok(meta) = entry.metadata() else {
+            continue;
+        };
+        if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
+            continue;
+        }
+        let Ok(header) = read_header(&path) else {
+            continue;
+        };
+        let [id] = &header.wallet_ids[..] else {
+            continue;
+        };
+        let Ok(id) = id.parse::<WalletId>() else {
+            continue;
+        };
+        if header.automatic && automatic_wallet(&name) != Some(id) {
+            continue;
+        }
+        let Ok(AtName::Complete(header)) = check_automatic(&path, id, network) else {
+            continue;
+        };
+        out.push(BackupInfo {
+            size_bytes: meta.len(),
+            path,
+            wallet_id: id,
+            created_at: header.created_at,
+            automatic: header.automatic,
+        });
+    }
+    out.sort_by(|a, b| b.created_at.cmp(&a.created_at).then(b.path.cmp(&a.path)));
+    Ok(out)
 }
 
 /// The complete automatic backups of `network` in `dir` (of `wallet` only,
@@ -2224,8 +2347,58 @@ mod tests {
             let bytes = std::fs::read(&path).unwrap();
             let (_, header_line, body) = split_header(&bytes).unwrap();
             let body: Body = serde_json::from_slice(body).unwrap();
-            open_bundle(session.vault(), &body.bundles[0], Some(b"pw"), header_line).unwrap();
+            open_bundle(
+                session.vault(),
+                &body.bundles[0],
+                Some(b"pw"),
+                header_line,
+                true,
+            )
+            .unwrap();
         }
+    }
+
+    /// Three wrong ones are free, then the vault's waits; the right one while
+    /// a wait is on waits too, and after it starts the count anew.
+    #[test]
+    fn wrong_passphrases_of_a_backup_wait_like_the_vaults() {
+        let start = Instant::now();
+        let at = |secs| move || start + Duration::from_secs(secs);
+        let wrong = || {
+            Err::<(), _>(VaultError::WrongPassphrase {
+                failed_attempts: 0,
+                retry_after_secs: None,
+            })
+        };
+        let mut guesses = Guesses::default();
+        for _ in 0..3 {
+            assert_eq!(guesses.guess(true, at(0), wrong), wrong());
+        }
+        let waits = |g: &mut Guesses, secs| {
+            let asked = g.guess(true, at(secs), || panic!("tried during the wait"));
+            matches!(asked, Err::<(), _>(VaultError::Throttled { .. }))
+        };
+        assert!(waits(&mut guesses, 0) && waits(&mut guesses, 59));
+        assert_eq!(guesses.guess(true, at(60), wrong), wrong());
+        assert!(waits(&mut guesses, 60 + 359));
+        assert_eq!(guesses.guess(true, at(60 + 360), || Ok(())), Ok(()));
+        for _ in 0..2 {
+            assert_eq!(guesses.guess(true, at(421), wrong), wrong());
+        }
+        // Another failure is no guess.
+        assert!(
+            guesses
+                .guess(true, at(421), || Err::<(), _>(VaultError::NotEncrypted))
+                .is_err()
+        );
+        assert_eq!(guesses.guess(true, at(421), || Ok(())), Ok(()));
+        // An earlier passphrase opens its backup and clears nothing.
+        for _ in 0..2 {
+            assert_eq!(guesses.guess(true, at(422), wrong), wrong());
+        }
+        assert_eq!(guesses.guess(false, at(422), || Ok(())), Ok(()));
+        assert_eq!(guesses.guess(true, at(422), wrong), wrong());
+        assert!(waits(&mut guesses, 422));
     }
 
     /// Review DW-E0-03 r3: a restore opens a bundle of this vault with its
@@ -2262,15 +2435,15 @@ mod tests {
         let v = vault(&dir.path().join("enc"), Some(b"old pw"));
         let bundle = v.backup_bundle(&w, None, b"p", b"h").unwrap();
         assert_eq!(
-            open_bundle(&v, &bundle, None, b"h").unwrap_err(),
+            open_bundle(&v, &bundle, None, b"h", true).unwrap_err(),
             VaultError::NotEncrypted
         );
-        open_bundle(&v, &bundle, Some(b"old pw"), b"h").unwrap();
+        open_bundle(&v, &bundle, Some(b"old pw"), b"h", true).unwrap();
         v.change_passphrase(b"old pw", b"new pw").unwrap();
         // The slot still takes the old passphrase; the new one opens it
         // through the vault's key, under a grant.
-        open_bundle(&v, &bundle, Some(b"old pw"), b"h").unwrap();
-        let (secret, payload) = open_bundle(&v, &bundle, Some(b"new pw"), b"h").unwrap();
+        open_bundle(&v, &bundle, Some(b"old pw"), b"h", true).unwrap();
+        let (secret, payload) = open_bundle(&v, &bundle, Some(b"new pw"), b"h", true).unwrap();
         assert_eq!(
             (&secret.mnemonic[..], &payload[..]),
             (&b"phrase"[..], &b"p"[..])
@@ -2282,16 +2455,16 @@ mod tests {
         assert!(!v.own_key_only(&current) && v.own_key_only(&bundle));
         for _ in 0..3 {
             assert!(matches!(
-                open_bundle(&v, &current, Some(b"wrong"), b"h"),
+                open_bundle(&v, &current, Some(b"wrong"), b"h", true),
                 Err(VaultError::WrongPassphrase { .. })
             ));
         }
         assert_eq!(v.status().failed_attempts, 0);
-        open_bundle(&v, &current, Some(b"new pw"), b"h").unwrap();
+        open_bundle(&v, &current, Some(b"new pw"), b"h", true).unwrap();
         // One made under the old passphrase: only the vault's key opens it
         // with the new one, so a wrong one is checked (and counted) there.
         assert!(matches!(
-            open_bundle(&v, &bundle, Some(b"wrong"), b"h"),
+            open_bundle(&v, &bundle, Some(b"wrong"), b"h", true),
             Err(VaultError::WrongPassphrase { .. })
         ));
         assert_eq!(v.status().failed_attempts, 1);
@@ -2305,7 +2478,7 @@ mod tests {
                 .unwrap_err(),
             VaultError::NotEncrypted
         );
-        open_bundle(&v, &automatic, None, b"h").unwrap();
+        open_bundle(&v, &automatic, None, b"h", true).unwrap();
 
         // After `encrypt`: the automatic backup opens with the vault
         // passphrase through the vault's key; a mistyped backup passphrase
@@ -2317,15 +2490,15 @@ mod tests {
         v.unlock(b"vault pw", UnlockScope::Full).unwrap();
         assert!(v.own_key_only(&automatic) && !v.own_key_only(&with_pw));
         assert_eq!(
-            open_bundle(&v, &automatic, None, b"h").unwrap_err(),
+            open_bundle(&v, &automatic, None, b"h", true).unwrap_err(),
             VaultError::NotEncrypted
         );
-        open_bundle(&v, &automatic, Some(b"vault pw"), b"h").unwrap();
+        open_bundle(&v, &automatic, Some(b"vault pw"), b"h", true).unwrap();
         assert!(matches!(
-            open_bundle(&v, &with_pw, Some(b"typo"), b"h"),
+            open_bundle(&v, &with_pw, Some(b"typo"), b"h", true),
             Err(VaultError::WrongPassphrase { .. })
         ));
         assert_eq!(v.status().failed_attempts, 0);
-        open_bundle(&v, &with_pw, Some(b"backup pw"), b"h").unwrap();
+        open_bundle(&v, &with_pw, Some(b"backup pw"), b"h", true).unwrap();
     }
 }

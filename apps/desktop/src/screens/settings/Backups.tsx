@@ -1,8 +1,8 @@
 // Settings ▸ Backups and Advanced ▸ Export for Dash Core (QT-106…110, QT-116).
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useEffect, useId, useState } from "react";
-import type { CoreExportFormatName, WalletSummary } from "../../api/generated/types";
+import { useEffect, useId, useState, type ComponentProps } from "react";
+import type { BackupSummary, CoreExportFormatName, WalletSummary } from "../../api/generated/types";
 import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useBackupDirectory, useBackupPolicy, useKnownBackups, useLockStatus, useRestored, useWallets } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
@@ -26,10 +26,12 @@ import { failureText, useModel } from "../../onboarding/model";
 import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, saysHowToCopy, type ImportDone, type KeyKind } from "../../settings/files";
 import { needsItsKeys } from "../../app/needsItsKeys";
 import { useLockTimer } from "../LockScreen";
+import { BackupOutcome } from "./BackupOutcome";
+import { ListedBackupsCard, ListedBackupSheet } from "./ListedBackups";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { canPickFiles, device } from "../../app/device";
 
-type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "importFile" | "importKeys" } | null;
+type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "listed"; backup: BackupSummary } | { kind: "importFile"; listed?: BackupSummary } | { kind: "importKeys" } | null;
 
 /** A sheet whose file was being written or read, or whose result was up, when the vault locked:
  * it opens again with the same model after the unlock, so where the file went, or why it failed,
@@ -130,11 +132,13 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
   const restoreOnly = useRestored().data === true;
   const own = (wallets.data ?? []).filter((w) => !w.watchOnly);
   const phraseOnly = usePhraseOnly();
+  const openListed = (backup: BackupSummary) => setSheet({ kind: "listed", backup });
   return (
     <>
       {phraseOnly && <PhraseCard wallet={own.find((w) => w.walletId === activeWalletId) ?? own[0]} />}
       {phraseOnly === false && <WalletFileCard kind="backup" own={own} activeWalletId={activeWalletId} onOpen={(wallet) => setSheet({ kind: "backup", wallet })} />}
       {phraseOnly === false && <AutomaticBackupsCard names={new Map((wallets.data ?? []).map((w) => [w.walletId, walletDisplayName(w)]))} own={own} onBackUp={(wallet) => setSheet({ kind: "backup", wallet })} />}
+      {phraseOnly !== null && device.info.mobile && <ListedBackupsCard onOpen={openListed} />}
       {!restoreOnly && (
         <SettingsCard title={t("settings.backups.cardImportTitle")} testId="settings-import-card">
           <div className="card-actions">
@@ -150,7 +154,8 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
         </SettingsCard>
       )}
       {sheet?.kind === "backup" && <BackupSheet wallet={sheet.wallet} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet onClose={() => setSheet(null)} />}
+      {sheet?.kind === "listed" && <KeptListedSheet key={sheet.backup.path} backup={sheet.backup} canRestore={!restoreOnly} onRestore={() => setSheet({ kind: "importFile", listed: sheet.backup })} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet listed={sheet.listed} onSaveCopy={openListed} onClose={() => setSheet(null)} />}
       {sheet?.kind === "importKeys" && !restoreOnly && <ImportKeysSheet onClose={() => setSheet(null)} />}
     </>
   );
@@ -287,7 +292,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         </>
       )}
       {known?.length === 0 && <Hint>{t("settings.backups.noAutomaticYet")}</Hint>}
-      {backups.data && backups.data.length > 0 && (
+      {backups.data && backups.data.length > 0 && !device.info.mobile && (
         <ul className="settings-backup-list" data-testid="settings-backup-list">
           {backups.data.map((b) => {
             const name = <WalletName className="verbatim" name={names.get(b.walletId) ?? `${b.walletId.slice(0, 8)}…`} />;
@@ -358,38 +363,7 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
       onClose={onClose}
     >
       {model.done ? (
-        <>
-          {model.unsure ? (
-            <p className="sheet-text" role="status" data-testid="settings-backup-unsure">{t("settings.backups.backedUpUnsure")}</p>
-          ) : (
-            <Done text={FilesText.backedUp(model.done.path)} testId="settings-backup-done" />
-          )}
-          {device.info.capabilities.fileManager && (
-            <dl className="detail-list card-l1">
-              <DetailRow label={t("settings.backups.file")} testId="settings-backup-path">
-                <CopyValue value={model.done.path} action={t("settings.backups.copyBackupPath")} mono />
-              </DetailRow>
-            </dl>
-          )}
-          <DashButton
-            variant="filledBlue"
-            size="large"
-            fill
-            data-autofocus
-            data-testid={model.unsure ? "settings-backup-saved-it" : undefined}
-            onClick={() => {
-              if (model.unsure) model.savedIt();
-              onClose();
-            }}
-          >
-            {model.unsure ? t("settings.backups.savedIt") : t("settings.backups.done")}
-          </DashButton>
-          {model.unsure && (
-            <DashButton variant="tintedBlue" size="large" fill data-testid="settings-backup-again" onClick={() => model.again()}>
-              {t("settings.security.tryAgain")}
-            </DashButton>
-          )}
-        </>
+        <BackupOutcome model={model} onClose={onClose} />
       ) : encrypted ? (
         <>
           <p className="sheet-text">{FilesText.backupUnlocked}</p>
@@ -425,7 +399,8 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
 /** No wallet added yet. */
 const NONE: readonly string[] = [];
 
-function DoneLines({ done, keepFile, onClose }: { done: ImportDone; keepFile: boolean; onClose: () => void }) {
+/** `onSaveCopy`: the wallet came from a backup inside the app, which goes with it. */
+function DoneLines({ done, keepFile, onSaveCopy, onClose }: { done: ImportDone; keepFile: boolean; onSaveCopy?: () => void; onClose: () => void }) {
   const t = useT();
   return (
     <>
@@ -434,20 +409,32 @@ function DoneLines({ done, keepFile, onClose }: { done: ImportDone; keepFile: bo
       ))}
       {keepFile && (
         <p className="sheet-warning" role="status" data-testid="settings-import-keep-file">
-          {t("settings.backups.keysOnly")}
+          {t(onSaveCopy ? "settings.backups.inAppOnly" : "settings.backups.keysOnly")}
         </p>
       )}
-      <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="settings-import-close" onClick={onClose}>
+      {keepFile && onSaveCopy && (
+        <DashButton variant="filledBlue" size="large" fill data-testid="settings-import-save-copy" onClick={onSaveCopy}>
+          {t("settings.backups.saveCopy")}
+        </DashButton>
+      )}
+      <DashButton variant={keepFile && onSaveCopy ? "tintedBlue" : "filledBlue"} size="large" fill data-autofocus data-testid="settings-import-close" onClick={onClose}>
         {t("settings.backups.done")}
       </DashButton>
     </>
   );
 }
 
-function ImportFileSheet({ onClose }: { onClose: () => void }) {
+function KeptListedSheet({ backup, ...props }: Omit<ComponentProps<typeof ListedBackupSheet>, "model">) {
+  const backend = useBackend();
+  const model = useKeptSheet({ kind: "listed", backup }, () => new BackupModel(backend, () => backend.now()), (m) => m.working || m.done !== null || m.error !== null);
+  return <ListedBackupSheet backup={backup} model={model} {...props} />;
+}
+
+/** `listed`: a backup from the app's own list, opened at once; there is no other file to choose then. */
+function ImportFileSheet({ listed, onSaveCopy, onClose }: { listed?: BackupSummary; onSaveCopy: (backup: BackupSummary) => void; onClose: () => void }) {
   const backend = useBackend();
   const { network } = useLaunch();
-  const model = useKeptSheet({ kind: "importFile" }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
+  const model = useKeptSheet({ kind: "importFile", listed }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
   useModel(model);
   const [path, setPath] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -457,7 +444,8 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const plan = model.plan;
   const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
   const close = () => {
-    if (keepFile && model.done) noteKeepFileRead(model.done.walletIds);
+    // Its file is still only inside the app: Home goes on saying so.
+    if (keepFile && model.done && !model.fromApp) noteKeepFileRead(model.done.walletIds);
     onClose();
   };
   // Done once it is known whether the file must be kept: the sheet does not close before that.
@@ -488,9 +476,14 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
     }
   };
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
+  useEffect(() => {
+    if (listed === undefined || model.step !== "path") return;
+    void model.inspectListed(listed.path);
+  }, [listed, model]);
   return (
-    <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={close}>
-      {(step === "path" || confirming || step === "inspecting") && (
+    <Sheet title={t(listed === undefined ? "settings.backups.importFileTitle" : "settings.backups.restoreListedTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={close}>
+      {listed !== undefined && step === "path" && <Problem text={model.error} testId="settings-import-error" />}
+      {listed === undefined && (step === "path" || confirming || step === "inspecting") && (
         <form
           className="secret-form"
           onSubmit={async (e) => {
@@ -561,7 +554,13 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
                     data-autofocus
                     value={passphrase}
                     onChange={(e) => setPassphrase(e.target.value)}
+                    aria-describedby={plan.kind === "dwBackup" && device.info.mobile ? `${id}-then` : undefined}
                   />
+                  {plan.kind === "dwBackup" && device.info.mobile && (
+                    <p id={`${id}-then`} className="form-hint" data-testid="settings-import-passphrase-then">
+                      {t("onboarding.file.backupPassphraseHelp")}
+                    </p>
+                  )}
                 </div>
               )}
               {plan.named && (
@@ -574,7 +573,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           )}
           <Problem text={model.error} testId="settings-import-error" />
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" data-testid="settings-import-back" disabled={working} onClick={() => model.back()}>
+            <DashButton variant="tintedGray" data-testid="settings-import-back" disabled={working} onClick={() => (listed === undefined ? model.back() : close())}>
               {t("settings.backups.back")}
             </DashButton>
             {!plan.refusal && (
@@ -585,7 +584,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       )}
-      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onClose={close} />}
+      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onSaveCopy={listed && (() => onSaveCopy(listed))} onClose={close} />}
     </Sheet>
   );
 }

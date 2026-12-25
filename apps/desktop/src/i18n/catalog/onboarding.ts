@@ -134,6 +134,8 @@ export const onboarding = {
     text: "Choose a DashPay Desktop backup (.dwbackup), or a Dash Core wallet.dat or dumpwallet file.",
     path: "File",
     choose: "Choose File…",
+    /** Over the backups the app made by itself, on a phone with no wallet. */
+    listed: "Backups on this device",
     pathHelp: "Or type the file's full path.",
     inspect: "Continue",
     confirming: "Confirm in file dialog…",
@@ -149,6 +151,7 @@ export const onboarding = {
     },
     backupPassphrase: "Backup passphrase",
     backupPassphraseHelp: "The passphrase the backup was made with: the old wallet's passphrase, or the backup passphrase you chose.",
+    "backupPassphraseHelp@mobile": "The wallet's last passphrase, the one it had when the backup was made, or the backup passphrase you chose.",
     walletDatPassphrase: "wallet.dat passphrase",
     name: "Wallet name (optional)",
     restore: "Restore",
@@ -397,6 +400,7 @@ export const onboarding = {
       unsupported_version: "This backup was made by a newer DashPay Desktop.",
       vault_locked: "Unlock the wallet and try again.",
       wrong_passphrase: "The passphrase does not open this backup.",
+      "wrong_passphrase@mobile": "This passphrase doesn't open the backup. Try the wallet's last passphrase, or the one it had when the backup was made. If it only ever had a PIN, this backup can't be opened.",
     },
     /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
     app: {

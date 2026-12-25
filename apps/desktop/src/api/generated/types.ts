@@ -4923,7 +4923,7 @@ dataBase64: string, };
 /**
  * How the share sheet closed, as far as the OS tells.
  */
-export type ShareOutcome = "saved" | "shared" | "cancelled";
+export type ShareOutcome = "saved" | "shared" | "failed" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 

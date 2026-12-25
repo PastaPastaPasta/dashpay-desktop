@@ -304,8 +304,14 @@ fn open_backup(session: &NetworkSession, path: &Path) -> (BackupHeader, serde_js
     let bytes = std::fs::read(path).unwrap();
     let (header, header_line, body) = split_header(&bytes).unwrap();
     let body = parse_body(body).unwrap();
-    let (_, plain) =
-        open_bundle(session.vault(), &body.bundles[0], Some(b"bk"), header_line).unwrap();
+    let (_, plain) = open_bundle(
+        session.vault(),
+        &body.bundles[0],
+        Some(b"bk"),
+        header_line,
+        true,
+    )
+    .unwrap();
     (header, serde_json::from_slice(&plain).unwrap())
 }
 
@@ -2489,6 +2495,54 @@ fn pruning_keeps_the_newest_complete_backup_whatever_incomplete_files_there_are(
             cut
         );
     }
+}
+
+/// "Keep" counts and deletes automatic backups only; the list shows both
+/// kinds, says which is which, and leaves out what is not whole, not the
+/// app's own file or not named as it was made.
+#[test]
+fn keep_never_touches_the_backups_the_user_made() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, bytes) = automatic_bytes(dir.path(), PHRASE);
+    let backups = session.backup_directory();
+    for minute in 0..=3 {
+        std::fs::write(backups.join(at_minute(id, minute)), &bytes).unwrap();
+    }
+    let made: Vec<_> = (0..3)
+        .map(|n| backups.join(format!("Main-{n}.dwbackup")))
+        .collect();
+    for path in &made {
+        let passphrase = Some(Zeroizing::new(b"mine".to_vec()));
+        engine
+            .block_on(session.backup_wallet(id, path.clone(), passphrase))
+            .unwrap();
+    }
+    std::fs::write(backups.join("cut.dwbackup"), &bytes[..bytes.len() / 2]).unwrap();
+    std::fs::write(backups.join("renamed.dwbackup"), &bytes).unwrap();
+    std::fs::write(backups.join(".half.dwbackup"), &bytes).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&made[0], backups.join("link.dwbackup")).unwrap();
+
+    let of = |automatic: bool| {
+        let listed = engine.block_on(session.backups()).unwrap();
+        let mut paths: Vec<_> = listed
+            .into_iter()
+            .inspect(|b| assert_eq!(b.wallet_id, id))
+            .filter(|b| b.automatic == automatic)
+            .map(|b| b.path)
+            .collect();
+        paths.sort();
+        paths
+    };
+    assert!(of(true).len() >= 4);
+    assert_eq!(of(false), made);
+
+    prune(&backups, "regtest", None, 1, None).unwrap();
+    assert_eq!(of(true).len(), 1);
+    assert_eq!(of(false), made);
+    prune(&backups, "regtest", Some(id), 0, None).unwrap();
+    assert!(of(true).is_empty());
+    assert_eq!(of(false), made);
 }
 
 /// Waits until the current minute has at least 15 seconds left.

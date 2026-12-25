@@ -3,17 +3,17 @@
 // under a generated name, what is read comes from a typed path. Import a wallet file goes on by
 // what the file is (D21). Passphrases and key material stay in the call that uses them.
 
-import { hasCode, type Backend } from "../api/backend";
+import { hasCode, retryAfterSecs, type Backend } from "../api/backend";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import { device } from "../app/device";
 import type { BackupSummary, CoreExportFormatName, CoreExportReport, CoreExportWarningName, CoreImportReport, ImportOptions, KeyMaterialInput, WalletFileInfo } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
-import { failureText, Model } from "../onboarding/model";
+import { failureText, Model, waitText } from "../onboarding/model";
 import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
 import { forgetCreatedWallet } from "../app/createdWallet";
-import { forgetKeepFileRead } from "../app/keepFile";
+import { forgetKeepFileRead, noteKeepFileRead } from "../app/keepFile";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
@@ -122,7 +122,7 @@ export function inDirectory(dir: string, file: string): string {
 
 // ------------------------------------------------------------------------------- back up (QT-110)
 
-type BackupApi = Pick<Backend, "backupWallet">;
+type BackupApi = Pick<Backend, "backupWallet" | "shareBackup">;
 
 /** Back up a wallet: on an encrypted vault the file takes its passphrase, on an unencrypted one a
  * passphrase chosen here, typed twice. */
@@ -163,7 +163,7 @@ export class BackupModel extends Model {
 
   /** The user says the backup left the phone: the backup reminder is done. */
   savedIt() {
-    if (this.done) completeBackupReminder(this.done.walletId, Math.floor(this.now().getTime() / 1000));
+    if (this.done) this.#outside(this.done.walletId);
   }
 
   /** `passphrase` and `confirmation` are `null` on an encrypted vault. */
@@ -173,19 +173,39 @@ export class BackupModel extends Model {
       const problem = passphraseProblem(passphrase, confirmation ?? "");
       if (problem) return this.#fail(problem);
     }
+    await this.#hand(() => this.api.backupWallet(walletId, fileName(name, this.#nameTime(), "backup"), passphrase));
+  }
+
+  /** "Save a copy" of a backup the app made by itself. */
+  async share(backup: BackupSummary) {
+    if (this.working) return;
+    await this.#hand(
+      async () => ({ ...backup, shared: await this.api.shareBackup(backup.path) }),
+      (e) => (hasCode(e, "invalid_argument") ? t("settings.backups.listedGone") : failureText(e)),
+    );
+  }
+
+  /** A backup is outside the app: neither the reminder nor "keep the file" has anything left to ask. */
+  #outside(walletId: string) {
+    completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+    noteKeepFileRead([walletId]);
+  }
+
+  /** `write` leaves a backup in the app and, on a phone, hands it to the share sheet. */
+  async #hand(write: () => Promise<BackupSummary>, said: (e: unknown) => string = failureText) {
     this.working = true;
     this.error = null;
     this.done = null;
     this.changed();
     try {
-      const written = await this.api.backupWallet(walletId, fileName(name, this.#nameTime(), "backup"), passphrase);
-      const shared = written.shared;
-      // The only copy is the one inside the app, which nobody can take out or restore from.
+      const written = await write();
+      const { shared, walletId } = written;
+      // The only copy is the one inside the app, which goes with the phone.
       if (shared === false) this.error = t("settings.backups.backupNotSaved");
       else this.done = written;
-      if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
+      if (shared === true || (shared === null && !device.info.mobile)) this.#outside(walletId);
     } catch (e) {
-      this.error = failureText(e);
+      this.error = said(e);
     }
     this.working = false;
     this.changed();
@@ -276,6 +296,8 @@ export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "i
 const options = (name: string | null): ImportOptions => ({ name, birthHeight: null, coreCompat: false, lookahead: null });
 
 const importFailureText = (e: unknown): string =>
+  // A limit of the backup's own: the wallet still unlocks.
+  hasCode(e, "vault.throttled") ? t("settings.backups.backupThrottled", { wait: waitText(retryAfterSecs(e)) }) :
   hasCode(e, "invalid_argument") ? t("settings.backups.chooseFileRequired") : failureText(e);
 
 export class ImportFileModel extends Model {
@@ -302,8 +324,23 @@ export class ImportFileModel extends Model {
 
   /** Records a path returned by the native open dialog so `inspect` keeps it verbatim (including any trailing space). */
   noteChosen(path: string) {
+    this.fromApp = false;
     if (path !== this.#chosenPath) this.#forget();
     this.#chosenPath = path;
+  }
+
+  /** The file is one of the backups inside the app, not one the user has. */
+  fromApp = false;
+
+  #failureText(e: unknown): string {
+    return this.fromApp && hasCode(e, "invalid_argument") ? t("settings.backups.listedGone") : importFailureText(e);
+  }
+
+  /** Opens a backup from the app's own list (`backups`). */
+  inspectListed(path: string): Promise<string | null> {
+    this.noteChosen(path);
+    this.fromApp = true;
+    return this.inspect(path);
   }
 
   isChosen(path: string): boolean {
@@ -367,12 +404,12 @@ export class ImportFileModel extends Model {
           return confirmed;
         } catch (inspectErr) {
           if (generation !== this.generation) return null;
-          this.error = importFailureText(inspectErr);
+          this.error = this.#failureText(inspectErr);
           this.#go("path");
           return confirmed;
         }
       }
-      this.error = importFailureText(e);
+      this.error = this.#failureText(e);
       this.#go("path");
       return null;
     }
@@ -461,7 +498,7 @@ export class ImportFileModel extends Model {
         return;
       }
       this.failure = e;
-      this.error = importFailureText(e);
+      this.error = this.#failureText(e);
       this.#go("details");
     }
   }

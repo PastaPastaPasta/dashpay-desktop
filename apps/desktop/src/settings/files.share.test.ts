@@ -43,6 +43,17 @@ afterEach(() => {
 });
 
 describe("a backup handed to the share sheet", () => {
+  it("a backup that is no longer in the app: \"Save a copy\" says so, and what to do", async () => {
+    const [listed] = await b.backups();
+    fixture.world.tools.files.listedBackups = [];
+    const model = new BackupModel(b, () => AT);
+    await model.share(listed!);
+    expect([model.working, model.done, model.error]).toEqual([false, null, "This backup is no longer in the app. Choose another one from the list."]);
+    fixture.fail("share_backup", "rpc");
+    await model.share(listed!);
+    expect(model.error).not.toBe("This backup is no longer in the app. Choose another one from the list.");
+  });
+
   it.each([
     [true, [A]],
     [null, [A]],
@@ -84,6 +95,20 @@ describe("a backup handed to the share sheet", () => {
       model.savedIt();
       expect(completed).toEqual([A]);
     });
+  });
+
+  it("Save a copy of a listed backup says the same, and a refused one why", async () => {
+    const [listed] = await b.automaticBackups(null);
+    const model = new BackupModel(b, () => AT);
+    fixture.world.settings.shareOutcome = false;
+    await model.share(listed);
+    expect([model.done, model.error]).toEqual([null, "The backup wasn't saved outside the app. Try again and choose where to save it."]);
+    fixture.world.settings.shareOutcome = true;
+    await model.share(listed);
+    expect([model.error, model.done?.path, model.done?.shared]).toEqual([null, listed.path, true]);
+    expect(completed).toEqual([listed.walletId]);
+    await model.share({ ...listed, path: "/etc/passwd" });
+    expect([model.done, model.error === null]).toEqual([null, false]);
   });
 
   it("a computer or a sheet that could tell asks nothing", async () => {

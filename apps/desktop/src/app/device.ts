@@ -577,7 +577,10 @@ export const device = {
   async share(content: ShareContent): Promise<boolean> {
     if (!bridge.info.capabilities.share) return false;
     try {
-      if (bridge.share) return (await overOwnSurface(() => bridge.share!(content))) !== "cancelled";
+      if (bridge.share) {
+        const outcome = await overOwnSurface(() => bridge.share!(content));
+        return outcome === "saved" || outcome === "shared";
+      }
       await overOwnSurface(() => nav!.share!(content));
       return true;
     } catch {

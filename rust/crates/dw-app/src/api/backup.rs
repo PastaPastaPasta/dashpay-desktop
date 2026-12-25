@@ -627,6 +627,41 @@ commands! {
         Ok(backups.into_iter().map(Into::into).collect())
     }
 
+    /// Every backup in the app's own folder, newest first: the automatic
+    /// ones and those of `backup_wallet`, told apart by `automatic`.
+    #[facade("NetworkSession::backups")]
+    fn backups(state) -> Vec<BackupSummary> {
+        let backups = state.session().await?.backups().await?;
+        for backup in &backups {
+            state.chosen_files.record_listed_backup(backup.path.clone());
+        }
+        Ok(backups.into_iter().map(Into::into).collect())
+    }
+
+    /// "Save a copy": hands a backup that `backups` listed to a
+    /// phone's share sheet. The answer is `BackupSummary.shared`'s. Needs the
+    /// vault unlocked (`vault.locked`). `app.device_unsupported` on a computer,
+    /// which shows the folder instead.
+    #[facade()]
+    fn share_backup(state, path: String) -> Option<bool> {
+        let session = state.session().await?;
+        use dw_vault::LockState;
+        if !matches!(session.vault().lock_state(), LockState::Unlocked | LockState::Unencrypted) {
+            return Err(dw_vault::VaultError::Locked.into());
+        }
+        if !state.chosen_files.is_listed_backup(Path::new(&path)) {
+            return Err(unchosen_path_error());
+        }
+        let path = authorize_backup_path(&state, Some(&session), &path).await?;
+        #[cfg(mobile)]
+        return Ok(share_written(&state, &path, false).await);
+        #[cfg(not(mobile))]
+        {
+            let _ = path;
+            Err(crate::shell::device::DeviceError::Unsupported.into())
+        }
+    }
+
     /// Wallets whose latest automatic backup failed, and when. A wallet's
     /// entry goes when one succeeds, when automatic backups are turned off
     /// and with the wallet.
@@ -864,14 +899,15 @@ async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) 
 }
 
 /// What a share sheet's answer says of the file: `true` only where it was saved. What went to
-/// something the user picked may be kept there or not (a copy, a print, a message): `None`.
+/// something the user picked may be kept there or not (a copy, a print, a message), and what ended
+/// with an error may have gone out: `None`.
 /// `certain`: the platform's "cancelled" is the file's (iOS); Android's chooser may hear of a
 /// target too late. A sheet that could not be shown sent nothing anywhere.
 #[cfg(any(mobile, test))]
 fn shared_of(outcome: Result<ShareOutcome, AppError>, certain: bool) -> Option<bool> {
     match outcome {
         Ok(ShareOutcome::Saved) => Some(true),
-        Ok(ShareOutcome::Shared) => None,
+        Ok(ShareOutcome::Shared | ShareOutcome::Failed) => None,
         Ok(ShareOutcome::Cancelled) => certain.then_some(false),
         Err(e) => {
             eprintln!("dw-app: share of the written file: {}", e.code_str());
@@ -891,6 +927,7 @@ mod tests {
         let no_sheet = || Err(AppError::app(AppCode::Device, "no sheet"));
         assert_eq!(shared_of(Ok(ShareOutcome::Saved), true), Some(true));
         assert_eq!(shared_of(Ok(ShareOutcome::Shared), true), None);
+        assert_eq!(shared_of(Ok(ShareOutcome::Failed), true), None);
         assert_eq!(shared_of(Ok(ShareOutcome::Cancelled), true), Some(false));
         assert_eq!(shared_of(no_sheet(), true), Some(false));
         assert_eq!(shared_of(Ok(ShareOutcome::Shared), false), None);

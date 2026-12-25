@@ -202,6 +202,7 @@ impl ShareReply {
         match (self.outcome.as_str(), self.activity.as_deref()) {
             ("shared", Some(SAVE_TO_FILES)) => Shared::Saved,
             ("shared", _) => Shared::Sent,
+            ("failed", _) => Shared::Failed,
             _ => Shared::Cancelled,
         }
     }
@@ -215,6 +216,8 @@ pub enum Shared {
     /// It went to something the user picked, which may keep it or not: Copy
     /// and Print count too, and on Android every target.
     Sent,
+    /// iOS: it ended with an error, and may have gone out before or not.
+    Failed,
     Cancelled,
 }
 
@@ -801,6 +804,9 @@ mod tests {
             assert_eq!(by(sent), super::Shared::Sent, "{sent}");
         }
         assert_eq!(shared(r#"{"outcome":"shared"}"#), super::Shared::Sent);
+        let failed =
+            r#"{"outcome":"failed","activity":"com.apple.DocumentManagerUICore.SaveToFiles"}"#;
+        assert_eq!(shared(failed), super::Shared::Failed);
         let closed =
             r#"{"outcome":"cancelled","activity":"com.apple.DocumentManagerUICore.SaveToFiles"}"#;
         assert_eq!(shared(closed), super::Shared::Cancelled);

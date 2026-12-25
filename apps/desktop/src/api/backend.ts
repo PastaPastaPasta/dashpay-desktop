@@ -454,6 +454,10 @@ export interface Backend {
   /** Restores the wallets of a `.dwbackup`; returns their ids. */
   restoreBackup(path: string, passphrase: string | null): Promise<string[]>;
   automaticBackups(walletId: string | null): Promise<BackupSummary[]>;
+  /** Every backup in the app's own folder: automatic ones and those of "Back up wallet" (`automatic`). */
+  backups(): Promise<BackupSummary[]>;
+  /** "Save a copy": hands a listed backup to a phone's share sheet; the answer is `BackupSummary.shared`'s. */
+  shareBackup(path: string): Promise<boolean | null>;
   /** Wallets whose latest automatic backup failed, and when. */
   automaticBackupFailures(): Promise<AutomaticBackupFailure[]>;
   backupDirectory(): Promise<string>;

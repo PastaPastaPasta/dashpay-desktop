@@ -3135,5 +3135,8 @@ export function isScenario(s: string): s is ScenarioName {
 }
 
 export function buildWorld(name: ScenarioName, theme: ThemeName | null = null): World {
-  return SCENARIOS[name](theme);
+  const world = SCENARIOS[name](theme);
+  // Nothing was ever backed up where there never was a wallet.
+  if (world.wallets.length === 0) world.settings.backups = [];
+  return world;
 }
