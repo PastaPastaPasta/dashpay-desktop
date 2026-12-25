@@ -1,0 +1,433 @@
+#!/usr/bin/env bash
+# ship.sh from a commit to a released version, against fake-github.py and a throwaway repository. No network. The runs it
+# starts get their titles from the workflows' own `run-name`, so a title that ship.sh or the gate would not find fails here.
+# The groups of cases run side by side, each in its own copy of the repository.
+# shellcheck disable=SC2016,SC2034,SC2329 # check() takes expressions as strings
+set -euo pipefail
+
+root=$(cd "$(dirname "${BASH_SOURCE[0]}")/../.." && pwd)
+base=$(mktemp -d)
+trap 'rm -rf "$base"' EXIT
+work=$base
+fail=0
+check() {
+  if eval "$2"; then echo "ok   $1"; else
+    echo "FAIL $1"
+    sed 's/^/     | /' "$work/out" | tail -n 25
+    fail=1
+  fi
+}
+export GIT_CONFIG_GLOBAL=/dev/null GIT_CONFIG_SYSTEM=/dev/null GIT_CONFIG_COUNT=0 DW_RETRY_SECONDS=0 DW_POLL_SECONDS=0 GH_TOKEN=x
+export WORKFLOWS=$root/.github/workflows
+
+# --- main: v1.0.0 is out, `new` is the commit to ship as v1.0.1
+ssh-keygen -q -t ed25519 -N '' -f "$base/key"
+git init -q --bare "$base/origin"
+git init -q -b main "$base/repo"
+cd "$base/repo"
+git config user.name t
+git config user.email t@example.invalid
+git config gpg.format ssh
+git config user.signingkey "$base/key"
+git remote add origin "$base/origin"
+mkdir -p ci docs/release rust/crates/dw-app .github/workflows
+cp "$root/.github/workflows/release-publish-signed.yml" .github/workflows/
+cp -R "$root/ci/release" "$root/ci/github" ci/
+echo 'rust/crates/dw-app/format.rs FORMAT' > ci/release/stored-formats.txt
+echo 'const FORMAT: u32 = 1;' > rust/crates/dw-app/format.rs
+echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
+echo 'run-name: Publish signed release' > .github/workflows/release-publish-signed.yml.new
+mv .github/workflows/release-publish-signed.yml "$base/publish.yml" && mv .github/workflows/release-publish-signed.yml.new .github/workflows/release-publish-signed.yml
+git add .github ci docs rust && git commit -q -m one && git tag v1.0.0
+echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
+echo 'What is new.' > docs/release/1.0.1-notes.md
+git add docs rust && git commit -q -m "the older publishing workflow"
+early=$(git rev-parse HEAD)
+git rm -q docs/release/1.0.1-notes.md
+mkdir -p docs/release
+echo '{"version": "1.0.0"}' > rust/crates/dw-app/tauri.conf.json
+cp "$base/publish.yml" .github/workflows/release-publish-signed.yml
+git add .github rust && git commit -q -m "the pre-release route"
+echo '{"version": "1.0.1"}' > rust/crates/dw-app/tauri.conf.json
+git add rust && git commit -q -m "no notes"
+bare=$(git rev-parse HEAD)
+echo 'What is new.' > docs/release/1.0.1-notes.md
+git add docs && git commit -q -m two
+new=$(git rev-parse HEAD)
+git push -q origin main v1.0.0
+mkdir "$base/bin"
+cp "$root/ci/release/fake-github.py" "$base/bin/gh"
+if ! command -v sha256sum > /dev/null; then printf '#!/usr/bin/env bash\nexec shasum -a 256 "$@"\n' > "$base/bin/sha256sum"; chmod +x "$base/bin/sha256sum"; fi
+export PATH="$base/bin:$PATH"
+
+fresh() { # a GitHub where v1.0.0 is Latest and nothing of v1.0.1 exists
+  export FAKE=$work/gh
+  rm -rf "$FAKE" && mkdir -p "$FAKE"
+  git push -q origin :refs/tags/v1.0.1 2> /dev/null || true
+  git tag -d v1.0.1 > /dev/null 2>&1 || true
+  jq -n --arg m "$(git rev-parse main)" --arg n "$new" '{next: 100, latest: 1, issues: {}, heads: {main: $m, "v1.0.1": $n}, signatures: {},
+    runs: {"ci.yml": [], "nightly.yml": [], "release.yml": [], "release-sign-stable.yml": [], "release-publish-signed.yml": [], "macos-qa.yml": [], "rc-smoke.yml": [], "linux-smoke.yml": []},
+    releases: [{id: 1, tag_name: "v1.0.0", draft: false, prerelease: false, body: "", assets: [{name: "stable-update.json"}, {name: "stable-update.json.asc"}], author: {login: "github-actions[bot]"}, published_at: "2026-01-01T00:00:00Z"}]}' > "$FAKE/state.json"
+}
+state() { jq -r "$1" "$FAKE/state.json"; }
+set_state() { jq "$1" "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"; }
+ship() { rc=0; ci/release/ship.sh v1.0.1 --repo o/r "$@" > "$work/out" 2>&1 || rc=$?; }
+says() { [[ $rc -eq $1 ]] && grep -qF -- "$2" "$work/out"; }
+ended() { set_state "(.runs[\"$1\"] | last) |= (.status = \"completed\" | .conclusion = \"$2\")"; } # ended WORKFLOW CONCLUSION
+count() { state ".runs[\"$1\"] | length"; }
+last() { state ".runs[\"$1\"] | last | $2"; }
+latest() { gh api repos/o/r/releases/latest --jq .tag_name; }
+build() { # the tag's push starts the build, which GitHub does and not ship.sh
+  set_state ".runs[\"release.yml\"] += [{id: 50, event: \"push\", head_branch: \"v1.0.1\", head_sha: \"$new\", status: \"${1:-completed}\", conclusion: ${2:-\"success\"}, run_attempt: 1, created_at: \"2026-01-04T00:00:00Z\", display_title: \"x\"}]"
+}
+windows() { set_state ".signatures[\"v1.0.1\"] = {sha: \"$(printf 'c%.0s' $(seq 40))\", files: [\"v1.0.1/win/dashpay-desktop-1.0.1-windows-x64-setup.exe.pem\"]} | .signatures[\"$(printf 'c%.0s' $(seq 40))\"] = .signatures[\"v1.0.1\"]"; }
+published() { # what the publishing run leaves: the 12 files, whose SHA256SUMS is right, and the page
+  local n s=$FAKE/SHA256SUMS assets
+  : > "$s"
+  for n in linux-amd64.deb linux-x86_64.AppImage linux-x86_64.flatpak macos-universal.app.tar.gz macos-universal.dmg sbom-npm.cdx.json sbom-rust.cdx.json windows-x64-setup.exe; do
+    echo "$(printf '%s' "$n" | sha256sum | cut -d' ' -f1)  dashpay-desktop-1.0.1-$n" >> "$s"
+  done
+  cp "$s" "$FAKE/asset-900"
+  echo signed > "$FAKE/asset-901"
+  sha256sum "$FAKE/asset-900" "$FAKE/asset-901" | cut -d' ' -f1 > "$FAKE/attested"
+  assets=$( { cat "$s"; echo "$(sha256sum < "$s" | cut -d' ' -f1)  SHA256SUMS"; for n in SHA256SUMS.asc stable-update.json stable-update.json.asc; do echo "$(sha256sum < "$FAKE/asset-901" | cut -d' ' -f1)  $n"; done; } |
+    jq -R 'split("  ") | {id: (if .[1] == "SHA256SUMS" then 900 else 901 end), name: .[1], state: "uploaded", digest: ("sha256:" + .[0])}' | jq -sc .)
+  echo "What is new." | python3 -I "$root/ci/release/release-page.py" under-test v1.0.1 > "$FAKE/page"
+  jq --argjson a "$assets" --rawfile p "$FAKE/page" '.releases = [{id: 2, tag_name: "v1.0.1", draft: false, prerelease: true, immutable: true, body: $p, assets: $a, author: {login: "github-actions[bot]"}, published_at: (now | floor | todate)}] + .releases' \
+    "$FAKE/state.json" > "$FAKE/s" && mv "$FAKE/s" "$FAKE/state.json"
+}
+to_windows() { fresh; ship --commit "$new"; build; ended ci.yml success; ended nightly.yml success; }
+to_sign() { to_windows; windows; ship; }
+to_apps() { to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml success; published; ship; }
+to_released() { to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success; ship; }
+
+# --- the way through
+way() {
+  fresh; ship
+  check "no tag yet: asks for a commit" 'says 11 "name it: --commit"'
+  ship --commit "$bare"
+  check "a commit without release notes is refused before anything is tagged" 'says 1 "no docs/release/1.0.1-notes.md" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  ship --commit "$(git rev-parse v1.0.0)"
+  check "a commit from before the pre-release route is refused" 'says 1 "is from before the pre-release route"'
+  ship --commit "$early"
+  check "also with the right version and notes, and nothing is tagged" 'says 1 "is from before the pre-release route" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  ship --commit "$(git rev-parse "$bare^")"
+  check "a commit with another version is refused" 'says 1 "is not 1.0.1"'
+  set_state '.issues["release-hold"] = [{number: 7}]'; ship --commit "$new"
+  check "a hold stops it before the tag" 'says 1 "release-hold issues: 7" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  fresh; ship --commit "$new"
+  check "the commit is tagged with a signed tag, and CI and Nightly start on it" \
+    'says 10 "waiting for" && [[ $(git ls-remote origin "refs/tags/v1.0.1^{}" | cut -f1) == "$new" ]] && git cat-file -p v1.0.1 | grep -q "SSH SIGNATURE" && [[ $(count ci.yml) == 1 && $(last nightly.yml .head_branch) == v1.0.1 ]]'
+  ship
+  check "called again, it starts nothing twice" 'says 10 "the build of v1.0.1 to start" && [[ $(count ci.yml) == 1 && $(count nightly.yml) == 1 ]]'
+  build; ended ci.yml success; ship
+  check "with the build done it stops for the Windows signature, with the command, and says what still runs" \
+    'says 11 "ci/release/windows-signature.sh v1.0.1 --run-id 50 --repo o/r" && grep -q "waiting for nightly.yml" "$work/out"'
+  windows; ship
+  check "it signs nothing while Nightly runs" 'says 10 "nightly.yml" && [[ $(count release-sign-stable.yml) == 0 ]]'
+  ended nightly.yml success; ship
+  check "the signing run starts, for this commit, build and signature, and it stops for the approval" \
+    'says 11 "approval of the second account, for commit $new" && [[ "$(last release-sign-stable.yml .display_title)" == "Sign v1.0.1 at $new for a pre-release, build 50, Windows signature $(printf "c%.0s" $(seq 40))" && $(last release-sign-stable.yml .inputs.route) == prerelease ]]'
+  set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; ship
+  check "while nobody has approved, it says so and starts nothing" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  ended release-sign-stable.yml success; ship
+  check "then it publishes, from the tag, with that signing run" \
+    'says 10 "waiting for the publication" && [[ $(last release-publish-signed.yml .head_branch) == v1.0.1 && $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
+  ended release-publish-signed.yml success; published; ship
+  check "then all three app tests start, for exactly the published checksums" \
+    'says 10 "waiting for" && [[ $(count macos-qa.yml) == 1 && $(count rc-smoke.yml) == 1 && $(count linux-smoke.yml) == 1 ]] && [[ "$(last linux-smoke.yml .display_title)" == "Linux app test of v1.0.1, SHA256SUMS $(sha256sum < "$FAKE/SHA256SUMS" | cut -d" " -f1)" && $(latest) == v1.0.0 ]]'
+  ended macos-qa.yml success; ended rc-smoke.yml success; ship
+  check "it promotes nothing while one of them runs" 'says 10 "the Linux app test" && [[ $(latest) == v1.0.0 ]]'
+  ended linux-smoke.yml success; ship
+  check "with all three green the version is Latest, and the update tests of the version before start" \
+    'says 10 "v1.0.1 is released" && [[ $(latest) == v1.0.1 && "$(last linux-smoke.yml .display_title)" == "Linux update test from v1.0.0 to v1.0.1" && "$(last macos-qa.yml .display_title)" == "macOS update test from v1.0.0 to v1.0.1" && $(last macos-qa.yml .inputs.sha) == $(git rev-parse v1.0.0) ]]'
+  ended linux-smoke.yml success; ended macos-qa.yml success; ship
+  check "and at the end it says that the version is out, and what is left to do by hand" 'says 0 "v1.0.1 is released, and v1.0.0 updates to it" && grep -q "the update on Windows" "$work/out"'
+  n=$(state '[.runs[] | length] | add'); ship
+  check "called once more it changes nothing" '[[ $rc -eq 0 && $(state "[.runs[] | length] | add") -eq $n ]]'
+
+}
+
+# --- what goes wrong
+before_release() {
+  fresh; ship --commit "$new"; build completed '"failure"'; ship
+  check "a failed build is re-run once" 'says 10 "failed jobs run once more" && [[ $(last release.yml .run_attempt) == 2 ]]'
+  ended release.yml failure; ship
+  check "and a second failure is for a person" 'says 1 "the build failed twice"'
+  # A Nightly that skips its suites, because an earlier one passed them, is green and counts for nothing itself.
+  skipped='.runs["nightly.yml"] += [(.runs["nightly.yml"][0] | .id = 90 | .jobs = ["decide"] | .status = "completed" | .conclusion = "success" | .created_at = "2026-01-06T00:00:00Z")]'
+  to_windows; set_state "$skipped"; ship
+  check "a green Nightly that skipped its suites starts no new one when a full one passed" 'says 11 "windows-signature.sh" && [[ $(count nightly.yml) == 2 ]]'
+  to_windows; ended nightly.yml failure; set_state "$skipped"; ship
+  check "nor does it hide a full one that is red" 'says 1 "nightly.yml is red on v1.0.1"'
+  to_windows; windows; ended ci.yml failure; ship
+  check "a red CI stops it before signing" 'says 1 "ci.yml is red on v1.0.1" && [[ $(count release-sign-stable.yml) == 0 ]]'
+  to_sign; ended release-sign-stable.yml failure; ship
+  check "a rejected or failed signing run stops it" 'says 1 "--again sign" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  ship --again sign
+  check "--again sign starts a new one" 'says 11 "approval" && [[ $(count release-sign-stable.yml) == 2 ]]'
+  to_windows; windows; set_state '(.runs["release.yml"] | last).head_sha = "e"'; ship
+  check "a build of the commit that the tag named before does not count" 'says 10 "the build of v1.0.1 to start" && [[ $(count release-sign-stable.yml) == 0 ]]'
+  to_windows; windows; set_state '.signatures |= with_entries(select(.key == "v1.0.1"))'; ship
+  check "a Windows signature whose files GitHub does not show yet is waited for" 'says 10 "does not show its files yet"'
+  # Somebody pushes another Windows signature: the request that is there still counts.
+  windows_again() { set_state '.signatures["v1.0.1"].sha = ("d" * 40) | .signatures["d" * 40] = .signatures["v1.0.1"]'; ship; }
+  to_sign; ended release-sign-stable.yml failure; windows_again
+  check "a rejection holds when another Windows signature is pushed" 'says 1 "--again sign" && grep -q "names another Windows signature" "$work/out" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = [{number: 7}]'; ship --again sign
+  check "with a hold open, nobody is asked to approve" 'says 1 "release-hold issues: 7" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = []'; ship --again sign
+  check "--again sign then uses the newest Windows signature" 'says 11 "approval" && [[ $(count release-sign-stable.yml) == 2 && $(last release-sign-stable.yml .inputs.windows_sig_ref) == "$(printf "d%.0s" $(seq 40))" ]] && ! grep -q "names another" "$work/out"'
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting" | (.runs["release.yml"] | last).id = 60'; ship
+  check "a request for another build of the same commit is not brought up for approval" 'says 1 "is for another build than 60" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; windows_again
+  check "nor does it put a second request beside one that waits" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  ship --again sign
+  check "not even with --again sign" 'says 11 "waits for the approval" && [[ $(count release-sign-stable.yml) == 1 ]]'
+  set_state '.issues["release-hold"] = [{number: 7}]'; ship
+  check "and with a hold open, the one that waits is not brought up for approval" 'says 1 "release-hold issues: 7"'
+  to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml failure; windows_again
+  check "a signed version whose publication failed goes on, and is not signed again" \
+    'says 10 "starts again where it stopped" && [[ $(count release-sign-stable.yml) == 1 && $(count release-publish-signed.yml) == 2 && $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
+  to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml failure; ship
+  check "a publication that stopped is started again" 'says 10 "starts again where it stopped" && [[ $(count release-publish-signed.yml) == 2 ]]'
+  ended release-publish-signed.yml failure; ship; ended release-publish-signed.yml failure; ship
+  check "but not for ever" 'says 1 "publishing failed 3 times" && [[ $(count release-publish-signed.yml) == 3 ]]'
+}
+
+after_publishing() {
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml failure; ended linux-smoke.yml success; ship
+  check "a failed app test keeps the version from Latest and names both ways on" 'says 1 "--again windows" && grep -q -- "--take-back v1.0.1" "$work/out" && [[ $(latest) == v1.0.0 ]]'
+  ship --again windows
+  check "--again windows runs only that one anew" 'says 10 "the Windows app test" && [[ $(count rc-smoke.yml) == 2 && $(count macos-qa.yml) == 1 ]]'
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success; set_state '.issues["release-hold"] = [{number: 7}]'; ship
+  check "a hold opened during the tests keeps it from Latest" 'says 1 "the promotion of v1.0.1 did not finish" && grep -q "release-hold issues: 7" "$work/out" && [[ $(latest) == v1.0.0 ]]'
+  # A version before it comes out right before the promotion's write, which is the first write here.
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success
+  git push -q -f origin v1.0.0:refs/tags/v0.9.5
+  set_state '.releases += [.releases[] | select(.tag_name == "v1.0.0") | .id = 0 | .tag_name = "v0.9.5" | .body = "<!-- taken-back -->\nx\n<!-- /taken-back -->\n" | .prerelease = true] | .releases |= map(if .tag_name == "v1.0.0" then .prerelease = true | .body = "<!-- under-test -->\nx\n<!-- /under-test -->\n" else . end) | .latest = 0'
+  echo "jq '.releases |= map(if .tag_name == \"v1.0.0\" then .prerelease = false | .body = \"\" else . end)' '$FAKE/state.json' > '$FAKE/s'; mv '$FAKE/s' '$FAKE/state.json'" > "$FAKE/meanwhile"
+  MEANWHILE=1 ship
+  check "a promotion that is undone is not taken for a release, and no update test starts" \
+    'says 1 "the promotion of v1.0.1 did not finish" && grep -q "under test again; run this again" "$work/out" && [[ -e "$FAKE/meanwhile-done" && $(latest) == v1.0.0 && $(count linux-smoke.yml) == 1 ]]'
+  ship
+  check "and the next call promotes it" 'says 10 "v1.0.1 is released" && [[ $(latest) == v1.0.1 && $(count linux-smoke.yml) == 2 ]]'
+}
+
+others() {
+  to_released; ended linux-smoke.yml failure; ended macos-qa.yml success; ship
+  check "a failed update test says how to take the version back, and does not do it" 'says 1 "ci/release/promote.sh --take-back v1.0.1" && [[ $(latest) == v1.0.1 ]]'
+  ship --again update
+  check "--again update runs only the failed one anew" 'says 10 "v1.0.1 is released" && [[ $(count linux-smoke.yml) == 3 && $(count macos-qa.yml) == 2 ]]'
+  to_released; ci/release/promote.sh --take-back v1.0.1 --reason "It loses the draft of a payment." --repo o/r > /dev/null 2>&1; ship
+  check "a version that was taken back is not shipped again" 'says 1 "was taken back" && [[ $(latest) == v1.0.0 ]]'
+  to_apps; set_state '.releases[0].prerelease = false | .latest = 2'; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success; ship
+  check "a version made Latest by hand is not taken for released" 'says 1 "it never passed its gate"'
+  to_apps; FAIL_READ=releases/latest ship
+  check "when GitHub does not answer it says so and does nothing" '[[ $rc -eq 1 ]] && grep -q "cannot read the Latest release" "$work/out"'
+  to_windows; echo '# x' >> ci/release/gate-lib.sh; ship; git checkout -q ci/release
+  check "an edited copy is refused" 'says 1 "differs from main"'
+  to_windows; ship --wait
+  check "--wait ends where a person is needed" 'says 11 "windows-signature.sh"'
+}
+
+# One bad answer before a good one changes nothing: gh prints the body of the error in front of it.
+hiccup() { # hiccup PATH WORKFLOW WHAT CODE TEXT
+  local n body
+  n=$(count "$2")
+  for body in none line; do
+    rm -f "$FAKE/failed"; FAIL_BODY=$body FAIL_READ=$1 FAIL_TIMES=1 ship
+    check "one bad answer about $3 (body: $body): the next one counts" 'says "'"$4"'" "'"$5"'" && [[ -s "$FAKE/failed" && $(count "'"$2"'") -eq '"$n"' ]]'
+  done
+}
+one_bad_answer() {
+  to_windows; hiccup release.yml/runs release.yml "the build" 11 "--run-id 50"
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'
+  hiccup release-sign-stable.yml/runs release-sign-stable.yml "a signing run that waits for approval" 11 "waits for the approval"
+  hiccup git/ref release-sign-stable.yml "the Windows signature" 11 "waits for the approval"
+  hiccup git/trees release-sign-stable.yml "the Windows signature's files" 11 "waits for the approval"
+  ended release-sign-stable.yml failure; hiccup release-sign-stable.yml/runs release-sign-stable.yml "a rejected signing run" 1 "--again sign"
+  to_sign; ended release-sign-stable.yml success; ship; hiccup release-publish-signed.yml/runs release-publish-signed.yml "the publication" 10 "waiting for the publication"
+}
+
+one_bad_answer_later() {
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml failure; ended linux-smoke.yml success; hiccup rc-smoke.yml/runs rc-smoke.yml "a red app test" 1 "--again windows"
+  hiccup releases/tags rc-smoke.yml "the release" 1 "--again windows"
+  to_released; ended linux-smoke.yml failure; ended macos-qa.yml success; hiccup linux-smoke.yml/runs linux-smoke.yml "a red update test" 1 "--take-back v1.0.1"
+  hiccup o/r/releases linux-smoke.yml "the releases" 1 "--take-back v1.0.1"
+}
+
+no_answer() {
+  # A list that cannot be read is not an empty one. It fails three times, so ship.sh gives up on it, and then works again.
+  unread() { # unread PATH WORKFLOW WHAT
+    local n
+    n=$(count "$2"); rm -f "$FAKE/failed"; FAIL_READ=$1 FAIL_TIMES=3 ship
+    check "no answer about $3: it stops, and starts and asks nothing" \
+      'says 1 "GitHub does not answer" && [[ $(count "'"$2"'") -eq '"$n"' ]] && ! grep -qE "started|is missing|to start" "$work/out"'
+  }
+  to_windows; unread release.yml/runs release.yml "the build"
+  windows; unread git/trees release-sign-stable.yml "the Windows signature"
+  to_sign; set_state '(.runs["release-sign-stable.yml"] | last).status = "waiting"'; unread release-sign-stable.yml/runs release-sign-stable.yml "a signing run that waits for approval"
+  ended release-sign-stable.yml failure; unread release-sign-stable.yml/runs release-sign-stable.yml "a rejected signing run"
+  to_sign; ended release-sign-stable.yml success; ship; unread release-publish-signed.yml/runs release-publish-signed.yml "the publication"
+  to_apps; ended rc-smoke.yml failure; unread rc-smoke.yml/runs rc-smoke.yml "a red app test"
+  to_released; ended linux-smoke.yml failure; unread linux-smoke.yml/runs linux-smoke.yml "a red update test"
+}
+
+somebody_else() {
+  fresh; set_state ".runs[\"ci.yml\"] += [{id: 40, event: \"workflow_dispatch\", head_branch: \"fix/x\", head_sha: \"$new\", status: \"completed\", conclusion: \"success\", run_attempt: 1, created_at: \"2026-01-04T00:00:00Z\", display_title: \"x\", jobs: [\"Rust tests (Linux)\"]}]"; ship --commit "$new"
+  check "a green CI run from a branch, without all of its jobs, does not count, and a full one is started" 'says 10 "started ci.yml on v1.0.1" && [[ $(count ci.yml) == 2 ]]'
+  fresh; git tag -s -m x v1.0.1 "$early"; git push -q origin v1.0.1; set_state ".heads[\"v1.0.1\"] = \"$early\""; ship
+  check "a tag from before the pre-release route goes the older way, and nothing is started for it" 'says 1 "ship it the older way" && [[ $(state "[.runs[] | length] | add") == 0 ]]'
+  fresh; ship --commit "$new"; build completed '"cancelled"'; ship
+  check "a build that somebody cancelled is not re-run" "says 1 \"the build ended 'cancelled'\" && [[ \$(last release.yml .run_attempt) == 1 ]]"
+  to_sign; ended release-sign-stable.yml success; ship; ended release-publish-signed.yml cancelled; ship
+  check "nor is a cancelled publication" "says 1 \"the publication ended 'cancelled'\" && [[ \$(count release-publish-signed.yml) == 1 ]]"
+  ship --again publish
+  check "--again publish goes on with it" 'says 10 "waiting for the publication" && [[ $(count release-publish-signed.yml) == 2 ]]'
+  to_sign; ended release-sign-stable.yml success
+  gh workflow run release-publish-signed.yml --ref v1.0.1 -f tag=v1.0.1 -f release_run_id=50 -f sign_run_id="$(last release-sign-stable.yml .id)" -f dry_run=true; ended release-publish-signed.yml success; ship
+  check "a dry run is not taken for the publication" 'says 10 "waiting for the publication" && [[ $(count release-publish-signed.yml) == 2 ]]'
+  ended release-publish-signed.yml success; cp "$FAKE/state.json" "$FAKE/before-it"; published; mv "$FAKE/state.json" "$FAKE/after-it"; mv "$FAKE/before-it" "$FAKE/state.json"
+  echo "mv '$FAKE/after-it' '$FAKE/state.json'" > "$FAKE/meanwhile"; MEANWHILE_CALL=4 ship
+  check "a publication that ends while it looks is no error" 'says 10 "was published just now" && [[ -e "$FAKE/meanwhile-done" ]]'
+
+  fresh; git tag -s -m x v1.0.1 "$new"; ship --commit "$new"
+  check "stopped between tagging and pushing, it goes on" 'says 10 "waiting for" && [[ $(git ls-remote origin "refs/tags/v1.0.1^{}" | cut -f1) == "$new" ]]'
+  fresh; git tag -s -m x v1.0.1 "$bare"; ship --commit "$new"
+  check "but not with a tag of another commit" 'says 1 "never pushed, and it names $bare" && [[ -z "$(git ls-remote origin refs/tags/v1.0.1)" ]]'
+  fresh; git remote set-url origin "$work/nowhere"; ship --commit "$new"; git remote set-url origin "$work/origin"
+  check "a remote that does not answer is not one without the tag" '[[ $rc -ne 0 ]] && ! grep -q "does not exist yet" "$work/out"'
+
+  to_released; ended macos-qa.yml success; set_state '.runs["linux-smoke.yml"] |= .[:-1]'
+  gh workflow run linux-smoke.yml --ref main -f tag=v1.0.0 -f sha=x -f update_to=1.0.1 -f only=update-first-start; ended linux-smoke.yml success; ship
+  check "a run of some steps is not taken for the update test" 'says 10 "started the Linux update test"'
+  to_apps; set_state '.releases[0] |= (.prerelease = false | .body = "What is new.") | .latest = 2'; ended macos-qa.yml success; ended rc-smoke.yml failure; ended linux-smoke.yml success; ship
+  check "a version made Latest by hand, without its notice, is not released either" 'says 1 "--again windows"'
+  to_released; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; n=$(count linux-smoke.yml); ship
+  check "with a newer version out, a released one needs nothing more" 'says 0 "v1.1.0 came after it" && [[ $(count linux-smoke.yml) -eq $n ]]'
+  set_state '(.releases[] | select(.tag_name == "v1.0.1") | .body) = "<!-- under-test -->\nx\n<!-- /under-test -->\n"'; ship
+  check "but not one that somebody made a full release by hand" 'says 1 "never passed its gate. Take it back"'
+  to_released; ended linux-smoke.yml success; ended macos-qa.yml success; set_state '(.releases[] | select(.tag_name == "v1.0.1")).name = "DashPay Desktop 1.0.1 (taken back)"'; ship
+  check "a version whose title says that it was taken back is not released, whatever its page says" 'says 1 "Take it back again now: ci/release/promote.sh --take-back v1.0.1"'
+  git tag -f v0.9.0 v1.0.0 > /dev/null 2>&1; git push -q -f origin v0.9.0
+  to_apps; ended macos-qa.yml success; ended rc-smoke.yml success; ended linux-smoke.yml success
+  set_state '.releases |= map(if .tag_name == "v1.0.0" then ., (. + {id: 0, tag_name: "v0.9.0"}) | (if .tag_name == "v1.0.0" then .assets = [] else . end) else . end)'; ship
+  check "the update is tested from a version that has an update manifest" 'says 10 "no update test from v1.0.0" && [[ "$(last linux-smoke.yml .display_title)" == "Linux update test from v0.9.0 to v1.0.1" ]]'
+  to_sign; set_state '.releases = [{id: 9, tag_name: "v1.1.0", draft: false, prerelease: false, body: "", assets: [], author: {login: "x"}}] + .releases | .latest = 9'; ship
+  check "and one that is not out yet cannot be released any more" 'says 1 "cannot be released any more"'
+}
+
+two_at_once() {
+  # A second person calls ship.sh right before each call of this one. What starts the signing is asked for once, unless both
+  # start it in the same moment; then the output names both.
+  to_windows; windows; cp -R "$FAKE" "$work/before"
+  MEANWHILE_CALL=0 ship; calls=$(cat "$FAKE/calls"); once=0 twice=0
+  for ((c = 1; c <= calls; c++)); do
+    rm -rf "$FAKE" && cp -R "$work/before" "$FAKE"; rm -f "$FAKE/calls"
+    printf '%s\n' "cd '$PWD'" "unset MEANWHILE_CALL; ci/release/ship.sh v1.0.1 --repo o/r > '$FAKE/other.log' 2>&1 || true" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$c ship
+    case "$rc $(count release-sign-stable.yml)" in
+      "10 1" | "11 1") once=$((once + 1)) ;;
+      "11 2") if grep -q "was started twice at the same time" "$work/out"; then twice=$((twice + 1)); fi ;;
+      *) echo "call $c: $rc, $(count release-sign-stable.yml) runs" >> "$work/odd" ;;
+    esac
+  done
+  { cat "$work/odd" 2> /dev/null || true; echo "once $once, twice $twice of $calls"; } > "$work/out"
+  to_windows; windows; ship; gh workflow run release-sign-stable.yml --ref main -f tag=v1.0.1 -f tag_sha="$new" -f release_run_id=50 -f windows_sig_ref="$(printf 'c%.0s' $(seq 40))" -f route=prerelease
+  ended release-sign-stable.yml success; ship; newer_one=$rc; cp "$work/out" "$work/newer"
+  check "two at once: when the newer of two requests of one second is approved, it goes on with that one" \
+    '[[ $newer_one -eq 10 ]] && grep -q "waiting for the publication" "$work/newer" && [[ $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
+  check "two at once: the signing is requested once, but for the one moment in which both start it, and that is said" \
+    '[[ ! -e "$work/odd" && $twice -eq 1 && $((once + twice)) -eq $calls ]]'
+}
+
+feed() {
+  # ci/github/stable-feed.sh: may the app say that nothing is published?
+  fresh; feed_says() { rc=0; ci/github/stable-feed.sh o/r > "$work/out" 2>&1 || rc=$?; }
+  manifest() { jq -n --arg f "$1" --arg t "$2" '{released: $f, expires: $t}' > "$FAKE/asset-7"; set_state '.releases[0].assets = [{id: 7, name: "stable-update.json"}, {id: 8, name: "stable-update.json.asc"}]'; }
+  manifest 2026-01-01T00:00:00Z 2999-01-01T00:00:00Z; feed_says
+  check "feed: a valid manifest is an update to find" '[[ $rc -eq 0 && "$(cat "$work/out")" == usable ]]'
+  manifest 2020-01-01T00:00:00Z 2021-01-01T00:00:00Z; feed_says
+  check "feed: an expired one is none" '[[ $rc -eq 0 ]] && grep -q "^none: the update manifest of v1.0.0 is valid from" "$work/out"'
+  set_state '.releases[0].assets = [{id: 7, name: "stable-update.json"}]'; feed_says
+  check "feed: nor is one without its signature" '[[ $rc -eq 0 ]] && grep -q "^none: v1.0.0 has no signed update manifest" "$work/out"'
+  set_state '.releases[0].prerelease = true'; feed_says
+  check "feed: with nothing Latest there is none" '[[ $rc -eq 0 ]] && grep -q "^none: no release is Latest" "$work/out"'
+  FAIL_READ=releases/latest feed_says
+  check "feed: no answer from GitHub is no answer" '[[ $rc -ne 0 ]] && ! grep -q "^none" "$work/out"'
+}
+
+signature_step() {
+  fresh
+  # windows-signature.sh with every tool it calls replaced, the push too: what it asks for, and when. A signature here is valid
+  # when its commit is in `valid`; whether a real one is, release-publish-test.sh tests.
+  git tag -s -m x v1.0.1 "$new"; git push -q origin v1.0.1; git config gpg.ssh.allowedSignersFile "$work/signers"; echo "t@example.invalid $(cat "$base/key.pub")" > "$work/signers"
+  signed_tag=$(git rev-parse refs/tags/v1.0.1)
+  tool() { printf '#!/usr/bin/env bash\n%s\n' "$2" > "$1"; chmod +x "$1"; }
+  export HERE=$work
+  mkdir "$work/tools"; tool "$work/tools/brew" 'echo /x'; echo '{"windows_leaf_sha256": "sha256:0"}' > docs/release/signing-identities.json
+  tool ci/release/fetch-unsigned.sh 'while (($#)); do case $1 in --unsigned-dir | --sigs-dir) mkdir -p "$2"; echo x > "$2/unsigned.SHA256SUMS" ;; esac; shift; done'
+  tool ci/release/fetch-windows-signature.sh 'grep -qx "$4" "$HERE/valid"'
+  tool ci/github/windows-verify-pinned.sh 'exit 0'
+  tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins" # --sigs-dir'
+  # The first `refused` pushes fail; with the file `arrives` they arrive all the same.
+  tool ci/release/push-detached-sigs.sh 'n=$(($(cat "$HERE/pushes") + 1)); echo $n > "$HERE/pushes"
+    new() { git commit-tree "$(git mktree < /dev/null)" -m "$n $RANDOM"; }
+    if ((n <= $(cat "$HERE/refused"))); then [[ ! -e "$HERE/arrives" ]] || { c=$(new); git push -q -f origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; }; exit 1; fi
+    c=$(new); git push -q -f origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; echo "$c"'
+  signs() { rc=0; : > "$work/pins"; echo 0 > "$work/pushes"; PATH="$work/tools:$PATH" ci/release/windows-signature.sh v1.0.1 --run-id 50 --repo o/r "$@" > "$work/out" 2>&1 || rc=$?; }
+  pins() { wc -l < "$work/pins" | tr -d ' '; }
+  there() { git ls-remote origin refs/heads/detached-sigs/v1.0.1 | cut -f1; }
+  : > "$work/valid"; echo 0 > "$work/refused"; signs
+  check "windows-signature.sh signs, pushes and names the commit" '[[ $rc -eq 0 && $(pins) == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" && ! -e "$(cat "$work/pins")" ]]'
+  mv "$work/signers" "$work/known"; : > "$work/signers"; signs
+  check "a tag signed by a key that nobody knows is refused" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "neither this machine nor GitHub knows the key" "$work/out"'
+  set_state '.verified = true'; signs
+  check "one whose key only GitHub knows is not" '[[ $rc -eq 0 ]]'
+  mv "$work/known" "$work/signers"; signs
+  check "started again, it asks for no PIN and names the same commit" '[[ $rc -eq 0 && $(pins) == 0 && $(cat "$work/pushes") == 0 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  mv "$work/origin" "$work/away"; signs; mv "$work/away" "$work/origin"
+  check "a remote that does not answer is no signature that fails" '[[ $rc -ne 0 && $(pins) == 0 ]] && ! grep -q -- "--again" "$work/out"'
+  git push -q -f origin "$(git commit-tree "$new^{tree}" -m beside):refs/tags/v1.0.1"; signs; git push -q -f origin "$signed_tag:refs/tags/v1.0.1"
+  check "a tag of a commit beside main is not signed, whoever signed the tag" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "which is not on main" "$work/out"'
+  : > "$work/valid"; signs
+  check "a signature there that is not valid for this build is for a person" '[[ $rc -eq 1 && $(pins) == 0 ]] && grep -q "To sign anew: --again" "$work/out"'
+  signs --again
+  check "--again signs anew" '[[ $rc -eq 0 && $(pins) == 1 ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 2 > "$work/refused"; signs
+  check "a push that fails twice is tried again, with one PIN" '[[ $rc -eq 0 && $(pins) == 1 && $(cat "$work/pushes") == 3 ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; touch "$work/arrives"; signs; rm "$work/arrives"
+  check "a push that arrived although it failed counts" '[[ $rc -eq 0 && $(cat "$work/pushes") == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  # The remote is away right after the signing and comes back.
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 0 > "$work/refused"
+  tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins"; mv "$HERE/origin" "$HERE/away"'
+  cp ci/release/push-detached-sigs.sh "$work/push"; tool ci/release/push-detached-sigs.sh 'if [[ -e "$HERE/away" ]]; then mv "$HERE/away" "$HERE/origin"; exit 1; fi; exec bash "$HERE/push" "$@"'
+  signs
+  check "a remote that is away right after the signing costs no signature" '[[ $rc -eq 0 && $(pins) == 1 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  cp "$work/push" ci/release/push-detached-sigs.sh; tool ci/release/sign-windows.sh 'echo "$6" >> "$HERE/pins"'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 3 > "$work/refused"; tool "$work/tools/sleep" '[[ $(cat "$HERE/pushes") != 3 ]] || { c=$(git commit-tree "$(git mktree < /dev/null)" -m late); git push -q origin "$c:refs/heads/detached-sigs/v1.0.1"; echo "$c" >> "$HERE/valid"; }'; signs; rm "$work/tools/sleep"
+  check "the last push is looked for too" '[[ $rc -eq 0 && $(cat "$work/pushes") == 3 && "$(tail -n 1 "$work/out")" == "Windows signature: $(there)" ]]'
+  git push -q origin :refs/heads/detached-sigs/v1.0.1; echo 9 > "$work/refused"; signs
+  check "when no push works, the signature is kept, and it says how to push it" \
+    '[[ $rc -eq 1 && $(pins) == 1 && -s "$(cat "$work/pins")/unsigned.SHA256SUMS" ]] && grep -qF -- "--sigs-dir '"'"'$(cat "$work/pins")'"'"'" "$work/out" && grep -q "Do not sign again" "$work/out"'
+  rm -rf "$(dirname "$(cat "$work/pins")")"
+}
+
+group() { # group NAME
+  work=$base/$1
+  mkdir "$work" && cp -R "$base/repo" "$work/repo" && cp -R "$base/origin" "$work/origin"
+  cd "$work/repo"
+  git remote set-url origin "$work/origin"
+  "$1"
+  exit "$fail"
+}
+pids=()
+groups=(way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else two_at_once feed signature_step)
+for g in "${groups[@]}"; do
+  (group "$g") > "$base/$g.out" 2>&1 &
+  pids+=($!)
+done
+for p in "${pids[@]}"; do wait "$p" || fail=1; done
+for g in "${groups[@]}"; do cat "$base/$g.out"; done
+exit "$fail"

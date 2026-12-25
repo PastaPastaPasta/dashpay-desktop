@@ -6385,6 +6385,11 @@ select.verbatim,
   color: var(--dw-role-success-text);
 }
 
+/* A transaction's number is one long word. */
+.outcome {
+  overflow-wrap: anywhere;
+}
+
 .outcome:empty {
   position: absolute;
   margin: 0;

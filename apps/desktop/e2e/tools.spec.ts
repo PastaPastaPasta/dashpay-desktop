@@ -232,6 +232,15 @@ test.describe("Repair", () => {
     await expect(row.getByRole("button")).toBeDisabled();
   });
 
+  test("a stopped move whose coins the wallet doesn't count yet names the restart, not that they are spent", async ({ page }) => {
+    await open(page, "coinjoin-move");
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.fundUnknown = "uncounted"));
+    await tools(page, "repair");
+    const row = page.getByTestId("repair-stuck-paddr/0/funding");
+    await expect(row).toContainText("Repair can't send these coins back yet: The wallet doesn't count one or more of them yet. Restart DashPay Desktop so that it does. Check again later.");
+    await expect(row.getByRole("button")).toBeDisabled();
+  });
+
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
     await open(page, "tools-stuck-funding");
     await tools(page, "repair");

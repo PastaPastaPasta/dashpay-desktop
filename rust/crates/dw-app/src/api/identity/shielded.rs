@@ -502,6 +502,9 @@ pub enum ShieldRepairBlockedReason {
     CoinsChecked,
     /// The coins the move's payment spends are already spent.
     LockInputsSpent,
+    /// Nothing shows that they are spent, and the wallet does not count them
+    /// yet: it does after a restart.
+    CoinsUncounted,
     /// A payment of the wallet may be the move's and is not matched yet.
     UnattributedLock,
     /// No payment the move signed is known, so nothing shows which coins
@@ -529,6 +532,7 @@ impl From<&dw_engine::EngineError> for ShieldRepairBlocked {
                 R::OwnLockUnfinalized(_) => B::OwnLockUnfinalized,
                 R::OwnLockUnconfirmed(_) => B::OwnLockUnconfirmed,
                 R::LockInputsSpent(_) | R::MissesSignedLock(_) => B::LockInputsSpent,
+                R::LockCoinsUncounted(_) => B::CoinsUncounted,
                 R::UnattributedLock(_) => B::UnattributedLock,
                 R::NoKnownLock | R::NoMarker => B::NoKnownLock,
                 R::NotStuck(_) => B::Other,
@@ -1163,6 +1167,11 @@ mod tests {
                 EngineError::StuckFunding(R::LockInputsSpent(txid)),
                 "lockInputsSpent",
                 false,
+            ),
+            (
+                EngineError::StuckFunding(R::LockCoinsUncounted(txid)),
+                "coinsUncounted",
+                true,
             ),
             (
                 EngineError::StuckFunding(R::MissesSignedLock(txid)),

@@ -173,6 +173,73 @@ impl NetworkSession {
         step: &str,
         resolve: bool,
     ) -> Result<Arc<TxDraft>, EngineError> {
+        let drafted = self.stuck_draft(wallet_id, step, resolve).await;
+        let Err(EngineError::StuckFunding(StuckFundingRefusal::LockInputsSpent(lock))) = &drafted
+        else {
+            return drafted;
+        };
+        let lock = *lock;
+        match self.coins_uncounted(wallet_id, step, lock).await {
+            Some(true) => Err(StuckFundingRefusal::LockCoinsUncounted(lock).into()),
+            Some(false) => drafted,
+            None => Err(StuckFundingRefusal::RowsUnknown.into()),
+        }
+    }
+
+    /// Whether `lock` of `step` was stopped and the wallet only doesn't count one
+    /// of its coins yet: it knows the payment that made it, in a block, and no
+    /// spend of it. One by another device that pays nothing back is not recorded
+    /// while the coin is not counted. `None` where that can't be told now.
+    async fn coins_uncounted(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        lock: Txid,
+    ) -> Option<bool> {
+        let Ok(check) = (self.leases).check_stuck_funding_for_repair(wallet_id, step) else {
+            return Some(false);
+        };
+        let coins: HashSet<OutPoint> = (check.locks.into_iter())
+            .filter(|(txid, _)| *txid == lock)
+            .flat_map(|(_, inputs)| inputs)
+            .collect();
+        let mut coins = self.hub.history.read(&wallet_id, |txs| {
+            if !txs.get(&lock).is_some_and(|e| e.is_abandoned()) {
+                return HashSet::new();
+            }
+            let taken: HashSet<OutPoint> = (txs.values().filter(|e| !e.is_abandoned()))
+                .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+                .collect();
+            let mined = |t: &Txid| txs.get(t).is_some_and(|e| e.context.block_info().is_some());
+            (coins.into_iter())
+                .filter(|c| mined(&c.txid) && !taken.contains(c))
+                .collect()
+        });
+        if coins.is_empty() {
+            return Some(false);
+        }
+        let this = Arc::clone(self);
+        let uncounted = self.on_runtime(async move {
+            let _op = this.enter().await?;
+            let wallet = this.wallet(&wallet_id).await?;
+            {
+                let info = crate::wallet_read::info_of(&wallet).await?;
+                let accounts = info.core_wallet.accounts.all_funding_accounts();
+                coins.retain(|c| !(accounts.iter()).any(|a| a.utxos.contains_key(c)));
+            }
+            let spent = this.finally_spent(wallet_id, &wallet, &coins).await;
+            let left = coins.iter().any(|c| !spent.by.contains_key(c));
+            Ok((spent.complete || !left).then_some(left))
+        });
+        uncounted.await.ok().flatten()
+    }
+
+    async fn stuck_draft(
+        self: &Arc<Self>,
+        wallet_id: WalletId,
+        step: &str,
+        resolve: bool,
+    ) -> Result<Arc<TxDraft>, EngineError> {
         if !is_funding_step(step) {
             return Err(EngineError::InvalidArgument(format!(
                 "{step} is not a funding step"
@@ -352,7 +419,9 @@ impl NetworkSession {
         let mut done = BTreeSet::new();
         for lock in locks {
             if !done.contains(lock) {
-                done.extend((self.abandon_inner_funding(&manager, wallet_id, *lock, own)).await?);
+                done.extend(
+                    (self.abandon_inner_funding(&manager, wallet_id, *lock, own, None)).await?,
+                );
             }
         }
         Ok(())
