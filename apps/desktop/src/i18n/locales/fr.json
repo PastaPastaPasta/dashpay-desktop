@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "Montant fixe",
   "giftCards.funding.late": "Impossible d’envoyer le paiement à temps.",
   "giftCards.funding.moved": "Rien n’a été payé. Les DASH pour cette carte sont maintenant dans votre portefeuille Dash, ou en route. Payez à nouveau pour acheter la carte.",
+  "giftCards.funding.stopped": "Rien n’a été payé. Les Dash pour cette carte sont dans votre portefeuille Dash, ou en route. Ils s’afficheront après la synchronisation. Ne payez la carte qu’une fois qu’ils y sont.",
+  "giftCards.funding.stoppedUnknown": "Rien n’a été payé. Les Dash pour cette carte sont peut-être en route vers votre portefeuille Dash. Si c’est le cas, ils s’afficheront après la synchronisation. Consultez ce portefeuille avant de payer la carte.",
   "giftCards.gettingQuote": "Obtention du devis…",
   "giftCards.howToUse": "Mode d’emploi",
   "giftCards.insufficient.add": "Ajoutez environ {missing} à votre portefeuille Dash, puis demandez un devis.",

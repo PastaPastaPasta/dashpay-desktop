@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "Importe fijo",
   "giftCards.funding.late": "El pago no se pudo enviar a tiempo.",
   "giftCards.funding.moved": "No se pagó nada. El DASH para esta tarjeta está ahora en tu billetera de Dash o va de camino. Vuelve a pagar para comprar la tarjeta.",
+  "giftCards.funding.stopped": "No se pagó nada. El Dash para esta tarjeta está en tu billetera de Dash o va de camino. Se verá cuando se sincronice. Paga la tarjeta solo cuando el Dash ya esté allí.",
+  "giftCards.funding.stoppedUnknown": "No se pagó nada. Puede que el Dash para esta tarjeta vaya de camino a tu billetera de Dash. Si es así, se verá cuando se sincronice. Revisa la billetera antes de pagar la tarjeta.",
   "giftCards.gettingQuote": "Obteniendo cotización…",
   "giftCards.howToUse": "Cómo usarla",
   "giftCards.insufficient.add": "Añade aproximadamente {missing} a tu billetera de Dash y pide una cotización.",

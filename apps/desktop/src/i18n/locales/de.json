@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "Fester Betrag",
   "giftCards.funding.late": "Die Zahlung konnte nicht rechtzeitig gesendet werden.",
   "giftCards.funding.moved": "Es wurde nichts bezahlt. Die DASH für diese Karte sind jetzt in deiner Dash-Wallet oder unterwegs dorthin. Bezahle erneut, um die Karte zu kaufen.",
+  "giftCards.funding.stopped": "Es wurde nichts bezahlt. Die Dash für diese Karte sind in deiner Dash-Wallet oder unterwegs dorthin. Sichtbar nach der Synchronisierung. Bezahle die Karte erst, wenn sie dort sind.",
+  "giftCards.funding.stoppedUnknown": "Es wurde nichts bezahlt. Die Dash für diese Karte sind vielleicht unterwegs in deine Dash-Wallet. Falls ja, sind sie nach der Synchronisierung sichtbar. Sieh dort nach, bevor du die Karte bezahlst.",
   "giftCards.gettingQuote": "Angebot wird geholt…",
   "giftCards.howToUse": "So wird sie genutzt",
   "giftCards.insufficient.add": "Füge deiner Dash-Wallet etwa {missing} hinzu und hole dann ein Angebot.",

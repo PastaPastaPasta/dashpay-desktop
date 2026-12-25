@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "Stała kwota",
   "giftCards.funding.late": "Nie udało się wysłać płatności na czas.",
   "giftCards.funding.moved": "Nic nie zapłacono. Środki w DASH na tę kartę są teraz w Twoim portfelu Dash albo w drodze do niego. Zapłać ponownie, aby kupić kartę.",
+  "giftCards.funding.stopped": "Nic nie zapłacono. Środki w Dash na tę kartę są w Twoim portfelu Dash albo w drodze do niego. Widać je po synchronizacji. Zapłać za kartę dopiero, gdy tam będą.",
+  "giftCards.funding.stoppedUnknown": "Nic nie zapłacono. Środki w Dash na tę kartę mogą być w drodze do Twojego portfela Dash. Jeśli tak, będzie je widać po synchronizacji. Zajrzyj tam, zanim zapłacisz za kartę.",
   "giftCards.gettingQuote": "Pobieranie wyceny…",
   "giftCards.howToUse": "Jak użyć",
   "giftCards.insufficient.add": "Dodaj do portfela Dash około {missing}, a potem pobierz wycenę.",

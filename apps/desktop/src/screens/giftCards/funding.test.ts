@@ -380,13 +380,14 @@ describe("funding a payment", () => {
 
   it("says that the Dash may be on its way where the move's outcome is not known, also for the payment after it", async () => {
     const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet. To start the sync again, restart the app.";
+    const card = "Nothing was paid. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card. To start the sync again, restart the app.";
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped");
     const estimate = vi.fn().mockRejectedValue(noCoins);
     for (const shieldedMove of [vi.fn(async () => moved("pending")), vi.fn().mockRejectedValue(appError("platform.broadcast_unknown"))]) {
       resetFunding();
       const a = api({ paymentSync, shieldedMove });
-      await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
-      await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: may, moved: true });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: card, moved: true });
     }
   });
 
@@ -394,6 +395,12 @@ describe("funding a payment", () => {
     const a = api({ paymentSync: vi.fn(async () => "stopped" as const), shieldedMove: vi.fn(async () => moved("stopped", "5000000000")) });
     const cut = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, () => "0.05 moved. 0.1 is still in Shielded.", noWait);
     await expect(cut).rejects.toMatchObject({ text: "0.05 moved. 0.1 is still in Shielded. To start the sync again, restart the app.", moved: true });
+  });
+
+  it("asks a gift card's buyer to pay only once the Dash is there: its checkout has no choice of balance", async () => {
+    const a = api({ paymentSync: vi.fn(async () => "stopped" as const) });
+    const card = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, said, noWait);
+    await expect(card).rejects.toMatchObject({ text: "Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. To start the sync again, restart the app.", moved: true });
   });
 
   it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {

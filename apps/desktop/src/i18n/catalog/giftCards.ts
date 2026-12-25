@@ -66,6 +66,11 @@ export const giftCards = {
   funding: {
     late: "The payment could not be sent in time.",
     moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** The sync stopped once Dash was moved for the card; `pay.sync.restart` follows. A checkout has no choice of
+     * balance: paid too early, it would move the Dash a second time. */
+    stopped: "Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there.",
+    /** The same where it is not known whether that Dash was moved. */
+    stoppedUnknown: "Nothing was paid. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card.",
   },
   expired: "This price expired.",
   sentPending: "Your payment may have been sent and could still reach PiggyCards. Check Activity or contact support@piggy.cards with order {id}.",

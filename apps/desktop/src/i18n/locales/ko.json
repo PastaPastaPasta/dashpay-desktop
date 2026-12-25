@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "고정 금액",
   "giftCards.funding.late": "결제를 제시간에 보낼 수 없었습니다.",
   "giftCards.funding.moved": "결제된 금액은 없습니다. 이 카드용 DASH는 이제 Dash 지갑에 있거나 지갑으로 이동 중입니다. 카드를 사려면 다시 결제하세요.",
+  "giftCards.funding.stopped": "결제된 금액은 없습니다. 이 카드용 Dash는 Dash 지갑에 있거나 지갑으로 이동 중입니다. 동기화가 실행되면 표시됩니다. 지갑에 들어온 후에만 카드를 결제하세요.",
+  "giftCards.funding.stoppedUnknown": "결제된 금액은 없습니다. 이 카드용 Dash가 Dash 지갑으로 이동 중일 수 있습니다. 이동 중이라면 동기화가 실행된 후 표시됩니다. 카드를 결제하기 전에 Dash 지갑을 확인하세요.",
   "giftCards.gettingQuote": "견적 받는 중…",
   "giftCards.howToUse": "사용 방법",
   "giftCards.insufficient.add": "Dash 지갑에 약 {missing} 추가한 후 견적을 받으세요.",

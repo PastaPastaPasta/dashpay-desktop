@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "مبلغ محدد",
   "giftCards.funding.late": "تعذّر إرسال الدفعة في الوقت المحدد.",
   "giftCards.funding.moved": "لم يُدفع شيء. مبلغ DASH الخاص بهذه البطاقة موجود الآن في محفظة Dash، أو في طريقه إليها. ادفع مرة أخرى لشراء البطاقة.",
+  "giftCards.funding.stopped": "لم يُدفع شيء. مبلغ Dash الخاص بهذه البطاقة موجود في محفظة Dash، أو في طريقه إليها. يظهر عند عمل المزامنة. لا تدفع ثمن البطاقة إلا بعد أن يصبح هناك.",
+  "giftCards.funding.stoppedUnknown": "لم يُدفع شيء. قد يكون مبلغ Dash الخاص بهذه البطاقة في طريقه إلى محفظة Dash. إن كان كذلك، فسيظهر عند عمل المزامنة. تحقق منها قبل أن تدفع ثمن البطاقة.",
   "giftCards.gettingQuote": "جارٍ جلب عرض السعر…",
   "giftCards.howToUse": "طريقة الاستخدام",
   "giftCards.insufficient.add": "أضف نحو {missing} إلى محفظة Dash، ثم اطلب عرض سعر.",

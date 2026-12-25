@@ -2791,6 +2791,8 @@
   "giftCards.fixedAmount": "Sabit tutar",
   "giftCards.funding.late": "Ödeme zamanında gönderilemedi.",
   "giftCards.funding.moved": "Hiçbir ödeme yapılmadı. Bu kartın DASH tutarı artık Dash cüzdanınızda veya oraya doğru yolda. Kartı almak için tekrar ödeyin.",
+  "giftCards.funding.stopped": "Hiçbir ödeme yapılmadı. Bu kartın Dash tutarı Dash cüzdanınızda veya oraya doğru yolda. Senkronizasyondan sonra görünür. Kartın ödemesini ancak tutar oraya ulaştığında yapın.",
+  "giftCards.funding.stoppedUnknown": "Hiçbir ödeme yapılmadı. Bu kartın Dash tutarı Dash cüzdanınıza geliyor olabilir. Öyleyse senkronizasyondan sonra görünür. Kartın ödemesini yapmadan önce oraya bakın.",
   "giftCards.gettingQuote": "Fiyat teklifi alınıyor…",
   "giftCards.howToUse": "Nasıl kullanılır?",
   "giftCards.insufficient.add": "Dash cüzdanınıza yaklaşık {missing} ekleyin, sonra fiyat teklifi alın.",

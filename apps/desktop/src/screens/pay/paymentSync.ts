@@ -10,8 +10,9 @@ import { t } from "../../i18n";
 export const withRestart = (said: string): string => `${said} ${t("pay.sync.restart")}`;
 
 /** The sync stopped while a payment waited for its Dash, before the payment itself was sent. `unknown`: it is not known
- * whether that Dash was moved. */
-export const stoppedAfterMove = (unknown: boolean): string => withRestart(t(unknown ? "pay.sync.movedUnknown" : "pay.sync.moved"));
+ * whether that Dash was moved. `card`: a gift card's checkout, which has no choice of balance. */
+export const stoppedAfterMove = (unknown: boolean, card = false): string =>
+  withRestart(card ? t(unknown ? "giftCards.funding.stoppedUnknown" : "giftCards.funding.stopped") : t(unknown ? "pay.sync.movedUnknown" : "pay.sync.moved"));
 
 /** Why a payment that waits for Dash can't be sent yet, `null` when it can. `late`: it starts for a while already. */
 export function paymentSyncText(state: PaymentSyncName, late = false): string | null {
