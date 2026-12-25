@@ -8,7 +8,7 @@ import { resetWalletGate } from "../../api/lockGate";
 import { BackendContext } from "../../api/queries";
 import { WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
-import { FEE_ROOM, resetFunding, type FundedEstimate } from "../giftCards/funding";
+import { FEE_ROOM, resetFunding, useShieldedFunding, type FundedEstimate } from "../giftCards/funding";
 import { useChosenFunds } from "./payFunds";
 import { asideCovers, resetAsides } from "./shieldedAlone";
 import type { DraftApi, DraftSpec } from "./useDraft";
@@ -240,4 +240,25 @@ it("one cut while the Dash wallet is still asked whether it is short moves nothi
   });
   await expect(funding.run("grant")).rejects.toMatchObject({ code: "send.cancelled" });
   expect(shieldedMove).not.toHaveBeenCalled();
+});
+
+it.each([[{ giftOrder: true }, "Check the order before you pay again."], [{ giftOrderId: "order-1" }, "Check the order before you pay again."], [{}, "Dash moved."]])("a payment for %o refused while it waits for its Dash ends with: %s", async (order, end) => {
+  const w = world();
+  const short = { code: "send.amount_exceeds_balance", message: "", data: { kind: "duffs", needed: null, available: 0 } };
+  let asked = 0;
+  // Short at the review and as the payment starts; the order's refusal once its Dash moved.
+  const estimate = async (): Promise<TxEstimate> => Promise.reject(++asked <= 2 ? short : { code: "invalid_argument", message: "This order is no longer awaiting payment.", data: null });
+  const base = { ...order, estimate } as unknown as DraftApi;
+  let draft!: DraftApi;
+  function Page() {
+    draft = useShieldedFunding(WALLET_A, base, network, 0, { moved: "Dash moved." });
+    return null;
+  }
+  const noop = () => {};
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+  await act(async () => root!.render(createElement(QueryClientProvider, { client }, createElement(BackendContext, { value: w.b }, createElement(Page)))));
+  const funding = draft.funding!(await draft.estimate(SPEC), SPEC)!;
+  await expect(funding.run("grant")).rejects.toMatchObject({ text: expect.stringMatching(new RegExp(`${end}$`)), moved: true });
+  expect(asked).toBe(3);
 });

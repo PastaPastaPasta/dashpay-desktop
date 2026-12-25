@@ -33,6 +33,9 @@ pub mod quit;
 pub mod sleep;
 #[cfg(any(target_os = "ios", all(test, unix)))]
 pub mod stdio;
+// Phones send no desktop words: only `say` is called there.
+#[cfg_attr(mobile, allow(dead_code))]
+pub mod texts;
 #[cfg(desktop)]
 pub mod tray;
 #[cfg_attr(desktop, allow(dead_code))]

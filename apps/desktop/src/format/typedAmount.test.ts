@@ -99,30 +99,37 @@ describe("every reader of a typed amount", () => {
   });
 });
 
-// A field for an amount is an `AmountInput` or asks for a decimal keyboard. Each is here with what reads it, so a new
-// one says what reads it too, and that reader is one of those above.
-const FIELDS: Record<string, { fields: number; reads: RegExp }> = {
-  "screens/Receive.tsx": { fields: 2, reads: /b\.parseAmount\(.*[\s\S]*useFiatEntry\(/ },
-  "screens/Transactions.tsx": { fields: 2, reads: /backend\.parseAmount\(/ },
-  "screens/TransferSheet.tsx": { fields: 1, reads: /b\.parseAmount\(/ },
-  "screens/coinjoin/MixAmountForm.tsx": { fields: 1, reads: /b\.parseAmount\(/ },
-  "screens/dashpay/AppConnectSheet.tsx": { fields: 1, reads: /flow\.limitValid\(\)/ },
-  "screens/dashpay/TokenSendSheet.tsx": { fields: 2, reads: /tokenUnits\(amount/ },
-  "screens/dashpay/TopUpSheet.tsx": { fields: 2, reads: /b\.parseAmount\(/ },
-  "screens/dashpay/WithdrawSheet.tsx": { fields: 1, reads: /b\.parseAmount\(/ },
-  "screens/dex/DexPage.tsx": { fields: 1, reads: /normalizeDecimalInput\(amountText\)[\s\S]*dexAmountProblem\(/ },
-  "screens/giftCards/PurchasePane.tsx": { fields: 1, reads: /parseCents\(customInput\)/ },
-  "screens/marketplace/TradeSheets.tsx": { fields: 1, reads: /b\.parseAmount\(price/ },
-  "screens/masternodes/CreateProposalSheet.tsx": { fields: 1, reads: /useAmountField\(/ },
-  "screens/masternodes/RegisterSheet.tsx": { fields: 1, reads: /operatorShare/ },
-  "screens/masternodes/Rewards.tsx": { fields: 1, reads: /backend\.parseAmount\(/ },
-  "screens/masternodes/SharedMaintenance.tsx": { fields: 1, reads: /useAmountField\(/ },
-  "screens/masternodes/SharedSetup.tsx": { fields: 3, reads: /parseDash\(r\.amount\)[\s\S]*parseDash\(penalty\)[\s\S]*parsePercent\(operatorShare\)/ },
-  "screens/pay/CoinControl.tsx": { fields: 1, reads: /b\.parseAmount\(custom/ },
-  "screens/pay/ExternalAmountFields.tsx": { fields: 2, reads: /parseDisplayUnitAmount\(text[\s\S]*fiatAmountToDuffs\(text[\s\S]*parseAssetAmount\(value/ },
-  "screens/pay/MoreRecipients.tsx": { fields: 1, reads: /usePayAmount\(/ },
-  "screens/pay/PayFromBalance.tsx": { fields: 1, reads: /ReturnType<typeof usePayAmount>/ },
-  "screens/pay/form.tsx": { fields: 2, reads: /b\.parseAmount\(checked[\s\S]*useFiatEntry\(shown, amount\)/ },
+// A field for an amount is an `AmountInput` or asks for a decimal keyboard. Each is here with the path of its text, from
+// the field to one of READERS, as the code has it: a link that goes missing fails, and a new field says its own path.
+type Link = string | [file: string, code: string];
+/** `useAmountField`: the text settles, then the engine reads it. */
+const AMOUNT_FIELD: Link[] = [["screens/pay/form.tsx", "const typed = text.trim();"], ["screens/pay/form.tsx", "const checked = useDebounced(typed, SETTLE_MS);"], ["screens/pay/form.tsx", "queryFn: () => b.parseAmount(checked, shown.unit),"]];
+/** `useFiatEntry`: the field's text is Dash, or money it converts. */
+const FIAT_ENTRY: Link[] = [["fiat/entry.tsx", "const minor = parseFiat(text, rate.currency);"], ["fiat/entry.tsx", "amount.setText(text);"]];
+/** `usePayAmount`: both. */
+const PAY_AMOUNT: Link[] = [["screens/pay/form.tsx", "const amount = useAmountField(shown, initial);"], ["screens/pay/form.tsx", "fiat: useFiatEntry(shown, amount)"], ...AMOUNT_FIELD, ...FIAT_ENTRY];
+const FIELDS: Record<string, { fields: number; path: Link[] }> = {
+  "screens/Receive.tsx": { fields: 2, path: ["value={fiat.value}", "useFiatEntry(shown, { text: amountText, ", "const amt = amountText.trim();", "const checked = useDebounced(amt, 300);", "b.parseAmount(checked, shown.unit)", "b.parseAmount(amt, shown.unit)", "parseDisplayUnitAmount(amt, shown.unit)", ...FIAT_ENTRY] },
+  "screens/Transactions.tsx": { fields: 2, path: ["value={minText}", "const min = useDebounced(minText.trim(), ", "backend.parseAmount(min, shown.unit)"] },
+  "screens/TransferSheet.tsx": { fields: 1, path: ["value={hidden ? mask : text}", "const text = walletText.trim();", "b.parseAmount(text, shown.unit)"] },
+  "screens/coinjoin/MixAmountForm.tsx": { fields: 1, path: ["value={hidden ? mask : flow.text}", "const text = flow.text.trim();", "b.parseAmount(text, shown.unit)"] },
+  "screens/dashpay/AppConnectSheet.tsx": { fields: 1, path: ["value={flow.limit}", "flow.limitValid()", ["dashpay/connect.ts", "validLimit(this.limit, "], ["dashpay/connect.ts", "const credits = limitCredits(text);"], ["dashpay/connect.ts", "limitCredits(this.limit)"]] },
+  "screens/dashpay/TokenSendSheet.tsx": { fields: 2, path: ["value={amount}", "const raw = tokenUnits(amount, token.decimals);"] },
+  "screens/dashpay/TopUpSheet.tsx": { fields: 2, path: ['value={choice.kind === "other" ? choice.text : ""}', 'const text = choice.kind === "other" ? choice.text.trim() : "";', "const checked = useDebounced(text, 300);", "b.parseAmount(checked, shown.unit)"] },
+  "screens/dashpay/WithdrawSheet.tsx": { fields: 1, path: ["value={flow.text}", "const text = flow.text.trim();", "const checked = useDebounced(text, 300);", "b.parseAmount(checked, shown.unit)"] },
+  "screens/dex/DexPage.tsx": { fields: 1, path: ["value={amountText}", "normalizeDecimalInput(amountText)", "normalizeDecimalInput(debouncedAmount)", "amountProblemText(t, amountText, asset.symbol, asset.decimals)", "dexAmountProblem(text, decimals)"] },
+  "screens/giftCards/PurchasePane.tsx": { fields: 1, path: ["value={customInput}", "parseCents(customInput)"] },
+  "screens/marketplace/TradeSheets.tsx": { fields: 1, path: ["value={text}", "const price = text.trim();", "b.parseAmount(price, fmt.unit)"] },
+  "screens/masternodes/CreateProposalSheet.tsx": { fields: 1, path: ["value={amount.text}", "const amount = useAmountField(shown, ", ...AMOUNT_FIELD] },
+  "screens/masternodes/RegisterSheet.tsx": { fields: 1, path: ["value={d.operatorShare}", "buildRequest(d, keyData)", "stepErrors(step, d, ", ["masternodes/registration.ts", "operatorReward: shareBasisPoints(d.operatorShare)"], ["masternodes/registration.ts", "if (shareBasisPoints(d.operatorShare) === null)"]] },
+  "screens/masternodes/Rewards.tsx": { fields: 1, path: ["value={amount}", "backend.parseAmount(amount.trim(), shown.unit)"] },
+  "screens/masternodes/SharedMaintenance.tsx": { fields: 1, path: ["value={amount.text}", "const amount = useAmountField(shown, ", ...AMOUNT_FIELD] },
+  "screens/masternodes/SharedSetup.tsx": { fields: 3, path: ["value={r.amount}", "parseDash(r.amount)", 'value={period === 0 ? "0" : penalty}', "parseDash(penalty)", "value={operatorShare}", "parsePercent(operatorShare)"] },
+  "screens/pay/CoinControl.tsx": { fields: 1, path: ["value={text}", "const custom = useDebounced(text.trim(), 300);", 'b.parseAmount(custom, "dash")'] },
+  "screens/pay/ExternalAmountFields.tsx": { fields: 2, path: ["value={amount.value}", ": text;", "parseDisplayUnitAmount(text, shown.unit)", "fiatAmountToDuffs(text, ", "parseAssetAmount(value, "] },
+  "screens/pay/MoreRecipients.tsx": { fields: 1, path: ["value={fiat.value}", "const { fiat } = amount;", "const amount = usePayAmount(shown, ", ...PAY_AMOUNT] },
+  "screens/pay/PayFromBalance.tsx": { fields: 1, path: ["value={fiat.value}", "const { fiat } = amount;", "amount: ReturnType<typeof usePayAmount>;", ["screens/pay/Pay.tsx", "usePayAmount(shown, "], ...PAY_AMOUNT] },
+  "screens/pay/form.tsx": { fields: 2, path: ["value={fiat.value}", "const { fiat } = amount;", "amount: ReturnType<typeof usePayAmount>;", 'amount: Pick<ReturnType<typeof usePayAmount>, "fiat" | "duffs">;', ...PAY_AMOUNT] },
 };
 
 /** Decimals no one types: a shown amount, scanned payment links, a quote, an export. */
@@ -135,9 +142,16 @@ describe("every field for an amount", () => {
 
   it("has a reader named here", () => {
     const found = Object.fromEntries(files.filter((f) => f.endsWith(".tsx") && f !== "components/AmountInput.tsx").map((f) => [f, (read(f).match(/<AmountInput\b|inputMode=(?:"decimal"|\{[^}]*"decimal")/g) ?? []).length]).filter(([, n]) => n));
-    expect(found, "Read its text with one of READERS, and add it to FIELDS").toEqual(Object.fromEntries(Object.entries(FIELDS).map(([f, { fields }]) => [f, fields])));
-    for (const [f, { reads }] of Object.entries(FIELDS)) expect(read(f), f).toMatch(reads);
+    expect(found, "Read its text with one of READERS, and add its path to FIELDS").toEqual(Object.fromEntries(Object.entries(FIELDS).map(([f, { fields }]) => [f, fields])));
   });
+
+  for (const [f, { path }] of Object.entries(FIELDS))
+    it(`${f}: what is typed reaches its reader`, () => {
+      for (const link of path) {
+        const [file, code] = typeof link === "string" ? [f, link] : link;
+        expect(read(file).includes(code), `${file}: ${code}`).toBe(true);
+      }
+    });
 
   it("asks the engine only through the backend, which reads the comma first", () => {
     expect(files.filter((f) => /\bcmd\.parseAmount\(/.test(read(f)))).toEqual(["api/tauri.ts"]);

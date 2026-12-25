@@ -6,7 +6,8 @@
 import { AddressLine } from "../components/AddressLine";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery, useQueryClient, type UseQueryResult } from "@tanstack/react-query";
-import { errorMessage, hasCode } from "../api/backend";
+import { hasCode } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { AddressInfo, NetworkInfo, ReceivePool, ReceiveRequest } from "../api/generated/types";
 import { keys, useBackend, useIsTrezor, usePlatformAddresses, usePlatformReceiveAddress, useQrMatrix, useShieldedSyncInfo, useReceiveAddress, useReceiveRequests, useReceiveUsername, useUsernameAllowed, useWallets } from "../api/queries";
 import { failureText } from "../onboarding/model";

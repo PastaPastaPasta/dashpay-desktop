@@ -9,7 +9,7 @@ import { useLateSyncing } from "../app/lateSyncing";
 import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
 import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";

@@ -20,7 +20,7 @@ fn storage_error() -> AppError {
 fn not_saved(e: AppError) -> AppError {
     let code = e.code_str();
     if !code.ends_with("locked") && code != "vault.mixing_only" {
-        crate::ipc::log_failure("dex_order_save", code);
+        crate::ipc::log_failure("dex_order_save", &e);
     }
     storage_error()
 }

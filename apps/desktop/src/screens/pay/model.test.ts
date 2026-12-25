@@ -48,7 +48,9 @@ import {
   multiRecipientPay,
   receivedAmounts,
   withSubtractFee,
+  contactRefusal,
   orderNotSent,
+  orderNotSentOutcome,
   PayFundingRefused,
 } from "./model";
 import { t } from "../../i18n";
@@ -227,6 +229,13 @@ describe("the engine's refusals", () => {
     expect(broadcastFailure(err("storage"), "test", held, false)).toMatchObject({ kind: "unknown", retry: true });
     // A code the renderer does not know may come after the bytes left: unknown, never abandoned.
     expect(broadcastFailure(err("internal"), "test", held, true)).toMatchObject({ kind: "unknown", retry: true });
+    // A retry for a gift card order whose company refuses to answer for it: the first payment may have gone all the same.
+    for (const [e, text] of [
+      [{ ...err("invalid_argument"), message: "Bitrefill declined the request. Check the details and try again." }, orderNotSent()],
+      [err("uri.payment_request_expired"), orderNotSent()],
+      [{ ...err("invalid_argument"), message: "A payment was already started for this Bitrefill order." }, "A payment for this order was already started. Check Activity before you pay again."],
+      [err("send.no_peers"), failureText(err("send.no_peers"), "test")],
+    ] as const) expect(broadcastFailure(e, "test", held, false, "DASH", false, true)).toMatchObject({ kind: "unknown", retry: true, text });
   });
 
   it("B-29: every code a payment is not sent with reads one sentence that never repeats the title, its code under Details", () => {
@@ -255,7 +264,7 @@ describe("the engine's refusals", () => {
     expect(notSentOutcome(new Error("x"))).toEqual({ kind: "failed", text: general });
     // A contact payment's prepare that failed with no words of its own: no money was sent; a code with its
     // own sentence keeps it (an earlier payment to the contact may have gone), and a broadcast never reads so.
-    const contactSaid = (e: AppError) => () => failureText(e, "test", "DASH", true);
+    const contactSaid = (e: AppError) => () => contactRefusal(e, "test");
     expect(notSentOutcome(err("internal"), contactSaid(err("internal")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("invalid_argument"), contactSaid(err("invalid_argument")), contactPrepareNotSent()).text).toBe("No money was sent. Try again.");
     expect(notSentOutcome(err("contact.payment_locked"), contactSaid(err("contact.payment_locked")), contactPrepareNotSent()).text).toBe(
@@ -380,7 +389,7 @@ describe("a contact payment's refusals over the contact's data (H-09)", () => {
   it("speaks of the contact only for a contact payment", () => {
     expect(failureText(err("platform.context_unavailable"), "test", "DASH", true)).toBe(UNCHECKED);
     expect(failureText(err("platform.trust_mismatch"), "test", "DASH", true)).toBe(MISMATCH);
-    expect(failureText(err("platform.context_unavailable"), "test")).toBe("Something went wrong (platform.context_unavailable).");
+    expect(failureText(err("platform.context_unavailable"), "test")).toBe("The wallet is still syncing with Dash Platform. Try again shortly.");
     expect(failureText(err("platform.unavailable"), "test", "DASH", true)).toBe("Could not reach Dash Platform. Try again.");
   });
 });
@@ -413,8 +422,8 @@ describe("a contact payment waiting for the contacts to be re-checked after a la
 
   it("leaves a payment to an address, and every other refusal, its own words", () => {
     expect(contactsUpdatingNotice(err("platform.context_unavailable"), false)).toBeNull();
-    expect(estimateRefusal(err("platform.context_unavailable"), false, null)).toEqual({ general: "Something went wrong (platform.context_unavailable).", notice: null });
-    expect(failureText(err("platform.context_unavailable"), "test")).toBe("Something went wrong (platform.context_unavailable).");
+    expect(estimateRefusal(err("platform.context_unavailable"), false, null)).toEqual({ general: "The wallet is still syncing with Dash Platform. Try again shortly.", notice: null });
+    expect(failureText(err("platform.context_unavailable"), "test")).toBe("The wallet is still syncing with Dash Platform. Try again shortly.");
     expect(contactsUpdatingNotice(err("platform.unavailable"), true)).toBeNull();
     expect(estimateRefusal(err("uri.payment_request_expired"), false, null).general).toBe("This payment request has expired. The payment was not sent.");
     expect(estimateRefusal(err("send.dust_amount"), true, "Too small.")).toEqual({ general: "Too small.", notice: null });
@@ -952,6 +961,39 @@ describe("a payment refused after its Dash moved", () => {
     expect(movedNote(taken, moved)).toBe("");
     // A gift card's order that may have been paid is to be checked first, never paid again.
     expect(movedNote(err("invalid_argument"), moved, orderNotSent())).toBe("");
+    // Whatever the order's own refusal says: it can come after the order was paid.
+    for (const message of [
+      "This CTX order is no longer awaiting payment. Refresh its status.",
+      "The gift card quote expired. Get a new quote before paying.",
+      "The payment differs from the gift card invoice.",
+      "CTX declined the request.",
+      "Could not reach Bitrefill. Check your connection and try again.",
+      "Something no one wrote words for.",
+    ]) {
+      const refused = { ...err("invalid_argument"), message };
+      const { text } = orderNotSentOutcome(refused, "main");
+      expect(`${text}${movedNote(refused, moved, text)}`, message).toBe(orderNotSent());
+    }
+    // An order paid by its payment request is refused in the request's codes too; an ordinary request keeps its words.
+    for (const code of ["uri.payment_request_expired", "uri.payment_request_changed"] as const) {
+      const { text, error } = orderNotSentOutcome(err(code), "main");
+      expect([`${text}${movedNote(err(code), moved, text)}`, error]).toEqual([orderNotSent(), code]);
+      expect(notSentOutcome(err(code)).text).not.toBe(orderNotSent());
+    }
+    // What the wallet itself has against the payment is said too, and still nothing of what was paid.
+    for (const [message, own] of [
+      ["CTX asks for far more DASH than this card is worth. Get a new price.", "This price is far more than the card is worth. Get a new price."],
+      ["invalid argument: This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.", "This payment has to arrive within minutes. Choose coins that aren't waiting for an incoming payment to confirm."],
+    ]) {
+      const refused = { ...err("invalid_argument"), message };
+      const { text: said } = orderNotSentOutcome(refused, "main");
+      expect(`${said}${movedNote(refused, moved, said)}`).toBe(`${own} ${orderNotSent()}`);
+    }
+    expect(orderNotSentOutcome(err("uri.payment_request_paid"), "main").text).toBe(notSentOutcome(err("uri.payment_request_paid")).text);
+    const started = { ...err("invalid_argument"), message: "A payment was already started for this gift card order." };
+    const { text } = orderNotSentOutcome(started, "main");
+    expect(text).toMatch(/^A payment for this order was already started\./);
+    expect(movedNote(started, moved, text)).toBe("");
     // No Dash moved for it.
     expect(movedNote(err("uri.payment_request_expired"), "")).toBe("");
   });

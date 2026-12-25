@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { orderMessage } from "../../api/errorText";
 import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -39,9 +39,6 @@ import {
 /** Timestamps of payments broadcast in this session, so the 30s fulfillment bar survives tab switches. */
 const recentSends = new Map<string, number>();
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 function useFulfillmentGrace(sendKey: string, isFinished: boolean) {
   const [sentAt, setSentAt] = useState<number | null>(() => recentSends.get(sendKey) ?? null);
@@ -255,7 +252,7 @@ function OrderFooter({
     try {
       await onDelete();
     } catch (e: unknown) {
-      setDeleteError(problem(e, fallbackError));
+      setDeleteError(orderMessage(e, fallbackError));
       setDeleting(false);
     }
   };
@@ -417,7 +414,7 @@ function PiggyOrderPane({
   const openClaim = (card: number, host: string) => {
     setClaimError(null);
     void b.giftCardOpenClaim(walletId, orderId, card, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -516,7 +513,7 @@ function PiggyOrderPane({
       )}
       {orderShort && <InsufficientNote short={orderShort} network={network} order />}
       {info.isError && !orderShort && (
-        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>
+        <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.providerError"))}</p>
       )}
 
       {details && (
@@ -654,7 +651,7 @@ function CtxOrderPane({
   const openClaim = (host: string) => {
     setClaimError(null);
     void b.ctxGiftCardOpenClaim(walletId, orderId, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.ctx.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.ctx.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -762,7 +759,7 @@ function CtxOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.ctx.providerError"))}</p>}
+      {info.isError && <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.ctx.providerError"))}</p>}
 
       {details && (
         <>
@@ -940,7 +937,7 @@ function BitrefillOrderPane({
   const openClaim = (cardIndex: number, host: string) => {
     setClaimError(null);
     void b.bitrefillGiftCardOpenClaim(walletId, orderId, cardIndex, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.bitrefill.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.bitrefill.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -1046,7 +1043,7 @@ function BitrefillOrderPane({
         <LoadingState testId="bitrefill-order-loading" text={t("giftCards.bitrefill.loadingOrder")} />
       )}
       {info.isError && (
-        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.bitrefill.providerError"))}</p>
+        <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.bitrefill.providerError"))}</p>
       )}
 
       {details && (
@@ -1256,7 +1253,7 @@ function CardsRelayOrderPane({
   const openClaim = (card: number, host: string) => {
     setClaimError(null);
     void b.cardsrelayGiftCardOpenClaim(walletId, orderId, card, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.cardsrelay.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.cardsrelay.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -1361,7 +1358,7 @@ function CardsRelayOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="cardsrelay-order-loading" text={t("giftCards.cardsrelay.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.cardsrelay.providerError"))}</p>}
+      {info.isError && <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.cardsrelay.providerError"))}</p>}
 
       {details && (
         <>

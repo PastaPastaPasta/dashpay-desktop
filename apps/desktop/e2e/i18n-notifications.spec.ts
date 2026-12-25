@@ -11,9 +11,6 @@ import { checkArea, PSEUDO } from "./pseudo";
  * it (`11:00 AM`, `Oct 5`, `Mar 20, 2025`). */
 const ALLOWED_DATA: RegExp[] = [/^(Grace Hopper|@heidi)$/, /^\p{Lu}{2}$/u, /^\d{1,2}:\d\d\s?[AP]M$/, /^\p{L}{3} \d{1,2}(, \d{4})?$/u];
 
-/** Engine-supplied AppError.message from fixture `fail=dashpay_events:none` (not translated). */
-const FIXTURE_ERROR: RegExp[] = [/^fixture: an internal error with no data$/];
-
 async function openScenario(page: Page, scenario: string, theme: Theme, lang: string, extra = "") {
   await page.goto(fixtureUrl(scenario, theme, `&lang=${lang}${extra}`));
   await page.getByTestId("toolbar").waitFor();
@@ -97,7 +94,6 @@ for (const theme of FUNCTIONAL_THEMES) {
         name: "notifications-popover-error",
         roots: ["bell-popover"],
         panes: ['[data-testid="bell-popover"]'],
-        data: FIXTURE_ERROR,
         open: async (l) => {
           await openScenario(page, "dashpay-registered", theme, l, "&fail=dashpay_events:none");
           await openBell(page);
@@ -163,7 +159,6 @@ for (const theme of FUNCTIONAL_THEMES) {
       await checkArea(page, info, theme, pseudo, {
         name: "notifications-page-error",
         roots: ["page-notifications"],
-        data: FIXTURE_ERROR,
         open: async (l) => {
           await openScenario(page, "dashpay-registered", theme, l, "&fail=dashpay_events:none");
           await openPage(page);

@@ -334,6 +334,11 @@ export function qrMatrix(text: string): QrMatrix {
 // ---------------------------------------------------------------- coins and the estimate
 
 const sizeOf = (inputs: number, outputs: number) => 10 + 148 * inputs + 34 * outputs;
+/** How much smaller than `sizeOf` says the outputs to `addresses` are: two bytes for each script address (P2SH). */
+const smallerBy = (network: string, addresses: readonly (string | null)[]) =>
+  2 * addresses.filter((a) => { const c = classifyAddress(network, a ?? ""); return c.kind === "core" && c.scriptHash; }).length;
+/** dw-engine `plan::MAX_INPUTS`. */
+const MAX_INPUTS = 500;
 const feeFor = (bytes: number, perKb: number) => Math.ceil((bytes * perKb) / 1000);
 const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : RECOMMENDED_FEE_PER_KB);
 const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout === b.vout;
@@ -447,7 +452,7 @@ interface Built extends TxEstimate {
 }
 
 /** Each recipient's amount once the subtract-fee payers took `reduce` from theirs (plan.rs). */
-function paidAmounts(recipients: Draft["recipients"], reduce: number): number[] {
+function paidAmounts(recipients: readonly Pick<Draft["recipients"][number], "amount" | "subtractFeeFromAmount">[], reduce: number): number[] {
   const payers = recipients.flatMap((r, i) => (r.subtractFeeFromAmount ? [i] : []));
   const share = payers.length ? Math.floor(reduce / payers.length) : 0;
   const amounts = recipients.map((r) => r.amount);
@@ -482,7 +487,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     throw fail("send.amount_exceeds_balance", "amount exceeds balance", { kind: "duffs", needed: pay, available });
   }
   // Coin control spends every selected coin; otherwise the largest coins until they cover it.
-  const sizeWith = (inputs: number, change: boolean) => sizeOf(inputs, outputs + Number(change)) + memoOutputSize;
+  const sizeWith = (inputs: number, change: boolean) => sizeOf(inputs, outputs + Number(change)) + memoOutputSize - smallerBy(network, [...d.recipients.map((r) => r.address), change && d.change.kind === "address" ? d.change.address : null]);
   const feeWith = (inputs: number, change: boolean) => feeFor(sizeWith(inputs, change), rate);
   // A round's coins join the earlier rounds' only while those can't pay, and the largest of them all go
   // first (dw-engine `resolve`): a small trusted coin is not spent where a larger unconfirmed one pays.
@@ -868,7 +873,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           assetLockSpendable: isAssetLockSpendable(coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
-    coin_selection_summary: ({ walletId, outpoints, recipients, fee, allChangeToFee }, { world }) => {
+    coin_selection_summary: ({ walletId, outpoints, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
       const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
@@ -876,19 +881,27 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = recipients.reduce((n, r) => n + r.amount, 0);
       const subtract = recipients.some((r) => r.subtractFee);
-      const sized = (outputs: number) => {
-        const bytes = sizeOf(usable.length, outputs);
+      const network = world.launch.network.dirName;
+      const sized = (outputs: number, change: boolean) => {
+        const bytes = sizeOf(usable.length, outputs) - smallerBy(network, [...recipients.map((r) => r.address), change ? changeAddress : null]);
         return { bytes, fee: feeFor(bytes, rateOf(fee)) };
       };
       // Before an amount: a payment and its change are assumed, and no change is said.
       const outputs = pay === 0 ? Math.max(2, recipients.length + 1) : recipients.length;
-      const [without, withChange] = [sized(outputs), sized(outputs + 1)];
+      const [without, withChange] = [sized(outputs, pay === 0), sized(outputs + 1, true)];
       const left = pay === 0 ? without.fee : amount - pay;
       // A recipient that pays the fee leaves all of the rest as change (plan.rs).
       const change = left - (subtract ? 0 : withChange.fee);
-      const makesChange = pay > 0 && !allChangeToFee && change > DUST;
+      const wouldMakeChange = pay > 0 && !allChangeToFee && change > DUST;
+      // As plan.rs: more coins than one transaction takes, once they cover the amount.
+      const tooMany = pay > 0 && left >= 0 && usable.length > MAX_INPUTS;
+      const insufficientFunds = !tooMany && left < (subtract ? 0 : without.fee);
+      const share = wouldMakeChange ? withChange.fee : Math.max(0, without.fee - left);
+      const paid = paidAmounts(recipients.map((r) => ({ amount: r.amount, subtractFeeFromAmount: r.subtractFee })), share);
+      const refusal = tooMany ? "txTooLarge" : insufficientFunds || pay === 0 ? null : recipients.some((r, i) => r.subtractFee && paid[i] < DUST) ? "tooSmallAfterFee" : null;
+      const makesChange = wouldMakeChange && refusal === null;
       const bytes = makesChange ? withChange.bytes : without.bytes;
-      const txFee = makesChange ? withChange.fee : Math.max(left, without.fee);
+      const txFee = makesChange ? withChange.fee : refusal ? without.fee : Math.max(left, without.fee);
       return {
         quantity: usable.length,
         amount,
@@ -896,8 +909,9 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         fee: txFee,
         afterFee: Math.max(0, amount - txFee),
         change: makesChange ? change : 0,
-        changeToFee: !makesChange && left > without.fee,
-        insufficientFunds: left < (subtract ? 0 : without.fee),
+        changeToFee: !makesChange && refusal === null && left > without.fee,
+        insufficientFunds,
+        refusal,
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
         unavailable: outpoints.filter((_, i) => !found[i]),
       };

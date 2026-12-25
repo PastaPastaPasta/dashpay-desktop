@@ -16,6 +16,10 @@ use crate::api::network::SessionSettings;
 use crate::error::{EngineCode, ErrorCode};
 use crate::ipc_tests::Demo;
 
+/// How long a fixture server waits for the app's next step: it only ends a
+/// test that hangs. The app may need many seconds for a step on a busy machine.
+const HANG: Duration = Duration::from_secs(120);
+
 const ACCOUNT_COMMANDS: [&str; 3] = [
     "gift_card_account",
     "ctx_gift_card_account",
@@ -70,7 +74,7 @@ fn connect(demo: &Demo, base: &Url) {
 }
 
 fn accept(listener: &std::net::TcpListener) -> std::net::TcpStream {
-    let deadline = std::time::Instant::now() + Duration::from_secs(10);
+    let deadline = std::time::Instant::now() + HANG;
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
@@ -94,9 +98,7 @@ fn read_request(stream: &mut std::net::TcpStream) -> (String, String) {
 }
 
 fn read_request_with_auth(stream: &mut std::net::TcpStream) -> (String, String, Option<String>) {
-    stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
-        .unwrap();
+    stream.set_read_timeout(Some(HANG)).unwrap();
     let mut reader = BufReader::new(stream);
     let mut request = String::new();
     reader.read_line(&mut request).unwrap();
@@ -399,7 +401,7 @@ fn cancelling_bitrefill_during_refresh_keeps_rotation_without_signing_in() {
         assert!(request.starts_with("POST /oauth/mcp/token "));
         assert!(body.contains("refresh_token=old-fixture"));
         requested.send(()).unwrap();
-        respond.recv_timeout(Duration::from_secs(10)).unwrap();
+        respond.recv_timeout(HANG).unwrap();
         reply(&mut stream, json!({ "access_token": "new-fixture", "refresh_token": "rotated-fixture", "expires_in": 3600 }));
     });
 
@@ -461,7 +463,7 @@ fn signing_in_to_a_second_wallet_preserves_the_first_wallets_accounts() {
         let (request, _) = read_request(&mut stream);
         assert!(request.starts_with("GET /merchants?country=US"));
         requested.send(()).unwrap();
-        respond.recv_timeout(Duration::from_secs(5)).unwrap();
+        respond.recv_timeout(HANG).unwrap();
         reply(
             &mut stream,
             json!({

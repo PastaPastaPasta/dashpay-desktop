@@ -759,6 +759,8 @@ function issuePhraseCheck(world: World, phrase: string, walletId: string | null)
 }
 
 export function recordPhraseBackup(world: World, walletId: string, state: "verified" | "pending") {
+  // What a full disk did not take counts until the app closes; the next record that is saved takes it along.
+  world.phraseBackupsSaved = world.phone?.recordFull ? (world.phraseBackupsSaved ?? { ...world.phraseBackups }) : undefined;
   world.phraseBackups = { ...world.phraseBackups, [walletId]: state };
 }
 
@@ -1074,7 +1076,7 @@ export const HANDLERS: Handlers = {
       Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: true });
       throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
     }
-    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null });
+    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null, newPinStays: false });
     world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
   },
@@ -1178,9 +1180,9 @@ export const HANDLERS: Handlers = {
     if (!check) throw fail("invalid_argument", "no such phrase check");
     const all = check.phrase.split(" ");
     if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i].trim().toLowerCase())) throw fail("invalid_argument", "the words do not match the phrase");
-    if (check.walletId) recordPhraseBackup(world, check.walletId, "verified");
-    else checks.generated[check.phrase] = true;
-    return null;
+    if (!check.walletId) return (checks.generated[check.phrase] = true);
+    recordPhraseBackup(world, check.walletId, "verified");
+    return !world.phone?.recordFull;
   },
   adopt_phrase_backups: ({ later }, { world }) => {
     if (!world.phraseBackupsMigrated) {
@@ -1193,6 +1195,17 @@ export const HANDLERS: Handlers = {
   reveal_mnemonic: ({ walletId, grantId }, { world }) => {
     if (!checkGrant(world, grantId, walletId, ["revealSecret"])) throw fail("vault.grant_invalid", "grant invalid");
     useGrant(world, grantId);
+    const phrase = world.phrases[walletId];
+    if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
+    return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
+  },
+  // dw-app `reveal_lost_phrase`: the phone's own lock first (fixture/index.ts).
+  reveal_lost_phrase: ({ walletId }, { world }) => {
+    const phone = world.phone;
+    const way = wayBackIn(world);
+    if (way === "phrase") throw fail("app.restore_needed", "fixture: this takes the recovery phrase here");
+    if (!phone || way === "open" || phraseBackupFacts(world)[walletId] !== "pending") throw fail("app.pin_required", "fixture: this phrase takes the PIN");
+    phone.newPinStays = true;
     const phrase = world.phrases[walletId];
     if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
     return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
@@ -1454,6 +1467,11 @@ export const HANDLERS: Handlers = {
 
   // Wallets and chain
   list_wallets: (_, { world }) => world.wallets.filter((x) => !isClosed(world, x.summary.walletId)).map((x) => walletSummaryOf(world, x)),
+  wallet_names: (_, { world }) =>
+    world.wallets
+      .filter((x) => !isClosed(world, x.summary.walletId))
+      .map((x) => walletSummaryOf(world, x))
+      .map(({ walletId, name, customName, dpnsUsername }) => ({ walletId, name, customName, dpnsUsername })),
   wallet_info: ({ walletId }, { world }) => walletSummaryOf(world, wallet(world, walletId)),
   balance: ({ walletId }, { world }) => wallet(world, walletId).summary.balances,
   wallet_scan_height: ({ walletId }, { world }) => {
@@ -1968,7 +1986,7 @@ export const HANDLERS: Handlers = {
       if (source.url.includes("huge")) throw fail("avatar.too_large", "image too large");
       url = source.url;
     } else if (source.kind === "gravatar") {
-      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "email: not an e-mail address");
+      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "invalid argument: not an e-mail address");
       if (source.email.startsWith("nobody@")) throw fail("avatar.fetch_failed", "fetch failed: 404");
       url = `https://gravatar.com/avatar/fixture-${pictures.prepares.length}?s=400&d=404`;
     } else {

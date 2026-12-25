@@ -5,7 +5,8 @@
 // model holds it only while `dashpay_verify_scanned` runs and, after a network failure, for Try
 // again; it never enters a query key or the shell's store.
 
-import { hasCode, isAppError, type Backend } from "../api/backend";
+import { errorMessage, Said } from "../api/errorText";
+import { hasCode, type Backend } from "../api/backend";
 import type { EligibilityName, ScannedContactInfo, UserHit, UserRelation } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { Model } from "../onboarding/model";
@@ -235,11 +236,11 @@ export function verifyError(e: unknown): { text: string; retry: boolean } {
   if (hasCode(e, "contact.scan_expired")) return { text: AddText.scanExpired, retry: false };
   if (hasCode(e, "invalid_argument")) return { text: AddText.notACode, retry: false };
   if (isNetwork(e)) return { text: AddText.platformDown, retry: true };
-  return { text: message(e), retry: false };
+  return { text: errorMessage(e), retry: false };
 }
 
 /** A dropped or pasted file's refusal, said as its message. */
-class Refused extends Error {}
+class Refused extends Said {}
 
 /** An image refusal (D9): the decoder's, the screen capture's, the file's (U-05, D35). */
 export function imageError(e: unknown): string {
@@ -250,8 +251,6 @@ export function imageError(e: unknown): string {
   if (hasCode(e, "app.screen_capture")) return AddText.screenCapture;
   return fileErrorText(e);
 }
-
-const message = (e: unknown) => (isAppError(e) || e instanceof Error ? e.message : String(e));
 
 /** My QR (D12): the link, or why there is none. */
 export type MyQr = { kind: "loading" } | { kind: "link"; link: string } | { kind: "noUsername" } | { kind: "updating" } | { kind: "failed"; text: string };
@@ -268,7 +267,7 @@ export function myQr(q: { data: string | undefined; error: unknown; isError: boo
   if (!q.isError) return other && !q.isFetching ? { kind: "updating" } : { kind: "loading" };
   if (hasCode(q.error, "contact.no_username")) return { kind: "noUsername" };
   if (isNetwork(q.error)) return { kind: "updating" };
-  return { kind: "failed", text: message(q.error) };
+  return { kind: "failed", text: errorMessage(q.error) };
 }
 
 /** dw-desktop's `qr::MAX_IMAGE_BYTES`: a larger drop or paste is refused before it crosses IPC. */

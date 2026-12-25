@@ -4,7 +4,7 @@
 // DashPay contact (DP3-06) shares all of it; its own parts are in contact.ts.
 
 import { hasCode, isAppError, pinAttemptsLeft, retryAfterSecs } from "../../api/backend";
-import { alreadyPaid, errorMessage, Said, saysWhy } from "../../api/errorText";
+import { alreadyPaid, errorMessage, ownRefusal, Said, saysWhy } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
@@ -590,7 +590,7 @@ export class PayFundingRefused extends Said {
  * payment already took it, or may have, since "nothing was paid" and "review again" would then be wrong; `said`, the
  * refusal's own words, may be that an order is to be checked first (`orderNotSent`). */
 export const movedNote = (e: unknown, moved: string, said?: string): string =>
-  moved === "" || said === orderNotSent() || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
+  moved === "" || said?.endsWith(orderNotSent()) || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
 /** How long a `payment` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;
@@ -776,6 +776,9 @@ export async function settleNotSent(abandon: (() => Promise<unknown>) | null, no
  * to do, never the title again. Any other code reads `general`. */
 const NOT_SENT_TEXT = messageTable("pay.result.notSent", ["noPeers", "rejected", "preparedSpent", "cancelled", "heldUntilRestart", "closed", "storage", "contactLocked", "locked", "requestExpired", "requestPaid", "requestChanged", "general", "order", "contactPrepare"]);
 
+/** What Pay itself says of a refused payment to a contact, or `null` where only the app's general words would be left:
+ * its prepare sends nothing, whatever failed, and then says so (`contactPrepareNotSent`). */
+export const contactRefusal = (e: unknown, chain: Chain, unit: Unit = "DASH", syncing = true): string | null => contactDataText(e, syncing) ?? sendErrorText(e, chain, unit)?.text ?? null;
 /** A contact payment's prepare step failed: it never hands anything to the network (an Accept and pay's
  * accept may have gone out, so it speaks of money only). */
 export const contactPrepareNotSent = () => NOT_SENT_TEXT.contactPrepare;
@@ -809,6 +812,24 @@ export function notSentOutcome(e: unknown, unmapped?: () => string | null, other
   return lazyOutcomeText(outcome, () => (key ? NOT_SENT_TEXT[key] : (saysWhy(e) || contactDataText(e) !== null || sendErrorText(e, "main") !== null ? unmapped?.() : null) ?? otherwise ?? NOT_SENT_TEXT.general));
 }
 
+/** The order's own refusals: it waits for no payment any more, its quote or its payment request expired or changed, the
+ * company declined. */
+const ORDER_REFUSALS = ["invalid_argument", "uri.payment_request_expired", "uri.payment_request_changed"] as const;
+
+const orderRefusal = (e: unknown) => (alreadyPaid(e) ? undefined : ORDER_REFUSALS.find((c) => hasCode(e, c)));
+const orderRefusalText = (e: unknown) => [ownRefusal(e), orderNotSent()].filter(Boolean).join(" ");
+
+/** Whether `draft` pays a gift card order, by its address or by its payment request. */
+export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string }): boolean => draft.giftOrder === true || draft.giftOrderId !== undefined;
+
+/** `notSentOutcome` of a payment for a gift card order (`paysGiftOrder`). The order's own refusals can come after it
+ * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). What the
+ * wallet itself has against the payment (`ownRefusal`) is said before that. */
+export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
+  const code = orderRefusal(e);
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
+}
+
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */
 export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
   const notSent = ["send.held_until_restart", "app.unknown_handle", ...RELEASED, UNRECORDED, ...(contact ? CONTACT_HELD : [])] as const;
@@ -818,7 +839,8 @@ export function firstBroadcastNotSent(e: unknown, contact = false): boolean {
 /** The outcome of a failed broadcast of `prepared` (U-03 D10). Only a first attempt the engine
  * released, or one whose handle was already gone (never dispatched), is "not sent". Anything
  * else may have reached the network: it stays unknown, never abandoned, so the user is not
- * invited to pay twice. A retry is never released (the engine keeps an unknown transaction). */
+ * invited to pay twice. A retry is never released (the engine keeps an unknown transaction).
+ * `giftOrder`: a retry asks the order's company first, whose refusal says nothing of the payment that may have gone. */
 export function broadcastFailure(
   e: unknown,
   chain: Chain,
@@ -826,13 +848,14 @@ export function broadcastFailure(
   first: boolean,
   unit: Unit = "DASH",
   contact = false,
+  giftOrder = false,
 ): Outcome {
   // Not sent, but its coins stay reserved until a restart: no retry, which would send it.
   if (hasCode(e, "send.held_until_restart")) return notSentOutcome(e);
   const gone = hasCode(e, "app.unknown_handle");
   if (first && firstBroadcastNotSent(e, contact)) return notSentOutcome(e);
   // The handle went with the draft (a lock or network switch closed it): nothing to retry here.
-  return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : failureText(e, chain, unit)));
+  return lazyOutcomeText({ kind: "unknown" as const, text: "", retry: !gone, ...held }, () => (gone ? t("pay.error.noRetryHere") : giftOrder && orderRefusal(e) ? orderRefusalText(e) : failureText(e, chain, unit)));
 }
 
 /** `contact`: the payment pays a DashPay contact, whose data refusals say so (`contactDataText`). */
