@@ -89,6 +89,11 @@ export function notSelectable(u: Utxo): string | null {
 /** Why a payment from chosen coins can't take a coin: Send's list doesn't offer what the payment refuses. */
 export const notPayable = (u: Utxo): string | null => (u.coinjoinAccount ? t("components.coins.coinjoin") : notSelectable(u));
 
+/** As [`notPayable`], for a payment to a Shielded address: its lock takes no mixed coin, whatever account it is on,
+ * and none that is neither confirmed nor locked (dw-engine `asset_lock_selectable`). */
+export const notShieldable = (u: Utxo): string | null =>
+  notPayable(u) ?? (u.assetLockSpendable ? null : t(u.coinjoinDenominated ? "components.coins.coinjoin" : "components.coins.notLocked.short"));
+
 /** A coin Select all and an address's row take: one not locked yet (someone else's payment still
  * confirming) is ticked on its own, as Dash Core's coin control never lists it. */
 export function bulkSelectable(u: Utxo): boolean {
@@ -98,14 +103,15 @@ export function bulkSelectable(u: Utxo): boolean {
 /** Choose coins' Select all over the `visible` coins: it leaves mixed ones out, however far mixed, as
  * spending them beside others links them; each can still be ticked on its own. `none`: nothing is left
  * for it to take, so the button clears every visible coin instead. `next`: the selection after a press,
- * `null` when a press would change nothing. */
-export function selectAllCoins(visible: readonly Utxo[], selected: readonly string[]): { none: boolean; next: string[] | null } {
+ * `null` when a press would change nothing. `why`: what the payment can't take; one ticked before goes. */
+export function selectAllCoins(visible: readonly Utxo[], selected: readonly string[], why = notPayable): { none: boolean; next: string[] | null } {
   const chosen = new Set(selected);
   const shown = new Set(visible.map((u) => outpointKey(u.outpoint)));
-  const taken = visible.filter((u) => bulkSelectable(u) && !u.coinjoinDenominated && !u.coinjoinAccount).map((u) => outpointKey(u.outpoint));
+  const taken = visible.filter((u) => why(u) === null && bulkSelectable(u) && !u.coinjoinDenominated).map((u) => outpointKey(u.outpoint));
   const none = taken.every((key) => chosen.has(key)) && selected.some((key) => shown.has(key));
   if (none) return { none, next: selected.filter((key) => !shown.has(key)) };
-  return { none, next: taken.length === 0 ? null : [...new Set([...selected, ...taken])] };
+  const refused = new Set(visible.filter((u) => why(u) !== null).map((u) => outpointKey(u.outpoint)));
+  return { none, next: taken.length === 0 ? null : [...new Set([...selected.filter((key) => !refused.has(key)), ...taken])] };
 }
 
 export function coinSource(a: Advanced): CoinSource {
