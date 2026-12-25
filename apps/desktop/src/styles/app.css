@@ -951,9 +951,29 @@ select.verbatim,
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  white-space: nowrap;
+}
+
+/* In a narrow window the progress beside a long text gives way first: the text loses nothing (not even a
+   part of a pixel, which would cut it) until the progress is at its least. */
+.status-left,
+.status-sync-trigger,
+.status-state {
+  min-width: 0;
+}
+
+.status-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-right {
+  flex: none;
 }
 
 .status-progress {
+  flex: 0 100000 auto;
+  min-width: var(--dw-space-xl);
   width: var(--dw-layout-status-progress-width);
   height: 4px;
   accent-color: var(--dw-role-accent);

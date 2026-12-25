@@ -1442,6 +1442,15 @@ platformEnabled: boolean,
  */
 addresses: AddressSync, };
 
+/**
+ * The stored chain data is read through before the sync runs.
+ */
+export type DataCheckStatus = {
+/**
+ * `null` for a check that says nothing of its way.
+ */
+percent: number | null, };
+
 export type DeadReasonName = "inputs_spent" | "delisted" | "abandoned";
 
 /**
@@ -3295,7 +3304,7 @@ export type NotPrivateReason = "groupWritable" | "otherWritable" | "otherOwner";
 /**
  * Non-fatal conditions the UI may surface.
  */
-export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted";
+export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted" | "blocksMissed";
 
 /**
  * The OS's answer about notifications.
@@ -5863,6 +5872,10 @@ export type SyncPhaseStatus = { phase: SyncPhaseName, currentHeight: number | nu
  * Raw sync state; the renderer derives the percentage (damping is the host's job).
  */
 export type SyncStatus = { running: boolean,
+/**
+ * Set while the start takes a while and `running` is not yet.
+ */
+checking: DataCheckStatus | null,
 /**
  * One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
  */
