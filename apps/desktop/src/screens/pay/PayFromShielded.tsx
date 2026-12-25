@@ -1,5 +1,6 @@
 import type { TipRecipient } from "../../dashpay/tips";
 import { useEffect, useRef, useState } from "react";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import type { NetworkInfo } from "../../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../../api/pending";
 import { platformHoldText } from "../../api/platformHold";
@@ -54,7 +55,8 @@ export function useShieldedPay({
   const fmt = useFormats(network);
   const spendsOff = shieldedSpendsOff(status);
   // As the old link said it: spends off, then the sync, a move running or unseen, an empty balance; the row's reason last.
-  const why = !active ? null : spendsOff ? blocked : ((status ? shieldedPayWhy(flow, status, estimating) : null) ?? blocked);
+  const keysFirst = useKeysFirst(walletId);
+  const why = !active ? null : keysFirst ? keysFirst : spendsOff ? blocked : ((status ? shieldedPayWhy(flow, status, estimating) : null) ?? blocked);
   const memoText = to?.route === "shielded" ? memo.trim() : "";
   const longMemo = memoTooLong(memoText);
   const credits = active && to !== null && settled && typeof duffs === "number" && duffs > 0 ? String(BigInt(duffs) * CREDITS_PER_DUFF) : null;

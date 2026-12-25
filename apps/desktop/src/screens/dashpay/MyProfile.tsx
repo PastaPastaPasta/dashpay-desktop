@@ -23,6 +23,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { canAddUsername, creditBalance, creditsModel, headerModel, holdsTopUp, outcomeRows, pageModel, primaryErrorText, PROFILE_COPY, requestModel, type ContestRef, type CreditsModel } from "../../dashpay/profile";
 import { editProfileFor, type EditProfileModel } from "../../dashpay/editProfile";
 import { profileAvatarKey, useAvatarUploadAvailable, useContactPictures, useContest, useCostTable, useOutcomeEvents, usePendingTopUps, useProfileLimits, useRefreshBalanceOnVisit, useStuckTopUps } from "../../dashpay/profileQueries";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { useStatusInputs } from "../../dashpay/queries";
 import { useMyUserLink } from "../../contacts/queries";
 import type { CardActionKind, CardModel, StatusInputs } from "../../dashpay/status";
@@ -217,6 +218,8 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
     }
   };
   const showAdd = canAddUsername(main);
+  const id = useId();
+  const keysFirst = useKeysFirst(walletId);
   return (
     <section className="card-l1 profile-details" data-testid="profile-details" aria-label={PROFILE_COPY.identity}>
       <div data-testid="profile-usernames" ref={usernames}>
@@ -227,7 +230,7 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
               {PROFILE_COPY.marketplace}
             </DashButton>
             {showAdd && (
-              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" onClick={() => addUsername(b, walletId, main.identity, "profile")}>
+              <DashButton variant="tintedBlue" size="small" data-testid="profile-add-username" disabled={keysFirst !== null} why={keysFirst} whyId={`${id}-keys`} onClick={() => addUsername(b, walletId, main.identity, "profile")}>
                 {PROFILE_COPY.addUsername}
               </DashButton>
             )}
@@ -257,6 +260,9 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
                     variant="tintedGray"
                     size="small"
                     data-testid="profile-transfer-name"
+                    disabled={keysFirst !== null}
+                    why={keysFirst}
+                    whyId={`${id}-keys`}
                     aria-label={tr("marketplace.transfer.title", { name: `@${n}` })}
                     aria-haspopup="dialog"
                     onClick={() => setGiving(n)}
@@ -268,6 +274,11 @@ export function ProfileDetails({ walletId, main, contest, usernamesOnly = false 
             ))}
           </ul>
         ) : <p className="profile-username">{headerModel(main, contest).username}</p>}
+        {showAdd && keysFirst && (
+          <p className="field-hint" id={`${id}-keys`} data-testid="profile-names-keys-first">
+            {keysFirst}
+          </p>
+        )}
         {pickError && <p className="form-problem" role="alert" data-testid="profile-primary-error">{pickError}</p>}
         {giving !== null && <TransferUsername walletId={walletId} identity={main.identity} label={giving} last={main.names.length === 1} after={() => usernames.current?.querySelector("button") ?? null} onClose={() => setGiving(null)} />}
       </div>
@@ -436,6 +447,7 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
   const m = requestModel(contest.label, contest.endsAt, read.data, read.isError, main, inputs.date, inputs.instant);
   const failed = m.failed;
   const topUp = useModel(topUpFor(b, walletId));
+  const keysFirst = useKeysFirst(walletId);
   return (
     <section className="card-l1 profile-request" data-testid="profile-request" data-state={m.state} aria-labelledby={`${id}-title`}>
       <h2 className="card-title" id={`${id}-title`}>
@@ -466,25 +478,30 @@ function RequestCard({ walletId, main, contest, inputs }: { walletId: string; ma
       <div className="profile-request-actions">
         {m.instant && (
           <>
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-instant" onClick={() => chooseName(b, walletId, main.identity, true)}>
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-instant" disabled={keysFirst !== null} why={keysFirst} whyId={`${id}-keys`} onClick={() => chooseName(b, walletId, main.identity, true)}>
               {PROFILE_COPY.request.instant}
             </DashButton>
             <span className="field-hint">{PROFILE_COPY.request.instantLine}</span>
           </>
         )}
         {m.short && (
-          <DashButton variant="tintedBlue" size="small" data-testid="profile-instant-top-up" onClick={() => topUp.begin(main.identity)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="profile-instant-top-up" disabled={keysFirst !== null} why={keysFirst} whyId={`${id}-keys`} onClick={() => topUp.begin(main.identity)}>
             {VOTE_COPY.topUp}
           </DashButton>
         )}
         {failed !== null && (
-          <DashButton variant="tintedBlue" size="small" data-testid="profile-instant-retry" onClick={() => chooseName(b, walletId, main.identity, true, failed)}>
+          <DashButton variant="tintedBlue" size="small" data-testid="profile-instant-retry" disabled={keysFirst !== null} why={keysFirst} whyId={`${id}-keys`} onClick={() => chooseName(b, walletId, main.identity, true, failed)}>
             {INSTANT_COPY.retry}
           </DashButton>
         )}
         <DashButton variant="tintedBlue" size="small" data-testid="profile-voting-info" onClick={() => setVotingInfo(true)}>
           {PROFILE_COPY.request.votingLink}
         </DashButton>
+        {keysFirst && (m.instant || m.short || failed !== null) && (
+          <span className="field-hint" id={`${id}-keys`} data-testid="profile-request-keys-first">
+            {keysFirst}
+          </span>
+        )}
       </div>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
     </section>
@@ -621,6 +638,9 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   const rows = new Map((pending.data ?? []).map((p) => [p.txid, p]));
   const editor = useEditor(walletId);
   const compact = useCompact();
+  const keysFirst = useKeysFirst(walletId);
+  // Not a form whose Save can only fail.
+  const edit = () => (keysFirst ? showToast(keysFirst) : editor.begin(main.identity, main.profile));
   const credits = (
     <Credits
       model={model}
@@ -646,7 +666,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
   if (compact)
     return (
       <>
-        <PhoneProfile walletId={walletId} network={network} main={main} contest={contest} model={model} credits={credits} tokens={tokens} onEdit={() => editor.begin(main.identity, main.profile)} />
+        <PhoneProfile walletId={walletId} network={network} main={main} contest={contest} model={model} credits={credits} tokens={tokens} onEdit={edit} />
         {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
         <Outcomes walletId={walletId} identity={main.identity} date={inputs.date} />
         {sheets}
@@ -654,7 +674,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
     );
   return (
     <>
-      <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={() => editor.begin(main.identity, main.profile)} />
+      <ProfileHeader tips={<TipButton walletId={walletId} identity={main.identity} />} main={main} contest={contest?.label ?? null} walletId={walletId} network={network.dirName} onEdit={edit} />
       <ProfileDetails walletId={walletId} main={main} contest={contest?.label ?? null} />
       {contest && <RequestCard walletId={walletId} main={main} contest={contest} inputs={inputs} />}
       {credits}

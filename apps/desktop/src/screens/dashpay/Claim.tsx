@@ -16,6 +16,7 @@ import { navigate, ui, useClearTextGuard } from "../../app/ui";
 import { device } from "../../app/device";
 import { bytesToBase64 } from "../../app/files";
 import { useCompact } from "../../app/layout";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { ActionBar } from "../../components/ActionBar";
 import { PasteButton } from "../../components/PasteButton";
@@ -97,6 +98,7 @@ export function ClaimScreen({
   const model = claimModel({ entry, hasIdentity, status: read ? status.data : undefined, statusError, network });
   // A phone's invitation offers Accept and Not now; Home's own × dismisses it.
   const compact = useCompact();
+  const keysFirst = useKeysFirst(wiz.walletId);
   const actions = compact && model.state === "invited" ? model.actions.filter((a) => a.kind !== "dismiss") : model.actions;
   const onAction = async (kind: ClaimActionKind) => {
     switch (kind) {
@@ -146,7 +148,7 @@ export function ClaimScreen({
       )}
       <ActionBar className="registration-actions">
         {actions.map((a, i) => (
-          <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy} onClick={() => void onAction(a.kind)}>
+          <DashButton key={a.kind} variant={i === 0 ? "filledBlue" : "tintedBlue"} data-testid={`claim-${a.kind}`} disabled={busy || (a.kind === "accept" && keysFirst !== null)} why={a.kind === "accept" ? keysFirst : null} onClick={() => void onAction(a.kind)}>
             {a.label}
           </DashButton>
         ))}

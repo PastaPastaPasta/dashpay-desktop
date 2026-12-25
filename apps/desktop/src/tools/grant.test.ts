@@ -16,6 +16,23 @@ const until = async (cond: () => boolean) => {
 };
 
 describe("GrantModel", () => {
+  it("asks a wallet without its keys for no passphrase, but still for what attached keys sign", async () => {
+    const { api, calls } = fakeVault();
+    const wallet = (rest: object) => ({ ...api, listWallets: async () => [{ walletId: WALLET_A, watchOnly: true, trezor: false, ...rest }] }) as unknown as typeof api;
+    const grants = new GrantModel(wallet({}));
+    for (const purpose of [SPEND, { kind: "platformOp", maxDuffs: 0, maxCredits: "1" }, { kind: "signMessage" }] as const) await expect(grants.obtain(purpose, WALLET_A)).rejects.toMatchObject({ code: "signer.no_secret" });
+    expect([grants.pending, calls.authorize.length]).toEqual([null, 0]);
+    const asks = [[wallet({}), { kind: "masternodeOp", maxDuffs: 0 }], [wallet({ trezor: true }), SPEND], [wallet({ watchOnly: false }), SPEND], [api, SPEND]] as const;
+    for (const [from, purpose] of asks) {
+      const model = new GrantModel(from);
+      let given = false;
+      const answer = model.obtain(purpose, WALLET_A).then(() => (given = true));
+      await until(() => given || model.pending !== null);
+      model.cancel();
+      await answer;
+    }
+  });
+
   it("counts the whole payment against the device limit before offering approval", () => {
     expect(quickValue({ kind: "shieldPayment", maxDuffs: 1234, plan: "quote" })).toBe(1234n);
     const move = { kind: "platformOp", maxDuffs: 0, maxCredits: "1234001" } as const;

@@ -343,16 +343,21 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
   return (
     <Sheet title={t("giftCards.accounts")} width="medium" testId="gift-accounts-drawer" returnFocus={returnFocus} onClose={onClose}>
       <div className="gift-accounts-sheet">
+        {c.ordersSealed && (
+          <p className="field-hint" role="status" data-testid="gift-accounts-sealed">
+            {t("giftCards.keysFirst")}
+          </p>
+        )}
         {c.piggySupported && c.piggyAccount.data && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
-        {c.piggySupported && c.piggyAccount.isError && (
+        {c.piggySupported && c.piggyAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.piggyName")} message={companyMessage(c.piggyAccount.error, t("giftCards.providerError"))} fetching={c.piggyAccount.isFetching} retry={() => void c.piggyAccount.refetch()} />
         )}
         {c.ctxEnabled && c.ctxAccount.data && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
-        {c.ctxEnabled && c.ctxAccount.isError && (
+        {c.ctxEnabled && c.ctxAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.ctxName")} message={companyMessage(c.ctxAccount.error, t("giftCards.ctx.providerError"))} fetching={c.ctxAccount.isFetching} retry={() => void c.ctxAccount.refetch()} />
         )}
         {c.bitrefillSupported && c.bitrefillAccount.data && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
-        {c.bitrefillSupported && c.bitrefillAccount.isError && (
+        {c.bitrefillSupported && c.bitrefillAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.bitrefillName")}
             message={companyMessage(c.bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}
@@ -361,7 +366,7 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
           />
         )}
         {c.cardsrelaySupported && c.cardsrelayAccount.data && <CardsRelayAccountPanel walletId={walletId} status={c.cardsrelayAccount.data} />}
-        {c.cardsrelaySupported && c.cardsrelayAccount.isError && (
+        {c.cardsrelaySupported && c.cardsrelayAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.cardsrelayName")}
             message={companyMessage(c.cardsrelayAccount.error, t("giftCards.cardsrelay.providerError"))}

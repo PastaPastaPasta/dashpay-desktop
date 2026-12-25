@@ -4,7 +4,7 @@ import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { fixtureUrl, trackPageErrors } from "../helpers";
 import { seedSwaps } from "../hiddenSwaps";
-import { fromMore, horizontalOverflow, leaveAndReturn, openPhone } from "./phone";
+import { fromMore, horizontalOverflow, keysGone, leaveAndReturn, openPhone } from "./phone";
 import { enterPin } from "./pin";
 
 // The phone lost the key of a locked wallet, and its owner has no recovery phrase
@@ -35,15 +35,6 @@ async function startOver(page: Page) {
   await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
   await enterPin(page, "start-over-pin", NEW);
 }
-
-/** The wallet's keys are not on this phone, as after a start over. */
-const keysGone = (page: Page) =>
-  page.evaluate(() => {
-    const { world: w, emit } = window.__dwFixture!;
-    const { summary } = w.wallets[0];
-    Object.assign(summary, { watchOnly: true, hasMnemonic: false });
-    emit({ kind: "walletLoadChanged", network: w.launch.network.dirName, walletId: summary.walletId, loaded: true });
-  });
 
 test.describe.configure({ timeout: 120_000 });
 

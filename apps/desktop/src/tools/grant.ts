@@ -4,13 +4,14 @@
 // One request at a time; the screen shows the prompt while `pending` is set.
 
 import { hasCode, type Backend } from "../api/backend";
-import type { AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus, PaymentTarget } from "../api/generated/types";
+import type { AppError, AuthGrant, CredentialSpec, GrantPurposeSpec, LockStatus, PaymentTarget } from "../api/generated/types";
 import { LockModel } from "../onboarding/lock";
 import { Model } from "../onboarding/model";
 import type { ReviewAtPress } from "../components/sheet";
 
-/** `authorizePlatformSend` only where a tool asks for a `platformSend` grant (Pay from Platform). */
-type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "authorizePlatformSend" | "authorizeSet">>;
+/** `authorizePlatformSend` only where a tool asks for a `platformSend` grant (Pay from Platform); `listWallets` says
+ * whether the wallet's keys are here. */
+type Api = Pick<Backend, "authorize" | "revokeGrant" | "lockStatus" | "paymentAuthentication" | "unlock" | "unlockMixingOnly"> & Partial<Pick<Backend, "authorizePlatformSend" | "authorizeSet" | "listWallets">>;
 
 /** A vault purpose. `handsOver`: a `platformOp` that gives away something the spending limit can't
  * count (a username, tokens), so it is asked for each time, as a payment over the limit is. `pays`: the
@@ -43,6 +44,10 @@ export function needsPassphrase(purpose: GrantAsk, lock: LockStatus, paymentAuth
 /** On a PIN wallet these grants take the PIN itself, never the biometric: the vault's purposes that need a
  * credential (dw-vault `requires_credential`), which a desktop's device unlock may not grant either. */
 export const PIN_ONLY: ReadonlySet<string> = new Set(["revealSecret", "wipe", "changeCredential", "governance", "masternodeOp", "appConnect", "appDisconnect", "appSign"]);
+
+/** What only the wallet's own keys sign. Not a vote or a masternode's update: keys attached to a watch-only wallet
+ * sign those. */
+const WALLET_SIGNS: ReadonlySet<GrantAsk["kind"]> = new Set<GrantAsk["kind"]>(["spend", "payment", "shieldPayment", "platformOp", "platformSend", "signMessage", "appConnect", "appDisconnect", "appSign"]);
 
 /** What the passphrase prompt says for a grant that moves money (a shield, a Shielded or Platform
  * move, a withdrawal, a top-up): what a user thinks they are doing (DEC-1058 #8). */
@@ -153,6 +158,8 @@ export class GrantModel extends Model {
     try {
       const [lock, paymentAuth] = await Promise.all([this.api.lockStatus(), this.api.paymentAuthentication().catch(() => true)]);
       if (epoch !== this.#epoch) return null;
+      await this.#checkKeys(purpose, walletId);
+      if (epoch !== this.#epoch) return null;
       if (!needsPassphrase(purpose, lock, paymentAuth)) {
         try {
           const grant = await this.#issue(purpose, walletId, { kind: "unencrypted" });
@@ -174,6 +181,13 @@ export class GrantModel extends Model {
       this.#asking = false;
       grantActivity.settled++;
     }
+  }
+
+  /** Refuses what a wallet without its keys can't sign, as the engine would after the passphrase. A Trezor signs. */
+  async #checkKeys(purpose: GrantAsk, walletId: string | null) {
+    if (walletId === null || !WALLET_SIGNS.has(purpose.kind)) return;
+    const wallets = await this.api.listWallets?.().catch(() => []);
+    if (wallets?.some((w) => w.walletId === walletId && w.watchOnly && !w.trezor)) throw { code: "signer.no_secret", message: "the wallet's keys are not on this device", data: null } satisfies AppError;
   }
 
   /** A grant for `purpose` only where the vault's policy issues one with no credential (the same

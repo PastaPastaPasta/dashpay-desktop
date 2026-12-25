@@ -11,6 +11,8 @@ import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { appError } from "../../onboarding/testWorld";
 import { addUsername, ProfileDetails } from "./MyProfile";
 
+vi.mock("../../app/useKeysFirst", () => ({ useKeysFirst: () => null }));
+
 const identity = (over: Partial<IdentitySummary> = {}): IdentitySummary =>
   ({
     identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF",
