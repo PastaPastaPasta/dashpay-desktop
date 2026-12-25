@@ -8,10 +8,12 @@ use dpp::prelude::Identifier;
 
 use super::invitation::{ClaimScript, claim_lease, claimed_id, invitation_row, stash, worth};
 use super::platform::platform_row;
+use super::rules::registration_lock;
 use super::shielded::{created, ready, shielded_row};
 use super::*;
 use crate::platform::names::{Lookup, NameAvailability};
 use crate::platform::platform_moves::RegisterOutcome;
+use crate::platform::registration_ledger::test_views::Views;
 use crate::platform::registration_shielded::ShieldedOutcome;
 
 const MINUTE: i64 = 60;
@@ -439,17 +441,23 @@ fn a_row_waits_unpaid_while_the_vote_cannot_be_read() {
 }
 
 /// A payment that provably never happened is not made again for a closed
-/// vote: a lock that never reached the wire, a Platform create whose plan was
-/// cleared, a Shielded one whose name was.
+/// vote: a lock that never reached the wire or whose build the vault locked
+/// under, a Platform create whose plan was cleared, a Shielded one whose name
+/// was.
 #[test]
 fn a_payment_that_never_happened_is_not_retried_for_a_closed_vote() {
-    for way in [Way::Core, Way::Platform, Way::Shielded] {
+    for (way, script) in [
+        (Way::Core, FundScript::FailUntracked),
+        (Way::Core, FundScript::LockedMidway),
+        (Way::Platform, FundScript::Ok),
+        (Way::Shielded, FundScript::Ok),
+    ] {
         let f = fixture(false);
         let lib = f.fake();
         let (draft, lease) = unpaid(&f, &lib, way);
         {
             let mut w = lib.w();
-            w.fund_script = Some(FundScript::FailUntracked);
+            w.fund_script = Some(script);
             w.platform_fund = [(true, Ok(RegisterOutcome::Unknown))].into();
             w.platform_fund
                 .push_back((false, Ok(RegisterOutcome::Replan(None))));
@@ -459,6 +467,10 @@ fn a_payment_that_never_happened_is_not_retried_for_a_closed_vote() {
         }
         f.drive(&lib, draft, Some(lease.clone()), false);
         assert_eq!(phase(&f.row(draft)), Phase::KeysPrepared, "{way:?}");
+        if way == Way::Core {
+            assert!(f.row(draft).retryable, "{script:?}");
+            assert!(!f.status(&lib, draft).funds_committed, "{script:?}");
+        }
         says(&lib, Ok(joinable_for(&lib, -TICK)));
         lib.w().fund_script = None;
         let before = payments(&lib);
@@ -474,6 +486,70 @@ fn a_payment_that_never_happened_is_not_retried_for_a_closed_vote() {
         let settled = usize::from(way != Way::Core);
         assert_eq!(payments(&lib), before + settled, "{way:?}");
         assert!(row.identity.is_none(), "{way:?}");
+    }
+}
+
+/// A lock the library refused to send, or one never signed for want of a
+/// peer, paid nothing: the row asks about the vote again before the next
+/// one. Closed by then, it stops as one that never paid, and a new start is
+/// asked about its own name's vote too.
+#[test]
+fn a_lock_that_was_refused_is_not_replaced_for_a_closed_vote() {
+    for (mainnet, signed) in [(false, true), (true, true), (false, false)] {
+        for closes in [true, false] {
+            let what = format!("mainnet {mainnet}, signed {signed}, closes {closes}");
+            let f = fixture(false);
+            let lib = f.fake();
+            lib.w().mainnet = mainnet;
+            let (draft, lease) = unpaid(&f, &lib, Way::Core);
+            let open = joinable_for(&lib, margin(&lib) + HOUR / 2);
+            says(&lib, Ok(open));
+            lib.w().fund_script = Some(FundScript::Rejected);
+            lib.no_peers.store(!signed, Ordering::SeqCst);
+            f.drive(&lib, draft, Some(lease.clone()), false);
+            let row = f.row(draft);
+            assert_eq!(
+                (phase(&row), row.error, row.asset_lock_outpoint),
+                (Phase::KeysPrepared, None, None),
+                "{what}"
+            );
+            assert_eq!(payments(&lib), usize::from(signed), "{what}");
+            assert!(!f.status(&lib, draft).funds_committed, "{what}");
+
+            lib.w().fund_script = None;
+            lib.no_peers.store(false, Ordering::SeqCst);
+            if closes {
+                let closed = joinable_for(&lib, -TICK);
+                says(&lib, Ok(closed));
+            }
+            let before = (payments(&lib), lib.w().lookups);
+            f.drive(&lib, draft, Some(lease), true);
+            let row = f.row(draft);
+            assert_eq!(lib.w().lookups, before.1 + 1, "{what}: asked again");
+            if !closes {
+                assert_eq!((phase(&row), row.error), (Phase::Done, None), "{what}");
+                assert_eq!(payments(&lib), before.0 + 1, "{what}");
+                continue;
+            }
+            assert_eq!(
+                (phase(&row), row.error.as_deref(), row.retryable),
+                (Phase::KeysPrepared, Some(CLOSED), false),
+                "{what}"
+            );
+            assert_eq!((&row.identity, &row.name_error), (&None, &None), "{what}");
+            assert_eq!(payments(&lib), before.0, "{what}");
+            let status = f.status(&lib, draft);
+            assert!(!status.funds_committed, "{what}");
+            assert_eq!((status.txid, status.waiting), (None, None), "{what}");
+
+            let (again, grant) = begin(&f, &lib, request(CONTESTED));
+            assert_eq!(again.map_err(|e| e.code()), Err(CLOSED), "{what}");
+            assert!(grant_unused(&f, &grant), "{what}");
+            assert_eq!(f.rows().len(), 1, "{what}");
+            let next = begin(&f, &lib, request(PLAIN)).0;
+            assert!(next.is_ok(), "{what}: {next:?}");
+            f.discard(&lib, draft).unwrap();
+        }
     }
 }
 
@@ -642,6 +718,28 @@ fn evidence_of_a_payment_is_adopted_before_the_vote_is_asked_about() {
     }
 }
 
+/// The process died before the row's failure was written.
+fn unwrite_the_failure(f: &Fixture, draft: i64) {
+    f.kill(draft);
+    let row = f.row(draft);
+    let unwritten = RegistrationChange {
+        failure: Some(None),
+        ..Default::default()
+    };
+    f.appdb()
+        .update_registration(
+            &f.wallet.to_string(),
+            draft,
+            row.owner,
+            &row.phase,
+            row.error.is_some(),
+            &unwritten,
+            2,
+        )
+        .unwrap();
+    assert_eq!(f.row(draft).error, None);
+}
+
 /// A funding whose outcome is unknown keeps saying so: the vote's end neither
 /// replaces that nor frees the row for a discard, also where the process died
 /// before the outcome was written, in the same session or the next.
@@ -656,23 +754,7 @@ fn an_unknown_funding_is_not_ended_by_the_vote() {
         let before = f.row(draft);
         assert_eq!(before.error.as_deref(), Some("platform.broadcast_unknown"));
         assert_eq!(lib.w().funds, 1);
-        f.kill(draft);
-        let unwritten = RegistrationChange {
-            failure: Some(None),
-            ..Default::default()
-        };
-        f.appdb()
-            .update_registration(
-                &f.wallet.to_string(),
-                draft,
-                before.owner,
-                &before.phase,
-                before.error.is_some(),
-                &unwritten,
-                2,
-            )
-            .unwrap();
-        assert_eq!(f.row(draft).error, None);
+        unwrite_the_failure(&f, draft);
         if reopened {
             reopen_with(&mut f, None);
         }
@@ -689,4 +771,106 @@ fn an_unknown_funding_is_not_ended_by_the_vote() {
         assert_eq!(lib.w().lookups, 0, "reopened {reopened}");
         assert!(f.discard(&lib, draft).is_err(), "reopened {reopened}");
     }
+}
+
+/// A signed lock the wallet lost without the library's word that it was not
+/// sent may be out, whether the row names it or not: the vote is not asked
+/// about, nothing is paid again, and once the lock shows the row goes on
+/// with it to its identity.
+#[test]
+fn a_lost_lock_is_waited_for_whatever_the_vote_says() {
+    for named in [true, false] {
+        let f = fixture(false);
+        let lib = f.fake();
+        let (draft, lease) = unpaid(&f, &lib, Way::Core);
+        {
+            let mut w = lib.w();
+            w.fund_script = Some(FundScript::Swept);
+            w.skip_tap = !named;
+            w.proof_arrives = false;
+        }
+        f.drive(&lib, draft, Some(lease), false);
+        assert_eq!(f.row(draft).asset_lock_outpoint.is_some(), named);
+        if !named {
+            unwrite_the_failure(&f, draft);
+        }
+        let closed = joinable_for(&lib, -TICK);
+        says(&lib, Ok(closed));
+        lib.w().fund_script = None;
+        let asked = lib.w().lookups;
+        f.drive(&lib, draft, Some(f.lease()), false);
+        let row = f.row(draft);
+        let unknown = (!named).then(flow::broadcast_unknown);
+        assert_eq!(row.error.as_deref(), unknown, "named {named}");
+        assert_eq!(payments(&lib), 1, "named {named}");
+        assert_eq!(lib.w().lookups, asked, "named {named}");
+        assert!(f.status(&lib, draft).funds_committed, "named {named}");
+        assert!(f.discard(&lib, draft).is_err(), "named {named}");
+        if !named {
+            continue;
+        }
+        let at = flow::outpoint_of(&row).unwrap();
+        let index = row.identity_index.unwrap();
+        let lock = registration_lock(at, index, LockStatus::InstantSendLocked);
+        lib.w().locks.push(lock);
+        lib.w().proof_arrives = true;
+        f.drive(&lib, draft, Some(f.lease()), true);
+        let row = f.row(draft);
+        assert!(row.identity.is_some(), "{row:?}");
+        assert_eq!(
+            (phase(&row), row.error, row.name_error.as_deref()),
+            (Phase::Done, None, Some(CLOSED))
+        );
+        assert_eq!(payments(&lib), 1);
+        assert_eq!(lib.w().lookups, asked);
+    }
+}
+
+/// A start past a funding whose outcome stays unknown pays for a new
+/// identity: it needs an open vote as any other, and refused it leaves the
+/// earlier row as it was.
+#[test]
+fn a_start_past_an_unknown_funding_needs_an_open_vote() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let (draft, lease) = unpaid(&f, &lib, Way::Core);
+    lib.w().fund_script = Some(FundScript::LostUntracked);
+    f.drive(&lib, draft, Some(lease), false);
+    let before = f.row(draft);
+    assert_eq!(before.error.as_deref(), Some(flow::broadcast_unknown()));
+    lib.w().fund_script = None;
+    {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(1000);
+        tracker.set_tip_time(1000, Some(in_secs(0)));
+    }
+    let views = Views::new(&f.session.leases, f.wallet);
+    views.set_released(draft, in_secs(-2 * HOUR));
+    let past = |grant: &str| {
+        f.engine.block_on(registration::start_past(
+            &f.session,
+            f.wallet,
+            Arc::clone(&lib),
+            request(CONTESTED),
+            grant.into(),
+            &[draft.to_string()],
+        ))
+    };
+    let closed = joinable_for(&lib, -TICK);
+    says(&lib, Ok(closed));
+    let grant = f.grant(COIN, 10 * COIN * 1000, Credential::None);
+    let refused = past(&grant);
+    assert_eq!(refused.map_err(|e| e.code()), Err(CLOSED));
+    assert!(grant_unused(&f, &grant));
+    assert_eq!(f.rows().len(), 1);
+    assert_eq!(payments(&lib), 1);
+    let row = f.row(draft);
+    assert_eq!((row.error, row.phase), (before.error, before.phase));
+    assert!(f.status(&lib, draft).funds_committed);
+    let open = joinable_for(&lib, margin(&lib) + TICK);
+    says(&lib, Ok(open));
+    let next = past(&grant).unwrap().parse().unwrap();
+    f.settle(next);
+    assert_eq!(phase(&f.row(next)), Phase::Done);
+    assert_eq!(payments(&lib), 2);
 }

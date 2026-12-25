@@ -1116,7 +1116,7 @@ fn finish_over(f: &Fixture, lib: &impl RegistrationLib) -> registration::FinishR
 }
 
 /// A registration lock of account 0 at `index`.
-fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> LockInfo {
+pub(super) fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> LockInfo {
     LockInfo {
         outpoint,
         registration: true,

@@ -493,6 +493,8 @@ enum FundScript {
     Rejected,
     /// Failed before anything was tracked (coin selection).
     FailUntracked,
+    /// An input signed, then the vault locked: no lock was built.
+    LockedMidway,
     /// Tracked, then untracked as swept, with an unknown outcome.
     Swept,
     /// Failed with an unknown outcome and no tracked row (the wallet
@@ -974,6 +976,11 @@ impl RegistrationLib for Fake {
                     detail: "no coins".into(),
                 }));
             }
+            FundScript::LockedMidway => {
+                permit.note_signed([0xfe; 32]);
+                permit.signatures().note_refused();
+                return Err(FundError::NotSent(PlatformError::SignerUnavailable));
+            }
             FundScript::LostUntracked => {
                 // Signed, then lost with the wallet closing under the call.
                 permit.note_signed([0xfe; 32]);
@@ -1058,6 +1065,7 @@ impl RegistrationLib for Fake {
                 Err(FundError::Failed(PlatformError::Unavailable))
             }
             FundScript::FailUntracked
+            | FundScript::LockedMidway
             | FundScript::LostUntracked
             | FundScript::RemovedBeforeSend
             | FundScript::OverInputCap => unreachable!(),
