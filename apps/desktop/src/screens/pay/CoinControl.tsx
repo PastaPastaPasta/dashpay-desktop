@@ -95,7 +95,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
     const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.exact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
-    return sortCoins(filtered, sort);
+    return sortCoins(filtered, sort, true);
   }, [search, shown, sort, utxos.data]);
   const all = selectAllCoins(visible, advanced.selected);
   // With no row to tick or untick, the button still clears the chosen coins that are gone.
@@ -120,7 +120,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
       ) : visible.length === 0 ? (
         <p className="placeholder-note">{t("pay.coins.noMatches")}</p>
       ) : (
-        <CoinTable coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
+        <CoinTable paying coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
       )}
       {!plain && (
         <>

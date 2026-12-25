@@ -111,6 +111,7 @@ test("hand-picked fully mixed coins (restored denominations): the review says so
     const w = f.world.wallets[0];
     w.coins = w.coins.map((c) => ({ ...c, coinjoinDenominated: true, coinjoinRounds: 16 }));
     f.world.coinjoin.restoredOutpoints = w.coins.map((c) => `${c.outpoint.txid}:${c.outpoint.vout}`);
+    f.emit({ kind: "balances", walletId: w.summary.walletId, network: f.world.launch.network.dirName, balances: w.summary.balances! });
   });
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
   await page.getByTestId("pay-address").fill(PAYEE);

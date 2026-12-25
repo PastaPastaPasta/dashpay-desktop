@@ -502,10 +502,35 @@ stable_notes() {
   ' "$1"
 }
 
-# A tag's release body: its notes file (or one line), then the Flatpak line and the phone section when this build has them.
+# What merged since the candidate or stable release before this candidate, one line per feature or fix and a count of the
+# rest, so that a candidate can go out before its notes file is up to date. Nothing without an earlier one.
+changes_since() {
+  local prev subjects shown n
+  prev=$(git tag --merged "$sha^" --sort=-creatordate 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' | head -n 1 || true)
+  [[ -n "$prev" ]] || return 0
+  subjects=$(git log --first-parent --format=%s "$prev..$sha" | sed -E 's/^merge: //')
+  shown=$(grep -E '^(feat|fix|perf|revert)(\([^)]*\))?!?: ' <<<"$subjects" | sort -s -t: -k1,1 | head -n 150 || true)
+  n=$(($(grep -c . <<<"$subjects" || true) - $(grep -c . <<<"$shown" || true)))
+  printf '## Changes since %s\n\n' "$prev"
+  # A pull request's title is its author's text: it makes no link, image, tag or mention here.
+  [[ -z "$shown" ]] || sed -E 's/[][<>`!\]/\\&/g; s/@/@<!-- -->/g; s/^/- /' <<<"$shown"
+  ((n == 0)) || printf -- '- and %s more\n' "$n"
+  printf '\n[Every commit](https://github.com/%s/compare/%s...%s)\n' "$repo" "$prev" "$tag"
+}
+
+# A tag's release body: a candidate's changes, its notes file (or one line), then the Flatpak line and the phone section
+# when this build has them.
 # A version under test starts with the notice that it is one.
 tag_body() {
-  if ((under_test)); then
+  local list text
+  if [[ "$tag" == *-rc.* ]]; then
+    list=$(changes_since) || return 1
+    text=$(release_text) || return 1
+    # A page that would be too long goes without the list: it must not cost the release. Where the shell counts bytes, this
+    # errs on the safe side.
+    if [[ -n "$list" ]] && ((${#list} + ${#text} + 3 <= body_limit)); then printf '%s\n\n' "$list"; fi
+    printf '%s\n' "$text"
+  elif ((under_test)); then
     release_text | python3 -I "$here/../release/release-page.py" under-test "$tag"
   else
     release_text
@@ -659,14 +684,8 @@ publish)
   fi
   if [[ "$kind" == tag ]]; then
     version=${tag#v}
-    notes_src="$here/../../docs/release/${version%%-*}-notes.md"
-    notes=(--notes "Release $tag. $verify_note")
-    [[ ! -f "$notes_src" ]] || notes=(--notes-file "$notes_src")
-    if ((flatpak_missing || phone)) || [[ -f "$notes_src" && "$tag" != *-rc.* ]]; then
-      # The notes file stays as it is; the release gets a copy with the lines added, or a stable release's wording.
-      tag_body > "$out/release-notes.md" || die "$tag: cannot write the release body"
-      notes=(--notes-file "$out/release-notes.md")
-    fi
+    tag_body > "$out/release-notes.md" || die "$tag: cannot write the release body"
+    notes=(--notes-file "$out/release-notes.md")
     body_fits
     if ((under_test)); then
       verify_signed_manifest "$out/attest" "" "$manifest"
