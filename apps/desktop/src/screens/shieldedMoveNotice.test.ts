@@ -34,6 +34,8 @@ describe("Home's line for a move that stopped part way", () => {
     const html = render(false, true);
     expect(disabled(html, "shielded-move-needsUser-action")).toBe(true);
     expect(html).toContain("Add this wallet&#x27;s keys first.");
+    expect(render(false)).toContain(LINE.address);
+    expect(html).not.toContain(LINE.address);
     expect(off(html, "shielded-move-needsUser-dismiss")).toBe(false);
   });
 });

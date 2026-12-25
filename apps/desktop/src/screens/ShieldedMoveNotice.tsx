@@ -42,7 +42,7 @@ async function focusAfterDismiss(at: number) {
   else focusHomeAfterDismiss();
 }
 
-/** Lines that name where the rest goes: those a finish may still run. */
+/** Lines that name where the rest goes: those a finish may still run, and the wallet's keys can. */
 const NAMES_TO = new Set<MoveLine["kind"]>(["needsUser", "stalled"]);
 
 export function ShieldedMoveNotices({ mover, flow, network, keyless }: { mover: MoveFinisher; flow: ShieldedFlow; network: NetworkInfo; keyless: boolean }) {
@@ -67,7 +67,7 @@ export function ShieldedMoveNotices({ mover, flow, network, keyless }: { mover: 
   const xOff = (m: MoveLine) => busy && m.kind !== "stopped";
   const icon = (m: MoveLine) => (m.kind === "stopped" || m.kind === "unreadable" ? "warning" : "clock");
   const to = (m: MoveLine) =>
-    NAMES_TO.has(m.kind) && m.address ? (
+    NAMES_TO.has(m.kind) && !keyless && m.address ? (
       <span className="address-to">
         {m.syncing && (
           <span className="address-to-state" data-testid={`shielded-move-${m.kind}-syncing`}>
