@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Puede que se haya enviado. Consulta Actividad antes de volver a intentarlo.",
   "errors.mixing": "Primero detén la mezcla.",
   "errors.moveRunning": "Aún hay en curso otro movimiento de monedas de esta billetera.",
-  "errors.name.contest_open": "La red ya está votando este nombre de usuario y ya no es posible sumarse.",
   "errors.name.invalid": "Este nombre de usuario no es válido.",
   "errors.name.locked": "Este nombre de usuario está bloqueado. Elige otro.",
   "errors.name.taken": "Nombre de usuario ocupado. Elige otro.",

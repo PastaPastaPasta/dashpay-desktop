@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Potrebbe essere stato inviato. Controlla Attività prima di riprovare.",
   "errors.mixing": "Ferma prima il mixing.",
   "errors.moveRunning": "Un altro spostamento delle monete di questo portafoglio è ancora in corso.",
-  "errors.name.contest_open": "La rete sta già votando su questo nome utente e non è più possibile partecipare.",
   "errors.name.invalid": "Questo nome utente non è valido.",
   "errors.name.locked": "Questo nome utente è bloccato. Scegline un altro.",
   "errors.name.taken": "Nome utente già in uso. Scegline un altro.",

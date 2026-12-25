@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Płatność mogła zostać wysłana. Sprawdź Aktywność przed ponowną próbą.",
   "errors.mixing": "Najpierw zatrzymaj miksowanie.",
   "errors.moveRunning": "Trwa jeszcze inne przeniesienie monet tego portfela.",
-  "errors.name.contest_open": "Sieć już głosuje nad tą nazwą i nie można do tego głosowania dołączyć.",
   "errors.name.invalid": "Ta nazwa użytkownika jest nieprawidłowa.",
   "errors.name.locked": "Ta nazwa użytkownika jest zablokowana. Wybierz inną.",
   "errors.name.taken": "Nazwa zajęta. Wybierz inną.",

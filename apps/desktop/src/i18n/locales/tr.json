@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Gönderilmiş olabilir. Tekrar denemeden önce Etkinlik’i kontrol edin.",
   "errors.mixing": "Önce karıştırmayı durdurun.",
   "errors.moveRunning": "Bu cüzdanın coinleri için başka bir taşıma hâlâ sürüyor.",
-  "errors.name.contest_open": "Ağ bu kullanıcı adı için zaten oy veriyor ve artık katılım kapalı.",
   "errors.name.invalid": "Bu kullanıcı adı geçerli değil.",
   "errors.name.locked": "Bu kullanıcı adı engellenmiş. Başka bir tane seçin.",
   "errors.name.taken": "Kullanıcı adı alınmış. Başka bir tane seçin.",

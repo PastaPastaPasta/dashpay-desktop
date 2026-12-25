@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Pode ter sido enviado. Verifique em Atividade antes de tentar novamente.",
   "errors.mixing": "Pare a mistura primeiro.",
   "errors.moveRunning": "Outra movimentação das moedas desta carteira ainda está em andamento.",
-  "errors.name.contest_open": "A rede já está votando este nome de usuário, e não é mais possível entrar na disputa.",
   "errors.name.invalid": "Este nome de usuário não é válido.",
   "errors.name.locked": "Este nome de usuário está bloqueado. Escolha outro.",
   "errors.name.taken": "Nome de usuário já registrado. Escolha outro.",

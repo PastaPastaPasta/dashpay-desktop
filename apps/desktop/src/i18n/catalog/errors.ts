@@ -172,7 +172,6 @@ export const errors = {
   name: {
     invalid: "This username is not valid.",
     taken: "Username taken. Choose another one.",
-    contest_open: "The network is already voting on this username, and it can no longer be joined.",
     locked: "This username is blocked. Choose another one.",
     unavailable_for_invite: "This invitation can't pay for this username.",
   },

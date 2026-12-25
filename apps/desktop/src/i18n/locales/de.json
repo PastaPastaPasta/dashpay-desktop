@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "Die Zahlung wurde vielleicht gesendet. Prüfe die Aktivität, bevor du es erneut versuchst.",
   "errors.mixing": "Stoppe zuerst das Mischen.",
   "errors.moveRunning": "Eine andere Verschiebung der Coins dieser Wallet läuft noch.",
-  "errors.name.contest_open": "Das Netzwerk stimmt bereits über diesen Benutzernamen ab, und man kann nicht mehr teilnehmen.",
   "errors.name.invalid": "Dieser Benutzername ist ungültig.",
   "errors.name.locked": "Dieser Benutzername ist blockiert. Wähle einen anderen.",
   "errors.name.taken": "Benutzername vergeben. Wähle einen anderen.",

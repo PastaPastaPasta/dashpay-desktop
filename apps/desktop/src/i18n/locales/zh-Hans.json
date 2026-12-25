@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "可能已发送。重试前请先查看“活动”。",
   "errors.mixing": "请先停止混币。",
   "errors.moveRunning": "此钱包的另一笔币划转仍在进行。",
-  "errors.name.contest_open": "网络已在对此用户名投票，无法再加入申请。",
   "errors.name.invalid": "此用户名无效。",
   "errors.name.locked": "此用户名已被禁用。请选择其他用户名。",
   "errors.name.taken": "用户名已被使用。请选择其他用户名。",

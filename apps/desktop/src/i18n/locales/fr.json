@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "L’envoi a peut-être eu lieu. Consultez Activité avant de réessayer.",
   "errors.mixing": "Arrêtez d’abord le mélange.",
   "errors.moveRunning": "Un autre transfert des pièces de ce portefeuille est encore en cours.",
-  "errors.name.contest_open": "Le réseau vote déjà sur ce nom d’utilisateur, et il n’est plus possible de participer.",
   "errors.name.invalid": "Ce nom d’utilisateur n’est pas valide.",
   "errors.name.locked": "Ce nom d’utilisateur est bloqué. Choisissez-en un autre.",
   "errors.name.taken": "Nom d’utilisateur déjà pris. Choisissez-en un autre.",

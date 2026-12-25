@@ -2322,7 +2322,6 @@
   "errors.mayBeSent": "送信された可能性があります。再試行する前に履歴を確認してください。",
   "errors.mixing": "先にミキシングを停止してください。",
   "errors.moveRunning": "このウォレットのコインの別の移動がまだ実行中です。",
-  "errors.name.contest_open": "このユーザー名はすでにネットワークの投票中で、参加できなくなっています。",
   "errors.name.invalid": "このユーザー名は無効です。",
   "errors.name.locked": "このユーザー名はブロックされています。別の名前を選んでください。",
   "errors.name.taken": "このユーザー名は使用されています。別の名前を選んでください。",
