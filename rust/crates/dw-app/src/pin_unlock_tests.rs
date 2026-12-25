@@ -14,6 +14,7 @@ use crate::device_unlock::fake::{FakeStore, HELD, Outcome};
 use crate::device_unlock::{
     DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark, PinProbe,
 };
+use crate::device_unlock_tests::promptly;
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
     self, AttemptRecord, BootClock, BootInstant, Cap, MARK_LEN, OpenError, PIN_MAX_ATTEMPTS,
@@ -1034,10 +1035,12 @@ fn back_up(demo: &Demo, wallet: &str, mnemonic: &str) {
 }
 
 fn unlock_pin(demo: &Demo, pin: &str) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_pin",
-        json!({ "pin": pin, "mixingOnly": false }),
-    )
+    demo.call("unlock_with_pin", by_pin(pin))
+}
+
+/// What an unlock with `pin` is asked with.
+fn by_pin(pin: &str) -> Value {
+    json!({ "pin": pin, "mixingOnly": false })
 }
 
 fn code(e: &Value) -> &str {
@@ -3768,11 +3771,9 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
 fn a_probe_that_never_answers_holds_no_request() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let ask = || {
-        let answer = promptly("the probe", || {
-            demo.ok("device_unlock_pin_probe", json!({}))
-        });
+        let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
         assert_eq!(answer["pinUnknown"], true, "{answer}");
     };
     ask();
@@ -4363,17 +4364,6 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
 }
 
-/// Runs `f`, which must answer in 60 s: a step slowed by load, never one queued behind a held
-/// probe, which holds its worker for [`HELD`].
-fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: Duration = Duration::from_secs(60);
-    const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
-    let at = Instant::now();
-    let out = f();
-    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
-    out
-}
-
 /// A launch of a PIN wallet on a phone whose store would hold a probe that never returns (a wedged
 /// secure store, every call on one worker as Android's and iOS's are): the lock screen's status
 /// answers with the pad's data, no call waits on the store's worker, no probe is written, and the
@@ -4386,15 +4376,15 @@ fn a_pin_wallets_launch_never_waits_on_a_probe() {
         .state::<AppState>()
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["pin"], &status["keyLost"]),
         (&json!(true), &json!(false)),
         "{status}"
     );
-    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    let unlocked = promptly(&demo, &held, "unlock_with_pin", by_pin(PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     assert_eq!(
         store.main_slow_waits(),
@@ -4423,15 +4413,13 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
         .state::<AppState>()
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let probes = store.probe_count();
-    let answer = promptly("Forgot's probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     eventually(|| store.probe_held());
     let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["pin"], &status["biometricUnlock"]),
         (&json!(true), &json!(true)),
@@ -4439,23 +4427,22 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
     );
     still_held("the status");
     let wrong = if PIN == "000000" { "111111" } else { "000000" };
-    promptly("a wrong PIN", || unlock_pin(&demo, wrong)).expect_err("a wrong PIN");
+    promptly(&demo, &held, "unlock_with_pin", by_pin(wrong)).expect_err("a wrong PIN");
     still_held("a wrong PIN");
-    let unlocked = promptly("the biometric prompt", || {
-        demo.ok(
-            "unlock_with_biometrics",
-            json!({ "mixingOnly": false, "prompt": prompt() }),
-        )
-    });
+    let unlocked = promptly(
+        &demo,
+        &held,
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+    )
+    .unwrap();
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     still_held("the biometric prompt");
     demo.ok("lock", json!({}));
-    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    let unlocked = promptly(&demo, &held, "unlock_with_pin", by_pin(PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     still_held("the PIN");
-    let answer = promptly("Forgot's probe again", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     still_held("the second request");
     assert_eq!(
@@ -4576,9 +4563,7 @@ fn a_last_wrong_pin_that_waited_keeps_the_key_of_a_wallet_added_meanwhile() {
         let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
         // Long enough for an attempt that does not wait to read its limit.
         std::thread::sleep(Duration::from_millis(500));
-        promptly("a new wallet", || {
-            demo.ok("create_wallet", json!({ "wordCount": 12 }))
-        });
+        promptly(&demo, &open, "create_wallet", json!({ "wordCount": 12 })).unwrap();
         assert!(!last.is_finished(), "the attempt waits for the prompt");
         drop(open);
         prompted.join().unwrap().unwrap();
