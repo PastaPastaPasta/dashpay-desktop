@@ -2729,7 +2729,7 @@ pub(crate) mod fake {
     }
 
     /// How long a held probe holds its worker: far longer than any status or unlock may take.
-    pub const HELD: std::time::Duration = std::time::Duration::from_secs(120);
+    pub const HELD: std::time::Duration = std::time::Duration::from_secs(300);
 
     impl FakeStore {
         pub fn new() -> Arc<Self> {
