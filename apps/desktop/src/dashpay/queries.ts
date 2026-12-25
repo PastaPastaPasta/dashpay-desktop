@@ -3,7 +3,7 @@
 // (`useDashPayShell`).
 
 import { useEffect, useMemo } from "react";
-import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
@@ -17,9 +17,9 @@ import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import { awaitsMasternodes } from "../format/syncItems";
 import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
-import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, isRunning } from "./registration";
+import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, isRunning, voteEntry } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
+import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
@@ -74,44 +74,57 @@ export function useRegistrations(walletId: string, enabled = true) {
   });
 }
 
+/** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
+ * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
+ * the start decides (D3). */
+const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string, label: string) => ({
+  queryKey: dashpayKeys.availability(walletId, label),
+  queryFn: () => b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" })),
+  staleTime: 0,
+  gcTime: 0,
+});
+
+/** `availabilityRead` while `enabled`, read once more when the vote it tells of closes. The last answer stays while the
+ * same name is read again. */
+function useAvailability(walletId: string, label: string, network: NetworkKind, enabled: boolean): NameAvailability | undefined {
+  const b = useBackend();
+  const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label), enabled });
+  useEffect(() => (enabled ? rereadAtClose(network, data, () => void refetch()) : undefined), [enabled, network, data, refetch]);
+  return data;
+}
+
 /** Step 1's reads (F4): the offline checklist at once, the network's availability once the
  * typing settled and the label is valid. `pending` until the availability answers for the label
- * as typed now. */
-export function useNameChecks(walletId: string, label: string) {
+ * as typed now. `ask` reads it once more and answers when the step shows what it said. */
+export function useNameChecks(walletId: string, label: string, network: NetworkKind) {
   const b = useBackend();
+  const client = useQueryClient();
   const settled = useDebounced(label, AVAILABILITY_DEBOUNCE_MS);
   const check = useUsernameCheck(label);
-  const availability = useQuery({
-    queryKey: dashpayKeys.availability(walletId, settled),
-    queryFn: () => b.nameAvailability(walletId, settled),
-    enabled: settled === label && check.data?.valid === true,
-    retry: false,
-  });
-  // A failed lookup is "could not check": the start decides (D3). While the typing settles the
-  // answer is `pending`, which every reader checks first.
-  const answer = availability.isError ? ({ kind: "unknown" } as const) : availability.data;
-  return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching, recheck: () => void availability.refetch() };
+  const asks = settled === label && check.data?.valid === true;
+  const availability = useAvailability(walletId, settled, network, asks);
+  const ask = async (): Promise<NameAvailability> => {
+    const read = availabilityRead(b, walletId, label);
+    await client.cancelQueries({ queryKey: read.queryKey, exact: true });
+    const answer = await read.queryFn();
+    client.setQueryData(read.queryKey, answer);
+    await new Promise<void>((shown) => notifyManager.schedule(shown));
+    return answer;
+  };
+  return { check: check.data, availability, pending: settled !== label || (asks && availability === undefined), ask };
 }
 
-/** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
- * availability answer. It only subscribes to that answer (no read of its own), which keeps it in
- * the cache while Confirm shows. */
-export function useVoteFor(walletId: string, label: string, network: NetworkKind): string | null {
-  const b = useBackend();
-  const availability = useQuery<NameAvailability>({
-    queryKey: dashpayKeys.availability(walletId, label),
-    queryFn: () => b.nameAvailability(walletId, label),
-    enabled: false,
-  }).data;
-  return voteLeft(network, availability);
-}
-
-/** `closed`: a refusal said nobody new gets into the vote on `label`, so the name step's answer about it is old. */
-export function useVoteReread(walletId: string, label: string, closed: boolean) {
+/** The vote on `label`, for the steps after the name's, as the network says now: how long it still runs, as the name step
+ * says it (`voteLeft`), and whether it takes nobody new any more. A name without a vote is not asked about. `refused`: a
+ * start was refused for it, so the last answer is old. */
+export function useVote(walletId: string, label: string, network: NetworkKind, refused = false): { left: string | null; closed: boolean } {
   const client = useQueryClient();
+  const contested = useUsernameCheck(label).data?.contested === true;
+  const availability = useAvailability(walletId, label, network, contested);
   useEffect(() => {
-    if (closed) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
-  }, [client, closed, walletId, label]);
+    if (refused) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
+  }, [client, refused, walletId, label]);
+  return { left: voteLeft(network, availability), closed: contested && voteEntry(availability, true) === "closed" };
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its
@@ -408,7 +421,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const main = mainIdentityOf(effective);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, effective);
-  const rows = useRegistrations(walletId, effective?.kind === "ready").data;
+  const rows = useRegistrations(walletId, effective?.kind === "ready");
   const instant = useInstantInputs(walletId, effective);
   const lock = useLockStatus().data;
   const display = useDisplay(network);
@@ -435,7 +448,8 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
-      closedVote: effective?.kind === "ready" ? closedVoteLine(rows, main) : null,
+      closedVote: effective?.kind === "ready" ? closedVoteLine(rows.data, main) : null,
+      closedVoteUnread: effective?.kind === "ready" && rows.data === undefined && !rows.isError,
       instant,
     },
     retry: () => void status.refetch(),

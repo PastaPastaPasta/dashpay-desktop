@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
-import { payFrom, payFromDashWallet } from "./dashpay";
+import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesWhileOpen, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -12,6 +12,10 @@ const join = async (page: Page, pay: (page: Page) => Promise<void>) => {
   await page.getByTestId("join-create").click();
   await pay(page);
 };
+const back = async (page: Page, pay: (page: Page) => Promise<void>) => {
+  await page.getByTestId("registration-back").click();
+  await pay(page);
+};
 const press = (page: Page) => (testId: string) => page.getByTestId(testId).click();
 const pay = (page: Page) => () => authorize(page, page.getByTestId("registration-pay"));
 
@@ -20,18 +24,24 @@ interface Way {
   extra?: string;
   /** To the name step. */
   name: (page: Page) => Promise<void>;
+  /** From the name step out of it, and back to it. */
+  again: (page: Page) => Promise<void>;
   /** What a registration says once its vote closed after the payment; `null`: this way makes no identity. */
   paid: string | null;
 }
 
 const WAYS: Record<string, Way> = {
-  "from the Dash wallet": { scenario: "dashpay-no-identity", extra: "&network=mainnet", name: (page) => join(page, payFromDashWallet), paid: PAID },
-  "from Shielded": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "shielded")), paid: PAID },
-  "from Platform": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "platform")), paid: PAID },
+  "from the Dash wallet": { scenario: "dashpay-no-identity", extra: "&network=mainnet", name: (page) => join(page, payFromDashWallet), again: (page) => back(page, payFromDashWallet), paid: PAID },
+  "from Shielded": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "shielded")), again: (page) => back(page, (p) => payFrom(p, "shielded")), paid: PAID },
+  "from Platform": { scenario: "dashpay-no-identity", name: (page) => join(page, (p) => payFrom(p, "platform")), again: (page) => back(page, (p) => payFrom(p, "platform")), paid: PAID },
   "for another username": {
     scenario: "dashpay-one-username",
     name: async (page) => {
       await go(page, "profile");
+      await page.getByTestId("profile-add-username").click();
+    },
+    again: async (page) => {
+      await page.getByTestId("registration-cancel").click();
       await page.getByTestId("profile-add-username").click();
     },
     paid: null,
@@ -40,6 +50,10 @@ const WAYS: Record<string, Way> = {
     scenario: "invitation-contested",
     name: async (page) => {
       await page.getByTestId("saved-links").getByTestId("saved-link-open").first().click();
+      await page.getByTestId("claim-accept").click();
+    },
+    again: async (page) => {
+      await page.getByTestId("registration-cancel").click();
       await page.getByTestId("claim-accept").click();
     },
     paid: INVITED,
@@ -81,6 +95,26 @@ for (const [who, way] of Object.entries(WAYS)) {
     expect(errors).toEqual([]);
   });
 
+  test(`a vote that closed since is asked about again, on the name step and at Continue ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await askedAgainWhenShown(page, () => way.again(page));
+    await page.evaluate(() => void (window.__dwFixture!.world.dashpay.closedVotes = []));
+    await way.again(page);
+    await askedAgainAtContinue(page, press(page));
+    expect(errors).toEqual([]);
+  });
+
+  test(`a vote that closes with nothing pressed is learnt on each step ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await closesByItselfAtConfirm(page, press(page));
+    await page.getByTestId("registration-back").click();
+    await expect(page.getByTestId("registration-name-field")).toHaveValue("wilma");
+    await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await closesWhileOpen(page, press(page));
+    expect(errors).toEqual([]);
+  });
+
   if (way.paid !== null) {
     test(`a registration that waited for a closed vote stops unpaid ${who}`, async ({ page }) => {
       const errors = await open(page, way);
@@ -99,11 +133,78 @@ for (const [who, way] of Object.entries(WAYS)) {
   }
 }
 
-test("the wallet's own open vote is still answered, at no charge", async ({ page }) => {
+test("the wallet's own open vote has nothing to go on to, and an instant username can be had", async ({ page }) => {
   test.slow();
   const errors = await open(page, WAYS["for another username"]);
-  await ownVoteStillAnswers(page, press(page), pay(page));
+  await ownVoteIsAnswered(page, press(page));
   expect(errors).toEqual([]);
+});
+
+test("a closed vote comes before a balance that is short, whatever pays", async ({ page }) => {
+  test.slow();
+  await open(page, WAYS["for another username"]);
+  await page.evaluate(() => void (window.__dwFixture!.world.dashpay.identities[0].balance = "4000000"));
+  await closesByItselfAtConfirm(page, press(page), { instant: true, then: () => expect(page.getByTestId("registration-top-up")).toBeVisible() });
+  // Back leads to the name, never to the instant username beside it, whose Continue would offer the closed name again.
+  await page.getByTestId("registration-back").click();
+  await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+
+  await open(page, WAYS["from the Dash wallet"]);
+  await closesByItselfAtConfirm(page, press(page), {
+    then: async () => {
+      await setDash(page, 1_000_000);
+      await expect(page.getByTestId("registration-shortfall")).toBeVisible();
+    },
+  });
+
+  await open(page, WAYS["from Shielded"]);
+  await closesByItselfAtConfirm(page, press(page), {
+    then: async () => {
+      await setShielded(page, { balance: "0", notes: undefined });
+      await expect(page.getByTestId("registration-pay")).toBeDisabled();
+    },
+  });
+});
+
+test("a name typed mid-sync whose vote closes on the source step: no Dash is asked for", async ({ page }) => {
+  const errors = trackPageErrors(page);
+  await page.goto(fixtureUrl("empty-activity", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await setSyncing(page, true);
+  await go(page, "joinDashPay");
+  await page.getByTestId("join-create").click();
+  await page.getByTestId("registration-sync-wait").waitFor();
+  await closesIn(page, "wilma", 8);
+  await page.getByTestId("registration-name-field").fill("wilma");
+  await setDash(page, 1_500_000);
+  await setSyncing(page, false);
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await page.getByTestId("registration-next").click();
+  const step = page.getByTestId("registration-pay-with");
+  await expect(step).toHaveAttribute("data-kind", "short");
+  await expect(page.getByTestId("registration-no-funds")).toContainText("Add");
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
+  for (const gone of ["registration-no-funds", "registration-receive", "registration-source-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
+  await page.getByTestId("registration-choose-another").click();
+  await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
+  await page.getByTestId("registration-name-field").fill("wilma-77");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }])
+  test(`a name read again moves nothing at ${size.width}`, async ({ page }) => {
+    await page.setViewportSize(size);
+    const errors = await open(page, WAYS["for another username"]);
+    await rereadMovesNothing(page, press(page));
+    expect(errors).toEqual([]);
+  });
+
+test("Home says at once why there is no username", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-no-username", "light", "&hold=registrations"));
+  await page.getByTestId("toolbar").waitFor();
+  await homeSaysWhyAtOnce(page, PAID);
 });
 
 for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }]) {

@@ -69,8 +69,7 @@ vi.mock("../dashpay/queries", async (original) => ({
   usePlatformSource: () => mockState.platform,
   useUsernameQuote: () => mockState.quote,
   useUsernameQuoteRead: () => ({ data: mockState.quote, isError: false }),
-  useVoteFor: () => "1 hour 30 minutes",
-  useVoteReread: () => undefined,
+  useVote: () => ({ left: "1 hour 30 minutes", closed: false }),
   useVotePrice: () => null,
 }));
 

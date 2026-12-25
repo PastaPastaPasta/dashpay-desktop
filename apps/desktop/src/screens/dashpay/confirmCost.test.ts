@@ -31,7 +31,7 @@ const PLATFORM: RegistrationQuote = {
   platform: { fundingCredits: "22000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "22481500000" },
 };
 
-const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null, quoteError: null as unknown }));
+const mock = vi.hoisted(() => ({ compact: false, contested: true, quote: undefined as unknown, voteFor: "2 weeks" as string | null, quoteError: null as unknown, voteClosed: false }));
 
 vi.mock("../../app/layout", async (original) => ({ ...(await original<object>()), useCompact: () => mock.compact }));
 vi.mock("../../api/queries", async (original) => ({
@@ -55,8 +55,7 @@ vi.mock("../../dashpay/queries", async (original) => {
     useShieldedReadiness: () => null,
     usePlatformSource: () => undefined,
     useUsernameQuoteRead: () => ({ data: undefined, isError: false }),
-    useVoteFor: () => mock.voteFor,
-    useVoteReread: () => undefined,
+    useVote: () => ({ left: mock.voteFor, closed: mock.voteClosed }),
   };
 });
 
@@ -65,7 +64,7 @@ const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&
 const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
-function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null) {
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null, running: RegistrationWizard["running"] = null) {
   const wiz = new RegistrationWizard({} as never, "w");
   wiz.begin(mode);
   if (mode.kind === "core") wiz.setSource(source);
@@ -73,6 +72,7 @@ function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "c
   wiz.temporaryLabel = temporary;
   wiz.step = "confirm";
   wiz.error = error;
+  wiz.running = running;
   const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
   return renderToStaticMarkup(
     mode.kind === "invitation"
@@ -89,7 +89,7 @@ const CASES = [
 ] as const;
 
 describe.each([{ layout: "window", compact: false }, { layout: "phone", compact: true }])("Confirm on a $layout", ({ compact }) => {
-  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks", quoteError: null }));
+  beforeEach(() => Object.assign(mock, { compact, contested: true, quote: undefined, voteFor: "2 weeks", quoteError: null, voteClosed: false }));
 
   it.each(CASES)("$who: name, total, what pays and the no-refund line, with Details closed", ({ mode, source, quote, total, label, from, lost }) => {
     mock.quote = quote;
@@ -146,7 +146,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
       expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
       expect(html).toMatch(/data-testid="registration-choose-another"[^>]*>Choose another username</);
       expect(html).not.toContain(`data-testid="registration-pay"`);
-      expect(html).not.toContain("registration-confirm-contested");
+      for (const gone of ["registration-confirm-contested", "claim-paid", "claim-recipient"]) expect(html, gone).not.toContain(gone);
       expect(confirm(mode, source, { code: "platform.unavailable", message: "", data: null })).toContain(`data-testid="registration-pay"`);
     },
   );
@@ -174,6 +174,17 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
     for (const gone of ["registration-shortfall", "registration-shielded-block", "registration-quote-failed", "registration-top-up", "registration-cost", "registration-from", "registration-pay-with"])
       expect(html, gone).not.toContain(`data-testid="${gone}"`);
+    // The network's own answer says the same, with no start refused.
+    mock.voteClosed = true;
+    expect(confirm(mode, source, null, temporary)).toBe(html);
+    // The refusal that was there first says less.
+    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(html);
+  });
+
+  it("a start under way decides itself: Confirm stays as it is until it answers", () => {
+    mock.quote = QUOTE;
+    mock.voteClosed = true;
+    expect(confirm({ kind: "core" }, "core", null, null, "start")).toContain(`data-testid="registration-pay"`);
   });
 
   it("an ordinary name says nothing of a vote", () => {

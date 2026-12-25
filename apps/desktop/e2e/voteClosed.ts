@@ -12,6 +12,173 @@ export const NOTHING_PAID = "The vote on this username is closed. Nothing was pa
 const line = (page: Page) => page.getByTestId("registration-availability");
 const type = (page: Page, name: string) => page.getByTestId("registration-name-field").fill(name);
 
+type Press = (testId: string) => Promise<void>;
+/** A label as the network compares it (`homographSafe`). */
+const plain = (name: string) => name.toLowerCase().replace(/o/g, "0").replace(/[il]/g, "1");
+
+/** The vote on `name` closes now: the network says so when it is asked next. */
+export const closeVote = (page: Page, name: string) =>
+  page.evaluate((n) => {
+    const { dashpay } = window.__dwFixture!.world;
+    dashpay.closedVotes = [...(dashpay.closedVotes ?? []), n];
+  }, plain(name));
+
+/** Another identity asked for `name`, and its vote stops taking contenders in `secs`. */
+export const closesIn = (page: Page, name: string, secs: number) =>
+  page.evaluate(([n, s]) => {
+    const { dashpay } = window.__dwFixture!.world;
+    dashpay.closedVotes = dashpay.closedVotes?.filter((name) => name !== n);
+    dashpay.openVotes = { ...dashpay.openVotes, [n]: Date.now() / 1000 + s };
+  }, [plain(name), secs] as const);
+
+/** The wallet hears of a change to its names, and every screen reads them again. */
+export const namesChanged = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "names" } });
+  });
+
+const lookups = (page: Page) => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "name_availability").length);
+
+/** Where the name step's field, its line, "Try again" and its buttons are; a phone's step may not scroll either. */
+const places = (page: Page) =>
+  page.getByTestId("registration-name").evaluate((step) =>
+    [...step.querySelectorAll(".registration-title, input, .registration-availability, .registration-recheck, .registration-actions, .registration-actions .dash-button")].map((e) => {
+      const { x, y, width, height } = e.getBoundingClientRect();
+      return [e.getAttribute("data-testid") ?? e.className, ...[x, y, width, height].map((v) => Math.round(v * 10) / 10)].join(" ");
+    }),
+  );
+/** Continue and Cancel alone. */
+const actions = async (page: Page) => (await places(page)).filter((at) => /^(registration-(next|cancel|back)|registration-actions)/.test(at));
+
+/** A name whose vote was open, and closed since: shown again, it is asked about again. `reopen` leaves the name step and
+ * comes back to it. */
+export async function askedAgainWhenShown(page: Page, reopen: () => Promise<void>) {
+  await type(page, "wilma");
+  await expect(line(page)).toContainText("Needs a vote");
+  await closeVote(page, "wilma");
+  await reopen();
+  await type(page, "wilma");
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+}
+
+/** Continue asks once more before it goes on, and while it waits nothing moves; a vote closed meanwhile is not taken on.
+ * `another`: a name that needs a vote and stays open. */
+export async function askedAgainAtContinue(page: Page, press: Press, another = "xena") {
+  await type(page, "wilma");
+  await expect(line(page)).toContainText("Needs a vote");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await closeVote(page, "wilma");
+  const before = await places(page);
+  const said = await line(page).textContent();
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  const asked = await lookups(page);
+  await press("registration-next");
+  await expect.poll(() => lookups(page)).toBe(asked + 1);
+  await expect(page.getByTestId("registration-next")).toHaveAttribute("aria-busy", "true");
+  expect(await places(page)).toEqual(before);
+  await expect(line(page)).toHaveText(said!);
+  // A second press asks nothing more.
+  await press("registration-next");
+  expect(await lookups(page)).toBe(asked + 1);
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await held.evaluate((go) => go());
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await expect(page.getByTestId("registration-next")).not.toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await expect(page.getByTestId("registration-name-field")).toBeFocused();
+
+  // Another name typed meanwhile: the answer about the first leads nowhere.
+  await type(page, another);
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  const late = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await press("registration-next");
+  await type(page, "wilma-77");
+  await expect(line(page)).toHaveText("Username available");
+  await late.evaluate((go) => go());
+  await page.waitForTimeout(300);
+  await expect(page.getByTestId("registration-name")).toBeVisible();
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await type(page, another);
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await expect(page.getByTestId("instant-offer")).toBeVisible();
+}
+
+/** A name step left open learns by itself that the vote closed, under the instant username's offer too. */
+export async function closesWhileOpen(page: Page, press: Press) {
+  await type(page, "wilma-77");
+  await expect(line(page)).toHaveText("Username available");
+  await closesIn(page, "wilma", 6);
+  await type(page, "wilma");
+  await expect(line(page)).toContainText("Needs a vote");
+  await press("registration-next");
+  await expect(page.getByTestId("instant-offer")).toBeVisible();
+  await expect(line(page)).toHaveText(CLOSED, { timeout: 15_000 });
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+}
+
+/** From the name step to Confirm for "wilma", whose vote then closes with nothing pressed: Confirm says so in place of the
+ * cost, of what is short and of a top-up. `then` runs on Confirm while the vote is open. */
+export async function closesByItselfAtConfirm(page: Page, press: Press, opts: { instant?: boolean; then?: () => Promise<void> } = {}) {
+  await closesIn(page, "wilma", 3600);
+  await type(page, "wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await press(opts.instant ? "instant-offer-create" : "instant-offer-decline");
+  if (opts.instant) {
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await press("registration-next");
+  }
+  await expect(page.getByTestId("registration-confirm")).toBeVisible();
+  await opts.then?.();
+  await closesIn(page, "wilma", 3);
+  await namesChanged(page);
+  await expect(page.getByTestId("registration-pay")).toHaveCount(1);
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
+  for (const gone of ["registration-pay", "registration-top-up", "registration-cost", "registration-shortfall", "registration-quote-failed", "registration-from", "registration-confirm-contested", "registration-confirm-instant", "claim-paid", "claim-recipient", "topup-sheet"])
+    await expect(page.getByTestId(gone), gone).toHaveCount(0);
+  await expect(page.getByTestId("registration-choose-another")).toBeEnabled();
+}
+
+/** On the name step: "Try again" and what is around it stay where they are, and keep the focus, while the name is read
+ * again, by it or by a wallet event. */
+export async function rereadMovesNothing(page: Page, press: Press) {
+  await type(page, "xena");
+  await expect(line(page)).toContainText("Needs a vote");
+  const open = await actions(page);
+  await type(page, "oscar");
+  await expect(line(page)).toHaveText(UNCHECKED);
+  expect(await actions(page)).toEqual(open);
+  const before = await places(page);
+  expect(before.some((at) => at.startsWith("registration-recheck"))).toBe(true);
+  const recheck = page.getByTestId("registration-recheck");
+  for (const again of [() => press("registration-recheck"), async () => (await recheck.focus(), await namesChanged(page))]) {
+    const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+    const asked = await lookups(page);
+    await recheck.focus();
+    await again();
+    await expect.poll(() => lookups(page)).toBe(asked + 1);
+    expect(await places(page)).toEqual(before);
+    await expect(line(page)).toHaveText(UNCHECKED);
+    await expect(recheck).toBeFocused();
+    await held.evaluate((go) => go());
+    await expect(recheck).not.toHaveAttribute("aria-busy", "true");
+    expect(await places(page)).toEqual(before);
+    await expect(recheck).toBeFocused();
+  }
+  // The answer is in: the button goes, and the field takes its focus.
+  await page.evaluate(() => void (window.__dwFixture!.world.dashpay.openVotes = { "0scar": Date.now() / 1000 + 3600 }));
+  await namesChanged(page);
+  await expect(line(page)).toContainText("Needs a vote");
+  await expect(recheck).toHaveCount(0);
+  await expect(page.getByTestId("registration-name-field")).toBeFocused();
+  expect(await actions(page)).toEqual(open);
+}
+
 /** On the name step: a closed vote and one that is over offer no way on, and nothing of the vote or its fee; another
  * name goes on. `fit`: each state in every language, too. */
 export async function closedOnTheNameStep(page: Page, fit = false) {
@@ -22,6 +189,8 @@ export async function closedOnTheNameStep(page: Page, fit = false) {
     await expect(page.getByTestId("registration-next")).toBeDisabled();
     await expect(page.getByTestId("registration-voting-info")).toHaveCount(0);
     await expect(page.getByTestId("registration-recheck")).toHaveCount(0);
+    await expect(page.getByTestId("registration-name-field")).toHaveAttribute("aria-invalid", "true");
+    await expect(page.getByTestId("registration-name-field")).toHaveAccessibleDescription(CLOSED);
     await page.getByTestId("registration-name-field").press("Enter");
     await expect(page.getByTestId("registration-name")).toBeVisible();
     await expect(page.getByTestId("instant-offer")).toHaveCount(0);
@@ -37,6 +206,9 @@ export async function uncheckedOnTheNameStep(page: Page, press: (testId: string)
   await type(page, "oscar");
   await expect(line(page)).toHaveText(UNCHECKED);
   await expect(page.getByTestId("registration-next")).toBeDisabled();
+  // The reason is read with the field, and nothing is said to be wrong with the name.
+  await expect(page.getByTestId("registration-name-field")).toHaveAccessibleDescription(UNCHECKED);
+  await expect(page.getByTestId("registration-name-field")).toHaveAttribute("aria-invalid", "false");
   if (fit) {
     await fitsEach(page, "registration-availability");
     await fitsEach(page, "registration-recheck");
@@ -53,8 +225,9 @@ export async function uncheckedOnTheNameStep(page: Page, press: (testId: string)
   await page.evaluate(() => void (window.__dwFixture!.world.dashpay.searchOffline = false));
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
   await press("registration-recheck");
-  await expect(line(page)).toHaveText("Checking…");
-  await expect(page.getByTestId("registration-recheck")).toBeVisible();
+  await expect(line(page)).toHaveText(UNCHECKED);
+  await expect(page.getByTestId("registration-recheck")).toHaveAttribute("aria-busy", "true");
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
   await release.evaluate((go) => go());
   await expect(line(page)).toContainText("Needs a vote");
   await expect(page.getByTestId("registration-recheck")).toHaveCount(0);
@@ -174,27 +347,63 @@ export async function anotherAfterPaying(page: Page, text: string, press: (testI
   expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.identities[0].names)).toEqual(["wilma-78"]);
 }
 
-/** On the name step of an identity already in the vote on "wilma": the name goes on, and registering it again answers
- * that the vote runs, at no charge. */
-export async function ownVoteStillAnswers(page: Page, press: (testId: string) => Promise<void>, pay: () => Promise<void>) {
-  const balance = () => page.evaluate(() => window.__dwFixture!.world.dashpay.identities.find((i) => i.isMain)!.balance);
-  const before = await balance();
+/** On the name step of an identity already in the vote on "wilma": the line says so, and there is nothing to go on to and
+ * nothing to pay; a username that needs no vote can be had at once. */
+export async function ownVoteIsAnswered(page: Page, press: Press) {
   await page.evaluate(() => {
-    const f = window.__dwFixture!;
-    const { dashpay, launch, wallets } = f.world;
+    const { dashpay } = window.__dwFixture!.world;
     const { identity } = dashpay.identities.find((i) => i.isMain)!;
     dashpay.status = { kind: "contestPending", identity, label: "wilma", endsAt: null, votePollMs: 5_400_000 };
-    f.emit({ kind: "platform", network: launch.network.dirName, walletId: wallets[0].summary.walletId, change: { domain: "names" } });
   });
+  await namesChanged(page);
   await type(page, "wilma");
   await expect(line(page)).toHaveText("The network is now voting on @wilma.");
   await expect(line(page)).toHaveAttribute("data-tone", "vote");
+  await expect(page.getByTestId("registration-voting-info")).toBeVisible();
   await fitsEach(page, "registration-availability");
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.getByTestId("registration-name-field").press("Enter");
+  await expect(page.getByTestId("registration-name")).toBeVisible();
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await type(page, "wilma2");
+  await expect(line(page)).toHaveText("Username available");
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await press("registration-next");
-  await press("instant-offer-decline");
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
-  await pay();
-  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "voting");
-  expect(await balance()).toBe(before);
+}
+
+/** Home, opened with the wallet's registrations not read yet: the card of an identity whose vote closed after the payment
+ * says so from the start, and never offers a username as if nothing had happened. The page was opened with
+ * `hold=registrations`. */
+export async function homeSaysWhyAtOnce(page: Page, text: string) {
+  const card = page.getByTestId("dashpay-card");
+  await page.evaluate(() => {
+    const { dashpay } = window.__dwFixture!.world;
+    const now = Math.floor(Date.now() / 1000);
+    dashpay.registrations = [{
+      draft: "paid", phase: "done", identityOnly: false, label: "wilma", temporaryLabel: null, identity: dashpay.identities[0].identity, txid: "f0".repeat(32), waiting: null, holdsKey: false,
+      running: false, fundsCommitted: true, contestEndsAt: null, failure: null, nameFailure: "name.contest_open", profileFailure: null, invitation: null, fromPlatform: false, fromShielded: false, createdAt: now, updatedAt: now,
+    }];
+  });
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("registrations") && window.__dwFixture!.calls.includes("identities"))).toBe(true);
+  await page.waitForTimeout(400);
+  await expect(page.locator('[data-testid="dashpay-card"][data-state="noUsername"]')).toHaveCount(0);
+  // Every text and height the card has from here on.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __cards: string[] }).__cards = []) as string[];
+    const look = () => {
+      const card = document.querySelector('[data-testid="dashpay-card"][data-state="noUsername"]');
+      if (card) {
+        const at = `${Math.round(card.getBoundingClientRect().height)} ${card.textContent}`;
+        if (!seen.includes(at)) seen.push(at);
+      }
+      requestAnimationFrame(look);
+    };
+    look();
+    window.__dwFixture!.release("registrations");
+  });
+  await expect(card).toHaveAttribute("data-state", "noUsername");
+  await expect(card).toContainText(text);
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { __cards: string[] }).__cards)).toHaveLength(1);
 }

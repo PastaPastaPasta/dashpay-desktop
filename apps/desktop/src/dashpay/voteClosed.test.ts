@@ -1,10 +1,10 @@
 // A username vote takes new contenders only at its start: what the name step, Confirm and a stopped or paid
 // registration say once it is closed, or could not be read, whatever pays.
 
-import { describe, expect, it } from "vitest";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppError, NameAvailability, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { claimErrorText } from "./claim";
-import { voteLeft } from "./instantOffer";
+import { rereadAtClose, voteLeft } from "./instantOffer";
 import { availabilityLine, canChoose, closedVoteLine, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
 
 const CLOSED = "The vote on this username is closed. Choose another one.";
@@ -76,6 +76,36 @@ describe("the name step", () => {
   it("an ordinary name nobody could look up goes on, as before", () => {
     expect(availabilityLine(check(false), { kind: "unknown" }, false)?.text).toBe("Could not check availability. You can still continue.");
     expect(canChoose(check(false), { kind: "unknown" }, false)).toBe(true);
+  });
+});
+
+describe("when an open vote is read again", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+    vi.setSystemTime(NOW * 1000);
+  });
+  afterEach(() => vi.useRealTimers());
+
+  const MARGIN = { mainnet: 7 * 86_400 + 3_600, testnet: 45 * 60 + 600 };
+  it.each(["mainnet", "testnet"] as const)("on %s, once the engine takes no payment for one any more", (network) => {
+    const reread = vi.fn();
+    // Open for ten more seconds.
+    rereadAtClose(network, contest(true, NOW + MARGIN[network] + 10), reread);
+    vi.advanceTimersByTime(10_000);
+    expect(reread).not.toHaveBeenCalled();
+    vi.advanceTimersByTime(1_000);
+    expect(reread).toHaveBeenCalledTimes(1);
+    vi.advanceTimersByTime(86_400_000);
+    expect(reread).toHaveBeenCalledTimes(1);
+  });
+
+  it("not for a vote with no known end, one closed, one past that time still open to the wallet's own, or one left open for good", () => {
+    const reread = vi.fn();
+    for (const a of [undefined, contest(true, null), contest(false), contest(null), contest(true, NOW + 60), contest(true, 9_223_372_036_854_775), { kind: "available", contested: true, votePollMs: 5_400_000 } as const])
+      expect(rereadAtClose("testnet", a, reread)).toBeUndefined();
+    rereadAtClose("testnet", contest(true, NOW + MARGIN.testnet + 10), reread)!();
+    vi.runAllTimers();
+    expect(reread).not.toHaveBeenCalled();
   });
 });
 

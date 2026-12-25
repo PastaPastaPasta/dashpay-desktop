@@ -541,6 +541,20 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "noIdentity" }))).toBe(true);
   });
 
+  it("waits for why an identity has no username, and says it alone: never first that one can be registered", () => {
+    const nameless = summary({ mainName: null, names: [] });
+    const unread = inputs(READY, { main: nameless, closedVote: null, closedVoteUnread: true });
+    expect(homeCardPending(unread)).toBe(true);
+    expect(homeCard(unread)).toBeNull();
+    expect(joinModel(unread, null, null, ...NO_OTHERS)).toEqual({ kind: "join", shortfall: null, waiting: true, open: null });
+    const read = { ...unread, closedVoteUnread: false };
+    expect(homeCardPending(read)).toBe(false);
+    expect(homeCard(read)).toMatchObject({ state: "noUsername", lines: [COPY.noUsername.message] });
+    expect(homeCard({ ...read, closedVote: "The vote closed." })).toMatchObject({ state: "noUsername", lines: ["The vote closed."] });
+    // An identity with a username has no such wait.
+    expect(homeCardPending(inputs(READY, { main: summary(), closedVoteUnread: true }))).toBe(false);
+  });
+
   it("is not pending once there is an answer: a card, nothing to show, or a failure", () => {
     expect(homeCardPending(inputs(undefined, { statusError: true }))).toBe(false);
     expect(homeCardPending(inputs(READY, { main: summary() }))).toBe(false);

@@ -36,6 +36,7 @@ vi.mock("../../dashpay/queries", async (original) => ({
   useUsernameQuoteRead: () => ({ data: state.core ?? undefined, isError: false }),
   useShieldedReadiness: () => state.readiness,
   usePlatformSource: () => state.platform,
+  useVote: () => ({ left: null, closed: false }),
 }));
 
 const CHECKS: ShieldedCheckName[] = ["poolActive", "featureOn", "denomination", "balance", "noUnsettledSpend", "synced", "rested", "poolSize"];

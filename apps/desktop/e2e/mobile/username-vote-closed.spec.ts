@@ -1,5 +1,7 @@
 import { authorize } from "../helpers";
-import { anotherAfterPaying, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, INVITED, ownVoteStillAnswers, PAID, stopsBeforePaying, uncheckedOnTheNameStep } from "../voteClosed";
+import { hiddenLines } from "../usernameVoteFit";
+import { expectLanguagesFit } from "../languageFit";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesWhileOpen, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -7,12 +9,16 @@ import { UNNAMED_EXPECTED } from "./unnamed";
 // The phone's part of username-vote-closed.spec.ts: every state in every language, and no line about the money under the
 // action bar.
 
-const WAYS: Record<string, { scenario: string; paid: string | null; name: (page: Page) => Promise<void> }> = {
+const WAYS: Record<string, { scenario: string; paid: string | null; name: (page: Page) => Promise<void>; again: (page: Page) => Promise<void> }> = {
   "of a new identity": {
     scenario: "dashpay-no-identity",
     paid: PAID,
     name: async (page) => {
       await tab(page, "contacts");
+      await page.getByTestId("join-create").tap();
+    },
+    again: async (page) => {
+      await page.getByTestId("registration-cancel").tap();
       await page.getByTestId("join-create").tap();
     },
   },
@@ -24,12 +30,20 @@ const WAYS: Record<string, { scenario: string; paid: string | null; name: (page:
       await page.getByTestId("profile-usernames-row").tap();
       await page.getByTestId("profile-usernames-row-sheet").getByTestId("profile-add-username").tap();
     },
+    again: async (page) => {
+      await page.getByTestId("registration-cancel").tap();
+      await WAYS["from the DashPay balance"].name(page);
+    },
   },
   "from an invitation": {
     scenario: "invitation-contested",
     paid: INVITED,
     name: async (page) => {
       await page.getByTestId("home-invitation-card").locator("button, a").first().tap();
+      await page.getByTestId("claim-accept").tap();
+    },
+    again: async (page) => {
+      await page.getByTestId("registration-cancel").tap();
       await page.getByTestId("claim-accept").tap();
     },
   },
@@ -87,11 +101,70 @@ for (const [way, { scenario, paid, name }] of Object.entries(WAYS))
     });
   }
 
-test("the wallet's own open vote is still answered, at no charge", async ({ page }, info) => {
+for (const [way, { scenario, name, again }] of Object.entries(WAYS))
+  test(`a vote ${way} that closed since is asked about again, and one that closes is learnt on each step`, async ({ page }, info) => {
+    test.slow();
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await askedAgainWhenShown(page, () => again(page));
+    await page.evaluate(() => void (window.__dwFixture!.world.dashpay.closedVotes = []));
+    await again(page);
+    await askedAgainAtContinue(page, press(page));
+    await page.getByTestId("instant-offer-decline").tap();
+    await page.getByTestId("registration-back").tap();
+    await closesByItselfAtConfirm(page, press(page));
+    await page.getByTestId("registration-choose-another").tap();
+    await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
+    await closesWhileOpen(page, press(page));
+  });
+
+for (const [width, height] of [[390, 844], [320, 568]])
+  test(`a name read again moves nothing at ${width}x${height}`, async ({ page }, info) => {
+    await page.setViewportSize({ width, height });
+    const { scenario, name } = WAYS["from the DashPay balance"];
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await rereadMovesNothing(page, press(page));
+  });
+
+for (const way of ["of a new identity", "from an invitation"])
+  test(`a closed Confirm ${way} is whole at text size 1.3 on the smallest phone, in every language`, async ({ page }, info) => {
+    test.slow();
+    await page.setViewportSize({ width: 320, height: 568 });
+    const { scenario, name } = WAYS[way];
+    await openPhone(page, scenario, "light", "&textScale=1.3", osOf(info.project.name));
+    await name(page);
+    await closesByItselfAtConfirm(page, press(page));
+    await expectLanguagesFit(page, async (lang) => {
+      // The page scrolls far enough to show it whole.
+      await page.getByTestId("registration-error").evaluate((el) => el.scrollIntoView({ block: "center" }));
+      await expect.poll(() => hiddenLines(page, "registration-error"), { message: lang }).toEqual([]);
+      // Each word of the button stays on its pill, whose ends are round.
+      const spills = await page.getByTestId("registration-choose-another").evaluate((el) => {
+        const pill = el.getBoundingClientRect();
+        const round = Math.min(parseFloat(getComputedStyle(el).borderTopLeftRadius) || 0, pill.height / 2);
+        const range = document.createRange();
+        range.selectNodeContents(el);
+        return [...range.getClientRects()].filter((r) => r.width > 1).flatMap((r) => {
+          const off = Math.max(pill.top + round - (r.top + 3), r.bottom - 3 - (pill.bottom - round), 0);
+          const inset = round - Math.sqrt(Math.max(round * round - off * off, 0));
+          return r.left < pill.left + inset + 2 || r.right > pill.right - inset - 2 ? [`${Math.round(r.left)}–${Math.round(r.right)} in ${Math.round(pill.left + inset)}–${Math.round(pill.right - inset)}`] : [];
+        });
+      });
+      expect(spills, lang).toEqual([]);
+    });
+  });
+
+test("Home says at once why there is no username", async ({ page }, info) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await openPhone(page, "dashpay-no-username", "light", "&hold=registrations", osOf(info.project.name));
+  await homeSaysWhyAtOnce(page, PAID);
+});
+
+test("the wallet's own open vote has nothing to go on to, and an instant username can be had", async ({ page }, info) => {
   test.slow();
-  info.annotations.push(UNNAMED);
   const { scenario, name } = WAYS["from the DashPay balance"];
   await openPhone(page, scenario, "light", "", osOf(info.project.name));
   await name(page);
-  await ownVoteStillAnswers(page, press(page), pay(page));
+  await ownVoteIsAnswered(page, press(page));
 });

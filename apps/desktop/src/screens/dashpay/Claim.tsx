@@ -23,7 +23,7 @@ import { CopyValue } from "../../components/detail";
 import { InfoTip } from "../../components/InfoTip";
 import { CredentialPlace, focusIsLost, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
-import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
+import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck } from "../../dashpay/queries";
 import { REG_COPY } from "../../dashpay/registration";
 import { isWaitingForSync, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
@@ -36,7 +36,7 @@ import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
 import { holdsImage, imageOf } from "./ConnectAppSheet";
-import { ChooseAnother, ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, useVoteClosed, VoteLine } from "./Registration";
+import { ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, useStepVote, VoteClosedActions, VoteClosedLine, VoteLine } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -168,34 +168,36 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const asking = wiz.requestInviter && inviter !== null;
   const quote = useClaimQuote(walletId, wiz.label, mode?.linkId ?? "", asking, wiz.temporaryLabel);
   const contested = useUsernameCheck(wiz.label).data?.contested ?? false;
-  const voteFor = useVoteFor(walletId, wiz.label, network);
+  const { voteFor, closed } = useStepVote(wiz, walletId, network);
   const recipient = recipientLines(inviter);
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
-  const closed = useVoteClosed(wiz, walletId);
   // First on a phone, where the actions could cover it.
   const vote = contested && !closed && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
       <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
-      <InstantConfirmation label={wiz.temporaryLabel} />
-      {closed && <ErrorLine wiz={wiz} inputs={inputs} />}
+      {!closed && <InstantConfirmation label={wiz.temporaryLabel} />}
+      {/* In place of what pays and of whom a request goes to: nothing is claimed for this name any more. */}
+      {closed && <VoteClosedLine wiz={wiz} inputs={inputs} />}
       {compact && vote}
-      <p className="registration-line" data-testid="claim-paid">
-        {CLAIM_COPY.paid}
-        <InfoTip label={tr("common.details")} title={tr("common.details")} testId="registration-cost-details">
-          <p className="registration-line">{REG_COPY.confirm.message}</p>
-        </InfoTip>
-      </p>
+      {!closed && (
+        <p className="registration-line" data-testid="claim-paid">
+          {CLAIM_COPY.paid}
+          <InfoTip label={tr("common.details")} title={tr("common.details")} testId="registration-cost-details">
+            <p className="registration-line">{REG_COPY.confirm.message}</p>
+          </InfoTip>
+        </p>
+      )}
       {quote.isError && !closed && (
         <p className="registration-line registration-problem">
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
       )}
       {!compact && vote}
-      {recipient && (
+      {recipient && !closed && (
         <div className="claim-recipient" data-testid="claim-recipient">
           <label className="registration-accept">
             <input type="checkbox" data-testid="claim-request" checked={wiz.requestInviter} onChange={(e) => wiz.setRequestInviter(e.target.checked)} />
@@ -220,13 +222,13 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
         </p>
       )}
       {!closed && <ErrorLine wiz={wiz} inputs={inputs} />}
-      <ActionBar className="registration-actions" data-gives-way>
-        <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
-          {REG_COPY.confirm.back}
-        </DashButton>
-        {closed ? (
-          <ChooseAnother wiz={wiz} />
-        ) : (
+      {closed ? (
+        <VoteClosedActions wiz={wiz} />
+      ) : (
+        <ActionBar className="registration-actions" data-gives-way>
+          <DashButton variant="tintedGray" data-testid="registration-back" disabled={wiz.running !== null} onClick={() => wiz.back()}>
+            {REG_COPY.confirm.back}
+          </DashButton>
           <DashButton
             variant="filledBlue"
             data-testid="registration-pay" arm
@@ -237,8 +239,8 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
             {wiz.running !== null && <span className="spinner" aria-hidden="true" />}
             {CLAIM_COPY.confirm.claim}
           </DashButton>
-        )}
-      </ActionBar>
+        </ActionBar>
+      )}
       <CredentialPlace grants={wiz.grants} />
       <GrantSheet grants={wiz.grants} />
     </section>

@@ -115,6 +115,8 @@ export interface StatusInputs {
   discreet: boolean;
   /** Why the identity has no username yet, for one paid for whose vote closed first (registration.ts `closedVoteLine`). */
   closedVote?: string | null;
+  /** The registrations that say so are not read yet. */
+  closedVoteUnread?: boolean;
   /** While the own contest is open: what the instant username's offer reads (D4 reversed). */
   instant?: InstantInputs;
 }
@@ -443,8 +445,11 @@ export function isWaitingForSync(status: DashPayStatus | undefined): boolean {
  * frame, so the card that follows takes its place rather than arriving. */
 export const lookingCard = (): CardModel => card("looking", "quiet", COPY.looking.title, [], { busy: true });
 
+/** An identity known to have no username, while it is not known yet whether a closed vote is why. */
+const whyUnread = (i: StatusInputs): boolean => i.status?.kind === "ready" && namesState(i.main) === "none" && i.closedVoteUnread === true;
+
 /** Whether Home's DashPay row is still being found: the status unread, a startup pass still looking,
- * or a ready identity whose summary or names are not read yet. A failed read is not pending. */
+ * or a ready identity whose summary or names, or why it has none, are not read yet. A failed read is not pending. */
 export function homeCardPending(i: StatusInputs): boolean {
   if (i.statusError) return false;
   switch (i.status?.kind) {
@@ -453,7 +458,7 @@ export function homeCardPending(i: StatusInputs): boolean {
     case "startupIncomplete":
       return homeCard(i)?.state === "looking";
     case "ready":
-      return !!i.mainUnread || (i.main !== undefined && namesState(i.main) === "updating");
+      return !!i.mainUnread || (i.main !== undefined && namesState(i.main) === "updating") || whyUnread(i);
     default:
       return false;
   }
@@ -461,7 +466,7 @@ export function homeCardPending(i: StatusInputs): boolean {
 
 /**
  * The Home card for the wallet's DashPay state (S1–S18), or `null` where Home shows none (D2):
- * the status unread, a `ready` identity with a name, or one whose names are not known yet. A named
+ * the status unread, a `ready` identity with a name, or one whose names, or why it has none, are not known yet. A named
  * identity whose credits are low or depleted has DP1-10's card (S19, S20, D8).
  */
 export function homeCard(i: StatusInputs): CardModel | null {
@@ -517,6 +522,7 @@ export function homeCard(i: StatusInputs): CardModel | null {
     }
     case "ready": {
       const names = namesState(i.main);
+      if (whyUnread(i)) return null;
       if (names === "none")
         return card("noUsername", "quiet", COPY.noUsername.title, [i.closedVote ?? COPY.noUsername.message], { action: action("chooseName", COPY.noUsername.action) });
       const level = names === "named" ? i.main?.creditLevel : null;
@@ -688,7 +694,7 @@ export function joinModel(
   const c = homeCard(i);
   if (c && c.state !== "lowCredits" && c.state !== "emptyCredits") return { kind: "card", card: c };
   // Unread: the intro alone, its button held until the status says.
-  if (!s) return { kind: "join", shortfall: null, waiting: true, open: null };
+  if (!s || whyUnread(i)) return { kind: "join", shortfall: null, waiting: true, open: null };
   return { kind: "joined", username: i.main?.mainName ?? null };
 }
 
