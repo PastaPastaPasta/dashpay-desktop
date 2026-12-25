@@ -914,6 +914,54 @@ fn route_with_approval(fixture: &Fixture, credential: Credential<'_>) -> RouteRe
     record
 }
 
+/// A route to somebody else, or for another amount, than its approval names
+/// is refused and leaves the approval unused: the approved one starts with it.
+#[test]
+fn a_route_its_approval_does_not_name_leaves_the_approval_unused() {
+    let fixture = fixture(true);
+    fixture.relock_and_unlock();
+    let own = fixture.own_address();
+    let terms = (fixture.session)
+        .route_terms(fixture.wallet, FOREIGN, AMOUNT)
+        .unwrap();
+    let grant = (fixture.session.vault())
+        .authorize(
+            GrantPurpose::Payment {
+                max_duffs: EXPECTED,
+                payment: terms.id,
+            },
+            Some(&fixture.wallet.0),
+            Credential::Passphrase(b"pass phrase"),
+        )
+        .unwrap();
+    let approved = || RoutePlan {
+        spend_grant: Some(grant.id.clone()),
+        ..plan(&own)
+    };
+    let begin = |plan| {
+        (fixture.engine).block_on((fixture.session).route_begin(
+            fixture.wallet,
+            plan,
+            &HashMap::new(),
+        ))
+    };
+    let elsewhere = RoutePlan {
+        recipient: own.clone(),
+        ..approved()
+    };
+    let more = RoutePlan {
+        amount_duffs: AMOUNT + 1,
+        ..approved()
+    };
+    for other in [elsewhere, more] {
+        assert!(matches!(
+            send_failure(begin(other)),
+            SendFailure::GrantInvalid
+        ));
+    }
+    begin(approved()).unwrap();
+}
+
 #[test]
 fn locking_revokes_the_approval_for_a_pending_payment() {
     let fixture = fixture(true);

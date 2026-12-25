@@ -509,6 +509,12 @@ impl SyncTracker {
             .flatten()
     }
 
+    /// The time of the latest tip whose time was read, the current one's or
+    /// an earlier one's.
+    pub(crate) fn last_tip_time(&self) -> Option<u64> {
+        self.tip_time
+    }
+
     #[cfg(test)]
     pub(crate) fn blocks_read(&self) -> u32 {
         self.blocks_read

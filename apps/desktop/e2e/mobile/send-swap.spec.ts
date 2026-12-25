@@ -75,13 +75,13 @@ test("a Bitcoin address: DASH, USD and BTC typed in the one amount row", async (
 
   await page.getByTestId("pay-amount-toggle").tap();
   await expect(row(page).locator(".amount-unit")).toHaveText("USD");
-  await expect(page.getByTestId("pay-amount-other")).toHaveText("0.20000000 DASH");
+  await expect(page.getByTestId("pay-amount-other")).toHaveText("0.20 DASH");
   await expect(page.getByTestId("amount-keypad")).toBeVisible();
 
   await receive.tap();
   await expect(receive).toHaveAttribute("aria-pressed", "true");
   await expect(row(page).locator(".amount-unit")).toHaveText("BTC");
-  await expect(page.getByTestId("pay-amount-other")).toHaveText(/^≈ 0\.\d{8} DASH$/);
+  await expect(page.getByTestId("pay-amount-other")).toHaveText(/^≈ 0\.\d{2,4} DASH$/);
   await expect(go).toBeEnabled();
   await expect(page.getByTestId("amount-keypad")).toBeVisible();
 

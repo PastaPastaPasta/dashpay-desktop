@@ -1,6 +1,6 @@
 // The pieces every Settings tab is built of: a titled card and a row's hint.
 
-import { useId, type ReactNode } from "react";
+import { useId, useState, type ReactNode } from "react";
 import { failureText } from "../../onboarding/model";
 
 export function SettingsCard({ title, testId, children }: { title: string; testId: string; children: ReactNode }) {
@@ -13,6 +13,14 @@ export function SettingsCard({ title, testId, children }: { title: string; testI
       {children}
     </section>
   );
+}
+
+/** Whether backups stay, as an open sheet says it: `null` is not known. A sheet that once said so
+ * goes on until it knows that some stay, so its line never goes away under a finger. */
+export function useBackupsStay(known: boolean | null): boolean | null {
+  const [unsure, setUnsure] = useState(known === null);
+  if (known === null && !unsure) setUnsure(true);
+  return known || (unsure ? null : false);
 }
 
 /** What a detail row shows while its query has no data: the failure, or an ellipsis. */

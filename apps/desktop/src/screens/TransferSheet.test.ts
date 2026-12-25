@@ -6,10 +6,11 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { DEFAULT_PREFS, ui } from "../app/ui";
+import { ui } from "../app/ui";
 import { MixAmountFlow, resetMixAmounts, type MixAmountApi } from "../coinjoin/mixAmount";
 import { SheetErrorFallback } from "../components/ErrorBoundary";
-import { LANGUAGES, loadLanguage, t } from "../i18n";
+import { t } from "../i18n";
+import { said, TRANSLATED } from "../i18n/testing";
 import { PlatformFundFlow, resetPlatformFunds, type PlatformFundApi } from "../platform/fund";
 import { PlatformMoveFlow, resetPlatformMoves, type PlatformMoveApi } from "../platform/move";
 import { PlatformShieldFlow, resetPlatformShields, type PlatformShieldApi } from "../platform/shield";
@@ -193,15 +194,10 @@ describe("TransferSheet error fallback", () => {
     expect(html).not.toContain("corrupt transfer state");
   });
 
-  it("localizes transfer fallback and lock-failure copy in every shipped locale", async () => {
-    const nonEnglish = LANGUAGES.filter((l) => !l.pseudo && l.tag !== "en");
-    expect(nonEnglish.length).toBeGreaterThanOrEqual(11);
-    for (const lang of nonEnglish) {
-      await loadLanguage(lang);
-      ui.set({ ...initialUi, prefs: { ...DEFAULT_PREFS, language: lang.tag } });
-      expect(t("app.errorBoundary.transferMessage")).not.toBe("Something went wrong showing this transfer. Check Activity to see whether it was sent.");
-      expect(t("app.errorBoundary.checkActivity")).not.toBe("Check Activity");
-    }
+  it("localizes transfer fallback and lock-failure copy in every shipped locale", () => {
+    expect(TRANSLATED.length).toBeGreaterThanOrEqual(11);
+    for (const { tag } of TRANSLATED)
+      for (const key of ["app.errorBoundary.transferMessage", "app.errorBoundary.checkActivity"]) expect(said(tag, key), `${tag} ${key}`).not.toBe(said("en", key));
   });
 
   it("hideAfterError closes Transfer without resetting an in-flight Dash wallet -> Mixing operation", async () => {

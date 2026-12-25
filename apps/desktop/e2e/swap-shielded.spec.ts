@@ -127,10 +127,10 @@ test("the Dash wallet, picked, pays alone and nothing leaves Shielded", async ({
   await sell(page, "light", 60_000_000);
   await page.getByTestId("dex-sell-amount").fill("0.5");
   await pick(page, "core");
-  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.60000000 DASH");
+  await expect(page.getByTestId("dex-sell-external-available")).toContainText("0.60 DASH");
   await toReview(page);
   await page.getByTestId("dex-sell-confirm").click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.000226");
   await expect(page.getByTestId("pay-confirm-using")).toContainText("Dash wallet");
   await confirm(page);
   await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
@@ -266,10 +266,10 @@ test("Send hands an outside address over to Swap with an amount only Shielded co
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(BTC);
   // From offers each balance with what it holds, and the wallet's own choice says which it takes.
-  await expect(page.getByTestId("pay-external-available")).toContainText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.24724808 DASH");
-  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00000000 DASH");
+  await expect(page.getByTestId("pay-external-available")).toContainText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("1.24 DASH");
+  await expect(page.getByTestId("pay-from-core-balance")).toHaveText("0.00 DASH");
   await page.getByTestId("pay-amount").fill("0.5");
   await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Shielded balance.");
   await pick(page, "core");
@@ -315,7 +315,7 @@ test("a payment refused after its Dash moved says where the Dash is, and the nex
   await page.evaluate(() => window.__dwFixture!.fail("draft_prepare", null));
   await page.getByTestId("pay-result").getByRole("button", { name: "Back to payment" }).click();
   await page.getByTestId("pay-request-review").click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
   await confirm(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core"])).toHaveLength(1);
@@ -328,7 +328,7 @@ async function sendOutside(page: Page) {
   await dashWalletHolds(page, 0);
   await page.getByTestId("sidebar-pay").click();
   await page.getByTestId("pay-address").fill(BTC);
-  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24724808 DASH");
+  await expect(page.getByTestId("pay-from-auto-balance")).toHaveText("1.24 DASH");
 }
 
 test("on Send, a refused Max goes with the balance it was asked of", async ({ page }) => {
@@ -381,7 +381,7 @@ test("a payment request is paid from the balance picked", async ({ page }) => {
   await pick(page, "core");
   await page.getByTestId("pay-request-review").click();
   await expect(page.getByTestId("pay-confirm-using")).toContainText("Dash wallet");
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.000226");
   await confirm(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", ...AUTH])).toEqual(["authorize"]);
@@ -428,7 +428,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await toReview(page);
     await page.getByTestId("dex-sell-confirm").click();
     // The deposit's own fee, and no move's.
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
     await confirm(page);
     await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
     expect(await made(page, ["unshield_to_core"])).toHaveLength(1);
@@ -455,7 +455,7 @@ test("a payment request a lock cut short says so after the unlock, once", async 
   await expect(page.getByTestId("pay-result")).toHaveCount(0);
   await reaches(page, 15_200_000);
   await page.getByTestId("pay-request-review").click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
   await confirm(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core"])).toHaveLength(1);

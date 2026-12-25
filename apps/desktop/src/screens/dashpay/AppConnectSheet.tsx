@@ -194,7 +194,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   const t = useT();
   const backend = useBackend();
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const id = useId();
   const sheet = flow.sheet!;
   const limitProblem = flow.limitValid() ? null : t("dashpay.connect.limitInvalid", { max: limitText(sheet.maxFundingLimit) });
@@ -411,7 +411,7 @@ function EndActions({ flow, primary, noReturn, walletConnect }: { flow: ConnectF
 function Body({ flow, network, walletConnect }: { flow: ConnectFlow; network: NetworkInfo; walletConnect?: { host: string; verified: boolean } }) {
   const t = useT();
   const shown = useDisplay(network);
-  const amount = (duffs: number) => `${shown.compact(duffs)} ${shown.name}`;
+  const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const returnFailed = flow.returnFailed && flow.returnsTo !== null && (
     <p className="form-problem" role="alert" data-testid="connect-return-failed">
       {t("dashpay.connect.err.returnFailed", { host: flow.returnsTo })}
