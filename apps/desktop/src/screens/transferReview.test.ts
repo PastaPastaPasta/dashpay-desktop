@@ -402,10 +402,10 @@ it("takes a whole balance's Total as the balance shown, on each review that take
   // Platform → Shielded at Max: the same Platform balance.
   const shield = new PlatformShieldFlow(b as never, walletId);
   shield.step = "confirm";
-  shield.quote = { credits: "100000000", poolFeeCredits: "2000500", feeReserveCredits: "4000000", debitCredits: "106000500", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000500" } };
+  shield.quote = { credits: "96000000", poolFeeCredits: "2000500", feeReserveCredits: "4000000", debitCredits: "102000500", inputs: [], grant: { maxDuffs: 0, maxCredits: "102000500" } };
   const shieldHtml = renderWith(b, createElement(PlatformShieldBody, { flow: shield, walletId, network }), (c) =>
     c.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "102000500", movableCredits: "102000500", duffs: 102_000 }));
-  value(shieldHtml, "platform-shield-quote-taken", duffs(106_001));
+  value(shieldHtml, "platform-shield-quote-taken", duffs(102_000));
   addsUp(shieldHtml, "platform-shield-quote", shownDuffs);
 
   // An identity's withdrawal of its whole credit balance.
