@@ -236,7 +236,10 @@ pub(crate) fn create_vault_dir(dir: &Path) -> Result<(), VaultError> {
 }
 
 /// Writes the vault file atomically: temp file (mode 0600), fsync, rename,
-/// fsync of the directory. A crash leaves either the old or the new file.
+/// fsync of the directory (Windows: a rename that is written through). A crash
+/// leaves either the old or the new file, and `Ok` means that the system reported
+/// the new one to be on disk.
+/// An error can come after the rename: then the new file is there all the same.
 pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     create_vault_dir(dir)?;
     let bytes = serde_json::to_vec_pretty(file)
@@ -245,8 +248,8 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     // A temp file a crash left (or anything else there) is never reused or
     // followed: the new one is created fresh, so it is 0600 from the start.
     remove_if_there(&tmp)?;
-    write_new(&tmp, &bytes)?;
-    std::fs::rename(&tmp, file_path(dir))?;
+    let written = write_new(&tmp, &bytes)?;
+    replace_with(&tmp, &file_path(dir), &written)?;
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
     if crate::fault::take(dir, crate::fault::Fault::DirSync) {
         return Err(std::io::Error::other("injected directory fsync failure").into());
@@ -256,8 +259,30 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     Ok(())
 }
 
+/// Renames the synced file `from`, open as `file`, over `to`.
+#[cfg(not(windows))]
+fn replace_with(from: &Path, to: &Path, _file: &std::fs::File) -> std::io::Result<()> {
+    std::fs::rename(from, to)
+}
+
+/// Renames the synced file `from`, open as `file`, over `to`, and returns once the
+/// rename is on disk. A move that is written through does not replace a file that
+/// another program has open. Std's rename does, where that program lets the file be
+/// deleted: the new one is synced again after it.
+#[cfg(windows)]
+fn replace_with(from: &Path, to: &Path, file: &std::fs::File) -> std::io::Result<()> {
+    match dw_fs::rename_write_through(from, to, true) {
+        Err(e) if std::fs::symlink_metadata(from).is_ok() => {
+            tracing::debug!(error = %e, "the vault file is replaced without a write-through move");
+            std::fs::rename(from, to)?;
+            file.sync_all()
+        }
+        moved => moved,
+    }
+}
+
 /// Writes a file that is not there yet (mode 0600), and fsyncs it.
-fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<std::fs::File> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -267,21 +292,22 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     }
     let mut f = opts.open(path)?;
     f.write_all(bytes)?;
-    f.sync_all()
+    f.sync_all()?;
+    Ok(f)
 }
 
 /// [`write_new`] for a replaced copy, whose name [`sync_dir`] then makes durable. Windows has no fsync of
 /// a directory: there the copy gets its name in a move that is written through.
 #[cfg(not(windows))]
 fn write_copy(_dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_new(path, bytes)
+    write_new(path, bytes).map(drop)
 }
 
 #[cfg(windows)]
 fn write_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = dir.join(TMP_NAME);
     remove_if_there(&tmp)?;
-    write_new(&tmp, bytes)?;
+    drop(write_new(&tmp, bytes)?);
     dw_fs::rename_write_through(&tmp, path, false)
 }
 
@@ -388,8 +414,12 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
         return Err(e.into());
     }
     // A file a vault never finished being written to: at a start it is no sign of a wipe.
-    if let Err(e) = finish_wipe(dir).and_then(|()| Ok(remove_if_there(&dir.join(TMP_NAME))?)) {
-        tracing::warn!(error = %e, "a wipe is finished at the next start");
+    let finished = finish_wipe(dir).and_then(|()| {
+        remove_if_there(&dir.join(TMP_NAME))?;
+        Ok(sync_dir(dir)?)
+    });
+    if let Err(e) = finished {
+        tracing::warn!(error = %e, "a wipe may have left a file behind, which goes at the next start or save");
     }
     Ok(())
 }
@@ -483,6 +513,38 @@ mod tests {
         assert!(read(dir.path()).unwrap().is_none());
         std::fs::write(file_path(dir.path()), b"{not json").unwrap();
         assert!(matches!(read(dir.path()), Err(VaultError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_save_replaces_a_vault_file_that_something_reads() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let sealed = Sealed {
+            nonce: vec![0; 24],
+            ct: vec![0; 16],
+        };
+        let mut file = VaultFile {
+            format: FORMAT,
+            vault_id: vec![7; 16],
+            network: "regtest".into(),
+            created_at: 1,
+            slot_p: None,
+            slot_o: None,
+            throttle: Throttle::default(),
+            manifest: sealed,
+            records: BTreeMap::new(),
+            slot_b: None,
+            quick_unlock: None,
+        };
+        write(dir, &file).unwrap();
+        let reader = std::fs::File::open(file_path(dir)).unwrap();
+        for created_at in [2, 3] {
+            file.created_at = created_at;
+            write(dir, &file).unwrap();
+            assert_eq!(read(dir).unwrap().unwrap(), file);
+            assert!(!dir.join(TMP_NAME).exists());
+        }
+        drop(reader);
     }
 
     #[test]

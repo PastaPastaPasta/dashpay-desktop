@@ -1282,11 +1282,16 @@ impl Vault {
         };
 
         if let Err(e) = file::write(&self.shared.dir, &vault_file) {
-            if let Some(o) = &vault_file.slot_o
-                && let Ok(service) = <[u8; 32]>::try_from(o.service.as_slice())
-                && let Err(cleanup) = self.shared.config.os_store.delete(&service, &o.label)
-            {
-                tracing::warn!(error = %cleanup, "could not remove the data key of a vault that was not created");
+            // The new file can be in place all the same. With a passphrase it stays: that opens it. Without one
+            // nothing does once its key is gone, so the file goes first.
+            if let Some(o) = &vault_file.slot_o {
+                if let Err(left) = file::remove_all(&self.shared.dir) {
+                    tracing::warn!(error = %left, "a vault that was not created may still be there; its key is kept");
+                } else if let Ok(service) = <[u8; 32]>::try_from(o.service.as_slice())
+                    && let Err(cleanup) = self.shared.config.os_store.delete(&service, &o.label)
+                {
+                    tracing::warn!(error = %cleanup, "could not remove the data key of a vault that was not created");
+                }
             }
             return Err(e);
         }
@@ -4434,6 +4439,30 @@ mod tests {
             v.authorize(connect, wallet, Credential::Passphrase(pw))
                 .is_ok()
         );
+    }
+
+    /// The new file is in place when its write fails. Without a passphrase neither it nor its key stays, and
+    /// creating again works. With one it stays, and the passphrase opens it.
+    #[test]
+    fn a_creation_that_fails_leaves_no_vault_that_nothing_opens() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_dir = dir.path().join("vault");
+        let store = Arc::new(crate::MemoryOsStore::new());
+        let v = open_in(dir.path(), &store);
+        crate::fault::arm(&vault_dir, crate::fault::Fault::DirSync);
+        assert!(v.create(None).is_err());
+        assert!(file::read(&vault_dir).unwrap().is_none());
+        assert!(store.is_empty());
+        v.create(None).unwrap();
+        assert_eq!(store.len(), 1);
+
+        let dir = tempfile::tempdir().unwrap();
+        let v = open_in(dir.path(), &store);
+        crate::fault::arm(&dir.path().join("vault"), crate::fault::Fault::DirSync);
+        assert!(v.create(Some(b"correct horse")).is_err());
+        drop(v);
+        let v = open_in(dir.path(), &store);
+        v.unlock(b"correct horse", UnlockScope::Full).unwrap();
     }
 
     /// A lower limit whose write fails (here after the new file reached the
