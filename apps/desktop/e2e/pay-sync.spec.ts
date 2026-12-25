@@ -113,7 +113,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sheet = page.getByTestId("pay-route-sheet");
     await expect(sheet.getByRole("heading", { name: "Sending payment" })).toBeVisible();
     await sync(page, "stopped");
-    await expect(sheet).toContainText("Not paid yet. The Dash for this payment may be on its way to your Dash wallet. Once the sync runs, the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.");
+    await expect(sheet).toContainText("Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.");
     await expect(sheet.getByRole("heading", { name: "Payment pending" })).toBeVisible();
   });
 }

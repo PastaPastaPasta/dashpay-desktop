@@ -29,7 +29,7 @@ const refused = (reason: string) => appError("send.route_refused", { kind: "reas
 describe("two-step payment words", () => {
   it("says that the sync stopped while the first step is on its way, or may be", () => {
     const off = (v: SendRouteView) => routeText(v, amount, true, true);
-    const shows = "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. Once the sync runs, the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.";
+    const shows = "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.";
     const moving = view({ kind: "moving" }, "shielded");
     expect(off(moving)).toBe(shows);
     expect(off({ ...moving, auto: { kind: "armed" } })).toBe(shows);

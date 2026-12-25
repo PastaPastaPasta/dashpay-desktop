@@ -10,7 +10,7 @@ export const pay = {
     /** The sync stopped once Dash was moved for the payment, and before the payment itself was sent. */
     moved: "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet.",
     /** The same where it is not known whether that Dash was moved. */
-    movedUnknown: "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again.",
+    movedUnknown: "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet.",
     /** Follows each text about a stopped sync, as a sentence of its own. */
     restart: "To start the sync again, restart the app.",
   },
@@ -782,7 +782,7 @@ export const pay = {
       movingAuto: "Sending… This can take a few minutes.",
       /** The sync stopped while the first step was on its way, or may have been; `pay.sync.restart` follows. `{resume}`:
        * the button that goes on where the payment does not by itself. */
-      movingSyncOff: "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. Once the sync runs, the payment goes on by itself or when you choose {resume}.",
+      movingSyncOff: "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs, and the payment goes on by itself or when you choose {resume}.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",

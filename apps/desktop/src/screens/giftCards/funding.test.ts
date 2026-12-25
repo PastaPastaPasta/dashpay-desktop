@@ -379,7 +379,7 @@ describe("funding a payment", () => {
   });
 
   it("says that the Dash may be on its way where the move's outcome is not known, also for the payment after it", async () => {
-    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet. To start the sync again, restart the app.";
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped");
     const estimate = vi.fn().mockRejectedValue(noCoins);
     for (const shieldedMove of [vi.fn(async () => moved("pending")), vi.fn().mockRejectedValue(appError("platform.broadcast_unknown"))]) {

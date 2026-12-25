@@ -77,7 +77,7 @@ describe("the review of a payment from Shielded alone", () => {
 describe("paying from Shielded alone", () => {
   it("stops waiting once the sync is off, and says a move whose outcome is not known apart", async () => {
     const known = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet. To start the sync again, restart the app.";
-    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. If it is there, pay from your Dash wallet. To start the sync again, restart the app.";
     const paymentSync = vi.fn(async () => "stopped" as const);
     const off = async (over: object, lands: Utxo[][] = [], text = may) => {
       resetAsides();
