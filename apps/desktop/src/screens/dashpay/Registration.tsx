@@ -838,7 +838,7 @@ const autoPicked = new WeakSet<object>();
  * later read that answers changes what it offers, and the pick stays the user's. */
 const asked = new WeakSet<object>();
 
-/** How long a phone waits for a read of the Shielded balance: one can hang while a Shielded pass runs. */
+/** How long the source step waits for a read of the Shielded balance: one can hang while a Shielded pass runs. */
 const READ_LASTS_MS = 5_000;
 
 /** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
@@ -864,11 +864,12 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const leaving = skips && autoPicked.has(wiz.mode);
   // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
   const auto = skips && !leaving && wiz.source === null && !asked.has(wiz.mode) ? autoSource(step, rows[0], coreState, shieldedState) : null;
+  const waits = auto === "wait" || (step.kind === "loading" && shieldedState === "reading" && !waitingForSync);
   useEffect(() => {
-    if (auto !== "wait") return;
+    if (!waits) return;
     const timer = setTimeout(() => setSlow(true), READ_LASTS_MS);
     return () => clearTimeout(timer);
-  }, [auto]);
+  }, [waits]);
   const asks = skips && !leaving && auto === null && shieldedState === "failed";
   useEffect(() => {
     if (asks) asked.add(wiz.mode);
