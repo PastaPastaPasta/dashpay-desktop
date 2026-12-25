@@ -8,6 +8,7 @@ import type { RegistrationQuote, RegistrationRequest, RegistrationStatus, Shield
 import { appError, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "../tools/testApi";
 import { noteShieldedRegistrations, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
+import { nextMillisecond } from "../shielded/testClock";
 import { CLAIM_COPY, CLAIM_KEPT, claimErrorText } from "./claim";
 import type { PaySource } from "./payWith";
 import { QUOTE_LABEL } from "./status";
@@ -607,7 +608,7 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     const vault = fakeVault({ encrypted: false });
     /** A sheet send of 0.2 from the engine's 1.0, its status read now. */
     const sheetSend = async () => {
-      await new Promise((r) => setTimeout(r, 2));
+      await nextMillisecond();
       const shieldedSend = vi.fn(async (): Promise<ShieldedSpendOutcome> => ({ credits: "20000000000", balance: "0", to: "tdash1to", state: "done", unresolved: null, pendingReason: null }));
       const sheet = shieldedFor({ ...vault.api, shieldedSend } as never, WALLET_A);
       sheet.begin("send");

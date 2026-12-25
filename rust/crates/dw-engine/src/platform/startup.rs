@@ -45,12 +45,16 @@ pub enum NoIdentityReason {
 }
 
 /// The bring-up outcome: the library's seven `WalletStartupStatus` values
-/// plus our own `NotRun`, `Starting` and `IdentityUnsettled` (§3.2).
+/// plus our own `NotRun`, `Starting`, `WaitingForNetwork` and
+/// `IdentityUnsettled` (§3.2).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 #[serde(rename_all = "snake_case")]
 pub enum StartupStatus {
     NotRun,
     Starting,
+    /// It ended unanswered before SPV had the masternode list, which strict
+    /// trust checks Platform's proofs against; masternode sync runs it again.
+    WaitingForNetwork,
     Ready,
     NoIdentity,
     PartialNoIdentity,

@@ -444,7 +444,10 @@ describe("refusals of a start", () => {
     expect(startErrorText(short, amount)).toBe("Not enough Dash to pay for the username: 0.0300226 tDASH needed, 0.01 tDASH available.");
     expect(startErrorText(short, amount, true)).toBe("Not enough Dash to pay for the username: 0.0300226 tDASH needed.");
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: 600 }), amount)).toBe(
-      "The earlier registration's payment was sent less than an hour ago. Try again in 10 minutes.",
+      "The earlier registration's payment may still go through. Try again in 10 minutes.",
+    );
+    expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: 25 * 3600 }), amount)).toBe(
+      "The earlier registration's payment may still go through. Try again in 25 hours.",
     );
     expect(startErrorText(appError("registration.funding_unknown_recent", { kind: "draftWait", draft: "d", waitSecs: null }), amount)).toMatch(/can't yet tell/);
     expect(startErrorText(appError("name.taken"), amount)).toBe("Username taken. Choose another one.");

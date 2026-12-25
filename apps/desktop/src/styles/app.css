@@ -906,6 +906,7 @@ select.verbatim,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--dw-space-l);
   height: var(--dw-layout-status-bar-height);
   padding: 0 var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
@@ -946,19 +947,37 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
 
-.status-left,
-.status-right {
+.status-left {
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  margin-inline-end: auto;
+}
+
+/* Its items are the bar's own, so that one of them can give way. */
+.status-right {
+  display: contents;
+}
+
+/* One line in every language: the voting item gives way first (its tooltip says it whole), then the progress, then the state's
+   end. At a small shrink ratio the text would lose a part of a pixel too, and that is enough for an ellipsis. */
+.status-bar {
   white-space: nowrap;
 }
 
-/* In a narrow window the progress beside a long text gives way first: the text loses nothing (not even a
-   part of a pixel, which would cut it) until the progress is at its least. */
+.status-right > * {
+  flex: none;
+}
+
+.status-right > .status-governance {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-left,
-.status-sync-trigger,
-.status-state {
+.status-sync-trigger {
   min-width: 0;
 }
 
@@ -967,14 +986,10 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
-.status-right {
-  flex: none;
-}
-
 .status-progress {
-  flex: 0 100000 auto;
-  min-width: var(--dw-space-xl);
+  flex: 0 1000000 auto;
   width: var(--dw-layout-status-progress-width);
+  min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
 }
@@ -990,6 +1005,18 @@ select.verbatim,
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+@media (max-width: 1000px) {
+  .status-bar,
+  .status-left,
+  .status-sync-trigger {
+    gap: var(--dw-space-s);
+  }
+
+  .status-progress {
+    min-width: var(--dw-space-xs);
+  }
 }
 
 @media (hover: hover) {
@@ -6385,6 +6412,11 @@ select.verbatim,
   color: var(--dw-role-success-text);
 }
 
+/* A transaction's number is one long word. */
+.outcome {
+  overflow-wrap: anywhere;
+}
+
 .outcome:empty {
   position: absolute;
   margin: 0;
@@ -9686,6 +9718,17 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
 }
 
 .history-gap-actions {

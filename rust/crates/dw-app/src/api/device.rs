@@ -29,14 +29,13 @@ impl From<DeviceError> for AppError {
 
 /// Hands a file to the OS share sheet (a phone's "save or send" for an
 /// export: `save_file_as`, `backup_wallet`, `export_for_core` under
-/// `cfg(mobile)`). `true` when the user picked a target. `holds_keys`: a
-/// plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
+/// `cfg(mobile)`). `holds_keys`: a plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
 pub(crate) async fn share_file(
     state: &crate::state::AppState,
     name: &str,
     data: &[u8],
     holds_keys: bool,
-) -> Result<bool, AppError> {
+) -> Result<ShareOutcome, AppError> {
     use ::base64::Engine as _;
     let content = ShareContent {
         title: Some(name.to_owned()),
@@ -50,8 +49,7 @@ pub(crate) async fn share_file(
         }),
         support_log: None,
     };
-    let outcome = native(state.shell.device(), move |d| d.share(content)).await?;
-    Ok(outcome == ShareOutcome::Shared)
+    native(state.shell.device(), move |d| d.share(content)).await
 }
 
 /// What the shared report and log are called.
@@ -116,9 +114,7 @@ commands! {
             })
             .await
                 .map_err(|e| AppError::new(AppCode::Device, e.to_string()))?;
-            return share_file(&state, SUPPORT_FILE, &report, false).await.map(|sent| {
-                if sent { ShareOutcome::Shared } else { ShareOutcome::Cancelled }
-            });
+            return share_file(&state, SUPPORT_FILE, &report, false).await;
         }
         if content.text.is_none() && content.url.is_none() && content.file.is_none() {
             return Err(AppError::new(AppCode::Device, "nothing to share"));

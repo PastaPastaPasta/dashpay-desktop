@@ -671,7 +671,7 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
     // m4 §2.2, verbatim.
     return secs === null
       ? t("dashpay.registration.startError.fundingUnknownLater")
-      : t("dashpay.registration.startError.fundingUnknownWait", { wait: waitText(secs) });
+      : t("dashpay.registration.startError.fundingUnknownWaitLong", { wait: waitText(secs) });
   }
   if (hasCode(e, "registration.identity_found")) return t("dashpay.registration.startError.identityFound");
   if (hasCode(e, "registration.identity_out_of_reach")) return t("dashpay.registration.startError.identityOutOfReach");

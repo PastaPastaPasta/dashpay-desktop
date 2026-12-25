@@ -1565,7 +1565,7 @@ fn candidates(
                         if coinjoin_exempt {
                             c.coinjoin_account && lock_input
                         } else {
-                            c.send_account && (c.chosen_selectable(snapshot.height) || lock_input)
+                            c.payment_may_choose(snapshot.height) || c.send_account && lock_input
                         }
                     })
                     .map(|c| c.utxo.clone())

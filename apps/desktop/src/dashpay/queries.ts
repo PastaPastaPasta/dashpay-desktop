@@ -15,7 +15,6 @@ import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
-import { awaitsMasternodes } from "../format/syncItems";
 import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
 import { nameAnswers, type nameRefusal } from "./nameAnswers";
 import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, goneCode, isRunning, type GoneCode } from "./registration";
@@ -457,7 +456,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
       syncPercent: syncing ? syncPercent(sync) : null,
-      awaitsNetwork: awaitsMasternodes(sync),
+      networkStopped: !sync?.running,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,

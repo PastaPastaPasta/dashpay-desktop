@@ -937,8 +937,9 @@ impl NativeDevice for Phone {
             }
         }
         match outcome {
-            Ok(true) => Ok(ShareOutcome::Shared),
-            Ok(false) => Ok(ShareOutcome::Cancelled),
+            Ok(tauri_plugin_dw_device::Shared::Saved) => Ok(ShareOutcome::Saved),
+            Ok(tauri_plugin_dw_device::Shared::Sent) => Ok(ShareOutcome::Shared),
+            Ok(tauri_plugin_dw_device::Shared::Cancelled) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
     }

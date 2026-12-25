@@ -9,6 +9,7 @@ import { appError, WALLET_A } from "../onboarding/testWorld";
 import { handOverEstimate, keys, latestSyncRead, moveRefreshEndedAt, takenRead } from "../api/queries";
 import { QueryClient } from "@tanstack/react-query";
 import { fakeVault } from "../tools/testApi";
+import { nextMillisecond } from "./testClock";
 import { moveThrough, moveView } from "./testNotes";
 import { forgetShieldMoves, shieldArrivals, shieldedRead, shieldSending } from "./arrivals";
 import { clearOptimisticShielded, endShieldedRefresh, moveSpend, onShieldedSettled, resetShielded, shieldedEstimate, SHIELDED_COPY, shieldedCanChange, shieldedErrorText, shieldedFor, ShieldedFlow, ShieldedMoveStopped } from "./flow";
@@ -700,10 +701,10 @@ describe("a move ends on Platform's confirmation; the balance refreshes after it
     const first = latestSyncRead("info:w-taken")!;
     expect(first.syncing).toBe(true);
     const settledAt = first.takenAt;
-    await new Promise((r) => setTimeout(r, 5));
+    await nextMillisecond();
     answer = { syncing: false, lastPassFailed: false };
     await fetch();
-    await new Promise((r) => setTimeout(r, 5));
+    await nextMillisecond();
     // The same data again: TanStack keeps the earlier object, the read's time still moves on.
     await fetch();
     const last = latestSyncRead("info:w-taken")!;

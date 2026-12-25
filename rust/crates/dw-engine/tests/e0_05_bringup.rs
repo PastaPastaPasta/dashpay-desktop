@@ -25,9 +25,9 @@ const ABANDON_12: &str =
 const PASSPHRASE: &[u8] = b"correct horse battery staple";
 /// A bring-up the blackholed DAPI leaves unanswered (`PartialNoIdentity`),
 /// as `dashpay_startup` shows it: strict trust runs it again at masternode
-/// sync, which this offline session never reaches, and shows it starting
-/// meanwhile.
-const UNANSWERED: StartupStatus = StartupStatus::Starting;
+/// sync, which this offline session never reaches, and shows it waiting for
+/// the network meanwhile.
+const UNANSWERED: StartupStatus = StartupStatus::WaitingForNetwork;
 /// platform-wallet's `DEFAULT_STARTUP_BUDGET`, for a restored wallet.
 const RESTORE_BUDGET: Duration = Duration::from_secs(20);
 /// The acceptance bound past the budget for SPV's start (ROADMAP E0-05).
