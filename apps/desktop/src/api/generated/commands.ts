@@ -5099,8 +5099,8 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
 /**
  * Orders one CardsRelay gift card, refunds to this wallet.
  */
-export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number): Promise<CardsRelayOrder> {
-  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents });
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps });
 }
 
 /**
@@ -6215,7 +6215,7 @@ export type CommandArgs = {
   cardsrelay_gift_card_merchants: {  };
   cardsrelay_gift_card_logo: { merchantId: string };
   cardsrelay_gift_card_merchant: { merchantId: string; name: string };
-  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number };
   cardsrelay_gift_card_orders: { walletId: string };
   cardsrelay_gift_card_details: { walletId: string; orderId: string };
   cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
@@ -7837,6 +7837,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.quote_changed",
   "registration.refunded",
   "registration.payment_consumed",
+  "registration.registered_elsewhere",
   "name.invalid",
   "name.taken",
   "name.contest_open",

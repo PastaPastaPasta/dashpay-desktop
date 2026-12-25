@@ -10490,7 +10490,9 @@ fn invoice_payment_recovered_in_activity_cannot_be_resent() {
         matches!(result, Err(EngineError::InvalidArgument(message)) if message.contains("gift card order"))
     );
 
-    f.engine.block_on(f.session.start_spv()).unwrap();
+    f.engine
+        .block_on(f.session.start_spv_unreachable())
+        .unwrap();
     f.engine.block_on(async {
         tokio::time::timeout(Duration::from_secs(30), async {
             while !matches!(f.session.spv_state().unwrap(), crate::SpvState::Running) {

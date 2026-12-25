@@ -47,10 +47,24 @@ pub struct ScanProgress {
     pub running_secs: u64,
 }
 
+/// The stored chain data is read through before SPV runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct DataCheck {
+    /// Of the app's own look (`chain_gaps`), at the first start after an
+    /// update; `None` for dash-spv's check, which says nothing of its way.
+    pub percent: Option<u8>,
+}
+
+/// How long the check of the stored data runs before it is reported: most
+/// are over by then.
+pub(crate) const CHECK_QUIET: Duration = Duration::from_secs(2);
+
 /// Whole-network sync state. Raw values; damping is the host's job.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SyncSnapshot {
     pub running: bool,
+    /// Set while `running` is not yet, once it takes [`CHECK_QUIET`].
+    pub checking: Option<DataCheck>,
     /// One row per phase, in [`SyncPhase`] order. The filters' height is
     /// [`ScanProgress::height`] while the scan runs.
     pub phases: Vec<SyncPhaseProgress>,
@@ -269,6 +283,8 @@ struct PeerEntry {
 #[derive(Debug)]
 pub(crate) struct SyncTracker {
     running: bool,
+    /// Since when the stored data is checked, and how far that is.
+    checking: Option<(Instant, DataCheck)>,
     readings: Readings,
     tip_time: Option<u64>,
     /// Height `tip_time` belongs to.
@@ -297,6 +313,7 @@ impl Default for SyncTracker {
     fn default() -> Self {
         Self {
             running: false,
+            checking: None,
             readings: Readings::default(),
             tip_time: None,
             tip_time_height: None,
@@ -323,6 +340,13 @@ fn unix_now() -> u64 {
 }
 
 impl SyncTracker {
+    /// The check of the stored data began, came as far as `check` says, or
+    /// ended.
+    pub(crate) fn set_checking(&mut self, check: Option<DataCheck>) {
+        let since = self.checking.map_or_else(Instant::now, |(since, _)| since);
+        self.checking = check.map(|check| (since, check));
+    }
+
     /// SPV runs, as the session last said.
     pub(crate) fn running(&self) -> bool {
         self.running
@@ -712,6 +736,9 @@ impl SyncTracker {
         };
         SyncSnapshot {
             running: self.running,
+            checking: (self.checking)
+                .filter(|(since, _)| !self.running && since.elapsed() >= CHECK_QUIET)
+                .map(|(_, check)| check),
             phases,
             scan,
             active_phase,
@@ -780,7 +807,7 @@ impl crate::NetworkSession {
                 return Err(crate::EngineError::SpvNotRunning);
             }
             this.stop_spv_inner(&manager).await?;
-            this.start_spv_inner(&manager).await?;
+            this.start_spv_inner(&manager, None).await?;
             this.emit_spv_running();
             Ok(())
         })
@@ -1245,6 +1272,30 @@ mod tests {
         assert_eq!(peers[0].address, b.to_string());
         assert!(peers[0].connected_since.is_some());
         assert!(peers[0].user_agent.is_none());
+    }
+
+    /// Hosts see a check of the stored data only once it takes a while, and no
+    /// longer once SPV runs or it ended, however it did.
+    #[test]
+    fn a_check_of_the_stored_data_is_seen_only_while_it_takes_long() {
+        let first = DataCheck { percent: Some(3) };
+        let check = Some(first);
+        let mut tracker = SyncTracker::default();
+        tracker.set_checking(check);
+        assert_eq!(tracker.snapshot().checking, None, "a quick start");
+        let long_ago = Instant::now().checked_sub(CHECK_QUIET).unwrap();
+        tracker.checking = Some((long_ago, first));
+        assert_eq!(tracker.snapshot().checking, check);
+        let on = Some(DataCheck { percent: Some(4) });
+        tracker.set_checking(on);
+        assert_eq!(tracker.snapshot().checking, on, "still the same check");
+        tracker.set_running(true);
+        assert_eq!(tracker.snapshot().checking, None);
+        tracker.set_running(false);
+        tracker.set_checking(None);
+        assert_eq!(tracker.snapshot().checking, None);
+        tracker.set_checking(check);
+        assert_eq!(tracker.snapshot().checking, None, "the next start");
     }
 
     #[test]

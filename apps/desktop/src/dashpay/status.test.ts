@@ -3,7 +3,7 @@
 
 import { describe, expect, it } from "vitest";
 import type { DashPayStatus, IdentitySummary, RegistrationFailure, RegistrationStatus, StartupStatus } from "../api/generated/types";
-import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, COIN_FEE_DUFFS, roundedCost, shieldedFunds, shortfallOf, stepOf, VOTING_INFO, WAITS, type DashElsewhere, type Funds, type StatusInputs } from "./status";
+import { CLAIM_REFUSAL, COPY, FAQ, failureText, homeCard, homeCardPending, JOIN_COPY, heldWithBoth, joinModel, namesState, QUOTE_LABEL, READINESS_FAILED, SHIELDED_NOT_OFFERED, COIN_FEE_DUFFS, roundedCost, shieldedFunds, shortfallOf, stepOf, VOTING_INFO, WAITS, type DashElsewhere, type Funds, type StatusInputs } from "./status";
 import type { ShieldedCheckName, ShieldedReadiness } from "../api/generated/types";
 import { t } from "../i18n";
 import { INSTANT_COPY, VOTE_COPY, type InstantInputs } from "./instantOffer";
@@ -399,10 +399,12 @@ describe("IOS-065 Join page readiness (J1–J7)", () => {
     // Not scanned yet, or a spend still being checked: it may have enough.
     expect(short(ready({ balance: false, synced: false }))).toBeNull();
     expect(short(ready({ balance: false, noUnsettledSpend: false }))).toBeNull();
-    // A network without Shielded registrations, or a readiness quote that failed: not a balance that can pay.
+    // A network without Shielded registrations: not a balance that can pay.
     expect(short(ready({ poolActive: false }))).toBe(more);
     expect(short(ready({}, null))).toBe(more);
-    expect(short(READINESS_FAILED)).toBe(more);
+    expect(short(SHIELDED_NOT_OFFERED)).toBe(more);
+    // A quote that failed says nothing of the balance: no Dash is asked for.
+    expect(short(READINESS_FAILED)).toBeNull();
   });
 
   it("the button waits only for a first read that decides what it is", () => {

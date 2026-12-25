@@ -4,6 +4,7 @@ import type { CardsRelayMerchant, CardsRelayOrder } from "../../api/generated/ty
 import { isGiftFavorite, merchantSections } from "./favorites";
 import {
   cardCountry,
+  cardsrelayBySaving,
   cardsrelayIn,
   cardsrelayStatusHint,
   combineOrders,
@@ -22,10 +23,13 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   max: null,
   wholeDollarsOnly: false,
   discountBps: 70,
+  savings: [],
   hasLogo: false,
   delayed: false,
   range: false,
   countries: ["US"],
+  terms: null,
+  instructions: null,
   ...over,
 });
 
@@ -135,6 +139,46 @@ describe("CardsRelay in the merchant list", () => {
       packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
     };
     expect(providerCatalogs(null, null, bitrefill, premium).map((c) => c.provider)).toEqual(["bitrefill", "cardsrelay"]);
+  });
+});
+
+describe("a CardsRelay card whose saving depends on the amount", () => {
+  const signedIn = { ctx: false, piggy: false };
+  const airline = cardsrelayBySaving(listing({
+    range: true, min: 2000, max: 250_000, discountBps: -150,
+    savings: [{ min: 2000, max: 64_000, discountBps: -150 }, { min: 64_001, max: 187_999, discountBps: 160 }, { min: 188_000, max: 250_000, discountBps: -150 }],
+  }));
+  const quote = (cents: number) => pickOffersForAmount(cents, null, null, null, signedIn, null, airline).map((o) => [o.discountBps, o.paymentCents]);
+
+  it("quotes each amount of a range with its own saving", () => {
+    expect(quote(5000)).toEqual([[-150, 5075]]);
+    expect(quote(100_000)).toEqual([[160, 98_400]]);
+    expect(quote(200_000)).toEqual([[-150, 203_000]]);
+    expect(resolveAmountOptions(null, null, null, airline)).toMatchObject({ range: { min: 2000, max: 250_000 }, bestDiscountBps: 160 });
+  });
+
+  it("says its best saving is one of several until an amount is chosen", () => {
+    expect(providerCatalogs(null, null, null, airline)).toMatchObject([{ discountBps: 160, discountVaries: true, range: { min: 2000, max: 250_000 } }]);
+  });
+
+  it("lets another seller lead where the card costs more than its value, and leads where it saves", () => {
+    const bitrefill = {
+      id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
+      packages: [{ packageValue: "50", faceMinor: 5000, paymentMinor: 5000 }, { packageValue: "1000", faceMinor: 100_000, paymentMinor: 100_000 }],
+      minMinor: null, maxMinor: null, stepMinor: null, instructions: null,
+    };
+    const first = (cents: number) => pickOffersForAmount(cents, null, null, null, signedIn, bitrefill, airline)[0].provider;
+    expect([first(5000), first(100_000)]).toEqual(["bitrefill", "cardsrelay"]);
+  });
+
+  it("splits fixed values by saving, and keeps a listing whose amounts are not read whole", () => {
+    const fixed = cardsrelayBySaving(listing({
+      values: [1000, 2500, 5000],
+      savings: [{ min: 1000, max: 1000, discountBps: 380 }, { min: 2500, max: 2500, discountBps: 380 }, { min: 5000, max: 5000, discountBps: -30 }],
+    }));
+    expect(fixed.map((l) => [l.values, l.min, l.discountBps])).toEqual([[[1000, 2500], null, 380], [[5000], null, -30]]);
+    const unread = listing({});
+    expect(cardsrelayBySaving(unread)).toEqual([unread]);
   });
 });
 
