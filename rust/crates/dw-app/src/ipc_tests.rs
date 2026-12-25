@@ -4224,7 +4224,10 @@ fn send_routes_over_ipc() {
     );
     assert!(refused.is_err(), "{refused:?}");
     // With the sync off no payment starts that would first move Dash, and none is recorded.
-    assert_eq!(demo.ok("payment_sync", json!({ "walletId": wallet })), "stopped");
+    assert_eq!(
+        demo.ok("payment_sync", json!({ "walletId": wallet })),
+        "stopped"
+    );
     for source in ["platform", "shielded"] {
         let refused = demo.err(
             "send_route_start",
