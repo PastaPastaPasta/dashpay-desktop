@@ -1719,7 +1719,13 @@ newPinDue?: boolean,
  * phrase in it is backed up: the vault can give way to an empty one
  * (`startOverWithPin`).
  */
-startOverDue?: boolean, };
+startOverDue?: boolean,
+/**
+ * The wallet is locked and the phone lost its key: whether the app holds a
+ * backup of it that a passphrase from before may open. Absent: none, or
+ * nothing is lost. The locked window learns no more of the backups.
+ */
+earlierBackup?: EarlierBackup, };
 
 export type DexAsset = {
 /**
@@ -1875,6 +1881,8 @@ export type DroppedNoticeRow = { txid: string, recordIndex: number,
  * What it paid this payee, in duffs, without the fee.
  */
 amount: number, timestamp: number | null, address: string | null, label: string | null, counterparty: TxCounterparty | null, };
+
+export type EarlierBackup = "here" | "unknown";
 
 /**
  * Whether an identity may send a contact request to another.

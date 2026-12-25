@@ -28,7 +28,7 @@ use crate::dto::platform::LockOutcome;
 use crate::payment_words::PaymentWords;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, KeptWay, PinLimit,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, EarlierBackup, KeptWay, PinLimit,
     PinMark, PinProbeStatus, Slot, SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
@@ -1680,6 +1680,15 @@ async fn device_unlock_status_of(
     let asks = device.key_lost || state.device.settled(session).is_err();
     if status.state != dw_vault::LockState::Unlocked && device.key_lost && device.pin {
         device.start_over_due = start_over_allowed(state, session).await.is_ok().then_some(true);
+    }
+    if status.state != dw_vault::LockState::Unlocked && device.key_lost {
+        device.earlier_backup = match session.has_earlier_backup().await {
+            Ok(here) => here.then_some(EarlierBackup::Here),
+            Err(e) => {
+                tracing::warn!(error = %e, "whether there is an earlier backup was not read");
+                Some(EarlierBackup::Unknown)
+            }
+        };
     }
     if status.state == dw_vault::LockState::Unlocked && asks {
         // Whatever can't be read here leaves the rest of the status as it is.

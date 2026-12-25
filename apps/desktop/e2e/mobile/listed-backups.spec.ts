@@ -119,12 +119,20 @@ test("a backup written while the share sheet was closed is in the list at once",
 });
 
 /** Restores the removed wallet from the list; the restore has the app make a new backup of it, and room for it. */
-const restoreAndRotate = async (page: Page, rotate: boolean) => {
+const restoreAndRotate = async (page: Page, rotate: boolean, clockSetBack = false) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await keepOfRemoved(page);
   await page.evaluate(() => void (window.__dwFixture!.world.settings.shareOutcome = true));
+  if (clockSetBack)
+    await page.evaluate((walletId) => {
+      const { settings } = window.__dwFixture!.world;
+      const old = settings.backups.find((b) => b.walletId === walletId)!;
+      const later = { ...old, path: old.path.replace("2026-10-04", "2027-10-04"), createdAt: old.createdAt + 365 * 86_400 };
+      settings.backups.push(later);
+      settings.files[later.path] = { ...settings.files[old.path] };
+    }, GONE);
   await fromMore(page, "settings-backups");
-  await rows(page).filter({ hasText: "9f3c61d2" }).tap();
+  await rows(page).filter({ hasText: "9f3c61d2" }).last().tap();
   await page.getByTestId("listed-backup-restore").tap();
   await page.getByTestId("settings-import-passphrase").fill("from then");
   await page.getByTestId("settings-import-run").tap();
@@ -139,9 +147,9 @@ const restoreAndRotate = async (page: Page, rotate: boolean) => {
   }, GONE);
 };
 
-for (const rotate of [false, true])
-  test(`Save a copy after a restore takes a file that is there and ends "keep the file"${rotate ? ", where the restored one made room for a newer one" : ""}`, async ({ page }) => {
-    await restoreAndRotate(page, rotate);
+for (const [rotate, clockSetBack, where] of [[false, false, ""], [true, false, ", where the restored one made room for a newer one"], [false, true, ", not an older one from after today"], [true, true, ", the new one, not an older one from after today"]] as const)
+  test(`Save a copy after a restore takes a file that is there and ends "keep the file"${where}`, async ({ page }) => {
+    await restoreAndRotate(page, rotate, clockSetBack);
     await page.getByTestId("settings-import-save-copy").tap();
     await page.getByTestId("listed-backup-save").tap();
     await expect(page.getByTestId("settings-backup-done")).toContainText("The backup was saved.");

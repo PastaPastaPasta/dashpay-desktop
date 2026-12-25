@@ -99,7 +99,7 @@ test("a wallet with a passphrase still names its backups in Wipe wallet", async 
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("The backups in the app stay on this device and can restore their wallets. Each opens with the wallet's last passphrase, or one it had before. Before you give this device away, delete the app: that deletes them too.");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("The backups in the app stay on this device. They can restore only the wallets they were made of, each with its last passphrase, or one it had before. One made while the wallet had a PIN may not open. Before you give this device away, delete the app: that deletes them too.");
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, a backup, or the file or keys you added a wallet with, brings them back");
 });
 
@@ -117,7 +117,7 @@ test("Remove wallet says a passphrase wallet's automatic backups stay", async ({
   await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
   await fromMore(page, "settings-wallets");
   await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
-  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its backups stay in the app until you delete the app, and can restore it. Each opens with the wallet's last passphrase, or one it had before.");
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its backups stay in the app until you delete the app. They can restore it with the wallet's last passphrase, or one it had before. One made while it had a PIN may not open.");
 });
 
 test("Backups shows a PIN wallet its recovery phrase in the place of backup files", async ({ page }) => {
