@@ -24,22 +24,6 @@ const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", the
   },
 });
 
-/** The locked wallet whose key the phone lost, at a step of its "No recovery phrase?" sheet. */
-async function startOver(p: Page, step: "what" | "done" | "byHand") {
-  await p.evaluate((verified) => {
-    const { world, shellCommand } = window.__dwFixture!;
-    world.phone!.pinInvalidated = true;
-    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, verified ? "verified" : "pending"] as const));
-    shellCommand({ kind: "lock" });
-  }, step === "byHand");
-  await p.getByTestId("lock-start-over").tap();
-  await p.getByTestId(step === "byHand" ? "start-over-close" : "start-over-continue").waitFor();
-  if (step !== "done") return;
-  await p.getByTestId("start-over-continue").tap();
-  for (const _ of ["new", "again"]) await enterPin(p, "start-over-pin", "246810");
-  await p.getByTestId("start-over-done").waitFor();
-}
-
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
@@ -170,3 +154,19 @@ test("Swap's coin keeps its arrow, and Buy's first two steps their names, in eve
   await each("step 2", step);
   expect(wrong).toEqual([]);
 });
+
+/** The locked wallet whose key the phone lost, at a step of its "No recovery phrase?" sheet. */
+async function startOver(p: Page, step: "what" | "done" | "byHand") {
+  await p.evaluate((verified) => {
+    const { world, shellCommand } = window.__dwFixture!;
+    world.phone!.pinInvalidated = true;
+    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, verified ? "verified" : "pending"] as const));
+    shellCommand({ kind: "lock" });
+  }, step === "byHand");
+  await p.getByTestId("lock-start-over").tap();
+  await p.getByTestId(step === "byHand" ? "start-over-close" : "start-over-continue").waitFor();
+  if (step !== "done") return;
+  await p.getByTestId("start-over-continue").tap();
+  for (const _ of ["new", "again"]) await enterPin(p, "start-over-pin", "246810");
+  await p.getByTestId("start-over-done").waitFor();
+}
