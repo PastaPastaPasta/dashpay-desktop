@@ -2319,6 +2319,7 @@
   "giftCards.buyAgain": "Kup ponownie",
   "giftCards.cancelDeleteOrder": "Anuluj",
   "giftCards.card": "Karta podarunkowa",
+  "giftCards.cardTerms": "Regulamin",
   "giftCards.cardValue": "Wartość karty",
   "giftCards.cardsrelay.account": "Zalogowano jako {email}",
   "giftCards.cardsrelay.barcode": "Kod kreskowy",

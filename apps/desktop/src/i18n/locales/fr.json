@@ -2319,6 +2319,7 @@
   "giftCards.buyAgain": "Racheter",
   "giftCards.cancelDeleteOrder": "Annuler",
   "giftCards.card": "Carte-cadeau",
+  "giftCards.cardTerms": "Conditions générales",
   "giftCards.cardValue": "Valeur de la carte",
   "giftCards.cardsrelay.account": "Connexion avec {email}",
   "giftCards.cardsrelay.barcode": "Code-barres",

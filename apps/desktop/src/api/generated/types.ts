@@ -510,11 +510,16 @@ redeemChallenge: string | null, barcodeValue: string | null,
 barcodeFormat: string | null, };
 
 /**
- * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
- * and `max` come with a merchant's details. `discount_bps` is the lowest
- * saving of its amounts, negative for a card sold above face value.
+ * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+ * `max` and `savings` come with a merchant's details. `discount_bps` is the
+ * lowest saving of its amounts, negative for a card sold above face value.
  */
-export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean,
+export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
+/**
+ * Each amount's own saving, smallest amounts first: every value's, or
+ * the whole range's in parts that don't overlap.
+ */
+savings: Array<CardsRelaySaving>, hasLogo: boolean,
 /**
  * The card is issued a little after payment, not at once.
  */
@@ -523,7 +528,16 @@ delayed: boolean, range: boolean,
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */
-countries: Array<string>, };
+countries: Array<string>,
+/**
+ * The card's terms, or the address of a page with them; only with a
+ * merchant's details, as `instructions`.
+ */
+terms: string | null,
+/**
+ * How to redeem the card.
+ */
+instructions: string | null, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -570,6 +584,12 @@ sent: boolean, txid: string | null, duffs: number | null, address: string | null
  * For a partial refund, how many of the cards ordered it covers.
  */
 cards: number | null, };
+
+/**
+ * What a CardsRelay listing saves on the amounts from `min` to `max`, both
+ * included, in US cents; negative above face value.
+ */
+export type CardsRelaySaving = { min: number, max: number, discountBps: number, };
 
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
