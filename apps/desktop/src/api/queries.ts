@@ -7,7 +7,7 @@ import { createContext, useContext, useEffect, useMemo, useRef, useState, useSyn
 import { queryOptions, useInfiniteQuery, useQueries, useQuery, useQueryClient, type QueryClient, hashKey } from "@tanstack/react-query";
 import type { ShieldedMost, ShieldedSpendKind, SendRouteSource, FundAmount, RestoreStatus, Balances, ShieldedActivity, ShieldedSpendQuote, ShieldedStatus, ShieldedSyncInfo, SyncStatus, Utxo, ShieldQuote, StoreLine, WithdrawAmount, DashPayStatus, HistoryRequest, IdentitySummary, PlatformActivity, LockOutcome, NetworkChoiceView, LockProgress, IncomingTransfer } from "./generated/types";
 import type { Backend } from "./backend";
-import type { GrantPurposeSpec, OutPoint } from "./generated/types";
+import type { GrantPurposeSpec, OutPoint, SyncWait } from "./generated/types";
 import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
@@ -24,6 +24,7 @@ import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 import { useServiceAgreed } from "../services/agreed";
+import { device } from "../app/device";
 
 /** A history query without its paging fields. */
 export type HistoryFilter = Omit<HistoryRequest, "cursor" | "limit">;
@@ -93,6 +94,7 @@ export const keys = {
   sync: ["sync"] as const,
   rescanProgress: ["rescanProgress"] as const,
   historyGap: ["historyGap"] as const,
+  syncWait: ["syncWait"] as const,
   scanHeightAll: ["scanHeight"] as const,
   scanHeight: (walletId: string) => ["scanHeight", walletId] as const,
   historyAll: (walletId: string) => ["history", walletId] as const,
@@ -764,6 +766,12 @@ export function usePoolBalances(walletId: string) {
 export function useNetworkChoice() {
   const b = useBackend();
   return useQuery({ queryKey: keys.networkChoice, queryFn: () => b.networkChoice(), retry: false });
+}
+
+/** Whether a phone's sync waits for Wi-Fi: read again on the shell's `syncWait` (app/vaultLockGuard.ts). */
+export function useSyncWait(): SyncWait | undefined {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.syncWait, queryFn: () => b.syncWait(), enabled: device.info.mobile }).data;
 }
 
 /** The sync as the status bar and the screens show it: the engine's reading, with a new block's

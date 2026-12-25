@@ -5146,7 +5146,7 @@ export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", comma
 /**
  * With `Front` after `Away`: how long the user was away.
  */
-awayMs?: number, } | { "kind": "awake", on: boolean, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
+awayMs?: number, } | { "kind": "awake", on: boolean, } | { "kind": "syncWait" } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
@@ -7067,3 +7067,7 @@ createdAt: number | null, updatedAt: number | null, };
 export type WithdrawalStatusName = "queued" | "pooled" | "broadcasted" | "complete" | "expired" | "failed" | "unknown";
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
+
+export type SyncWait = { number: number, waits: boolean, paused: boolean, waitsLater: boolean, };
+
+export type WifiAnswer = "wait" | "downloadNow";

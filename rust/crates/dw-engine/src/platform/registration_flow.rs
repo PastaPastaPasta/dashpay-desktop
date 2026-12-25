@@ -80,7 +80,7 @@ use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRec
 use super::registration_shielded::{IndexMatch, ShieldedAsk, ShieldedOutcome};
 use super::startup::StartupStatus;
 use crate::coins::CoinFence;
-use crate::{DashNetwork, NetworkSession, WalletId};
+use crate::{DashNetwork, NetworkSession, SyncPhase, WalletId, WalletLoadState};
 
 /// The asset lock of a registration with a plain name: 0.03 DASH, as the
 /// iOS wallet locks (`DWDashPayConstants.m`).
@@ -4742,6 +4742,23 @@ impl NetworkSession {
             return false;
         };
         (states.iter().filter(|w| w.loaded)).all(|w| wallet_synced(self, w.wallet_id))
+    }
+
+    /// The blocks still to download the filters of, for the chain or for the
+    /// wallet that is furthest behind. `None` until the headers are synced.
+    pub fn blocks_to_scan(&self) -> Option<u32> {
+        let sync = self.sync_snapshot().ok()?;
+        let of = |phase| sync.phases.iter().find(move |p| p.phase == phase);
+        of(SyncPhase::Headers).filter(|p| sync.running && p.done)?;
+        let filters = of(SyncPhase::Filters)?;
+        let chain = filters.target_height? - filters.current_height?.min(filters.target_height?);
+        let wallet = |w: &WalletLoadState| {
+            let state = self.hub.wallet_state(&w.wallet_id)?;
+            Some(state.scan_target.saturating_sub(state.synced_height))
+        };
+        let states = self.wallet_load_states().ok()?;
+        let behind = states.iter().filter(|w| w.loaded).filter_map(wallet).max();
+        Some(chain.max(behind.unwrap_or(0)))
     }
 }
 

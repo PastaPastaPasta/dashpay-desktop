@@ -28,8 +28,8 @@ use crate::shell::ShellEvent;
 use crate::state::AppState;
 use answers::Answers;
 pub(crate) use rules::Choice;
-use session::Session;
 use rules::{Act, Answer, Connection, Facts, Progress};
+use session::Session;
 
 type Doing<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
 

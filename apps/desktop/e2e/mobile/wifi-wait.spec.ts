@@ -1,0 +1,107 @@
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { MAIN_PHRASE } from "../../src/fixture/vault";
+import { expectLanguagesFit } from "../languageFit";
+import { expect, test, type Page } from "./base";
+import { fixtureUrl } from "../helpers";
+import { openPhone, protectWallet, settle } from "./phone";
+
+// What a phone says around "Wait for Wi-Fi" holds its text in every shipped language, on a narrow one at a large text
+// size too. DW_LANG_SHOTS=<dir> also writes a picture per language, as languages-fit.spec.ts does.
+
+type Waits = "waits" | "paused" | "waitsLater";
+/** The app's sync waits for Wi-Fi, `how`. */
+const waitForWifi = (page: Page, how: Waits = "waits") =>
+  page.evaluate((how) => {
+    const { world, shellEvent } = window.__dwFixture!;
+    world.tools.wait = { number: 1, waits: how !== "waitsLater", paused: how === "paused", waitsLater: how === "waitsLater" };
+    shellEvent({ kind: "syncWait" });
+  }, how);
+
+interface State {
+  name: string;
+  scenario?: string;
+  extra?: string;
+  open: (page: Page) => Promise<void>;
+}
+
+const RESTORE: State[] = [
+  {
+    name: "first-used",
+    scenario: "no-wallet-mainnet",
+    open: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-first-used").waitFor();
+    },
+  },
+  {
+    name: "download",
+    scenario: "no-wallet-mainnet",
+    extra: "&metered=1",
+    open: async (p) => {
+      await p.getByTestId("onboarding-restore").tap();
+      await p.getByTestId("restore-input").fill(MAIN_PHRASE);
+      await p.getByTestId("restore-finish").tap();
+      await p.getByTestId("restore-download-text").waitFor();
+    },
+  },
+  ...(["waits", "paused", "waitsLater"] as const).map((how) => ({
+    name: `home-${how}`,
+    open: async (p: Page) => {
+      await waitForWifi(p, how);
+      await p.getByTestId("wifi-wait").waitFor();
+    },
+  })),
+];
+
+for (const state of RESTORE)
+  for (const narrow of [false, true])
+    test(`${state.name} holds every language's text${narrow ? ", 360 wide at text size 1.3" : ""}`, async ({ page }, info) => {
+      test.slow();
+      if (narrow) await page.setViewportSize({ width: 360, height: 740 });
+      await openPhone(page, state.scenario ?? "funded", "light", `${state.extra ?? ""}${narrow ? "&textScale=1.3" : ""}`, info.project.name.startsWith("android") ? "android" : "ios");
+      await state.open(page);
+      await settle(page);
+      const dir = process.env.DW_LANG_SHOTS ? join(process.env.DW_LANG_SHOTS, narrow ? "narrow" : "phone", state.name) : null;
+      if (dir) mkdirSync(dir, { recursive: true });
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined);
+    });
+
+test("the date hint pushes Continue no further than a scroll, in the longest languages at a large text size", async ({ page }, info) => {
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "no-wallet-mainnet", "light", "&textScale=1.3", info.project.name.startsWith("android") ? "android" : "ios");
+  await RESTORE[0].open(page);
+  for (const lang of ["es", "fr", "pt-BR", "ru", "uk"]) {
+    await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    const go = page.getByTestId("restore-finish");
+    await go.scrollIntoViewIfNeeded();
+    await expect(go, lang).toBeInViewport({ ratio: 1 });
+  }
+});
+
+test("a restore on mobile data asks, waits, and Home starts it on a tap", async ({ page }) => {
+  await openPhone(page, "no-wallet-mainnet", "light", "&metered=1");
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-finish").tap();
+  await expect(page.getByTestId("restore-download-text")).toContainText("Your connection may charge for data.");
+  await page.getByTestId("restore-download-wait").tap();
+  await protectWallet(page);
+  const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => ["answer_wifi", "import_wallet", "wifi_import_ended"].includes(c)));
+  expect(calls).toEqual(["answer_wifi", "import_wallet", "wifi_import_ended"]);
+  await page.getByTestId("onboarding-open").tap();
+  const row = page.getByTestId("wifi-wait");
+  await expect(row).toContainText("Waiting for Wi-Fi");
+  await page.getByTestId("wifi-wait-now").tap();
+  await expect(row).toHaveCount(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.sync.running)).toBe(true);
+});
+
+test("a computer asks nothing and shows no wait", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await waitForWifi(page);
+  await settle(page);
+  await expect(page.getByTestId("wifi-wait")).toHaveCount(0);
+});

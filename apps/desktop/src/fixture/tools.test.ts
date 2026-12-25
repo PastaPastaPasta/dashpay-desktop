@@ -142,12 +142,14 @@ describe("fixture Peers and Repair", () => {
     expect(await cmd.cancelRescan()).toBe(false);
   });
 
-  it("resets chain data only while SPV is stopped", async () => {
-    expect(await code(cmd.resetChainData())).toBe("spv_running");
-    await cmd.stopSpv();
-    expect(await cmd.spvRunning()).toBe(false);
+  it("resets chain data and goes on syncing, unless that waits for Wi-Fi", async () => {
+    await cmd.resetChainData();
+    expect([await cmd.spvRunning(), await cmd.syncWait()]).toMatchObject([true, { waits: false }]);
+    const answer = await cmd.answerWifi("wait", true);
     await cmd.resetChainData();
     await cmd.startSpv();
+    expect([await cmd.spvRunning(), await cmd.syncWait()]).toMatchObject([false, { number: answer, waits: true }]);
+    await cmd.wifiImportEnded(answer, true);
     expect(await cmd.spvRunning()).toBe(true);
   });
 

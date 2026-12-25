@@ -262,6 +262,15 @@ export const onboarding = {
     words: "Words",
     mistake: "Wrong word. Try again.",
   },
+  /** Before a restore's download over mobile data or another connection that may charge for it. */
+  download: {
+    title: "Wait for Wi-Fi?",
+    text: "Restoring may download up to {size}. Your connection may charge for data.",
+    now: "Download now",
+    wait: "Wait for Wi-Fi",
+    /** The choice could not be stored, so the restore did not begin. */
+    notKept: "Your choice couldn't be saved, so nothing was restored. Try again.",
+  },
   options: {
     custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",

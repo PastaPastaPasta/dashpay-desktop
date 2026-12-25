@@ -29,7 +29,7 @@ impl Fake {
 }
 
 fn err() -> AppError {
-    AppError::app(AppCode::Internal, "a test")
+    AppError::app(AppCode::NetworkBusy, "a test")
 }
 
 fn spend(of: &AtomicU32) -> bool {

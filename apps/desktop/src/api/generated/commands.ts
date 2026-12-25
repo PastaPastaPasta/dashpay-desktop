@@ -307,6 +307,8 @@ import type {
   SyncLoopStatus,
   SyncPassReport,
   SyncStatus,
+  SyncWait,
+  WifiAnswer,
   TaxCategoryName,
   TimedHistoryRows,
   TipAddresses,
@@ -1596,6 +1598,18 @@ export function setBirthHeight(walletId: string, height: number): Promise<null> 
  */
 export function startSpv(): Promise<null> {
   return invoke<null>("start_spv");
+}
+
+export function syncWait(): Promise<SyncWait> {
+  return invoke<SyncWait>("sync_wait");
+}
+
+export function answerWifi(answer: WifiAnswer, forImport: boolean): Promise<number> {
+  return invoke<number>("answer_wifi", { answer, forImport });
+}
+
+export function wifiImportEnded(answer: number, failed: boolean): Promise<null> {
+  return invoke<null>("wifi_import_ended", { answer, failed });
 }
 
 /**
@@ -3895,6 +3909,10 @@ export function cancelScreenScan(): Promise<null> {
   return invoke<null>("cancel_screen_scan");
 }
 
+export function deviceMetered(): Promise<boolean> {
+  return invoke<boolean>("device_metered");
+}
+
 /**
  * What the device is and what this build can do on it: the OS,
  * whether it is a phone, and a flag per native call that works here.
@@ -5809,6 +5827,9 @@ export type CommandArgs = {
   reset_chain_data: {  };
   set_birth_height: { walletId: string; height: number };
   start_spv: {  };
+  sync_wait: {  };
+  answer_wifi: { answer: WifiAnswer; forImport: boolean };
+  wifi_import_ended: { answer: number; failed: boolean };
   stop_spv: {  };
   spv_running: {  };
   spv_state: {  };
@@ -6092,6 +6113,7 @@ export type CommandArgs = {
   scan_qr_screen: {  };
   cancel_screen_scan: {  };
   device_info: {  };
+  device_metered: {  };
   device_haptic: { kind: HapticKind };
   device_share: { content: ShareContent };
   device_set_status_bar: { style: BarStyle };
@@ -6450,6 +6472,9 @@ export type CommandResults = {
   reset_chain_data: null;
   set_birth_height: null;
   start_spv: null;
+  sync_wait: SyncWait;
+  answer_wifi: number;
+  wifi_import_ended: null;
   stop_spv: null;
   spv_running: boolean;
   spv_state: SpvStateName;
@@ -6733,6 +6758,7 @@ export type CommandResults = {
   scan_qr_screen: Array<string> | null;
   cancel_screen_scan: null;
   device_info: DeviceInfo;
+  device_metered: boolean;
   device_haptic: null;
   device_share: ShareOutcome;
   device_set_status_bar: null;
@@ -7093,6 +7119,9 @@ export const COMMANDS: Record<CommandName, string> = {
   reset_chain_data: "chain",
   set_birth_height: "chain",
   start_spv: "chain",
+  sync_wait: "chain",
+  answer_wifi: "chain",
+  wifi_import_ended: "chain",
   stop_spv: "chain",
   spv_running: "chain",
   spv_state: "chain",
@@ -7376,6 +7405,7 @@ export const COMMANDS: Record<CommandName, string> = {
   scan_qr_screen: "scan",
   cancel_screen_scan: "scan",
   device_info: "device",
+  device_metered: "device",
   device_haptic: "device",
   device_share: "device",
   device_set_status_bar: "device",

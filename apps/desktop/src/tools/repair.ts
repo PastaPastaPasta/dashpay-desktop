@@ -7,7 +7,6 @@
 
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
-import { startSpvPastLock } from "../api/lockGate";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { birthHeightFor, checkpointTime, SAFETY_MARGIN_SECS } from "../onboarding/birthHeight";
@@ -46,6 +45,9 @@ export const RepairText = {
     return t("tools.repair.birthHeightInvalid");
   },
   birthHeightSaved: (h: number) => t("tools.repair.birthHeightSaved", { height: String(h) }),
+  get resetWaits() {
+    return t("tools.repair.resetWaits");
+  },
   get resetDone() {
     return t("tools.repair.resetDone");
   },
@@ -259,16 +261,14 @@ export interface StuckTopUp {
   name: string | null;
 }
 
-export type ResyncApi = Pick<Backend, "stopSpv" | "resetChainData" | "startSpv">;
+export type ResyncApi = Pick<Backend, "resetChainData">;
 
-/** "Reset chain data and resync" (D11), from Repair or Home's history-gap notice. The engine
- * resets only a stopped client; sync starts again whatever the stop or the reset did (the stop can
- * fail after SPV stopped, on a Platform drain). The first failure is the one thrown; a restart that
- * then fails too would only hide it. */
+/** "Reset chain data and resync" (D11), from Repair or Home's history-gap notice. The app stops the
+ * sync for it and lets it go on after it, whatever the reset did and whether this page is still there. */
 export function resetChainAndResync(api: ResyncApi): Promise<void> {
   let reset = resets.get(api);
   if (!reset) {
-    reset = runReset(api).finally(() => resets.delete(api));
+    reset = api.resetChainData().then(() => undefined).finally(() => resets.delete(api));
     resets.set(api, reset);
   }
   return reset;
@@ -279,17 +279,6 @@ const resets = new WeakMap<object, Promise<void>>();
 
 /** A reset of `api`'s chain data runs: its own stop of sync is not a stopped sync to read for. */
 export const resetUnderway = (api: object): boolean => resets.has(api);
-
-async function runReset(api: ResyncApi) {
-  try {
-    await api.stopSpv();
-    await api.resetChainData();
-  } catch (e) {
-    await startSpvPastLock(api).catch(() => undefined);
-    throw e;
-  }
-  await startSpvPastLock(api);
-}
 
 export type Confirmation = "resetChainData" | "dropUnconfirmed" | "resolveStuck";
 
@@ -305,8 +294,6 @@ type Api = Pick<
   | "rescan"
   | "rescanProgress"
   | "cancelRescan"
-  | "stopSpv"
-  | "startSpv"
   | "resetChainData"
   | "setBirthHeight"
   | "dropUnconfirmed"
@@ -319,7 +306,8 @@ type Api = Pick<
   | "identities"
   | "stuckShieldFundings"
   | "listWallets"
->;
+> &
+  Partial<Pick<Backend, "syncWait">>;
 
 export class RepairModel extends Model {
   state: RepairState = { kind: "idle" };
@@ -439,7 +427,8 @@ export class RepairModel extends Model {
         return { kind: "done", text: RepairText.dropped(dropped) };
       }
       await resetChainAndResync(this.api);
-      return { kind: "done", text: RepairText.resetDone };
+      const wait = await this.api.syncWait?.().catch(() => null);
+      return { kind: "done", text: wait?.waits ? RepairText.resetWaits : RepairText.resetDone };
     }, what);
   }
 

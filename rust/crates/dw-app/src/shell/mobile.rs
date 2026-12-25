@@ -593,9 +593,8 @@ async fn keep_screen(app: AppHandle<Wry>) {
         loop {
             let on = awake();
             let asked = app.clone();
-            let kept = tauri::async_runtime::spawn_blocking(move || {
-                asked.dw_device().set_keep_awake(on)
-            });
+            let kept =
+                tauri::async_runtime::spawn_blocking(move || asked.dw_device().set_keep_awake(on));
             match kept.await {
                 Ok(Ok(kept)) => {
                     screen_kept(&app, kept);

@@ -7,6 +7,10 @@ use dw_engine::{NetworkSession, SpvState};
 
 use super::{Chain, Doing, Seen};
 
+/// A block's share of what a scan downloads, as the page counts it before it
+/// asks (`BYTES_PER_BLOCK`, onboarding/birthHeight.ts).
+const BYTES_PER_BLOCK: u64 = 680;
+
 pub(crate) struct Session {
     pub session: Arc<NetworkSession>,
     /// Broadcasts that have not returned (`AppState::broadcasting`).
@@ -20,9 +24,8 @@ impl Session {
     fn busy(&self) -> bool {
         let broadcast = self.broadcasts.load(Ordering::SeqCst) > 0;
         broadcast
-            || (self.session.leases()).map_or(true, |leases| {
-                crate::api::network::flows_run(&leases)
-            })
+            || (self.session.leases())
+                .map_or(true, |leases| crate::api::network::flows_run(&leases))
     }
 }
 
@@ -36,7 +39,7 @@ impl Chain for Session {
             busy: self.busy(),
             wallets: wallets.map(|w| w.iter().map(|w| w.wallet_id.to_string()).collect()),
             scanned: self.session.wallets_scanned(),
-            left: None,
+            left: (self.session.blocks_to_scan()).map(|blocks| u64::from(blocks) * BYTES_PER_BLOCK),
         })
     }
 

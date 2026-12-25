@@ -29,6 +29,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "NetworkSession::wallets_scanned",
         "internal: the owner of the sync reads it (sync_owner)",
     ),
+    (
+        "NetworkSession::blocks_to_scan",
+        "internal: the owner of the sync reads it (sync_owner)",
+    ),
     ("Engine::new", "internal: the app creates the engine at start-up"),
     ("Engine::config", "internal: the data root is the launch's"),
     ("Engine::network_dir", "internal: a path the engine resolves; `nodeInfo.dataDir` shows the active network's"),

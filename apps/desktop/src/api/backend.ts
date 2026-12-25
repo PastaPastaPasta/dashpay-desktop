@@ -8,6 +8,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { SyncWait, WifiAnswer } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -643,7 +644,14 @@ export interface Backend {
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
   startSpv(): Promise<null>;
-  /** Deletes the headers and filters; SPV must be stopped (`spv_running`). */
+  /** Whether a phone's sync waits for Wi-Fi. */
+  syncWait(): Promise<SyncWait>;
+  /** Keeps the answer to "Wait for Wi-Fi?" until its download is through. `forImport`: an import begins only
+   * once this is back, and `wifiImportEnded` takes the number it returns. */
+  answerWifi(answer: WifiAnswer, forImport: boolean): Promise<number>;
+  /** `failed`: the import added no wallet, so its answer goes and the one before it holds again. */
+  wifiImportEnded(answer: number, failed: boolean): Promise<null>;
+  /** Stops the sync, deletes the headers and filters, and lets the sync go on, whatever the reset did. */
   resetChainData(): Promise<null>;
   /** Open wallets whose history starts before the stored block data; `null`: none, or no data yet. */
   historyGap(): Promise<WalletHistoryGap | null>;
