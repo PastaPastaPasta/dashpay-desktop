@@ -123,6 +123,7 @@ pub(crate) mod runtime;
 #[cfg(test)]
 mod runtime_tests;
 pub(crate) mod shield_drain;
+mod shield_used;
 mod shielded;
 mod shielded_bound;
 #[cfg(test)]

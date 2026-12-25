@@ -441,21 +441,23 @@ fn apply_child() {
 
 /// Killed at the apply, the lock is listed, and finishing it makes no second
 /// one. One Platform had not taken is applied, a payment to the address it was
-/// made for. One it had taken stays listed as unconfirmed, since only a proved
-/// apply settles a shield (DEC-1045), and the next shield goes through.
+/// made for. One it had taken is settled, with nothing signed: a payment only
+/// once its note shows that it arrived, and then as paid to that address. The
+/// next shield goes through in every case.
 #[test]
 #[ignore = "H-03 kill -9 matrix (nightly): cargo test -p dw-engine --lib kill9 -- --ignored --skip kill9_finding"]
 fn kill9_a_shield_killed_at_its_apply_finishes_with_the_same_lock() {
-    for (point, taken) in [
-        ("shield", true),
-        ("shield", false),
-        ("payment", true),
-        ("payment", false),
+    for (point, taken, arrived) in [
+        ("shield", true, false),
+        ("shield", false, false),
+        ("payment", true, true),
+        ("payment", true, false),
+        ("payment", false, false),
     ] {
         let (dir, lock) = kill9::killed_at(APPLY_CHILD, APPLY_ROW, point);
         let at = opened(dir.path(), false);
         let lib = library(&at);
-        let what = format!("{point}, taken: {taken}");
+        let what = format!("{point}, taken: {taken}, arrived: {arrived}");
         let pending = |lib: &Arc<FakeShielded>| {
             let (s, wallet, lib) = (Arc::clone(&at.s), at.wallet, Arc::clone(lib));
             (at.engine).block_on(async move {
@@ -473,6 +475,20 @@ fn kill9_a_shield_killed_at_its_apply_finishes_with_the_same_lock() {
         if taken {
             lib.consumed.store(true, Ordering::SeqCst);
             (lib.spent_reads.lock().unwrap()).insert(outpoint, SpentRead::Consumed);
+            if arrived {
+                let value = listed[0].duffs * 1_000 - lib.shield_fee().unwrap();
+                *lib.sent.lock().unwrap() = vec![ShieldedOutgoingNote {
+                    cmx: [6; 32],
+                    recipient: stranger().to_raw_bytes().to_vec(),
+                    value,
+                    memo: Vec::new(),
+                    block_height: 1,
+                }];
+                *lib.rows.lock().unwrap() = vec![ShieldedActivityEntry {
+                    note_cmxs: vec![[6; 32]],
+                    ..entry(Kind::Sent, value, Status::Confirmed)
+                }];
+            }
         } else {
             *lib.applies.lock().unwrap() = Some(Ok(Applied::Done));
         }
@@ -489,17 +505,32 @@ fn kill9_a_shield_killed_at_its_apply_finishes_with_the_same_lock() {
         });
         finished.unwrap_or_else(|e| panic!("{what}: {e:?}"));
         let left: Vec<_> = (pending(&lib).iter())
-            .map(|p| (p.txid.clone(), p.consumption_unknown))
+            .map(|p| (p.txid.clone(), p.consumption_unknown, p.used))
             .collect();
-        match taken {
-            true => assert_eq!(left, [(lock.clone(), true)], "{what}"),
+        match point == "payment" && taken && !arrived {
+            true => assert_eq!(left, [(lock.clone(), true, true)], "{what}"),
             false => assert!(left.is_empty(), "{what}: settled"),
+        }
+        let linked = lib.linked.lock().unwrap().clone();
+        assert_eq!(linked.len(), usize::from(arrived), "{what}");
+        if let Some((txid, row)) = linked.first() {
+            assert_eq!(*txid, outpoint.txid, "{what}");
+            let payee = stranger().to_raw_bytes().to_vec();
+            assert_eq!(row.counterparty, Some(payee), "{what}: says who was paid");
         }
         assert!(pool::next_step(&at.s, at.wallet).is_ok(), "{what}");
         assert!(lib.funded.lock().unwrap().is_empty(), "{what}: no new lock");
-        assert_eq!(*lib.applied.lock().unwrap(), [outpoint], "{what}");
-        let paid = lib.recipients.lock().unwrap().clone();
-        assert_eq!(paid, [payee.map(|_| stranger())], "{what}");
+        let (applied, paid) = (
+            lib.applied.lock().unwrap().clone(),
+            lib.recipients.lock().unwrap().clone(),
+        );
+        match taken {
+            true => assert!(applied.is_empty(), "{what}: nothing signed"),
+            false => {
+                assert_eq!(applied, [outpoint], "{what}");
+                assert_eq!(paid, [payee.map(|_| stranger())], "{what}");
+            }
+        }
         drop(lib);
         drop(at.s);
         kill9::close(at.engine);
