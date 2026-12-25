@@ -1,6 +1,8 @@
 import { useCallback, useLayoutEffect, useRef, type ReactNode } from "react";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
+import { ARM_MS } from "./arm";
+import { holdEnterRepeat } from "./sheet";
 
 /** Whether a sheet's foot can be pinned here: in a computer's window. */
 export function usePinsFeet(): boolean {
@@ -107,19 +109,24 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
     };
     // A press moves the focus, and with it the sheet, before its click: what was unseen is read as it begins.
     let pressed = false;
+    let stopped = -ARM_MS;
     const press = () => void (pressed = unseen.current && covers(el, body));
     const confirm = (e: MouseEvent) => {
-      const past = (e.detail > 0 && pressed) || (unseen.current && covers(el, body));
+      // The rest of a double click, or of a doubled Enter, is still that press.
+      const past = (e.detail > 0 && pressed) || (unseen.current && covers(el, body)) || performance.now() - stopped < ARM_MS;
       pressed = false;
       // The confirming button is a footer's last one.
       if (!past || !(e.target instanceof Element) || e.target.closest("button") !== [...el.querySelectorAll("button")].at(-1)) return;
       e.preventDefault();
       e.stopPropagation();
+      if (performance.now() - stopped >= ARM_MS) stopped = performance.now();
+      if (e.detail === 0) holdEnterRepeat();
       el.querySelector("input")?.focus();
       show();
     };
-    const leave = () => {
-      if (unseen.current && !isAbove(el, body, document.activeElement)) show();
+    const leave = ({ target }: Event) => {
+      const control = target instanceof Element ? target.closest("label, input, textarea, button, summary, a") : null;
+      if (unseen.current && !isAbove(el, body, control) && !isAbove(el, body, document.activeElement)) show();
     };
     body.addEventListener("input", typed);
     body.addEventListener("click", leave);

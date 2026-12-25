@@ -156,7 +156,7 @@ test("a key corrected after the passphrase was typed stays in view as its proble
   expect(seen.at, "where the sheet stood").toHaveLength(1);
 });
 
-for (const way of ["Enter", "a click on Send", "a click beside the choices"] as const)
+for (const way of ["Enter", "Enter twice", "a held Enter", "a click on Send", "a double click on Send", "a click beside the choices"] as const)
   test(`a key changed after the passphrase was typed is not sent past its warning: ${way} shows it`, async ({ page }) => {
     const { target, body, field, sent } = await correctKey(page);
     const before = await sent();
@@ -165,18 +165,47 @@ for (const way of ["Enter", "a click on Send", "a click beside the choices"] as 
     await page.keyboard.type("c");
     await expect(target).toBeEnabled({ timeout: 20_000 });
     await expect(page.getByTestId("mn-change-pose")).not.toBeInViewport({ ratio: 1 });
-    if (way === "Enter") await page.keyboard.press("Enter");
-    else if (way === "a click on Send") await target.click();
-    else await page.getByTestId("mn-change-keys-sheet").getByText("Signed with the owner key").click();
+    if (way.startsWith("Enter")) for (let n = way === "Enter" ? 1 : 2; n > 0; n--) await page.keyboard.press("Enter");
+    else if (way === "a held Enter") {
+      // Longer than a button takes no press after it was stopped.
+      for (let n = 0; n < 12; n++) {
+        await page.keyboard.down("Enter");
+        await page.waitForTimeout(80);
+      }
+      await page.keyboard.up("Enter");
+    } else if (way === "a click on Send") await target.click();
+    else if (way === "a double click on Send") await target.dblclick();
+    else {
+      await expect(page.locator("#mn-change-operator-title")).toBeInViewport({ ratio: 1 });
+      await page.locator("#mn-change-operator-title").click();
+    }
     await expect(page.getByTestId("mn-change-pose")).toBeInViewport({ ratio: 1 });
     await expect.poll(async () => (await foot(body)).left).toBeLessThanOrEqual(1);
     await page.waitForTimeout(300);
     expect(await sent(), "nothing was sent yet").toBe(before);
     if (way !== "a click beside the choices") await expect(field).toBeFocused();
-    // Seen, it is sent.
+    // Seen, it is sent; not by the rest of the press that was stopped.
+    await page.waitForTimeout(700);
     await target.click();
     await expect.poll(sent).toBeGreaterThan(before);
   });
+
+test("choices made one after another keep their place, and Send shows the end first", async ({ page }) => {
+  const { target, body, field } = await open(page, named("a username vote"));
+  await field.fill("d");
+  await body.evaluate((b) => void (b.scrollTop = 0));
+  // By their words, which take no focus themselves.
+  for (const words of ["Nobody gets the name", "Counted, for no one", "Nobody gets the name"]) {
+    await body.getByText(words).click();
+    await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+    expect(await body.evaluate((b) => b.scrollTop), words).toBe(0);
+  }
+  const voted = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "authorize" || c === "authorize_set").length);
+  const before = await voted();
+  await target.click();
+  await expect.poll(async () => (await foot(body)).left, "the end").toBeLessThanOrEqual(1);
+  expect(await voted(), "nothing was cast yet").toBe(before);
+});
 
 for (const [what, scenario, extra] of [["a fee to accept", "sh-together-actor-fee", ""], ["a send held without a connection", "sh-together-combined", "&offline=1"]] as const)
   test(`a shared session with ${what} leads past it to its passphrase`, async ({ page }) => {
