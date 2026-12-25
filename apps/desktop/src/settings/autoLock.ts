@@ -16,6 +16,10 @@ export const LOCK_ON_LEAVE_SECS = 1;
  * do; never on a computer. dw-app's `UiSettings::default()` (settings.rs) is the same per build. */
 export const defaultAutoLockSecs = (mobile: boolean): number | null => (mobile ? 60 : null);
 
+/** While a phone's screen is kept on for a long catch-up, it never sleeps, so nothing leaves the
+ * app when its user does: without a touch for the Auto-Lock time, and at least this long, it locks. */
+export const AWAKE_LOCK_MIN_SECS = 60;
+
 /** A wall clock this far behind the last input was set back (an NTP step is smaller): the lock is due. */
 export const CLOCK_BACK_MS = 5_000;
 

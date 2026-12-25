@@ -6793,6 +6793,20 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-medium-weight);
 }
 
+/* A phone's "When did you first use this wallet?": the date and, once there is one, the way back to none. */
+.first-used-field {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+.first-used-field > .select-trigger {
+  flex: 1;
+  min-width: 0;
+}
+.first-used-field > [data-hidden] {
+  visibility: hidden;
+}
+
 .scan-date {
   display: contents;
 }
