@@ -1,5 +1,5 @@
 import { comingCovers, resetFunding, runFunding } from "../screens/giftCards/funding";
-import { forgetScanned, walletScanned } from "./walletScanned";
+import { forgetScanned, readScanned } from "./walletScanned";
 import { unsentKeeper, unsentOf } from "../screens/pay/unsent";
 import { QueryClient, QueryObserver } from "@tanstack/react-query";
 import { clearMocks } from "@tauri-apps/api/mocks";
@@ -406,8 +406,11 @@ describe("event bridge", () => {
     expect(unsentOf("b")).toBeNull();
   });
 
+  /** Whether `walletId` is known to be scanned, its scan at `height` and the network not caught up. */
+  const known = (walletId: string, height: number, caughtUp = false) =>
+    readScanned({ syncStatus: async () => ({ caughtUp, tipHeight: caughtUp ? height : height + 1 }) as SyncStatus, walletScanHeight: async () => height }, walletId);
+
   it("a removed wallet's Dash on its way and its finished scan go with it", async () => {
-    const lands = (walletId: string) => walletScanned(walletId, { caughtUp: true, tipHeight: 100 }, 100);
     const funded = (walletId: string) =>
       runFunding(
         { syncStatus: async () => ({ caughtUp: true, tipHeight: 100 }), walletScanHeight: async () => 100, shieldedMove: async () => ({ view: { state: "done" } }) } as never,
@@ -417,7 +420,7 @@ describe("event bridge", () => {
       ).catch(() => undefined);
     const covers = (walletId: string) => comingCovers(walletId, { needed: 1_000n, available: 0n, quoted: true });
     for (const w of ["a", "b"]) {
-      expect(lands(w)).toBe(true);
+      expect(await known(w, 100, true)).toBe(true);
       await funded(w);
       expect(covers(w)).toBe(true);
     }
@@ -426,11 +429,14 @@ describe("event bridge", () => {
     await bridged(fake, new QueryClient(), "testnet");
     emit({ kind: "walletRemoved", network: "testnet", walletId: "a" });
     expect([covers("a"), covers("b")]).toEqual([false, true]);
-    const behind = (walletId: string) => walletScanned(walletId, { caughtUp: false, tipHeight: 101 }, 100);
-    expect([behind("a"), behind("b")]).toEqual([false, true]);
+    expect([await known("a", 100), await known("b", 100)]).toEqual([false, true]);
     // A network that closes and opens again scans anew; the Dash moved in it is still on its way.
     emit({ kind: "sessionClosed", network: "testnet" });
-    expect([behind("b"), covers("b")]).toEqual([false, true]);
+    expect([await known("b", 100), covers("b")]).toEqual([false, true]);
+    // Dropped events may have been a wallet that went and was restored.
+    expect(await known("b", 100, true)).toBe(true);
+    emit({ kind: "eventsOverflowed" } as AppEvent);
+    expect(await known("b", 100)).toBe(false);
     resetFunding();
   });
 
@@ -447,12 +453,13 @@ describe("event bridge", () => {
     emit({ kind: "sync", network: "testnet", status });
     await vi.waitFor(() => expect(walletScanHeight).toHaveBeenCalledTimes(2));
     await Promise.resolve();
+    expect([await known("a", 100), await known("b", 5)]).toEqual([true, false]);
+    // A rescan with no payment open is noticed: past the old height again, it is still not done.
+    heights.a = 40;
     emit({ kind: "sync", network: "testnet", status: { ...status, caughtUp: false } });
-    expect(["a", "b"].map((w) => walletScanned(w, { caughtUp: false, tipHeight: 101 }, heights[w]))).toEqual([true, false]);
-    // Known once, a wallet is not read again.
-    emit({ kind: "sync", network: "testnet", status });
-    await vi.waitFor(() => expect(walletScanHeight).toHaveBeenCalledTimes(3));
-    expect(walletScanHeight).toHaveBeenLastCalledWith("b");
+    await vi.waitFor(() => expect(walletScanHeight).toHaveBeenCalledTimes(4));
+    await Promise.resolve();
+    expect(await known("a", 120)).toBe(false);
     forgetScanned();
   });
 

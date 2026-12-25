@@ -60,6 +60,15 @@ export function coinsPay(duffs: number[], amount: number, outputs: number): bool
   return worth.slice(0, MAX_INPUTS).reduce((sum, d) => sum + d, 0) >= amount + outputs * OUTPUT_FEE + 10 * FEE_PER_BYTE;
 }
 
+/** How many of coins of `duffs` one payment spends beside `landing` more, and what the rest of them hold: all of
+ * them, or where that is over the limit, those that bring more than they cost. `null` where that is over it too. */
+function spends(duffs: number[], landing: number): { coins: number; left: number } | null {
+  if (duffs.length + landing <= MAX_INPUTS) return { coins: duffs.length, left: 0 };
+  const worth = duffs.filter((d) => d > INPUT_FEE);
+  const total = (of: number[]) => of.reduce((sum, d) => sum + d, 0);
+  return worth.length + landing <= MAX_INPUTS ? { coins: worth.length, left: total(duffs) - total(worth) } : null;
+}
+
 /** How many quotes size the move: a flat fee on the way is covered by the second. */
 const QUOTE_ROUNDS = 4;
 
@@ -300,9 +309,13 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   const unnamed = own && named.needed === BigInt(amount);
   const held = own || (landing > 0 && named.available > 0n) ? await spendableCoins(api, walletId).catch(() => null) : [];
   if (unnamed && held === null) return null;
-  const coins = unnamed ? held!.length : 0;
   /** The shortfall when the move lands as `landing` coins: each is an input of the payment. */
-  const shortWith = (landing: number): Shortfall => ({ ...named, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) });
+  const shortWith = (landing: number): Shortfall => {
+    const spent = own && held ? spends(held, landing) : null;
+    const coins = unnamed ? (spent?.coins ?? held!.length) : 0;
+    const available = named.available - BigInt(spent?.left ?? 0);
+    return { ...named, available: available > 0n ? available : 0n, needed: named.needed + BigInt(feeBeyondRoom(coins + landing, 1 + spec.more.length)) };
+  };
   let short = shortWith(Math.max(landing, 1));
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
@@ -324,7 +337,7 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
     return rest();
   });
   // Refused before anything moves: the payment could not spend that many coins.
-  if (!move || (own ? held.length : 0) + landing + move.quote.transitions > MAX_INPUTS) return null;
+  if (!move || !spends(own ? held : [], landing + move.quote.transitions)) return null;
   await refuseUnscanned(api, walletId);
   return fundedEstimate(amount, short, move, mixed, onWay, ofOrder);
 }
@@ -480,10 +493,10 @@ async function readAdds(api: AddsApi, walletId: string, alone: boolean): Promise
   const most = BigInt((await api.shieldedMost(walletId, "core")).whole) / CREDITS_PER_DUFF;
   if (most <= 0n) return 0;
   const { expectedDuffs, transitions } = await api.shieldedMoveQuote(walletId, "core", String(most * CREDITS_PER_DUFF));
-  const coins = (alone ? 0 : (await spendableCoins(api, walletId)).length) + transitions;
-  if (coins > MAX_INPUTS) return 0;
+  const spent = spends(alone ? [] : await spendableCoins(api, walletId), transitions);
+  if (!spent) return 0;
   // Each transition's arrival is rounded down to a duff on its own, so a move sized for the same Dash can need a duff more for each.
-  return Math.max(0, (expectedDuffs ?? 0) - transitions - FEE_ROOM - feeBeyondRoom(coins));
+  return Math.max(0, (expectedDuffs ?? 0) - transitions - FEE_ROOM - feeBeyondRoom(spent.coins + transitions) - spent.left);
 }
 
 /** What Shielded can put into one payment at most, in duffs, on top of all the Dash wallet holds or `alone`: what

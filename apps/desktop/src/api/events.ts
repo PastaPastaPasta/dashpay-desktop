@@ -289,6 +289,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       forgetUnsent();
       forgetScanned();
     }
+    // What was lost may be a wallet that went and was restored.
+    if (event.kind === "eventsOverflowed") forgetScanned();
     // A notice's detail can name a wallet or an asset lock: not while locked.
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
     if (event.kind === "notice" && event.code === "backupFailed") showShellToast(t("settings.backups.automaticFailed.toast"));

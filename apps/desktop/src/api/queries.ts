@@ -12,7 +12,7 @@ import { freshLockStatus, lockGeneration, seedLockStatus } from "./lockGate";
 import { creditsToDuffs, fundAmount } from "./pending";
 import { withShieldedMoves } from "../history/shieldedMoves";
 import { isRestored } from "./storeOpen";
-import { walletScanned } from "./walletScanned";
+import { askScanned } from "./walletScanned";
 import { feedSync, rawSync, readTicket, useRawSync, useShownSync } from "./syncDisplay";
 import { shieldedRead } from "../shielded/arrivals";
 import { applyOptimisticShielded, endShieldedRefresh, onOptimisticShieldedChange, shieldedEstimate, type ShieldedEstimate, optimisticShieldedMove, type OptimisticShieldedMove, type ShieldedRequest } from "../shielded/flow";
@@ -808,11 +808,13 @@ export function scanHeightsStale(owner: object) {
 
 /** The scan-height query function: if a sync event invalidates scan heights while this read is in
  * flight, schedules one trailing invalidation once it settles (exported for unit tests). */
-export function scanHeightFetcher(b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) {
+export const scanHeightFetcher = (b: Pick<Backend, "walletScanHeight">, walletId: string, invalidate: () => void) => overtakenFetcher(b, () => b.walletScanHeight(walletId), invalidate);
+
+function overtakenFetcher<T>(b: object, read: () => Promise<T>, invalidate: () => void) {
   return async ({ signal }: { signal?: AbortSignal }) => {
     const asked = scanStale.get(b) ?? 0;
     try {
-      return await b.walletScanHeight(walletId);
+      return await read();
     } finally {
       if (!signal?.aborted && (scanStale.get(b) ?? 0) !== asked) setTimeout(invalidate, 0);
     }
@@ -832,13 +834,19 @@ export function useWalletScanHeight(walletId: string) {
   });
 }
 
-/** Whether this wallet's scan has reached the tip (walletScanned.ts); `undefined` while it is being read. */
+/** Whether this wallet's scan has reached the tip (walletScanned.ts), read again at each sync event as its scan height
+ * is; `undefined` while it is first read. */
 export function useWalletScanned(walletId: string, wanted = true): boolean | undefined {
-  const sync = useSyncStatus();
-  const scan = useWalletScanHeight(walletId);
-  const scanned = walletScanned(walletId, sync.raw, scan.data);
-  if (!wanted) return undefined;
-  return scanned || !((sync.raw == null && !sync.isError) || scan.isPending) ? scanned : undefined;
+  const b = useBackend();
+  const client = useQueryClient();
+  const queryKey = [...keys.scanHeight(walletId), "scanned"];
+  const scanned = useQuery({
+    queryKey,
+    queryFn: overtakenFetcher(b, () => askScanned(b, walletId), () => void client.invalidateQueries({ queryKey })),
+    enabled: wanted,
+    retry: false,
+  });
+  return wanted ? (scanned.data ?? (scanned.isError ? false : undefined)) : undefined;
 }
 
 /** Whether this wallet's empty lists are final (`catchUpArrival`), whether its row list is caught up
