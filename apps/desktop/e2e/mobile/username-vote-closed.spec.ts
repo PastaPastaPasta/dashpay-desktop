@@ -2,7 +2,7 @@ import { setDash, setShielded, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedAfterAReload, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesOnAReviewedName, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -161,6 +161,26 @@ for (const [way, { scenario, name, paid }] of Object.entries(WAYS)) {
     await mayBeSentStays(page, press(page), pay(page), paid === null ? "register_name" : "start_registration", true);
   });
 
+  test(`after what may have been sent ${way} and a reload, a refused start says nothing of money`, async ({ page }, info) => {
+    if (paid === null) info.annotations.push(UNNAMED);
+    const open = async () => {
+      await openPhone(page, scenario, "light", "", osOf(info.project.name));
+      await name(page);
+    };
+    await open();
+    await closedAfterAReload(page, press(page), pay(page), paid === null ? "register_name" : "start_registration", open);
+  });
+
+  if (paid !== null)
+    for (const pressed of [false, true])
+      test(`a vote that closes on Confirm for the name of an identity paid ${way} says nothing of money, ${pressed ? "a start refused" : "nothing pressed"}`, async ({ page }, info) => {
+        info.annotations.push(UNNAMED);
+        await openPhone(page, scenario, "light", "", osOf(info.project.name));
+        await name(page);
+        await start(page);
+        await closesOnAReviewedName(page, press(page), pay(page), pressed);
+      });
+
   test(`an answer after a refusal ${way} decides even if it is the one from before`, async ({ page }, info) => {
     if (paid === null) info.annotations.push(UNNAMED);
     await openPhone(page, scenario, "light", "", osOf(info.project.name));
@@ -183,6 +203,23 @@ test("a name nobody new gets stays so on the payment step, and the focus goes to
   await page.getByTestId("registration-next").tap();
   await expect(page.getByTestId("registration-pay-with")).toBeVisible();
   await goneAtThePaymentStep(page, press(page));
+});
+
+test("a vote that closes under the choice of what pays takes it away, and the focus goes to Confirm's title", async ({ page }, info) => {
+  await openPhone(page, "dashpay-no-identity", "light", "", osOf(info.project.name));
+  await WAYS["of a new identity"].name(page);
+  await voteIs(page, "wilma", "open");
+  await page.getByTestId("registration-name-field").fill("wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await page.getByTestId("registration-next").tap();
+  await page.getByTestId("instant-offer-decline").tap();
+  await page.getByTestId("registration-source").tap();
+  await expect(page.getByTestId("registration-source-sheet")).toBeVisible();
+  await voteIs(page, "wilma", "closed");
+  await namesChanged(page);
+  await expect(page.getByTestId("registration-source-sheet")).toHaveCount(0);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-confirm").getByRole("heading", { level: 2 })).toBeFocused();
 });
 
 for (const later of [false, true])

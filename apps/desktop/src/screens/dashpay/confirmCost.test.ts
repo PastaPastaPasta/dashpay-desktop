@@ -145,11 +145,11 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
   });
 
   it.each([...CASES, { who: "invitation", mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])(
-    "$who: once the vote is closed, says nothing was paid and offers another username in place of paying",
+    "$who: once the vote is closed, says so with no word of money and offers another username in place of paying",
     ({ mode, source, quote }) => {
       mock.quote = quote;
       const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null });
-      expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
+      expect(html).toContain(">The vote on this username is closed. Choose another one.<");
       expect(html).toMatch(/data-testid="registration-choose-another"[^>]*>Choose another username</);
       expect(html).not.toContain(`data-testid="registration-pay"`);
       for (const gone of ["registration-confirm-contested", "claim-paid", "claim-recipient"]) expect(html, gone).not.toContain(gone);
@@ -158,7 +158,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
   );
 
   it.each([
-    ["name.contest_open", "The vote on this username is closed. Nothing was paid. Choose another one."],
+    ["name.contest_open", "The vote on this username is closed. Choose another one."],
     ["name.taken", "Username taken. Choose another one."],
     ["name.locked", "This username is blocked. Choose another one."],
   ])("a start refused with %s leaves nothing to pay with, whatever pays", (code, text) => {
@@ -166,6 +166,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
       mock.quote = quote;
       const html = confirm(mode, source, { code, message: "", data: null });
       expect(html).toContain(`>${text}<`);
+      expect(html).not.toContain("othing was paid");
       expect(html).toContain('data-testid="registration-choose-another"');
       for (const gone of ["registration-pay", "registration-cost", "claim-paid"]) expect(html, gone).not.toContain(`data-testid="${gone}"`);
     }
@@ -183,7 +184,7 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
         expect(sent.match(/role="alert"/g)).toHaveLength(1);
         expect(sent).not.toContain('data-testid="registration-pay"');
         expect(sent).toContain('data-testid="registration-choose-another"');
-        // One known to come before a payment says no more than the closed vote does: nothing was pressed since it closed.
+        // One known to come before a payment says no more than the closed vote does.
         const unpaid = confirm(mode, source, { code: "vault.locked", message: "", data: null });
         expect(unpaid.match(/data-testid="registration-(error|vote-closed)"/g)).toEqual(['data-testid="registration-error"']);
         for (const html of [unpaid, confirm(mode, source)]) {
@@ -233,15 +234,14 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     const temporary = "temporary" in more ? more.temporary : null;
     expect(confirm(mode, source, null, temporary)).toContain(`data-testid="${says}"`);
     const html = confirm(mode, source, { code: "name.contest_open", message: "", data: null }, temporary);
-    expect(html).toContain(">The vote on this username is closed. Nothing was paid. Choose another one.<");
+    expect(html).toContain(">The vote on this username is closed. Choose another one.<");
     for (const gone of ["registration-shortfall", "registration-shielded-block", "registration-quote-failed", "registration-top-up", "registration-cost", "registration-from", "registration-pay-with"])
       expect(html, gone).not.toContain(`data-testid="${gone}"`);
-    // The network's own answer, with no start refused, leaves out what was paid: no window knows all that was pressed.
-    const unasked = html.replace(" Nothing was paid.", "");
+    // The network's own answer says the same, with no start refused.
     mock.voteClosed = "name.contest_open";
-    expect(confirm(mode, source, null, temporary)).toBe(unasked);
+    expect(confirm(mode, source, null, temporary)).toBe(html);
     // The refusal that was there first says less.
-    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(unasked);
+    expect(confirm(mode, source, { code: "platform.insufficient_credits", message: "", data: { kind: "credits", needed: "9", available: "1" } }, temporary)).toBe(html);
   });
 
   it("a start under way decides itself: Confirm stays as it is until it answers", () => {

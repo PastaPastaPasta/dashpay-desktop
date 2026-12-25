@@ -96,15 +96,14 @@ export function InstantConfirmation({ label }: { label: string | null }) {
   return <p className="registration-line verbatim" data-testid="registration-confirm-instant">{INSTANT_COPY.confirm(label)}</p>;
 }
 
-/** The last call's refusal (`error`: another one; a vote closed with nothing pressed says nothing of money); a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
+/** The last call's refusal (`error`: another one); a claim's (`claim`, DP5-03 C12) in its own words, and one paid from
  * the Platform balance (`fromPlatform`: the wizard's source, or the row's) in that balance's. */
 export function ErrorLine({ wiz, inputs, error = wiz.error, claim = false, fromPlatform = wiz.fromPlatform }: { wiz: RegistrationWizard; inputs: StatusInputs; error?: unknown; claim?: boolean; fromPlatform?: boolean }) {
   useT();
   if (error === null) return null;
-  const unpaid = !hasCode(error, "name.contest_open") || wiz.refusedUnpaid("name.contest_open");
   return (
     <p className="registration-error" role="alert" data-testid="registration-error">
-      {!unpaid ? t("dashpay.registration.availability.voteClosed") : claim || wiz.mode.kind === "invitation" ? claimErrorText(error, inputs.amount) : startErrorText(error, inputs.amount, inputs.discreet, fromPlatform, wiz.identityOnly)}
+      {claim || wiz.mode.kind === "invitation" ? claimErrorText(error, inputs.amount) : startErrorText(error, inputs.amount, inputs.discreet, fromPlatform, wiz.identityOnly)}
     </p>
   );
 }
@@ -307,7 +306,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         onSubmit={(e) => {
           e.preventDefault();
           if (!mayGo || waitingForSync) return;
-          // Whether a vote still takes anyone new is asked once more; an ordinary name the start checks itself.
+          // Whether a vote still takes anyone new is asked once more. Another name is not asked about, here or by the start.
           if (check?.contested) void askAgain("next");
           else wiz.next();
         }}
@@ -704,14 +703,14 @@ export function useStepVote(wiz: RegistrationWizard, walletId: string, network: 
   return { voteFor: vote.left, closed };
 }
 
-/** Why nobody pays for this name any more, with "Nothing was paid" only as the answer to a press (`ErrorLine`). Beside an
- * error that may mean a payment it says nothing of money, and that error stays the one alert. */
+/** Why nobody pays for this name any more, with no word of money. An error that may mean a payment stays the one alert
+ * beside it. */
 export function VoteClosedLine({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
   const refusal = { code: closed, message: "", data: null } satisfies AppError;
   if (wiz.sent === null) return <ErrorLine wiz={wiz} inputs={inputs} error={refusal} />;
   return (
     <p className="registration-error" role="status" data-testid="registration-vote-closed">
-      {closed === "name.contest_open" ? t("dashpay.registration.availability.voteClosed") : startErrorText(refusal, inputs.amount)}
+      {startErrorText(refusal, inputs.amount)}
     </p>
   );
 }
@@ -800,7 +799,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
         </div>
       )}
-      {compact && !closed && (wiz.mode.kind === "core" ? <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} /> : <FromRow value={t("dashpay.credits.title")} />)}
+      {compact && !closed && (wiz.mode.kind === "core" ? <PayWithRow wiz={wiz} walletId={walletId} inputs={inputs} network={network} title={title} /> : <FromRow value={t("dashpay.credits.title")} />)}
       {waitingForSync && !closed && (
         <p className="registration-line registration-sync-wait" id={`${id}-sync-wait`} role="note" data-testid="registration-sync-wait">
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
@@ -1187,8 +1186,9 @@ function ClosedSource({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs
 }
 
 /** The fee screen's "Pay with" on a phone, which skipped the source step: the source chosen, and a
- * sheet to change it. Platform is offered only when it can pay; a source this network lacks is not shown. */
-function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
+ * sheet to change it. Platform is offered only when it can pay; a source this network lacks is not shown. `title`: where
+ * the focus goes when the vote closes under the sheet and takes the row with it. */
+function PayWithRow({ wiz, walletId, inputs, network, title }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo; title: RefObject<HTMLElement | null> }) {
   useT();
   const id = useId();
   const { rows } = usePaySources(walletId, inputs, network, wiz.identityOnly);
@@ -1201,7 +1201,7 @@ function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizar
   if (!drawn) return <FromRow value={paidFrom} />;
   return (
     <InsetGroup className="registration-pay-with-row ph-group">
-      <FoldOnPhone title={PAY_WITH_COPY.title} value={paidFrom} testId="registration-source" rowRef={row} disabled={wiz.running !== null}>
+      <FoldOnPhone title={PAY_WITH_COPY.title} value={paidFrom} testId="registration-source" rowRef={row} returnFocus={() => (row.current ? null : title.current)} disabled={wiz.running !== null}>
         {(close) => (
           <fieldset className="topup-choices pay-with-sources" aria-label={PAY_WITH_COPY.title}>
             {offered.map((r) => (

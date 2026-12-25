@@ -335,7 +335,7 @@ export async function refusedThenAnother(page: Page, press: Press, pay: () => Pr
   };
   await voteIs(page, "wilma", "open");
   await type(page, "wilma");
-  for (const [now, text, said] of [["taken", TAKEN, "Username taken"], ["closed", NOTHING_PAID, CLOSED], ["blocked", BLOCKED, "This username is blocked"]] as const) {
+  for (const [now, text, said] of [["taken", TAKEN, "Username taken"], ["closed", CLOSED, CLOSED], ["blocked", BLOCKED, "This username is blocked"]] as const) {
     await toConfirm();
     await voteIs(page, "wilma", now);
     const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability", undefined, true));
@@ -356,7 +356,7 @@ export async function refusedThenAnother(page: Page, press: Press, pay: () => Pr
   await toConfirm();
   await voteIs(page, "wilma", "closed");
   await pay();
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   await voteIs(page, "wilma", "open");
   await namesChanged(page);
   const asBefore = async () => {
@@ -377,7 +377,7 @@ const MAY_BE_SENT = "It may have been sent. Check Activity before you try again.
 
 /** What was sent from Confirm may have been paid for: that stays on screen, as the one alert, whatever becomes of the vote,
  * and nothing there says that nothing was paid. It goes where it always did, as Confirm is left for the name; that nothing
- * was paid isn't said for this name after it either. `fit`: in every language, too. From the name step. */
+ * was paid is not said after it either. `fit`: in every language, too. From the name step. */
 export async function mayBeSentStays(page: Page, press: Press, pay: () => Promise<void>, command: "register_name" | "start_registration", fit = false) {
   const confirm = page.getByTestId("registration-confirm");
   const error = page.getByTestId("registration-error");
@@ -453,6 +453,54 @@ export async function mayBeSentStays(page: Page, press: Press, pay: () => Promis
   }
 }
 
+/** A press may have paid, and the page is loaded anew (`reopen`, to the name step again), which knows of no press: a start
+ * then refused for the closed vote says nothing of money. From the name step. */
+export async function closedAfterAReload(page: Page, press: Press, pay: () => Promise<void>, command: "register_name" | "start_registration", reopen: () => Promise<void>) {
+  const toConfirm = async () => {
+    await voteIs(page, "wilma", "open");
+    await type(page, "wilma");
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await press("registration-next");
+    await press("instant-offer-decline");
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  };
+  await toConfirm();
+  await page.evaluate((c) => window.__dwFixture!.fail(c, "artifact"), command);
+  await pay();
+  await expect(page.getByTestId("registration-error")).toHaveText(MAY_BE_SENT);
+  await reopen();
+  await toConfirm();
+  await voteIs(page, "wilma", "closed");
+  await pay();
+  await saysClosedAlone(page);
+}
+
+/** Confirm says that the vote is closed, and nothing of money. */
+async function saysClosedAlone(page: Page) {
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-confirm")).not.toContainText("othing was paid");
+  await expect(page.getByTestId("registration-pay")).toHaveCount(0);
+}
+
+/** The registration just started paid for its identity, whose balance was then too small for the name: "Review username"
+ * opens Confirm for it, where the vote closes, with nothing pressed (`pressed` false) or before the start. What the
+ * identity cost was paid. */
+export async function closesOnAReviewedName(page: Page, press: Press, pay: () => Promise<void>, pressed: boolean) {
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const row = () => f.world.dashpay.registrations.at(-1)!;
+    while (row().identity === null && f.advanceRegistration(row().draft));
+    f.failRegistration(row().draft, "platform.insufficient_credits", false);
+  });
+  await voteIs(page, "wilma", "open");
+  await press("registration-reviewName");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await voteIs(page, "wilma", "closed");
+  if (pressed) await pay();
+  else await namesChanged(page);
+  await saysClosedAlone(page);
+}
+
 /** The network's next answer after a refusal is word for word the one from before it: Confirm is as it was, with nothing
  * else pressed or heard. From the name step. */
 export async function theSameAnswerDecidesToo(page: Page, press: Press, pay: () => Promise<void>) {
@@ -469,7 +517,7 @@ export async function theSameAnswerDecidesToo(page: Page, press: Press, pay: () 
   }, plain("wilma"));
   const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability", undefined, true));
   await pay();
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   await expect(page.getByTestId("registration-pay")).toHaveCount(0);
   await held.evaluate((f) => f());
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
@@ -797,7 +845,7 @@ export async function closesAtConfirm(page: Page, name: string, press: (testId: 
     return [dashpay.registrations.length, dashpay.assetLocks];
   }, name);
   await pay();
-  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-error")).toHaveText(CLOSED);
   await expect(page.getByTestId("registration-pay")).toHaveCount(0);
   for (const gone of ["registration-confirm-contested", "registration-cost", "registration-from"]) await expect(page.getByTestId(gone)).toHaveCount(0);
   await expect.poll(() => hiddenLines(page, "registration-error")).toEqual([]);

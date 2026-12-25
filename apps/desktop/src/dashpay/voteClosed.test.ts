@@ -142,15 +142,15 @@ describe("an answer that came after the vote closed, and still says open", () =>
   });
 });
 
-describe("a refusal before anything is paid", () => {
-  it("Confirm says so, whatever pays", () => {
+describe("a refusal for the closed vote", () => {
+  it("says nothing of money on Confirm, whatever pays", () => {
     const e = error("name.contest_open");
-    for (const fromPlatform of [false, true]) expect(startErrorText(e, amount, false, fromPlatform)).toBe(NOTHING_PAID);
-    expect(claimErrorText(e, amount)).toBe(NOTHING_PAID);
+    for (const fromPlatform of [false, true]) expect(startErrorText(e, amount, false, fromPlatform)).toBe(CLOSED);
+    expect(claimErrorText(e, amount)).toBe(CLOSED);
     expect(startErrorText(error("platform.unavailable"), amount)).toBe("Could not reach the Dash network. Try again.");
   });
 
-  it("a registration that waited says why it stopped, and offers another username", () => {
+  it("a registration that waited says why it stopped, with nothing paid, and offers another username", () => {
     const why = {
       "name.contest_open": NOTHING_PAID,
       "name.taken": "This username was taken. Nothing was paid.",

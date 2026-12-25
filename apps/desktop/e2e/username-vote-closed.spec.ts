@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedAfterAReload, closedOnTheNameStep, closedOutlivesAHangingRead, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesOnAReviewedName, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -148,6 +148,12 @@ for (const [who, way] of Object.entries(WAYS)) {
     expect(errors).toEqual([]);
   });
 
+  test(`after what may have been sent and a reload, a refused start says nothing of money ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await closedAfterAReload(page, press(page), pay(page), way.paid === null ? "register_name" : "start_registration", async () => void (await open(page, way)));
+    expect(errors).toEqual([]);
+  });
+
   test(`an answer after a refusal decides even if it is the one from before ${who}`, async ({ page }) => {
     const errors = await open(page, way);
     await theSameAnswerDecidesToo(page, press(page), pay(page));
@@ -161,6 +167,14 @@ for (const [who, way] of Object.entries(WAYS)) {
       await stopsBeforePaying(page, press(page));
       expect(errors).toEqual([]);
     });
+
+    for (const pressed of [false, true])
+      test(`a vote that closes on Confirm for a paid identity's name says nothing of money, ${pressed ? "a start refused" : "nothing pressed"}, ${who}`, async ({ page }) => {
+        const errors = await open(page, way);
+        await start(page);
+        await closesOnAReviewedName(page, press(page), pay(page), pressed);
+        expect(errors).toEqual([]);
+      });
 
     test(`a vote that closed after the payment says where it is, and its identity takes another name ${who}`, async ({ page }) => {
       const errors = await open(page, way);

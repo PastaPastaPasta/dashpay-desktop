@@ -696,7 +696,8 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
   if (hasCode(e, "name.taken")) return t("dashpay.registration.startError.taken");
   if (hasCode(e, "name.locked")) return t("dashpay.registration.startError.locked");
   if (hasCode(e, "name.invalid")) return t("dashpay.registration.startError.invalid");
-  if (hasCode(e, "name.contest_open")) return t("dashpay.registration.startError.contestOpen");
+  // No word of money: no window knows every press before this one, or what an identity it reviews was paid for.
+  if (hasCode(e, "name.contest_open")) return t("dashpay.registration.availability.voteClosed");
   if (hasCode(e, "platform.unavailable") || hasCode(e, "platform.timeout")) return t("dashpay.registration.startError.unreachable");
   if (hasCode(e, "platform.context_unavailable")) return t("dashpay.registration.startError.notSynced");
   if (hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only") || hasCode(e, "platform.signer_unavailable")) return t("dashpay.registration.startError.unlock");

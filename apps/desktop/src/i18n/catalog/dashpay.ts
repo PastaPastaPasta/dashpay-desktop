@@ -631,7 +631,7 @@ export const dashpay = {
       taken: "Username taken. Choose another one.",
       locked: "This username is blocked. Choose another one.",
       invalid: "This username is not valid.",
-      /** Also for a registration that stopped before it paid. */
+      /** Only for a registration that waited and stopped before it paid, by its own record. */
       contestOpen: "The vote on this username is closed. Nothing was paid. Choose another one.",
       unreachable: "Could not reach the Dash network. Try again.",
       unlock: "Unlock the wallet and try again.",
