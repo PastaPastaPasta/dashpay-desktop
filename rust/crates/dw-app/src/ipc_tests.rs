@@ -3162,7 +3162,7 @@ fn an_answer_about_wifi_is_kept_and_taken_back_and_a_computer_never_waits() {
     demo.ok("create_wallet", json!({ "wordCount": 12 }));
     demo.ok("start_spv", json!({}));
     let kept = || {
-        let file = format!("wifi-answer-{}.json", demo.active());
+        let file = format!("wifi-answer-{}.json", demo.active().as_str().unwrap());
         std::fs::read_to_string(demo.data_root().join(file)).ok()
     };
     let answer = |answer: &str, for_import: bool| {

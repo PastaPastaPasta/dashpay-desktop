@@ -3,7 +3,6 @@ import { join } from "node:path";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { expectLanguagesFit } from "../languageFit";
 import { expect, test, type Page } from "./base";
-import { fixtureUrl } from "../helpers";
 import { openPhone, protectWallet, settle } from "./phone";
 
 // What a phone says around "Wait for Wi-Fi" holds its text in every shipped language, on a narrow one at a large text
@@ -90,18 +89,9 @@ test("a restore on mobile data asks, waits, and Home starts it on a tap", async 
   await protectWallet(page);
   const calls = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => ["answer_wifi", "import_wallet", "wifi_import_ended"].includes(c)));
   expect(calls).toEqual(["answer_wifi", "import_wallet", "wifi_import_ended"]);
-  await page.getByTestId("onboarding-open").tap();
   const row = page.getByTestId("wifi-wait");
   await expect(row).toContainText("Waiting for Wi-Fi");
   await page.getByTestId("wifi-wait-now").tap();
   await expect(row).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.world.sync.running)).toBe(true);
-});
-
-test("a computer asks nothing and shows no wait", async ({ page }) => {
-  await page.goto(fixtureUrl("funded", "light"));
-  await page.getByTestId("hero").waitFor();
-  await waitForWifi(page);
-  await settle(page);
-  await expect(page.getByTestId("wifi-wait")).toHaveCount(0);
 });
