@@ -237,7 +237,7 @@ test.describe("Repair", () => {
     await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.fundUnknown = "uncounted"));
     await tools(page, "repair");
     const row = page.getByTestId("repair-stuck-paddr/0/funding");
-    await expect(row).toContainText("Repair can't send these coins back yet: The wallet doesn't count them yet. Restart DashPay Desktop so that it does. Check again later.");
+    await expect(row).toContainText("Repair can't send these coins back yet: The wallet doesn't count one or more of them yet. Restart DashPay Desktop so that it does. Check again later.");
     await expect(row.getByRole("button")).toBeDisabled();
   });
 

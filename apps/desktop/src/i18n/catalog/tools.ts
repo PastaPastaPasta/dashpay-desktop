@@ -342,7 +342,8 @@ export const tools = {
       ownLockUnconfirmed: "Its own payment isn't confirmed yet.",
       coinsChecked: "Its payment was stopped, and DashPay Desktop is checking whether its coins can be used again.",
       lockInputsSpent: "The coins this move spent are already spent.",
-      coinsUncounted: "The wallet doesn't count them yet. Restart DashPay Desktop so that it does.",
+      /** One or more, as another of them may be spent for good. */
+      coinsUncounted: "The wallet doesn't count one or more of them yet. Restart DashPay Desktop so that it does.",
       unattributedLock: "A payment of this wallet may be this move's, and it is not matched to it.",
       noKnownLock: "No payment of this move is known, so nothing shows which coins to send back.",
       coinsHeld: "A coin it would send back is locked or in use by another action.",
@@ -371,7 +372,7 @@ export const tools = {
       spendUnsettled: "Transaction {txid}, which this transfer depends on, isn't final on the network yet. Try again once it is.",
       lockInputsSpent: "These coins were already spent. If the payment ({txid}) went through, use Finish transfers.",
       /** Says what to do itself, so `retryLater` adds nothing to it. */
-      lockCoinsUncounted: "The wallet doesn't count these coins yet. Restart DashPay Desktop, then try again.",
+      lockCoinsUncounted: "The wallet doesn't count one or more of these coins yet. Restart DashPay Desktop, then try again.",
       missesSignedLock: "The signed funding transaction {txid} is missing.",
       unattributedLock: "Transaction {txid} cannot be matched to this funding.",
       noKnownLock: "No funding transaction is known for this registration.",
