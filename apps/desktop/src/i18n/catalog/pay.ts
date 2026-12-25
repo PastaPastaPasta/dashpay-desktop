@@ -291,7 +291,7 @@ export const pay = {
     changeAutomatic: "Automatic",
   },
   confirm: {
-    /** A phone's disclosure under the total: the fee's target, the coins used, the relay-fee note. */
+    /** The row under the total that opens the fee's target, the coins used and, in a window, Create unsigned. */
     details: "Details",
     using: {
       any: "Any available funds",
@@ -319,7 +319,6 @@ export const pay = {
     acceptQuestion: "Accept {name}'s contact request and send this payment?",
     unsignedQuestion:
       "Check the payment. Nothing is signed or sent: this creates a PSBT to sign in the wallet that holds the keys.",
-    question: "Do you want to send this payment?",
     payTo: "Send to",
     contactRequest: "Contact request",
     acceptedWith: "Accepted with this payment",
@@ -575,6 +574,8 @@ export const pay = {
     checkAgain: "Check again",
     unlock: "Unlock",
     pay: "Send to {name}",
+    /** The title of the sheet that confirms a payment to a contact and gives its result: one line, "To {name}" is enough. */
+    payTitle: "Send to {name}",
     acceptAndPay: "Accept and pay",
     /** The "From" step (C-funding D-C5, P16): each form starts on a source that can pay, never remembered. */
     from: {

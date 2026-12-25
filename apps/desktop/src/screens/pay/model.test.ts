@@ -199,7 +199,7 @@ describe("the engine's refusals", () => {
   it("says why a fully mixed payment's fee is absurd: no change, the rest is fee (MX-FEE)", () => {
     const mixed = { recipient, source: { kind: "fullyMixedOnly" } } as const;
     const absurd = err("send.absurd_fee", { kind: "fee", fee: 10_000_200, available: null });
-    expect(mixedFeeText(absurd, mixed, "test")).toBe("Mixed coins are spent whole, so the 0.10000200 tDASH left over goes to fees.");
+    expect(mixedFeeText(absurd, mixed, "test")).toBe("Mixed coins are spent whole, so the 0.100002 tDASH left over goes to fees.");
     expect(mixedFeeText(err("send.absurd_fee"), mixed, "test")).toBe("Mixed coins are spent whole, so what's left over goes to fees.");
     // Not for other coins, a payment already subtracting the fee, or another refusal.
     expect(mixedFeeText(absurd, { ...mixed, source: { kind: "any" } }, "test")).toBeNull();

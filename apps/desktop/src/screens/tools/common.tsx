@@ -12,6 +12,7 @@ import { isPinWallet } from "../../app/pin";
 import { useDeviceUnlock } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { PassphrasePrompt } from "../../components/passphrase";
+import { usePinnedFoot } from "../../components/pinnedFoot";
 import { AUTOFOCUS, FOCUSABLE, holdPlace, hostOpen, lineForGrant, NO_STEP_LINE, PinStepLine, Sheet, sheetPlace, tabbable, takePress, useSheetHosts, type SheetHost, type SheetPlace, type StepLine } from "../../components/sheet";
 import { NO_SUMMARY, PinStepSummary, summaryText, useNoteUnnamed, useReviewHeld, type StepSummary } from "../../components/stepSummary";
 import { useBackHandler } from "../../app/navigation";
@@ -24,6 +25,8 @@ import { EmptyState } from "../../components/history";
 import { copyWithToast } from "../../components/toast";
 
 const PURPOSE_TEXT: Readonly<Record<string, string>> = messageTable("tools.grant", ["spend", "signMessage", "platformOp", "platformSend", "appDisconnect", "appSign"]);
+/** A payment's own approval says what any spend's does. */
+const purposeText = (kind: GrantAsk["kind"]): string | undefined => PURPOSE_TEXT[kind === "payment" ? "spend" : kind];
 
 /** The credential for the grant a flow is waiting on, with U-02's lockout policy. While the flow's
  * own review is open (a sheet or page step that hosts `grants`), it is that review's next step, in
@@ -149,6 +152,8 @@ function GrantInPlace({ grants, request, host, before }: { grants: GrantModel; r
   // A sheet whose review the step takes the place of keeps its height (it only grows, to the step),
   // and Back finds the review scrolled where it was.
   useLayoutEffect(() => (takesPlace ? holdPlace(host.panel, place) : undefined), [takesPlace, host, place]);
+  // In a window the step stays in view under a review of any length.
+  usePinnedFoot(() => host.slot, host.panel.classList.contains("sheet"));
   const back = () => {
     if (grants.lock.working) return;
     grants.cancel();
@@ -226,7 +231,7 @@ function GrantCredential({ grants, request, askAtOnce }: { grants: GrantModel; r
   const pinWallet = isPinWallet(useDeviceUnlock());
   return (
     <>
-      {!pinWallet && <p className="sheet-text">{prompt ?? PURPOSE_TEXT[request.purpose.kind] ?? t("tools.grant.continue")}</p>}
+      {!pinWallet && <p className="sheet-text">{prompt ?? purposeText(request.purpose.kind) ?? t("tools.grant.continue")}</p>}
       {request.to && (
         <p className="sheet-text address-to" data-testid="grant-to">
           {t.rich("transfer.shielded.move.to", { address: <AddressLine address={request.to} testId="grant-to-address" whole /> })}

@@ -28,6 +28,7 @@ import android.os.Looper
 import android.os.PersistableBundle
 import android.os.SystemClock
 import androidx.core.app.ActivityCompat
+import android.provider.OpenableColumns
 import android.provider.Settings
 import android.os.Vibrator
 import android.util.Log
@@ -61,10 +62,17 @@ import app.tauri.plugin.Invoke
 import app.tauri.plugin.JSObject
 import app.tauri.plugin.Plugin
 import java.io.File
+import java.util.concurrent.atomic.AtomicBoolean
+import kotlin.concurrent.thread
 
 @InvokeArg
 class PingArgs {
   var value: String? = null
+}
+
+@InvokeArg
+class DocumentArgs {
+  lateinit var uri: String
 }
 
 @InvokeArg
@@ -365,6 +373,42 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
       val text = item?.text?.toString()
         ?: item?.uri?.takeIf { it.scheme !in setOf("content", "file", "android.resource") }?.toString()
       invoke.resolve(if (text.isNullOrEmpty()) JSObject() else JSObject().put("text", text))
+    }
+  }
+
+  /**
+   * The document a picker answered with, as a descriptor the caller owns, and its name. The picker is
+   * another app: only another app's document is opened, never one of our own files it may name.
+   */
+  @Command
+  fun openDocument(invoke: Invoke) {
+    val uri = Uri.parse(invoke.parseArgs(DocumentArgs::class.java).uri)
+    // An authority may carry a user ("0@org…"), which the resolver drops.
+    if (uri.scheme != "content" || uri.authority.orEmpty().substringAfterLast('@').startsWith(activity.packageName)) {
+      invoke.reject("not a document")
+      return
+    }
+    // A cloud document that never comes is given up, though its app may not hear it: one that comes
+    // later is closed.
+    val late = CancellationSignal()
+    val answered = AtomicBoolean()
+    val giveUp = Handler(Looper.getMainLooper())
+    giveUp.postDelayed({
+      late.cancel()
+      if (answered.compareAndSet(false, true)) invoke.reject("the document did not open")
+    }, DOCUMENT_WAIT_MS)
+    thread(name = "dw-document") {
+      try {
+        val name = activity.contentResolver.query(uri, arrayOf(OpenableColumns.DISPLAY_NAME), null, null, null, late)
+          ?.use { if (it.moveToFirst()) it.getString(0) else null }
+        val file = activity.contentResolver.openFileDescriptor(uri, "r", late) ?: throw java.io.IOException("no document")
+        if (answered.compareAndSet(false, true)) invoke.resolve(JSObject().put("fd", file.detachFd()).put("name", name ?: ""))
+        else file.close()
+      } catch (e: Exception) {
+        if (answered.compareAndSet(false, true)) invoke.reject(e.message ?: "the document did not open")
+      } finally {
+        giveUp.removeCallbacksAndMessages(null)
+      }
     }
   }
 
@@ -892,6 +936,9 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
 
     /** Longest wait for a fix before the last known one (or none) answers. */
     const val LOCATE_TIMEOUT_MS = 10_000L
+
+    /** Longest wait for a picked document to open. */
+    const val DOCUMENT_WAIT_MS = 60_000L
     const val RECENT_FIX_NANOS = 120_000_000_000L
     /** The plugin's SharedPreferences (app data is never backed up). */
     const val PREFS = "dw-device"

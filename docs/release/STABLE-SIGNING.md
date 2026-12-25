@@ -146,8 +146,9 @@ It stays until a version has shipped the way above.
    (`stable_notes` in `release-publish.sh`). CI and Nightly are green on the commit. Run
    them on the candidate's tag: `gh workflow run ci.yml --ref <candidate tag>`, and the same for `nightly.yml`. The run
    a merge started is usually CI's small suite, which the gate does not count (`docs/ci.md`, "Main").
-   If the commit is still the head of `main`, the schedule may start a full run on it, and the gate then waits for that
-   one, as the newest.
+   If the commit is still the head of `main`, the schedule may start a run on it, and the gate then waits for that one, as
+   the newest. A green scheduled run that skipped its suites, because the commit had already passed them, does not count:
+   the gate judges the full run behind it.
 2. **Tag** the candidate's commit with a signed, annotated tag and push it. `release.yml` builds, signs the macOS app,
    attests everything and publishes nothing.
 3. **Sign Windows** on the machine that has the YubiKey, from a checkout of the tag. Agents ask for the PIN through a

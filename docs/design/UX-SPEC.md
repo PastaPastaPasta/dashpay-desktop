@@ -549,7 +549,7 @@ background; we use the hero blue instead of iOS's photo background `image_bg`).
           [See all transactions]
           [Pinned notices, backup reminder and CoinJoin when applicable]
 ```
-- **Hero** (C4): one total (dash-qt Total), floored to the Decimal digits setting (QT-036). Breakdown cells
+- **Hero** (C4): one total (dash-qt Total), in the short form (§5.2). Breakdown cells
   = dash-qt rows Available, Pending, Immature (only when non-zero) (QT-034), each with a one-line
   explanation (`caption2`, new strings: "Spendable now", "Awaiting confirmation", "Mining/masternode
   rewards maturing") — click opens a small explainer popover (iOS `BalanceInfoSheet` pattern). M4 adds
@@ -622,7 +622,8 @@ TopIntro  Send  /  "Send Dash to a Dash address" (new)
                Total        0.25000374 Ð   (= 250.00374 mDASH …)
   [ Cancel ] tintedGray L (default, Return)      [ Send ] filledBlue L (takes no press for 0.6 s; no countdown)
   ```
-  PSBT variant adds [Create Unsigned] tintedBlue L. Amounts at full precision (iOS uses 8 digits here for
+  As built: no question line, and Using, the fee target and [Create Unsigned] sit in a Details sheet (a fee or
+  coins the user chose stay on the review). A PSBT review has [Create Unsigned] filledBlue L in place of Send. Amounts at full precision (iOS uses 8 digits here for
   the same reason: a confirm that names a rounded fee is wrong).
 - **Result**: iOS shows the new transaction's detail screen (`SuccessTxDetailViewController`, in
   `Tx/Details/TxDetailViewController.swift`) with a [Close] button. Desktop: `ResultView` success = green
@@ -1550,9 +1551,10 @@ glyphFactor: Double = 1.0)` where `AmountUnitDisplay = .glyph | .name(String) | 
 
 | Surface | Style | Example (0.20000000 / 30.39698287) |
 |---|---|---|
-| Overview hero + breakdown | `.floored(digits:)` from the Decimal digits setting (QT-036, default 2) | `0.20` / `30.39` |
-| Transaction rows, menu bar, toasts, notifications, Overview recent rows | **new `.compact`**: exact value, trailing zeros removed down to a minimum of 2 decimals, **never rounded** | `0.20` / `30.39698287` / `-0.50000226` |
-| Confirm sheets, tx detail, PSBT, coin control, CSV, clipboard | `.gui` / `.withUnit` full unit decimals | `0.20000000` / `30.39698287` |
+| Overview, transaction rows, toasts, notifications, balances, captions, Send's fee line | `brief` (MONEY-REVIEW.md, "Figures"): cut down to 2 decimals from one coin and 4 below, or to the Decimal places setting when above 2 (QT-036) | `0.20` / `30.39` / `-0.50` / `<0.0001` |
+| Confirm sheets, results, tx detail, PSBT, tooltips | `exact` / `withUnit`: every duff, trailing zeros removed down to 2 decimals | `0.20` / `30.39698287` |
+| Coin tables | `exact`; on a phone full unit decimals | `0.20` / `30.39698287`; `0.20000000` |
+| CSV | full unit decimals | `0.20000000` / `30.39698287` |
 | Amount entry (editing) | the user's text; on blur reformat with `.compact` | |
 | Technical tables | `.plain(separators: .standard)` full decimals, tabular digits, right-aligned | |
 

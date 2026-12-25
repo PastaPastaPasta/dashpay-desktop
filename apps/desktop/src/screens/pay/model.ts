@@ -9,7 +9,7 @@ import { CREDITS_PER_DUFF } from "../../api/pending";
 import { RESCAN_TEXT } from "../../app/rescan";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../../app/rescanHold";
 import type { AddressClass, AppError, ChangePolicy, ContactRecipient, CoinJoinStatus, CoinSource, EligibilityName, FeeMode, LockStatus, PreparedTxSummary, PsbtAnalysis, Recipient, TxEstimate, OutPoint, Utxo } from "../../api/generated/types";
-import { formatWithUnit, type Chain, type Unit } from "../../format/amount";
+import { exactWithUnit, type Chain, type Unit } from "../../format/amount";
 import { pendingShortfall } from "../../format/spendable";
 import { messageTable, t } from "../../i18n";
 import { wrongPinText } from "../../app/pin";
@@ -175,7 +175,7 @@ export const withSubtractFee = (r: PayRecipient): PayRecipient => (isContact(r) 
  * amount is fee; `null` for any other refusal or payment. */
 export function mixedFeeText(e: unknown, spec: { recipient: PayRecipient; source: CoinSource }, chain: Chain, unit: Unit = "DASH"): string | null {
   if (spec.source.kind !== "fullyMixedOnly" || subtractsFee(spec.recipient) || !hasCode(e, "send.absurd_fee")) return null;
-  return e.data?.kind === "fee" ? t("pay.mixedFee", { fee: formatWithUnit(unit, e.data.fee, false, "standard", chain) }) : t("pay.mixedFeeUnknown");
+  return e.data?.kind === "fee" ? t("pay.mixedFee", { fee: exactWithUnit(unit, e.data.fee, chain) }) : t("pay.mixedFeeUnknown");
 }
 
 export function recipientOf(input: PayInput): Recipient {
@@ -291,7 +291,7 @@ function ineligibleText(reason: EligibilityName | null): string {
 export function sendErrorText(e: unknown, chain: Chain, unit: Unit = "DASH", mix?: MixHints): { text: string; field: Field; line?: AmountLine } | null {
   if (!isAppError(e)) return null;
   if (isRescanFirst(e)) return { text: RESCAN_HOLD_TEXT.text, field: null };
-  const amount = (duffs: number) => formatWithUnit(unit, duffs, false, "standard", chain);
+  const amount = (duffs: number) => exactWithUnit(unit, duffs, chain);
   switch (e.code) {
     case "send.no_recipients":
       return { text: t("pay.error.noRecipients"), field: null };
@@ -510,7 +510,7 @@ export type AuthRefusal =
 
 const DEVICE_FINAL: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.device_unlock_not_protected"]);
 
-const KEY_LOST: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.pin_invalidated", "app.device_unlock_restart"]);
+const KEY_LOST: ReadonlySet<string> = new Set(["app.device_unlock_key_lost", "app.pin_invalidated", "app.device_unlock_restart", "app.new_pin_unsaved"]);
 /** The attempt found that the phone lost the wallet's key, or that its new PIN's vault write may not have
  * landed: the status is read again, as a new PIN may be due. */
 export const foundKeyLost = (e: unknown): boolean => isAppError(e) && KEY_LOST.has(e.code);
@@ -553,7 +553,7 @@ export interface Confirmed {
   changeAddress: string | null;
   /** What leaves the wallet at most: the recipients' amount plus the fee, and the change when it
    * goes to a custom address (U-03 D21: the engine counts it if the wallet does not own the
-   * address, and the renderer cannot tell). The `spend` grant's cap. */
+   * address, and the renderer cannot tell). The `payment` grant's cap. */
   total: number;
   /** True for Maya Protocol DEX sell swaps carrying a single zero-value OP_RETURN memo output. */
   hasSwapMemo?: boolean;
@@ -563,7 +563,7 @@ export interface Confirmed {
  * alone, paid with the Shielded balance. The review shows it as one payment, and one authorization covers
  * the move and the payment. */
 export interface PayFunding {
-  /** The move's caps: a `platformOp` grant, asked for with the payment's `spend` grant. `null`: the Dash
+  /** The move's caps: a `platformOp` grant, asked for with the payment's `payment` grant. `null`: the Dash
    * is already on its way to the Dash wallet, and the payment only waits for it. */
   grant: { maxDuffs: number; maxCredits: string } | null;
   /** What of the review's fee is the move's cost, in duffs: the other balance pays it, never the payment. */
@@ -578,9 +578,10 @@ export interface PayFunding {
   run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
 }
 
-/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is. */
+/** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is.
+ * `moved`: Dash moved for the payment, or may have. */
 export class PayFundingRefused extends Said {
-  constructor(readonly text: string) {
+  constructor(readonly text: string, readonly moved = false) {
     super(text);
   }
 }
@@ -591,10 +592,10 @@ export class PayFundingRefused extends Said {
 export const movedNote = (e: unknown, moved: string, said?: string): string =>
   moved === "" || said === orderNotSent() || alreadyPaid(e) || (["uri.payment_request_paid", "send.held_until_restart", "send.prepared_tx_spent"] as const).some((c) => hasCode(e, c)) ? "" : ` ${moved}`;
 
-/** How long a `spend` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
+/** How long a `payment` grant lasts (dw-vault `DEFAULT_GRANT_TTL_SECS`). */
 export const GRANT_LIFE_MS = 120_000;
 
-/** How long before its end a `spend` grant is taken as used up: a prepare started later may outlast it. */
+/** How long before its end a `payment` grant is taken as used up: a prepare started later may outlast it. */
 export const GRANT_MARGIN_MS = 15_000;
 
 /** What a funded payment's signature is held to (`keepsPromise`), once the Dash wallet can pay it:
@@ -739,8 +740,8 @@ export type Outcome =
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
   /** `review`: what the review showed changed before it was signed; Review again opens it with a new estimate.
-   * `error`: the engine's refusal, shown under Details (B-29). */
-  | { kind: "failed"; text: string; review?: true; error?: string };
+   * `error`: the engine's refusal, shown under Details (B-29). `moved`: Dash moved for it from another balance. */
+  | { kind: "failed"; text: string; review?: true; error?: string; moved?: true };
 
 function lazyOutcomeText<T extends { text: string }>(outcome: T, read: () => string): T {
   Object.defineProperty(outcome, "text", { enumerable: true, configurable: false, get: read });

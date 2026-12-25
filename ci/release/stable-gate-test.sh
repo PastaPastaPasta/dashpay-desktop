@@ -62,7 +62,7 @@ chmod +x "$work/bin/gh"
 export PATH="$work/bin:$PATH" F=$work/f
 
 # jobs ID CONCLUSION: a ci.yml run whose Rust, Playwright and E2E jobs all ended so.
-jobs() { jq -n --arg c "$2" '{jobs: ([{name: "Rust lint (fmt, clippy)", conclusion: "success"}] + [
+jobs() { jq -n --arg c "$2" '{jobs: ([{name: ("Rust lint (fmt, clippy)", "Regtest suites (T1)"), conclusion: "success"}] + [
   "Rust tests (Linux)", "UI tests (Playwright, axe)", "Tauri E2E (tauri-driver, Linux)" | {name: ., conclusion: $c}])}' > "$F/jobs-$1.json"; }
 # newer EVENT CONCLUSION: a newer ci.yml run on the commit, with id 4.
 newer() { jq --arg e "$1" --arg c "$2" '.workflow_runs += [{event: $e, status: "completed", conclusion: $c, id: 4, created_at: "2026-01-04T00:00:00Z"}]' \
@@ -148,6 +148,14 @@ good; nightly '.workflow_runs += [{event: "schedule", status: "in_progress", con
 check "an earlier nightly run under way is named" '[[ $rc -eq 0 ]] && grep -q "not green: 6 (in_progress), 1 (failure)$" "$work/out"'
 good; nightly '.workflow_runs += [{event: "schedule", status: "in_progress", conclusion: null, id: 9, created_at: "2026-01-05T00:00:00Z"}]'; gate v1.0.0
 check "a newer nightly under way is refused" 'refused "newest run that counts: in_progress null 9"'
+skipped_nightly() { good; nightly '.workflow_runs += [{event: "schedule", status: "completed", conclusion: "success", id: 9, created_at: "2026-01-05T00:00:00Z"}]'
+  echo '{"jobs":[{"name":"Regtest suites (T1)","conclusion":"skipped"}]}' > "$F/jobs-9.json"; }
+skipped_nightly; gate v1.0.0
+check "a nightly that skipped its suites passes on the full green one behind it" '[[ $rc -eq 0 ]]'
+skipped_nightly; nightly '(.workflow_runs[] | select(.id == 2)).conclusion = "failure"'; gate v1.0.0
+check "a nightly that skipped its suites does not hide a full one that a re-run turned red" 'refused "failure 2"'
+skipped_nightly; rm "$F/jobs-9.json"; gate v1.0.0
+check "a nightly whose jobs cannot be read is refused" 'refused "cannot list the jobs of nightly.yml run 9"'
 for c in cancelled timed_out; do
   good; runs nightly "$c"; gate v1.0.0
   check "a $c nightly is refused, whatever the reason" 'refused "nightly.yml is not green"'

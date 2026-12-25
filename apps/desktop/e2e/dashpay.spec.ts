@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_WALLET_ID } from "../src/fixture/scenarios";
 import { seriousAxeViolations } from "./axe";
-import { CARDS, payFromDashWallet, setShielded } from "./dashpay";
+import { CARDS, payFromDashWallet } from "./dashpay";
 import { fixtureUrl, fontsReady, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP1-08: the DashPay status card on Home, the identity chip, the Join DashPay page, the voting
@@ -236,13 +236,11 @@ test("IOS-065 J1: the intro, no fee line and no voting link; Create username ope
 
 test("IOS-065 J1 a shortfall, J3 watch-only, J2 held until synced, J7 a failed quote", async ({ page }) => {
   await openJoin(page, "empty");
-  // C-funding F16: no shortfall while the Shielded balance can pay; one naming both once it cannot.
+  // C-funding F16: no shortfall while the Shielded or the Platform balance can pay (e2e/join-funds.spec.ts).
   await expect(page.getByTestId("join-create")).toBeVisible();
   await expect(page.getByTestId("join-shortfall")).toHaveCount(0);
-  await setShielded(page, { balance: "0", notes: undefined });
-  await expect(page.getByTestId("join-shortfall")).toHaveText(
-    "You need at least 0.031 tDASH to create a username. Your Dash wallet has 0.00 tDASH. Your Shielded balance has 0.00 tDASH.",
-  );
+  await openJoin(page, "empty-activity");
+  await expect(page.getByTestId("join-shortfall")).toHaveText("Add about 0.031 tDASH to create a username.");
 
   await openJoin(page, "dashpay-watch-only");
   await expect(page.getByTestId("join-readiness")).toHaveAttribute("data-kind", "watchOnly");

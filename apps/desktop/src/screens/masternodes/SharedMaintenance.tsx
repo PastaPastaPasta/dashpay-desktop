@@ -36,6 +36,7 @@ import {
   type LegendEntry,
   type StandbySend,
 } from "../../masternodes/shared";
+import { fieldAmount } from "../../format/display";
 import { useAmountField } from "../pay/form";
 import { CredentialField, useCredential } from "./credential";
 import { Notice } from "./common";
@@ -246,7 +247,7 @@ export function MainnetDissolveNote({ network }: { network?: NetworkInfo }) {
 function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact, networkName } = useSharedText(c.network);
+  const { dash, networkName } = useSharedText(c.network);
   const share = aloneActorShare(c.session);
   const [accepted, setAccepted] = useState(false);
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
@@ -341,7 +342,7 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
             </Notice>
           ) : (
             <>
-              <p className="sh-row-copy" data-testid="sh-dissolve-leaves" {...summaryMark(t("components.pinStep.shared.dissolve", { amount: exact(dissolveCap(p)) }))}>
+              <p className="sh-row-copy" data-testid="sh-dissolve-leaves" {...summaryMark(t("components.pinStep.shared.dissolve", { amount: dash(dissolveCap(p)) }))}>
                 {p.penalty > 0
                   ? t(`${P}.dissolve.leavesPenalty`, { total: dash(dissolveCap(p)), penalty: dash(p.penalty), fee: dash(p.fee) })
                   : t(`${P}.dissolve.leavesFee`, { total: dash(dissolveCap(p)) })}
@@ -374,10 +375,10 @@ function Alone({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
 function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { shown, dash, exact } = useSharedText(c.network);
+  const { shown, dash } = useSharedText(c.network);
   const n = c.shares.shares.length;
   const suggested = togetherFee(n);
-  const amount = useAmountField(shown, shown.full(suggested));
+  const amount = useAmountField(shown, fieldAmount(shown, suggested));
   const id = useId();
   const g = useGranted(c, t(`${P}.dissolve.togetherAsk`));
   const fee = amount.settled && typeof amount.duffs === "number" ? amount.duffs : null;
@@ -393,7 +394,7 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   };
   return (
     <form
-      {...summaryMark(fee === null ? "" : t("components.pinStep.shared.dissolveTogether", { amount: exact(fee) }))}
+      {...summaryMark(fee === null ? "" : t("components.pinStep.shared.dissolveTogether", { amount: dash(fee) }))}
       className="mg-step"
       data-testid="sh-dissolve-together-form"
       onSubmit={(e) => {
@@ -442,7 +443,7 @@ function Together({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
 function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact } = useSharedText(c.network);
+  const { dash } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.createAsk`));
   const mine = mineOf(c);
   const create = async () => {
@@ -452,7 +453,7 @@ function CreateStandbySheet({ c, onClose }: { c: MaintenanceCtx; onClose: () => 
   return (
     <Sheet title={t(`${D}.createTitle`)} width="small" testId="sh-standby-create-sheet" closable={!g.busy} onClose={onClose}>
       <form
-        {...summaryMark(t("components.pinStep.shared.createStandby", { amount: exact(standbyCreateCap(c.shares, STANDBY_FEE)) }))}
+        {...summaryMark(t("components.pinStep.shared.createStandby", { amount: dash(standbyCreateCap(c.shares, STANDBY_FEE)) }))}
         className="mg-sheet-body form-stack mg-step"
         onSubmit={(e) => {
           e.preventDefault();
@@ -558,7 +559,7 @@ function ExportStandbySheet({ c, standby, onClose }: { c: MaintenanceCtx; standb
 function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; standby: Standby; send: StandbySend; onClose: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact } = useSharedText(c.network);
+  const { dash } = useSharedText(c.network);
   const g = useGranted(c, t(`${D}.sendAsk`));
   const [sent, setSent] = useState<{ refused: string | null } | null>(null);
   const mine = c.shares.shares.some((f) => f.index === standby.shareIndex && f.mine);
@@ -603,7 +604,7 @@ function SendStandbySheet({ c, standby, send, onClose }: { c: MaintenanceCtx; st
               </Notice>
             )
           )}
-          <p className="sh-row-copy" data-testid="sh-standby-send-leaves" {...summaryMark(send.cap > 0 ? t("components.pinStep.shared.sendStandby", { amount: exact(send.cap) }) : t("components.pinStep.shared.sendStandbyOther"))}>
+          <p className="sh-row-copy" data-testid="sh-standby-send-leaves" {...summaryMark(send.cap > 0 ? t("components.pinStep.shared.sendStandby", { amount: dash(send.cap) }) : t("components.pinStep.shared.sendStandbyOther"))}>
             {leaves}
           </p>
           <CredentialField c={g.credential} busy={g.busy} testId="sh-standby-send-credential" />

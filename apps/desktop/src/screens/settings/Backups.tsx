@@ -8,8 +8,8 @@ import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
-import { ui, useSecretScreen } from "../../app/ui";
-import { usePhraseOnly } from "../../app/useDeviceUnlock";
+import { CaptureGuard, ui, useSecretScreen } from "../../app/ui";
+import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
 import { DashButton } from "../../components/basics";
 import { ActionOnPhone, ChoiceOnPhone, RowIcon } from "../../components/adaptive";
 import { useCompact } from "../../app/layout";
@@ -20,9 +20,9 @@ import { Sheet } from "../../components/sheet";
 import { WalletName, walletNamePart } from "../../components/walletName";
 import { detailDate } from "../../format/tx";
 import { walletDisplayName } from "../../format/walletName";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { failureText, useModel } from "../../onboarding/model";
-import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, type ImportDone, type KeyKind } from "../../settings/files";
+import { BackupModel, deletedByKeep, ExportModel, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, keepAsks, KEY_KINDS, saysHowToCopy, type ImportDone, type KeyKind } from "../../settings/files";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { canPickFiles, device } from "../../app/device";
@@ -221,7 +221,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
         title={t("settings.backups.keep")}
         icon="backup"
         tone="gray"
-        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(), testId: `settings-backup-keep-${n}` }))}
+        choices={KEEP_CHOICES.map((n) => ({ value: n, label: n === 0 ? t("settings.backups.keepOff") : n.toLocaleString(formatLocale(undefined)), testId: `settings-backup-keep-${n}` }))}
         current={policy.data?.keep ?? -1}
         value={policy.data ? undefined : ""}
         onPick={choose}
@@ -407,13 +407,21 @@ function BackupSheet({ wallet, onClose }: { wallet: WalletSummary; onClose: () =
   );
 }
 
-function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void }) {
+/** No wallet added yet. */
+const NONE: readonly string[] = [];
+
+function DoneLines({ done, keepFile, onClose }: { done: ImportDone; keepFile: boolean; onClose: () => void }) {
   const t = useT();
   return (
     <>
       {done.lines.map((l, i) => (
         <Done key={l} text={l} testId={`settings-import-done-${i}`} />
       ))}
+      {keepFile && (
+        <p className="sheet-warning" role="status" data-testid="settings-import-keep-file">
+          {t("settings.backups.keysOnly")}
+        </p>
+      )}
       <DashButton variant="filledBlue" size="large" fill data-autofocus data-testid="settings-import-close" onClick={onClose}>
         {t("settings.backups.done")}
       </DashButton>
@@ -424,7 +432,7 @@ function DoneLines({ done, onClose }: { done: ImportDone; onClose: () => void })
 function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const backend = useBackend();
   const { network } = useLaunch();
-  const model = useKeptSheet({ kind: "importFile" }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done");
+  const model = useKeptSheet({ kind: "importFile" }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
   useModel(model);
   const [path, setPath] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -432,9 +440,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const [browsing, setBrowsing] = useState(false);
   const id = useId();
   const plan = model.plan;
-  const confirming = model.step === "confirming";
-  const working = browsing || confirming || model.step === "inspecting" || model.step === "working";
-  const focusStep = model.step === "confirming" || model.step === "inspecting" ? "path" : model.step;
+  const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
+  // Done once it is known whether the file must be kept: the sheet does not close before that.
+  const step = model.step === "done" && keepFile === null ? "working" : model.step;
+  const confirming = step === "confirming";
+  const working = browsing || confirming || step === "inspecting" || step === "working";
+  const focusStep = step === "confirming" || step === "inspecting" ? "path" : step;
   const t = useT();
   // The system's open dialog fills the path; a cancel leaves it as it was.
   const browse = async () => {
@@ -442,9 +453,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
     setBrowseProblem(null);
     model.clearError();
     setBrowsing(true);
+    const generation = model.generation;
     try {
       const chosen = await chooseFilePath(backend, "walletFile", false, null);
-      if (chosen !== null) {
+      // The sheet went while the picker was open (a lock): a phone's copy goes too.
+      if (chosen !== null && generation !== model.generation) void backend.forgetPickedFile(chosen).catch(() => undefined);
+      else if (chosen !== null) {
         setPath(chosen);
         model.noteChosen(chosen);
       }
@@ -457,7 +471,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
   const [browseProblem, setBrowseProblem] = useState<string | null>(null);
   return (
     <Sheet title={t("settings.backups.importFileTitle")} width="medium" testId="settings-import-file-sheet" focusKey={focusStep} closable={!working} onClose={onClose}>
-      {(model.step === "path" || confirming || model.step === "inspecting") && (
+      {(step === "path" || confirming || step === "inspecting") && (
         <form
           className="secret-form"
           onSubmit={async (e) => {
@@ -487,12 +501,12 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           )}
           <Problem text={browseProblem ?? model.error} testId="settings-import-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working}>
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-import-inspect" disabled={working || (!device.info.capabilities.fileManager && !model.isChosen(path))}>
             {confirming ? t("settings.backups.confirmingFile") : t("settings.backups.continue")}
           </DashButton>
         </form>
       )}
-      {(model.step === "details" || model.step === "working") && plan && (
+      {(step === "details" || step === "working") && plan && (
         <form
           className="secret-form"
           onSubmit={(e) => {
@@ -511,8 +525,14 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
             </p>
           ) : (
             <>
+              {saysHowToCopy(plan.kind) && (
+                <p className="form-hint" role="note" data-testid="settings-import-copy">
+                  {t("settings.backups.files.walletDatCopy")}
+                </p>
+              )}
               {plan.passphrase && (
                 <div className="form-field">
+                  <CaptureGuard />
                   <label htmlFor={`${id}-pass`}>{plan.passphrase}</label>
                   <input
                     id={`${id}-pass`}
@@ -546,7 +566,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           </div>
         </form>
       )}
-      {model.step === "done" && model.done && <DoneLines done={model.done} onClose={onClose} />}
+      {step === "done" && model.done && <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />}
     </Sheet>
   );
 }
@@ -560,14 +580,18 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
   const [text, setText] = useState("");
   const [name, setName] = useState("");
   const id = useId();
+  const keepFile = useKeysAreItsBackup(model.done?.walletIds ?? NONE);
+  // As in the file's sheet: done once it is known whether the keys must be kept.
+  const done = model.done !== null && keepFile !== null;
+  const working = model.working || (model.done !== null && !done);
   // A seed or a private key: the sheet stays empty until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   return (
-    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${!!model.done} ${protection}`} closable={!model.working} onClose={onClose}>
+    <Sheet title={t("settings.backups.importKeysTitle")} width="medium" testId="settings-import-keys-sheet" focusKey={`${done} ${protection}`} closable={!working} onClose={onClose}>
       {protection !== "on" && protection !== "unavailable" ? (
         <ProtectionPending protection={protection} failedText={ProtectionText.failedKeys} />
-      ) : model.done ? (
-        <DoneLines done={model.done} onClose={onClose} />
+      ) : model.done && done ? (
+        <DoneLines done={model.done} keepFile={keepFile === true} onClose={onClose} />
       ) : (
         <>
         <form
@@ -605,7 +629,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
             <input id={`${id}-name`} data-testid="settings-keys-name" autoComplete="off" maxLength={64} value={name} onChange={(e) => setName(e.target.value)} />
           </div>
           <Problem text={model.error} testId="settings-keys-error" />
-          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-keys-import" disabled={model.working}>
+          <DashButton type="submit" variant="filledBlue" size="large" fill data-testid="settings-keys-import" disabled={working}>
             {t("settings.backups.importAction")}
           </DashButton>
         </form>

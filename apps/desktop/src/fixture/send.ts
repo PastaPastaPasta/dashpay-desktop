@@ -7,7 +7,7 @@
 // and dw-uri's, tested in Rust; this models their answers and refusals for the screens.
 // `World.send.broadcast` picks what the next broadcast does.
 
-import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools } from "../api/generated/types";
+import type { AddressClass, AddressInfo, AppError, CoinSource, ChangePolicy, ContactRecipient, DisplayUnit, FeeMode, FeePolicy, OutPoint, PreparedTxSummary, QrMatrix, ReceiveRequest, Recipient, TxActionRefusalName, TxDetailExtrasInfo, TxEstimate, TxRow, Utxo, LockResolutionName, PaymentLockInfo, TxCounterparty, TxNote, TxNoteImportOutcome, HomePools, PaymentTarget } from "../api/generated/types";
 import type { Ctx, Handlers } from "./handlers";
 import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { mainUsername } from "./dashpay";
@@ -22,6 +22,7 @@ const fail = (code: AppError["code"], message: string, data: AppError["data"] = 
 
 // dw-engine send/mod.rs and fees.rs.
 const MIN_FEE_PER_KB = 1_000;
+export const RECOMMENDED_FEE_PER_KB = 100_000;
 const MAX_FEE_PER_KB = 10_000_000;
 const MAX_TX_FEE = 10_000_000;
 const MAX_BROADCAST_RATE_PER_KB = 10_000_000;
@@ -29,13 +30,27 @@ const FEE_TARGETS = [2, 4, 6, 12, 24, 48, 144, 504, 1008];
 /** dw-engine `send::WAITS_FOR_INCOMING`. */
 const WAITS_FOR_INCOMING = "This payment has to arrive within minutes. Choose coins that are not waiting for an incoming payment to confirm.";
 /** dw-engine `send::SMALL_CHANGE`: the most change a `smallChangeToFee` draft gives to the fee. */
-const SMALL_CHANGE = 10_000;
+export const SMALL_CHANGE = 200_000;
 /** The P2PKH dust threshold (Recipient.amount). */
 const DUST = 546;
 const MAX_MONEY = 21_000_000 * 100_000_000;
 const GAP_LIMIT = 20;
 /** dw-uri's QR limit (QT-084). */
 const QR_MAX_CHARS = 255;
+
+/** What a payment pays, as its approval names it (dw-engine `PaymentTerms`): payees, amounts, whose
+ * the fee is, the change address and a swap's memo; never the coins, the fee rate or a label. */
+export function paymentTerms(w: World, walletId: string, to: PaymentTarget): string {
+  if (to.kind === "psbt") return `psbt ${to.psbt}`;
+  if (to.kind === "address") return termsOf({ recipients: [{ address: to.address, amount: to.amountDuffs, subtractFeeFromAmount: to.subtractFee, label: null, message: null }], contact: null, change: { kind: "auto" } });
+  const d = w.send.drafts[to.draft];
+  if (!d) throw fail("app.unknown_handle", `no handle ${to.draft}`);
+  if (d.walletId !== walletId) throw fail("invalid_argument", "one payment of this wallet at a time");
+  return termsOf(d);
+}
+
+const termsOf = (d: Pick<Draft, "recipients" | "contact" | "change" | "swapMemo">): string =>
+  JSON.stringify([d.recipients.map((r) => [d.contact ? [d.contact.identity, d.contact.contact] : r.address, r.amount, r.subtractFeeFromAmount]), d.change, d.swapMemo ?? null]);
 
 /** What the next `draft_broadcast` does. */
 export type BroadcastMode = "ok" | "unknown" | "rejected" | "noPeers";
@@ -320,17 +335,17 @@ export function qrMatrix(text: string): QrMatrix {
 
 const sizeOf = (inputs: number, outputs: number) => 10 + 148 * inputs + 34 * outputs;
 const feeFor = (bytes: number, perKb: number) => Math.ceil((bytes * perKb) / 1000);
-const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : MIN_FEE_PER_KB);
+const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : RECOMMENDED_FEE_PER_KB);
 const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout === b.vout;
 
 export function feePolicy(): FeePolicy {
   return {
-    source: "minimumRelay",
+    source: "recommended",
     minRelayPerKb: MIN_FEE_PER_KB,
     maxCustomPerKb: MAX_FEE_PER_KB,
     maxTxFee: MAX_TX_FEE,
     maxBroadcastRatePerKb: MAX_BROADCAST_RATE_PER_KB,
-    targets: FEE_TARGETS.map((targetBlocks) => ({ targetBlocks, duffsPerKb: MIN_FEE_PER_KB })),
+    targets: FEE_TARGETS.map((targetBlocks) => ({ targetBlocks, duffsPerKb: RECOMMENDED_FEE_PER_KB })),
   };
 }
 
@@ -565,8 +580,8 @@ export const refused = (refusal: TxActionRefusalName, walletId: string | null = 
 
 export interface SendDeps {
   wallet(w: World, walletId: string): FixtureWallet;
-  /** An unused `spend` grant of the wallet that a key can use, or `null`. */
-  spendGrant(w: World, grantId: string, walletId: string): FixtureGrant | null;
+  /** An unused `payment` grant of the wallet that a key can use, or `null`. */
+  paymentGrant(w: World, grantId: string, walletId: string): FixtureGrant | null;
   /** Redeems (or revokes) a grant. */
   useGrant(w: World, grantId: string): void;
   /** DP3-01's contact checks of `r` (D2 for a draft, D4 for `prepare`), in the engine's order;
@@ -575,7 +590,7 @@ export interface SendDeps {
   checkContact(w: World, walletId: string, r: Pair, stage: "draft" | "prepare", amount?: () => void): void;
   /** For a `begin_flow` lease id: charges `outflow` to the lease's Spend budget, or throws the
    * engine's refusal; `false` when `id` is not a lease id (a vault grant). */
-  chargeLease(ctx: Ctx, walletId: string, id: string, outflow: number): boolean;
+  chargeLease(ctx: Ctx, walletId: string, id: string, outflow: number, pays: string): boolean;
   /** The pair's payment lock (DP3-01 D8); `null` when none. */
   paymentLock(w: World, walletId: string, r: Pair): PaymentLockInfo | null;
   /** Sets or (`null`) clears the pair's payment lock, signalled. */
@@ -694,7 +709,7 @@ function moveBalance(wallet: FixtureWallet, delta: number, bucket: "confirmed" |
   wallet.summary = { ...wallet.summary, balances: { ...b, [bucket]: b[bucket] + delta, total: b.total + delta } };
 }
 
-export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, chargeLease, paymentLock, setPaymentLock, contactPaid }: SendDeps): Handlers {
+export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, chargeLease, paymentLock, setPaymentLock, contactPaid }: SendDeps): Handlers {
   const draftOf = (w: World, h: number) => {
     const found = w.send.drafts[h];
     if (!found) throw unknownHandle(h);
@@ -853,30 +868,36 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
           assetLockSpendable: isAssetLockSpendable(coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
-    coin_selection_summary: ({ walletId, outpoints, payAmounts, fee, allChangeToFee }, { world }) => {
+    coin_selection_summary: ({ walletId, outpoints, recipients, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
       const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
-      const pay = payAmounts.reduce((n, a) => n + a, 0);
-      const bytes = sizeOf(usable.length, payAmounts.length + 1);
-      let txFee = feeFor(bytes, rateOf(fee));
-      let change = Math.max(0, amount - pay - txFee);
-      const changeToFee = allChangeToFee || (change > 0 && change < DUST);
-      if (changeToFee) {
-        txFee += change;
-        change = 0;
-      }
+      const pay = recipients.reduce((n, r) => n + r.amount, 0);
+      const subtract = recipients.some((r) => r.subtractFee);
+      const sized = (outputs: number) => {
+        const bytes = sizeOf(usable.length, outputs);
+        return { bytes, fee: feeFor(bytes, rateOf(fee)) };
+      };
+      // Before an amount: a payment and its change are assumed, and no change is said.
+      const outputs = pay === 0 ? Math.max(2, recipients.length + 1) : recipients.length;
+      const [without, withChange] = [sized(outputs), sized(outputs + 1)];
+      const left = pay === 0 ? without.fee : amount - pay;
+      // A recipient that pays the fee leaves all of the rest as change (plan.rs).
+      const change = left - (subtract ? 0 : withChange.fee);
+      const makesChange = pay > 0 && !allChangeToFee && change > DUST;
+      const bytes = makesChange ? withChange.bytes : without.bytes;
+      const txFee = makesChange ? withChange.fee : Math.max(left, without.fee);
       return {
         quantity: usable.length,
         amount,
         bytes,
         fee: txFee,
         afterFee: Math.max(0, amount - txFee),
-        change,
-        changeToFee,
-        insufficientFunds: amount < pay + txFee,
+        change: makesChange ? change : 0,
+        changeToFee: !makesChange && left > without.fee,
+        insufficientFunds: left < (subtract ? 0 : without.fee),
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
         unavailable: outpoints.filter((_, i) => !found[i]),
       };
@@ -950,7 +971,7 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       return psbt;
     },
 
-    // The `spend` grant caps what leaves the wallet: the outputs it does not own (recipients, a
+    // The `payment` grant is for this draft's payment and caps what leaves the wallet: the outputs it does not own (recipients, a
     // foreign change address) plus the fee. The plan is checked before the grant, as the engine.
     // A contact payment (DP3-01 D4) checks the contact again first, takes a lease id too, and
     // only once the grant is charged reserves the contact's address (reused until handed out).
@@ -973,11 +994,11 @@ export function sendHandlers({ wallet, spendGrant, useGrant, checkContact, charg
       const externalSent = outputs.filter((o) => !o.isMine).reduce((n, o) => n + o.amount, 0);
       const debit = externalSent + built.fee;
       // A lease is charged here (its refusal thrown); a vault grant is checked below.
-      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit);
+      const leased = d.contact !== null && chargeLease(ctx, d.walletId, grantId, debit, termsOf(d));
       if (!leased) {
-        const grant = spendGrant(world, grantId, d.walletId);
-        if (!grant) throw fail("send.grant_invalid", "grant invalid");
-        const cap = grant.grant.purpose.kind === "spend" ? grant.grant.purpose.maxDuffs : 0;
+        const grant = paymentGrant(world, grantId, d.walletId);
+        if (!grant || grant.pays !== termsOf(d)) throw fail("send.grant_invalid", "grant invalid");
+        const cap = grant.grant.purpose.kind === "payment" ? grant.grant.purpose.maxDuffs : 0;
         useGrant(world, grantId);
         if (debit > cap) throw fail("send.grant_exceeded", "grant exceeded", { kind: "spendCap", maxDuffs: cap, outflow: debit });
       }

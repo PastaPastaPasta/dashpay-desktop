@@ -23,6 +23,7 @@ use dw_engine::{
 use dw_vault::SignerError;
 
 use super::{AppError, ErrorCode, ErrorData, codes};
+use crate::api::vault::{GrantPurposeSpec, PaymentTarget};
 
 codes! {
     /// `SignerError`: the vault signer refused or failed. dw-ffi folds these
@@ -108,6 +109,7 @@ codes! {
         TooManyPlainKeys = "compat.too_many_plain_keys",
         WalletTooLarge = "compat.wallet_too_large",
         ExtraHdAccount = "compat.extra_hd_account",
+        NotFlushed = "compat.not_flushed",
     }
 }
 
@@ -246,10 +248,24 @@ impl From<ConsoleFailure> for AppError {
                 }),
             ),
             F::NotAvailable(_) => (ConsoleCode::NotAvailable.into(), None),
-            F::AuthorizationRequired { purpose, wallet } => (
+            F::AuthorizationRequired {
+                purpose,
+                wallet,
+                payment,
+            } => (
                 ConsoleCode::AuthorizationRequired.into(),
                 Some(ErrorData::Authorize {
-                    purpose: Box::new(purpose.into()),
+                    purpose: Box::new(match payment {
+                        Some(p) => GrantPurposeSpec::Payment {
+                            max_duffs: purpose.quick_unlock_value().unwrap_or(0),
+                            to: PaymentTarget::Address {
+                                address: p.address,
+                                amount_duffs: p.amount,
+                                subtract_fee: p.subtract_fee,
+                            },
+                        },
+                        None => purpose.into(),
+                    }),
                     wallet_id: wallet.map(|w| w.to_string()),
                 }),
             ),
@@ -366,6 +382,7 @@ impl From<CompatFailure> for AppError {
             F::FileUnreadable(_) => (CompatCode::FileUnreadable.into(), None),
             F::UnsupportedFormat(_) => (CompatCode::UnsupportedFormat.into(), None),
             F::Corrupt(_) => (CompatCode::Corrupt.into(), None),
+            F::NotFlushed(_) => (CompatCode::NotFlushed.into(), None),
             F::PassphraseRequired => (CompatCode::PassphraseRequired.into(), None),
             F::WrongPassphrase => (CompatCode::WrongPassphrase.into(), None),
             F::NoHdChain => (CompatCode::NoHdChain.into(), None),
@@ -642,6 +659,7 @@ mod tests {
                 "compat.unsupported_format",
             ),
             (CompatFailure::Corrupt(s()), "compat.corrupt"),
+            (CompatFailure::NotFlushed(s()), "compat.not_flushed"),
             (
                 CompatFailure::PassphraseRequired,
                 "compat.passphrase_required",

@@ -162,7 +162,7 @@ test("Send it from this wallet without the collateral stops on Collateral and sa
   await setUp(page);
   await page.getByTestId("reg-kind-evonode").click();
   await next(page);
-  await expect(page.getByTestId("reg-collateral-fund-new")).toContainText("Available: 9.99999416");
+  await expect(page.getByTestId("reg-collateral-fund-new")).toContainText("Available: 9.99");
   await next(page);
   await expect(step(page, "collateral")).toBeVisible();
   await expect(page.getByTestId("reg-error-fundNew")).toHaveText("This wallet doesn't have 4,000 Dash. Choose an existing output, or one in another wallet.");
@@ -246,7 +246,7 @@ test("ExistingUtxo: a locked coin can't be picked, Continue needs a pick, the re
   await page.getByTestId("reg-service").fill(SERVICE);
   await next(page);
   await toReview(page);
-  await expect(page.getByTestId("reg-review-collateral")).toContainText(`${REG_COIN.slice(0, 8)}:0, 1000.00000000 tDASH in this wallet`);
+  await expect(page.getByTestId("reg-review-collateral")).toContainText(`${REG_COIN.slice(0, 8)}:0, 1000.00 tDASH in this wallet`);
   await expect(sheet(page)).toContainText("Only the fee leaves this wallet.");
   await expectRegister(page);
   expect(errors).toEqual([]);

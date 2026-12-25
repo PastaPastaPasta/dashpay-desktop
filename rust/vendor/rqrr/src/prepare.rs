@@ -12,6 +12,19 @@ use lru::LruCache;
 pub struct PreparedImage<S> {
     buffer: S,
     cache: LruCache<u8, ColoredRegion>,
+    /// While a group of capstones is tried: the rows painted, with the color each had before.
+    painted: Option<Vec<PaintedRow>>,
+    /// Work done so far, in steps of about a painted pixel each.
+    pub(crate) work: u64,
+}
+
+/// A row painted while a group is tried, and the color it had.
+#[derive(Clone, Copy)]
+struct PaintedRow {
+    left: u32,
+    right: u32,
+    y: u32,
+    color: u8,
 }
 
 impl<S> Clone for PreparedImage<S>
@@ -19,16 +32,21 @@ where
     S: Clone,
 {
     fn clone(&self) -> Self {
-        let mut cache = LruCache::new(self.cache.cap());
-        for (k, v) in self.cache.iter() {
-            cache.put(*k, *v);
-        }
-
         PreparedImage {
             buffer: self.buffer.clone(),
-            cache,
+            cache: copy_cache(&self.cache),
+            painted: self.painted.clone(),
+            work: self.work,
         }
     }
+}
+
+fn copy_cache(from: &LruCache<u8, ColoredRegion>) -> LruCache<u8, ColoredRegion> {
+    let mut cache = LruCache::new(from.cap());
+    for (k, v) in from.iter() {
+        cache.put(*k, *v);
+    }
+    cache
 }
 
 pub trait ImageBuffer {
@@ -219,6 +237,8 @@ where
         PreparedImage {
             buffer: buf,
             cache: LruCache::new(NonZeroUsize::new(251).unwrap()),
+            painted: None,
+            work: 0,
         }
     }
 
@@ -228,17 +248,17 @@ where
     /// Return a vector of Grids
     pub fn detect_grids<'a>(
         &'a mut self,
-    ) -> Vec<crate::Grid<crate::identify::grid::RefGridImage<'a, S>>>
-    where
-        S: Clone,
-    {
+    ) -> Vec<crate::Grid<crate::identify::grid::RefGridImage<'a, S>>> {
         let mut res = Vec::new();
         let stones = crate::capstones_from_image(self);
         let groups = self.find_groupings(stones);
-        let locations: Vec<_> = groups
-            .into_iter()
-            .filter_map(|v| crate::SkewedGridLocation::from_group(self, v))
-            .collect();
+        let mut locations = Vec::new();
+        for group in groups {
+            if self.gave_up() {
+                break;
+            }
+            locations.extend(crate::SkewedGridLocation::from_group(self, group));
+        }
         for grid_location in locations {
             let bounds = [
                 grid_location.c.map(0.0, 0.0),
@@ -260,24 +280,43 @@ where
         res
     }
 
+    /// Whether `detect_grids` reached the most work it does on an image and stopped: there may be
+    /// more grids. One code takes under 6 million steps, and a very grainy photo about 2 a pixel.
+    pub fn gave_up(&self) -> bool {
+        self.work >= self.work_limit()
+    }
+
+    pub(crate) fn work_limit(&self) -> u64 {
+        30_000_000 + 2 * (self.width() * self.height()) as u64
+    }
+
     /// Find CapStones that form a grid
     ///
     /// By trying to match up the relative perspective of 3
     /// [CapStones](struct.CapStone.html) along with other criteria we can find the
     /// CapStones that corner the same QR code.
-    fn find_groupings(&mut self, capstones: Vec<crate::CapStone>) -> Vec<CapStoneGroup>
-    where
-        S: Clone,
-    {
-        let mut used_capstones = Vec::new();
+    fn find_groupings(&mut self, capstones: Vec<crate::CapStone>) -> Vec<CapStoneGroup> {
+        let mut used_capstones = vec![false; capstones.len()];
         let mut groups = Vec::new();
         for idx in 0..capstones.len() {
-            if used_capstones.contains(&idx) {
+            if self.gave_up() {
+                break;
+            }
+            if used_capstones[idx] {
                 continue;
             }
-            let pairs = crate::identify::find_and_rank_possible_neighbors(&capstones, idx);
+            let limit = self.work_limit();
+            let pairs = crate::identify::find_and_rank_possible_neighbors(
+                &capstones,
+                idx,
+                &mut self.work,
+                limit,
+            );
             for pair in pairs {
-                if used_capstones.contains(&pair.0) || used_capstones.contains(&pair.1) {
+                if self.gave_up() {
+                    break;
+                }
+                if used_capstones[pair.0] || used_capstones[pair.1] {
                     continue;
                 }
                 let group_under_test = CapStoneGroup(
@@ -286,22 +325,40 @@ where
                     capstones[pair.1].clone(),
                 );
                 // Confirm that this group has the other requirements of a QR code.
-                // A copy of the input image is used to not contaminate the
-                // original on an incorrect set of CapStones
-                let mut image_copy = self.clone();
-                if crate::SkewedGridLocation::from_group(&mut image_copy, group_under_test.clone())
-                    .is_none()
-                {
+                if !self.try_group(group_under_test.clone()) {
                     continue;
                 }
                 // This is a viable set, save this grouping
                 groups.push(group_under_test);
-                used_capstones.push(pair.0);
-                used_capstones.push(idx);
-                used_capstones.push(pair.1);
+                used_capstones[pair.0] = true;
+                used_capstones[idx] = true;
+                used_capstones[pair.1] = true;
             }
         }
         groups
+    }
+
+    /// Whether `group` locates a grid. The image is left as it was: rqrr 0.11.0 tried each group on
+    /// a copy of the whole image, here the rows painted are painted back.
+    fn try_group(&mut self, group: CapStoneGroup) -> bool {
+        let Some(measured) = crate::SkewedGridLocation::measure(self, group) else {
+            return false;
+        };
+        if !measured.has_alignment_pattern() {
+            return measured.locate(self).is_some();
+        }
+        self.work += 5_000;
+        let tried = copy_cache(&self.cache);
+        let cache = std::mem::replace(&mut self.cache, tried);
+        self.painted = Some(Vec::new());
+        let located = measured.locate(self).is_some();
+        for row in self.painted.take().unwrap_or_default().iter().rev() {
+            for x in row.left..=row.right {
+                self.buffer.set_pixel(x as usize, row.y as usize, row.color);
+            }
+        }
+        self.cache = cache;
+        located
     }
 
     pub fn without_preparation(buf: S) -> Self {
@@ -314,6 +371,8 @@ where
         PreparedImage {
             buffer: buf,
             cache: LruCache::new(NonZeroUsize::new(251).unwrap()),
+            painted: None,
+            work: 0,
         }
     }
 
@@ -334,7 +393,7 @@ where
             PixelColor::Black => {
                 let cache_fill = self.cache.len();
                 let reg_idx = if cache_fill == self.cache.cap().get() {
-                    let (c, reg) = self.cache.pop_lru().expect("fill is at capacity (251)");
+                    let (c, reg) = self.pop_small_region();
                     #[allow(clippy::single_match)]
                     match reg {
                         ColoredRegion::Unclaimed {
@@ -372,6 +431,24 @@ where
             PixelColor::Alignment => ColoredRegion::Alignment,
             PixelColor::CapStone => ColoredRegion::CapStone,
             PixelColor::White => panic!("Tried to color white patch"),
+        }
+    }
+
+    /// Take the least recently used region out of the full cache, passing over the large ones.
+    ///
+    /// A region taken out is painted black again and repainted at its next use, so in a grainy
+    /// photo a background of millions of pixels was painted over and over. The regions do not
+    /// overlap, so at least one has no more than its share of the image. Not in rqrr 0.11.0.
+    fn pop_small_region(&mut self) -> (u8, ColoredRegion) {
+        let share = self.width() * self.height() / self.cache.len();
+        loop {
+            let (c, reg) = self.cache.pop_lru().expect("fill is at capacity (251)");
+            match reg {
+                ColoredRegion::Unclaimed { pixel_count, .. } if pixel_count > share => {
+                    self.cache.put(c, reg);
+                }
+                _ => return (c, reg),
+            }
         }
     }
 
@@ -441,6 +518,10 @@ where
         queue.push((x, y));
 
         while let Some((x, y)) = queue.pop() {
+            // Nothing is read from a try past the limit, and what it painted is painted back.
+            if self.painted.is_some() && self.gave_up() {
+                break;
+            }
             // Bail early in case there is nothing to fill
             if self.buffer.get_pixel(x, y) == to || self.buffer.get_pixel(x, y) != from {
                 continue;
@@ -461,7 +542,18 @@ where
                 self.buffer.set_pixel(idx, y, to);
             }
 
-            fill.update(Row { left, right, y });
+            let row = Row { left, right, y };
+            fill.update(row);
+            self.work += (right - left + 1) as u64 + 3;
+            if let Some(painted) = &mut self.painted {
+                painted.push(PaintedRow {
+                    left: left as u32,
+                    right: right as u32,
+                    y: y as u32,
+                    color: from,
+                });
+                self.work += 10;
+            }
 
             /* Seed new flood-fills */
             if y > 0 {
@@ -568,7 +660,55 @@ mod tests {
         PreparedImage {
             buffer,
             cache: LruCache::new(NonZeroUsize::new(251).unwrap()),
+            painted: None,
+            work: 0,
         }
+    }
+
+    /// A version 2 code's three finder patterns, timing patterns and alignment pattern.
+    fn code_outline() -> PreparedImage<BasicImageBuffer> {
+        let ring = |x: i32, y: i32, cx: i32, cy: i32| (x - cx).abs().max((y - cy).abs());
+        let dark = |x: i32, y: i32| {
+            for (cx, cy) in [(3, 3), (21, 3), (3, 21)] {
+                match ring(x, y, cx, cy) {
+                    0 | 1 | 3 => return true,
+                    2 | 4 => return false,
+                    _ => (),
+                }
+            }
+            let timing = (x == 6 || y == 6) && (x + y) % 2 == 0;
+            timing || matches!(ring(x, y, 18, 18), 0 | 2)
+        };
+        PreparedImage::prepare_from_bitmap(132, 132, |x, y| {
+            let (x, y) = (x as i32 / 4 - 4, y as i32 / 4 - 4);
+            (0..25).contains(&x) && (0..25).contains(&y) && dark(x, y)
+        })
+    }
+
+    #[test]
+    fn a_tried_group_leaves_the_image_as_it_was() {
+        let mut img = code_outline();
+        let stones = crate::capstones_from_image(&mut img);
+        assert_eq!(stones.len(), 3);
+        let group = CapStoneGroup(stones[1].clone(), stones[0].clone(), stones[2].clone());
+        let state = |img: &PreparedImage<BasicImageBuffer>| {
+            let cache: Vec<_> = img
+                .cache
+                .iter()
+                .map(|(k, v)| format!("{k} {v:?}"))
+                .collect();
+            (img.buffer.pixels.clone(), cache)
+        };
+
+        let before = state(&img);
+        assert!(img.try_group(group.clone()));
+        assert!(before == state(&img));
+
+        let measured = crate::SkewedGridLocation::measure(&mut img, group).unwrap();
+        assert!(measured.has_alignment_pattern());
+        assert!(measured.locate(&mut img).is_some());
+        let after = state(&img);
+        assert!(before.0 != after.0 && before.1 != after.1);
     }
 
     #[test]

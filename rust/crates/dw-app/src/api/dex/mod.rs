@@ -54,12 +54,11 @@ const WALLET_MATCH_HISTORY_LIMIT: u32 = 200;
 /// How long an issued Sell quote stays known after it expires, so a draft
 /// made from it can still be broadcast or recorded once.
 const SELL_QUOTE_GRACE_SECS: u64 = 86_400;
-/// The fee a Sell deposit may pay beyond twice the minimum relay fee for
+/// The fee a Sell deposit may pay beyond twice the recommended fee for
 /// its size: change this small goes to the fee.
 const SELL_FEE_CHANGE_ALLOWANCE: u64 = SMALL_CHANGE;
-/// The fee rate the pre-signing reset sets: `FeeMode::Recommended` pays the
-/// minimum relay fee on SPV.
-const SELL_FEE_PER_KB: u64 = 1_000;
+/// The fee rate the pre-signing reset sets.
+const SELL_FEE_PER_KB: u64 = dw_engine::RECOMMENDED_FEE_PER_KB;
 const SELL_FEE_MODE: FeeMode = FeeMode::Recommended { target_blocks: 6 };
 
 pub(crate) struct Dex {
@@ -705,9 +704,7 @@ async fn quote_swap(
                     deposit_memo: resp.quote.deposit_memo.clone().filter(|m| !m.is_empty()),
                     dash_txid: None,
                     outbound_tx_hash: None,
-                    explorer_url: Some(format!(
-                        "https://explorer.near-intents.org/transactions/{deposit_address}"
-                    )),
+                    explorer_url: Some(near_page(&deposit_address)),
                     refund_reason: None,
                     status: DexOrderStatus::AwaitingDeposit,
                     created_at: now,
@@ -1540,9 +1537,6 @@ fn apply_near_status(order: &mut DexOrder, env: NearStatusEnvelope) {
                     order.dash_txid = Some(norm);
                 }
             }
-            if let Some(url) = &dest_tx.explorer_url {
-                order.explorer_url = Some(url.clone());
-            }
         }
     }
 }
@@ -1580,6 +1574,21 @@ fn without_unlocks(records: Vec<TxRecord>, unlocks: &HashSet<String>) -> Vec<TxR
     (records.into_iter())
         .filter(|r| !unlocks.contains(&normalize_txid(&r.txid)))
         .collect()
+}
+
+/// A NEAR Intents swap's own page: both sides of it, on one host the app opens.
+fn near_page(deposit_address: &str) -> String {
+    format!("https://explorer.near-intents.org/transactions/{deposit_address}")
+}
+
+/// An earlier version put the other chain's explorer on a completed swap,
+/// which the app refuses to open: such a swap gets its own page back.
+fn restore_page(order: &mut DexOrder) {
+    if order.provider == DexProvider::Near
+        && order.explorer_url.as_deref().is_some_and(|url| allowed_explorer_url(url).is_err())
+    {
+        order.explorer_url = Some(near_page(&order.deposit_address));
+    }
 }
 
 fn allowed_explorer_url(raw: &str) -> Result<reqwest::Url, AppError> {
@@ -1789,7 +1798,7 @@ async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>
 /// its deposit until the network took it.
 fn sell_order(quote: &SellQuote, terms: SellTerms, deposit: &PreparedSummary, now: u64) -> DexOrder {
     let explorer_url = match terms.provider {
-        DexProvider::Near => format!("https://explorer.near-intents.org/transactions/{}", quote.deposit_address),
+        DexProvider::Near => near_page(&quote.deposit_address),
         DexProvider::Maya => format!("https://www.mayascan.org/tx/{}", deposit.txid.to_ascii_uppercase()),
     };
     let first_coin = || deposit.inputs.first().and_then(|i| i.address.clone());
@@ -2678,18 +2687,18 @@ mod tests {
     #[test]
     fn max_counts_what_shielded_adds_to_the_dash_wallet() {
         let wallet = |spendable, net| SellCapacity { spendable, net };
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(0), 4_999_774);
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(7_000_000), 12_000_000);
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(0), 4_977_400);
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(7_000_000), 12_000_000);
         assert_eq!(wallet(0, 0).with_moved(7_000_000), 7_000_000, "an empty Dash wallet");
-        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 192).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
-        assert_eq!(wallet(5_000_000, 4_999_774).with_moved(u64::MAX), u64::MAX);
+        assert_eq!(wallet(SMALL_CHANGE, SMALL_CHANGE - 19_200).with_moved(7_000_000), 7_000_000, "a small coin is left alone");
+        assert_eq!(wallet(5_000_000, 4_977_400).with_moved(u64::MAX), u64::MAX);
     }
 
     #[test]
     fn a_dash_wallet_that_holds_too_little_leaves_max_to_shielded() {
         let refused = |f: SendFailure| holds_too_little(&EngineError::Send(f));
         assert!(refused(SendFailure::AmountExceedsBalance { available: 0 }));
-        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 226, available: 0 }));
+        assert!(refused(SendFailure::AmountWithFeeExceedsBalance { fee: 22_600, available: 0 }));
         assert!(refused(SendFailure::AmountTooSmallAfterFee { index: 0 }));
         assert!(refused(SendFailure::DustAmount { index: 0 }));
         assert!(!refused(SendFailure::Cancelled));
@@ -2698,16 +2707,17 @@ mod tests {
     #[test]
     fn a_sell_deposit_may_give_a_small_change_to_its_fee() {
         // What the engine makes of it: one input and one output, all of the change in the fee.
-        check_sell_fee(&summary(192 + SMALL_CHANGE, 192)).unwrap();
+        check_sell_fee(&summary(19_200 + SMALL_CHANGE, 192)).unwrap();
     }
 
     #[test]
     fn a_sell_deposit_pays_no_more_than_a_recommended_fee_and_a_small_change() {
-        check_sell_fee(&summary(226, 226)).unwrap();
-        check_sell_fee(&summary(226 + 545, 226)).unwrap();
-        check_sell_fee(&summary(2 * 226 + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
+        const NORMAL: u64 = 22_600;
+        check_sell_fee(&summary(NORMAL, 226)).unwrap();
+        check_sell_fee(&summary(NORMAL + 545, 226)).unwrap();
+        check_sell_fee(&summary(2 * NORMAL + SELL_FEE_CHANGE_ALLOWANCE, 226)).unwrap();
         // A CoinJoin-only source pays everything above the deposit as fee.
-        for fee in [2 * 226 + SELL_FEE_CHANGE_ALLOWANCE + 1, 50_000, dw_engine::MAX_TX_FEE] {
+        for fee in [2 * NORMAL + SELL_FEE_CHANGE_ALLOWANCE + 1, 500_000, dw_engine::MAX_TX_FEE] {
             let err = check_sell_fee(&summary(fee, 226)).unwrap_err();
             assert!(err.message.contains("more fee than expected"), "{fee}: {}", err.message);
         }
@@ -2924,10 +2934,7 @@ mod tests {
                 swap_details: Some(NearSwapDetails {
                     amount_out_formatted: Some("0.58".into()),
                     refund_reason: None,
-                    destination_chain_tx_hashes: vec![NearTxDetail {
-                        hash: "aa11".into(),
-                        explorer_url: None,
-                    }],
+                    destination_chain_tx_hashes: vec![NearTxDetail { hash: "aa11".into() }],
                 }),
             },
         );
@@ -2992,6 +2999,26 @@ mod tests {
         // Even if a persisted order somehow held "0", expected_duffs still falls back.
         order.actual_to_amount = Some("0.0".into());
         assert_eq!(expected_duffs(&order), Some(58_540_811));
+    }
+
+    /// NEAR Intents names the other chain's explorer, which this app refuses
+    /// to open: the swap keeps its own page, whose button works.
+    #[test]
+    fn a_completed_near_swap_keeps_a_page_the_app_opens() {
+        let mut order = buy_order("ord-1", DexOrderStatus::Swapping, 10_000, "0.5");
+        let page = order.explorer_url.clone();
+        let status = serde_json::json!({
+            "status": "SUCCESS",
+            "swapDetails": {
+                "amountOutFormatted": "0.5",
+                "destinationChainTxHashes": [{ "hash": PAID_TXID, "explorerUrl": format!("https://arbiscan.io/tx/{PAID_TXID}") }],
+            },
+        });
+        apply_near_status(&mut order, serde_json::from_value(status).unwrap());
+        assert_eq!(order.status, DexOrderStatus::Completed);
+        assert_eq!(order.outbound_tx_hash.as_deref(), Some(PAID_TXID));
+        assert_eq!(order.explorer_url, page);
+        assert!(allowed_explorer_url(order.explorer_url.as_deref().unwrap()).is_ok());
     }
 
     #[test]

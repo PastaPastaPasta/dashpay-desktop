@@ -15,7 +15,8 @@
 #      reason lowers that to 2 hours, for a security fix, a broken stable release or the first release;
 #   3. ci.yml and nightly.yml each have a run on that commit, and the newest of each succeeded.
 #      A green ci.yml run counts only when its Rust, Playwright and Tauri E2E jobs passed: most merges run a small suite,
-#      and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed over for an older run;
+#      and a scheduled run may run nothing (docs/ci.md, "Main"). One of those is passed over for an older run, and so is a
+#      green nightly.yml run that skipped its suites because an earlier one had passed them: that one decides;
 #   4. release.yml's run --run-id built that tag and succeeded;
 #   5. no open issue is labelled release-blocker or release-hold.
 set -euo pipefail

@@ -20,6 +20,8 @@ import { ExploreLogo, MerchantBadges, RowActions, useDistance } from "./parts";
 export interface GiftActions {
   offer: UnifiedMerchant | null;
   loading: boolean;
+  /** Asks for the gift card sellers, while the user has not agreed to them. */
+  ask: (() => void) | null;
   /** Offered when PiggyCards sells this merchant and its account is not signed in. */
   piggySignIn: (() => void) | null;
   onBuy: (m: UnifiedMerchant) => void;
@@ -69,7 +71,9 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
     ...live,
     ...d.providers.filter((p) => gift.piggySignIn && sellerId(p.provider) === "piggy" && !live.some((l) => sellerId(l.provider) === "piggy")).map((p) => ({ ...p, discountBps: 0, signIn: true })),
   ];
-  const piggySignIn = !offer && d.providers.some((p) => sellerId(p.provider) === "piggy") ? gift.piggySignIn : null;
+  const joinable = sellers.length > live.length;
+  // Before the user agrees no live offer is known: the directory says a card is sold.
+  const ask = !offer && !gift.loading && !joinable && (m.payment === "giftCard" || d.providers.length > 0) ? gift.ask : null;
   const kindLine =
     m.kind === "online" ? t("explore.merchant.online") : m.kind === "both" ? t("explore.merchant.onlineAndStores") : t("explore.merchant.locations", { count: m.locations });
   return (
@@ -96,11 +100,11 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
         testId="explore-detail-actions"
       />
 
-      {sellers.length > 0 && <Sellers providers={sellers} />}
+      {sellers.length > 0 && <Sellers providers={sellers} onSignIn={gift.piggySignIn} />}
 
       <Locations m={m} locations={locations} />
 
-      {(dash || offer || gift.loading || piggySignIn) && (
+      {(dash || offer || ask || (gift.loading && !joinable)) && (
         <ActionBar className="explore-detail-cta">
           {dash && (
             <DashButton variant="filledBlue" size="large" fill data-testid="explore-pay" onClick={() => openPayForm()}>
@@ -111,13 +115,12 @@ function Detail({ net, d, gift, focused, inSheet }: { net: string; d: MerchantDe
             <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={() => gift.onBuy(offer)}>
               {t("explore.merchant.buyGiftCard")}
             </DashButton>
-          ) : piggySignIn ? (
-            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-piggy-sign-in" onClick={piggySignIn}>
-              {t("giftCards.piggySignIn")}
+          ) : ask ? (
+            <DashButton variant={dash ? "tintedBlue" : "filledBlue"} size="large" fill data-testid="explore-buy-gift-card" onClick={ask}>
+              {t("explore.merchant.buyGiftCard")}
             </DashButton>
           ) : (
-            !dash &&
-            gift.loading && (
+            !dash && (
               <DashButton variant="filledBlue" size="large" fill data-testid="explore-buy-gift-card" disabled>
                 {t("explore.merchant.buyGiftCard")}
               </DashButton>
@@ -212,8 +215,8 @@ export function MerchantPlaces({ net, id, at, focused = null }: { net: string; i
 }
 
 /** The gift card sellers side by side, the best discount first: one row each, its saving at the
- * end. */
-function Sellers({ providers }: { providers: (ProviderOffer & { signIn?: boolean })[] }) {
+ * end, or the sign-in that shows its price. */
+function Sellers({ providers, onSignIn }: { providers: (ProviderOffer & { signIn?: boolean })[]; onSignIn: (() => void) | null }) {
   const t = useT();
   const sorted = [...providers].sort((a, b) => b.discountBps - a.discountBps);
   const best = !providers.some((p) => p.signIn) && sorted.length > 1 && sorted[0].discountBps > sorted[1].discountBps ? sorted[0].provider : null;
@@ -230,7 +233,11 @@ function Sellers({ providers }: { providers: (ProviderOffer & { signIn?: boolean
               </span>
               <span className="explore-seller-end">
                 {p.provider === best && <span className="explore-badge is-best">{t("explore.merchant.best")}</span>}
-                {p.signIn && <span className="explore-muted">{t("giftCards.joinToBuy")}</span>}
+                {p.signIn && onSignIn && (
+                  <DashButton variant="tintedBlue" size="small" data-testid="explore-piggy-sign-in" onClick={onSignIn}>
+                    {t("giftCards.joinToBuy")}
+                  </DashButton>
+                )}
                 {p.discountBps > 0 && <span className="explore-seller-saving">{t("explore.merchant.discount", { percent: formatDiscountBps(p.discountBps) })}</span>}
               </span>
             </li>

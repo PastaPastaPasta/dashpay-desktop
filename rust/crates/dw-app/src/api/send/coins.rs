@@ -2,7 +2,7 @@
 
 use dw_engine::{
     CoinInfo, CoinSelectionSummary as EngineSummary, ExclusionReason as EngineExclusion, FeePolicy as EngineFeePolicy,
-    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget,
+    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget, SummaryRecipient as EngineSummaryRecipient,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -151,13 +151,13 @@ impl From<UtxoFilter> for dw_engine::CoinFilter {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum FeeSource {
-    /// SPV: every target pays the minimum relay fee.
-    MinimumRelay,
+    /// SPV: every target pays the same fixed rate.
+    Recommended,
     /// A dashd `estimatesmartfee` data source (not available yet).
     NodeEstimate,
 }
 
-mirror_enum!(EngineFeeSource => FeeSource { MinimumRelay, NodeEstimate });
+mirror_enum!(EngineFeeSource => FeeSource { Recommended, NodeEstimate });
 
 /// One confirmation target of dash-qt's fee drop-down (QT-057).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -239,6 +239,31 @@ pub struct CoinSelectionSummary {
     pub unavailable: Vec<OutPoint>,
 }
 
+/// A recipient of the payment coin control sums up, as far as it is entered.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SummaryRecipient {
+    /// `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+    pub address: Option<String>,
+    pub amount: u64,
+    pub subtract_fee: bool,
+}
+
+impl From<SummaryRecipient> for EngineSummaryRecipient {
+    fn from(r: SummaryRecipient) -> Self {
+        let SummaryRecipient {
+            address,
+            amount,
+            subtract_fee,
+        } = r;
+        EngineSummaryRecipient {
+            address,
+            amount,
+            subtract_fee,
+        }
+    }
+}
+
 impl From<EngineSummary> for CoinSelectionSummary {
     fn from(s: EngineSummary) -> Self {
         let EngineSummary {
@@ -275,7 +300,7 @@ mod tests {
     #[test]
     fn the_fee_policy_keeps_every_target() {
         let p = FeePolicy::from(dw_engine::fee_policy());
-        assert_eq!(p.source, FeeSource::MinimumRelay);
+        assert_eq!(p.source, FeeSource::Recommended);
         assert_eq!(p.targets.len(), dw_engine::FEE_TARGETS.len());
         assert_eq!(p.min_relay_per_kb, 1000);
     }

@@ -2,7 +2,7 @@ name: dw-app
 options:
   bundleIdPrefix: org.dash.wallet.mobile
   deploymentTarget:
-    iOS: 15.0
+    iOS: 18.0
 fileGroups: [../../src]
 configs:
   debug: debug

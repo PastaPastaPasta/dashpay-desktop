@@ -10,6 +10,7 @@ import type { Display } from "../format/display";
 import type { TokenBalance, TokenInfo } from "../api/generated/types";
 import { useBackend } from "../api/queries";
 import { formatLocale, t } from "../i18n";
+import { typedAmount } from "../format/typedAmount";
 
 /** The engine's caps (tokens.rs `MAX_ADDED_TOKENS`, `MAX_TOKEN_TRANSFERS`). */
 export const MAX_ADDED_TOKENS = 50;
@@ -23,10 +24,19 @@ export function isTokenId(text: string): boolean {
   return BASE58.test(text.trim());
 }
 
+/** A token amount as typed, with "." for its point: balances stand beside the field in the language's own grouping, so
+ * what could be such a group ("1.234" in German) is refused. */
+export function typedTokens(text: string): string | null {
+  const typed = typedAmount(text, amountSeparators().group === ".")?.trim() ?? "";
+  return /^\d+(?:\.\d+)?$/.test(typed) ? typed : null;
+}
+
 export function tokenUnits(text: string, decimals: number): string | null {
-  const trimmed = text.trim();
-  if (!/^\d+(?:\.\d+)?$/.test(trimmed)) return null;
-  const [whole, fraction = ""] = trimmed.split(".");
+  const typed = typedTokens(text);
+  if (typed === null) return null;
+  const [whole, places = ""] = typed.split(".");
+  // Where points group, "1.2340" is how 1.234 is written: only there do zeros past the token's decimals count for nothing.
+  const fraction = places.length > decimals && amountSeparators().group === "." ? places.replace(/0+$/, "").padEnd(decimals, "0") : places;
   if (fraction.length > decimals) return null;
   const units = BigInt(whole + fraction.padEnd(decimals, "0"));
   return units > 0n && units < 1n << 64n ? String(units) : null;
@@ -123,8 +133,8 @@ export function sendProblem(f: { source: SendSource; recipient: string; amount: 
 }
 
 /** A Platform fee shown in the user's Dash display unit, as the Shielded sheets show theirs. */
-export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, discreet: boolean): (credits: string) => string {
-  return (credits) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(credits))} ${shown.name}`);
+export function feeInDash(shown: Pick<Display, "withUnit" | "masked">, discreet: boolean): (credits: string) => string {
+  return (credits) => (discreet ? shown.masked() : shown.withUnit(creditsToDuffs(credits)));
 }
 
 /** What a failed quote or send says. Engine detail text is never shown. */

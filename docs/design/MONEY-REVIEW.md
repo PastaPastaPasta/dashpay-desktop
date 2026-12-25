@@ -1,6 +1,6 @@
-# Money figures and the one review layout (phone)
+# Money figures (phone and window) and the one review layout (phone)
 
-What every phone screen that shows or confirms money follows. The acceptance helpers are
+The figures below hold on a phone and in a window alike; the review layout is a phone's. The acceptance helpers are
 `apps/desktop/e2e/mobile/moneyGeometry.ts` (the amount row) and `apps/desktop/e2e/mobile/reviewGeometry.ts`
 (the review).
 
@@ -12,7 +12,14 @@ What every phone screen that shows or confirms money follows. The acceptance hel
   shows the short form.
 - **Signs.** A debit's minus is U+2212. A bound ("<0.0001", "< $0.01") is isolated so right-to-left text
   cannot mirror it.
-- **A window keeps its figures.** Only the minus and the isolated bound reach it.
+- **A window writes them the same.** The whole amount behind a short one is a hover away (its `title`) in Activity, on
+  Home's total and beside Send's Review, and is what a review, a result and a transaction's details show. Send's Total
+  keeps four decimals whatever its size, so the fee shows in it. A window's value in a currency is of the whole amount;
+  a phone's is of the amount shown.
+- **Decimal places.** Two is the default and means the rule above. A higher setting is the decimals the short form
+  keeps; at 8 nothing is cut.
+- **What stays exact.** A field's text, a minimum the wallet asks for, a request's amount, the coin tables (padded on a
+  phone, so a column lines up), exports and what is copied.
 
 ## The review
 

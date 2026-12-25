@@ -1,0 +1,59 @@
+import { expect, test, type Page } from "./base";
+import { confirmSend, openPhone } from "./phone";
+
+// A payment from Shielded cut short while its Dash moves, on a phone: the window says it was not sent, once nothing
+// is in front of it, the full-screen scanner included.
+
+const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
+const UNSENT = "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.";
+
+/** A merchant's request confirmed with nothing in the Dash wallet: its Dash is on the way from Shielded. */
+async function sending(page: Page, project: string) {
+  await openPhone(page, "funded", "light", "", os(project));
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, spendable: false }));
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
+  });
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").tap();
+  await page.getByTestId("pay-request-review").tap();
+  await confirmSend(page);
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "unshield_to_core").length)).toBe(1);
+}
+
+test("a lock ends it, and the unlock says so", async ({ page }, info) => {
+  await sending(page, info.project.name);
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.lock = { ...f.world.lock, state: "locked" };
+    f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "locked" });
+  });
+  await expect(page.getByTestId("lock-screen")).toBeVisible();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  // The phone unlocks it by itself, as after any automatic lock.
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("pay-result-text")).toHaveText(UNSENT);
+  await page.getByTestId("pay-result-back").tap();
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await expect(page.getByTestId("pay-request")).toBeVisible();
+});
+
+test("one that ends while the scanner is open says so once the scanner closed", async ({ page }, info) => {
+  await page.clock.install();
+  await sending(page, info.project.name);
+  await page.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "pay", uri: { address: "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf", amount: null, label: null, message: null, memo: null }, username: null }]));
+  await expect(page.getByTestId("pay-request")).toHaveCount(0);
+  await page.getByRole("button", { name: "Clear recipient" }).tap();
+  await page.getByTestId("pay-scan-open").tap();
+  const scanner = page.getByTestId("pay-scanner");
+  await expect(scanner).toBeVisible();
+  await page.clock.fastForward(16 * 60_000);
+  await page.clock.fastForward(5_000);
+  await expect(page.getByTestId("pay-result")).toHaveCount(0);
+  await page.goBack();
+  await expect(scanner).toHaveCount(0);
+  await expect(page.getByTestId("pay-result-text")).toContainText(UNSENT);
+});

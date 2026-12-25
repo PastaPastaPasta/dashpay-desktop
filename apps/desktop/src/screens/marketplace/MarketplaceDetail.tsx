@@ -9,12 +9,12 @@ import { useModel } from "../../onboarding/model";
 import { GrantSheet } from "../tools/common";
 import { BuySheet, DelistSheet, ListSheet, TransferSheet } from "./TradeSheets";
 import { useDisplay } from "../../format/display";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 
 function HistoryRow({ event, network }: { event: MarketplaceHistoryEvent; network: NetworkInfo }) {
   const fmt = useDisplay(network);
   const t = useT();
-  const date = new Date(event.atMs).toLocaleDateString(undefined, {
+  const date = new Date(event.atMs).toLocaleDateString(formatLocale(undefined), {
     year: "numeric",
     month: "short",
     day: "numeric",
@@ -114,7 +114,7 @@ function TradeActionsOf({
     </>
   ) : name.price !== null ? (
     <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy" disabled={trade.busy} onClick={show("buy")}>
-      {t("marketplace.action.buy", { price: `${fmt.compact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
+      {t("marketplace.action.buy", { price: `${fmt.exact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
     </DashButton>
   ) : null;
   return (
@@ -181,14 +181,14 @@ export function MarketplaceDetail({
         {name.price != null && (
           <>
             <dt>{t("marketplace.detail.price")}</dt>
-            <dd>{fmt.compact(creditsToDuffs(name.price))} {fmt.name}</dd>
+            <dd>{fmt.exact(creditsToDuffs(name.price))} {fmt.name}</dd>
           </>
         )}
         {name.createdAtMs != null && (
           <>
             <dt>{t("marketplace.detail.registered")}</dt>
             <dd>
-              {new Date(name.createdAtMs).toLocaleDateString(undefined, {
+              {new Date(name.createdAtMs).toLocaleDateString(formatLocale(undefined), {
                 year: "numeric",
                 month: "short",
                 day: "numeric",

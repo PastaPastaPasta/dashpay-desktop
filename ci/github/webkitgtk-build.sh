@@ -2,10 +2,12 @@
 # GitHub Actions (release.yml): build the pinned WebKitGTK on Ubuntu 22.04 for the AppImage (#2160).
 #
 #   ci/github/webkitgtk-build.sh version                 print the pinned version
+#   ci/github/webkitgtk-build.sh cache-key               print the deterministic cache key for pinned inputs
 #   ci/github/webkitgtk-build.sh fetch OUT               download the tarball to OUT, checked by SHA-256
 #   ci/github/webkitgtk-build.sh deb-src SOURCES_LIST     print a deb-src line for each Ubuntu archive deb line
 #   ci/github/webkitgtk-build.sh build OUT.tar           build it and pack its /usr install tree in OUT.tar
 #   ci/github/webkitgtk-build.sh check-stage DIR         DIR holds that tree: the pinned version, glibc 2.35 at most
+#   ci/github/webkitgtk-build.sh verify-tar TAR          check tar safety and check-stage on a packed /usr tree
 #   ci/github/webkitgtk-build.sh check-appimage APPIMAGE TAR
 #       every WebKitGTK file the AppImage bundles is the one in TAR (by GNU build-id), and the core four are there
 #   ci/github/webkitgtk-build.sh check-symbols BINARY LIB...
@@ -31,13 +33,34 @@ source "${DW_WEBKIT_PIN:-$here/webkitgtk.pin}"
 [[ "${WEBKITGTK_URL:-}" == "https://webkitgtk.org/releases/webkitgtk-$WEBKITGTK_VERSION.tar.xz" ]] ||
   { echo "::error::webkitgtk-build: WEBKITGTK_URL is not webkitgtk.org's webkitgtk-$WEBKITGTK_VERSION.tar.xz" >&2; exit 1; }
 
-usage="usage: webkitgtk-build.sh version | fetch OUT | deb-src SOURCES_LIST | build OUT.tar | check-stage DIR | check-appimage APPIMAGE TAR | check-symbols BINARY LIB..."
+usage="usage: webkitgtk-build.sh version | cache-key | fetch OUT | deb-src SOURCES_LIST | build OUT.tar | check-stage DIR | verify-tar TAR | check-appimage APPIMAGE TAR | check-symbols BINARY LIB..."
 build_id() { readelf -n "$1" 2> /dev/null | sed -n 's/.*Build ID: //p' | head -n 1; }
 is_elf() { [[ -f "$1" && "$(head -c 4 "$1" | od -An -c | tr -d ' ')" == '177ELF' ]]; }
+file_sha256() { python3 -I -c 'import hashlib, sys; print(hashlib.sha256(open(sys.argv[1], "rb").read()).hexdigest())' "$1"; }
 
 case "${1:-}" in
   version)
     echo "$WEBKITGTK_VERSION"
+    ;;
+
+  cache-key)
+    pin_file=${DW_WEBKIT_PIN:-$here/webkitgtk.pin}
+    script_file=${DW_WEBKIT_BUILD_SCRIPT:-$here/webkitgtk-build.sh}
+    patch_file=${DW_WEBKIT_PATCH:-$here/webkitgtk-gcc12-angle.patch}
+    for req in "$pin_file" "$script_file" "$patch_file"; do
+      [[ -f "$req" ]] || { echo "::error::webkitgtk-build: missing input $req" >&2; exit 1; }
+    done
+    digest=$(python3 -I -c '
+import hashlib, sys
+payload = (
+    "target=linux-x86_64-ubuntu-22.04-glibc-2.35\n"
+    f"pin={sys.argv[1]}\n"
+    f"script={sys.argv[2]}\n"
+    f"patch={sys.argv[3]}\n"
+).encode("utf-8")
+print(hashlib.sha256(payload).hexdigest())
+' "$(file_sha256 "$pin_file")" "$(file_sha256 "$script_file")" "$(file_sha256 "$patch_file")")
+    echo "webkitgtk-jammy-${WEBKITGTK_VERSION}-${digest:0:16}"
     ;;
 
   fetch)
@@ -67,6 +90,59 @@ case "${1:-}" in
     done
     "$here/linux-glibc-floor.sh" 2.35 "$stage"
     echo "webkitgtk-build: built WebKitGTK $got, glibc 2.35 at most"
+    ;;
+
+  verify-tar)
+    tarball=${2:?$usage}
+    [[ -f "$tarball" ]] || { echo "::error::webkitgtk-build: missing tar $tarball" >&2; exit 1; }
+    python3 -I - "$tarball" <<'PY'
+import posixpath, sys, tarfile
+
+def norm_rel(p: str) -> str:
+    while p.startswith("./"):
+        p = p[2:]
+    return p.rstrip("/")
+
+with tarfile.open(sys.argv[1], "r:*") as tf:
+    members = tf.getmembers()
+    if not members:
+        sys.exit("::error::webkitgtk-build: empty tar archive")
+    for m in members:
+        name = m.name
+        if name.startswith("/") or ".." in name.split("/"):
+            sys.exit(f"::error::webkitgtk-build: unsafe tar path: {name}")
+        rel = norm_rel(name)
+        if rel in ("", "."):
+            if not m.isdir():
+                sys.exit(f"::error::webkitgtk-build: non-directory root entry: {name}")
+            continue
+        if rel != "usr" and not rel.startswith("usr/"):
+            sys.exit(f"::error::webkitgtk-build: tar path outside usr/: {name}")
+        if not (m.isfile() or m.isdir() or m.issym() or m.islnk()):
+            sys.exit(f"::error::webkitgtk-build: disallowed tar entry type: {name}")
+        if m.issym() or m.islnk():
+            target = m.linkname
+            if not target:
+                sys.exit(f"::error::webkitgtk-build: empty link target: {name}")
+            if m.islnk():
+                if target.startswith("/") or ".." in target.split("/"):
+                    sys.exit(f"::error::webkitgtk-build: unsafe hardlink target {target} for {name}")
+                trel = norm_rel(target)
+                if trel != "usr" and not trel.startswith("usr/"):
+                    sys.exit(f"::error::webkitgtk-build: hardlink outside usr/: {name} -> {target}")
+            else:
+                if target.startswith("/"):
+                    resolved = posixpath.normpath(target)
+                else:
+                    resolved = posixpath.normpath(posixpath.join("/", posixpath.dirname(rel), target))
+                if resolved != "/usr" and not resolved.startswith("/usr/"):
+                    sys.exit(f"::error::webkitgtk-build: symlink escapes /usr: {name} -> {target}")
+PY
+    work=$(mktemp -d)
+    trap 'rm -rf "$work"' EXIT
+    mkdir "$work/stage"
+    tar -xf "$tarball" -C "$work/stage"
+    "$0" check-stage "$work/stage"
     ;;
 
   check-appimage)

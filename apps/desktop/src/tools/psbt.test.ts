@@ -165,14 +165,14 @@ describe("PSBT (QT-076…079)", () => {
     const { m, byPsbt } = psbt();
     await m.loadText(UNSIGNED);
     expect(m.lines).toEqual([
-      " * Sends 1.50000000 tDASH to yPayee000000000000000000000000001",
-      " * Sends 0.00001000 tDASH to yChange00000000000000000000000002 (own address)",
+      " * Sends 1.50 tDASH to yPayee000000000000000000000000001",
+      " * Sends 0.00001 tDASH to yChange00000000000000000000000002 (own address)",
       "Pays transaction fee: 0.00000226 tDASH",
       "Total amount: 1.50000226 tDASH",
       "Transaction has 2 unsigned inputs.",
     ]);
     expect(m.status).toBe(PsbtText.needsSignatures);
-    expect(m.suggestedFileName).toBe("yPayee000000000000000000000000001-1.50000000 tDASH.psbt");
+    expect(m.suggestedFileName).toBe("yPayee000000000000000000000000001-1.50 tDASH.psbt");
     for (const [signability, but] of [
       ["noWallet", PsbtText.noWallet],
       ["watchOnly", PsbtText.cannotSign],
@@ -200,7 +200,7 @@ describe("PSBT (QT-076…079)", () => {
     await m.loadText(UNSIGNED);
     const english = m.suggestedFileName;
     const line = m.lines[0];
-    expect(english).toBe("unknown address-0.00000005 tDASH - yPayee000000000000000000000000001-1.50000000 tDASH.psbt");
+    expect(english).toBe("unknown address-0.00000005 tDASH - yPayee000000000000000000000000001-1.50 tDASH.psbt");
     for (const language of ["en-XA", "ar-XB"]) {
       ui.set({ prefs: { ...DEFAULT_PREFS, language } });
       try {
@@ -221,7 +221,7 @@ describe("PSBT (QT-076…079)", () => {
     await vi.waitFor(() => expect(grants.pending).not.toBeNull());
     await grants.submit("pw");
     await signing;
-    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 150_000_226 }, walletId: WALLET_A, credential: { kind: "passphrase" } });
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "payment", maxDuffs: 150_000_226, to: { kind: "psbt", psbt: UNSIGNED } }, walletId: WALLET_A, credential: { kind: "passphrase" } });
     expect(api.signPsbt).toHaveBeenCalledWith(WALLET_A, UNSIGNED, "grant-1");
     expect(m.psbt).toBe(SIGNED);
     expect(m.message).toBe(PsbtText.signedComplete);
@@ -417,7 +417,7 @@ describe("PSBT (QT-076…079)", () => {
     const { m, api, saved } = psbt();
     await m.loadText(UNSIGNED);
     await m.save();
-    expect(saved).toEqual([["psbt", "yPayee000000000000000000000000001-1.50000000 tDASH.psbt", UNSIGNED]]);
+    expect(saved).toEqual([["psbt", "yPayee000000000000000000000000001-1.50 tDASH.psbt", UNSIGNED]]);
     expect(m.message).toBe(PsbtText.saved);
     m.copied();
     api.saveFileAs.mockResolvedValueOnce(null);

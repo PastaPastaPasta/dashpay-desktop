@@ -17,6 +17,8 @@ ci/github/funds-gate-test.py
 .github/workflows/release*.yml
 ci/release/**
 ci/github/release-*
+ci/github/webkitgtk-*
+ci/github/webkitgtk.pin
 scripts/sign-stable-release*.sh
 
 # The installed-app tests a release must pass to become Latest.
@@ -30,6 +32,7 @@ ci/rc-smoke/**
 .github/workflows/nightly.yml
 ci/github/fee-bounds.sh
 ci/github/main-*.sh
+ci/github/nightly-decide*.sh
 ci/github/pr-jobs*.sh
 ci/github/rust-tests.sh
 ci/github/nextest-inventory.py
@@ -86,6 +89,8 @@ rust/bin/dwcli/**
 rust/crates/dw-fs/**
 rust/crates/dw-desktop/src/uri_schemes.rs
 rust/crates/dw-desktop/src/qr.rs
+rust/crates/dw-desktop/src/qr/**
+rust/vendor/rqrr/**
 
 # The console: sendtoaddress, walletpassphrase and the other RPC-style wallet commands.
 rust/crates/dw-console/**
@@ -99,6 +104,8 @@ rust/crates/dw-appdb/**
 rust/crates/dw-app/src/api/send.rs
 rust/crates/dw-app/src/api/send/**
 rust/crates/dw-app/src/api/vault.rs
+rust/crates/dw-app/src/payment_words.rs
+rust/crates/dw-app/src/device_unlock.rs
 rust/crates/dw-app/src/api/backup.rs
 rust/crates/dw-app/src/api/coinjoin.rs
 rust/crates/dw-app/src/api/wallets.rs
@@ -169,6 +176,7 @@ apps/desktop/src/masternodes/withdraw*
 apps/desktop/src/masternodes/keys*
 apps/desktop/src/payments/hold*
 apps/desktop/src/components/coins.tsx
+apps/desktop/src/components/sendWords.ts
 apps/desktop/src/components/phrase.tsx
 apps/desktop/src/components/PasteButton.tsx
 apps/desktop/src/app/rescan*

@@ -61,6 +61,8 @@ export interface DraftApi {
   paidFrom?(estimate: TxEstimate): string;
   /** Holds the payment to exactly `coins`; `null` gives it any again. */
   spendOnly?(coins: OutPoint[] | null): Promise<void>;
+  /** Writes `spec` into the draft and returns its handle: what the payment's approval names. */
+  open(spec: DraftSpec): Promise<number>;
   /** Writes `spec` into the draft and signs it with `grantId` (nothing is sent). */
   prepare(spec: DraftSpec, grantId: string): Promise<{ draft: number; prepared: PreparedTxHandle }>;
   /** Writes `spec` into the draft and returns it as an unsigned PSBT, base64 (Create Unsigned,
@@ -76,6 +78,8 @@ export interface DraftApi {
    * when the returned release runs, not before. A lock or another wallet shown still closes it at once,
    * whether or not the page is still there. */
   own?(): () => void;
+  /** Its page, or a lock, ended it for good: a payment still waiting for its Dash can't be signed with it. */
+  ended?(): boolean;
 }
 
 const CLOSED: AppError = { code: "send.cancelled", message: "The payment form was closed.", data: null };
@@ -180,6 +184,14 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     [b, serial, write],
   );
 
+  const open = useCallback(
+    (spec: DraftSpec) => {
+      const gen = generation.current;
+      return serial(() => write(gen, spec, (d) => Promise.resolve(d), false));
+    },
+    [serial, write],
+  );
+
   // A signature is never retried on another draft: the confirm sheet showed this one's estimate.
   const prepare = useCallback(
     (spec: DraftSpec, grantId: string) => {
@@ -277,5 +289,5 @@ export function useDraft(walletId: string, locked: boolean, giftOrderId?: string
     if (locked) void close();
   }, [close, locked]);
 
-  return { giftOrderId, giftProvider, estimate, prepare, createUnsigned, broadcast, abandon, close, own };
+  return { giftOrderId, giftProvider, estimate, open, prepare, createUnsigned, broadcast, abandon, close, own };
 }

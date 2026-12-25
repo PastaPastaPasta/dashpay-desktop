@@ -1095,13 +1095,21 @@ test.describe("a PIN step whose review is a row, a closed question or a field", 
   };
 
   test("Details ▸ Finish on a transfer with no recovery question: the step names that transfer", async ({ page }) => {
-    await openPhone(page, "paddr-recovery-restored", "light", "&unlock=pin-nobio");
-    // A second restored "Add from Dash wallet" transfer, read when the balance's sheet opens: two, so
-    // they are listed in Details, each with its own Finish (no recovery question for these).
-    await page.evaluate(() => {
-      const r = window.__dwFixture!.world.pending.recovery;
-      r.locks.push({ ...r.locks[0], txid: "ab".repeat(32), duffs: 25_000_000 });
+    // A second restored "Add from Dash wallet" transfer: two, so they are listed in Details, each with its own Finish
+    // (no recovery question for these). There before the app starts: Home reads them once.
+    await page.addInitScript(() => {
+      let fixture: typeof window.__dwFixture;
+      Object.defineProperty(window, "__dwFixture", {
+        configurable: true,
+        get: () => fixture,
+        set: (f: NonNullable<typeof window.__dwFixture>) => {
+          const r = f.world.pending.recovery;
+          r.locks.push({ ...r.locks[0], txid: "ab".repeat(32), duffs: 25_000_000 });
+          fixture = f;
+        },
+      });
     });
+    await openPhone(page, "paddr-recovery-restored", "light", "&unlock=pin-nobio");
     await openDetails(page, "platform");
     const row = page.getByTestId("unfinished-row").filter({ hasText: "0.25" });
     await row.getByTestId("unfinished-row-finish").tap();

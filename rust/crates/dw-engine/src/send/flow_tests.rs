@@ -262,6 +262,25 @@ impl Fixture {
             .id
     }
 
+    /// A grant for the one payment of `amount` to `address`.
+    fn payment_grant(&self, address: &str, amount: u64, max_duffs: u64) -> String {
+        let terms = (self.session)
+            .address_terms(self.wallet, address, amount, false)
+            .unwrap();
+        self.terms_grant(&terms, max_duffs)
+    }
+
+    fn terms_grant(&self, terms: &crate::PaymentTerms, max_duffs: u64) -> String {
+        let purpose = GrantPurpose::Payment {
+            max_duffs,
+            payment: terms.id,
+        };
+        (self.session.vault())
+            .authorize(purpose, Some(&self.wallet.0), Credential::None)
+            .unwrap()
+            .id
+    }
+
     fn draft(&self, recipients: Vec<Recipient>) -> Arc<TxDraft> {
         let d = self.session.new_tx_draft(self.wallet).unwrap();
         d.set_recipients(recipients).unwrap();
@@ -298,7 +317,7 @@ fn other_foreign() -> String {
 
 /// Room for the fee in a grant whose test is not about the cap: a few
 /// inputs at the default rate cost well under this.
-const FEE_ROOM: u64 = 10_000;
+const FEE_ROOM: u64 = 1_000_000;
 
 #[test]
 fn prepare_signs_reserves_and_abandon_releases() {
@@ -310,7 +329,7 @@ fn prepare_signs_reserves_and_abandon_releases() {
     let estimate = f.engine.block_on(draft.estimate()).unwrap();
     assert_eq!(estimate.input_count, 1);
     assert_eq!(estimate.total_sent, 30_000_000);
-    assert_eq!(estimate.fee, 226);
+    assert_eq!(estimate.fee, 22_600);
 
     let prepared = f
         .engine
@@ -426,6 +445,7 @@ fn coins_spent_whole_make_no_change_and_only_when_chosen() {
     // What the coin holds beyond the amount is the fee: no change output,
     // though the remainder would be change otherwise.
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+    draft.set_fee(FeeMode::PerKb(MIN_FEE_PER_KB)).unwrap();
     draft.set_source(CoinSource::Outpoints(vec![a])).unwrap();
     let with_change = f.engine.block_on(draft.estimate()).unwrap();
     assert!(with_change.change.is_some(), "{with_change:?}");
@@ -477,13 +497,13 @@ fn small_change_is_fee_where_the_draft_says_so() {
     const AMOUNT: u64 = 18_549_900;
     let f = fixture(false);
     f.credit(1, 1_774);
-    let prev = f.credit_with_prev(2, AMOUNT + 2_000);
+    let prev = f.credit_with_prev(2, AMOUNT + 200_000);
     f.remember_previous(prev.clone());
     let moved = OutPoint::new(prev.txid(), 0);
     // As any payment: what the fee leaves of the coin comes back.
     let draft = f.draft(vec![pay(FOREIGN, AMOUNT)]);
     let plain = f.engine.block_on(draft.estimate()).unwrap();
-    assert_eq!((plain.fee, plain.change), (226, Some(1_774)));
+    assert_eq!((plain.fee, plain.change), (22_600, Some(177_400)));
 
     draft.small_change_to_fee();
     // Choosing automatic change again, as each write of a draft does, keeps it.
@@ -491,13 +511,13 @@ fn small_change_is_fee_where_the_draft_says_so() {
     let estimate = f.engine.block_on(draft.estimate()).unwrap();
     assert_eq!(
         (estimate.fee, estimate.change, estimate.input_count),
-        (2_000, None, 1)
+        (200_000, None, 1)
     );
     let unsigned = f.engine.block_on(draft.create_unsigned()).unwrap();
     assert_eq!(unsigned.unsigned_tx.output.len(), 1);
     let p = f
         .engine
-        .block_on(draft.prepare(f.spend_grant(AMOUNT + 2_000)))
+        .block_on(draft.prepare(f.spend_grant(AMOUNT + 200_000)))
         .unwrap();
     let summary = p.summary();
     assert_eq!(
@@ -505,19 +525,22 @@ fn small_change_is_fee_where_the_draft_says_so() {
         vec![moved]
     );
     assert_eq!(summary.outputs.len(), 1, "{summary:?}");
-    assert_eq!((summary.total_sent, summary.fee), (AMOUNT, 2_000));
+    assert_eq!((summary.total_sent, summary.fee), (AMOUNT, 200_000));
     f.engine.block_on(draft.abandon(p)).unwrap();
 
     // Change worth a coin comes back, and so does any to a chosen address.
     let less = f.draft(vec![pay(FOREIGN, AMOUNT - SMALL_CHANGE)]);
     less.small_change_to_fee();
     let kept = f.engine.block_on(less.estimate()).unwrap();
-    assert_eq!((kept.fee, kept.change), (226, Some(1_774 + SMALL_CHANGE)));
+    assert_eq!(
+        (kept.fee, kept.change),
+        (22_600, Some(177_400 + SMALL_CHANGE))
+    );
     draft
         .set_change(ChangePolicy::Address(other_foreign()))
         .unwrap();
     let custom = f.engine.block_on(draft.estimate()).unwrap();
-    assert_eq!(custom.change, Some(1_774));
+    assert_eq!(custom.change, Some(177_400));
 }
 
 #[test]
@@ -1200,34 +1223,76 @@ fn unknown_outcome_stays_reserved_and_rebroadcastable() {
     assert!(f.session.spends.snapshot(&f.wallet).is_empty());
 }
 
+/// Coin control spends every chosen coin, also one worth less than its own
+/// input at the rate.
 #[test]
-fn coin_control_choice_the_builder_would_drop_fails_before_the_grant() {
+fn coin_control_keeps_a_coin_worth_less_than_its_input() {
     let f = fixture(false);
     let big = f.credit(1, COIN);
-    // At 10 duff/byte an input costs 1,480 duffs × 1000 / 1000 = 1.48M
-    // duffs; this coin is worth less, so key-wallet's selector covers the
-    // payment without it.
     let tiny = f.credit(2, 1_000_000);
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
     draft
         .set_source(CoinSource::Outpoints(vec![big, tiny]))
         .unwrap();
+    // An input costs 1.48M duffs at this rate.
     draft.set_fee(FeeMode::PerKb(MAX_FEE_PER_KB)).unwrap();
-    assert_eq!(
-        send_failure(f.engine.block_on(draft.estimate())),
-        SendFailure::OutpointUnavailable(tiny)
-    );
-    // At this rate the fee can be up to the fee bound.
+    let estimate = f.engine.block_on(draft.estimate()).unwrap();
     let grant = f.spend_grant(10_000_000 + MAX_TX_FEE);
-    assert_eq!(
-        send_failure(f.engine.block_on(draft.prepare(grant.clone()))),
-        SendFailure::OutpointUnavailable(tiny)
-    );
-    assert!(f.reserved().is_empty());
-    // The grant was not redeemed: it pays for the payment without the coin.
-    draft.set_source(CoinSource::Outpoints(vec![big])).unwrap();
     let p = f.engine.block_on(draft.prepare(grant)).unwrap();
-    assert_eq!(p.summary().inputs.len(), 1);
+    let spent: std::collections::HashSet<_> =
+        p.summary().inputs.iter().map(|i| i.outpoint).collect();
+    assert_eq!(spent, std::collections::HashSet::from([big, tiny]));
+    assert_eq!(p.summary().fee, estimate.fee);
+}
+
+/// Chosen coins that each barely pay for their own input: the builder covers
+/// the payment with one fewer, and what is left over is too small for a
+/// change output. Refused before the grant is used.
+#[test]
+fn a_choice_the_builder_would_not_spend_whole_fails_before_the_grant() {
+    let f = fixture(false);
+    let coins: Vec<_> = (1..=20).map(|n| f.credit(n, 15_100)).collect();
+    let draft = f.draft(vec![pay(FOREIGN, 1_250)]);
+    draft.set_source(CoinSource::Outpoints(coins)).unwrap();
+    let grant = f.spend_grant(COIN / 10);
+    assert!(matches!(
+        send_failure(f.engine.block_on(draft.prepare(grant.clone()))),
+        SendFailure::OutpointUnavailable(_)
+    ));
+    assert!(f.reserved().is_empty());
+    // The grant was not redeemed: it pays from another coin.
+    let big = f.credit(21, COIN);
+    draft.set_source(CoinSource::Outpoints(vec![big])).unwrap();
+    f.engine.block_on(draft.prepare(grant)).unwrap();
+}
+
+/// Max spends every coin at the recommended rate, one worth less than its
+/// own input included.
+#[test]
+fn max_spends_a_wallet_with_a_coin_worth_less_than_its_input() {
+    let f = fixture(false);
+    let big = f.credit(1, COIN);
+    let tiny = f.credit(2, 10_000);
+    let max = (f.engine)
+        .block_on(f.session.max_spendable(
+            f.wallet,
+            CoinSource::Any,
+            FeeMode::Recommended { target_blocks: 6 },
+        ))
+        .unwrap();
+    assert_eq!(max, COIN + 10_000);
+    let draft = f.draft(vec![Recipient {
+        subtract_fee_from_amount: true,
+        ..pay(FOREIGN, max)
+    }]);
+    let p = (f.engine)
+        .block_on(draft.prepare(f.spend_grant(max)))
+        .unwrap();
+    let s = p.summary();
+    let spent: std::collections::HashSet<_> = s.inputs.iter().map(|i| i.outpoint).collect();
+    assert_eq!(spent, std::collections::HashSet::from([big, tiny]));
+    assert_eq!((s.fee, s.total_sent), (34_000, max - 34_000));
+    assert_eq!(s.outputs.len(), 1);
 }
 
 #[test]
@@ -2953,6 +3018,141 @@ fn a_conflicted_transactions_descendant_frees_its_other_inputs() {
     assert_eq!(prepared.summary().inputs[0].outpoint, q);
 }
 
+/// As [`the_coin_summary_says_what_the_drafts_estimate_does`], for two coins and
+/// two recipients of which one or none pays the fee, at the lowest rate and at
+/// a high one.
+#[test]
+fn the_coin_summary_says_what_the_estimate_of_two_coins_and_two_recipients_does() {
+    let f = fixture(false);
+    let coins = vec![f.credit(1, COIN), f.credit(2, COIN)];
+    let other = f.own_address();
+    for per_kb in [1_000, 1_000_000] {
+        let fee = FeeMode::PerKb(per_kb);
+        for payer in [None, Some(0), Some(1)] {
+            let without = 374 * per_kb / 1_000;
+            let with = 408 * per_kb / 1_000;
+            for left in [
+                0,
+                546,
+                547,
+                without - 1,
+                without,
+                with,
+                with + 546,
+                with + 547,
+            ] {
+                let amounts = [COIN, COIN - left];
+                let mut to = vec![pay(FOREIGN, amounts[0]), pay(&other, amounts[1])];
+                if let Some(i) = payer {
+                    to[i].subtract_fee_from_amount = true;
+                }
+                let draft = f.draft(to.clone());
+                draft
+                    .set_source(CoinSource::Outpoints(coins.clone()))
+                    .unwrap();
+                draft.set_fee(fee).unwrap();
+                let recipients = (to.into_iter())
+                    .map(|r| crate::SummaryRecipient {
+                        address: Some(r.address),
+                        amount: r.amount,
+                        subtract_fee: r.subtract_fee_from_amount,
+                    })
+                    .collect();
+                let said = f.engine.block_on(f.session.coin_selection_summary(
+                    f.wallet,
+                    coins.clone(),
+                    recipients,
+                    None,
+                    fee,
+                    false,
+                ));
+                let said = said.unwrap();
+                let case = format!("{left} left at {per_kb}, the payer {payer:?}");
+                let paid = f.engine.block_on(draft.estimate()).ok();
+                assert_eq!(said.insufficient_funds, paid.is_none(), "{case}");
+                assert_eq!(paid.is_none(), payer.is_none() && left < without, "{case}");
+                if let Some(paid) = paid {
+                    assert_eq!(
+                        (said.bytes, said.fee, said.change),
+                        (paid.size_bytes, paid.fee, paid.change.unwrap_or(0)),
+                        "{case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Coin control's summary says of the chosen coins what the draft's estimate
+/// does: whether they pay, the size, the fee and the change. At each edge, with
+/// the recipient paying the fee or not, and to ordinary and script addresses.
+#[test]
+fn the_coin_summary_says_what_the_drafts_estimate_does() {
+    use crate::SummaryRecipient;
+    use dashcore::address::Payload;
+    let f = fixture(false);
+    let coin = f.credit(1, COIN);
+    let script = dashcore::Address::new(
+        dashcore::Network::Regtest,
+        Payload::ScriptHash(dashcore::ScriptHash::from_byte_array([7; 20])),
+    )
+    .to_string();
+    let fee = FeeMode::Recommended { target_blocks: 6 };
+    let mut short = 0;
+    for (to, change, subtract_fee) in [FOREIGN, &script].into_iter().flat_map(|to| {
+        [None, Some(script.clone())]
+            .into_iter()
+            .flat_map(move |change| [false, true].map(|subtract| (to, change.clone(), subtract)))
+    }) {
+        for left in [
+            0, 540, 541, 546, 547, 18_999, 19_000, 19_199, 19_200, 22_199, 22_200, 22_400, 22_600,
+            22_740, 22_741, 22_940, 22_941, 23_146, 23_147, 1_000_000,
+        ] {
+            let amount = COIN - left;
+            let mut recipient = pay(to, amount);
+            recipient.subtract_fee_from_amount = subtract_fee;
+            let draft = f.draft(vec![recipient]);
+            draft.set_source(CoinSource::Outpoints(vec![coin])).unwrap();
+            draft.set_fee(fee).unwrap();
+            if let Some(change) = &change {
+                draft
+                    .set_change(ChangePolicy::Address(change.clone()))
+                    .unwrap();
+            }
+            let said = f.engine.block_on(f.session.coin_selection_summary(
+                f.wallet,
+                vec![coin],
+                vec![SummaryRecipient {
+                    address: Some(to.to_owned()),
+                    amount,
+                    subtract_fee,
+                }],
+                change.clone(),
+                fee,
+                false,
+            ));
+            let said = said.unwrap();
+            let case = format!("{left} left, to {to}, change {change:?}, subtract {subtract_fee}");
+            match f.engine.block_on(draft.estimate()) {
+                Ok(paid) => {
+                    assert!(!said.insufficient_funds, "{case}");
+                    assert_eq!(
+                        (said.bytes, said.fee, said.change),
+                        (paid.size_bytes, paid.fee, paid.change.unwrap_or(0)),
+                        "{case}"
+                    );
+                }
+                Err(e) => {
+                    short += 1;
+                    assert!(said.insufficient_funds, "{case}: {e:?}");
+                    assert!(!subtract_fee, "{case}: {e:?}");
+                }
+            }
+        }
+    }
+    assert!(short > 0);
+}
+
 impl Fixture {
     /// The persister commits a store whose checkpoint is `height`, through
     /// the store platform-wallet writes to.
@@ -4014,8 +4214,454 @@ fn a_replays_start_follows_the_first_batch_and_then_at_intervals() {
     assert_eq!(f.replay_start(), Some(600));
     every(crate::replay_record::FOLLOW_EVERY * 360);
     f.scan_to(700);
-    f.scan_past_the_replay();
+    f.scan_to(1_001);
+    eventually("the record's end", || f.record().is_none());
     assert_eq!(syncs.load(std::sync::atomic::Ordering::SeqCst), 3);
+}
+
+/// The store and the hub hear of a rescan's last height apart. When the store
+/// is first, the hub still counts the wallet as rescanning, and the record
+/// stays; it goes as soon as the hub has heard too, not only with the next
+/// block.
+#[test]
+fn a_replay_stored_before_the_hub_hears_of_its_end_ends_with_the_hub() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    let hub = &f.session.hub;
+    let rescan = |resume_height, reached| {
+        let mut rescan = hub.rescan();
+        let wallet = rescan.as_mut().unwrap().wallets.get_mut(&f.wallet).unwrap();
+        (wallet.resume_height, wallet.reached) = (resume_height, reached);
+    };
+    // Whatever height the hub hears of, it is not back yet.
+    rescan(u32::MAX, None);
+    f.scan_to(1_001);
+    assert!(f.record().is_some(), "stored, and the hub still waits");
+    // It hears of the last height now.
+    rescan(1_000, Some(700));
+    hub.apply_wallet_event(&platform_wallet::events::WalletEvent::SyncHeightAdvanced {
+        wallet_id: f.wallet.0,
+        height: 1_001,
+    });
+    eventually("the record's end", || f.record().is_none());
+    assert!(!replaying(f.guard()));
+}
+
+/// The last height is stored, and heard of by the hub, while the wallet is
+/// still being opened or an abandon of it runs: the record stays, and goes as
+/// soon as that is over, not only with the next block.
+#[test]
+fn a_replay_that_ends_while_the_hub_holds_the_wallet_ends_after_that() {
+    for opening in [true, false] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let hub = &f.session.hub;
+        let abandon = (!opening).then(|| hub.abandon_batch(f.wallet));
+        if opening {
+            hub.update_wallet_state(f.wallet, |s| s.loading = true);
+        }
+        f.scan_to(1_001);
+        hub.apply_wallet_event(&platform_wallet::events::WalletEvent::SyncHeightAdvanced {
+            wallet_id: f.wallet.0,
+            height: 1_001,
+        });
+        f.settle();
+        assert!(!hub.rescan().as_ref().unwrap().replaying(&f.wallet));
+        assert!(f.record().is_some(), "held, opening: {opening}");
+        drop(abandon);
+        if opening {
+            hub.note_opened(f.wallet);
+        }
+        eventually("the record's end", || f.record().is_none());
+        assert!(!replaying(f.guard()));
+    }
+}
+
+/// Seams for commits that come faster than the start follows them.
+impl Fixture {
+    /// A rescan from 100 whose start has just followed the batch at 200.
+    fn replay_followed_to_200(every: std::time::Duration) -> Fixture {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        *f.records().follow_every.lock().unwrap() = every;
+        f.scan_to(200);
+        assert_eq!(f.replay_start(), Some(200));
+        f
+    }
+}
+
+const NOT_SOON: std::time::Duration = std::time::Duration::from_secs(3_600);
+
+/// Several batches are committed at once and then none for a long time: the
+/// start follows the last of them when its time has come.
+#[test]
+fn a_replays_start_follows_the_last_of_a_group_of_batches() {
+    let f = Fixture::replay_followed_to_200(Duration::from_secs(1));
+    for height in [300, 400, 500] {
+        f.scan_to(height);
+    }
+    eventually("the start at 500", || f.replay_start() == Some(500));
+}
+
+/// The scan is lowered before the time of a held back batch has come: that
+/// batch no longer counts, whoever lowered it.
+#[test]
+fn a_held_back_batch_does_not_count_after_a_rewind() {
+    for by_the_library in [false, true] {
+        let f = Fixture::replay_followed_to_200(Duration::from_secs(1));
+        f.scan_to(500);
+        let held_back = f.replay_start() == Some(200);
+        match by_the_library {
+            true => {
+                f.checkpoint(300);
+                f.cover_a_contact(300, Some(300)).unwrap();
+            }
+            false => {
+                let (s, id) = (Arc::clone(&f.session), f.wallet);
+                f.engine
+                    .block_on(f.session.on_runtime(async move {
+                        let manager = s.manager()?;
+                        s.record_rewind(&manager, id, 300).await?;
+                        s.rewind_recorded(&manager, id, 300).await
+                    }))
+                    .unwrap();
+            }
+        }
+        std::thread::sleep(Duration::from_millis(1_500));
+        f.settle();
+        let start = f.replay_start().unwrap();
+        // A slow machine may have let the batch's time come before.
+        assert!(!held_back || start <= 300, "{by_the_library}: {start}");
+    }
+}
+
+/// A clean close stores where the replay is, however recently the start
+/// moved; a crash leaves it at what was stored.
+#[test]
+fn a_clean_close_stores_where_a_replay_is() {
+    for (crash, start) in [(false, 500), (true, 200)] {
+        let f = Fixture::replay_followed_to_200(NOT_SOON);
+        f.scan_to(500);
+        assert_eq!(f.replay_start(), Some(200));
+        if crash {
+            f.crash_on_close();
+        }
+        let f = f.reopen();
+        assert_eq!((f.synced(), f.replay_start()), (start, Some(start)));
+        assert!(replaying(f.guard()));
+    }
+}
+
+/// The last batch is committed as the app is closed: the close waits for
+/// it, and the start follows it.
+#[test]
+fn a_clean_close_waits_for_its_last_batch() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(500);
+    f.commit(500).unwrap();
+    eventually("the commit's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let release = std::thread::spawn(move || {
+        std::thread::sleep(Duration::from_millis(300));
+        pause.release.notify_one();
+    });
+    assert_eq!(f.reopen().synced(), 500);
+    release.join().unwrap();
+}
+
+/// The notes of the last batches take longer than a close waits: it goes on
+/// without them, and no start is written behind its back.
+#[test]
+fn a_close_that_has_waited_long_enough_starts_no_write() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    let pause = Arc::new(crate::coins::TestPause::default());
+    *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+    f.advance(500);
+    f.commit(500).unwrap();
+    eventually("the commit's pause", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    let (records, manager) = (f.records(), f.session.manager().unwrap());
+    f.engine.block_on(records.close(&manager, &f.session.hub));
+    pause.release.notify_one();
+    f.settle();
+    assert_eq!(f.replay_start(), Some(200));
+}
+
+/// A close counts nothing of a session with a store that failed, or whose
+/// scan was lowered with a batch in flight.
+#[test]
+fn a_clean_close_keeps_the_start_when_what_is_stored_is_not_known() {
+    for failed in [true, false] {
+        let f = Fixture::replay_followed_to_200(NOT_SOON);
+        f.scan_to(500);
+        match failed {
+            true => f.records().note_store_failed(f.wallet),
+            false => f.batch_in_flight(),
+        }
+        assert_eq!(f.reopen().synced(), 200, "failed: {failed}");
+    }
+}
+
+/// A phone puts the app in the background, which may be the last it hears:
+/// the start follows at once.
+#[test]
+fn a_replays_start_follows_when_the_app_may_end() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    f.scan_to(500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.session.keep_rescan_progress();
+    eventually("the start at 500", || f.replay_start() == Some(500));
+    f.scan_to(600);
+    assert_eq!(f.replay_start(), Some(500));
+}
+
+/// The old chain's batch at 1,001 is stored and would end the rescan's
+/// record, but does so only later: an abandon still runs, or the note of its
+/// commit waits. Meanwhile a fork takes the wallet back to 1,000 and it scans
+/// the new chain's 1,001, not stored yet. The record stays: a crash would
+/// leave the old chain's checkpoint in the store, and the new chain's block
+/// would never be scanned.
+#[test]
+fn an_old_chains_batch_that_would_end_a_record_late_leaves_it() {
+    for held in [true, false] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let hub = &f.session.hub;
+        let abandon = held.then(|| hub.abandon_batch(f.wallet));
+        let pause = Arc::new(crate::coins::TestPause::default());
+        if !held {
+            *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        }
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        match held {
+            true => f.settle(),
+            false => eventually("the commit's pause", || {
+                pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+            }),
+        }
+        f.truncate(1_000);
+        f.advance(1_001);
+        drop(abandon);
+        pause.release.notify_one();
+        let record = f.record();
+        assert_eq!(
+            record.map(|r| (r.target, r.forked_from)),
+            Some((1_000, 1_001)),
+            "held: {held}"
+        );
+        let (f, start) = f.relaunch_after_a_crash();
+        assert!(start <= 1_000, "held: {held}: starts at {start}");
+        // The new chain past the old one's height ends it.
+        f.spv_starts();
+        f.scan_to(1_001);
+        assert!(f.record().is_some(), "held: {held}");
+        f.scan_to(1_002);
+        eventually("the record's end", || f.record().is_none());
+    }
+}
+
+/// A batch that would have ended a wallet's record does not end the one of the
+/// same wallet removed and imported again.
+#[test]
+fn a_removed_wallets_last_batch_does_not_end_the_record_of_its_next_import() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    f.rescan(100).unwrap();
+    let hub = &f.session.hub;
+    let abandon = hub.abandon_batch(f.wallet);
+    f.scan_to(1_001);
+    assert!(f.record().is_some());
+    assert!(!f.session.rescan_running());
+    (f.engine)
+        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+        .unwrap();
+    assert_eq!(f.import_again().unwrap(), f.wallet);
+    f.advance(500);
+    f.rescan(100).unwrap();
+    f.advance(501);
+    let before = f.record();
+    assert!(before.is_some_and(|r| r.target == 500));
+    drop(abandon);
+    assert_eq!(f.record(), before);
+}
+
+/// The note of a wallet's last batch is being applied, and that takes long. It
+/// goes on once the same wallet is imported again and has scanned past the
+/// target of its new record: that stays, also when the wallet was closed and
+/// opened in between.
+#[test]
+fn a_batch_applied_after_its_wallet_was_imported_again_ends_no_record() {
+    for reopened in [false, true] {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let records = f.records();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *records.pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        eventually("the commit's pause", || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!f.session.rescan_running());
+        (f.engine)
+            .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+            .unwrap();
+        assert_eq!(f.import_again().unwrap(), f.wallet);
+        f.advance(500);
+        f.rescan(100).unwrap();
+        if reopened {
+            f.reopen_wallet();
+        }
+        f.advance(501);
+        let before = f.engine.block_on(records.get(f.wallet)).unwrap();
+        assert!(before.is_some_and(|r| r.target == 500));
+        pause.release.notify_one();
+        assert_eq!(f.record(), before, "reopened: {reopened}");
+    }
+}
+
+/// The note of a removed wallet's batch comes only after one of the same
+/// wallet imported again, whose record is due to end once the hub lets go of
+/// it: it does end then, and not only at the next batch.
+#[test]
+fn a_late_note_of_a_removed_wallet_does_not_keep_the_next_imports_record() {
+    use crate::replay_record::ReplayNote;
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.spv_starts();
+    f.scan_to(1_000);
+    (f.engine)
+        .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+        .unwrap();
+    assert_eq!(f.import_again().unwrap(), f.wallet);
+    f.advance(500);
+    f.rescan(100).unwrap();
+    let (wallet, records) = (f.wallet, f.records());
+    let loading = |on| (f.session.hub).update_wallet_state(wallet, |s| s.loading = on);
+    loading(true);
+    f.scan_to(501);
+    assert!(f.record().is_some(), "held");
+    let height = 1_001;
+    records.note_late(ReplayNote::Committed { wallet, height }, 1);
+    f.settle();
+    loading(false);
+    records.note(ReplayNote::Unheld(wallet));
+    assert_eq!(f.record(), None);
+}
+
+/// A wallet leaves its record behind for the session: it was removed and its
+/// app.sqlite rows could not be deleted, so that a late note reads the record
+/// again; or the restore that added it was taken back. The rescan of its next
+/// import is stored all the same.
+#[test]
+fn a_record_left_by_a_removal_does_not_stand_for_the_next_imports() {
+    let stored = [false, true].map(|taken_back| {
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.spv_starts();
+        f.scan_to(1_000);
+        f.rescan(100).unwrap();
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *f.records().pause_commit.lock().unwrap() = Some(Arc::clone(&pause));
+        f.advance(1_001);
+        f.commit(1_001).unwrap();
+        eventually("the commit's pause", || {
+            pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+        });
+        assert!(!f.session.rescan_running());
+        if taken_back {
+            let (s, id) = (Arc::clone(&f.session), f.wallet);
+            (f.engine)
+                .block_on((f.session).on_runtime(async move { s.remove_registered(id).await }))
+                .unwrap();
+        } else {
+            let file = f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+            let db = rusqlite::Connection::open(file).unwrap();
+            db.execute_batch(
+                "CREATE TRIGGER keep BEFORE DELETE ON settings_kv WHEN OLD.key = 'replay'
+                 BEGIN SELECT RAISE(ABORT, 'test: not deleted'); END;",
+            )
+            .unwrap();
+            (f.engine)
+                .block_on((f.session).remove_wallet(f.wallet, f.wipe_grant(f.wallet)))
+                .unwrap_err();
+            db.execute_batch("DROP TRIGGER keep").unwrap();
+        }
+        pause.release.notify_one();
+        f.settle();
+        assert_eq!(f.import_again().unwrap(), f.wallet);
+        f.advance(500);
+        f.rescan(200).unwrap();
+        f.stored_record().is_some()
+    });
+    assert_eq!(stored, [true, true], "removed, taken back");
+}
+
+/// Two wallets rescan, and one is closed: its start follows what is stored,
+/// and nothing is written for the other.
+#[test]
+fn a_wallets_close_stores_nothing_of_another_wallets_replay() {
+    let mut f = fixture(false);
+    let one = f.wallet;
+    let two = f.import_watch_only(&f.first_xpub()).unwrap();
+    assert_ne!(one, two);
+    f.spv_starts();
+    let both = |f: &mut Fixture, height| {
+        for wallet in [one, two] {
+            f.wallet = wallet;
+            f.scan_to(height);
+        }
+    };
+    both(&mut f, 1_000);
+    let s = Arc::clone(&f.session);
+    (f.engine)
+        .block_on(
+            (f.session)
+                .on_runtime(async move { s.start_rescan(vec![one, two], 100, |_| 100).await }),
+        )
+        .unwrap();
+    *f.records().follow_every.lock().unwrap() = NOT_SOON;
+    both(&mut f, 200);
+    both(&mut f, 500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.reopen_wallet();
+    assert_eq!(f.replay_start(), Some(500), "the closed one");
+    f.wallet = one;
+    assert_eq!(f.replay_start(), Some(200), "the other");
+}
+
+/// A wallet closed while the app goes on keeps what its rescan has stored,
+/// however recently the start moved.
+#[test]
+fn a_wallet_closed_in_a_replay_stores_where_it_is() {
+    let f = Fixture::replay_followed_to_200(NOT_SOON);
+    f.scan_to(500);
+    assert_eq!(f.replay_start(), Some(200));
+    f.reopen_wallet();
+    assert_eq!((f.synced(), f.replay_start()), (500, Some(500)));
+    assert!(replaying(f.guard()));
 }
 
 /// A wallet closed and opened again while SPV runs has its replay resumed
@@ -6298,8 +6944,8 @@ mod normal_payment_beside_mixing {
     const MIXING: u64 = 100_001_000;
     const MIXED: u64 = 10_000_100;
     const RECOMMENDED: FeeMode = FeeMode::Recommended { target_blocks: 6 };
-    /// One P2PKH input, one P2PKH output, no change, at 1000 duff/kB.
-    const FEE: u64 = 192;
+    /// One P2PKH input, one P2PKH output, no change, at the recommended rate.
+    const FEE: u64 = 19_200;
 
     /// A denomination `rounds` mixing transactions deep, as the wallet holds
     /// it: the chain in the history, the last output in the CoinJoin account.
@@ -6423,6 +7069,40 @@ mod normal_payment_beside_mixing {
         assert!(says(&all), "every coin pays");
     }
 
+    /// Small amounts at the recommended rate: Max of a small coin delivers
+    /// what the fee leaves of it, a coin the fee would take whole is
+    /// refused, and a payment far below its own fee keeps its change to the
+    /// duff.
+    #[test]
+    fn small_payments_pay_the_recommended_fee_exactly() {
+        let f = fixture(false);
+        let coin = f.credit(1, 30_000);
+        let e = f.engine.block_on(draft(&f, 30_000).estimate()).unwrap();
+        assert_eq!((e.fee, e.total_sent, e.change), (FEE, 30_000 - FEE, None));
+        f.spend_coin(coin);
+        let coin = f.credit(2, FEE + 300);
+        assert_eq!(
+            send_failure(f.engine.block_on(draft(&f, FEE + 300).estimate())),
+            SendFailure::AmountTooSmallAfterFee { index: 0 }
+        );
+        f.spend_coin(coin);
+        f.credit(3, UNMIXED);
+        let d = draft(&f, 1_000);
+        d.set_recipients(vec![Recipient {
+            address: FOREIGN.into(),
+            amount: 1_000,
+            subtract_fee_from_amount: false,
+            label: None,
+            message: None,
+        }])
+        .unwrap();
+        let e = f.engine.block_on(d.estimate()).unwrap();
+        assert_eq!(
+            (e.fee, e.total_sent, e.change),
+            (22_600, 1_000, Some(UNMIXED - 1_000 - 22_600))
+        );
+    }
+
     #[test]
     fn a_full_balance_subtract_fee_payment_spends_only_the_unmixed_coin() {
         let f = fixture(false);
@@ -6443,7 +7123,7 @@ mod normal_payment_beside_mixing {
             .unwrap();
         assert_eq!(
             (half.input_count, half.change, half.fee, half.total_sent),
-            (1, Some(UNMIXED - UNMIXED / 2), 226, UNMIXED / 2 - 226)
+            (1, Some(UNMIXED - UNMIXED / 2), 22_600, UNMIXED / 2 - 22_600)
         );
 
         let all = draft(&f, UNMIXED);
@@ -6467,7 +7147,7 @@ mod normal_payment_beside_mixing {
         );
         // The signed transaction pays that fee (inputs − outputs). The fee
         // budgets the largest signature (148-byte input), so the signed size
-        // is at most the estimate and the rate it pays at least 1000 duff/kB.
+        // is at most the estimate and the rate it pays at least the recommended.
         let tx: Transaction = dashcore::consensus::deserialize(&prepared.raw().unwrap()).unwrap();
         assert_eq!(
             tx.input
@@ -6482,7 +7162,7 @@ mod normal_payment_beside_mixing {
         assert_eq!(size, u64::from(s.size_bytes));
         assert!((190..=192).contains(&size), "signed size {size}");
         assert_eq!(s.fee_rate_per_kb, FEE * 1000 / size);
-        assert!(s.fee_rate_per_kb >= 1_000);
+        assert!(s.fee_rate_per_kb >= 100_000);
 
         // Normal funds read 0 once it is signed, and once the wallet sees it
         // spent; the same payment is then refused for them, which is what the
@@ -7415,6 +8095,36 @@ fn a_wallet_stored_with_its_processed_height_behind_keeps_its_replay_target_at_o
     assert_eq!(heights.2, 1_100);
 }
 
+/// The library stores a fork on its own, apart from the event the hub hears.
+/// Even after the new chain's progress that store does no more than lower the
+/// start to the fork: a few blocks are read again, and none is passed over.
+#[test]
+fn the_store_of_a_fork_only_lowers_the_start_to_it() {
+    use platform_wallet::changeset::CoreChangeSet;
+    let f = fixture(false);
+    f.credit(1, COIN);
+    f.advance(1_000);
+    f.commit(1_000).unwrap();
+    f.rescan(400).unwrap();
+    // The first commit after a rewind may have been under way at it.
+    for height in [904, 905] {
+        f.advance(height);
+        f.commit(height).unwrap();
+    }
+    let (before, heights) = (f.record().unwrap(), f.hub_heights());
+    assert_eq!(before.reached, 905);
+    f.store_core(CoreChangeSet {
+        block_spends_truncated_above: Some(900),
+        ..Default::default()
+    });
+    let lowered = crate::replay_record::ReplayRecord {
+        reached: 900,
+        ..before
+    };
+    assert_eq!((f.record(), f.hub_heights()), (Some(lowered), heights));
+    assert_eq!(f.relaunch_after_a_crash().1, 900);
+}
+
 /// A truncation the hub found is not applied again when its event comes
 /// late, after the new chain's progress: nothing is lowered further.
 #[test]
@@ -7429,8 +8139,8 @@ fn a_truncation_heard_after_it_was_found_lowers_nothing_further() {
         }
         f.truncate_silently(900);
         let _ = f.guard();
-        f.advance(905);
-        f.commit(905).unwrap();
+        // After the library's own store of the fork, as every batch is.
+        f.scan_to(905);
         let before = (f.hub_heights(), f.record());
         f.hear_truncation(900);
         let after = (f.hub_heights(), f.record());
@@ -7481,8 +8191,8 @@ fn a_truncation_found_after_its_event_was_heard_is_not_applied_again() {
     let heard = (f.hub_heights(), f.record());
     let _ = f.guard();
     let found = (f.hub_heights(), f.record());
-    f.advance(905);
-    f.commit(905).unwrap();
+    // After the library's own store of the fork, as every batch is.
+    f.scan_to(905);
     let progressed = (f.hub_heights(), f.record());
     let _ = f.guard();
     let after = (f.hub_heights(), f.record());
@@ -10366,3 +11076,6 @@ fn trezor_psbt_refuses_a_coin_held_for_a_masternode() {
 
 #[path = "route_tests.rs"]
 mod route_tests;
+
+#[path = "approval_tests.rs"]
+mod approval_tests;

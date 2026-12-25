@@ -648,7 +648,6 @@ pub(super) struct NearSwapDetails {
 #[serde(rename_all = "camelCase")]
 pub(super) struct NearTxDetail {
     pub hash: String,
-    pub explorer_url: Option<String>,
 }
 
 // ---- MayaNode DTOs ----

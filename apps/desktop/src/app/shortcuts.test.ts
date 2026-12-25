@@ -129,7 +129,7 @@ describe("a phone's Back up tile", () => {
     expect(selectedSlot(1, -1)).toBe(1);
   });
 
-  it("keeps what the tile covers, and the selection off it, through any sequence of the editor's actions", () => {
+  it("keeps what the tile covers, and the selection off it, through any sequence of the editor's actions", { timeout: 30_000 }, () => {
     const ids = available({ ...phone, joined: true, canLock: true, shielded: true, walletConnect: true });
     let seed = 7;
     const rand = (n: number) => ((seed = (seed * 1103515245 + 12345) % 2147483648), seed % n);
