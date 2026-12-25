@@ -48,7 +48,7 @@ test("an unpaid CTX order still offers Continue to Pay after a relaunch on a pho
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
 });
 
-// The other tests here open with CTX on, most that buy with an account too; this one gets there as a user does.
+// The other tests of CTX here open with it on, most that buy with an account too; this one gets there as a user does.
 test("CTX turned on in Settings and signed in to on the way takes an order on a phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");
