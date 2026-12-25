@@ -9516,6 +9516,13 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-headline-line);
 }
 
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
 .history-gap-actions {
   display: flex;
   flex-wrap: wrap;

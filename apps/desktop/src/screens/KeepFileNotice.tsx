@@ -1,10 +1,11 @@
 import { useEffect, useId } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import { useWallets } from "../api/queries";
-import { cameWithoutPhrase, forgetKeepFileRead, noteKeepFileRead, useKeepFileRead } from "../app/keepFile";
+import { forgetKeepFileRead, noteKeepFileRead, useKeepFileRead } from "../app/keepFile";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
-import { navigate } from "../app/ui";
+import { needsItsKeys } from "../app/needsItsKeys";
+import { navigate, switchWallet, ui } from "../app/ui";
 import { DashButton } from "../components/basics";
 import { markRemoved } from "../components/leavingRows";
 import { WalletName, walletNamePart } from "../components/walletName";
@@ -26,14 +27,21 @@ export function KeepFileNotice() {
   const read = useKeepFileRead();
   // One whose keys went, or that a phrase covers now, is told of again should that change.
   useEffect(() => {
-    for (const w of wallets ?? []) if (!cameWithoutPhrase(w)) forgetKeepFileRead(w.walletId);
+    for (const w of wallets ?? []) if (!needsItsKeys(w)) forgetKeepFileRead(w.walletId);
   }, [wallets]);
   // A computer restores a wallet from its automatic backups; a phone cannot, and may make none.
-  const owed = device.info.mobile ? (wallets ?? []).filter((w) => cameWithoutPhrase(w) && !read.includes(w.walletId)) : [];
+  const owed = device.info.mobile ? (wallets ?? []).filter((w) => needsItsKeys(w) && !read.includes(w.walletId)) : [];
   const keyOf = (of: readonly WalletSummary[]) => of.map((w) => w.walletId).join(",");
   const title = (of: readonly WalletSummary[]) =>
     of.length === 1 ? tr.rich("home.keepFile.title", { wallet: walletNamePart(walletDisplayName(of[0])) }) : tr("home.keepFile.titleMany", { count: of.length });
   const text = tr("settings.backups.keysOnly");
+  /** Settings ▸ Backups speaks of the open wallet: the one this line is about becomes that, and only its line was read. */
+  const toBackups = (w: WalletSummary) => {
+    noteKeepFileRead([w.walletId]);
+    if (ui.get().walletId !== w.walletId) switchWallet(w.walletId);
+    navigate("settings", { settingsTab: "backups" });
+  };
+  /** Each wallet's line; one of several has its name over it and its own way to its backups under it. */
   const lines = (of: readonly WalletSummary[], className: string) =>
     of.length === 1 ? (
       <p className={className} data-testid="keep-file-text">
@@ -41,13 +49,18 @@ export function KeepFileNotice() {
       </p>
     ) : (
       of.map((w) => (
-        <p key={w.walletId} className={className} data-testid="keep-file-text">
-          <strong>
-            <WalletName className="verbatim" name={walletDisplayName(w)} />
-          </strong>
-          <br />
-          {text}
-        </p>
+        <div key={w.walletId} className="keep-file-wallet">
+          <p className={className} data-testid="keep-file-text">
+            <strong id={`${titleId}-${w.walletId}`}>
+              <WalletName className="verbatim" name={walletDisplayName(w)} />
+            </strong>
+            <br />
+            {text}
+          </p>
+          <DashButton variant="tintedBlue" size="small" data-testid="keep-file-backups" aria-describedby={`${titleId}-${w.walletId}`} onClick={() => toBackups(w)}>
+            {tr("settings.tabs.backups")}
+          </DashButton>
+        </div>
       ))
     );
   const closed = (of: readonly WalletSummary[], from?: Element | null) => {
@@ -55,11 +68,6 @@ export function KeepFileNotice() {
     noteKeepFileRead(of.map((w) => w.walletId));
     if (compact) focusHomeOnceGone(from ?? document.body);
   };
-  const toBackups = (of: readonly WalletSummary[]) => {
-    noteKeepFileRead(of.map((w) => w.walletId));
-    navigate("settings", { settingsTab: "backups" });
-  };
-
   if (compact)
     return (
       <LeavingNotices list={REMOVED_KEEP_FILE} rows={owed.length > 0 ? [owed] : []} keyOf={keyOf} when={() => owed.length === 0 && !offerWaits()}>
@@ -77,11 +85,13 @@ export function KeepFileNotice() {
               body: () => (
                 <>
                   {lines(of, "sheet-text")}
-                  <div className="sheet-actions">
-                    <DashButton variant="filledBlue" size="large" data-testid="keep-file-backups" onClick={() => toBackups(of)}>
-                      {tr("settings.tabs.backups")}
-                    </DashButton>
-                  </div>
+                  {of.length === 1 && (
+                    <div className="sheet-actions">
+                      <DashButton variant="filledBlue" size="large" data-testid="keep-file-backups" onClick={() => toBackups(of[0])}>
+                        {tr("settings.tabs.backups")}
+                      </DashButton>
+                    </div>
+                  )}
                 </>
               ),
             }}
@@ -102,9 +112,11 @@ export function KeepFileNotice() {
         </h2>
         {lines(owed, "protocol-advisory-text")}
         <div className="history-gap-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="keep-file-backups" onClick={() => toBackups(owed)}>
-            {tr("settings.tabs.backups")}
-          </DashButton>
+          {owed.length === 1 && (
+            <DashButton variant="tintedBlue" size="small" data-testid="keep-file-backups" onClick={() => toBackups(owed[0])}>
+              {tr("settings.tabs.backups")}
+            </DashButton>
+          )}
           <DashButton variant="tintedGray" size="small" data-testid="keep-file-close" onClick={() => closed(owed)}>
             {tr("settings.backups.done")}
           </DashButton>

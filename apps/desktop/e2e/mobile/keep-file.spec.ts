@@ -105,6 +105,55 @@ test("a link that opens during an import in Settings: Home says it, and leads to
   expect(await read(page)).toHaveLength(1);
 });
 
+/** The two wallets of the fixture: the first is open and has its phrase, the second came from keys. */
+const secondFromKeys = (page: Page) =>
+  page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const [, { summary }] = world.wallets;
+    summary.hasMnemonic = false;
+    emit({ kind: "walletCreated", network: world.launch.network.dirName, walletId: summary.walletId });
+    return { id: summary.walletId, name: summary.name };
+  });
+
+for (const unlock of ["pin", "passphrase"] as const)
+  test(`Backups opens for the wallet the line names, not for the one that is open (${unlock})`, async ({ page }) => {
+    await openPhone(page, "two-wallets", "light", `&unlock=${unlock}`);
+    const named = await secondFromKeys(page);
+    await notice(page).getByRole("button").tap();
+    await expect(page.getByTestId("keep-file-sheet")).toContainText(named.name);
+    await page.getByTestId("keep-file-backups").tap();
+    if (unlock === "pin") {
+      await expect(page.getByTestId("settings-phrase-card")).toContainText(TEXT);
+      await expect(page.getByTestId("settings-phrase-card")).not.toContainText("Your recovery phrase is this wallet's backup.");
+      await expect(page.getByTestId("settings-backups-phrase")).toHaveCount(0);
+    } else {
+      await page.getByTestId("settings-backup").tap();
+      await expect(page.getByTestId("settings-backup-sheet")).toContainText(named.name);
+    }
+    expect(await read(page)).toEqual([named.id]);
+  });
+
+for (const tablet of [false, true])
+  test(`each of several wallets has its own way to its backups, and only its line counts as read${tablet ? ", on a tablet too" : ""}`, async ({ page }) => {
+    if (tablet) {
+      await page.setViewportSize({ width: 1024, height: 768 });
+      await page.goto(fixtureUrl("two-wallets", "light", "&device=ios"));
+      await page.getByTestId("hero").waitFor();
+    } else await openPhone(page, "two-wallets");
+    await withoutPhrase(page, 2);
+    await notice(page).waitFor();
+    if (!tablet) await notice(page).getByRole("button").tap();
+    const names = await page.evaluate(() => window.__dwFixture!.world.wallets.map(({ summary }) => [summary.walletId, summary.name]));
+    const ways = page.getByTestId("keep-file-backups");
+    await expect(ways).toHaveCount(2);
+    for (const [i, [, name]] of names.entries()) await expect(ways.nth(i)).toHaveAccessibleDescription(name);
+    await ways.nth(1).tap();
+    await page.getByTestId("settings-phrase-card").waitFor();
+    expect(await read(page)).toEqual([names[1][0]]);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+    await expect(notice(page)).toContainText(`Keep the file or keys of ${names[0][1]}`);
+  });
+
 test("the end of an import that was read and closed leaves Home nothing to say", async ({ page }) => {
   await openPhone(page, "funded");
   await startImport(page);
