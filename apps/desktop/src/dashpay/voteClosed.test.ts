@@ -131,6 +131,19 @@ describe("a vote that closed after the payment", () => {
     expect(closedVoteLine([paid, { ...next, identity: "B" }], "A")).toBe(text);
   });
 
+  it("a payment that was never sent is none: its row says so, and no card does", () => {
+    // The wallet refused to send the lock and forgot it; the vote closed before another was made.
+    const failure = { phase: "keysPrepared" as const, code: "name.contest_open", retryable: false, needed: null, available: null };
+    const unsent = row({ phase: "keysPrepared", identity: null, txid: null, fundsCommitted: false, failure });
+    const m = screenModel(unsent, I);
+    expect(m).toMatchObject({ kind: "failed", lines: [NOTHING_PAID] });
+    expect(m.actions.map((a) => a.kind)).toEqual(["another"]);
+    expect(closedVoteLine([unsent], null)).toBeNull();
+    // Nor does it hide the line of an identity that was paid for.
+    const paid = row({ phase: "done", identity: "A", nameFailure: "name.contest_open", fundsCommitted: true, txid: "f0" });
+    expect(closedVoteLine([paid, unsent], "A")).toBe(`${late} Your payment, less fees, went to your DashPay balance.`);
+  });
+
   it("claims no payment where there was none: a name for an identity the wallet had", () => {
     expect(lines({ temporaryLabel: "alice2", fundsCommitted: false })).toBe(late);
     expect(nameFailureText("name.contest_open")).toBe("The vote closed before your request arrived.");
