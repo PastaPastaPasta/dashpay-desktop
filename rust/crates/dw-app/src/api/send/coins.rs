@@ -2,7 +2,7 @@
 
 use dw_engine::{
     CoinInfo, CoinSelectionSummary as EngineSummary, ExclusionReason as EngineExclusion, FeePolicy as EngineFeePolicy,
-    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget, SummaryRecipient as EngineSummaryRecipient,
+    FeeSource as EngineFeeSource, FeeTarget as EngineFeeTarget, SummaryRecipient as EngineSummaryRecipient, SummaryRefusal as EngineSummaryRefusal,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -234,10 +234,24 @@ pub struct CoinSelectionSummary {
     pub change_to_fee: bool,
     /// "Insufficient funds!".
     pub insufficient_funds: bool,
+    /// Why the coins cannot pay when more of them would not help.
+    pub refusal: Option<SummaryRefusal>,
     pub fee_tolerance_per_input: u64,
     /// Selected coins that are spent or gone (QT-074).
     pub unavailable: Vec<OutPoint>,
 }
+
+/// Why a payment from the chosen coins is refused, other than for too little Dash.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum SummaryRefusal {
+    /// A recipient that pays the fee would get dust or nothing.
+    TooSmallAfterFee,
+    /// The coins are more than one transaction takes.
+    TxTooLarge,
+}
+
+mirror_enum!(EngineSummaryRefusal => SummaryRefusal { TooSmallAfterFee, TxTooLarge });
 
 /// A recipient of the payment coin control sums up, as far as it is entered.
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -275,6 +289,7 @@ impl From<EngineSummary> for CoinSelectionSummary {
             change,
             change_to_fee,
             insufficient_funds,
+            refusal,
             fee_tolerance_per_input,
             unavailable,
         } = s;
@@ -287,6 +302,7 @@ impl From<EngineSummary> for CoinSelectionSummary {
             change,
             change_to_fee,
             insufficient_funds,
+            refusal: refusal.map(Into::into),
             fee_tolerance_per_input,
             unavailable: unavailable.into_iter().map(Into::into).collect(),
         }
