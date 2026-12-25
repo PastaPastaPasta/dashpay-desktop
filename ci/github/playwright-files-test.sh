@@ -39,6 +39,7 @@ git commit -qm base
 printf 'changed\n' > apps/desktop/e2e/home.spec.ts
 printf 'new\n' > apps/desktop/e2e/new.spec.ts
 printf 'changed\n' > apps/desktop/e2e/scenarios.spec.ts
+printf 'changed\n' > apps/desktop/e2e/mobile/phone.spec.ts
 git add .
 git commit -qm change
 targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 1)
@@ -47,6 +48,12 @@ targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright
   exit 1
 }
 echo "ok: targeted specs plus smoke from apps/desktop"
+workspace_targeted=$(cd "$work/repo/apps/desktop" && GITHUB_WORKSPACE="$work/repo" "$work/repo/ci/github/playwright-files.sh" targeted 1 1)
+[[ "$workspace_targeted" == "$targeted" ]] || {
+  echo "FAIL: explicit temporary GITHUB_WORKSPACE changed targeted selection" >&2
+  exit 1
+}
+echo "ok: explicit temporary GITHUB_WORKSPACE stays isolated"
 targeted_one=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 2)
 targeted_two=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 2 2)
 [[ "$targeted_one" == *e2e/scenarios.spec.ts* && "$targeted_one" == *e2e/new.spec.ts* && "$targeted_two" == *e2e/home.spec.ts* && "$targeted_two" != *e2e/scenarios.spec.ts* ]] || {
@@ -67,3 +74,18 @@ if (cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.
   exit 1
 fi
 echo "ok: unreadable spec fails full selection"
+
+mkdir -p "$work/no-parent/apps/desktop/e2e" "$work/no-parent/ci/github"
+cp "$selector" "$work/no-parent/ci/github/playwright-files.sh"
+printf 'spec\n' > "$work/no-parent/apps/desktop/e2e/home.spec.ts"
+cd "$work/no-parent"
+git init -q
+git config user.name selector-test
+git config user.email selector-test@example.invalid
+git add .
+git commit -qm initial
+if (cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 1) > "$work/no-parent-output" 2> /dev/null; then
+  echo "FAIL: targeted selection did not fail without HEAD^1" >&2
+  exit 1
+fi
+echo "ok: missing targeted diff parent fails selection"

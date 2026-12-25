@@ -22,7 +22,7 @@ if [[ $mode == targeted ]]; then
     exit 2
   }
   mapfile -t specs < <(sed -n 's#^apps/desktop/##p' <<< "$changed_specs" |
-    grep -vE '^(e2e/(scenarios|screens|a11y)\.spec\.ts|e2e/mobile/|e2e/layout-sweep\.spec\.ts)$' || true)
+    grep -vE '^(e2e/mobile/|e2e/(scenarios|screens|a11y|layout-sweep)\.spec\.ts$)' || true)
   if (( shard == 1 )); then
     printf '%s\n' e2e/scenarios.spec.ts e2e/screens.spec.ts e2e/a11y.spec.ts
   fi
