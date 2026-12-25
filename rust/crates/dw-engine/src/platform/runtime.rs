@@ -253,6 +253,10 @@ pub(crate) struct PlatformRuntime {
     /// Tests: `bounded_read::READ_BUDGET` while `None`.
     #[cfg(test)]
     pub(crate) read_budget: Mutex<Option<Duration>>,
+    /// Tests: how each username registration was asked for
+    /// (`names::DashPay::register`).
+    #[cfg(test)]
+    pub(super) name_calls: Mutex<Vec<super::names::NameCall>>,
     /// A test's pause of the next shielded pass, after its admission and
     /// before the library's pass (`shielded_pool::guarded_pass`).
     #[cfg(test)]
@@ -750,6 +754,8 @@ impl PlatformRuntime {
             token_adds: Default::default(),
             #[cfg(test)]
             read_budget: Mutex::new(None),
+            #[cfg(test)]
+            name_calls: Mutex::default(),
             #[cfg(test)]
             pass_pause: Mutex::new(None),
             #[cfg(test)]

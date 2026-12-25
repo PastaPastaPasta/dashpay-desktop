@@ -210,6 +210,43 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ named: { label: "bob-77" }, error: null, sent: null });
   });
 
+  it("a start that shows another screen leaves behind that one before it may have paid", async () => {
+    const maySent = appError("platform.broadcast_unknown");
+    const other = appError("registration.in_progress", { kind: "draft", draft: "reg-1" });
+    for (const refused of [other, appError("registration.identity_found")]) {
+      const { wiz, api, setRows } = setup({ encrypted: true });
+      setRows([row({ draft: "reg-1", label: "alice-77" })]);
+      api.startRegistration.mockRejectedValueOnce(maySent).mockRejectedValueOnce(refused);
+      atConfirm(wiz, "alice-77");
+      for (const [said, sent] of [[maySent, maySent], [null, null]]) {
+        const pressed = wiz.confirm(quote("x"));
+        await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+        expect(await wiz.grants.submit("pw")).toBe(true);
+        await pressed;
+        expect(wiz).toMatchObject({ step: said === null ? null : "confirm", error: said, sent });
+      }
+      if (refused !== other) continue;
+      // Its own Continue, cancelled, has nothing to bring back.
+      const resumed = wiz.resume(row({ draft: "reg-1" }));
+      await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+      wiz.grants.cancel();
+      await resumed;
+      expect(wiz).toMatchObject({ draft: "reg-1", error: null, sent: null });
+    }
+  });
+
+  it("a quote without the chosen source's numbers starts nothing, and takes nothing back of a press before it", async () => {
+    const { wiz, api } = setup();
+    const maySent = appError("platform.broadcast_unknown");
+    for (const source of ["platform", "shielded"] as const) {
+      viaSource(wiz, source);
+      wiz.error = maySent;
+      await wiz.confirm(quote("alice-77"));
+      expect(api.startRegistration).not.toHaveBeenCalled();
+      expect(wiz).toMatchObject({ step: "confirm", error: { code: "registration.quote_changed" }, sent: maySent });
+    }
+  });
+
   it("a refusal is kept for the screen, and its unused grant is revoked", async () => {
     const { wiz, api, vault } = setup();
     api.startRegistration.mockRejectedValueOnce(appError("registration.funding_insufficient", { kind: "duffs", needed: 3_002_260, available: 1 }));

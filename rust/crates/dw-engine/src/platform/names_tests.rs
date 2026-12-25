@@ -1749,6 +1749,30 @@ fn a_press_goes_by_the_later_of_the_two_times() {
     }
 }
 
+/// Which of the two an entry point is. The name is the identity's already, so
+/// neither asks the network.
+#[test]
+fn a_users_call_is_a_press_and_a_registrations_a_step() {
+    let dir = dw_testutil::private_tempdir();
+    let f = Fixture::signing(dir.path(), &["carol"]);
+    let calls = || std::mem::take(&mut *f.session.platform.name_calls.lock().unwrap());
+    let press = |spend| {
+        let dp = f.dp();
+        let done = dp.register_name(identity_id(), "carol".into(), spend);
+        assert_eq!(f.engine.block_on(done), Ok(NameOutcome::Registered));
+        assert_eq!(calls(), [NameCall::Press]);
+    };
+    press(f.grant(u64::MAX));
+    press(f.lease(u64::MAX));
+    let lease = (f.session.lease_for(&f.wallet, &f.lease(u64::MAX)))
+        .unwrap()
+        .unwrap();
+    let step =
+        DashPay::register_name_for_flow(&f.session, f.wallet, IDENTITY.into(), "carol", lease);
+    assert_eq!(f.engine.block_on(step), Ok(NameOutcome::Registered));
+    assert_eq!(calls(), [NameCall::Step]);
+}
+
 /// This machine's clock refuses a press but proves nothing: a label whose write
 /// may be out stays pending until the network's time is past the deadline, and
 /// an identity that is in the vote is still told so.

@@ -530,6 +530,7 @@ export class RegistrationWizard extends Model {
   #started(draft: string) {
     this.draft = draft;
     this.step = null;
+    this.#before = null;
     this.wedge = null;
   }
 
@@ -557,6 +558,7 @@ export class RegistrationWizard extends Model {
         // The page shows the identity; no step is left to pay for another.
         this.found = true;
         this.step = null;
+        this.#before = null;
       } else this.error = e;
     } finally {
       this.running = null;

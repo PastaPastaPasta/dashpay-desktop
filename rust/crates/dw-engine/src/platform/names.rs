@@ -928,7 +928,7 @@ pub(crate) enum NameAuthority {
 
 /// Who asks [`DashPay::register`] for a name.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum NameCall {
+pub(super) enum NameCall {
     /// The user, whose press spends now: a contest is past its join deadline
     /// by the later of this machine's clock and the network's time, as before
     /// any payment ([`contest_entry`]).
@@ -1256,6 +1256,8 @@ impl DashPay {
         authority: NameAuthority,
         call: NameCall,
     ) -> Result<NameOutcome, NameError> {
+        #[cfg(test)]
+        session.platform.name_calls.lock().unwrap().push(call);
         // Refreshes the spent balance once the write lock is released.
         let _refresh = session.after_spend(ask.wallet_id, ask.identity);
         let locks = identity_locks(ask.wallet_id, ask.identity);
