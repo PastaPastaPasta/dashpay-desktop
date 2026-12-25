@@ -139,11 +139,12 @@ stay on it until the next version.
 **Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
 looks at Latest again afterwards. If Latest changed while the gate ran, it asks to be run again, because the formats
 were compared with the version before. If that happened in the moment between the last check and the write, it finds out
-right after the write, makes the version a pre-release under test again, and asks the same. A version that is taken back
-while somebody promotes it stays taken back: a promotion never writes the title, finds the word there in the answer to
-its own write, and takes the version back again. Until then, for a moment, it is Latest: GitHub has no way to make both
-in one step. If an older version won all the same, it puts the newest one back. If Latest is ever older than it should
-be, run `ci/release/promote.sh` for the newest released version again.
+right after the write, makes the version a pre-release under test again, and asks the same. (Only the call that wrote
+does this: if it was cut off right after the write, calling it again does not compare the formats once more.) A version
+that is taken back while somebody promotes it stays taken back: a promotion never writes the title, finds the word there
+in the answer to its own write, and takes the version back again. Until then, for a moment, it is Latest: GitHub has no
+way to make both in one step. If an older version won all the same, it puts the newest one back. If Latest is ever older
+than it should be, run `ci/release/promote.sh` for the newest released version again.
 
 **What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
 workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.
