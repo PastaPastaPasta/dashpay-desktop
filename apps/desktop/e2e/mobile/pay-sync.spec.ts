@@ -7,7 +7,7 @@ import { fromMore, horizontalOverflow, openGiftOnPhone, openPhone, settle, tapPi
 
 const DASH_ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const STARTING = "The wallet is still starting. You can send this payment in a moment.";
-const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. Close and reopen DashPay, then try again.";
+const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. To start the sync again, restart the app.";
 
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const sync = (page: Page, state: "ready" | "starting" | "checking" | "stopped") => page.evaluate((state) => void (window.__dwFixture!.world.paymentSync = state), state);
@@ -64,7 +64,7 @@ test("a sync that stops after the move shows on a phone, in Send's sheet and on 
   await page.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
   await authorize(page, page.getByTestId("pay-route-go"));
   await sync(page, "stopped");
-  const said = "Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay, then choose Resume.";
+  const said = "Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose Resume. To start the sync again, restart the app.";
   const sheet = page.getByTestId("pay-route-sheet");
   await expect(sheet).toContainText(said);
   await settle(page);

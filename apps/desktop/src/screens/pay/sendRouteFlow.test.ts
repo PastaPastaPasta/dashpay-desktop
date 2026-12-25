@@ -29,11 +29,11 @@ const refused = (reason: string) => appError("send.route_refused", { kind: "reas
 describe("two-step payment words", () => {
   it("says that the sync stopped while the first step is on its way, by what is known of it", () => {
     const off = (v: SendRouteView) => routeText(v, amount, true, true);
-    const shows = "Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose Resume.";
+    const shows = "Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose Resume. To start the sync again, restart the app.";
     const moving = view({ kind: "moving" }, "shielded");
     expect(off(moving)).toBe(shows);
     expect(off({ ...moving, auto: { kind: "armed" } })).toBe(shows);
-    expect(off({ ...moving, step1Known: false })).toBe(shows.replace("Dash is on", "Dash may be on"));
+    expect(off({ ...moving, step1Known: false })).toBe(shows.replace("payment is on", "payment may be on"));
     expect(routeProgress({ ...moving, auto: { kind: "armed" } }, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: shows, resume: false, ended: false });
     // Once the Dash is there, or the payment is over, the sync has no say.
     for (const state of [{ kind: "ready" }, { kind: "sent", txid: "ab" }, { kind: "notMoved" }] as const)

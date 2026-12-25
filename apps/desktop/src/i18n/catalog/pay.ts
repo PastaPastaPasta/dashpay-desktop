@@ -6,9 +6,13 @@ export const pay = {
     starting: "The wallet is still starting. You can send this payment in a moment.",
     late: "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.",
     checking: "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.",
-    stopped: "Syncing has stopped, so this payment can't be sent. Nothing was paid. Close and reopen DashPay Desktop, then try again.",
-    /** The sync stopped once Dash was moved for the payment. What follows says where that Dash is. */
-    stoppedAfter: "Syncing has stopped. Close and reopen DashPay Desktop before you pay again.",
+    stopped: "Syncing has stopped, so this payment can't be sent. Nothing was paid.",
+    /** The sync stopped once Dash was moved for the payment, and before the payment itself was sent. */
+    moved: "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again.",
+    /** The same where it is not known whether that Dash was moved. */
+    movedUnknown: "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. It shows once the sync runs. Look there before you pay again.",
+    /** Follows each text about a stopped sync, as a sentence of its own. */
+    restart: "To start the sync again, restart the app.",
   },
   notSelectable: {
     reserved: "Reserved by a payment in progress",
@@ -776,10 +780,10 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Payment pending. This can take a few minutes.",
       movingAuto: "Sending… This can take a few minutes.",
-      /** The sync stopped after the first step went out. `{resume}`: the button that goes on. */
-      movingSyncOff: "Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose {resume}.",
+      /** The sync stopped after the first step went out; `pay.sync.restart` follows. `{resume}`: the button that goes on. */
+      movingSyncOff: "Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose {resume}.",
       /** The same where nothing shows yet that the first step went out. */
-      movingSyncOffUnknown: "Not paid yet. Syncing has stopped. The Dash may be on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose {resume}.",
+      movingSyncOffUnknown: "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. It shows once the sync runs. Then choose {resume}.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",

@@ -6,6 +6,13 @@ import { isAppError } from "../../api/backend";
 import type { PaymentSyncName } from "../../api/generated/types";
 import { t } from "../../i18n";
 
+/** `said` of a sync that stopped, then how to get it going again. */
+export const withRestart = (said: string): string => `${said} ${t("pay.sync.restart")}`;
+
+/** The sync stopped while a payment waited for its Dash, before the payment itself was sent. `unknown`: it is not known
+ * whether that Dash was moved. */
+export const stoppedAfterMove = (unknown: boolean): string => withRestart(t(unknown ? "pay.sync.movedUnknown" : "pay.sync.moved"));
+
 /** Why a payment that waits for Dash can't be sent yet, `null` when it can. `late`: it starts for a while already. */
 export function paymentSyncText(state: PaymentSyncName, late = false): string | null {
   switch (state) {
@@ -16,7 +23,7 @@ export function paymentSyncText(state: PaymentSyncName, late = false): string | 
     case "checking":
       return t("pay.sync.checking");
     case "stopped":
-      return t("pay.sync.stopped");
+      return withRestart(t("pay.sync.stopped"));
   }
 }
 

@@ -9,7 +9,7 @@ const DASH_ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 const STARTING = "The wallet is still starting. You can send this payment in a moment.";
 const LATE = "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.";
 const CHECKING = "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.";
-const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. Close and reopen DashPay Desktop, then try again.";
+const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
 type State = "ready" | "starting" | "checking" | "stopped";
@@ -89,7 +89,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect.poll(() => moves(page)).toEqual(["authorize_set", "unshield_to_core"]);
     await sync(page, "stopped");
     const refused = page.getByRole("dialog", { name: "Payment not sent" });
-    await expect(refused.getByRole("alert")).toHaveText("Syncing has stopped. Close and reopen DashPay Desktop before you pay again. Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.", { timeout: 15_000 });
+    await expect(refused.getByRole("alert")).toHaveText("Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.", { timeout: 15_000 });
     await refused.getByRole("button", { name: "Back to payment" }).click();
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     // The next review counts on that Dash: it waits for the sync too, and moves nothing again.
@@ -110,7 +110,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sheet = page.getByTestId("pay-route-sheet");
     await expect(sheet.getByRole("heading", { name: "Sending payment" })).toBeVisible();
     await sync(page, "stopped");
-    await expect(sheet).toContainText("Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose Resume.");
+    await expect(sheet).toContainText("Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose Resume. To start the sync again, restart the app.");
     await expect(sheet.getByRole("heading", { name: "Payment pending" })).toBeVisible();
   });
 }

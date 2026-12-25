@@ -43,7 +43,7 @@ const paySync = (state: "checking" | "stopped" | "after"): Case => ({
     await p.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
     await authorize(p, p.getByTestId("pay-route-go"));
     await p.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
-    await p.getByText("Not paid yet. Syncing has stopped.").waitFor();
+    await p.getByText("Not paid yet. The Dash for this payment is on its way").waitFor();
   },
 });
 

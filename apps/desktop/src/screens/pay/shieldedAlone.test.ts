@@ -22,7 +22,7 @@ const quoteOf = (credits: string, transitions = 1): ShieldedSpendQuote => ({
 const coin = (vout: number, amount: number, over: Partial<Utxo> = {}) =>
   ({ outpoint: { txid: "ab".repeat(32), vout }, address: OWN, amount, spendable: true, confirmations: 0, instantLocked: false, chainLocked: false, receivedUnconfirmed: false, coinjoinDenominated: false, ...over }) as Utxo;
 const withdrawal = (id: string, counterparty: string, direction = "selfTransfer", credits = "50200000000") => ({ id, kind: "withdrawal", direction, counterparty, credits }) as ShieldedActivity;
-const outcome = (state: "done" | "stopped" = "done", movedCredits = "0", address = OWN) =>
+const outcome = (state: "done" | "pending" | "stopped" = "done", movedCredits = "0", address = OWN) =>
   ({ view: { id: null, to: "core", address, credits: "1", feeCredits: "1", movedCredits, leftCredits: "5", remainingCredits: "0", state }, balance: "1", stopped: state === "stopped" ? "shielded.spend_refused" : null, unresolved: null, pendingReason: null, record: null }) as unknown as ShieldedMoveOutcome;
 const paid = { fee: 200_000, totalSent: AMOUNT, change: null, inputCount: 1 } as TxEstimate;
 
@@ -75,6 +75,29 @@ describe("the review of a payment from Shielded alone", () => {
 });
 
 describe("paying from Shielded alone", () => {
+  it("stops waiting once the sync is off, and says a move whose outcome is not known apart", async () => {
+    const known = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.";
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. It shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
+    const paymentSync = vi.fn(async () => "stopped" as const);
+    const off = async (over: object, lands: Utxo[][] = [], text = may) => {
+      resetAsides();
+      const w = world(lands, { paymentSync, ...over });
+      await expect(run(w)).rejects.toMatchObject({ text, moved: true });
+      expect(w.draft.spendOnly).not.toHaveBeenCalled();
+      return w;
+    };
+    const pending = { shieldedMove: vi.fn(async () => outcome("pending")) };
+    await off({}, [], known);
+    // The payment after it counts on that Dash: it moves nothing, and says the same.
+    const next = world([], { paymentSync });
+    await expect(run(next)).rejects.toMatchObject({ text: known });
+    expect(next.api.shieldedMove).not.toHaveBeenCalled();
+    await off(pending);
+    await off({ shieldedMove: vi.fn().mockRejectedValue(appError("platform.broadcast_unknown")) });
+    // A part of it is there: it went.
+    await off(pending, [[coin(1, 1_000)]], known);
+  });
+
   it("spends the coins the move brought and no other", async () => {
     const landed = coin(0, AMOUNT + FEE_ROOM);
     const w = world([[], [landed]]);

@@ -22,7 +22,7 @@ import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import { failureText, isContact, movedNote, notSentOutcome, PayFundingRefused, type PayFunding } from "../pay/model";
-import { syncStopped } from "../pay/paymentSync";
+import { stoppedAfterMove, syncStopped } from "../pay/paymentSync";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -88,8 +88,9 @@ export interface FundingPlan {
 /** Dash a move sent to the Dash wallet that no payment has seen arrive yet, by wallet: `duffs` on their
  * way to a Dash wallet that could spend `had` when they were counted. What the wallet can spend beyond
  * `had` has arrived. A payment that comes meanwhile waits for the rest instead of moving the same Dash
- * a second time. Kept in memory, for a quarter of an hour at most. */
-const onTheWay = new Map<string, { duffs: number; had: bigint; until: number }>();
+ * a second time. `unknown`: it is not known whether all of it was moved. Kept in memory, for a quarter of an hour at
+ * most. */
+const onTheWay = new Map<string, { duffs: number; had: bigint; until: number; unknown: boolean }>();
 
 /** What is still on its way to a Dash wallet that can spend `available` now, in duffs. */
 function arriving(walletId: string, available: bigint): number {
@@ -100,8 +101,9 @@ function arriving(walletId: string, available: bigint): number {
 }
 
 /** `duffs` more are on their way to a Dash wallet that can spend `available` now. */
-function sent(walletId: string, duffs: number, available: bigint) {
-  onTheWay.set(walletId, { duffs: arriving(walletId, available) + duffs, had: available, until: Date.now() + ON_THE_WAY_MS });
+function sent(walletId: string, duffs: number, available: bigint, unknown: boolean) {
+  const before = arriving(walletId, available);
+  onTheWay.set(walletId, { duffs: before + duffs, had: available, until: Date.now() + ON_THE_WAY_MS, unknown: unknown || (before > 0 && onTheWay.get(walletId)!.unknown) });
 }
 
 /** Tests: no move is on its way (a fresh app). */
@@ -275,19 +277,22 @@ export async function runFunding(
   let cost = 0;
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
+    let unknown = false;
     try {
-      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, "payment")));
+      const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, "payment"));
+      unknown = moveSpend(outcome).state === "pending";
     } catch (e) {
       // Part of it went, or all of it may have (a hand-off with no answer): that Dash counts as on its
       // way, and this payment does not wait for what may be less than it needs.
       const went = e instanceof ShieldedMoveStopped ? creditsToDuffs(e.moved) : hasCode(e, "platform.broadcast_unknown") ? plan.arrives : 0;
       if (went === 0) throw new PayFundingRefused(said(e));
-      sent(walletId, went, first.short.available);
-      throw new PayFundingRefused(`${said(e)} ${moved}`, true);
+      const lost = !(e instanceof ShieldedMoveStopped);
+      sent(walletId, went, first.short.available, lost);
+      throw new PayFundingRefused((await syncStopped(api)) ? stoppedAfterMove(lost) : `${said(e)} ${moved}`, true);
     } finally {
       shieldedSettled();
     }
-    sent(walletId, plan.arrives, first.short.available);
+    sent(walletId, plan.arrives, first.short.available, unknown);
     cost = plan.cost;
   }
   const end = Math.min(until, Date.now() + ARRIVAL_LIMIT_MS);
@@ -299,7 +304,7 @@ export async function runFunding(
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
     if (onTheWay.has(walletId) && arriving(walletId, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"), true);
-    if (await syncStopped(api)) throw new PayFundingRefused(`${t("pay.sync.stoppedAfter")} ${moved}`, true);
+    if (await syncStopped(api)) throw new PayFundingRefused(stoppedAfterMove(onTheWay.get(walletId)?.unknown ?? true), true);
     if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
     await wait(ARRIVAL_POLL_MS);
   }

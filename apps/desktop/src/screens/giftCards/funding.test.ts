@@ -366,7 +366,7 @@ describe("funding a payment", () => {
   });
 
   it("stops waiting once the sync is off, whether it moved the Dash or an earlier payment did", async () => {
-    const after = "Syncing has stopped. Close and reopen DashPay Desktop before you pay again. Nothing was swapped.";
+    const after = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.";
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
     const a = api({ paymentSync });
     const estimate = vi.fn().mockRejectedValue(noCoins);
@@ -376,6 +376,18 @@ describe("funding a payment", () => {
     // The next payment counts on that Dash and moves nothing.
     await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: after, moved: true });
     expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("says that the Dash may be on its way where the move's outcome is not known, also for the payment after it", async () => {
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. It shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped");
+    const estimate = vi.fn().mockRejectedValue(noCoins);
+    for (const shieldedMove of [vi.fn(async () => moved("pending")), vi.fn().mockRejectedValue(appError("platform.broadcast_unknown"))]) {
+      resetFunding();
+      const a = api({ paymentSync, shieldedMove });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
+      await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
+    }
   });
 
   it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {
