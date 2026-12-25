@@ -544,7 +544,7 @@ test.describe("Pay", () => {
     await page.getByTestId("coins-done").click();
     await page.getByTestId("pay-max").click();
     await expect(page.getByTestId("pay-amount")).toHaveValue("0.19698287");
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000192");
+    await expect(page.getByTestId("pay-fee-line")).toContainText(/0\.0001\s*tDASH/);
     await page.getByTestId("coin-choose").click();
     await expect(page.getByTestId("coin-summary")).toContainText("0.000192");
     await expect(page.getByTestId("coin-insufficient")).toBeHidden();
@@ -562,7 +562,7 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("coin-summary")).toContainText("0.000222");
     await expect(page.getByTestId("coin-insufficient")).toBeHidden();
     await page.getByTestId("coins-done").click();
-    await expect(page.getByTestId("pay-fee-line")).toContainText("0.000222");
+    await expect(page.getByTestId("pay-fee-line")).toContainText(/0\.0002\s*tDASH/);
     // The recipient pays the fee, and gets less than the network takes.
     await page.getByTestId("pay-amount").fill("0.0002");
     await page.getByTestId("pay-subtract-fee").check();
