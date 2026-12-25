@@ -4214,6 +4214,11 @@ fn the_check_of_open_shields_settles_the_used_ones() {
     assert_eq!(pass(), 0, "not read again at once");
     checks.age(crate::platform::unfinished_auto::RECHECK_AFTER);
     assert_eq!(pass(), 1);
+    let refreshes = lib.refreshes_later.load(Ordering::SeqCst);
+    assert_eq!(
+        refreshes, 1,
+        "the balance is read for the settled one alone"
+    );
     let left: Vec<_> = pending_of(&fx, &lib).into_iter().map(|p| p.0).collect();
     assert_eq!(left.len(), 2);
     assert!(!left.contains(&used.outpoint.txid.to_string()));
@@ -4602,6 +4607,8 @@ fn the_check_of_a_used_payment_scans_once_and_holds_nothing_up() {
     checks.age(RECHECK_AFTER);
     checked_open(&fx, &lib, &checks);
     assert!(pending_of(&fx, &lib).is_empty(), "a later pass found it");
+    let refreshes = lib.refreshes_later.load(Ordering::SeqCst);
+    assert_eq!(refreshes, 0, "a payment to someone changes no balance");
 }
 
 /// An older note of that amount to that person, of a payment this

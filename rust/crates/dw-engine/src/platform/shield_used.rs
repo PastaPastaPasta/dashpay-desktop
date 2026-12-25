@@ -477,6 +477,10 @@ pub(super) async fn check_next(
             SpentRead::Unspent | SpentRead::Unread => false,
         };
         tracing::info!(%at, ?read, settled, "an open shield was checked");
+        // It left the moves on their way: the balance is to show it now.
+        if settled && !to_someone {
+            lib.refresh_later();
+        }
         if scan == Scan::Later {
             checks.note_put_off(at);
         } else if checks.note(at, read) {
