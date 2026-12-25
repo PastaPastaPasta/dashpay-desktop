@@ -3,7 +3,7 @@
 
 import { useEffect, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
-import { keys, useBackend } from "../api/queries";
+import { keys, useBackend, useWallets } from "../api/queries";
 import { useSecretScreen } from "../app/ui";
 import { useDeviceUnlock } from "../app/useDeviceUnlock";
 import { DashButton } from "../components/basics";
@@ -18,6 +18,7 @@ import { useT } from "../i18n";
 import { RecoveryPhraseModel, RecoveryText } from "../onboarding/recovery";
 import { useLockTimer } from "./LockScreen";
 import { useCompact } from "../app/layout";
+import { needsItsKeys } from "../settings/wallets";
 
 /** A step of a sheet that keeps one height (the rule for stepped sheets): its content, laid out in the
  * room of the taller step `ghost` draws, unseen and out of reach. Without a ghost, the content alone. */
@@ -41,14 +42,24 @@ function OfWallet({ name }: { name: string }) {
   );
 }
 
+/** Under the sentence over the words, where they alone don't bring all of the wallet back. */
+function KeepKeys() {
+  return (
+    <p className="recovery-keys" data-testid="recovery-keys">
+      {useT()("lock.pin.keepKeys")}
+    </p>
+  );
+}
+
 /** The words step's frame with no word in it: the height the PIN step keeps, so Done's step does not
  * grow the sheet. Twelve places, the phrase's usual length. */
-function WordsGhost({ backup, name }: { backup: boolean; name?: string }) {
+function WordsGhost({ backup, name, keepsKeys }: { backup: boolean; name?: string; keepsKeys: boolean }) {
   const t = useT();
   return (
     <>
       {name && <OfWallet name={name} />}
       <p className="sheet-text">{RecoveryText.writeDown}</p>
+      {keepsKeys && <KeepKeys />}
       <PhraseGrid words={Array.from({ length: 12 }, () => "\u00a0")} testId="recovery-words-ghost" />
       <DashButton variant="filledBlue" size="large" fill tabIndex={-1}>
         {backup ? t("onboarding.continue") : t("onboarding.done")}
@@ -76,6 +87,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, named = false, o
   // The whole sheet: nothing shows until the window is kept out of screen captures (D15, D27).
   const protection = useSecretScreen();
   const name = model.wallets.find((w) => w.walletId === model.walletId)?.name;
+  const keepsKeys = useWallets().data?.some((w) => w.walletId === model.walletId && needsItsKeys(w)) === true;
   const verified = model.step === "verified";
   const compact = useCompact();
   useEffect(() => {
@@ -109,7 +121,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, named = false, o
             </>
           )}
           {model.step === "confirm" && (
-            <StepHeight ghost={compact ? <WordsGhost backup={model.backup} name={named ? name : undefined} /> : null}>
+            <StepHeight ghost={compact ? <WordsGhost backup={model.backup} name={named ? name : undefined} keepsKeys={keepsKeys} /> : null}>
               {name && (named || model.wallets.length > 1) && <OfWallet name={name} />}
               <p className="sheet-warning" role="note">
                 {RecoveryText.warning}
@@ -142,6 +154,7 @@ export function RecoveryPhraseSheet({ walletId, backup = false, named = false, o
             <>
               {named && name && <OfWallet name={name} />}
               <p className="sheet-text">{RecoveryText.writeDown}</p>
+              {keepsKeys && <KeepKeys />}
               <PhraseGrid words={model.words} testId="recovery-words" />
               <PhraseCopy words={model.words} />
               {model.hasBip39 && (

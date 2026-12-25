@@ -366,6 +366,32 @@ test("a wallet its phrase brings back only in part keeps its file or keys too, b
   await expect(why).toHaveText(`The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one. ${keep}`);
 });
 
+test("the words of a wallet they bring back only in part say to keep its file or keys, whichever wallet is shown", async ({ page }) => {
+  const keep = "Keep the file or keys you added this wallet with, too.";
+  for (const partial of [1, 0]) {
+    await openPhone(page, "two-wallets", "light", "&unlock=pin-nobio");
+    await expect(page.getByTestId("compact-topbar")).toBeVisible();
+    await page.evaluate((n) => {
+      const { world, emit } = window.__dwFixture!;
+      const [own, other] = world.wallets;
+      world.wallets[n].summary = { ...world.wallets[n].summary, legacyIssued: true };
+      world.phraseBackups = { [own.summary.walletId]: "verified", [other.summary.walletId]: "pending" };
+      world.phone!.pinInvalidated = true;
+      emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: own.summary.walletId, loaded: true });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, partial);
+    // The sheet speaks of the wallet shown, the phrase's view of its own.
+    await expect(page.getByTestId("lost-pin-why")).toHaveText(
+      partial === 1 ? "This wallet won't open again without one, so set it now and write down your recovery phrase." : "This wallet won't open again without one. Keep the file or keys you added it with.",
+    );
+    const words = await showPhrase(page);
+    await expect(page.getByTestId("recovery-of")).toHaveCount(1);
+    if (partial === 1) await expect(page.getByTestId("recovery-keys")).toHaveText(keep);
+    else await expect(page.getByTestId("recovery-keys")).toHaveCount(0);
+    expect(words.join(" ")).toBe(SECOND_PHRASE);
+  }
+});
+
 test("a link that takes its place only puts it off", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio&keyGone=1");
   await expect(sheet(page)).toBeVisible();

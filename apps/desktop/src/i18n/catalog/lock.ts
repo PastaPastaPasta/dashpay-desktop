@@ -91,7 +91,7 @@ export const lock = {
     lost: "This wallet won't open again without one, so set it now and write down your recovery phrase.",
     /** The same where no recovery phrase brings the wallet back. */
     lostKeysOnly: "This wallet won't open again without one. Keep the file or keys you added it with.",
-    /** In the same sheet, after a sentence on a new PIN or on the phrase to write down: that phrase alone doesn't bring back all of this wallet. */
+    /** In the same sheet, after a sentence on a new PIN or on the phrase to write down, and over the words of that phrase wherever they show: the phrase alone doesn't bring back all of this wallet. */
     keepKeys: "Keep the file or keys you added this wallet with, too.",
     /** The same once no phrase is left to write down. */
     lostBackedUp: "Without one, this phone can't open the wallet again after it locks.",
