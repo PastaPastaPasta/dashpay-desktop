@@ -610,6 +610,10 @@ export function fundedPromise(c: Confirmed, fresh: TxEstimate, cost: number): Co
   return { ...c, estimate, total: fresh.totalSent + fresh.fee + (c.changeAddress === null ? 0 : (fresh.change ?? 0)) };
 }
 
+/** The approval was refused because the payees, who bear the fee, would no longer get what the review
+ * said: the coins or the fee changed since. Nothing was signed. */
+export const receivesChanged = (e: unknown, c: Confirmed): boolean => hasCode(e, "send.grant_invalid") && subtractingCount([c.recipient, ...c.more]) > 0;
+
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {
   const changeAddress = change.kind === "address" ? change.address : null;
   const total = estimate.totalSent + estimate.fee + (changeAddress === null ? 0 : (estimate.change ?? 0));

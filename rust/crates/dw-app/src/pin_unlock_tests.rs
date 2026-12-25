@@ -3235,16 +3235,16 @@ fn a_payments_prompt_says_the_payment_it_approves() {
             json!({ "draft": draft, "recipients": to }),
         );
     };
-    let purpose = |max: u64| json!({ "kind": "payment", "maxDuffs": max, "to": { "kind": "draft", "draft": draft } });
-    let ask = |max: u64, language: Option<&str>| {
+    let purpose = |gets: u64, max: u64| json!({ "kind": "payment", "maxDuffs": max, "to": { "kind": "draft", "draft": draft, "receivedDuffs": gets } });
+    let ask = |gets: u64, max: u64, language: Option<&str>| {
         demo.call(
             "authorize",
-            json!({ "purpose": purpose(max), "walletId": wallet, "credential": { "kind": "biometric", "prompt": words(language) } }),
+            json!({ "purpose": purpose(gets, max), "walletId": wallet, "credential": { "kind": "biometric", "prompt": words(language) } }),
         )
     };
     pay(150_000_000, json!([]));
-    let grant = ask(150_010_000, None).unwrap();
-    assert_eq!(grant["purpose"], purpose(150_010_000));
+    let grant = ask(150_000_000, 150_010_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(150_000_000, 150_010_000));
     assert_eq!(
         said(),
         (
@@ -3253,7 +3253,7 @@ fn a_payments_prompt_says_the_payment_it_approves() {
             "Use PIN".into()
         )
     );
-    ask(150_010_000, Some("de")).unwrap();
+    ask(150_000_000, 150_010_000, Some("de")).unwrap();
     assert_eq!(said().0, "1.50 tDASH senden");
     // The payment changed: the grant is no longer for it, and stays unused.
     pay(
@@ -3266,7 +3266,7 @@ fn a_payments_prompt_says_the_payment_it_approves() {
         "send.grant_invalid",
     );
     // Over the biometric's own prompt it says the first payee and how many more.
-    ask(155_010_000, None).unwrap();
+    ask(155_000_000, 155_010_000, None).unwrap();
     let (title, to, _) = said();
     assert_eq!(
         (title.as_str(), to.as_str()),
@@ -3279,8 +3279,8 @@ fn a_payments_prompt_says_the_payment_it_approves() {
         "draft_set_change",
         json!({ "draft": draft, "change": { "kind": "address", "address": own["address"] } }),
     );
-    let grant = ask(500_000_000, None).unwrap();
-    assert_eq!(grant["purpose"], purpose(165_000_000));
+    let grant = ask(155_000_000, 500_000_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(155_000_000, 165_000_000));
     assert_eq!(said().0, "Send 1.55 tDASH");
 }
 
@@ -3333,9 +3333,28 @@ fn a_payments_prompt_says_what_its_review_says_the_payee_gets() {
     let gets = review["totalSent"].as_u64().unwrap();
     assert!(gets < 150_000_000, "{review}");
     assert_eq!(
-        said(json!({ "kind": "draft", "draft": d }), 150_000_000),
+        said(
+            json!({ "kind": "draft", "draft": d, "receivedDuffs": gets }),
+            150_000_000
+        ),
         words(gets)
     );
+    // The fee is another than the one reviewed, and so is what the payee
+    // gets: refused before anything is asked for.
+    demo.ok(
+        "draft_set_fee",
+        json!({ "draft": d, "fee": { "kind": "perKb", "duffsPerKb": 200_000 } }),
+    );
+    demo.err(
+        "authorize",
+        json!({
+            "purpose": { "kind": "payment", "maxDuffs": 150_000_000, "to": { "kind": "draft", "draft": d, "receivedDuffs": gets } },
+            "walletId": wallet,
+            "credential": { "kind": "biometric", "prompt": prompt() },
+        }),
+        "send.grant_invalid",
+    );
+    assert!(store.last_prompt.lock().unwrap().is_none());
 
     let d = draft(150_000_000, false);
     let psbt = demo.ok("draft_create_unsigned", json!({ "draft": d }));

@@ -3481,7 +3481,7 @@ export type PaymentSourceName = "core" | "shielded" | "platform";
  * how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
  * and words the phone's own prompt with it.
  */
-export type PaymentTarget = { "kind": "draft", draft: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, subtractFee: boolean, };
+export type PaymentTarget = { "kind": "draft", draft: number, receivedDuffs: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, receivedDuffs: number | null, };
 
 /**
  * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.

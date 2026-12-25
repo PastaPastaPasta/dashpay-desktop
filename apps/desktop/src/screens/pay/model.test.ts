@@ -34,6 +34,7 @@ import {
   DEFAULT_ADVANCED,
   feeMode,
   keepsPromise,
+  receivesChanged,
   MIXED_INPUT_WARNING,
   MIXED_LEFT_OVER_WARNING,
   mixedSendNotes,
@@ -596,6 +597,15 @@ describe("the confirm sheet's promise (U-03 D2)", () => {
     // Paying one of the wallet's own addresses: only the fee leaves it.
     expect(keepsPromise(confirmed, summary({ outputs: [{ ...outputs[0], isMine: true }, outputs[1]], totalDebit: 226, externalSent: 0 }))).toBe(true);
     expect(keepsPromise(confirmed, summary({ outputs: [{ ...outputs[0], isMine: true }, outputs[1]], totalDebit: 50_000_226 }))).toBe(false);
+  });
+
+  it("#2870 a refused approval sends a payment less its fee back to its review, and no other", () => {
+    const less = confirmedOf({ ...recipient, subtractFeeFromAmount: true }, estimate, { kind: "auto" });
+    const refused = err("send.grant_invalid");
+    expect(receivesChanged(refused, less)).toBe(true);
+    expect(receivesChanged(refused, confirmedOf(recipient, estimate, { kind: "auto" }, [{ ...recipient, subtractFeeFromAmount: true }]))).toBe(true);
+    expect(receivesChanged(refused, confirmed)).toBe(false);
+    expect(receivesChanged(err("send.vault_locked"), less)).toBe(false);
   });
 
   it("fails when the payee, the amount or the debit differ", () => {

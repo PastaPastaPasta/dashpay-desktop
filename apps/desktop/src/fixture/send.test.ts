@@ -36,7 +36,7 @@ async function draftFor(r: Recipient) {
 async function prepared(r: Recipient) {
   const d = await draftFor(r);
   const est = await cmd.draftEstimate(d);
-  const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d } }, W, PASS);
+  const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d, receivedDuffs: est.totalSent } }, W, PASS);
   return { d, est, p: await cmd.draftPrepare(d, grant.id) };
 }
 
@@ -168,7 +168,7 @@ describe("fixture spend of unconfirmed funds (QT-065, owner ruling 2026-12-12)",
     const d = await picked(2_000_000, pending.outpoint);
     const est = await cmd.draftEstimate(d);
     expect(est.waitsForIncoming).toBe(true);
-    const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d } }, W, PASS);
+    const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d, receivedDuffs: est.totalSent } }, W, PASS);
     expect((await cmd.draftPrepare(d, grant.id)).summary).toMatchObject({ waitsForIncoming: true });
   });
 
@@ -403,7 +403,7 @@ describe("fixture send engine", () => {
 
   it("signs only within the spend grant, once", async () => {
     const d = await draftFor(pay(50_000_000));
-    const small = await cmd.authorize({ kind: "payment", maxDuffs: 50_000_000, to: { kind: "draft", draft: d } }, W, PASS);
+    const small = await cmd.authorize({ kind: "payment", maxDuffs: 50_000_000, to: { kind: "draft", draft: d, receivedDuffs: 50_000_000 } }, W, PASS);
     expect(await cmd.draftPrepare(d, small.id).catch((e) => e)).toMatchObject({
       code: "send.grant_exceeded",
       data: { kind: "spendCap", maxDuffs: 50_000_000, outflow: 50_022_600 },
@@ -472,7 +472,7 @@ describe("fixture send engine", () => {
 
   it("signs only the payment its grant names, and none for a grant that names none", async () => {
     const d = await draftFor(pay(50_000_000));
-    const approve = async () => (await cmd.authorize({ kind: "payment", maxDuffs: 60_000_000, to: { kind: "draft", draft: d } }, W, PASS)).id;
+    const approve = async () => (await cmd.authorize({ kind: "payment", maxDuffs: 60_000_000, to: { kind: "draft", draft: d, receivedDuffs: 50_000_000 } }, W, PASS)).id;
     const spend = (await cmd.authorize({ kind: "spend", maxDuffs: 60_000_000 }, W, PASS)).id;
     expect(await cmd.draftPrepare(d, spend).catch((e) => e)).toMatchObject({ code: "send.grant_invalid" });
     const grant = await approve();
@@ -486,13 +486,25 @@ describe("fixture send engine", () => {
     expect((await cmd.draftPrepare(d, grant)).summary.totalSent).toBe(50_000_000);
   });
 
+  it("#2870 signs a payment less its fee only for what its review said the payee gets", async () => {
+    const d = await draftFor(pay(50_000_000, { subtractFeeFromAmount: true }));
+    const { totalSent, fee } = await cmd.draftEstimate(d);
+    const ask = (receivedDuffs: number) => cmd.authorize({ kind: "payment", maxDuffs: totalSent + fee, to: { kind: "draft", draft: d, receivedDuffs } }, W, PASS);
+    const grant = await ask(totalSent);
+    await cmd.draftSetFee(d, { kind: "perKb", duffsPerKb: 2000 });
+    expect(await cmd.draftPrepare(d, grant.id).catch((e) => e)).toMatchObject({ code: "send.grant_invalid" });
+    expect(await ask(totalSent).catch((e) => e)).toMatchObject({ code: "send.grant_invalid" });
+    await cmd.draftSetFee(d, { kind: "recommended", targetBlocks: 6 });
+    expect((await cmd.draftPrepare(d, grant.id)).summary.totalSent).toBe(totalSent);
+  });
+
   it("counts change to a foreign address against the grant (U-03 D21)", async () => {
     const d = await draftFor(pay(50_000_000));
     await cmd.draftSetChange(d, { kind: "address", address: "yMpwVCKWHgSfCBbpB5fmhn7m2AFS2sMgtp" });
     const est = await cmd.draftEstimate(d);
-    const short = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d } }, W, PASS);
+    const short = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d, receivedDuffs: est.totalSent } }, W, PASS);
     expect(await cmd.draftPrepare(d, short.id).catch((e) => e)).toMatchObject({ code: "send.grant_exceeded" });
-    const full = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee + (est.change ?? 0), to: { kind: "draft", draft: d } }, W, PASS);
+    const full = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee + (est.change ?? 0), to: { kind: "draft", draft: d, receivedDuffs: est.totalSent } }, W, PASS);
     const p = await cmd.draftPrepare(d, full.id);
     expect(p.summary).toMatchObject({ totalDebit: est.totalSent + est.fee + (est.change ?? 0), externalSent: est.totalSent + (est.change ?? 0) });
     expect(p.summary.outputs[1]).toMatchObject({ isChange: true, isMine: false });
@@ -686,7 +698,7 @@ describe("cross-wallet fixture broadcast", () => {
     const d = await cmd.newTxDraft(W);
     await cmd.draftSetRecipients(d, [pay(25_000_000, { address: before.address })]);
     const est = await cmd.draftEstimate(d);
-    const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d } }, W, PASS);
+    const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d, receivedDuffs: est.totalSent } }, W, PASS);
     const { handle } = await cmd.draftPrepare(d, grant.id);
     const { txid } = await cmd.draftBroadcast(d, handle);
 

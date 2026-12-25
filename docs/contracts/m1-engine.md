@@ -405,11 +405,13 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
   is `send.amount_too_small_after_fee{index}` (review M-5).
 - **An approval names its payment (#644).** What the user confirms is signed under
   `GrantPurpose::Payment{max_duffs, payment}`: `payment` is the digest of `PaymentTerms`, that is who is paid (in
-  order: address or contact, amount, whether the fee comes out of it), a change address the user set and the memo;
-  for a PSBT, its unsigned txid.
+  order: address or contact, amount, whether the fee comes out of it, and what the payee then gets), a change
+  address the user set and the memo; for a PSBT, its unsigned txid.
   The engine works the terms out itself, from the stored draft, the PSBT or the send route, when the grant is asked
   for and again when it signs, and refuses `send.grant_invalid` when they differ. Coins, fee rate and labels aren't
-  part of it: `max_duffs` bounds the fee. The page names the draft, PSBT or address in `GrantPurposeSpec::Payment`
+  part of it: `max_duffs` bounds the fee the wallet pays. With the fee taken out of the amount they change what the
+  payee gets, and then the approval is refused (#2870). A draft's purpose also says what its review said the payees
+  get (`receivedDuffs`): asking for the grant is refused the same way once that differs. The page names the draft, PSBT or address in `GrantPurposeSpec::Payment`
   and never the digest; a cap above the most the payment can take is lowered to that. A lease made from it signs it once. A phone's biometric prompt for
   such a grant says the amount and the payee, in words dw-app makes from the same terms, not the page's.
   `Spend{max_duffs}` doesn't sign a reviewed payment.

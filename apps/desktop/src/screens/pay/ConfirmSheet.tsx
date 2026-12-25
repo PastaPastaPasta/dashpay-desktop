@@ -73,6 +73,7 @@ import {
   keepsPromise,
   mixedSendNotes,
   paysWithUnmixed,
+  receivesChanged,
   receivedAmounts,
   settleNotSent,
   subtractsFee,
@@ -636,7 +637,7 @@ export function ConfirmSheet({
     }
   };
   /** What a refusal says of this payment: a gift card order's can come after it was paid. */
-  const paymentRefused = (e: unknown) => (giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+  const paymentRefused = (e: unknown): Extract<Outcome, { kind: "failed" }> => (receivesChanged(e, confirmed) ? { kind: "failed", text: t("pay.result.changed"), review: true } : giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit)));
   const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
@@ -717,7 +718,7 @@ export function ConfirmSheet({
       if (signal) {
         unsigned = await draft.createUnsigned(spec);
         pays = { kind: "psbt", psbt: unsigned.psbt };
-      } else pays = { kind: "draft", draft: await draft.open(spec) };
+      } else pays = { kind: "draft", draft: await draft.open(spec), receivedDuffs: estimate.totalSent };
     } catch (e) {
       // Nothing was asked for or accepted yet.
       if (signal) {
@@ -818,6 +819,10 @@ export function ConfirmSheet({
     // must not say it twice (Sol r1 #2).
     const notSent = (text: string, error?: string, afterMove = moved !== "") => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }), ...(afterMove && { moved: true }) });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
+    const paymentChanged = () => {
+      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
+      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true, ...(moved && { moved: true }) });
+    };
 
     if (tip) {
       try {
@@ -893,6 +898,7 @@ export function ConfirmSheet({
     } catch (e) {
       if (grant) void b.revokeGrant(grant.id).catch(() => null);
       endLease();
+      if (receivesChanged(e, confirmed)) return paymentChanged();
       // Refused until the contacts are re-checked (H-09): a notice on the form, not a result.
       const syncing = shownSync(b)?.caughtUp !== true;
       const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
@@ -912,9 +918,7 @@ export function ConfirmSheet({
     if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
-      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true, ...(moved && { moved: true }) });
-      return;
+      return paymentChanged();
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
     // A funded payment's fee is the signed payment's and what the move before it cost.

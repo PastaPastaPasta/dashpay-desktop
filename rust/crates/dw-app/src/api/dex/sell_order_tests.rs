@@ -97,7 +97,7 @@ fn signed(demo: &Demo, wallet: String, provider: DexProvider) -> Deposit {
     let grant = demo.ok(
         "authorize",
         json!({
-            "purpose": { "kind": "payment", "maxDuffs": 200_000_000u64, "to": { "kind": "draft", "draft": draft } },
+            "purpose": { "kind": "payment", "maxDuffs": 200_000_000u64, "to": { "kind": "draft", "draft": draft, "receivedDuffs": AMOUNT } },
             "walletId": wallet,
             "credential": { "kind": "passphrase", "passphrase": PASS },
         }),

@@ -261,10 +261,13 @@ impl From<ConsoleFailure> for AppError {
                             to: PaymentTarget::Address {
                                 address: p.address,
                                 amount_duffs: p.amount,
-                                subtract_fee: p.subtract_fee,
+                                received_duffs: p.received,
                             },
                         },
-                        None => purpose.into(),
+                        None => match GrantPurposeSpec::try_from(purpose) {
+                            Ok(purpose) => purpose,
+                            Err(unnamed) => return unnamed.into(),
+                        },
                     }),
                     wallet_id: wallet.map(|w| w.to_string()),
                 }),

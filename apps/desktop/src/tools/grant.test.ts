@@ -8,7 +8,7 @@ import { GrantModel, grantPurposes, namedElsewhere, notePressedAction } from "./
 import { fakeVault } from "./testApi";
 
 const SPEND = { kind: "spend", maxDuffs: 1000 } as const;
-const PAYS = { maxDuffs: 1000, to: { kind: "address", address: "payee", amountDuffs: 900, subtractFee: false } } as const;
+const PAYS = { maxDuffs: 1000, to: { kind: "address", address: "payee", amountDuffs: 900, receivedDuffs: null } } as const;
 
 const until = async (cond: () => boolean) => {
   for (let i = 0; i < 100 && !cond(); i++) await new Promise((r) => setTimeout(r, 0));

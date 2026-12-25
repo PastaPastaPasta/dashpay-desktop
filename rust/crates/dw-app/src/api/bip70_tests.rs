@@ -882,10 +882,11 @@ fn paying(expires: Option<u64>) -> Paying {
     for _ in 0..2 {
         let draft = demo.ok("bip70_draft", json!({ "walletId": wallet, "requestId": id }));
         let draft = draft.as_u64().unwrap();
+        let review = demo.ok("draft_estimate", json!({ "draft": draft }));
         let grant = demo.ok(
             "authorize",
             json!({
-                "purpose": { "kind": "payment", "maxDuffs": 1_000_000, "to": { "kind": "draft", "draft": draft } },
+                "purpose": { "kind": "payment", "maxDuffs": 1_000_000, "to": { "kind": "draft", "draft": draft, "receivedDuffs": review["totalSent"] } },
                 "walletId": wallet,
                 "credential": { "kind": "unencrypted" },
             }),

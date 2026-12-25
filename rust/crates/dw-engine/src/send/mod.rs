@@ -1943,32 +1943,29 @@ impl TxDraft {
     /// Coin selection and fee for the current draft. Nothing is signed or
     /// reserved.
     pub async fn estimate(self: &Arc<Self>) -> Result<TxEstimate, EngineError> {
-        self.estimate_as(None).await
+        let r = self.planned(None).await?;
+        Ok(TxEstimate {
+            fee: r.plan.fee,
+            size_bytes: r.plan.estimated_size as u32,
+            input_count: r.plan.inputs.len() as u32,
+            change: r.plan.change,
+            total_sent: r.plan.total_sent(),
+            left_over: r.plan.left_over(r.fee_rate),
+            waits_for_incoming: r.waits_for_incoming,
+            spends_fully_mixed: r.spends_fully_mixed,
+        })
     }
 
-    /// [`Self::estimate`] of the draft as `state` read it; `None`: as it
-    /// stands once the plan is made.
-    async fn estimate_as(
-        self: &Arc<Self>,
-        state: Option<DraftState>,
-    ) -> Result<TxEstimate, EngineError> {
+    /// The plan of the draft as `state` read it; `None`: as it stands once
+    /// the plan is made.
+    async fn planned(self: &Arc<Self>, state: Option<DraftState>) -> Result<Resolved, EngineError> {
         let this = Arc::clone(self);
         self.session
             .on_runtime(async move {
                 let _op = this.session.enter().await?;
                 let fence = this.session.coin_fence(this.wallet_id).await?;
                 let state = state.unwrap_or_else(|| this.state().clone());
-                let r = this.resolve_state(state, &fence).await?;
-                Ok(TxEstimate {
-                    fee: r.plan.fee,
-                    size_bytes: r.plan.estimated_size as u32,
-                    input_count: r.plan.inputs.len() as u32,
-                    change: r.plan.change,
-                    total_sent: r.plan.total_sent(),
-                    left_over: r.plan.left_over(r.fee_rate),
-                    waits_for_incoming: r.waits_for_incoming,
-                    spends_fully_mixed: r.spends_fully_mixed,
-                })
+                this.resolve_state(state, &fence).await
             })
             .await
     }
