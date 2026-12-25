@@ -834,6 +834,9 @@ impl Vault {
         config: VaultConfig,
     ) -> Result<Self, VaultError> {
         let dir = dir.into();
+        if let Err(e) = file::finish_wipe(&dir) {
+            tracing::warn!(error = %e, "a wipe that stopped is still not finished");
+        }
         let file = file::read(&dir)?;
         let replaced_copies = file::replaced_copies(&dir);
         if let Some(f) = &file
@@ -4059,7 +4062,8 @@ impl Vault {
     /// of a wallet's seed: only a wipe on a phone asks for this. They go last,
     /// once nothing else can fail any more: until then a failure leaves them,
     /// and a copy that can't be deleted leaves the vault, so the wipe can be
-    /// tried again.
+    /// tried again. One that stopped in between is finished when the vault is
+    /// opened next.
     pub fn destroy_with_copies(
         &self,
         credential: Credential<'_>,

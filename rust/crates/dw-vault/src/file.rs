@@ -244,11 +244,7 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     let tmp = dir.join(TMP_NAME);
     // A temp file a crash left (or anything else there) is never reused or
     // followed: the new one is created fresh, so it is 0600 from the start.
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e.into()),
-    }
+    remove_if_there(&tmp)?;
     write_new(&tmp, &bytes)?;
     std::fs::rename(&tmp, file_path(dir))?;
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
@@ -284,11 +280,7 @@ fn write_copy(_dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
 #[cfg(windows)]
 fn write_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = dir.join(TMP_NAME);
-    match std::fs::remove_file(&tmp) {
-        Ok(()) => {}
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-        Err(e) => return Err(e),
-    }
+    remove_if_there(&tmp)?;
     write_new(&tmp, bytes)?;
     dw_fs::rename_write_through(&tmp, path, false)
 }
@@ -376,34 +368,59 @@ fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
     Ok(sync_dir(dir)?)
 }
 
+/// The vault file's name while a wipe deletes the replaced copies.
+const WIPING_NAME: &str = "vault.dwv.wiping";
+
 /// [`remove_all`] and [`remove_replaced_copies`]. The vault file is moved out of
 /// the way first, and back when a copy can't be deleted: no copy goes while the
-/// vault can't, and a wipe that failed has a vault to be tried again on.
+/// vault can't, and a wipe that failed has a vault to be tried again on. One that
+/// stops in between is finished at the next start ([`finish_wipe`]).
 pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
-    let (vault, aside) = (file_path(dir), dir.join(TMP_NAME));
+    let (vault, aside) = (file_path(dir), dir.join(WIPING_NAME));
     let moved = match std::fs::rename(&vault, &aside) {
         Ok(()) => true,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
         Err(e) => return Err(e.into()),
     };
-    if let Err(e) = remove_replaced_copies(dir) {
+    if let Err(e) = sync_dir(dir)
+        .map_err(VaultError::from)
+        .and_then(|()| remove_replaced_copies(dir))
+    {
         if moved && let Err(back) = std::fs::rename(&aside, &vault).and_then(|()| sync_dir(dir)) {
             tracing::warn!(error = %back, "the vault file did not go back after a wipe that failed");
         }
         return Err(e);
     }
+    remove_if_there(&aside)?;
     remove_all(dir)
+}
+
+/// Finishes a wipe that stopped after its vault was moved out of the way. Where
+/// there is a vault again, the copies may be its own: they stay.
+pub(crate) fn finish_wipe(dir: &Path) -> Result<(), VaultError> {
+    let aside = dir.join(WIPING_NAME);
+    if !aside.exists() {
+        return Ok(());
+    }
+    if !file_path(dir).exists() {
+        remove_replaced_copies(dir)?;
+    }
+    remove_if_there(&aside)?;
+    Ok(sync_dir(dir)?)
+}
+
+fn remove_if_there(path: &Path) -> std::io::Result<()> {
+    match std::fs::remove_file(path) {
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => Err(e),
+        _ => Ok(()),
+    }
 }
 
 /// Deletes the vault file and its temp file, then fsyncs the directory.
 /// Replaced copies are kept. Missing files are not an error.
 pub(crate) fn remove_all(dir: &Path) -> Result<(), VaultError> {
     for path in [file_path(dir), dir.join(TMP_NAME)] {
-        match std::fs::remove_file(&path) {
-            Ok(()) => {}
-            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
-            Err(e) => return Err(e.into()),
-        }
+        remove_if_there(&path)?;
     }
     Ok(sync_dir(dir)?)
 }

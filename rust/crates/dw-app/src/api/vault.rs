@@ -1192,6 +1192,7 @@ async fn start_over_allowed(state: &AppState, session: &NetworkSession) -> Resul
     };
     let status: LockStatus = session.vault().status().into();
     let wallets = &status.wallets_with_secrets;
+    // One that still mixes counts as locked: `NetworkSession::start_over` locks it fully first.
     let certain = session.vault().lock_state() != dw_vault::LockState::Unlocked
         && !state.device.may_be_spent(&pin)
         && crate::device_unlock::has_install_mark(session.data_dir())

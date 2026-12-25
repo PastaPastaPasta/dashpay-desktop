@@ -892,7 +892,8 @@ masternode key added by hand is one). A forgotten PIN on it has no phrase to res
 to install it again.
 
 **Wipe** on a phone deletes the kept copies too, last and only once its credential is right: what fails
-before that leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. The app has no way to open a copy on a phone. A
+before that leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. A
+wipe the app ended in the middle of is finished at the next start. The app has no way to open a copy on a phone. A
 computer keeps its copies, which open with their old passphrase.
 
 ### Flows

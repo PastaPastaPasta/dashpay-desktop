@@ -1085,7 +1085,7 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
     std::fs::remove_dir(&stuck).unwrap();
     assert!(fx.vault_dir().join("vault.dwv").exists());
     // Nor does a copy go while the vault itself can't be deleted: something is where its file is set aside.
-    let blocker = fx.vault_dir().join("vault.dwv.tmp");
+    let blocker = fx.vault_dir().join("vault.dwv.wiping");
     std::fs::create_dir(&blocker).unwrap();
     let kept = replaced_copies(&fx).len();
     assert!(
@@ -1104,6 +1104,37 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
         (0, LockState::NoVault)
     );
     assert!(replaced_copies(&fx).is_empty());
+}
+
+/// The app ends in the middle of a wipe that deletes the copies: the next start finishes it, but touches no
+/// copy where there is a vault again.
+#[test]
+fn a_wipe_that_stopped_is_finished_at_the_next_start() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    drop(v);
+    let (vault, aside) = (
+        fx.vault_dir().join("vault.dwv"),
+        fx.vault_dir().join("vault.dwv.wiping"),
+    );
+    std::fs::copy(&vault, &aside).unwrap();
+    let v = fx.open();
+    assert_eq!(v.status().state, LockState::Locked);
+    assert_eq!(replaced_copies(&fx).len(), 1);
+    assert!(!aside.exists());
+    drop(v);
+
+    std::fs::rename(&vault, &aside).unwrap();
+    let status = fx.open().status();
+    assert_eq!(
+        (status.state, status.replaced_vault_copies),
+        (LockState::NoVault, 0)
+    );
+    assert!(replaced_copies(&fx).is_empty());
+    assert!(!aside.exists() && !vault.exists());
 }
 
 /// A phrase is no way into a vault that holds no seed for its wallet (one
