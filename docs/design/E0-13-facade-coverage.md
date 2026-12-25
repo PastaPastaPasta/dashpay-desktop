@@ -275,6 +275,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::backup_wallet` | dw-engine/src/backup.rs | `backup_wallet` |
 | `NetworkSession::balances` | dw-engine/src/wallets.rs | `balance` |
 | `NetworkSession::begin_flow` | dw-engine/src/platform/flows.rs | `begin_flow` |
+| `NetworkSession::blocks_to_scan` | dw-engine/src/platform/registration_flow.rs | excluded (network): internal: the owner of the sync reads it (sync_owner) |
 | `NetworkSession::broadcast_psbt` | dw-engine/src/send/psbt.rs | `broadcast_psbt` |
 | `NetworkSession::cancel_rescan` | dw-engine/src/tools.rs | `cancel_rescan` |
 | `NetworkSession::change_lost_passphrase` | dw-engine/src/platform/lease/session.rs | `replace_lost_pin` |
@@ -465,8 +466,9 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::vault_op` | dw-engine/src/keys.rs | `authorize`, `authorize_platform_send`, `authorize_set`, `create_vault`, `create_vault_with_device`, `create_vault_with_pin`, `device_to_pin`, `enroll_biometric_unlock`, `enroll_quick_unlock`, `quick_unlock`, `quick_unlock_provider`, `remove_biometric_unlock`, `remove_quick_unlock`, `reset_pin_with_biometric`, `reveal_lost_phrase`, `reveal_mnemonic`, `selftest_unlock`, `set_quick_unlock_spend_limit`, `unlock`, `unlock_for`, `unlock_mixing_only`, `unlock_with_biometrics`, `unlock_with_device`, `unlock_with_pin` |
 | `NetworkSession::wallet_info` | dw-engine/src/wallets.rs | `wallet_info` |
 | `NetworkSession::wallet_infos` | dw-engine/src/wallets.rs | `list_wallets`, `wallet_names`, `walletconnect_approve_proposal` |
-| `NetworkSession::wallet_load_states` | dw-engine/src/multiwallet.rs | `wallet_load_states` |
+| `NetworkSession::wallet_load_states` | dw-engine/src/multiwallet.rs | `answer_wifi`, `wallet_load_states` |
 | `NetworkSession::wallet_scan_height` | dw-engine/src/wallets.rs | `wallet_scan_height` |
+| `NetworkSession::wallets_scanned` | dw-engine/src/platform/registration_flow.rs | excluded (network): internal: the owner of the sync reads it (sync_owner) |
 | `NetworkSession::warnings` | dw-engine/src/tools.rs | `warnings` |
 | `NetworkSession::write_dex_rows` | dw-engine/src/dex_rows.rs | `dex_orders`, `dex_quote`, `dex_refresh_order`, `dex_sell_broadcast` |
 | `NetworkSession::write_gift_card_rows` | dw-engine/src/gift_card_rows.rs | `bitrefill_gift_card_account`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `bitrefill_gift_card_merchant`, `bitrefill_gift_card_merchants`, `bitrefill_gift_card_open_claim`, `bitrefill_gift_card_orders`, `bitrefill_gift_card_purchase`, `bitrefill_gift_card_resume`, `bitrefill_gift_card_sign_in`, `bitrefill_gift_card_sign_out`, `cardsrelay_gift_card_account`, `cardsrelay_gift_card_broadcast`, `cardsrelay_gift_card_delete_order`, `cardsrelay_gift_card_details`, `cardsrelay_gift_card_open_claim`, `cardsrelay_gift_card_purchase`, `cardsrelay_gift_card_sign_in`, `cardsrelay_gift_card_sign_out`, `cardsrelay_gift_card_verify`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_post_due`, `ctx_gift_card_purchase`, `ctx_gift_card_request_broadcast`, `ctx_gift_card_sign_in`, `ctx_gift_card_sign_out`, `ctx_gift_card_verify`, `gift_card_create_order`, `gift_card_delete_order`, `gift_card_sign_in`, `gift_card_sign_out`, `gift_card_signup`, `gift_card_verify_email` |

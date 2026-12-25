@@ -308,7 +308,6 @@ import type {
   SyncPassReport,
   SyncStatus,
   SyncWait,
-  WifiAnswer,
   TaxCategoryName,
   TimedHistoryRows,
   TipAddresses,
@@ -363,6 +362,7 @@ import type {
   WalletName,
   WalletSummary,
   WatchOnlyOptions,
+  WifiAnswer,
   WithdrawAmount,
   WithdrawOutcome,
   WithdrawQuote,
@@ -1571,9 +1571,10 @@ export function historyGap(): Promise<WalletHistoryGap | null> {
 }
 
 /**
- * "Rebuild index": deletes the SPV chain data and keeps wallets, vault
- * and app data. SPV must be stopped; the next `startSpv` syncs headers
- * again and rescans each wallet from its birth height. Refused with
+ * "Rebuild index": stops SPV, deletes its chain data, keeps wallets,
+ * vault and app data, and has SPV sync headers again and rescan each
+ * wallet from its birth height. SPV goes on as before whether the reset succeeds
+ * or not; a download that waits for Wi-Fi goes on waiting. Refused with
  * `app.network_busy` while mixing, as a network switch is, and with
  * `coinjoin.inputs_held` while a signed round's inputs are held.
  */
@@ -1594,20 +1595,36 @@ export function setBirthHeight(walletId: string, height: number): Promise<null> 
  * Starts SPV. Returns once the start is scheduled: the wallets'
  * DashPay bring-up runs first, `spvState` is `starting` meanwhile and
  * `spvStateChanged` reports the start. Idempotent while starting or
- * running.
+ * running. A download that waits for Wi-Fi goes on waiting.
  */
 export function startSpv(): Promise<null> {
   return invoke<null>("start_spv");
 }
 
+/**
+ * Whether the sync waits for Wi-Fi. Read again on `ShellEvent::SyncWait`.
+ * A computer's never does.
+ */
 export function syncWait(): Promise<SyncWait> {
   return invoke<SyncWait>("sync_wait");
 }
 
+/**
+ * The answer to "Wait for Wi-Fi?", kept until the download it is given for
+ * is through, after a restart too. `for_import`: given before an import,
+ * which must begin only once this has returned; `wifi_import_ended` takes
+ * the number that is returned. An answer that can't be kept is an error
+ * and changes nothing.
+ */
 export function answerWifi(answer: WifiAnswer, forImport: boolean): Promise<number> {
   return invoke<number>("answer_wifi", { answer, forImport });
 }
 
+/**
+ * The import that `answer_wifi` was told of has ended. `failed`: it added
+ * no wallet, so the answer goes and the one before it holds again. An
+ * answer given meanwhile stays.
+ */
 export function wifiImportEnded(answer: number, failed: boolean): Promise<null> {
   return invoke<null>("wifi_import_ended", { answer, failed });
 }
@@ -3909,10 +3926,6 @@ export function cancelScreenScan(): Promise<null> {
   return invoke<null>("cancel_screen_scan");
 }
 
-export function deviceMetered(): Promise<boolean> {
-  return invoke<boolean>("device_metered");
-}
-
 /**
  * What the device is and what this build can do on it: the OS,
  * whether it is a phone, and a flag per native call that works here.
@@ -4045,6 +4058,14 @@ export function deviceSetScreenBright(on: boolean): Promise<null> {
  */
 export function deviceLocate(fresh: boolean): Promise<Located> {
   return invoke<Located>("device_locate", { fresh });
+}
+
+/**
+ * Whether the phone's connection may charge for data; `true` without a
+ * connection.
+ */
+export function deviceMetered(): Promise<boolean> {
+  return invoke<boolean>("device_metered");
 }
 
 /**
@@ -6113,7 +6134,6 @@ export type CommandArgs = {
   scan_qr_screen: {  };
   cancel_screen_scan: {  };
   device_info: {  };
-  device_metered: {  };
   device_haptic: { kind: HapticKind };
   device_share: { content: ShareContent };
   device_set_status_bar: { style: BarStyle };
@@ -6128,6 +6148,7 @@ export type CommandArgs = {
   device_open_location_settings: {  };
   device_set_screen_bright: { on: boolean };
   device_locate: { fresh: boolean };
+  device_metered: {  };
   device_uncover: {  };
   device_page_loaded: {  };
   device_set_texts: { texts: ShellTexts };
@@ -6758,7 +6779,6 @@ export type CommandResults = {
   scan_qr_screen: Array<string> | null;
   cancel_screen_scan: null;
   device_info: DeviceInfo;
-  device_metered: boolean;
   device_haptic: null;
   device_share: ShareOutcome;
   device_set_status_bar: null;
@@ -6773,6 +6793,7 @@ export type CommandResults = {
   device_open_location_settings: null;
   device_set_screen_bright: null;
   device_locate: Located;
+  device_metered: boolean;
   device_uncover: null;
   device_page_loaded: null;
   device_set_texts: null;
@@ -7405,7 +7426,6 @@ export const COMMANDS: Record<CommandName, string> = {
   scan_qr_screen: "scan",
   cancel_screen_scan: "scan",
   device_info: "device",
-  device_metered: "device",
   device_haptic: "device",
   device_share: "device",
   device_set_status_bar: "device",
@@ -7420,6 +7440,7 @@ export const COMMANDS: Record<CommandName, string> = {
   device_open_location_settings: "device",
   device_set_screen_bright: "device",
   device_locate: "device",
+  device_metered: "device",
   device_uncover: "device",
   device_page_loaded: "device",
   device_set_texts: "device",
@@ -8102,6 +8123,9 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "trezor_cancel",
   "bitrefill_gift_card_cancel_sign_in",
   "start_spv",
+  "sync_wait",
+  "answer_wifi",
+  "wifi_import_ended",
   "take_links",
   "route_link",
   "shell_sync",
@@ -8111,6 +8135,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "scan_qr_image",
   "classify_address",
   "device_info",
+  "device_metered",
   "device_haptic",
   "device_share",
   "device_set_status_bar",

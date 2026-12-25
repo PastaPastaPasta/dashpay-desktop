@@ -5915,6 +5915,23 @@ phases: Array<SyncPhaseStatus>, scan: ScanStatus | null, activePhase: SyncPhaseN
 tipTime: number | null, chainlockHeight: number | null, connectedPeers: number, caughtUp: boolean, secondsSinceProgress: number | null, };
 
 /**
+ * Whether the sync is off until the phone's connection charges for nothing.
+ */
+export type SyncWait = {
+/**
+ * Of two answers the one with the higher number is the newer.
+ */
+number: number, waits: boolean,
+/**
+ * It waits although its download had begun: Wi-Fi went away.
+ */
+paused: boolean,
+/**
+ * It will wait, once a payment or another step on its way has ended.
+ */
+waitsLater: boolean, };
+
+/**
  * How a transaction counts for taxes, as the user chose it: money that is
  * income, an expense, or a transfer in or out between the user's own
  * wallets.
@@ -6994,6 +7011,8 @@ lookahead: number | null, };
  */
 export type WeightRange = { min: number, max: number, estimate: number, };
 
+export type WifiAnswer = "wait" | "downloadNow";
+
 export type WithdrawAmount = { "kind": "all" } | { "kind": "credits", credits: string, };
 
 export type WithdrawOutcome = { credits: string, expectedDuffs: number | null,
@@ -7067,7 +7086,3 @@ createdAt: number | null, updatedAt: number | null, };
 export type WithdrawalStatusName = "queued" | "pooled" | "broadcasted" | "complete" | "expired" | "failed" | "unknown";
 
 export type JsonValue = number | string | boolean | Array<JsonValue> | { [key in string]: JsonValue } | null;
-
-export type SyncWait = { number: number, waits: boolean, paused: boolean, waitsLater: boolean, };
-
-export type WifiAnswer = "wait" | "downloadNow";
