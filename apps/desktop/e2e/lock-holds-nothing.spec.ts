@@ -40,13 +40,15 @@ async function expectHoldsNothing(page: Page, words: string[], rows: string[]) {
   for (const r of rows) expect(held, r).not.toContain(r);
 }
 
+/** Unlocks and waits for the wallet's window. This wait and `homeShown` last as long as the test may run: a busy machine
+ * can need more than an expectation's 5 s, and how fast they come is not what these tests are about. */
 async function unlock(page: Page) {
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("lock-field").press("Enter");
-  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.getByTestId("lock-screen").waitFor({ state: "detached" });
 }
 
-/** Home with the wallet's balance, which a busy machine may take more than an expectation's 5 s to read after an unlock. */
+/** Home with the wallet's balance. */
 const homeShown = (page: Page) => page.getByTestId("hero").filter({ hasText: BALANCE }).waitFor();
 
 /** The text of the first few history rows on screen. */
