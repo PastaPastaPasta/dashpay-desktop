@@ -811,8 +811,9 @@ call permit when its task lands.
 - **Repair's refusals are typed** (review Opus O-5): `EngineError::StuckFunding(StuckFundingRefusal)`
   (`stuck_funding`), with `StuckFundingRefusal::code()` per refusal and `retry_later()` for those that pass unaided
   (`rows_unknown`, `call_running`, `spend_unsettled`, `journal_unavailable`; O-13b). `lock_coins_uncounted` is a lock
-  that Repair stopped and whose coins the wallet doesn't count, though nothing spent them: key-wallet credits a coin that
-  became final this session only at the next load, so a restart is the way out. `lock_inputs_spent` reads "asset
+  that Repair stopped and one or more of whose coins the wallet doesn't count, though nothing spent those: key-wallet
+  credits a coin that became final this session only at the next load, so a restart is the way out. For the same reason
+  the app gives up an overtaken payment by itself only once no such coin is among those it frees. `lock_inputs_spent` reads "asset
   lock …: every coin it spends is already spent", and with `no_known_lock` is the lasting case DP1-02's copy
   explains (nothing else is blocked, the other funds are free, a new registration can start, the draft resolves if
   its lock appears).

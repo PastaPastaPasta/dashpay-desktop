@@ -860,6 +860,10 @@ pub(crate) struct SessionHub {
     pub(crate) pause_rebroadcast_rearm: Mutex<Option<Arc<crate::coins::TestPause>>>,
     /// The last answer of [`crate::NetworkSession::finally_spent`] per wallet.
     pub(crate) final_spends: Mutex<HashMap<WalletId, crate::tx_actions::FinalSpends>>,
+    /// The overtaken payments per wallet whose Abandon was refused, and at
+    /// which tip: asked again only at another (`platform/lease/unsent.rs`).
+    pub(crate) refused_abandons:
+        Mutex<HashMap<WalletId, (crate::tx_actions::ChainTip, HashSet<Txid>)>>,
     /// Tests: how often it read the store.
     #[cfg(test)]
     pub(crate) final_spend_reads: std::sync::atomic::AtomicUsize,
@@ -1274,6 +1278,7 @@ impl SessionHub {
             #[cfg(test)]
             pause_rebroadcast_rearm: Mutex::new(None),
             final_spends: Mutex::new(HashMap::new()),
+            refused_abandons: Mutex::new(HashMap::new()),
             #[cfg(test)]
             final_spend_reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
