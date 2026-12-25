@@ -491,10 +491,11 @@ impl NetworkSession {
             }
         }
         let marked = self.platform.mark_running();
-        self.emit_spv_running();
-        // Not when a stop or close came meanwhile: it ends SPV at once.
-        if marked && let Err(e) = self.tell_of_missed_blocks().await {
-            tracing::warn!(error = %e, "could not note that the user knows of missed blocks");
+        // A stop or close that came meanwhile ends SPV at once: nothing is told.
+        if marked {
+            self.spv_runs().await;
+        } else {
+            self.emit_spv_running();
         }
         if !marked || !self.platform.enabled {
             return;
