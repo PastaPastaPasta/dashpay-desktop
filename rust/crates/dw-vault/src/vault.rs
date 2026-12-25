@@ -4441,6 +4441,32 @@ mod tests {
         );
     }
 
+    /// Another program keeps the vault file open: the save says that it failed, the vault stays usable, and the
+    /// same save works afterwards.
+    #[test]
+    fn a_save_that_cannot_replace_the_file_is_reported_and_can_be_tried_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let vault_dir = dir.path().join("vault");
+        let store = Arc::new(crate::MemoryOsStore::new());
+        let v = vault_with_wallet_in(dir.path(), &store, None, 3);
+        let secret = WalletSecret {
+            mnemonic: Zeroizing::new(b"unused".to_vec()),
+            mnemonic_passphrase: Zeroizing::new(Vec::new()),
+            seed: Zeroizing::new([4; 64]),
+            derivation: SeedDerivation::Bip39,
+        };
+        let records = || file::read(&vault_dir).unwrap().unwrap().records.len();
+        let before = records();
+        crate::fault::arm(&vault_dir, crate::fault::Fault::Move);
+        assert!(v.store_wallet_secret(&[2; 32], &secret).is_err());
+        assert_eq!(records(), before);
+        assert_eq!(v.inner().file.as_ref().unwrap().records.len(), before);
+        v.store_wallet_secret(&[2; 32], &secret).unwrap();
+        assert!(records() > before);
+        drop(v);
+        assert!(open_in(dir.path(), &store).has_wallet_secret(&[2; 32]));
+    }
+
     /// The new file is in place when its write fails. Without a passphrase neither it nor its key stays, and
     /// creating again works. With one it stays, and the passphrase opens it.
     #[test]
@@ -4457,12 +4483,15 @@ mod tests {
         assert_eq!(store.len(), 1);
 
         let dir = tempfile::tempdir().unwrap();
+        let store = Arc::new(crate::MemoryOsStore::new());
         let v = open_in(dir.path(), &store);
         crate::fault::arm(&dir.path().join("vault"), crate::fault::Fault::DirSync);
         assert!(v.create(Some(b"correct horse")).is_err());
+        assert!(store.is_empty());
         drop(v);
         let v = open_in(dir.path(), &store);
         v.unlock(b"correct horse", UnlockScope::Full).unwrap();
+        assert!(store.is_empty());
     }
 
     /// A lower limit whose write fails (here after the new file reached the
@@ -5211,6 +5240,13 @@ mod tests {
         // full disk would.
         let blocker = vault_dir.join(file::TMP_NAME);
         std::fs::create_dir(&blocker).unwrap();
+        assert!(matches!(
+            v.unlock(b"wrong", UnlockScope::Full),
+            Err(VaultError::WrongPassphrase {
+                failed_attempts: 2,
+                ..
+            })
+        ));
         let unlocked = v.unlock(b"pw", UnlockScope::Full);
         let failures_on_disk = open().status().failed_attempts;
         v.lock();

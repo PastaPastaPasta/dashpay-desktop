@@ -236,9 +236,9 @@ pub(crate) fn create_vault_dir(dir: &Path) -> Result<(), VaultError> {
 }
 
 /// Writes the vault file atomically: temp file (mode 0600), fsync, rename,
-/// fsync of the directory (Windows: a rename that is written through). A crash
+/// fsync of the directory (Windows: a move that is written through). A crash
 /// leaves either the old or the new file, and `Ok` means that the system reported
-/// the new one to be on disk.
+/// the new one to be on disk, its name too.
 /// An error can come after the rename: then the new file is there all the same.
 pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     create_vault_dir(dir)?;
@@ -248,8 +248,12 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     // A temp file a crash left (or anything else there) is never reused or
     // followed: the new one is created fresh, so it is 0600 from the start.
     remove_if_there(&tmp)?;
-    let written = write_new(&tmp, &bytes)?;
-    replace_with(&tmp, &file_path(dir), &written)?;
+    write_new(&tmp, &bytes)?;
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::Move) {
+        return Err(std::io::Error::other("injected move failure").into());
+    }
+    move_file(&tmp, &file_path(dir))?;
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
     if crate::fault::take(dir, crate::fault::Fault::DirSync) {
         return Err(std::io::Error::other("injected directory fsync failure").into());
@@ -259,30 +263,8 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     Ok(())
 }
 
-/// Renames the synced file `from`, open as `file`, over `to`.
-#[cfg(not(windows))]
-fn replace_with(from: &Path, to: &Path, _file: &std::fs::File) -> std::io::Result<()> {
-    std::fs::rename(from, to)
-}
-
-/// Renames the synced file `from`, open as `file`, over `to`, and returns once the
-/// rename is on disk. A move that is written through does not replace a file that
-/// another program has open. Std's rename does, where that program lets the file be
-/// deleted: the new one is synced again after it.
-#[cfg(windows)]
-fn replace_with(from: &Path, to: &Path, file: &std::fs::File) -> std::io::Result<()> {
-    match dw_fs::rename_write_through(from, to, true) {
-        Err(e) if std::fs::symlink_metadata(from).is_ok() => {
-            tracing::debug!(error = %e, "the vault file is replaced without a write-through move");
-            std::fs::rename(from, to)?;
-            file.sync_all()
-        }
-        moved => moved,
-    }
-}
-
 /// Writes a file that is not there yet (mode 0600), and fsyncs it.
-fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<std::fs::File> {
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let mut opts = std::fs::OpenOptions::new();
     opts.write(true).create_new(true);
     #[cfg(unix)]
@@ -292,22 +274,21 @@ fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<std::fs::File> {
     }
     let mut f = opts.open(path)?;
     f.write_all(bytes)?;
-    f.sync_all()?;
-    Ok(f)
+    f.sync_all()
 }
 
 /// [`write_new`] for a replaced copy, whose name [`sync_dir`] then makes durable. Windows has no fsync of
 /// a directory: there the copy gets its name in a move that is written through.
 #[cfg(not(windows))]
 fn write_copy(_dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
-    write_new(path, bytes).map(drop)
+    write_new(path, bytes)
 }
 
 #[cfg(windows)]
 fn write_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     let tmp = dir.join(TMP_NAME);
     remove_if_there(&tmp)?;
-    drop(write_new(&tmp, bytes)?);
+    write_new(&tmp, bytes)?;
     dw_fs::rename_write_through(&tmp, path, false)
 }
 
@@ -425,12 +406,36 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
 }
 
 /// Renames a file, over one that is there. Windows has no fsync of a directory ([`sync_dir`]): there the move
-/// itself is written through.
+/// itself is written through, and tried again for a moment while another program has the file open.
 fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
     #[cfg(windows)]
-    return dw_fs::rename_write_through(from, to, true);
+    return retry_while_open(|| dw_fs::rename_write_through(from, to, true));
     #[cfg(not(windows))]
     std::fs::rename(from, to)
+}
+
+/// Windows' ERROR_ACCESS_DENIED and ERROR_SHARING_VIOLATION: what a move over a file
+/// answers that another program, a virus scanner for example, has open.
+#[cfg(any(windows, test))]
+const HELD_OPEN: [i32; 2] = [5, 32];
+
+/// The waits before each further try, 0.3 s in all.
+#[cfg(any(windows, test))]
+const RETRY_AFTER_MS: [u64; 5] = [10, 20, 40, 80, 160];
+
+/// Moves again for a moment while another program has the file open. The last answer
+/// is the move's own: only its `Ok` says that the file is in place, and on disk.
+#[cfg(any(windows, test))]
+fn retry_while_open(move_it: impl Fn() -> std::io::Result<()>) -> std::io::Result<()> {
+    for wait in RETRY_AFTER_MS {
+        match move_it() {
+            Err(e) if e.raw_os_error().is_some_and(|c| HELD_OPEN.contains(&c)) => {
+                std::thread::sleep(std::time::Duration::from_millis(wait));
+            }
+            moved => return moved,
+        }
+    }
+    move_it()
 }
 
 /// The wipe's moves, each noted in `moved` as (from, to), and their fsync.
@@ -515,36 +520,83 @@ mod tests {
         assert!(matches!(read(dir.path()), Err(VaultError::Corrupt(_))));
     }
 
-    #[test]
-    fn a_save_replaces_a_vault_file_that_something_reads() {
-        let dir = tempfile::tempdir().unwrap();
-        let dir = dir.path();
-        let sealed = Sealed {
-            nonce: vec![0; 24],
-            ct: vec![0; 16],
-        };
-        let mut file = VaultFile {
+    fn a_vault_file(created_at: u64) -> VaultFile {
+        VaultFile {
             format: FORMAT,
             vault_id: vec![7; 16],
             network: "regtest".into(),
-            created_at: 1,
+            created_at,
             slot_p: None,
             slot_o: None,
             throttle: Throttle::default(),
-            manifest: sealed,
+            manifest: Sealed {
+                nonce: vec![0; 24],
+                ct: vec![0; 16],
+            },
             records: BTreeMap::new(),
             slot_b: None,
             quick_unlock: None,
-        };
-        write(dir, &file).unwrap();
-        let reader = std::fs::File::open(file_path(dir)).unwrap();
-        for created_at in [2, 3] {
-            file.created_at = created_at;
-            write(dir, &file).unwrap();
-            assert_eq!(read(dir).unwrap().unwrap(), file);
-            assert!(!dir.join(TMP_NAME).exists());
         }
+    }
+
+    /// Windows can refuse to replace a file that is open: then the vault stays as it was, and the same save
+    /// works once the file is closed.
+    #[test]
+    fn a_save_over_a_file_that_something_reads_holds_or_changes_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let (old, new) = (a_vault_file(1), a_vault_file(2));
+        write(dir, &old).unwrap();
+        let reader = std::fs::File::open(file_path(dir)).unwrap();
+        let saved = write(dir, &new);
+        assert!(saved.is_ok() || cfg!(windows));
+        let there = if saved.is_ok() { &new } else { &old };
+        assert_eq!(&read(dir).unwrap().unwrap(), there);
         drop(reader);
+        write(dir, &new).unwrap();
+        assert_eq!(read(dir).unwrap().unwrap(), new);
+        assert!(!dir.join(TMP_NAME).exists());
+    }
+
+    /// The same with a program that does not let the file be deleted: the save says that it failed.
+    #[cfg(windows)]
+    #[test]
+    fn a_save_that_cannot_replace_the_vault_file_fails_and_leaves_it() {
+        use std::os::windows::fs::OpenOptionsExt;
+        const FILE_SHARE_READ: u32 = 1;
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        write(dir, &a_vault_file(1)).unwrap();
+        let reader = std::fs::OpenOptions::new()
+            .read(true)
+            .share_mode(FILE_SHARE_READ)
+            .open(file_path(dir))
+            .unwrap();
+        assert!(write(dir, &a_vault_file(2)).is_err());
+        assert_eq!(read(dir).unwrap().unwrap(), a_vault_file(1));
+        drop(reader);
+        write(dir, &a_vault_file(2)).unwrap();
+        assert_eq!(read(dir).unwrap().unwrap(), a_vault_file(2));
+    }
+
+    /// Only the move's own `Ok` ends in a save that worked, and only a file held open is tried again.
+    #[test]
+    fn a_move_over_an_open_file_is_tried_again_and_then_reported() {
+        let run = |answers: &[Option<i32>]| {
+            let moves = std::cell::Cell::new(0);
+            let moved = retry_while_open(|| {
+                let answer = answers[moves.replace(moves.get() + 1)];
+                answer.map_or(Ok(()), |code| Err(std::io::Error::from_raw_os_error(code)))
+            });
+            (moved.err().map(|e| e.raw_os_error().unwrap()), moves.get())
+        };
+        let [denied, shared] = HELD_OPEN.map(Some);
+        let other = Some(3);
+        assert_eq!(run(&[None]), (None, 1));
+        assert_eq!(run(&[denied, shared, None]), (None, 3));
+        assert_eq!(run(&[denied, other]), (other, 2));
+        assert_eq!(run(&[other]), (other, 1));
+        assert_eq!(run(&[denied; 6]), (denied, 6));
     }
 
     #[test]
