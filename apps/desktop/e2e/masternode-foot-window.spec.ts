@@ -109,6 +109,89 @@ test("a choice made before the passphrase keeps its place as the review grows", 
   expect((await choice.boundingBox())!.y).toBe(before!.y);
 });
 
+/** Changing the operator's key, by hand: the passphrase filled first, then back in the key's field at the top. */
+async function correctKey(page: Page) {
+  const { target, body, field } = await open(page, named("a key change"));
+  const key = page.getByTestId("mn-change-operator-key");
+  await page.getByTestId("mn-change-operator-given").click();
+  await key.fill("ab".repeat(48));
+  await expect(target).toBeEnabled({ timeout: 20_000 });
+  await field.fill("d");
+  await body.evaluate((b) => void (b.scrollTop = 0));
+  await key.click();
+  await page.evaluate(() => new Promise((r) => requestAnimationFrame(() => requestAnimationFrame(r))));
+  const sent = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "mn_update_registrar" || c === "authorize").length);
+  return { target, body, field, key, sent };
+}
+
+test("a key corrected after the passphrase was typed stays in view as its problem comes and goes", async ({ page }) => {
+  const { target, body, key } = await correctKey(page);
+  await body.evaluate((b) => {
+    const w = window as unknown as { __at: number[]; __hidden: number };
+    w.__at = [];
+    w.__hidden = 0;
+    const frame = () => {
+      const input = b.querySelector<HTMLElement>('[data-testid="mn-change-operator-key"]')!;
+      const r = input.getBoundingClientRect();
+      w.__at.push(Math.round(b.scrollTop));
+      if (!input.contains(document.elementFromPoint(r.left + r.width / 2, r.bottom - 2))) w.__hidden++;
+      setTimeout(frame, 16);
+    };
+    frame();
+  });
+  await page.keyboard.press("End");
+  await page.keyboard.type("x");
+  await expect(page.getByTestId("mn-change-operator-key-error")).toBeVisible();
+  await page.waitForTimeout(400);
+  await page.keyboard.press("Backspace");
+  await expect(page.getByTestId("mn-change-operator-key-error")).toHaveCount(0);
+  await expect(target).toBeEnabled({ timeout: 20_000 });
+  await page.waitForTimeout(400);
+  await expect(key).toBeFocused();
+  const seen = await page.evaluate(() => {
+    const w = window as unknown as { __at: number[]; __hidden: number };
+    return { at: [...new Set(w.__at)], hidden: w.__hidden };
+  });
+  expect(seen.hidden, "times the field was out of view or under the buttons").toBe(0);
+  expect(seen.at, "where the sheet stood").toHaveLength(1);
+});
+
+for (const way of ["Enter", "a click on Send", "a click beside the choices"] as const)
+  test(`a key changed after the passphrase was typed is not sent past its warning: ${way} shows it`, async ({ page }) => {
+    const { target, body, field, sent } = await correctKey(page);
+    const before = await sent();
+    await page.keyboard.press("End");
+    await page.keyboard.press("Backspace");
+    await page.keyboard.type("c");
+    await expect(target).toBeEnabled({ timeout: 20_000 });
+    await expect(page.getByTestId("mn-change-pose")).not.toBeInViewport({ ratio: 1 });
+    if (way === "Enter") await page.keyboard.press("Enter");
+    else if (way === "a click on Send") await target.click();
+    else await page.getByTestId("mn-change-keys-sheet").getByText("Signed with the owner key").click();
+    await expect(page.getByTestId("mn-change-pose")).toBeInViewport({ ratio: 1 });
+    await expect.poll(async () => (await foot(body)).left).toBeLessThanOrEqual(1);
+    await page.waitForTimeout(300);
+    expect(await sent(), "nothing was sent yet").toBe(before);
+    if (way !== "a click beside the choices") await expect(field).toBeFocused();
+    // Seen, it is sent.
+    await target.click();
+    await expect.poll(sent).toBeGreaterThan(before);
+  });
+
+for (const [what, scenario, extra] of [["a fee to accept", "sh-together-actor-fee", ""], ["a send held without a connection", "sh-together-combined", "&offline=1"]] as const)
+  test(`a shared session with ${what} leads past it to its passphrase`, async ({ page }) => {
+    await page.clock.setFixedTime(FIXTURE_NOW);
+    await page.setViewportSize({ width: 920, height: 600 });
+    await page.goto(fixtureUrl(scenario, "light", extra));
+    await page.getByTestId("toolbar").waitFor();
+    await masternodes(page);
+    await page.getByTestId("mn-shared").click();
+    await page.getByTestId("sh-in-progress").getByRole("button").first().click();
+    await expect(page.getByTestId(extra ? "sh-spv-stopped" : "sh-actor-fee-accept")).toBeAttached();
+    await expect(page.locator('[data-testid="sh-session"] input[type="password"]')).toBeAttached();
+    await expect(page.locator(".pinned-foot")).toHaveCount(0);
+  });
+
 const withoutPassphrase = (page: Page) =>
   page.addInitScript(() => {
     let fixture: typeof window.__dwFixture;

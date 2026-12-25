@@ -17,14 +17,22 @@ function endOf(foot: HTMLElement, body: HTMLElement): number {
 /** Whether something is behind `foot`. */
 const covers = (foot: HTMLElement, body: HTMLElement) => body.scrollTop < endOf(foot, body) - 2;
 
+/** Whether `at`, something in `body`, stands above `foot`. */
+const isAbove = (foot: HTMLElement, body: HTMLElement, at: Element | null) =>
+  !!at && body.contains(at) && !foot.contains(at) && !!(foot.compareDocumentPosition(at) & Node.DOCUMENT_POSITION_PRECEDING);
+
+/** A field text is typed into, not a choice. */
+const isTyped = (at: Element | null) => at instanceof HTMLTextAreaElement || (at instanceof HTMLInputElement && !["checkbox", "radio"].includes(at.type));
+
 /** Keeps `foot`, the last part of a sheet's body (a passphrase and the actions), in view in a window, whatever the
  * sheet's length: what is above scrolls behind it (`.pinned-foot`). A sheet too long for the window opens at its end,
  * its last figures and warnings right above the foot, with what is above fading out under the title; it stays there as
  * a line comes or the window changes its size, until the user scrolls. Left to the browser, the field's focus chose the
  * place. A sheet that begins with a choice opens at its `top`, and shows its end once the foot's field is focused, and
- * again as it is filled and when a line comes after that, so nobody confirms past a warning they have not seen. A phone
- * lays its sheets out itself, and a tablet's, whose field takes no focus, open at their top: nothing is pinned there,
- * and this says so. */
+ * again as it is filled and when a line comes after that, so nobody confirms past a warning they have not seen. What
+ * is typed above the foot keeps its place as the sheet changes under it: then the end is shown once the field is left, or
+ * instead of the confirming button's press. A phone lays its sheets out itself, and a tablet's, whose field takes no
+ * focus, open at their top: nothing is pinned there, and this says so. */
 export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, opens: "end" | "top" = "end"): boolean {
   const pinned = usePinsFeet() && wanted;
   const find = useRef(foot);
@@ -33,6 +41,8 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
   const size = useRef("");
   const top = useRef(0);
   const end = useRef(0);
+  /** Something above was typed after the foot's field was filled, and the sheet's end has not been in view since. */
+  const unseen = useRef(false);
   const place = useCallback(() => {
     const el = find.current();
     const body = el?.closest<HTMLElement>(".sheet-body");
@@ -45,9 +55,12 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
     else if (body.scrollTop > top.current + 1 && body.scrollTop >= end.current - 2) atEnd.current = follows;
     const filled = opens === "top" && !!el.querySelector("input")?.value;
     const now = `${body.clientHeight} ${body.scrollHeight} ${filled}`;
-    if ((atEnd.current || filled) && now !== size.current) body.scrollTop = Math.max(body.scrollTop, endOf(el, body));
+    const typing = opens === "top" && isTyped(document.activeElement) && isAbove(el, body, document.activeElement);
+    if (now !== size.current && typing) unseen.current ||= filled;
+    else if (now !== size.current && (atEnd.current || filled)) body.scrollTop = Math.max(body.scrollTop, endOf(el, body));
     size.current = now;
     const over = covers(el, body);
+    if (!over) unseen.current = false;
     atEnd.current = !over && follows;
     el.toggleAttribute("data-over", over);
     body.toggleAttribute("data-above", body.scrollTop > 1);
@@ -70,11 +83,15 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
     const added = typeof MutationObserver === "undefined" ? null : new MutationObserver(watch);
     added?.observe(body, { childList: true });
     body.addEventListener("scroll", place, { passive: true });
+    const show = () => {
+      body.scrollTop = endOf(el, body);
+      unseen.current = false;
+    };
     // The browser brings what takes the focus into the body's view, which can be behind the foot.
     const reveal = ({ target }: FocusEvent) => {
       if (!(target instanceof HTMLElement)) return;
       if (el.contains(target)) {
-        if (opens === "top" && target instanceof HTMLInputElement) body.scrollTop = endOf(el, body);
+        if (unseen.current || (opens === "top" && target instanceof HTMLInputElement)) show();
         return;
       }
       // What follows the foot is never behind it.
@@ -85,15 +102,43 @@ export function usePinnedFoot(foot: () => HTMLElement | null, wanted = true, ope
       });
     };
     body.addEventListener("focusin", reveal);
+    const typed = ({ target }: Event) => {
+      if (opens === "top" && target instanceof Element && isAbove(el, body, target) && el.querySelector("input")?.value) unseen.current = true;
+    };
+    // A press moves the focus, and with it the sheet, before its click: what was unseen is read as it begins.
+    let pressed = false;
+    const press = () => void (pressed = unseen.current && covers(el, body));
+    const confirm = (e: MouseEvent) => {
+      const past = (e.detail > 0 && pressed) || (unseen.current && covers(el, body));
+      pressed = false;
+      // The confirming button is a footer's last one.
+      if (!past || !(e.target instanceof Element) || e.target.closest("button") !== [...el.querySelectorAll("button")].at(-1)) return;
+      e.preventDefault();
+      e.stopPropagation();
+      el.querySelector("input")?.focus();
+      show();
+    };
+    const leave = () => {
+      if (unseen.current && !isAbove(el, body, document.activeElement)) show();
+    };
+    body.addEventListener("input", typed);
+    body.addEventListener("click", leave);
+    el.addEventListener("pointerdown", press, true);
+    el.addEventListener("click", confirm, true);
     return () => {
       added?.disconnect();
       sizes?.disconnect();
       body.removeEventListener("scroll", place);
       body.removeEventListener("focusin", reveal);
+      body.removeEventListener("input", typed);
+      body.removeEventListener("click", leave);
+      el.removeEventListener("pointerdown", press, true);
+      el.removeEventListener("click", confirm, true);
       atEnd.current = opens === "end";
       size.current = "";
       top.current = 0;
       end.current = 0;
+      unseen.current = false;
       el.classList.remove("pinned-foot");
       el.removeAttribute("data-over");
       body.removeAttribute("data-above");
