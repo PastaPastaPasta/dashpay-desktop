@@ -6086,6 +6086,24 @@ fn wipe(demo: &Demo, pin: &str) -> Value {
     demo.ok("destroy_vault", json!({ "credential": credential }))
 }
 
+/// Locked while mixing goes on, the old key is still in memory: a start over locks fully before the vault
+/// gives way.
+#[test]
+fn a_start_over_ends_mixing_that_goes_on_while_locked() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    demo.ok("lock", json!({}));
+    let mixing = demo.ok("unlock_with_pin", json!({ "pin": PIN, "mixingOnly": true }));
+    assert_eq!(mixing["state"], "unlockedMixingOnly", "{mixing}");
+    let old = vault_file(&demo);
+    lose_pin_key(&store);
+    assert!(start_over_due(&demo));
+    let done = start_over(demo.caller(), SHORT).unwrap();
+    assert_eq!(done["walletsWithoutSecrets"], json!([wallet]));
+    assert_eq!(done["status"]["state"], "unlocked", "{done}");
+    assert_eq!(kept_vaults(&demo), vec![old]);
+}
+
 /// The phone lost the key of a wallet nobody wrote down: an empty vault under a new PIN takes the old
 /// one's place, the wallet stays, and its phrase brings the keys back. A second start over keeps both
 /// old files, and Wipe deletes them.

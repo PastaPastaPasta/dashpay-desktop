@@ -891,8 +891,8 @@ and fails when one is added without a decision.
 masternode key added by hand is one). A forgotten PIN on it has no phrase to restore with: the app says
 to install it again.
 
-**Wipe** on a phone deletes the kept copies too, before the vault and once its credential is right; one that
-can't be deleted stops the wipe, which can be tried again. The app has no way to open a copy on a phone. A
+**Wipe** on a phone deletes the kept copies too, last and only once its credential is right: whatever
+else fails leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. The app has no way to open a copy on a phone. A
 computer keeps its copies, which open with their old passphrase.
 
 ### Flows

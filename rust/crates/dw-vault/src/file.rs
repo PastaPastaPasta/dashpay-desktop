@@ -249,18 +249,7 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
         Err(e) => return Err(e.into()),
     }
-    {
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        let mut f = opts.open(&tmp)?;
-        f.write_all(&bytes)?;
-        f.sync_all()?;
-    }
+    write_new(&tmp, &bytes)?;
     std::fs::rename(&tmp, file_path(dir))?;
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
     if crate::fault::take(dir, crate::fault::Fault::DirSync) {
@@ -269,6 +258,39 @@ pub(crate) fn write(dir: &Path, file: &VaultFile) -> Result<(), VaultError> {
     #[cfg(unix)]
     std::fs::File::open(dir)?.sync_all()?;
     Ok(())
+}
+
+/// Writes a file that is not there yet (mode 0600), and fsyncs it.
+fn write_new(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let mut opts = std::fs::OpenOptions::new();
+    opts.write(true).create_new(true);
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::OpenOptionsExt;
+        opts.mode(0o600);
+    }
+    let mut f = opts.open(path)?;
+    f.write_all(bytes)?;
+    f.sync_all()
+}
+
+/// [`write_new`] for a replaced copy, whose name [`sync_dir`] then makes durable. Windows has no fsync of
+/// a directory: there the copy gets its name in a move that is written through.
+#[cfg(not(windows))]
+fn write_copy(_dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    write_new(path, bytes)
+}
+
+#[cfg(windows)]
+fn write_copy(dir: &Path, path: &Path, bytes: &[u8]) -> std::io::Result<()> {
+    let tmp = dir.join(TMP_NAME);
+    match std::fs::remove_file(&tmp) {
+        Ok(()) => {}
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+        Err(e) => return Err(e),
+    }
+    write_new(&tmp, bytes)?;
+    dw_fs::rename_write_through(&tmp, path, false)
 }
 
 /// Prefix of the copies `Vault::recover_with_mnemonic` keeps of a replaced
@@ -293,19 +315,8 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
             format!("{REPLACED_PREFIX}{now}-{n}")
         };
         let path = dir.join(name);
-        let mut opts = std::fs::OpenOptions::new();
-        opts.write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            opts.mode(0o600);
-        }
-        match opts.open(&path) {
-            Ok(mut f) => {
-                f.write_all(&source)?;
-                f.sync_all()?;
-                break path;
-            }
+        match write_copy(dir, &path, &source) {
+            Ok(()) => break path,
             Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists && n < 1000 => n += 1,
             Err(e) => return Err(e.into()),
         }
@@ -318,8 +329,8 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
     Ok(copy)
 }
 
-/// Makes a name added to or removed from `dir` durable. A folder that is not
-/// there has none.
+/// Makes a name added to or removed from `dir` durable, where the system can. A
+/// folder that is not there has none.
 pub(crate) fn sync_dir(dir: &Path) -> std::io::Result<()> {
     #[cfg(unix)]
     match std::fs::File::open(dir) {
@@ -344,10 +355,9 @@ pub(crate) fn replaced_copies(dir: &Path) -> u32 {
     })
 }
 
-/// Deletes every replaced copy, then fsyncs the directory. One that can't be
-/// deleted is the error, after the others were tried.
+/// Deletes every replaced copy, then fsyncs the directory. It stops at one that
+/// can't be deleted.
 pub(crate) fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
-    let mut failed = None;
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -359,13 +369,30 @@ pub(crate) fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
             .file_name()
             .to_string_lossy()
             .starts_with(REPLACED_PREFIX)
-            && let Err(e) = std::fs::remove_file(entry.path())
         {
-            failed = Some(e);
+            std::fs::remove_file(entry.path())?;
         }
     }
-    sync_dir(dir)?;
-    failed.map_or(Ok(()), |e| Err(e.into()))
+    Ok(sync_dir(dir)?)
+}
+
+/// [`remove_all`] and [`remove_replaced_copies`]. The vault file is moved out of
+/// the way first, and back when a copy can't be deleted: no copy goes while the
+/// vault can't, and a wipe that failed has a vault to be tried again on.
+pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
+    let (vault, aside) = (file_path(dir), dir.join(TMP_NAME));
+    let moved = match std::fs::rename(&vault, &aside) {
+        Ok(()) => true,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
+        Err(e) => return Err(e.into()),
+    };
+    if let Err(e) = remove_replaced_copies(dir) {
+        if moved && let Err(back) = std::fs::rename(&aside, &vault) {
+            tracing::warn!(error = %back, "the vault file did not go back after a wipe that failed");
+        }
+        return Err(e);
+    }
+    remove_all(dir)
 }
 
 /// Deletes the vault file and its temp file, then fsyncs the directory.

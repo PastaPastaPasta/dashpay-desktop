@@ -3535,7 +3535,7 @@ commands! {
     /// that the phone lost the key. The phone's own lock is asked first (one
     /// system prompt); without one it is `app.device_unlock_unavailable`. The
     /// vault file changes only when the new one is in place.
-    #[facade("NetworkSession::start_over", "Vault::start_over")]
+    #[facade("NetworkSession::start_over", "NetworkSession::lock_vault", "Vault::start_over")]
     fn start_over_with_pin(state, pin: String, prompt: DevicePrompt) -> VaultRecovery {
         let pin = Zeroizing::new(pin);
         check_new_pin(&pin)?;
@@ -3551,6 +3551,10 @@ commands! {
         let turn = state.device.pin_turn().await;
         start_over_allowed(&state, &session).await?;
         state.device.require_phone_lock().await?;
+        // Locked, but mixing goes on with the old key: both end here.
+        if session.vault().lock_state() != dw_vault::LockState::Locked {
+            session.lock_vault().await?;
+        }
         let dir = session.data_dir().to_owned();
         let before = session.vault().vault_id();
         let previous = pin_slot(&state, &session).await?;

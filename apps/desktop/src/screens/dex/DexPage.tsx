@@ -407,7 +407,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   }, [mode.kind, chosenBuyAsset, defaultBuy]);
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
-  const keyless = useKeyless(walletId);
+  const sealed = useKeyless(walletId) && ordersQuery.isError;
 
   useEffect(() => {
     if (!dexPrefill) return;
@@ -713,14 +713,15 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         </div>
       )}
 
-      {/* The wallet's keys sealed them: the read fails only where there are some. */}
-      {keyless && ordersQuery.isError && orders.length === 0 && (
+      {/* The wallet's keys sealed them: the read fails only where there are some. Those read before it lost them
+          can't be opened either. */}
+      {sealed && (
         <p className="field-hint" role="status" data-testid="dex-orders-sealed">
           {t("dex.portal.keysFirst")}
         </p>
       )}
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
-      {orders.length > 0 && (
+      {orders.length > 0 && !sealed && (
         <section className="card-l1 dex-panel" data-testid="dex-orders">
           <div className="dex-panel-head">
             <h2>{t("dex.portal.activeSwaps")}</h2>

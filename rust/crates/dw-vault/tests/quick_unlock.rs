@@ -1008,6 +1008,12 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
         matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
         "an open vault"
     );
+    v.unlock(PASS, UnlockScope::MixingOnly).unwrap();
+    assert_eq!(v.status().state, LockState::UnlockedMixingOnly);
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "one that still mixes"
+    );
     v.lock();
     let first = fx.raw();
     assert!(matches!(
@@ -1070,6 +1076,19 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
     );
     assert_eq!(reopened.status().state, LockState::Unlocked);
     std::fs::remove_dir(&stuck).unwrap();
+    assert!(fx.vault_dir().join("vault.dwv").exists());
+    // Nor does a copy go while the vault itself can't be deleted: something is where its file is set aside.
+    let blocker = fx.vault_dir().join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let kept = replaced_copies(&fx).len();
+    assert!(
+        reopened
+            .destroy_with_copies(Credential::Passphrase(PASS))
+            .is_err()
+    );
+    assert_eq!(replaced_copies(&fx).len(), kept);
+    assert!(fx.vault_dir().join("vault.dwv").exists());
+    std::fs::remove_dir(&blocker).unwrap();
     let status = reopened
         .destroy_with_copies(Credential::Passphrase(PASS))
         .unwrap();

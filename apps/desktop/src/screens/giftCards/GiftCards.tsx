@@ -528,7 +528,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
             )
           )}
           {!c.ordersLoading && !c.ordersError && !c.ordersSealed && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
-          {c.orders.length > 0 && (
+          {c.orders.length > 0 && !c.ordersSealed && (
             <ul className="gift-orders-list" data-testid="gift-orders-list">
               {c.orders.map((order) => {
                 const selected = active?.provider === order.provider && active.id === order.id;

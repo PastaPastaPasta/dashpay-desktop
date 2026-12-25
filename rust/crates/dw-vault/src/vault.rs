@@ -3889,8 +3889,8 @@ impl Vault {
     /// old data key opens does not come back
     /// (`sealed_kinds_tests` lists it). The spending limit is 0
     /// until the user sets one. Needs an existing encrypted vault
-    /// (`NoVault`, `NotEncrypted`) that is not unlocked (`InvalidArgument`):
-    /// an open one can give its wallets another passphrase instead. The
+    /// (`NoVault`, `NotEncrypted`) that is locked (`InvalidArgument`), mixing
+    /// included: an open one can give its wallets another passphrase instead. The
     /// caller has made sure who may ask, and that nothing opens this vault.
     pub fn start_over(&self, new_passphrase_bytes: &[u8]) -> Result<Vec<WalletId>, VaultError> {
         let pw = new_passphrase(new_passphrase_bytes)?;
@@ -3899,7 +3899,7 @@ impl Vault {
         if old.slot_p.is_none() {
             return Err(VaultError::NotEncrypted);
         }
-        if Self::state_of(&self.inner()) == LockState::Unlocked {
+        if Self::state_of(&self.inner()) != LockState::Locked {
             return Err(VaultError::InvalidArgument("the vault is open".into()));
         }
         self.replace(writer, old, &pw, &[], 0)
@@ -4052,9 +4052,10 @@ impl Vault {
 
     /// [`Self::destroy`] with the copies kept of replaced vault files
     /// ([`VaultStatus::replaced_vault_copies`]). Each may hold the only copy
-    /// of a wallet's seed: only a wipe on a phone asks for this. They go
-    /// first, once the credential is right: a copy that can't be deleted
-    /// leaves the vault, so the wipe can be tried again.
+    /// of a wallet's seed: only a wipe on a phone asks for this. They go last,
+    /// once nothing else can fail any more: until then a failure leaves them,
+    /// and a copy that can't be deleted leaves the vault, so the wipe can be
+    /// tried again.
     pub fn destroy_with_copies(
         &self,
         credential: Credential<'_>,
@@ -4068,20 +4069,20 @@ impl Vault {
         copies: bool,
     ) -> Result<VaultStatus, VaultError> {
         let writer = self.writer();
-        let remove_copies = || {
+        let remove_files = || {
             if !copies {
-                return Ok(());
+                return file::remove_all(&self.shared.dir);
             }
-            let removed = file::remove_replaced_copies(&self.shared.dir);
+            let removed = file::remove_all_and_copies(&self.shared.dir);
             self.inner().replaced_copies = file::replaced_copies(&self.shared.dir);
             removed
         };
         let Some(current) = self.inner().file.clone() else {
-            remove_copies()?;
             // Links kept before any vault go too ("Delete All").
             let mut links = self.links_guard();
             self.remove_links(&mut links)?;
             drop(links);
+            remove_files()?;
             drop(writer);
             return Ok(self.status());
         };
@@ -4098,12 +4099,11 @@ impl Vault {
                 }
             }
         }
-        remove_copies()?;
         // The links first: a failure leaves the vault, not sealed links of
         // a vault that is gone (review r1 #4).
         let mut links = self.links_guard();
         self.remove_links(&mut links)?;
-        file::remove_all(&self.shared.dir)?;
+        remove_files()?;
         {
             let ops = self.epoch_guard();
             let mut inner = self.inner();

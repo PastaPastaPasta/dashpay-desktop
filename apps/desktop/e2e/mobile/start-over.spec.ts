@@ -3,6 +3,7 @@ import { FIXTURE_WALLET_ID } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { fixtureUrl, trackPageErrors } from "../helpers";
+import { seedSwaps } from "../hiddenSwaps";
 import { fromMore, horizontalOverflow, leaveAndReturn, openPhone } from "./phone";
 import { enterPin } from "./pin";
 
@@ -34,6 +35,15 @@ async function startOver(page: Page) {
   await expect(page.getByRole("heading", { name: "Confirm PIN" })).toBeVisible();
   await enterPin(page, "start-over-pin", NEW);
 }
+
+/** The wallet's keys are not on this phone, as after a start over. */
+const keysGone = (page: Page) =>
+  page.evaluate(() => {
+    const { world: w, emit } = window.__dwFixture!;
+    const { summary } = w.wallets[0];
+    Object.assign(summary, { watchOnly: true, hasMnemonic: false });
+    emit({ kind: "walletLoadChanged", network: w.launch.network.dirName, walletId: summary.walletId, loaded: true });
+  });
 
 test.describe.configure({ timeout: 120_000 });
 
@@ -130,18 +140,11 @@ test("until its keys are back the wallet says what waits for them, and offers no
 });
 
 test("a payment, a username and a top-up that wait for the keys can't be tapped, and say why", async ({ page }) => {
-  const keysGone = () =>
-    page.evaluate(() => {
-      const { world: w, emit } = window.__dwFixture!;
-      const { summary } = w.wallets[0];
-      Object.assign(summary, { watchOnly: true, hasMnemonic: false });
-      emit({ kind: "walletLoadChanged", network: w.launch.network.dirName, walletId: summary.walletId, loaded: true });
-    });
   const why = "Add this wallet's keys first.";
   await openPhone(page, "two-step-ready");
   await page.locator('[data-txid="route:route-1"]').tap();
   await expect(page.getByTestId("route-sheet-finish")).toBeEnabled();
-  await keysGone();
+  await keysGone(page);
   await expect(page.getByTestId("route-sheet-finish")).toBeDisabled();
   await expect(page.getByTestId("route-sheet")).toContainText(why);
   await expect(page.getByTestId("route-sheet-cancel")).toBeEnabled();
@@ -156,7 +159,7 @@ test("a payment, a username and a top-up that wait for the keys can't be tapped,
   await page.goto("about:blank");
   await openPhone(page, "dashpay-registering-paused");
   await expect(page.getByTestId("dashpay-card-action")).toBeEnabled();
-  await keysGone();
+  await keysGone(page);
   await expect(page.getByTestId("dashpay-card-action")).toBeDisabled();
   await expect(page.getByTestId("dashpay-card-lines")).toContainText(why);
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
@@ -168,10 +171,44 @@ test("a payment, a username and a top-up that wait for the keys can't be tapped,
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
   await page.getByTestId("profile-balance-row").tap();
   await expect(page.getByTestId("profile-top-up")).toBeEnabled();
-  await keysGone();
+  await keysGone(page);
   await expect(page.getByTestId("profile-top-up")).toBeDisabled();
   await expect(page.getByTestId("profile-withdraw")).toBeDisabled();
   await expect(page.getByTestId("profile-top-up-reason")).toHaveText(why);
+});
+
+test("coins in CoinJoin wait for the keys too, and swaps read before are not shown", async ({ page }) => {
+  const why = "Add this wallet's keys first.";
+  await openPhone(page, "coinjoin-held");
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-coinjoin-free")).toBeEnabled();
+  await keysGone(page);
+  await expect(page.getByTestId("transfer-coinjoin-free")).toBeDisabled();
+  await expect(page.getByTestId("transfer-sheet")).toContainText(why);
+
+  // Mixed coins already chosen as From.
+  await page.goto("about:blank");
+  await openPhone(page, "coinjoin-move");
+  await page.getByTestId("shortcut-transfer").tap();
+  await page.getByTestId("transfer-coinjoin-free").tap();
+  await expect(page.getByTestId("transfer-continue")).toBeEnabled();
+  await keysGone(page);
+  await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+  await expect(page.getByTestId("transfer-unavailable")).toHaveText(why);
+
+  await page.goto("about:blank");
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await seedSwaps(page, ["sell-completed"]);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await expect(page.getByTestId("dex-orders")).toBeVisible();
+  await page.evaluate(() => window.__dwFixture!.fail("dex_orders", "rpc"));
+  await keysGone(page);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await expect(page.getByTestId("dex-orders-sealed")).toBeVisible({ timeout: 25_000 });
+  await expect(page.getByTestId("dex-orders")).toHaveCount(0);
 });
 
 test("it is offered only where the phone lost a key; with a phrase backed up it says what else helps, and starts nothing", async ({ page }) => {

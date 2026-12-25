@@ -1080,9 +1080,9 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
     <>
       <TransferEndpoints t={t} pools={shownPools} fmt={balanceFmt} receive={receive} />
       {/* What is in CoinJoin, beside the action that frees it in place (free coins: From becomes Mixed). */}
-      {compact && t.from === "core" && shownPools.coreGapCoinJoin && <CoinJoinFree text={shownPools.coreGapCoinJoin} onFree={free.run} testId="transfer-coinjoin-free" />}
+      {compact && t.from === "core" && shownPools.coreGapCoinJoin && <CoinJoinFree text={shownPools.coreGapCoinJoin} onFree={keyless ? null : free.run} testId="transfer-coinjoin-free" />}
       {t.from === "mixed" ? (
-        <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} />
+        <MixedTransfer t={t} pools={pools} walletId={walletId} status={status} keyless={keyless} />
       ) : route === "unsupported" ? (
         <p className="field-hint" role="status" data-testid="transfer-unavailable">
           {unsupportedText(t.from, t.to, pools.shielded?.spendsOff)}
@@ -1213,13 +1213,14 @@ function MixingStep({ children }: { children: ReactNode }) {
   );
 }
 
-function MixedTransfer({ t, pools, walletId, status }: { t: TransferModel; pools: Pools; walletId: string; status: ShieldedStatus | null }) {
+function MixedTransfer({ t, pools, walletId, status, keyless }: { t: TransferModel; pools: Pools; walletId: string; status: ShieldedStatus | null; keyless: boolean }) {
   const tr = useT();
   const b = useBackend();
   const mixed = pools.mixed;
   const shielded = t.to === "shielded";
   const shieldWait = shielded ? moveShieldWait(status) : null;
-  const reason = t.to === "platform" ? tr("transfer.mixedToPlatform")
+  const reason = keyless ? tr("home.keysFirst")
+    : t.to === "platform" ? tr("transfer.mixedToPlatform")
     : shielded && !pools.shielded?.active ? SHIELDED_COPY.card.inactive
     : shielded && pools.shielded?.spendsOff ? SHIELDED_SPENDS_COPY.shieldIn
     : shieldWait?.why ?? (!mixed || (!mixed.movable && (shielded || !mixed.held)) ? tr("transfer.mixedUnavailable") : null);
