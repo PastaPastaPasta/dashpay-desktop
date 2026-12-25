@@ -364,12 +364,11 @@ const SHOTS: Shot[] = [
     },
   },
   {
-    name: "55-restore-advanced-date",
+    name: "55-restore-first-used",
     scenario: "no-wallet",
     go: async (p) => {
       await p.getByTestId("onboarding-restore").tap();
-      await p.getByTestId("restore-advanced").tap();
-      await p.getByTestId("restore-scan-date").tap();
+      await p.getByTestId("restore-first-used").tap();
       await p.waitForTimeout(400);
     },
   },

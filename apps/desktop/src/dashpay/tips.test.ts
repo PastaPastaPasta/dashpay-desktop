@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
+import { earlierPayment, earlierUsed, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
 
 const all: Published = { core: "yCore", platform: "tdash1platform", shielded: "tdash1zshielded" };
 const none: Published = { core: null, platform: null, shielded: null };
@@ -45,6 +45,42 @@ describe("which published address a payment to a username pays", () => {
     expect(startKind(all, { core: 5, shielded: undefined, platform: 9 })).toBeUndefined();
     expect(startKind(all, { core: undefined, shielded: 0, platform: 9 })).toBeUndefined();
     expect(startKind({ ...all, shielded: null }, { core: 5, shielded: undefined, platform: undefined })).toBe("core");
+  });
+
+  it("starts on an address the balance picked already pays at once, whenever they publish one", () => {
+    const kinds = ["core", "shielded", "platform"] as const;
+    const pays = { core: ["core", "shielded"], mixed: ["core"], shielded: ["shielded"], platform: ["platform"] } as const;
+    for (const published of [1, 2, 3, 4, 5, 6, 7])
+      for (const funded of [0, 1, 2, 3, 4, 5, 6, 7])
+        for (const picked of ["core", "mixed", "shielded", "platform"] as const) {
+          const p = Object.fromEntries(kinds.map((k, i) => [k, published & (1 << i) ? all[k] : null])) as unknown as Published;
+          const funds = Object.fromEntries(kinds.map((k, i) => [k, funded & (1 << i) ? 5 : 0])) as Record<(typeof kinds)[number], number>;
+          const kind = startKind(p, funds, picked)!;
+          expect(p[kind], `${published} ${funded} ${picked}`).toBeTruthy();
+          const can = publishedKinds(p).some((k) => (pays[picked] as readonly string[]).includes(k));
+          expect((pays[picked] as readonly string[]).includes(kind), `${published} ${funded} ${picked}`).toBe(can);
+          // Where the picked balance pays it anyway, nothing else changes.
+          const before = startKind(p, funds)!;
+          if ((pays[picked] as readonly string[]).includes(before)) expect(kind).toBe(before);
+        }
+  });
+
+  it("with a balance picked waits only for one that could change the address", () => {
+    const kinds = ["core", "shielded", "platform"] as const;
+    for (const published of [1, 2, 3, 4, 5, 6, 7])
+      for (const picked of ["core", "mixed", "shielded", "platform"] as const)
+        for (let read = 0; read < 27; read++) {
+          const p = Object.fromEntries(kinds.map((k, i) => [k, published & (1 << i) ? all[k] : null])) as unknown as Published;
+          const seen = kinds.map((_, i) => [0, 5, undefined][Math.floor(read / 3 ** i) % 3]);
+          const ends = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((funded) => startKind(p, Object.fromEntries(kinds.map((k, i) => [k, seen[i] ?? (funded & (1 << i) ? 5 : 0)])) as Record<(typeof kinds)[number], number>, picked)));
+          const kind = startKind(p, Object.fromEntries(kinds.map((k, i) => [k, seen[i]])) as Record<(typeof kinds)[number], number | undefined>, picked);
+          expect(kind, `${published} ${picked} ${seen}`).toBe(ends.size === 1 ? [...ends][0] : undefined);
+        }
+    // Chosen coins pay the Shielded address whatever the Platform balance holds.
+    expect(startKind({ ...all, core: null }, { core: 1, shielded: 0, platform: undefined }, "core")).toBe("shielded");
+    // Their Dash address is public: it is not taken before the Shielded balance is read.
+    expect(startKind(all, { core: 1, shielded: undefined, platform: 0 }, "core")).toBeUndefined();
+    expect(startKind(all, { core: 1, shielded: 5, platform: undefined }, "core")).toBe("shielded");
   });
 
   it("nothing published is no payment by username", () => {
@@ -99,5 +135,22 @@ describe("an earlier payment that may still go through", () => {
     await expect(verifyNoEarlier(read({ ...none, active: false }), "wallet", to)).rejects.toBeInstanceOf(TipChanged);
     await expect(verifyNoEarlier({ shieldedStatus: async () => Promise.reject(new Error("offline")) }, "wallet", to)).rejects.toBeInstanceOf(TipChanged);
     await expect(verifyNoEarlier({}, "wallet", to)).rejects.toBeInstanceOf(TipChanged);
+  });
+
+  it("says a payment can no longer go through only when that holds for each one that waits", async () => {
+    const used = { ...lock, recipient: to, used: true };
+    const other = { ...lock, recipient: "tdash1zbob" };
+    const thrown = (status: unknown) => verifyNoEarlier({ shieldedStatus: async () => status as never }, "wallet", to).then(() => null, (e: unknown) => (e as TipPending).used);
+    for (const pendingShields of [[used], [used, used], [used, other, lock]]) {
+      expect(earlierPayment({ ...none, pendingShields }, to)).toBe(true);
+      expect(earlierUsed({ ...none, pendingShields }, to)).toBe(true);
+      expect(await thrown({ ...none, pendingShields })).toBe(true);
+    }
+    for (const [name, status] of Object.entries(cases)) {
+      const both = { ...status, pendingShields: [used, ...status.pendingShields] };
+      expect(earlierUsed(both, to), name).toBe(false);
+      expect(await thrown(both), name).toBe(false);
+    }
+    expect(earlierUsed(none, to)).toBe(false);
   });
 });

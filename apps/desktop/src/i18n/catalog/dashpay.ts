@@ -18,6 +18,8 @@ export const dashpay = {
     /** Send to a username: `balance` is the balance that pays them ("Shielded balance", "Dash wallet"). */
     payFrom: "This username is paid from your {balance}. Move funds there first.",
     spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before paying this username again.",
+    /** The same, once the earlier payment's Dash was used and nothing shows that it arrived. */
+    paymentUnconfirmed: "Your earlier payment to this username isn't confirmed, so this one can't be sent. Ask them if it arrived.",
     changed: "Could not confirm where this username receives payments. Choose the recipient again.",
     /** Under Send to, once a username is the recipient: where they receive it. */
     receives: {
@@ -221,6 +223,56 @@ export const dashpay = {
     received: "Your username is now @{name}.",
     profile: "My profile",
     done: "Done",
+  },
+  /** Moving a username from an identity the wallet doesn't hold, with one of that identity's private keys: a row on My profile
+   * and the "identity is ready" screen (`offer`), then a sheet. */
+  oldIdentity: {
+    offer: {
+      title: "Have a private key for an old identity?",
+      text: "Use it to move that identity’s username here. You don’t need the old wallet.",
+      action: "Use a private key",
+    },
+    title: "Move a username here",
+    only: "Only the username moves. The old identity keeps its balance, contacts and profile.",
+    key: {
+      text: "Paste a private key of the identity that owns the username. You’ll see its usernames before anything moves.",
+      field: "Private key",
+      hint: "Use a High or Critical authentication key, not the Master key. It’s used only for this and never saved.",
+      find: "Find usernames",
+      finding: "Finding usernames…",
+    },
+    /** `title` stands over a list of usernames. `from` and `to` are narrow row labels beside an identity's ID. */
+    choose: {
+      title: "Username to move",
+      name: "Username",
+      from: "From old identity",
+      to: "To this wallet",
+      fee: "The old identity pays a small network fee. The move is public, so anyone can link the two identities.",
+      confirm: "Move username",
+      moving: "Moving…",
+    },
+    /** `{username}` is a name with its "@". */
+    done: {
+      title: "Username moved",
+      text: "{username} now belongs to your identity in this wallet.",
+      contacts: "Contacts from the old identity didn’t move. Add them again here.",
+      another: "Move another",
+      done: "Done",
+    },
+    /** Under the key's field, or over Move. After `unsure` the move may have happened: never say that it failed. `credits` may follow it, so it says only why this try was refused, not that nothing moved. */
+    problem: {
+      notAKey: "That isn’t a private key. Check that you copied all of it.",
+      wrongNetwork: "This key is for a different network than this wallet.",
+      noIdentity: "No identity uses this key. Check that it’s an identity key, not the key of a Dash address.",
+      sameIdentity: "This key belongs to the identity you already use here. Paste a key of the old identity.",
+      masterKey: "This is the old identity’s Master key, which can’t move usernames. Use its High or Critical key.",
+      keyCannotSign: "This key belongs to the old identity but can’t move usernames. Use its High or Critical authentication key.",
+      noUsernames: "The old identity doesn’t own a username.",
+      credits: "The old identity’s balance is too low for the network fee.",
+      unsure: "The move isn’t confirmed yet and may still go through. Wait a minute, then try again. It won’t move twice.",
+      unavailable: "Couldn’t reach Dash Platform. Try again.",
+      failed: "The username didn’t move. Go back and enter the key again.",
+    },
   },
   /** The Join page. `amount` is an amount with its unit. */
   join: {
@@ -545,7 +597,8 @@ export const dashpay = {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
       notSynced: "Wait until the wallet has finished syncing, then try again.",
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
-      fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
+      /** Names no age: after a device clock that was ahead was corrected, only the wait is known. */
+      fundingUnknownWaitLong: "The earlier registration's payment may still go through. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
       /** The same, for a registration that had already started. */
       identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",

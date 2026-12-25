@@ -391,13 +391,15 @@ commands! {
 
     /// dash-qt's coin-control panel values for `outpoints` paying
     /// `recipients` at `fee`, with change to `changeAddress` or the wallet's
-    /// own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+    /// own (QT-072/074). `payment`: the coins are to pay, so one a payment
+    /// refuses is unavailable. `allChangeToFee` is the CoinJoin page rule. Signs
     /// and reserves nothing.
     #[facade("NetworkSession::coin_selection_summary")]
     fn coin_selection_summary(
         state,
         wallet_id: String,
         outpoints: Vec<OutPoint>,
+        payment: bool,
         recipients: Vec<SummaryRecipient>,
         change_address: Option<String>,
         fee: FeeMode,
@@ -410,6 +412,7 @@ commands! {
             .coin_selection_summary(
                 id,
                 outpoints,
+                payment,
                 recipients.into_iter().map(Into::into).collect(),
                 change_address,
                 fee.into(),

@@ -1921,7 +1921,7 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 Step::Wait(wait) if self.waits => {
                     self.flows().with_held(self.claim, |s| s.wait = Some(wait));
                     if wait == RegistrationWait::Startup {
-                        // Nothing else runs it again before the next start.
+                        // Ask for a run now: the session's own next one can be minutes away.
                         self.session.platform.retry_startup(self.wallet);
                     }
                     let pause = match wait {
@@ -3789,6 +3789,7 @@ pub(crate) fn startup_hold(startup: StartupStatus) -> Option<RegistrationWait> {
         S::IdentityUnsettled => Some(RegistrationWait::Unlock),
         S::NotRun
         | S::Starting
+        | S::WaitingForNetwork
         | S::PartialNoIdentity
         | S::DiscoveryFailed
         | S::IdentityScanIncomplete => Some(RegistrationWait::Startup),

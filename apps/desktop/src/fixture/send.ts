@@ -339,6 +339,8 @@ const smallerBy = (network: string, addresses: readonly (string | null)[]) =>
   2 * addresses.filter((a) => { const c = classifyAddress(network, a ?? ""); return c.kind === "core" && c.scriptHash; }).length;
 /** dw-engine `plan::MAX_INPUTS`. */
 const MAX_INPUTS = 500;
+/** dw-engine `plan::dust_threshold`: an output below it is dust, a smaller one for a script address. */
+const dustOf = (network: string, address: string | null) => DUST - 3 * smallerBy(network, [address]);
 const feeFor = (bytes: number, perKb: number) => Math.ceil((bytes * perKb) / 1000);
 const rateOf = (fee: FeeMode) => (fee.kind === "perKb" ? fee.duffsPerKb : RECOMMENDED_FEE_PER_KB);
 const sameOutpoint = (a: OutPoint, b: OutPoint) => a.txid === b.txid && a.vout === b.vout;
@@ -394,7 +396,7 @@ function sourceCoins(world: World, wallet: FixtureWallet, source: CoinSource): U
   rescanHeld(world);
   const reach = (u: Utxo) =>
     isFreeUnconfirmed(u) && (source.kind === "outpoints" || (source.kind === "any" && world.settings.spendUnconfirmedChange && isOwnUnconfirmed(wallet, u)));
-  const coins = wallet.coins.filter((u) => (u.spendable && !u.reserved && !u.userLocked) || reach(u));
+  const coins = wallet.coins.filter((u) => isFree(u) || reach(u));
   const picked = pickCoins(world, wallet, coins, source);
   return source.kind === "any"
     ? picked.toSorted((a, b) => denomRound(a) - denomRound(b) || Number(!isTrusted(a)) - Number(!isTrusted(b)) || b.amount - a.amount)
@@ -416,6 +418,10 @@ const mixerIdle = (world: World, wallet: FixtureWallet) => {
 
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
 
+const isFree = (u: Utxo) => u.spendable && !u.reserved && !u.userLocked;
+/** dw-engine `payment_may_choose`: chosen coins are send-account coins only, never the CoinJoin account's. */
+const paymentMayChoose = (world: World, u: Utxo) => (isFree(u) || isFreeUnconfirmed(u)) && (isSendAccount(u) || isRestoredDenom(world, u));
+
 /** The CoinJoin rounds that make a denomination fully mixed (the engine's default target). */
 const MIXED_ROUNDS = 4;
 const isFullyMixed = (u: Utxo) => u.coinjoinRounds !== null && u.coinjoinRounds >= MIXED_ROUNDS;
@@ -435,9 +441,7 @@ function pickCoins(world: World, wallet: FixtureWallet, coins: Utxo[], source: C
       return coins.filter(isFullyMixed);
     case "outpoints":
       return source.outpoints.map((o) => {
-        // Selected coins are send-account coins only: a CoinJoin coin reads as unavailable
-        // (dw-engine coins.rs:626-630 collects them `send_account = false`; send/mod.rs:875-881).
-        const u = coins.find((x) => sameOutpoint(x.outpoint, o) && (isSendAccount(x) || isRestoredDenom(world, x)));
+        const u = coins.find((x) => sameOutpoint(x.outpoint, o) && paymentMayChoose(world, x));
         if (!u) throw fail("send.outpoint_unavailable", "coin unavailable", { kind: "outpoint", txid: o.txid, vout: o.vout });
         return u;
       });
@@ -469,7 +473,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     if (cls.kind === "platform") throw fail("send.platform_address", "platform address", { kind: "recipient", index });
     if (cls.kind !== "core") throw fail("send.invalid_address", "invalid address", { kind: "recipient", index });
     if (r.amount <= 0 || r.amount > MAX_MONEY) throw fail("send.invalid_amount", "invalid amount", { kind: "recipient", index });
-    if (r.amount < DUST) throw fail("send.dust_amount", "dust amount", { kind: "recipient", index });
+    if (r.amount < dustOf(network, r.address)) throw fail("send.dust_amount", "dust amount", { kind: "recipient", index });
   });
   if (d.change.kind === "address" && classifyAddress(network, d.change.address).kind !== "core")
     throw fail("send.invalid_change_address", "invalid change address");
@@ -486,6 +490,8 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
     if (d.source.kind === "fullyMixedOnly") throw fail("send.insufficient_mixed_funds", "not enough mixed funds", { kind: "duffs", needed: pay, available });
     throw fail("send.amount_exceeds_balance", "amount exceeds balance", { kind: "duffs", needed: pay, available });
   }
+  // plan.rs checks this once the coins cover the amount, before the fee.
+  if (d.source.kind === "outpoints" && coins.length > MAX_INPUTS) throw fail("send.tx_too_large", "transaction too large");
   // Coin control spends every selected coin; otherwise the largest coins until they cover it.
   const sizeWith = (inputs: number, change: boolean) => sizeOf(inputs, outputs + Number(change)) + memoOutputSize - smallerBy(network, [...d.recipients.map((r) => r.address), change && d.change.kind === "address" ? d.change.address : null]);
   const feeWith = (inputs: number, change: boolean) => feeFor(sizeWith(inputs, change), rate);
@@ -513,7 +519,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   // transaction is smaller and the rest goes to the fee. A fully mixed spend makes none at all, so
   // its rest pays the fee first and a subtract-fee recipient pays only what it leaves (plan.rs
   // `plan_with`, no_change).
-  const least = d.smallChangeToFee && d.change.kind === "auto" ? SMALL_CHANGE : DUST;
+  const least = d.smallChangeToFee && d.change.kind === "auto" ? SMALL_CHANGE : dustOf(network, d.change.kind === "address" ? d.change.address : null);
   if (change <= least || d.source.kind === "fullyMixedOnly") {
     base = feeWith(inputs.length, false);
     rest = sum - pay - (subtract ? 0 : base);
@@ -530,7 +536,7 @@ function build(world: World, wallet: FixtureWallet, d: Draft): Built {
   // A fully mixed spend makes no change: the rest is fee (dw-engine `send::finish`).
   if (d.source.kind === "fullyMixedOnly" && change !== null) [fee, change] = [fee + change, null];
   const amounts = paidAmounts(d.recipients, reduce);
-  const tooSmall = amounts.findIndex((a, i) => d.recipients[i].subtractFeeFromAmount && a < DUST);
+  const tooSmall = amounts.findIndex((a, i) => d.recipients[i].subtractFeeFromAmount && a < dustOf(network, d.recipients[i].address));
   if (tooSmall >= 0) throw fail("send.amount_too_small_after_fee", "amount too small after the fee", { kind: "recipient", index: tooSmall });
   if (fee > MAX_TX_FEE) throw fail("send.absurd_fee", "absurd fee", { kind: "fee", fee, available: null });
   const sizeBytes = sizeWith(inputs.length, change !== null);
@@ -807,7 +813,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         isCoinbase: false,
         isChange: false,
         coinjoinDenominated: false,
-        coinjoinRounds: 0,
+        coinjoinRounds: null,
         userLocked: false,
         reserved: false,
         label: null,
@@ -873,13 +879,17 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           assetLockSpendable: isAssetLockSpendable(coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
-    coin_selection_summary: ({ walletId, outpoints, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
+    coin_selection_summary: ({ walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee }, { world }) => {
       checkRate(fee);
       const coins = wallet(world, walletId).coins;
-      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (u.spendable || isFreeUnconfirmed(u))));
+      const found = outpoints.map((o) => coins.find((u) => sameOutpoint(u.outpoint, o) && (!payment || paymentMayChoose(world, u))));
       const usable = found.filter((u): u is Utxo => !!u);
       const amount = usable.reduce((n, u) => n + u.amount, 0);
       const pay = recipients.reduce((n, r) => n + r.amount, 0);
+      const unavailable = outpoints.filter((_, i) => !found[i]);
+      // As fees.rs `summarize`: no coin, no transaction.
+      if (usable.length === 0)
+        return { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: pay > 0, refusal: null, feeTolerancePerInput: 0, unavailable };
       const subtract = recipients.some((r) => r.subtractFee);
       const network = world.launch.network.dirName;
       const sized = (outputs: number, change: boolean) => {
@@ -892,13 +902,13 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
       const left = pay === 0 ? without.fee : amount - pay;
       // A recipient that pays the fee leaves all of the rest as change (plan.rs).
       const change = left - (subtract ? 0 : withChange.fee);
-      const wouldMakeChange = pay > 0 && !allChangeToFee && change > DUST;
+      const wouldMakeChange = pay > 0 && !allChangeToFee && change > dustOf(network, changeAddress);
       // As plan.rs: more coins than one transaction takes, once they cover the amount.
       const tooMany = pay > 0 && left >= 0 && usable.length > MAX_INPUTS;
       const insufficientFunds = !tooMany && left < (subtract ? 0 : without.fee);
       const share = wouldMakeChange ? withChange.fee : Math.max(0, without.fee - left);
       const paid = paidAmounts(recipients.map((r) => ({ amount: r.amount, subtractFeeFromAmount: r.subtractFee })), share);
-      const refusal = tooMany ? "txTooLarge" : insufficientFunds || pay === 0 ? null : recipients.some((r, i) => r.subtractFee && paid[i] < DUST) ? "tooSmallAfterFee" : null;
+      const refusal = tooMany ? "txTooLarge" : insufficientFunds || pay === 0 ? null : recipients.some((r, i) => r.subtractFee && paid[i] < dustOf(network, r.address)) ? "tooSmallAfterFee" : null;
       const makesChange = wouldMakeChange && refusal === null;
       const bytes = makesChange ? withChange.bytes : without.bytes;
       const txFee = makesChange ? withChange.fee : refusal ? without.fee : Math.max(left, without.fee);
@@ -913,7 +923,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         insufficientFunds,
         refusal,
         feeTolerancePerInput: feeFor(148, rateOf(fee)),
-        unavailable: outpoints.filter((_, i) => !found[i]),
+        unavailable,
       };
     },
     max_spendable: ({ walletId, source, fee }, { world }) => maxSpendable(world, wallet(world, walletId), source, fee),

@@ -124,6 +124,7 @@ fn rules_without_an_identity_need_an_established_absence() {
     for startup in [
         StartupStatus::NotRun,
         StartupStatus::Starting,
+        StartupStatus::WaitingForNetwork,
         StartupStatus::PartialNoIdentity,
         StartupStatus::DiscoveryFailed,
         StartupStatus::IdentityUnsettled,
@@ -665,6 +666,18 @@ fn a_session_reads_the_status_from_what_is_on_file() {
         status(&s, watch_only),
         no_identity(Some(NoIdentityReason::WatchOnly))
     );
+    // No username moves to a wallet that could not manage it.
+    let seedless = s.dashpay(watch_only);
+    let key = || super::dashpay::BearerSecret::new("07".repeat(32));
+    let checked = engine.block_on(seedless.old_identity_check(alice.clone(), key()));
+    assert_eq!(checked.unwrap_err().code(), "platform.signer_unavailable");
+    let moved = engine.block_on(seedless.old_identity_transfer(
+        alice.clone(),
+        alice.clone(),
+        "bob".into(),
+        key(),
+    ));
+    assert_eq!(moved.unwrap_err().code(), "platform.signer_unavailable");
 
     // An unknown wallet.
     assert_eq!(

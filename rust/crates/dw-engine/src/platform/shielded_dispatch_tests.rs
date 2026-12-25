@@ -5305,3 +5305,284 @@ fn a_tip_accounts_hold_and_rows_read_as_account_0s() {
     });
     assert_eq!(read(), (false, true, false, false), "released");
 }
+
+/// #2688: a move to the Dash wallet made for a gift card payment.
+mod purchase_links {
+    use super::super::super::incoming::{
+        PurchaseIntent, PurchaseMove, PurchaseSlot, note_purchase,
+    };
+    use super::*;
+    use crate::kill9;
+
+    const PAYMENT: u64 = 12_345_678;
+
+    fn purchase(provider: &str, order: &str) -> PurchaseIntent {
+        PurchaseIntent {
+            provider: provider.into(),
+            order: order.into(),
+            duffs: PAYMENT,
+        }
+    }
+
+    impl Hooked {
+        /// The library hands the hook withdrawal `n`, made for `purchase`.
+        fn withdraw_for(&self, n: u8, purchase: Option<PurchaseIntent>) -> Result<(), String> {
+            let position = u64::from(n);
+            let payload = self.staged_as(n, &[position], ShieldedDispatchKind::Withdraw);
+            let _slot = purchase.map(|p| {
+                let pays = (&core_address(n), NOTE);
+                PurchaseSlot::set(&self.f.session, self.f.wallet, &p.into(), pays).unwrap()
+            });
+            self.dispatch(payload)
+        }
+    }
+
+    fn moves(f: &topup_tests::Fixture, provider: &str, order: &str) -> Vec<PurchaseMove> {
+        moves_of(&f.engine, &f.session, f.wallet, provider, order)
+    }
+
+    fn moves_of(
+        engine: &crate::Engine,
+        session: &Arc<NetworkSession>,
+        wallet: crate::WalletId,
+        provider: &str,
+        order: &str,
+    ) -> Vec<PurchaseMove> {
+        let dashpay = session.dashpay(wallet);
+        (engine.block_on(dashpay.purchase_moves(provider.into(), order.into()))).unwrap()
+    }
+
+    const ROW: &str = "purchase_move";
+    const CHILD: &str =
+        "platform::shielded_tests::dispatch_tests::purchase_links::purchase_move_child";
+
+    /// Run by [`a_killed_app_finds_the_move_of_an_order_and_of_no_other`] in
+    /// a child process: a move for an order and a plain withdrawal may each
+    /// have been sent, and their results are not known.
+    #[test]
+    #[ignore = "a child process of the H-03 kill -9 harness"]
+    fn purchase_move_child() {
+        let Some(child) = kill9::child(ROW) else {
+            return;
+        };
+        let f = topup_tests::fixture_in(kill9::scratch(&child), true, options());
+        let h = Hooked::over(f);
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        assert_eq!(h.withdraw_for(2, None), Ok(()));
+        assert_eq!(moves(&h.f, "piggy", "7").len(), 1);
+        let folder = h.f.dir.path().file_name().unwrap().to_str().unwrap();
+        kill9::reached(&child, folder);
+    }
+
+    /// The app is killed once the move may have been sent: the relaunch finds
+    /// it by its order alone. The library's row was never kept here: the link
+    /// is enough.
+    #[test]
+    fn a_killed_app_finds_the_move_of_an_order_and_of_no_other() {
+        let (dir, folder) = kill9::killed_at(CHILD, ROW, "sent");
+        let (engine, session) = kill9::engine_at(&dir.path().join(folder), PASS, false);
+        let wallet = session.wallet_infos().unwrap()[0].wallet_id;
+        let read = |provider, order| moves_of(&engine, &session, wallet, provider, order);
+        let made = PurchaseMove {
+            duffs: PAYMENT,
+            brings: NOTE / 1000 - 190,
+            arriving: true,
+        };
+        assert_eq!(read("piggy", "7"), [made]);
+        assert!(read("ctx", "7").is_empty(), "another seller's");
+        assert!(read("piggy", "8").is_empty(), "of the same amount");
+        let scope = dw_appdb::local_scope(&wallet.to_string());
+        let links = engine
+            .block_on(
+                session.appdb_op(move |db| db.settings_with_prefix(&scope, "shielded-purchase:")),
+            )
+            .unwrap();
+        assert_eq!(links.len(), 1, "a plain withdrawal has no link");
+        assert!(!links[0].1.contains("piggy"), "{}", links[0].1);
+    }
+
+    /// A link that does not read fails the read of its own order, unless its
+    /// withdrawal never went, and of no other.
+    #[test]
+    fn a_damaged_link_fails_its_own_order_alone() {
+        let h = Hooked::new();
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        assert_eq!(h.withdraw_for(2, Some(purchase("piggy", "8"))), Ok(()));
+        let read = |order: &str| {
+            let dashpay = h.f.session.dashpay(h.f.wallet);
+            (h.f.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+        };
+        let path = h.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        let db = rusqlite::Connection::open(path).unwrap();
+        let id = hex::encode([1; 32]);
+        let damage = |set: &str| {
+            let sql =
+                format!("UPDATE settings_kv SET {set} WHERE key LIKE 'shielded-purchase:%:{id}'");
+            assert_eq!(db.execute(&sql, []).unwrap(), 1, "{set}");
+        };
+        let whole: String = db
+            .query_row(
+                &format!("SELECT value FROM settings_kv WHERE key LIKE 'shielded-purchase:%:{id}'"),
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        for set in [
+            "value = ''",
+            "value = '{}'",
+            "value = CAST(X'FF' AS TEXT)",
+            &format!(
+                "value = '{}'",
+                whole.replace("\"script\":\"", "\"script\":\"?")
+            ),
+            &format!(
+                "value = '{}'",
+                whole.replace("\"order\":\"", "\"order\":\"0")
+            ),
+        ] {
+            damage(set);
+            let refused = read("7").unwrap_err();
+            assert!(refused.to_string().contains("unreadable"), "{refused}");
+            assert_eq!(read("8").unwrap().len(), 1, "another order: {set}");
+            assert!(read("9").unwrap().is_empty(), "a new order: {set}");
+        }
+        assert_eq!(h.withdraw_for(3, Some(purchase("piggy", "9"))), Ok(()));
+        assert_eq!(h.withdraw_for(4, None), Ok(()), "an ordinary move goes");
+        h.rewrite(1, "status = 'not_executed'");
+        assert!(read("7").unwrap().is_empty(), "it never went");
+        h.rewrite(1, "status = 'executed'");
+        assert!(read("7").is_err(), "it was paid");
+        damage(&format!("value = '{whole}'"));
+        assert_eq!(read("7").unwrap().len(), 1, "a whole link reads");
+    }
+
+    /// A move that never went leaves nothing to go on with: settled not
+    /// executed, or killed between its link and its artifact.
+    #[test]
+    fn a_move_that_never_went_is_not_found() {
+        let h = Hooked::new();
+        assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+        h.rewrite(1, "status = 'not_executed'");
+        assert!(moves(&h.f, "piggy", "7").is_empty());
+
+        let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+        h.f.engine
+            .block_on(async move {
+                let pays = (&core_address(2), NOTE);
+                let _slot =
+                    PurchaseSlot::set(&s, wallet, &purchase("piggy", "8").into(), pays).unwrap();
+                note_purchase(&s, wallet, [2; 32]).await
+            })
+            .unwrap();
+        assert!(moves(&h.f, "piggy", "8").is_empty());
+    }
+
+    /// An older app finishes a cut off move with no link: its transition is
+    /// found by the move's own record, by the notes it took or by its row.
+    /// One that never went is not, nor is another spend of notes the move
+    /// gave up; one that went and that nothing names fails the read.
+    #[test]
+    fn a_transition_an_older_app_ran_is_found_by_its_move() {
+        use super::super::super::shielded_move::plan_tests::{write, write_raw};
+        use super::super::super::shielded_move::{
+            MoveRecord, MoveStep, RECORD_V, ShieldedMoveTo, StepNote,
+        };
+        let refused = StepNote::Refused { code: "x".into() };
+        for (noted, sent, row, found) in [
+            (StepNote::Done, true, false, Some(2)),
+            (StepNote::Pending, true, false, Some(2)),
+            (StepNote::Sending, true, false, Some(2)),
+            (StepNote::Done, true, true, Some(2)),
+            (StepNote::Sending, false, false, Some(1)),
+            (StepNote::Planned, true, false, Some(1)),
+            (refused, true, false, Some(1)),
+            (StepNote::Done, false, false, None),
+        ] {
+            let h = Hooked::new();
+            assert_eq!(h.withdraw_for(1, Some(purchase("piggy", "7"))), Ok(()));
+            if sent {
+                assert_eq!(h.withdraw_for(2, None), Ok(()));
+            }
+            let step = |n: u8, noted: StepNote, row: bool| MoveStep {
+                account: 0,
+                credits: NOTE,
+                fee: 1,
+                notes: nullifiers(&[u64::from(n)])
+                    .iter()
+                    .map(hex::encode)
+                    .collect(),
+                noted,
+                activity: row.then(|| hex::encode([n; 32])),
+            };
+            let record = MoveRecord {
+                v: RECORD_V,
+                id: "feed".into(),
+                to: ShieldedMoveTo::Core,
+                address: core_address(1).to_string(),
+                created_at: 1,
+                steps: vec![step(1, StepNote::Done, true), step(2, noted.clone(), row)],
+                dismissed: false,
+                opening: false,
+                tag: Some("00".into()),
+                purchase: Some(purchase("piggy", "7").into()),
+            };
+            let (s, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+            (h.f.engine).block_on(async move { write(&s, wallet, &record).await });
+            let dashpay = h.f.session.dashpay(h.f.wallet);
+            let read = |order: &str| {
+                (h.f.engine).block_on(dashpay.purchase_moves("piggy".into(), order.into()))
+            };
+            let why = format!("{noted:?}, sent {sent}, row {row}");
+            assert_eq!(read("7").ok().map(|m| m.len()), found, "{why}");
+            assert!(read("8").unwrap().is_empty(), "another order: {why}");
+            if found == Some(2) {
+                h.rewrite(2, "status = 'not_executed'");
+                assert_eq!(read("7").unwrap().len(), 1, "it never went: {why}");
+            }
+            let s = Arc::clone(&h.f.session);
+            (h.f.engine).block_on(async move { write_raw(&s, wallet, "feed", "{}").await });
+            assert!(read("7").is_err(), "the record does not read: {why}");
+            assert!(read("8").unwrap().is_empty(), "another order: {why}");
+        }
+    }
+
+    /// A withdrawal's payment stands until its own slot goes: a second one
+    /// is refused, and takes nothing with it.
+    #[test]
+    fn a_second_purchase_does_not_take_the_place_of_the_first() {
+        let f = topup_tests::fixture(true);
+        let set = |order: &str| {
+            let pays = (&core_address(1), NOTE);
+            PurchaseSlot::set(&f.session, f.wallet, &purchase("piggy", order).into(), pays)
+        };
+        let named = || {
+            let intents = f.session.platform.purchase_intents.lock().unwrap();
+            (intents.get(&f.wallet)).map(|l| l.purchase.is_for("piggy", "7"))
+        };
+        let first = set("7").unwrap();
+        assert!(set("8").is_err());
+        assert_eq!(named(), Some(true));
+        drop(first);
+        assert_eq!(named(), None);
+        assert!(set("8").is_ok());
+    }
+
+    /// A link that cannot be written refuses the send before its artifact.
+    #[test]
+    fn a_move_whose_link_is_not_written_is_not_sent() {
+        let h = Hooked::new();
+        let path = h.f.session.data_dir().join(dw_appdb::APP_DB_FILE);
+        rusqlite::Connection::open(path)
+            .unwrap()
+            .execute_batch(
+                "CREATE TRIGGER no_links BEFORE INSERT ON settings_kv
+                 WHEN NEW.key LIKE 'shielded-purchase:%'
+                 BEGIN SELECT RAISE(ABORT, 'injected'); END",
+            )
+            .unwrap();
+        let refused = h.withdraw_for(1, Some(purchase("piggy", "7"))).unwrap_err();
+        assert!(refused.contains("purchase"), "{refused}");
+        assert_eq!(h.artifact(1), None);
+        assert_eq!(h.withdraw_for(2, None), Ok(()), "another withdrawal goes");
+    }
+}

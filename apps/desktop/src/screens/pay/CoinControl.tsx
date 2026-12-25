@@ -22,9 +22,9 @@ import { CoinSummary, CoinTable } from "../../components/coins";
 import { SearchField } from "../../components/SearchField";
 import { LoadingState } from "../../components/history";
 import { exact } from "../../format/amount";
-import { useDisplay } from "../../format/display";
+import { useDisplay, type Display } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
-import { phoneFee, usePhoneFiat } from "./form";
+import { phoneFee, useChosenSummary, usePhoneFiat } from "./form";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, selectAllCoins, type Advanced, type CoinChoice } from "./model";
 import { sortCoins, type CoinSort } from "../../tools/coins";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -66,7 +66,7 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
 const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, refusal: null, feeTolerancePerInput: 0, unavailable: [] };
 
 /** What can be wrong with a payment from the chosen coins. */
-const COIN_PROBLEMS = ["pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
+const COIN_PROBLEMS = ["pay.error.outpointUnavailable", "pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
 
 function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
@@ -81,11 +81,16 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   const summed = !plain && advanced.selected.length > 0 && !!fee;
   const summary = useQuery({
     queryKey: ["coins", walletId, "summary", advanced.selected, recipients, changeAddress, fee] as const,
-    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), recipients, changeAddress, fee!),
+    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), true, recipients, changeAddress, fee!),
     enabled: summed,
   });
-  const toggle = (key: string, on: boolean) =>
-    onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
+  // Whether a payment takes the coins doesn't hang on the fee, which may still be missing.
+  const chosen = useChosenSummary(walletId, advanced.selected, !plain).data;
+  // A chosen coin that is spent meanwhile has no row to untick: it goes with the next change.
+  const listed = useMemo(() => new Set(utxos.data?.map((u) => outpointKey(u.outpoint))), [utxos.data]);
+  const gone = advanced.selected.some((key) => !listed.has(key));
+  const choose = (keys: string[]) => onChange({ ...advanced, selected: keys.filter((key) => listed.has(key)) });
+  const toggle = (key: string, on: boolean) => choose(on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key));
   const visible = useMemo(() => {
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
@@ -93,22 +98,26 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     return sortCoins(filtered, sort);
   }, [search, shown, sort, utxos.data]);
   const all = selectAllCoins(visible, advanced.selected);
+  // With no row to tick or untick, the button still clears the chosen coins that are gone.
+  const clears = all.next === null && gone;
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
-  if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
+  if (utxos.data.length === 0 && !gone) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  const problem = s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  const problem = gone || chosen?.unavailable.length || s?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
   // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (
     <>
       <div className="coins-toolbar">
         <SearchField value={search} onChange={setSearch} label={t("pay.coins.search")} testId="coins-search" />
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => all.next && onChange({ ...advanced, selected: all.next })} disabled={all.next === null}>
-          {all.none ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
+        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => choose(all.next ?? advanced.selected)} disabled={all.next === null && !gone}>
+          {all.none || clears ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
         </DashButton>
       </div>
-      {visible.length === 0 ? (
+      {utxos.data.length === 0 ? (
+        plain && <p className="form-problem">{t("pay.error.outpointUnavailable")}</p>
+      ) : visible.length === 0 ? (
         <p className="placeholder-note">{t("pay.coins.noMatches")}</p>
       ) : (
         <CoinTable coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
@@ -129,16 +138,27 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   );
 }
 
-/** The chosen coins in a few words ("3 coins · 1.20 DASH"), `null` before any is chosen. */
+/** The chosen coins a payment takes in a few words ("3 coins · 1.20 DASH"), `null` before any is chosen.
+ * Counted as the list's summary counts them. */
 function useChosenCoins(walletId: string, network: NetworkInfo, keys: readonly string[]): string | null {
+  const shown = useDisplay(network);
+  const summary = useChosenSummary(walletId, keys);
+  if (keys.length === 0 || !summary.data) return null;
+  return chosenText(summary.data.quantity, summary.data.amount, shown);
+}
+
+const chosenText = (count: number, duffs: number, shown: Display) => tr("pay.coins.chosen", { count, amount: `${shown.brief(duffs)} ${shown.name}` });
+
+/** As [`useChosenCoins`], for a payment to a Shielded address: which coins its lock takes is another
+ * rule, and its form says when a chosen one cannot pay. */
+function useRouteCoinsChosen(walletId: string, network: NetworkInfo, keys: readonly string[]): string | null {
   const utxos = useUtxos(walletId, keys.length > 0);
   const shown = useDisplay(network);
   if (keys.length === 0 || !utxos.data) return null;
   const chosen = new Set(keys);
   const coins = utxos.data.filter((u) => chosen.has(outpointKey(u.outpoint)));
   if (coins.length === 0) return null;
-  const duffs = coins.reduce((sum, u) => sum + u.amount, 0);
-  return tr("pay.coins.chosen", { count: coins.length, amount: `${shown.brief(duffs)} ${shown.name}` });
+  return chosenText(coins.length, coins.reduce((sum, u) => sum + u.amount, 0), shown);
 }
 
 /** The coin list as its own sheet, full height on a phone; Done closes it. */
@@ -439,7 +459,7 @@ export function RouteCoins(props: Props) {
   const compact = useCompact();
   const { walletId, network, advanced, onChange } = props;
   const [choosing, setChoosing] = useState(false);
-  const chosen = useChosenCoins(walletId, network, advanced.selected);
+  const chosen = useRouteCoinsChosen(walletId, network, advanced.selected);
   const selected = advanced.coins === "selected";
   return (
     <div className={compact ? "coin-control coin-control-rows ph-group" : "coin-control"} data-testid="pay-route-coin-control">

@@ -222,7 +222,7 @@ impl From<EngineFeePolicy> for FeePolicy {
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CoinSelectionSummary {
-    /// Selected coins that are still unspent and selectable.
+    /// Selected coins that count: all but the `unavailable` ones.
     pub quantity: u32,
     pub amount: u64,
     pub bytes: u32,
@@ -237,7 +237,9 @@ pub struct CoinSelectionSummary {
     /// Why the coins cannot pay when more of them would not help.
     pub refusal: Option<SummaryRefusal>,
     pub fee_tolerance_per_input: u64,
-    /// Selected coins that are spent or gone (QT-074).
+    /// Selected coins that are spent or gone (QT-074), and for a payment those
+    /// it refuses now: locked, reserved, immature, or a CoinJoin account's.
+    /// Those can become available again.
     pub unavailable: Vec<OutPoint>,
 }
 
@@ -319,5 +321,24 @@ mod tests {
         assert_eq!(p.source, FeeSource::Recommended);
         assert_eq!(p.targets.len(), dw_engine::FEE_TARGETS.len());
         assert_eq!(p.min_relay_per_kb, 1000);
+    }
+
+    /// What the coin list reads: the reason, and the coins a payment refuses.
+    #[test]
+    fn a_coin_summary_keeps_its_reason_and_the_coins_left_out() {
+        let outpoint = dashcore::OutPoint::default();
+        for (refusal, said) in [
+            (EngineSummaryRefusal::TooSmallAfterFee, "tooSmallAfterFee"),
+            (EngineSummaryRefusal::TxTooLarge, "txTooLarge"),
+        ] {
+            let summary = CoinSelectionSummary::from(dw_engine::CoinSelectionSummary {
+                refusal: Some(refusal),
+                unavailable: vec![outpoint],
+                ..Default::default()
+            });
+            let json = serde_json::to_value(&summary).unwrap();
+            assert_eq!(json["refusal"], said);
+            assert_eq!(json["unavailable"][0]["vout"], outpoint.vout);
+        }
     }
 }

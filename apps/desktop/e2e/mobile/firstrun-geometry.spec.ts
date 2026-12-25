@@ -252,7 +252,7 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
   });
 
   for (const [size, scale] of [[{ width: 360, height: 640 }, "1"], [{ width: 360, height: 640 }, "1.3"], [null, "1"]] as const)
-    test(`A2-08, A06: Advanced options sits right under the field, on screen at rest, with no hint line${size ? ` at 360 × 640, text ${scale}` : ""}`, async ({ page }, info) => {
+    test(`A2-08, A06: the wallet's age and Advanced options sit right under the field, on screen at rest, with no hint line${size ? ` at 360 × 640, text ${scale}` : ""}`, async ({ page }, info) => {
       if (size) await page.setViewportSize(size);
       await openPhone(page, "no-wallet", "light", `&textScale=${scale}`, osOf(info));
       await page.getByTestId("onboarding-restore").tap();
@@ -264,9 +264,11 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
       // Closed, the options name the extra recovery word they hold: a wallet made with one needs it.
       await expect(link).toHaveText("Advanced options: extra recovery word");
       await expect(link).toBeInViewport({ ratio: 1 });
-      // No hole: the field, its verdict line (kept), then Advanced options.
-      const gap = (await box(link)).y - (await box(page.getByTestId("restore-input"))).bottom;
-      expect(gap, `field to link ${gap}`).toBeLessThanOrEqual(56);
+      // No hole: the field, its verdict line (kept), when the wallet was first used, then Advanced options.
+      const age = await box(page.locator(".first-used"));
+      const gap = age.y - (await box(page.getByTestId("restore-input"))).bottom;
+      expect(gap, `field to question ${gap}`).toBeLessThanOrEqual(56);
+      expect((await box(link)).y - age.bottom).toBeLessThanOrEqual(56);
       // Rest, typing (the chips float over the link) and filled: nothing below moves.
       const at = async () => [await box(link), await box(page.getByTestId("restore-finish"))];
       const before = await at();
@@ -321,11 +323,11 @@ test.describe("A-44, A-45, A-46, A-63: restore", () => {
     await page.getByTestId("restore-advanced-sheet").waitFor();
     await settle(page);
     await expect(page.locator(".check-row").filter({ has: page.getByTestId("restore-core-compat") })).toHaveText("Dash Core phrase");
-    for (const id of ["restore-scan-genesis", "restore-scan-date", "restore-scan-height"]) {
+    for (const id of ["restore-scan-genesis", "restore-scan-height"]) {
       const row = page.locator(".check-row").filter({ has: page.getByTestId(id) });
       expectSameCentre(await box(page.getByTestId(id)), await firstLine(row), "y", `${id} on its first line`);
     }
-    for (const [id, label] of [["restore-scan-genesis", "From the beginning"], ["restore-scan-date", "From the wallet's date"], ["restore-scan-height", "From a block height"]])
+    for (const [id, label] of [["restore-scan-genesis", "From the beginning"], ["restore-scan-height", "From a block height"]])
       await expect(page.locator(".check-row").filter({ has: page.getByTestId(id) })).toHaveText(label);
     // The beginning (the default) needs no line: no help paragraph on a phone.
     await expect(page.getByTestId("restore-scan-genesis")).toBeChecked();

@@ -44,11 +44,13 @@
 //! bounded by the tip's when it is written (`LeaseTable::release_time`). A
 //! release an older build wrote is the device clock's alone.
 
-use std::collections::{BTreeSet, HashSet};
+use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::Arc;
 use std::time::Duration;
 
+use dashcore::blockdata::transaction::special_transaction::TransactionPayload;
 use dashcore::{OutPoint, TxIn, Txid};
+use key_wallet::wallet::ManagedWalletInfo;
 use platform_wallet::changeset::{
     AssetLockChangeSet, PlatformWalletChangeSet, PlatformWalletPersistence,
 };
@@ -59,8 +61,10 @@ use super::call::CallPermit;
 use super::fence::{CallStepStatus, JournalState};
 use super::mode_b::funding_status;
 use super::table::{Inner, LeaseTable};
+use crate::coins::UnsettledSpend;
 use crate::platform::flows::DispatchState;
 use crate::platform::registration_flow::{FundError, wallet_synced};
+use crate::tx_actions::waits_for_a_start;
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
 /// How long the synced chain has to be past the signature of a lock the
@@ -75,6 +79,15 @@ const UNRECORDED_FOR: u64 = 60 * 60;
 /// settle before it asks the chain again.
 const LOOK: Duration = Duration::from_secs(60);
 const ASK_AGAIN: Duration = Duration::from_secs(60 * 60);
+
+/// Whether `spent` names another spender of one of `inputs`, the coins of `lock`.
+fn overtaken<'a>(
+    spent: &HashMap<OutPoint, Txid>,
+    lock: Txid,
+    inputs: impl IntoIterator<Item = &'a OutPoint>,
+) -> bool {
+    (inputs.into_iter()).any(|i| spent.get(i).is_some_and(|by| *by != lock))
+}
 
 /// A funding step that may read `NotSent` on the evidence of the module
 /// doc, as the journal holds it.
@@ -230,7 +243,7 @@ impl NetworkSession {
     /// (`remove_tracked_asset_locks_for_swept`). It no longer holds a stopped
     /// one, or one of an earlier run, and would keep the lock, which refuses
     /// the next, for good.
-    async fn drop_overtaken_locks(&self, wallet: WalletId) -> Result<(), EngineError> {
+    pub(crate) async fn drop_overtaken_locks(&self, wallet: WalletId) -> Result<(), EngineError> {
         let unproved = |l: &TrackedAssetLock| {
             l.proof.is_none()
                 && matches!(
@@ -255,7 +268,7 @@ impl NetworkSession {
         if coins.is_empty() {
             return Ok(());
         }
-        let spent = self.finally_spent(wallet, &handle, &coins).await;
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
         if spent.is_empty() {
             return Ok(());
         }
@@ -268,10 +281,8 @@ impl NetworkSession {
         let mut info = crate::wallet_read::info_mut_of(&handle).await?;
         let removed: BTreeSet<OutPoint> = (info.tracked_asset_locks.values())
             .filter(|l| {
-                let overtaken = |i: &TxIn| {
-                    (spent.get(&i.previous_output)).is_some_and(|by| *by != l.out_point.txid)
-                };
-                unproved(l) && l.transaction.input.iter().any(overtaken)
+                let inputs = l.transaction.input.iter().map(|i| &i.previous_output);
+                unproved(l) && overtaken(&spent, l.out_point.txid, inputs)
             })
             .map(|l| l.out_point)
             .collect();
@@ -322,21 +333,10 @@ impl NetworkSession {
         let coins = (found.locks.iter())
             .flat_map(|(_, inputs)| inputs.iter().copied())
             .collect();
-        let spent = self.finally_spent(wallet, &handle, &coins).await;
-        let state = crate::wallet_read::info_of(&handle).await?;
-        // The history keeps a ChainLocked transaction, key-wallet does not.
-        let lost = |(lock, inputs): &(Txid, Vec<OutPoint>)| {
-            (inputs.iter()).any(|i| spent.get(i).is_some_and(|spender| spender != lock))
-                || self.hub.history.read(&wallet, |txs| {
-                    txs.iter().any(|(txid, e)| {
-                        txid != lock
-                            && (e.tx.input.iter()).any(|i| inputs.contains(&i.previous_output))
-                            && crate::coins::tx_chain_locked(&state.core_wallet, txid)
-                    })
-                })
-        };
-        let open: Vec<_> = found.locks.iter().filter(|lock| !lost(lock)).collect();
-        drop(state);
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
+        let open: Vec<_> = (found.locks.iter())
+            .filter(|(lock, inputs)| !overtaken(&spent, *lock, inputs))
+            .collect();
         if open.is_empty() {
             return Ok(true);
         }
@@ -354,6 +354,137 @@ impl NetworkSession {
             (snapshot.coins.iter()).any(|c| c.utxo.outpoint == *o && c.utxo.is_confirmed)
         };
         Ok(open.iter().all(|(_, inputs)| inputs.iter().all(unspent)))
+    }
+
+    /// Whether giving up `lock` frees a coin that then stays out of the balance
+    /// until the next start ([`waits_for_a_start`]). What is built on its change
+    /// goes too.
+    fn frees_uncounted_coin(
+        &self,
+        wallet: WalletId,
+        core: &ManagedWalletInfo,
+        spent: &HashMap<OutPoint, Txid>,
+        lock: Txid,
+    ) -> bool {
+        self.hub.history.read(&wallet, |txs| {
+            let mut going = HashSet::from([lock]);
+            loop {
+                let built = |i: &TxIn| going.contains(&i.previous_output.txid);
+                let more: Vec<Txid> = (txs.iter())
+                    .filter(|(t, e)| !going.contains(*t) && !e.is_abandoned())
+                    .filter(|(_, e)| e.tx.input.iter().any(built))
+                    .map(|(t, _)| *t)
+                    .collect();
+                if more.is_empty() {
+                    break;
+                }
+                going.extend(more);
+            }
+            let freed = (going.iter().filter_map(|t| txs.get(t)))
+                .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
+                .filter(|c| !spent.contains_key(c));
+            waits_for_a_start(core, freed)
+        })
+    }
+
+    /// Abandons each asset lock payment one of whose coins another final
+    /// transaction spent: it can never confirm, and the coins the other one left
+    /// come back. Activity's own abandon decides and does it, so a payment that
+    /// is mined, InstantSend-locked or funds a lock still tracked stays. So does
+    /// one whose freed coin would not be counted before the next start, which
+    /// gives it up then ([`Self::frees_uncounted_coin`]). The caller holds the
+    /// session's guard. What is built on its change goes with it, as with any
+    /// abandon: it can't confirm either.
+    async fn abandon_overtaken_payments(self: &Arc<Self>, wallet: WalletId) {
+        let mut locks: Vec<(Txid, Vec<OutPoint>)> = self.hub.history.read(&wallet, |txs| {
+            (txs.iter())
+                .filter(|(_, e)| {
+                    matches!(
+                        e.tx.special_transaction_payload,
+                        Some(TransactionPayload::AssetLockPayloadType(_))
+                    ) && e.unsettled_spend() == Some(UnsettledSpend::Mempool)
+                })
+                .map(|(txid, e)| {
+                    (
+                        *txid,
+                        e.tx.input.iter().map(|i| i.previous_output).collect(),
+                    )
+                })
+                .collect()
+        });
+        if locks.is_empty() {
+            return;
+        }
+        let unread = |error: EngineError| {
+            tracing::warn!(wallet_id = %wallet, %error, "could not look for overtaken payments");
+        };
+        let handle = match self.wallet(&wallet).await {
+            Ok(handle) => handle,
+            Err(e) => return unread(e),
+        };
+        let tip = match self.live() {
+            Ok(live) => match crate::tx_actions::chain_tip(&handle, &live.store).await {
+                Ok(tip) => tip,
+                Err(e) => return unread(e),
+            },
+            Err(e) => return unread(e),
+        };
+        let Some(tip) = tip else {
+            return;
+        };
+        {
+            let refused = crate::platform::runtime::guard(&self.hub.refused_abandons);
+            if let Some((at, refused)) = refused.get(&wallet)
+                && *at == tip
+            {
+                locks.retain(|(txid, _)| !refused.contains(txid));
+            }
+        }
+        match crate::wallet_read::info_of(&handle).await {
+            Ok(info) => locks
+                .retain(|(txid, _)| !(info.tracked_asset_locks.keys()).any(|at| at.txid == *txid)),
+            Err(e) => return unread(e),
+        }
+        if locks.is_empty() {
+            return;
+        }
+        let coins = (locks.iter())
+            .flat_map(|(_, inputs)| inputs.iter().copied())
+            .collect();
+        let spent = self.finally_spent(wallet, &handle, &coins).await.by;
+        match crate::wallet_read::info_of(&handle).await {
+            Ok(info) => locks.retain(|(txid, inputs)| {
+                overtaken(&spent, *txid, inputs)
+                    && !self.frees_uncounted_coin(wallet, &info.core_wallet, &spent, *txid)
+            }),
+            Err(e) => return unread(e),
+        }
+        // Asked for again only once the chain has moved on.
+        let stays = |txid: Txid| {
+            let mut refused = crate::platform::runtime::guard(&self.hub.refused_abandons);
+            let kept = (refused.remove(&wallet)).filter(|(at, _)| *at == tip);
+            let mut kept = kept.map_or_else(HashSet::new, |(_, kept)| kept);
+            kept.insert(txid);
+            refused.insert(wallet, (tip, kept));
+        };
+        for (txid, _) in locks {
+            // Checked again under the lock that applies it.
+            match self.abandon_or_wait(wallet, txid, Some(&spent)).await {
+                Ok(false) => stays(txid),
+                Ok(true) => {
+                    tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned");
+                }
+                Err(e @ (EngineError::TxActionRefused(_) | EngineError::SpvNotRunning)) => {
+                    if matches!(e, EngineError::TxActionRefused(_)) {
+                        stays(txid);
+                    }
+                    tracing::debug!(wallet_id = %wallet, %txid, error = %e, "an overtaken payment stays");
+                }
+                Err(e) => {
+                    tracing::warn!(wallet_id = %wallet, %txid, error = %e, "could not abandon an overtaken payment");
+                }
+            }
+        }
     }
 
     /// Runs [`Self::settle_unsent_fundings`] on every loaded wallet while the
@@ -378,14 +509,17 @@ impl NetworkSession {
         });
     }
 
-    /// Settles what it can on every loaded wallet; whether none is left.
-    pub(crate) async fn settle_every_unsent(&self) -> bool {
+    /// Settles what it can on every loaded wallet, and gives up the payments
+    /// that can never confirm; whether no step is left.
+    /// The caller holds the session's guard ([`Self::enter`]).
+    pub(crate) async fn settle_every_unsent(self: &Arc<Self>) -> bool {
         let Ok(manager) = self.manager() else {
             return true;
         };
         let mut none_left = self.leases.journal_ready();
         for id in manager.wallet_ids().await.into_iter().map(WalletId) {
             self.settle_unsent_fundings(id).await;
+            self.abandon_overtaken_payments(id).await;
             none_left &= self.leases.unsent_steps(id).is_empty();
         }
         none_left

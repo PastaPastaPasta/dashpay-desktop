@@ -1131,3 +1131,62 @@ fn the_estimate_says_a_payment_waits_for_an_incoming_one() {
     )])));
     assert!(!estimate(CoinSource::Any));
 }
+
+/// #2688: the Dash a gift card payment moved from Shielded is arriving until
+/// the payment can spend it, across a restart either side of its arrival.
+/// The link is written here as the engine stores it.
+#[test]
+fn a_purchases_move_is_arriving_until_the_dash_wallet_can_spend_it() {
+    use dashcore::hashes::sha256;
+    let (_dir, engine, mut session, id) = engine_wallet();
+    mined(
+        &engine,
+        &session,
+        id,
+        FUNDED_AT,
+        vec![super::own_spend_disk_tests::foreign()],
+    );
+    let to = fresh_address(&engine, &session, id);
+    own_withdrawal(&session, id, 1, &to, UNLOCKED);
+    let order = sha256::Hash::hash(b"piggy\n7").to_string();
+    let link = serde_json::json!({
+        "purchase": {
+            "order": order,
+            "duffs": PAY,
+        },
+        "script": hex::encode(to.script_pubkey().as_bytes()),
+        "credits": (UNLOCKED + 190) * 1_000,
+        "at": 1_796_400_000,
+    })
+    .to_string();
+    let scope = dw_appdb::local_scope(&id.to_string());
+    let key = format!("shielded-purchase:{order}:{}", hex::encode([1u8; 32]));
+    (session.live().unwrap().appdb)
+        .set_setting_durable(&scope, &key, Some(&link))
+        .unwrap();
+    let read = |engine: &Engine, session: &Arc<NetworkSession>| {
+        let dashpay = session.dashpay(id);
+        (engine.block_on(dashpay.purchase_moves("piggy".into(), "7".into())))
+            .unwrap()
+            .into_iter()
+            .map(|m| (m.duffs, m.brings, m.arriving))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, true)]);
+    session = reopen(&engine, session);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, true)]);
+    assert_eq!(max(&engine, &session, id), 0);
+
+    let paid = unlock(&to, UNLOCKED, 42);
+    mempool(&engine, &session, id, &paid);
+    assert_eq!(max(&engine, &session, id), UNLOCKED);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, false)]);
+
+    // With "Spend unconfirmed funds" off it waits for its block or lock.
+    set_spend_unconfirmed(&engine, &session, false);
+    assert_eq!(max(&engine, &session, id), 0);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, true)]);
+    instant_lock(&engine, &session, id, &paid);
+    assert_eq!(max(&engine, &session, id), UNLOCKED);
+    assert_eq!(read(&engine, &session), [(PAY, UNLOCKED, false)]);
+}
