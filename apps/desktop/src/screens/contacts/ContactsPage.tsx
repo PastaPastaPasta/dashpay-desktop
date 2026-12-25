@@ -10,6 +10,7 @@ import { errorMessage } from "../../api/errorText";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton, Icon, VisuallyHidden } from "../../components/basics";
 import { contactsDisplay, contactsHeaderAdd, EMPTY } from "../../components/emptyStates";
 import { EmptyState, focusWhenIdle, LoadingState } from "../../components/history";
@@ -183,6 +184,8 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
   // One actions model and passphrase prompt for the pane, the rows and the banner (DP2-09 D16).
   const actions = useContactActions(walletId, identity);
   const { banner, hasKeys } = useEnableBanner(walletId, identity);
+  const keysFirst = useKeysFirst(walletId);
+  const keysNoteId = useId();
 
   // Another wallet's Add intent is not this one's (D12).
   const add = intent?.walletId === walletId ? intent : null;
@@ -322,7 +325,14 @@ function ContactsView({ walletId, identity, network, onEmptyCard }: { walletId: 
           onSelect={select}
           onToggleHidden={() => setHiddenOpen((o) => !o)}
           rowActions={(c) =>
-            c.relation === "pendingIncoming" && <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="contact-row" onDone={rowDone(c)} />
+            c.relation === "pendingIncoming" && <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} keysNoteId={keysNoteId} testPrefix="contact-row" onDone={rowDone(c)} />
+          }
+          requestsNote={
+            keysFirst && (
+              <p className="contacts-group-note" id={keysNoteId} data-testid="contacts-keys-first">
+                {keysFirst}
+              </p>
+            )
           }
         />
       </>
@@ -442,17 +452,19 @@ function EnableDashPay({ banner, network, actions, onDone }: { banner: EnableBan
   const t = useT();
   const shown = useDisplay(network);
   const fee = banner.fee === null ? null : shown.withUnit(banner.fee);
+  const keysFirst = useKeysFirst(actions.walletId);
+  const textId = useId();
   return (
     <div className="contacts-hint contacts-enable card-l1" data-testid="contacts-enable-banner">
       <span className="contacts-enable-text">
         <strong>{t("contacts.enable.title")}</strong>
-        <span>
-          {fee === null
+        <span id={textId}>
+          {keysFirst ?? (fee === null
             ? t("contacts.enable.text")
-            : t.rich("contacts.enable.textWithFee", { fee, amount: (text) => <span data-testid="contacts-enable-fee">{text}</span> })}
+            : t.rich("contacts.enable.textWithFee", { fee, amount: (text) => <span data-testid="contacts-enable-fee">{text}</span> }))}
         </span>
       </span>
-      <DashButton variant="tintedBlue" size="small" data-testid="contacts-enable" disabled={actions.busy} onClick={() => void actions.enable().then(onDone)}>
+      <DashButton variant="tintedBlue" size="small" data-testid="contacts-enable" disabled={actions.busy || keysFirst !== null} why={keysFirst} whyId={textId} onClick={() => void actions.enable().then(onDone)}>
         {actions.isRunning("enable", null) ? t("contacts.enable.busy") : t("contacts.enable.button")}
       </DashButton>
     </div>

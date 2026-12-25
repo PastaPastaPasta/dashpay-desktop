@@ -17,11 +17,12 @@ export type PaneActions =
   | { kind: "none" };
 
 /** The actions of `c`'s relation; `hasKeys` is whether the main identity has its DashPay keys
- * (`undefined` while unknown: Accept stays offered and the engine refuses if need be). */
-export function paneActions(c: Pick<ContactSummaryInfo, "relation" | "channel" | "displayName" | "username" | "alias" | "contact">, hasKeys: boolean | undefined): PaneActions {
+ * (`undefined` while unknown: Accept stays offered and the engine refuses if need be), `keysFirst` why
+ * the wallet can sign nothing. */
+export function paneActions(c: Pick<ContactSummaryInfo, "relation" | "channel" | "displayName" | "username" | "alias" | "contact">, hasKeys: boolean | undefined, keysFirst: string | null = null): PaneActions {
   switch (c.relation) {
     case "pendingIncoming":
-      return { kind: "request", acceptBlocked: hasKeys === false ? t("contacts.pane.enableFirst") : null };
+      return { kind: "request", acceptBlocked: keysFirst ?? (hasKeys === false ? t("contacts.pane.enableFirst") : null) };
     case "pendingOutgoing":
       return { kind: "sent" };
     case "contact":

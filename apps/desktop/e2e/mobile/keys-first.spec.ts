@@ -1,6 +1,9 @@
 import { expect, test, type Page } from "./base";
 import { TOKEN } from "../../src/fixture/tokens";
-import { fromMore, horizontalOverflow, keysGone, openGiftOnPhone, openPhone } from "./phone";
+import { IDENTITY } from "../../src/fixture/dashpay";
+import { SIGN_LINKS } from "../../src/fixture/sign";
+import { deliverConnect, quoted } from "../connect";
+import { fromMore, horizontalOverflow, keysGone, openGiftOnPhone, openPhone, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // A wallet without its keys (after a start over, docs/design/MOBILE-UNLOCK.md "No recovery phrase"): what they must
@@ -22,6 +25,29 @@ async function marketName(page: Page, label: string) {
   const name = page.getByTestId(`marketplace-name-${label}`);
   if (!(await name.isVisible())) await page.getByTestId("marketplace-view-all").tap();
   await name.tap();
+}
+
+const contact = (page: Page, name: string) => page.locator(".contact-row-name", { hasText: name });
+
+async function tips(page: Page) {
+  await fromMore(page, "profile");
+  await page.getByTestId("profile-tips").tap();
+  await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).waitFor();
+}
+
+async function findMallory(page: Page) {
+  await tab(page, "contacts");
+  await page.getByTestId("contacts-add").tap();
+  await page.getByRole("searchbox", { name: "Search username" }).fill("mal");
+  await page.getByTestId("add-contact-hit").filter({ hasText: "Mallory" }).tap();
+}
+
+/** Bob's page with a nickname typed: Save is not off yet for a wallet without its keys. */
+async function nickname(page: Page) {
+  await tab(page, "contacts");
+  await contact(page, "Bob Builder").tap();
+  await page.getByTestId("contact-alias").fill("Bobby");
+  await expect(page.getByTestId("contact-details-save")).toBeEnabled();
 }
 
 /** A signed-in CTX account and one unpaid order, both read: My gift cards shows them. */
@@ -48,8 +74,9 @@ async function giftCardRead(page: Page) {
   await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
 }
 
-// Each place where a wallet without its keys could still ask for a PIN that nothing comes of.
-const WAITS: Record<string, { scenario: string; extra?: string; go: (page: Page) => Promise<unknown>; off: string }> = {
+// Each place where a wallet without its keys could still ask for a PIN that nothing comes of. `on`: the button is on
+// with the keys here, and names the reason itself.
+const WAITS: Record<string, { scenario: string; extra?: string; on?: true; go: (page: Page) => Promise<unknown>; off: string }> = {
   "Send from Shielded": { scenario: "funded", go: (page) => sendTo(page, SHIELDED), off: "pay-continue" },
   "Send from Platform": { scenario: "funded", go: (page) => sendTo(page, PLATFORM), off: "pay-continue" },
   "a username's sale": { scenario: "dashpay-registered", go: (page) => marketName(page, "alice"), off: "marketplace-list" },
@@ -83,26 +110,80 @@ const WAITS: Record<string, { scenario: string; extra?: string; go: (page: Page)
     },
     off: "dex-start-buy",
   },
+  "a contact request in the list": { scenario: "dashpay-registered", go: (page) => tab(page, "contacts"), on: true, off: "contact-row-accept" },
+  "a contact request's page": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await tab(page, "contacts");
+      await contact(page, "Grace Hopper").tap();
+    },
+    on: true, off: "contact-accept",
+  },
+  "a contact request in Notifications": { scenario: "dashpay-registered", go: (page) => fromMore(page, "notifications"), on: true, off: "bell-accept" },
+  "a contact request to someone found": {
+    scenario: "dashpay-registered",
+    go: findMallory,
+    on: true, off: "add-contact-send",
+  },
+  "Enable DashPay beside someone found": { scenario: "dashpay-no-keys", go: findMallory, on: true, off: "add-contact-enable" },
+  "a contact request from Send": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await page.evaluate((id) => delete window.__dwFixture!.world.dashpay.tips![id], IDENTITY.mallory);
+      await page.getByTestId("shortcut-send").tap();
+      await page.getByTestId("pay-address").fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    },
+    on: true, off: "pay-found-send",
+  },
+  "Enable DashPay": { scenario: "dashpay-no-keys", go: (page) => tab(page, "contacts"), on: true, off: "contacts-enable" },
+  "a public payment address": { scenario: "dashpay-registered", go: tips, on: true, off: "tip-publish-core" },
+  "a public payment address under review": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await tips(page);
+      await page.getByTestId("tip-publish-core").tap();
+    },
+    on: true, off: "tip-confirm",
+  },
+  "an app's connection": {
+    scenario: "dashpay-registered",
+    go: async (page) => {
+      await deliverConnect(page, "ok");
+      await quoted(page);
+    },
+    on: true, off: "connect-approve",
+  },
+  "an app's signing request": {
+    scenario: "dashpay-registered",
+    go: (page) => page.evaluate((id) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: id, returnsTo: null }]), SIGN_LINKS.ok),
+    on: true, off: "sign-approve",
+  },
 };
 
 for (const [name, w] of Object.entries(WAITS))
   test(`${name} waits for the keys, and says so`, async ({ page }) => {
     await openPhone(page, w.scenario, "light", w.extra);
     await w.go(page);
-    await page.getByTestId(w.off).waitFor();
+    const off = page.getByTestId(w.off).first();
+    await off.waitFor();
+    if (w.on) await expect(off).toBeEnabled();
     await keysGone(page);
-    await expect(page.getByTestId(w.off)).toBeDisabled();
-    await expect(page.getByText("Add this wallet's keys first.").first()).toBeVisible();
+    await expect(off).toBeDisabled();
+    const why = page.getByText("Add this wallet's keys first.").first();
+    await expect(why).toBeVisible();
+    if (w.on) {
+      await expect(off).toHaveAccessibleDescription("Add this wallet's keys first.");
+      await off.scrollIntoViewIfNeeded();
+      await expect(why).toBeInViewport({ ratio: 0.9 });
+    }
     expect(await horizontalOverflow(page)).toEqual([]);
   });
 
 test("what is not off yet asks for no PIN and says why, and Edit profile opens no form", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin-nobio");
-  await fromMore(page, "profile");
-  await page.getByTestId("profile-tips").tap();
-  await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).tap();
+  await nickname(page);
   await keysGone(page);
-  await page.getByTestId("tip-confirm").tap();
+  await page.getByTestId("contact-details-save").tap();
   await expect(page.getByText("This is a watch-only wallet: it can't sign.").first()).toBeVisible();
   await expect(page.locator("[data-testid$=pin-keys]")).toHaveCount(0);
 
@@ -117,13 +198,11 @@ test("what is not off yet asks for no PIN and says why, and Edit profile opens n
 
 test("neither the PIN nor the biometric is asked for before the reason", async ({ page }) => {
   await openPhone(page, "dashpay-registered", "light", "&unlock=pin");
-  await fromMore(page, "profile");
-  await page.getByTestId("profile-tips").tap();
-  await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).tap();
+  await nickname(page);
   const prompts = () => page.evaluate(() => window.__dwFixture!.world.phone!.prompts);
   const before = await prompts();
   await keysGone(page);
-  await page.getByTestId("tip-confirm").tap();
+  await page.getByTestId("contact-details-save").tap();
   await expect(page.getByText("This is a watch-only wallet: it can't sign.").first()).toBeVisible();
   expect(await prompts()).toBe(before);
   await expect(page.locator("[data-testid$=pin-keys]")).toHaveCount(0);
@@ -146,6 +225,33 @@ test("a wallet with its keys never sees it, also right after an unlock", async (
   await page.getByTestId("route-sheet-finish").tap();
   await expect(page.locator("[data-testid$=pin-keys]").first()).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __said: number }).__said)).toBe(0);
+});
+
+test("Ignore and Deny need no keys, and a wallet without them still has them", async ({ page }) => {
+  await openPhone(page, "dashpay-registered");
+  await tab(page, "contacts");
+  const requests = page.getByTestId("contacts-group-requests");
+  await expect(requests).toContainText("Grace Hopper");
+  await keysGone(page);
+  await expect(page.getByTestId("contacts-keys-first")).toHaveText("Add this wallet's keys first.");
+  await requests.locator("li", { hasText: "Grace Hopper" }).getByTestId("contact-row-ignore").tap();
+  await expect(requests).not.toContainText("Grace Hopper");
+  await deliverConnect(page, "ok");
+  await page.getByTestId("connect-deny").tap();
+  await expect(page.getByTestId("connect-approve")).toHaveCount(0);
+});
+
+test("WalletConnect doesn't say that no app is connected while the keys are missing", async ({ page }) => {
+  await openPhone(page, "funded");
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-walletconnect-toggle").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "walletConnect");
+  const empty = page.getByTestId("walletconnect-no-sessions");
+  await expect(empty).toHaveText("No apps connected yet.");
+  await keysGone(page);
+  await expect(empty).toHaveText("Add this wallet's keys first.");
+  expect(await horizontalOverflow(page)).toEqual([]);
 });
 
 // The reads answer as before here: what they gave goes by the missing keys, not by a failed read.

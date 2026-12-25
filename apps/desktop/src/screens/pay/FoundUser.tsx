@@ -8,6 +8,7 @@ import type { EligibilityName, NetworkInfo } from "../../api/generated/types";
 import { DashButton } from "../../components/basics";
 import { Sheet } from "../../components/sheet";
 import type { ActionOutcome } from "../../contacts/actions";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { useContactActions, useEligibility } from "../../contacts/queries";
 import { publicly } from "../../contacts/model";
 import { useT } from "../../i18n";
@@ -48,6 +49,7 @@ export function FoundUser({
 }) {
   const t = useT();
   const actions = useModel(useContactActions(walletId, identity));
+  const keysFirst = useKeysFirst(walletId);
   const eligibility = useEligibility(walletId, identity, hit.identity);
   const toast = useActionToast(walletId);
   const payee = payeeOf(publicly(hit));
@@ -65,6 +67,7 @@ export function FoundUser({
 
   // The card takes focus when it opens; once a request went, focus goes to the line saying so.
   const titleId = useId();
+  const lineId = useId();
   const heading = useRef<HTMLHeadingElement>(null);
   useEffect(() => heading.current?.focus({ preventScroll: true }), []);
   const status = useRef<HTMLDivElement>(null);
@@ -79,7 +82,7 @@ export function FoundUser({
   let button = null;
   switch (line?.next) {
     case "send":
-      button = <SendRequestButton key="send" actions={actions} contact={hit.identity} name={payee.name} username={hit.username} size="small" testId="pay-found-send" onDone={sent} />;
+      button = <SendRequestButton key="send" actions={actions} contact={hit.identity} name={payee.name} username={hit.username} size="small" testId="pay-found-send" whyId={lineId} onDone={sent} />;
       break;
     case "pay":
     case "acceptAndPay":
@@ -90,7 +93,7 @@ export function FoundUser({
       );
       break;
     case "enable":
-      button = <EnableButton key="enable" actions={actions} size="small" testId="pay-found-enable" onDone={(o) => toast(o, true)} />;
+      button = <EnableButton key="enable" actions={actions} size="small" testId="pay-found-enable" whyId={lineId} onDone={(o) => toast(o, true)} />;
       break;
     case "retry":
       button = (
@@ -118,7 +121,7 @@ export function FoundUser({
         </DashButton>
       </section>
       <div className="contacts-hint card-l1 pay-banner" role="status" ref={status} data-testid="pay-found-status">
-        <span data-testid="pay-found-line">{onRetry ? t("dashpay.tips.failed") : line === undefined ? t("pay.contact.checking") : line.next === "send" && !requested && sendLine ? sendLine : line.text}</span>
+        <span id={lineId} data-testid="pay-found-line">{onRetry ? t("dashpay.tips.failed") : line === undefined ? t("pay.contact.checking") : keysFirst && (line.next === "send" || line.next === "enable") ? keysFirst : line.next === "send" && !requested && sendLine ? sendLine : line.text}</span>
         {onRetry ? (
           <DashButton variant="tintedBlue" size="small" data-testid="pay-found-reread" onClick={onRetry}>
             {t("pay.contact.retry")}
