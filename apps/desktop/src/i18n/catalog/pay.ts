@@ -237,6 +237,8 @@ export const pay = {
     addressBook: "Address book…",
     label: "Label",
     labelHint: "Saved to your address book with the address.",
+    /** Instead of `labelHint`, while the field holds the name a payment link or a scanned code gave. */
+    linkLabelHint: "This name comes from the link and isn't saved. To save a name, write your own.",
     message: "Message",
     messageHint: "Kept with the transaction in this wallet; not sent to the payee.",
     reviewPsbt: "Review PSBT",
@@ -349,7 +351,10 @@ export const pay = {
     subtractNote: "The fee is subtracted from the amount: the payee receives the amount above.",
     /** A payment to several recipients: one of them may pay the fee from its amount. */
     /** `amount`: what was taken from that recipient's entered amount. */
+    /** `address`: always the address, whatever name stands beside it. */
     subtractNoteMany: "{amount} of the fee is subtracted from {address}'s amount: each recipient receives the amount shown.",
+    /** Under a name that a payment link or a scanned code gave for the address above it. */
+    linkLabel: "Name from the link, not verified",
     /** The row of each recipient in a payment to several. */
     recipients: { one: "{count} recipient", other: "{count} recipients" },
     changeNote: "The total includes the change: the custom change address may not belong to this wallet.",
@@ -454,8 +459,8 @@ export const pay = {
     /** The merchant's answer, said with the sent payment. */
     ack: {
       acknowledged: "The merchant confirmed the payment.",
-      /** `memo`: the merchant's own words. */
-      acknowledgedMemo: "The merchant confirmed the payment: “{memo}”",
+      /** Over the merchant's own words, on lines of their own under `acknowledged`. */
+      memo: "Message from the merchant",
       notAcknowledged: "Sent, but the merchant may not have been told. Keep the transaction ID in case they ask.",
     },
     /** dw-app's `uri.payment_request_*` refusals. */

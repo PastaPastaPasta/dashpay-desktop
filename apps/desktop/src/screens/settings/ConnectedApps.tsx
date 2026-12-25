@@ -23,6 +23,7 @@ import {
   formatConnectDate,
   useConnectedApps,
 } from "../../dashpay/connectedApps";
+import { appClaim, appName } from "../../dashpay/connect";
 import { platformAmount } from "../../dashpay/profile";
 import { identityShortfall } from "../../dashpay/topup";
 import { useDisplay } from "../../format/display";
@@ -96,7 +97,7 @@ function AppRow({
       <div className="connected-app-head">
         <div className="connected-app-title">
           <p className="connect-claim" data-testid="connected-app-claim">
-            {t("dashpay.connect.app.claim", { label: app.label })}
+            {appClaim(app.label)}
           </p>
           <div className="connect-app-id">
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
@@ -177,7 +178,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
       <div className="connect-body" data-testid="disconnect-body">
         <div className="connect-app">
           <p className="connect-claim" data-testid="disconnect-claim">
-            {t("dashpay.connect.app.claim", { label: app.label })}
+            {appClaim(app.label)}
           </p>
           <div className="connect-app-id">
             <span className="detail-label">{t("dashpay.connect.app.id")}</span>
@@ -242,7 +243,7 @@ function DisconnectSheet({ model, username, amount, network }: { model: Connecte
         ) : (
           <>
             {/* What a PIN step for Disconnect approves: the app, and its fee where there is one. */}
-            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: app.label }))} />
+            <span hidden {...summaryMark(model.quote && !confirmationOnly ? t("components.pinStep.disconnectFee", { amount: platformAmount(model.quote.fee, amount) }) : t("components.pinStep.disconnect"), t("components.pinStep.tail.app", { who: appName(app) }))} />
             {error !== null && (
               <p className="form-problem" role="alert" data-testid="disconnect-error">
                 {disconnectErrorText(error, amount)}

@@ -17,6 +17,7 @@ zeroize = "1.9.0"
 # Module matrices only: the image/svg renderers stay off.
 qrcode = { version = "0.15", default-features = false }
 thiserror = { workspace = true }
+unicode-normalization = "=0.1.25"
 
 [dev-dependencies]
 serde_json = "1"
