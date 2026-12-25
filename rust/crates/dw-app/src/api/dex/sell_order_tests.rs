@@ -526,3 +526,34 @@ fn a_swap_whose_app_is_killed_while_its_deposit_goes_out_is_listed_at_the_next_s
     let (demo, swap) = interrupted(false);
     swap.assert_listed(&demo, "awaitingDeposit");
 }
+
+/// A saved swap whose coin the app would not list stays in the list with its
+/// status and addresses, and goes by its chain and contract.
+#[test]
+fn a_saved_swap_with_an_unlisted_coin_stays_visible() {
+    let demo = launch(dw_testutil::private_tempdir());
+    let deposit = confirmed(&demo, DexProvider::Near);
+    let order: DexOrder = serde_json::from_value(json!({
+        "id": "kept", "direction": "sell", "provider": "near",
+        "assetId": "SOL.X-EPjFWdd5AufqSSqeM2qN1xzybapC8G4wEGGkZwyTDt1v", "symbol": "a b", "chain": "SOL",
+        "fromAmount": "1", "expectedToAmount": "2", "actualToAmount": null, "toAddress": DEST,
+        "refundAddress": REFUND, "depositAddress": DEPOSIT, "depositMemo": null, "dashTxid": null,
+        "outboundTxHash": null, "explorerUrl": null, "refundReason": null, "status": "swapping",
+        "createdAt": now_secs(), "expiresAt": null, "updatedAt": now_secs(),
+    }))
+    .unwrap();
+    let session = tauri::async_runtime::block_on(demo.state().session()).unwrap();
+    let store = DexStore::new(session, deposit.wallet.parse().unwrap());
+    tauri::async_runtime::block_on(store.save(&order)).unwrap();
+    let listed = deposit.orders(&demo).into_iter().find(|o| o["id"] == "kept").unwrap();
+    for (field, shown) in [
+        ("symbol", "Solana EPjFWd…Dt1v"),
+        ("status", "swapping"),
+        ("depositAddress", DEPOSIT),
+        ("refundAddress", REFUND),
+    ] {
+        assert_eq!(listed[field], shown, "{field}");
+    }
+    let saved = tauri::async_runtime::block_on(store.list()).unwrap();
+    assert_eq!(saved.iter().find(|o| o.id == "kept").unwrap().symbol, "a b");
+}

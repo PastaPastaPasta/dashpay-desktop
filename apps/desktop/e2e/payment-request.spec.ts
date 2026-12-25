@@ -60,7 +60,9 @@ test("IOS-049 a verified payment request: merchant, memo, outputs, expiry; paid 
   await confirmAndSend(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   await openResultDetails(page);
-  await expect(page.getByTestId("pay-result-note")).toHaveText("The merchant confirmed the payment: “Thank you! Your order is confirmed.”");
+  await expect(page.getByTestId("pay-result-note")).toHaveText("The merchant confirmed the payment.");
+  await expect(page.getByTestId("pay-result-memo")).toContainText("Message from the merchant");
+  await expect(page.getByTestId("pay-result-memo-text")).toHaveText("Thank you! Your order is confirmed.");
   await page.getByTestId("pay-result-close").click();
   // The order has its payment: no second one is offered.
   await expect(page.getByTestId("pay-request-paid")).toBeVisible();

@@ -61,13 +61,13 @@ export const paymentRequestRefused = (draft: { paymentRequest?: RequestFacts }, 
   draft.paymentRequest !== undefined && !requestLive(draft.paymentRequest.expiresAt, nowMs);
 
 /** What the result says about the merchant, beside the sent payment; `undefined` when there is
- * no one to tell. */
-export function ackNote(ack: Bip70Ack): string | undefined {
+ * no one to tell. `memo`: the merchant's own words. */
+export function ackNote(ack: Bip70Ack): { note: string; memo?: string } | undefined {
   switch (ack.kind) {
     case "acknowledged":
-      return ack.memo ? t("pay.request.ack.acknowledgedMemo", { memo: ack.memo }) : t("pay.request.ack.acknowledged");
+      return { note: t("pay.request.ack.acknowledged"), ...(ack.memo && { memo: ack.memo }) };
     case "notAcknowledged":
-      return t("pay.request.ack.notAcknowledged");
+      return { note: t("pay.request.ack.notAcknowledged") };
     case "noPaymentUrl":
       return undefined;
   }

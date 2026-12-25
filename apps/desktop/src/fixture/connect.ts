@@ -60,6 +60,8 @@ export const CONNECT_LINKS = {
   slowSteps: "a99c000000000000000000000000000e",
   /** Its group also covers a document type and a token. */
   groupTokens: "a99c000000000000000000000000000f",
+  /** It gives no readable name, and its primary document type charges two tokens now and maybe more later. */
+  nameless: "a99c0000000000000000000000000010",
 } as const;
 
 export type ConnectOutcome = keyof typeof CONNECT_LINKS;
@@ -214,6 +216,13 @@ function bindingsOf(l: FixtureConnect): ConnectBinding[] {
         : b,
     );
   }
+  if (l.outcome === "nameless") {
+    const charges = [
+      { tokenName: "Yappr Points", maxAmount: "1250", decimals: 2 },
+      { tokenName: "Badges", maxAmount: "3", decimals: 0 },
+    ];
+    return BINDINGS.map((b, i): ConnectBinding => (i === 0 ? { ...b, tokenCost: { kind: "known", charges, mutable: true } } : b));
+  }
   if (l.outcome === "groupTokens") {
     return BINDINGS.map((b): ConnectBinding =>
       b.scope.kind === "group" ? { ...b, scope: { kind: "group", group: { ...b.scope.group, documentTypes: [{ contract: LIKES, documentType: "like" }], tokens: [{ contract: POSTS, position: 0 }] } } } : b,
@@ -261,7 +270,7 @@ export function connectHandlers({ wallet, dashpay, grant, useGrant }: ConnectDep
     return {
       request: REQUEST,
       appId: APP_ID,
-      label: "Yappr",
+      label: l.outcome === "nameless" ? "" : "Yappr",
       appOwner: CONNECT_APP_OWNER,
       returnsTo: l.returnsTo,
       identities,

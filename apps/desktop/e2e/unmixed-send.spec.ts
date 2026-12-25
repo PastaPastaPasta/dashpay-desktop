@@ -85,9 +85,10 @@ test("UNMIXED nothing is said in a wallet that does not mix, or for a fully mixe
 test("UNMIXED selected coins: silent for a mixed denomination alone, said once an unmixed coin is in", async ({ page }) => {
   await setUp(page, "light", "mixing", 1);
   await page.evaluate(() => {
-    const w = window.__dwFixture!.world;
-    const mixed = w.wallets[0].coins[1];
-    w.coinjoin.restoredOutpoints = [`${mixed.outpoint.txid}:${mixed.outpoint.vout}`];
+    const f = window.__dwFixture!;
+    const { summary, coins } = f.world.wallets[0];
+    f.world.coinjoin.restoredOutpoints = [`${coins[1].outpoint.txid}:${coins[1].outpoint.vout}`];
+    f.emit({ kind: "balances", walletId: summary.walletId, network: f.world.launch.network.dirName, balances: summary.balances! });
   });
   await page.getByTestId("pay-amount").fill("0.05");
   await openPaySection(page, "pay-more-options");

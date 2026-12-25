@@ -7270,7 +7270,26 @@ mod normal_payment_beside_mixing {
     fn the_coin_summary_counts_a_chosen_coinjoin_coin_in_tools_only() {
         let f = fixture(false);
         let plain = f.credit(1, UNMIXED);
+        f.credit(2, MIXED);
         let mixed = coinjoin_coin(&f, 3, MIXED, 8);
+        let rows = f.session.utxos(f.wallet, Default::default());
+        let rows = f.engine.block_on(rows).unwrap();
+        assert_eq!(rows.len(), 3);
+        for row in rows {
+            let summary = f.engine.block_on(f.session.coin_selection_summary(
+                f.wallet,
+                vec![row.outpoint],
+                true,
+                Vec::new(),
+                None,
+                RECOMMENDED,
+                false,
+            ));
+            let refused = summary.unwrap().unavailable;
+            assert_eq!(row.coinjoin_account, row.outpoint == mixed);
+            assert_eq!(!refused.is_empty(), row.coinjoin_account, "{refused:?}");
+            assert_eq!(row.coinjoin_denominated, row.outpoint != plain);
+        }
         let said = |payment, recipients| {
             let s = f.engine.block_on(f.session.coin_selection_summary(
                 f.wallet,
