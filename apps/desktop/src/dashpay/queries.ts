@@ -20,7 +20,7 @@ import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith
 import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, isRunning, voteEntry } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
-import { QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
+import { namesState, QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
 
@@ -429,7 +429,6 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const main = mainIdentityOf(effective);
   const identities = useQuery({ queryKey: keys.identities(walletId), queryFn: () => b.identities(walletId), enabled: main !== null });
   const registration = useStatusRegistration(walletId, effective);
-  const rows = useRegistrations(walletId, effective?.kind === "ready");
   const instant = useInstantInputs(walletId, effective);
   const lock = useLockStatus().data;
   const display = useDisplay(network);
@@ -440,6 +439,9 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
     mainName: shownName(summary.mainName, instant),
     names: summary.names.filter((name) => canShowName(name, instant)),
   } : summary;
+  // Only an identity without a username asks why: any other's Home reads no more than it shows.
+  const nameless = effective?.kind === "ready" && namesState(shown) === "none";
+  const rows = useRegistrations(walletId, nameless);
   return {
     inputs: {
       status: effective,
@@ -456,8 +458,8 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
-      closedVote: effective?.kind === "ready" ? closedVoteLine(rows.data, main) : null,
-      closedVoteUnread: effective?.kind === "ready" && !rows.isFetched,
+      closedVote: nameless ? closedVoteLine(rows.data, main) : null,
+      closedVoteUnread: nameless && !rows.isFetched,
       instant,
     },
     retry: () => void status.refetch(),

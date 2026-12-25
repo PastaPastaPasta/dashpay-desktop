@@ -218,6 +218,17 @@ test("Home says at once why there is no username", async ({ page }) => {
   }, PAID);
 });
 
+test("Home reads the registrations only for an identity without a username", async ({ page }) => {
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "registrations").length);
+  for (const [scenario, wanted] of [["dashpay-one-username", 0], ["dashpay-no-username", 1]] as const) {
+    await page.goto(fixtureUrl(scenario, "light"));
+    await expect(page.getByTestId("hero-amount")).toBeVisible();
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("identities"))).toBe(true);
+    await page.waitForTimeout(500);
+    expect(await reads(), scenario).toBe(wanted);
+  }
+});
+
 test("Home keeps why there is no username while a failed read is tried again", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-no-username", "light", "&fail=registrations:none"));
   await page.getByTestId("toolbar").waitFor();
