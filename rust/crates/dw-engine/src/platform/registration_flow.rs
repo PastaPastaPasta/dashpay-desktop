@@ -80,7 +80,7 @@ use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRec
 use super::registration_shielded::{IndexMatch, ShieldedAsk, ShieldedOutcome};
 use super::startup::StartupStatus;
 use crate::coins::CoinFence;
-use crate::{DashNetwork, NetworkSession, SyncPhase, WalletId, WalletLoadState};
+use crate::{DashNetwork, NetworkSession, SyncPhase, WalletId};
 
 /// The asset lock of a registration with a plain name: 0.03 DASH, as the
 /// iOS wallet locks (`DWDashPayConstants.m`).
