@@ -427,7 +427,7 @@ export function PurchasePane({
   // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
   // and of neither while the Shielded balance is still being read.
   const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
-  const paysWhole = useShieldedPaysWhole(wallet.walletId, dashShort && chosen?.provider === "cardsrelay" ? dashShort.needed : null);
+  const paysWhole = useShieldedPaysWhole(wallet.walletId, dashShort && chosen?.provider === "cardsrelay" && chosen.shielded ? dashShort.needed : null);
   const estimatedShort = dashShort && shielded !== undefined && paysWhole === false && !coveredWith(dashShort, shielded) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
   const blocker = quoteBlocker(chosen, {
@@ -450,7 +450,7 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      const network = chosen.provider === "cardsrelay" && dashShort ? await cardsrelayNetwork(b, wallet.walletId, dashShort.needed) : "core";
+      const network = chosen.provider === "cardsrelay" && chosen.shielded && dashShort ? await cardsrelayNetwork(b, wallet.walletId, dashShort.needed) : "core";
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, network));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);

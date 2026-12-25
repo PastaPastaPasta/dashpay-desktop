@@ -1146,6 +1146,8 @@ pub struct CardsRelayMerchant {
     /// The card is issued a little after payment, not at once.
     pub delayed: bool,
     pub range: bool,
+    /// An order for it can ask to be paid from Shielded.
+    pub shielded: bool,
     /// The countries the card works in, as two-letter codes; `GLOBAL` for
     /// any. Empty when CardsRelay doesn't say.
     pub countries: Vec<String>,

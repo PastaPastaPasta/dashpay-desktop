@@ -10,7 +10,6 @@ import { SHIELDED_HANDLERS } from "./shielded";
 
 const ADDRESS = "Xs6DNcUzKPYSvDDxpwFdDpGk4kNqhnUQ1T";
 const SHIELDED_ADDRESS = "tdash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s9zx9et";
-const MAINNET_SHIELDED_ADDRESS = "dash1zrlpvqcgyx2rag5d5rkhq0wy69hz3q37xe54xlrreqgp8htpv3gmm2l52gznxha0fd3kq9s4l67rj";
 const VALUES = [2500, 5000, 10000];
 const BRANDS = [{ id: "45", name: "Hudson Market" }, { id: "88", name: "Pagebound Books" }];
 /** Each brand's own drawn logo (plainly made up); a brand without one shows its initials. */
@@ -25,9 +24,9 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
-  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, savings: [{ min: 500, max: 9_999, discountBps: -150 }, { min: 10_000, max: 20_000, discountBps: 400 }], hasLogo: true, delayed: false, range: true, countries: ["US"], terms: "This card is redeemable in the U.S. only.\nIt cannot be exchanged for cash, except as required by law.\nLost or stolen cards are not replaced.", instructions: "1. Choose your groceries.\n2. Show the card\'s barcode at the till, or enter its number and PIN online." },
-  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, savings: [], hasLogo: false, delayed: false, range: false, countries: ["GLOBAL"], terms: null, instructions: null },
-  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, savings: [], hasLogo: false, delayed: true, range: false, countries: ["US"], terms: null, instructions: null },
+  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, savings: [{ min: 500, max: 9_999, discountBps: -150 }, { min: 10_000, max: 20_000, discountBps: 400 }], hasLogo: true, delayed: false, range: true, shielded: false, countries: ["US"], terms: "This card is redeemable in the U.S. only.\nIt cannot be exchanged for cash, except as required by law.\nLost or stolen cards are not replaced.", instructions: "1. Choose your groceries.\n2. Show the card\'s barcode at the till, or enter its number and PIN online." },
+  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, savings: [], hasLogo: false, delayed: false, range: false, shielded: false, countries: ["GLOBAL"], terms: null, instructions: null },
+  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, savings: [], hasLogo: false, delayed: true, range: false, shielded: false, countries: ["US"], terms: null, instructions: null },
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
@@ -223,6 +222,9 @@ const bitrefillStates = new WeakMap<World, BitrefillState>();
 
 /** Whether `draft` pays a gift card order by its address. */
 const isOrderDraft = (world: World, draft: number) => [states, ctxStates, cardsrelayStates, bitrefillStates].some((of) => of.get(world)?.drafts.has(draft));
+
+/** Whether CardsRelay orders can ask to be paid from Shielded, as the engine says (`SHIELDED_ON_MAINNET`, off). */
+const takesShielded = (world: World): boolean => world.launch.network.kind !== "mainnet";
 
 /** Throws the refusal `world.giftOrderRefusal` sets for this step of an order's payment. */
 function refuseOrder(world: World, at: "check" | "prepare" | "broadcast") {
@@ -611,7 +613,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     cardsrelay_gift_card_merchants: (_args, { world }) => {
       cardsrelayState(world);
-      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, values: [], min: null, max: null, savings: [], terms: null, instructions: null }));
+      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, shielded: takesShielded(world), values: [], min: null, max: null, savings: [], terms: null, instructions: null }));
     },
     cardsrelay_gift_card_logo: ({ merchantId }, { world }) => {
       cardsrelayState(world);
@@ -623,7 +625,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       if (!m) throw fail("This CardsRelay merchant is currently unavailable.");
       const less = world.cardsrelayDearerBps ?? 0;
       const savings = m.savings.map((s) => ({ ...s, discountBps: s.discountBps - less }));
-      return { ...m, discountBps: m.discountBps - less, savings, hasLogo: false, delayed: false };
+      return { ...m, shielded: takesShielded(world), discountBps: m.discountBps - less, savings, hasLogo: false, delayed: false };
     },
     cardsrelay_gift_card_open_claim: ({ orderId, card, host }, { world }) => {
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
@@ -631,7 +633,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       world.giftClaimOpened = host;
       return null;
     },
-    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents, discountBps: shown, network }, { world }) => {
+    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents, discountBps: shown, network: asked }, { world }) => {
       const s = cardsrelaySignedIn(world);
       const m = CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId);
       if (!m || !(m.values.includes(cents) || (m.min !== null && m.max !== null && cents >= m.min && cents <= m.max))) {
@@ -639,6 +641,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       const createdAt = Math.floor(Date.now() / 1000);
       const mainnet = world.launch.network.kind === "mainnet";
+      const network = takesShielded(world) ? asked : "core";
       const discountBps = (m.savings.find((s) => cents >= s.min && cents <= s.max) ?? m).discountBps - (world.cardsrelayDearerBps ?? 0);
       if (discountBps < shown) throw fail(CARDSRELAY_PRICE_CHANGED);
       const order: CardsRelayOrder & { walletId: string; paid: boolean } = {
@@ -651,7 +654,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         reason: null,
         network,
-        invoice: { address: network === "shielded" ? (mainnet ? MAINNET_SHIELDED_ADDRESS : SHIELDED_ADDRESS) : mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
+        invoice: { address: network === "shielded" ? SHIELDED_ADDRESS : mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
         country: m.countries[0] ?? null,

@@ -526,6 +526,10 @@ savings: Array<CardsRelaySaving>, hasLogo: boolean,
  */
 delayed: boolean, range: boolean,
 /**
+ * An order for it can ask to be paid from Shielded.
+ */
+shielded: boolean,
+/**
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */

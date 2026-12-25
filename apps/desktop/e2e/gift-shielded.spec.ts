@@ -98,9 +98,9 @@ async function piggy(page: Page, theme: Theme) {
   await page.getByLabel("Search merchants").fill("Market");
 }
 
-/** Testnet with CardsRelay on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. */
-async function cardsrelayOrder(page: Page, theme: Theme, duffs: number, price: string | null = null) {
-  await page.goto(fixtureUrl("funded", theme, "&network=testnet"));
+/** CardsRelay on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. */
+async function cardsrelayOrder(page: Page, theme: Theme, duffs: number, price: string | null = null, network: "testnet" | "mainnet" = "testnet") {
+  await page.goto(fixtureUrl("funded", theme, `&network=${network}`));
   await expect(page.getByTestId("sidebar-home")).toBeVisible();
   await page.getByTestId("sidebar-settings").click();
   await page.getByRole("checkbox", { name: "CardsRelay", exact: true }).check({ timeout: 3000 });
@@ -326,6 +326,19 @@ test("a card that takes both balances is still a Core order, funded from Shielde
   await expect(page.getByTestId("pay-confirm-address")).not.toContainText("tdash1z");
   await page.getByTestId("pay-confirm-details").click();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
+});
+
+test("on mainnet a card Shielded could pay whole is a Core order, funded from Shielded", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0, "200", "mainnet");
+  await expect(page.getByTestId("cardsrelay-refund-address")).not.toContainText("less the network fee");
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(page.getByTestId("pay-confirm-address")).not.toContainText("dash1z");
+  await confirm(page);
+  await expect.poll(() => made(page, ["unshield_to_core", "cardsrelay_gift_card_pay_shielded"])).toEqual(["unshield_to_core"]);
+  // The page asked for Core itself: the engine's own switch is not what stopped it.
+  expect(await made(page, ["shielded_send_quote"])).toEqual([]);
+  await reaches(page, 12_545_678);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
 });
 
 test("a small coin an earlier purchase left is not spent with what the move brings", async ({ page }) => {

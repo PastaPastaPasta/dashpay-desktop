@@ -119,6 +119,15 @@ struct StoredSession {
 }
 
 const PRICE_CHANGED: &str = "CardsRelay changed this order's price.";
+/// Whether an order on mainnet may be paid from Shielded, as one on testnet
+/// may. Off until a first order was paid that way there with real money. The
+/// page asks each listing (`CardsRelayMerchant::shielded`).
+const SHIELDED_ON_MAINNET: bool = false;
+
+fn takes_shielded(network: &DashNetwork) -> bool {
+    SHIELDED_ON_MAINNET || !matches!(network, DashNetwork::Mainnet)
+}
+
 const CARD_PRICE_CHANGED: &str = "CardsRelay changed this card's price. Check the new one and try again.";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
@@ -325,10 +334,20 @@ impl<'a> CardsRelayContext<'a> {
             .ok_or_else(|| fail("This CardsRelay order is unavailable."))
     }
 
+    /// The recorded refund address. One that can't be read counts as none, so
+    /// the next order records another: each order keeps its own.
     async fn kept_refund_address(&self) -> Result<Option<String>, AppError> {
         let rows = self.rows().await?;
-        let kept = rows.iter().find(|(key, _)| key == REFUND);
-        Ok(kept.and_then(|(_, sealed)| self.store.open_ctx(REFUND, sealed).ok()))
+        let Some((_, sealed)) = rows.iter().find(|(key, _)| key == REFUND) else {
+            return Ok(None);
+        };
+        Ok(self
+            .store
+            .open_ctx(REFUND, sealed)
+            .inspect_err(|e| {
+                tracing::warn!(wallet_id = %self.store.wallet(), code = e.code_str(), "the recorded CardsRelay refund address could not be read");
+            })
+            .ok())
     }
 
     async fn keep_refund_address(&self, address: &str) -> Result<(), AppError> {
@@ -621,6 +640,7 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             has_logo: logo.is_some(),
             delayed: entry.delayed(),
             range: entry.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("range")),
+            shielded: takes_shielded(session.network()),
             countries: works_in,
             terms: None,
             instructions: None,
@@ -691,7 +711,8 @@ pub(super) async fn cardsrelay_merchant(
         return Err(fail("This CardsRelay merchant is currently unavailable."));
     }
     let CatalogNotes { countries, terms, instructions } = notes_of(state, session.network(), &merchant_id).unwrap_or_default();
-    Ok(CardsRelayMerchant { countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
+    let shielded = takes_shielded(session.network());
+    Ok(CardsRelayMerchant { shielded, countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
 }
 
 pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -> CardsRelayMerchant {
@@ -746,6 +767,7 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         has_logo: false,
         delayed: false,
         range,
+        shielded: false,
         countries: Vec::new(),
         terms: None,
         instructions: None,
@@ -821,8 +843,9 @@ fn price_at(cents: u32, discount_bps: i32) -> u32 {
 /// listing now saves less than the `discount_bps` the user was shown, or the
 /// order costs more than that or gives neither its price nor that saving. Every refund of the order goes to this
 /// wallet: to its current receiving address, or for a shielded order to
-/// [`shielded_refund_address`]. An order that has none, or that CardsRelay
-/// takes no shielded payment for, is placed as a Core one, and says so. A lost answer or a busy server is
+/// [`shielded_refund_address`]. An order that has none, that is on mainnet
+/// ([`SHIELDED_ON_MAINNET`]), or that CardsRelay takes no shielded payment
+/// for, is placed as a Core one, and says so. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
 /// second order for it.
 pub(super) async fn cardsrelay_purchase(
@@ -852,8 +875,10 @@ pub(super) async fn cardsrelay_purchase(
     }
     let limit_cents = price_at(cents, discount_bps).min(price_at(cents, saving).max(cents));
     let own = match network {
-        CardsRelayNetwork::Core => None,
-        CardsRelayNetwork::Shielded => shielded_refund_address(&context).await?,
+        CardsRelayNetwork::Shielded if takes_shielded(context.session.network()) => {
+            shielded_refund_address(&context).await?
+        }
+        _ => None,
     };
     let (network, refund_address) = match own {
         Some(address) => (network, address),
