@@ -261,11 +261,12 @@ export const components = {
       short: "Pending",
       text: "This coin isn't spendable until the payment that sent it confirms.",
     },
-    /** In Send's list, the Status of a coin on the CoinJoin account: a payment from chosen coins doesn't
-     * take it, so it can't be ticked. "Fully mixed funds only" pays from those coins. */
+    /** In Send's list, the Status of a coin on the CoinJoin account, or for a payment to a Shielded address of any
+     * mixed coin: a payment from chosen coins doesn't take it, so it can't be ticked. "Fully mixed funds only" pays from those coins. */
     coinjoin: "CoinJoin coin",
     /** Someone else's payment, neither InstantSend-locked nor confirmed: only coin control spends
-     * it, and a payment from it confirms after it. The Status cell's word and its tooltip. */
+     * it, and a payment from it confirms after it. The Status cell's word and its tooltip. For a payment to
+     * a Shielded address the word alone, also of the wallet's own change: that payment doesn't take it. */
     notLocked: {
       short: "Not locked yet",
       text: "A payment from this coin waits for the payment that brought it to confirm.",
