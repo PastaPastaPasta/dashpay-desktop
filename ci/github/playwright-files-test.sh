@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the Playwright file selector's smoke, affected and full-suite invariants without a browser or network.
+# Tests the Playwright file selector's smoke, targeted and full-suite invariants without a browser or network.
 set -euo pipefail
 here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
 repo=$(git -C "$here/../.." rev-parse --show-toplevel)
@@ -39,12 +39,19 @@ printf 'changed\n' > apps/desktop/e2e/home.spec.ts
 printf 'new\n' > apps/desktop/e2e/new.spec.ts
 git add .
 git commit -qm change
-affected=$(cd apps/desktop && ../../ci/github/playwright-files.sh affected 1 1)
-[[ "$affected" == $'e2e/home.spec.ts\ne2e/new.spec.ts' ]] || {
-  echo "FAIL: affected set was '$affected'" >&2
+targeted=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 1 1)
+[[ "$targeted" == $'e2e/scenarios.spec.ts\ne2e/screens.spec.ts\ne2e/a11y.spec.ts\ne2e/home.spec.ts\ne2e/new.spec.ts' ]] || {
+  echo "FAIL: targeted set was '$targeted'" >&2
   exit 1
 }
-echo "ok: affected specs from apps/desktop"
+echo "ok: targeted specs plus smoke from apps/desktop"
+targeted_one=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 1 2)
+targeted_two=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 2 2)
+[[ "$targeted_one" == *e2e/scenarios.spec.ts* && "$targeted_one" == *e2e/screens.spec.ts* && "$targeted_two" != *e2e/scenarios.spec.ts* ]] || {
+  echo "FAIL: two-shard targeted split did not keep smoke on shard 1" >&2
+  exit 1
+}
+echo "ok: targeted two-shard split"
 
 mkdir -p "$work/fail/apps/desktop/e2e" "$work/fail/ci/github"
 cp "$selector" "$work/fail/ci/github/playwright-files.sh"

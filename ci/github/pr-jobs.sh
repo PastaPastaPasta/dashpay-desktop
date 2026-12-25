@@ -54,28 +54,30 @@ funds_tree='^rust/|^apps/desktop/src/api/|\.rs$'
 funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup|restore|recover|lock|secur|biometr|transfer|withdraw|shield|mix|protx|masternode|collateral|governance|top-?up|fund|pay|utxo|balance|credit|regist|asset|spend|amount|address|invit|tx|pin'
 # Renderer code can reach a funds flow from any file: only catalogs are exempt.
 copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
-# Stylesheets, fixture data, renderer dependencies and the test harness affect many screens. Their pull requests run
-# the full UI suite. A changed desktop spec runs by itself, and other renderer changes run a small smoke set.
+# Stylesheets, fixture data, screens and desktop specs run the smoke set plus the changed specs. The shared harness
+# and workflow files run the full UI suite. Other renderer changes run the smoke set.
 # The fee bounds and the tests that meter Platform against them (#2687), and the masternode withdrawal's copy of
 # Drive's destination rule (#2729).
 fee_paths='^rust/crates/dw-engine/src/masternodes/withdrawal/(drive\.rs|tests\.rs|tests/drive_)|^rust/crates/dw-engine/src/platform/(credit_costs\.rs|credit_transfer\.rs|withdrawal\.rs|shielded_pool\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
 guard_paths='^apps/desktop/(scripts/(check-bundle|fixture-sentinels)\.mjs$|scripts/guard-negative-control\.sh$|vite\.config\.ts$|src/fixture/)'
-lint=false rust=false renderer=false ui=false guard=false fees=false any=false full=false crates="" ui_mode=none
+lint=false rust=false renderer=false ui=false guard=false fees=false any=false full=false crates="" ui_mode=none ui_specs=0 ui_shards=1
 add_crate() { [[ " $crates " == *" $1 "* ]] || crates="$crates $1"; }
 set_ui_mode() {
   ui=true
   case $1 in
     full) ui_mode=full ;;
-    affected)
-      if [[ $ui_mode == none || $ui_mode == affected ]]; then ui_mode=affected; else ui_mode=full; fi ;;
+    targeted)
+      if [[ $ui_mode == none || $ui_mode == smoke || $ui_mode == targeted ]]; then ui_mode=targeted; else ui_mode=full; fi ;;
     smoke)
-      if [[ $ui_mode == none ]]; then ui_mode=smoke; elif [[ $ui_mode == affected ]]; then ui_mode=full; fi ;;
+      if [[ $ui_mode == none ]]; then ui_mode=smoke; elif [[ $ui_mode == targeted ]]; then ui_mode=targeted; fi ;;
   esac
 }
 ui_path_mode() {
   case $1 in
-    apps/desktop/src/styles/*|apps/desktop/src/fixture/*|apps/desktop/playwright.config.ts|apps/desktop/vite.config.ts|.github/workflows/ui.yml|.github/workflows/playwright.yml|ci/github/pr-jobs.sh|ci/github/playwright-files.sh)
+    apps/desktop/playwright.config.ts|apps/desktop/vite.config.ts|.github/workflows/ui.yml|.github/workflows/playwright.yml|ci/github/pr-jobs.sh|ci/github/playwright-files.sh)
       echo full ;;
+    apps/desktop/src/styles/*|apps/desktop/src/fixture/*|apps/desktop/src/screens/*)
+      echo targeted ;;
     apps/desktop/package.json|apps/desktop/pnpm-lock.yaml|apps/desktop/pnpm-workspace.yaml)
       if version_only "$1"; then return 1; else echo full; fi ;;
     apps/desktop/e2e/mobile/*.spec.ts|apps/desktop/e2e/*-snapshots/*) return 1 ;;
@@ -84,7 +86,7 @@ ui_path_mode() {
       if ! git cat-file -e "HEAD:$1" 2>/dev/null || [[ $1 == apps/desktop/e2e/visual.spec.ts || $1 == apps/desktop/e2e/layout-sweep.spec.ts ]]; then
         echo full
       else
-        echo affected
+        echo targeted
       fi ;;
     apps/desktop/e2e/*) echo full ;;
     apps/desktop/*) echo smoke ;;
@@ -111,7 +113,10 @@ while IFS= read -r -d '' f; do
     kind=funds rust=true renderer=true full=true
     set_ui_mode full
   fi
-  if [[ $kind != docs ]] && mode=$(ui_path_mode "$f"); then set_ui_mode "$mode"; fi
+  if [[ $kind != docs ]] && mode=$(ui_path_mode "$f"); then
+    set_ui_mode "$mode"
+    [[ $mode == targeted && $f == apps/desktop/e2e/*.spec.ts ]] && ui_specs=$((ui_specs + 1))
+  fi
   if [[ $f =~ $guard_paths ]]; then guard=true; fi
   if [[ $f =~ $fee_paths ]] || fee_lines "$f"; then fees=true; fi
   echo "$kind $f" >&2
@@ -120,10 +125,15 @@ if [[ $any == false ]]; then
   rust=true renderer=true guard=true
   set_ui_mode full
 fi
+if [[ $ui_mode == full ]]; then
+  ui_shards=4
+elif [[ $ui_mode == targeted && $ui_specs -ge 4 ]]; then
+  ui_shards=2
+fi
 [[ $any == true && $full == false ]] || crates=""
 [[ $rust == false ]] || lint=true
 # A new Platform revision can change what Platform charges (#2687).
 pin=$(git diff -U0 HEAD^1 HEAD -- rust/Cargo.toml rust/Cargo.lock)
 if grep -qE '^[-+].*github\.com/[^/"]+/platform["?]' <<< "$pin"; then fees=true; fi
-printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nui_mode=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
-  "$lint" "$rust" "$renderer" "$ui" "$ui_mode" "$guard" "${crates# }" "$fees"
+printf 'lint=%s\nrust=%s\nrenderer=%s\nui=%s\nui_mode=%s\nui_shards=%s\nguard=%s\ncrates=%s\nfees=%s\n' \
+  "$lint" "$rust" "$renderer" "$ui" "$ui_mode" "$ui_shards" "$guard" "${crates# }" "$fees"

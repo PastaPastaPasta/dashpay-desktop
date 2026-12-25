@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
 # Select the Chromium Playwright files for a workflow shard. Full runs assign files by descending byte size to the
-# currently lightest shard. That keeps large specs from landing together, while smoke and affected runs stay one job.
+# currently lightest shard. That keeps large specs from landing together, while smoke-plus-targeted runs stay small.
 set -euo pipefail
 
 mode=${1:?mode}
@@ -15,10 +15,20 @@ if [[ $mode == smoke ]]; then
   exit 0
 fi
 
-if [[ $mode == affected ]]; then
-  git -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
+if [[ $mode == targeted ]]; then
+  mapfile -t specs < <(git -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
     sed -n 's#^apps/desktop/##p' |
-    grep -vE '^(e2e/mobile/|e2e/layout-sweep\.spec\.ts$)' || true
+    grep -vE '^(e2e/mobile/|e2e/layout-sweep\.spec\.ts$)' || true)
+  if (( shard == 1 )); then
+    printf '%s\n' e2e/scenarios.spec.ts e2e/screens.spec.ts e2e/a11y.spec.ts
+  fi
+  if (( shards == 1 )); then
+    printf '%s\n' "${specs[@]}"
+  else
+    for i in "${!specs[@]}"; do
+      (( i % shards + 1 == shard )) && printf '%s\n' "${specs[i]}"
+    done
+  fi
   exit 0
 fi
 

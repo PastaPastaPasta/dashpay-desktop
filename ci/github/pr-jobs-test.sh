@@ -21,7 +21,7 @@ printf 'platform = { git = "https://github.com/o/platform", rev = "1" }\nserde =
 printf 'fn a() {}\n/// What the fee source keeps: the band.\n    bound: (1, 2),\nfn label() {}\n' > "$moves"
 echo x | tee apps/desktop/src/styles/app.css apps/desktop/src/screens/Home.tsx apps/desktop/src/api/generated/commands.ts docs/ci.md \
   apps/desktop/README.md apps/desktop/vite.config.ts \
-  apps/desktop/e2e/{home.spec.ts,axe.ts,mobile/{home.spec,phone}.ts,visual.spec.ts-snapshots/home.png} apps/desktop/playwright.config.ts \
+  apps/desktop/e2e/{home.spec.ts,axe.ts,spec-{1,2,3,4}.spec.ts,mobile/{home.spec,phone}.ts,visual.spec.ts-snapshots/home.png} apps/desktop/playwright.config.ts \
   docs/contracts/a.md ci/a.sh ci/github/{release-a,rustc-one-large}.sh .github/workflows/{ci,nightly}.yml \
   apps/desktop/src/fixture/{handlers.ts,vectors/a.json} docs/release/{NOTES.md,release-key.asc} rust/crates/dw-units/{src/lib.rs,data.md} \
   rust/crates/{dw-uri/testdata/link-corpus,dw-engine/tests/fixtures/mg07}/a \
@@ -75,28 +75,49 @@ expect_pair() {
   done
   echo "ok: $name"
 }
+expect_many_specs() {
+  local got line
+  git read-tree -u --reset "$base"
+  for file in apps/desktop/e2e/spec-{1,2,3,4}.spec.ts; do
+    echo y >> "$file"
+    git add -- "$file"
+  done
+  git update-ref HEAD "$(git commit-tree "$(git write-tree)" -p "$base" -m merge)"
+  if ! got=$("$here/pr-jobs.sh" 2> "$work/err"); then
+    echo "FAIL: four changed specs: $(tail -n 1 "$work/err")"
+    fail=1
+    return
+  fi
+  for want in ui=true ui_mode=targeted ui_shards=2; do
+    line=$(grep "^${want%%=*}=" <<< "$got")
+    line=${line// /_}
+    [[ $line == "$want" ]] || { echo "FAIL: four changed specs: expected $want, got $line"; fail=1; return; }
+  done
+  echo "ok: four changed specs use two targeted shards"
+}
 
 css=apps/desktop/src/styles/app.css pkg=apps/desktop/package.json engine=rust/crates/dw-engine
 expect "a document runs nothing" "rust=false lint=false renderer=false ui=false fees=false" docs/ci.md 's/x/y/'
 expect "a contract runs everything but the UI tests, for its reader" "rust=true lint=true renderer=true ui=false crates=dw-engine" docs/contracts/a.md 's/x/y/'
-expect "a screen runs the renderer job and the smoke UI tests" "rust=false renderer=true ui=true ui_mode=smoke" apps/desktop/src/screens/Home.tsx 's/x/y/'
+expect "a screen runs the targeted UI tests" "rust=false renderer=true ui=true ui_mode=targeted" apps/desktop/src/screens/Home.tsx 's/x/y/'
 expect "a desktop README runs no UI tests" "rust=false renderer=false ui=false ui_mode=none" apps/desktop/README.md 's/x/y/'
 expect "the Vite fixture configuration runs the full UI tests" "renderer=true ui=true ui_mode=full" apps/desktop/vite.config.ts 's/x/y/'
 expect "a generated binding tests dw-app and the smoke UI tests" "rust=true renderer=true ui=true ui_mode=smoke crates=dw-app" apps/desktop/src/api/generated/commands.ts 's/x/y/'
-expect "so do the fixture's handlers with the full UI suite" "rust=true ui=true ui_mode=full crates=dw-app" apps/desktop/src/fixture/handlers.ts 's/x/y/'
-expect "a vector tests both packages and the full UI suite" "rust=true lint=true ui=true ui_mode=full" apps/desktop/src/fixture/vectors/a.json 's/x/y/'
+expect "so do the fixture's handlers with targeted UI tests" "rust=true ui=true ui_mode=targeted crates=dw-app" apps/desktop/src/fixture/handlers.ts 's/x/y/'
+expect "a vector tests both packages with targeted UI tests" "rust=true lint=true ui=true ui_mode=targeted" apps/desktop/src/fixture/vectors/a.json 's/x/y/'
 expect "a pinned release key runs the Rust jobs" "rust=true lint=true" docs/release/release-key.asc 's/x/y/'
 expect "the release notes do not" "rust=false lint=false" docs/release/NOTES.md 's/x/y/'
-expect "a stylesheet runs the full UI tests" "rust=false renderer=true ui=true ui_mode=full" "$css" 's/x/y/'
-expect "a removed stylesheet does too" "renderer=true ui=true ui_mode=full" "$css" -
+expect "a stylesheet runs the targeted UI tests" "rust=false renderer=true ui=true ui_mode=targeted" "$css" 's/x/y/'
+expect "a removed stylesheet does too" "renderer=true ui=true ui_mode=targeted" "$css" -
 expect "a version bump in package.json does not" "renderer=true ui=false ui_mode=none" "$pkg" 's/"version": "1.0.0"/"version": "1.0.1"/'
 expect "a dependency in package.json does" "ui=true ui_mode=full" "$pkg" 's/"a": "1.0.0"/"a": "1.0.1"/'
 expect "so does a version bump with a dependency" "ui=true" "$pkg" 's/1\.0\.0/1.0.1/'
 expect "so does a nested version key" "ui=true" "$pkg" 's/    "a": "1.0.0"/    "version": "1.0.1"/'
 e2e=apps/desktop/e2e
-expect "a UI test runs its affected spec" "rust=false renderer=true ui=true ui_mode=affected" $e2e/home.spec.ts 's/x/y/'
-expect_pair "a renderer and affected spec run the full UI suite" "ui=true ui_mode=full" apps/desktop/src/screens/Home.tsx 's/x/y/' $e2e/home.spec.ts 's/x/y/'
-expect_pair "an affected spec and renderer run the full UI suite" "ui=true ui_mode=full" $e2e/home.spec.ts 's/x/y/' apps/desktop/src/screens/Home.tsx 's/x/y/'
+expect "a UI test runs targeted UI tests" "rust=false renderer=true ui=true ui_mode=targeted" $e2e/home.spec.ts 's/x/y/'
+expect_many_specs
+expect_pair "a renderer and spec run targeted UI tests" "ui=true ui_mode=targeted" apps/desktop/src/screens/Home.tsx 's/x/y/' $e2e/home.spec.ts 's/x/y/'
+expect_pair "a spec and renderer run targeted UI tests" "ui=true ui_mode=targeted" $e2e/home.spec.ts 's/x/y/' apps/desktop/src/screens/Home.tsx 's/x/y/'
 expect "a removed UI test runs the full suite" "ui=true ui_mode=full" $e2e/home.spec.ts -
 expect "so does a helper of theirs with the full suite" "ui=true ui_mode=full" $e2e/axe.ts 's/x/y/'
 expect "so does their configuration with the full suite" "ui=true ui_mode=full" apps/desktop/playwright.config.ts 's/x/y/'

@@ -174,13 +174,13 @@ A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-
 in `lint`, fails when Rust code names a file outside its package, as one string, that would not run its tests. It does not see
 a path put together from several strings.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
-workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and
-`playwright.config.ts`, but not the phone specs, `e2e/mobile/*.spec.ts`, or the screenshot baselines, which this suite does not read). Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
-`"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
-name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
-`pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
-per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
+`ui-playwright` uses a targeted one-shard run for styles, fixture code, screens and changed desktop specs. The targeted
+run includes the smoke specs and the changed specs, and uses two shards when four or more desktop specs changed.
+Ordinary renderer changes use the one-shard smoke run. The full four-shard run is reserved for the shared harness
+(`playwright.config.ts`, `vite.config.ts`, dependencies, shared `e2e/` helpers, the UI and Playwright workflows, the
+classifier and selector scripts, or a removed or renamed spec). Phone specs and screenshot baselines do not trigger
+this desktop suite. A pull request that changes no UI still runs none. **Restore full per-PR CI on funds paths before RC
+(11-30) / 1.0** by setting `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) to `"true"`.
 The result job, "Rust tests (Linux)", runs on every pull request, last and on a light runner. It fails unless each of
 the other required `ci.yml` jobs that the change needs passed, so it is red too when only `changes`, `lint` or
 `desktop-renderer` is. "Drafts" says why.
@@ -506,9 +506,9 @@ scripts/atspi-walk-docker.sh OUT  # the screen-reader check (AT-SPI names), buil
 files by descending size to the currently lightest shard, then run four shards (`Playwright / shard 1 of 4` .. `4 of
 4`, `timeout-minutes: 60` each). `Playwright / report` merges their blob reports into the one HTML report of the
 `ui-playwright` artifact, with all shards' `test-results/`. The required check `UI tests (Playwright, axe)` fails unless
-the selected suite passed. On a pull request, a changed desktop spec runs as an affected-spec check, ordinary renderer
-changes run the smoke specs (`scenarios`, `screens`, `a11y`), and layout, fixture, dependency or UI-CI changes run all
-four shards. A pull request that changes no UI passes without running them. Main runs that select Playwright and
+the selected suite passed. On a pull request, targeted changes run the smoke specs (`scenarios`, `screens`, `a11y`) plus
+the changed desktop specs, ordinary renderer changes run the smoke specs alone, and shared harness changes run all four
+shards. A pull request that changes no UI passes without running them. Main runs that select Playwright and
 dispatches call the full four-shard suite, and the four-hourly main schedule keeps post-merge coverage when no merge
 follows. WebKit
 and visual baselines remain nightly coverage.
