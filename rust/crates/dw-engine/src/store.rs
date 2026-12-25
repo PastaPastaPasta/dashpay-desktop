@@ -53,12 +53,28 @@ pub(crate) struct WalletStore {
     /// barrier, then at the second, before it reaches the persister.
     #[cfg(test)]
     pub(crate) hold_store: std::sync::Mutex<Option<StoreHold>>,
+    /// Tests: the next store of an asset lock stops there for good, for a
+    /// process that is killed (H-03).
+    #[cfg(test)]
+    pub(crate) hold_lock: std::sync::Mutex<Option<(LockHold, Arc<crate::coins::TestPause>)>>,
 }
 
 type SweepCommitted = dyn Fn(WalletId, &[dashcore::OutPoint]) + Send + Sync;
 
 #[cfg(test)]
 pub(crate) type StoreHold = (StoreFailure, Arc<(std::sync::Barrier, std::sync::Barrier)>);
+
+/// Where [`WalletStore::hold_lock`] holds the store of an asset lock.
+#[cfg(test)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum LockHold {
+    /// Before the dispatch journal records it.
+    Signed,
+    /// Between the journal's record and `wallet.sqlite`'s row.
+    Recorded,
+    /// Once both have it.
+    Stored,
+}
 
 #[cfg(test)]
 pub(crate) type StoreFailure = Box<dyn Fn(&PlatformWalletChangeSet) -> bool + Send>;
@@ -90,6 +106,8 @@ impl WalletStore {
             on_register: Default::default(),
             #[cfg(test)]
             hold_store: Default::default(),
+            #[cfg(test)]
+            hold_lock: Default::default(),
         }
     }
 
@@ -275,6 +293,23 @@ impl PlatformWalletPersistence for WalletStore {
             }
             return Err(PersistenceError::LockPoisoned);
         }
+        #[cfg(test)]
+        let hold_lock = {
+            let locks = (changeset.asset_locks.as_ref()).is_some_and(|c| !c.asset_locks.is_empty());
+            move |at: LockHold| {
+                let mut held = self.hold_lock.lock().unwrap();
+                if locks && held.as_ref().is_some_and(|(hold, _)| *hold == at) {
+                    let (_, pause) = held.take().unwrap();
+                    drop(held);
+                    pause.mark_reached();
+                    loop {
+                        std::thread::park();
+                    }
+                }
+            }
+        };
+        #[cfg(test)]
+        hold_lock(LockHold::Signed);
         // The wallet as the call began: a removal (and a reimport) that
         // overtakes the record below leaves it unjournaled.
         let epoch = self.tap.epoch(WalletId(wallet_id));
@@ -284,6 +319,8 @@ impl PlatformWalletPersistence for WalletStore {
         if let Some(classified) = &classified {
             self.tap.note_signed(WalletId(wallet_id), classified);
         }
+        #[cfg(test)]
+        hold_lock(LockHold::Recorded);
         #[cfg(test)]
         let registered = changeset.wallet_metadata.is_some();
         let core = changeset.core.is_some();
@@ -361,6 +398,8 @@ impl PlatformWalletPersistence for WalletStore {
             }
             return Err(e);
         }
+        #[cfg(test)]
+        hold_lock(LockHold::Stored);
         self.forks.after_store(wallet_id, mined);
         if swept && let Some(notify) = self.sweep_committed.get() {
             notify(WalletId(wallet_id), &released);

@@ -71,6 +71,7 @@ export const RecoveryPhraseSheet = screen(() => import("../screens/RecoveryPhras
 export const UnsentSheet = screen(() => import("../screens/pay/UnsentSheet"), "UnsentSheet");
 export const SavedLinksSheet = screen(() => import("../screens/SavedLinks"), "SavedLinksSheet");
 export const ForgotPassphraseSheet = screen(() => import("../screens/ForgotPassphrase"), "ForgotPassphraseSheet");
+export const StartOverSheet = screen(() => import("../screens/StartOver"), "StartOverSheet");
 // Rendered from the start and shown only once an update waits for a restart: its chunk loads at the
 // first render, beside the entry chunk rather than in it.
 export const UpdateRestartNotice = screen(() => import("../screens/settings/Updates"), "UpdateRestartNotice");

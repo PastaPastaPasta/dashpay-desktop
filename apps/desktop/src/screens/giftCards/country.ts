@@ -1,9 +1,9 @@
 import { useSyncExternalStore } from "react";
-import { systemRegionLocale } from "../../i18n";
-import { SUPPORTED_COUNTRIES } from "./model";
+import { currentLanguage, systemRegionLocale, useT } from "../../i18n";
+import { ANYWHERE, SUPPORTED_COUNTRIES } from "./model";
 
-/** The country whose gift cards Bitrefill lists (CTX and PiggyCards sell US cards only): the
- * system's region when supported, else the US; chosen in the Stores filters, kept for the run. */
+/** The country whose gift cards Stores lists: the system's region when supported, else the US;
+ * chosen in the Stores filters, kept for the run. */
 let country: string = (() => {
   try {
     const region = new Intl.Locale(systemRegionLocale() ?? "en-US").region;
@@ -28,4 +28,21 @@ export function useGiftCountry(): string {
     () => country,
     () => country,
   );
+}
+
+/** A country's name in the app's language, else in English; `null` for one the app doesn't know. */
+export function countryName(code: string, language: string): string | null {
+  const known = SUPPORTED_COUNTRIES.find((c) => c.code === code);
+  if (!known) return null;
+  try {
+    return new Intl.DisplayNames([language], { type: "region", fallback: "none" }).of(code) ?? known.name;
+  } catch {
+    return known.name;
+  }
+}
+
+/** Names where a card works: its country, or "Worldwide". */
+export function useCardCountryName(): (code: string | null) => string | null {
+  const t = useT();
+  return (code) => (code === null ? null : code === ANYWHERE ? t("giftCards.worldwide") : countryName(code, currentLanguage().tag));
 }

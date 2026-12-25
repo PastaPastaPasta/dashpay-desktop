@@ -57,6 +57,98 @@ export function SwitchInput(input: Omit<ComponentProps<"input">, "type" | "role"
   return <input type="checkbox" {...input} {...(compact && { role: "switch", "aria-checked": Boolean(input.checked) })} />;
 }
 
+/** The smallest a balance is drawn in Home's one-line strip, in px. */
+const STRIP_SMALLEST = 11;
+
+/** Home's balances side by side on a short phone (compact-design.css, "a short phone's Home"): where their amounts are
+ * wider than the line, all step down together until they fit (`--strip-fit`), so none is cut or drawn over its
+ * neighbour; where they would get too small to read, the last one takes a line of its own (`data-wraps`). */
+export function useStripFit(strip: RefObject<HTMLElement | null>, drawn: boolean) {
+  // What the last fit was for: with the same words in the same room it still holds, and measuring again would unwrap the
+  // strip for a moment, which can move a page scrolled to its end.
+  const fitted = useRef("");
+  useLayoutEffect(() => {
+    const el = strip.current;
+    if (!el || !drawn || typeof ResizeObserver === "undefined") return;
+    const fit = () => {
+      const now = [el.clientWidth, getComputedStyle(el).fontSize, getComputedStyle(el).flexDirection, el.childElementCount, el.textContent].join("|");
+      if (now === fitted.current && el.scrollWidth <= el.clientWidth) return;
+      fitted.current = now;
+      el.style.removeProperty("--strip-fit");
+      delete el.dataset.wraps;
+      if (getComputedStyle(el).flexDirection !== "row") return;
+      const full = el.querySelector(".breakdown-amount");
+      const most = full ? parseFloat(getComputedStyle(full).fontSize) : 0;
+      const fits = () => el.scrollWidth <= el.clientWidth;
+      for (let size = most - 1; !fits() && size >= STRIP_SMALLEST; size--) el.style.setProperty("--strip-fit", String(size / most));
+      if (fits()) return;
+      el.style.removeProperty("--strip-fit");
+      el.dataset.wraps = "";
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    for (const box of [el, ...el.children]) seen.observe(box);
+    return () => seen.disconnect();
+  });
+}
+
+/** The smallest a shortcut's name is drawn on a phone, in px. */
+const TITLE_SMALLEST = 11;
+
+/** How much larger two lines must let a row's names be, in px, to be worth more than one. */
+const TITLE_WORTH_WRAPPING = 2;
+
+/** A phone's row of shortcuts, each name on one line under its glyph: where one is wider than its tile, the row's names
+ * step down together until all are whole (`--title-fit`). Where that makes them too small, or much smaller than two lines
+ * would, they may take a second line, at a space or a syllable (`data-wraps="words"`). Only a word too long for both is
+ * broken anywhere (`"anywhere"`): no shipped name is. */
+export function useTitleFit(row: RefObject<HTMLElement | null>, drawn: boolean) {
+  const fitted = useRef("");
+  useLayoutEffect(() => {
+    const el = row.current;
+    if (!el || !drawn || typeof ResizeObserver === "undefined") return;
+    const titles = [...el.querySelectorAll<HTMLElement>(".shortcut-title")];
+    // Laid-out sizes, in fractions of a px: a tile is seldom a whole number wide, and a slot being dragged is drawn larger.
+    const px = (value: string) => parseFloat(value) || 0;
+    const fits = () =>
+      titles.every((title) => {
+        const tile = getComputedStyle(title.parentElement!);
+        const room = px(tile.width) - px(tile.paddingInlineStart) - px(tile.paddingInlineEnd) - px(tile.borderInlineStartWidth) - px(tile.borderInlineEndWidth);
+        const { width, height, lineHeight } = getComputedStyle(title);
+        return px(width) <= room + 0.1 && px(height) < 2.5 * px(lineHeight);
+      });
+    const fit = () => {
+      const now = [el.clientWidth, getComputedStyle(document.documentElement).fontSize, ...titles.map((title) => title.textContent)].join("|");
+      if (titles.length === 0 || (now === fitted.current && fits())) return;
+      fitted.current = now;
+      el.style.removeProperty("--title-fit");
+      delete el.dataset.wraps;
+      const most = parseFloat(getComputedStyle(titles[0]).fontSize);
+      /** The largest size at which all fit, as the row now lays them out; `null` where none does. */
+      const largest = () => {
+        el.style.removeProperty("--title-fit");
+        for (let size = most; ; size = Math.max(size - 1, TITLE_SMALLEST)) {
+          if (size < most) el.style.setProperty("--title-fit", String(size / most));
+          if (fits()) return size;
+          if (size <= TITLE_SMALLEST) return null;
+        }
+      };
+      const one = largest();
+      if (one === most) return;
+      el.dataset.wraps = "words";
+      const two = largest();
+      if (one !== null && (two === null || two - one <= TITLE_WORTH_WRAPPING)) {
+        delete el.dataset.wraps;
+        el.style.setProperty("--title-fit", String(one / most));
+      } else if (two === null) el.dataset.wraps = "anywhere";
+    };
+    fit();
+    const seen = new ResizeObserver(fit);
+    for (const box of [el, ...titles]) seen.observe(box);
+    return () => seen.disconnect();
+  });
+}
+
 /** A phone row's text at large sizes (C2-32), from its title's and value's own text (so the choice
  * never flips back): a value that does not fit beside its title, or is wider than the 55% of the row
  * a value beside it may take (compact-list.css), goes under it, whole (`data-value-under`); a row

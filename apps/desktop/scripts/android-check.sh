@@ -25,7 +25,7 @@ fi
 [ -n "$NDK_HOME" ] && [ -d "$NDK_HOME" ] || { echo "no NDK under $ANDROID_HOME/ndk; set NDK_HOME" >&2; exit 1; }
 bin=$(find "$NDK_HOME/toolchains/llvm/prebuilt" -mindepth 2 -maxdepth 2 -name bin -type d | head -n 1)
 sysroot=$(dirname "$bin")/sysroot
-api=24
+api=29
 env_triple=${triple//-/_}
 export "CC_${env_triple}=$bin/${triple}${api}-clang"
 export "CXX_${env_triple}=$bin/${triple}${api}-clang++"

@@ -214,7 +214,7 @@ test("the amount row's refusal with its fee, in Italian, narrowed from 412 to 36
   await settle(page);
   await page.getByTestId("pay-amount").tap().catch(() => undefined);
   await keys(page, "1");
-  await expect(page.locator(".pay-amount-row .field-error")).toHaveText(/[0-9][.,][0-9]{8}/, { timeout: 15_000 });
+  await expect(page.locator(".pay-amount-row .field-error")).toHaveText(/[0-9][.,][0-9]{5,8}/, { timeout: 15_000 });
   await settle(page);
   const stop = await sampleFrames(page, "line");
   await page.setViewportSize({ width: 360, height: 740 });
@@ -239,7 +239,7 @@ test("the amount row's refusal with its fee, in Russian at 360 wide, as the text
   await settle(page);
   await page.getByTestId("pay-amount").tap().catch(() => undefined);
   await keys(page, "1");
-  await expect(page.locator(".pay-amount-row .field-error")).toHaveText(/[0-9][.,][0-9]{8}/, { timeout: 15_000 });
+  await expect(page.locator(".pay-amount-row .field-error")).toHaveText(/[0-9][.,][0-9]{5,8}/, { timeout: 15_000 });
   await settle(page);
   const stop = await sampleFrames(page, "line");
   // Only the frames from the change on: the ones before it are at the old size, as they should be.

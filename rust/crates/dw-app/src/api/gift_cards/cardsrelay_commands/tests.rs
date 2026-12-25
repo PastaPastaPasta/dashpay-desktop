@@ -180,6 +180,7 @@ fn wallet_with(base: Url, order: bool, created_at: u64) -> (Demo, WalletId, [u8;
                     txid: None,
                     payment_unknown: false,
                     refund_address: None,
+                    country: None,
                     created_at,
                     expires_at: created_at + 1800,
                 },
@@ -653,6 +654,37 @@ fn an_unreadable_catalogue_entry_is_skipped() {
     let (demo, _wallet, _) = wallet(base, false);
     let merchants = block(cardsrelay_merchants(&demo.state())).unwrap();
     assert_eq!(merchants.iter().map(|m| m.id.as_str()).collect::<Vec<_>>(), vec!["a-fixed"]);
+    server.join().unwrap();
+}
+
+#[test]
+fn a_listing_says_where_it_works_and_its_order_keeps_it() {
+    let entry = |id: &str, countries: serde_json::Value| {
+        json!({ "id": id, "name": id, "enabled": true, "currency": "USD", "countries": countries })
+    };
+    let catalog = json!([
+        entry(MERCHANT, json!(["global"])),
+        entry("us-fixed", json!(["US", "us"])),
+        entry("two-fixed", json!(["ES", "PT", "nowhere"])),
+        entry("unsaid-fixed", json!(null)),
+        entry("odd-fixed", json!("US")),
+    ]);
+    let (base, server) = mock(vec![
+        ok(catalog.to_string()),
+        listing(500),
+        (200, format!("{ECHO}{}", json!({ "paymentFiatAmount": "9.50" }))),
+    ]);
+    let (demo, wallet, _) = wallet(base, false);
+    let state = demo.state();
+    let merchants = block(cardsrelay_merchants(&state)).unwrap();
+    let countries: Vec<Vec<String>> = merchants.into_iter().map(|m| m.countries).collect();
+    assert_eq!(countries, vec![vec!["GLOBAL"], vec!["US"], vec!["ES", "PT"], vec![], vec![]]);
+    let here = block(state.session_and_epoch()).unwrap().0.network().clone();
+    assert_eq!(country_of(&state, &here, "us-fixed").as_deref(), Some("US"));
+    assert_eq!(country_of(&state, &here, "two-fixed"), None, "no single country to name");
+    assert_eq!(country_of(&state, &DashNetwork::Mainnet, "us-fixed"), None, "another network's catalogue says nothing here");
+    let order = block(cardsrelay_purchase(&state, &wallet.to_string(), MERCHANT.into(), "Mock".into(), 1000)).unwrap();
+    assert_eq!(order.country.as_deref(), Some("GLOBAL"));
     server.join().unwrap();
 }
 

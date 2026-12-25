@@ -72,6 +72,8 @@ plutil -replace CFBundleVersion -string "$code" "$app/Info.plist"
 exe=$(plutil -extract CFBundleExecutable raw "$app/Info.plist")
 id=$(plutil -extract CFBundleIdentifier raw "$app/Info.plist")
 [[ "$id" == org.dash.wallet.mobile ]] || { echo "::error::ios-release-build: bundle id $id, not org.dash.wallet.mobile" >&2; exit 1; }
+min=$(plutil -extract MinimumOSVersion raw "$app/Info.plist")
+[[ "$min" == 18.0 ]] || { echo "::error::ios-release-build: MinimumOSVersion is $min, not 18.0" >&2; exit 1; }
 archs=$(lipo -archs "$app/$exe")
 [[ "$archs" == arm64 ]] || { echo "::error::ios-release-build: $exe is for '$archs', not arm64 alone" >&2; exit 1; }
 grep -aqF "$version" "$app/$exe" || { echo "::error::ios-release-build: $exe does not carry version $version" >&2; exit 1; }

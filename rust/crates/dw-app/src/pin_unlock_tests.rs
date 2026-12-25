@@ -3409,6 +3409,36 @@ fn an_invalidated_pin_is_set_again_with_the_biometric_and_only_then() {
     );
 }
 
+/// The screen that says a wallet is lost tells of deleting the app: a biometric item the store can't
+/// answer for just now may still open it.
+#[test]
+fn a_wallet_is_not_lost_while_its_biometric_item_cannot_be_read() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, seal) = pin_wallet_with_biometric(&store, &clock, false);
+    store.invalidated.lock().unwrap().push(seal);
+    let biometric = (pin_entries(&store).into_iter())
+        .find(|l| l.starts_with("dw-biounlock-pin-"))
+        .unwrap();
+    let lost_and_biometric = || {
+        let status = demo.ok("device_unlock_status", json!({}));
+        (status["keyLost"].clone(), status["biometricUnlock"].clone())
+    };
+    store.unreadable.lock().unwrap().push(biometric.clone());
+    assert_eq!(lost_and_biometric(), (json!(false), json!(false)));
+    store.unreadable.lock().unwrap().clear();
+    assert_eq!(lost_and_biometric(), (json!(false), json!(true)));
+    // Nor while the file that names the item can't be read.
+    let index = session_dir(&demo).join("pin-biometric.json");
+    let aside = index.with_extension("aside");
+    std::fs::rename(&index, &aside).unwrap();
+    std::fs::create_dir(&index).unwrap();
+    assert_eq!(lost_and_biometric(), (json!(false), json!(false)));
+    std::fs::remove_dir(&index).unwrap();
+    std::fs::rename(&aside, &index).unwrap();
+    store.entries.lock().unwrap().remove(&biometric);
+    assert_eq!(lost_and_biometric(), (json!(true), json!(false)));
+}
+
 #[test]
 fn a_gone_seal_deletes_the_biometric_item_only_on_a_backed_up_wallet() {
     // Never backed up: the PIN can't open it, nothing goes, the biometric opens it and can set

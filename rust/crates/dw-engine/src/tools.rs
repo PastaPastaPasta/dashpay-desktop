@@ -813,7 +813,8 @@ impl NetworkSession {
     /// the next start goes on from there. Does not wait for it.
     pub fn keep_rescan_progress(&self) {
         if let Ok(live) = self.live() {
-            live.replay.note(crate::replay_record::ReplayNote::Catchup);
+            live.replay
+                .note(crate::replay_record::ReplayNote::Catchup(None));
         }
     }
 

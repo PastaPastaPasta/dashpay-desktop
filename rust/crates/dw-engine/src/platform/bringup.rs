@@ -238,9 +238,8 @@ struct Look {
 }
 
 impl Look {
-    fn new(nth: u32, at_sync: bool) -> Self {
-        let pause = super::runtime::startup_retry_pause(nth);
-        let at = tokio::time::Instant::now() + pause;
+    fn new(platform: &super::runtime::PlatformRuntime, nth: u32, at_sync: bool) -> Self {
+        let at = tokio::time::Instant::now() + platform.look_pause(nth);
         Self { nth, at, at_sync }
     }
 
@@ -263,7 +262,10 @@ impl Looks {
         at_sync: bool,
     ) {
         for id in ids {
-            let look = self.0.remove(&id).unwrap_or_else(|| Look::new(1, at_sync));
+            let look = self
+                .0
+                .remove(&id)
+                .unwrap_or_else(|| Look::new(platform, 1, at_sync));
             if platform.startup_of(&id).is_some_and(|s| look.wanted(&s)) {
                 self.0.insert(id, look);
             }
@@ -272,9 +274,9 @@ impl Looks {
 
     /// Wallet `id` is brought up anew: from the first pause again, not the
     /// one it had before it was closed.
-    pub(super) fn restart(&mut self, id: &WalletId) {
+    pub(super) fn restart(&mut self, platform: &super::runtime::PlatformRuntime, id: &WalletId) {
         if let Some(look) = self.0.get_mut(id) {
-            *look = Look::new(1, look.at_sync);
+            *look = Look::new(platform, 1, look.at_sync);
         }
     }
 
@@ -298,7 +300,7 @@ impl Looks {
         let now = tokio::time::Instant::now();
         let due = self.0.iter_mut().filter(|(_, look)| look.at <= now);
         due.map(|(id, look)| {
-            *look = Look::new(look.nth + 1, look.at_sync);
+            *look = Look::new(platform, look.nth + 1, look.at_sync);
             *id
         })
         .collect()
@@ -696,7 +698,7 @@ impl NetworkSession {
                 PlatformSignal::ContactAccountsQueued(id) => (vec![id], Job::Drain),
                 PlatformSignal::WalletAdded(id) | PlatformSignal::Readmit(id) => {
                     admitted.insert(id, this.platform.stamp());
-                    looks.restart(&id);
+                    looks.restart(&this.platform, &id);
                     // Its open contests are adopted at once.
                     contests_at = Some(contests_floor.max(Instant::now()));
                     (vec![id], Job::BringUp)
@@ -781,6 +783,17 @@ impl NetworkSession {
             self.kick_names_check(id, epoch);
         }
         true
+    }
+
+    /// [`Self::start_spv`] for a test whose DAPI address answers nothing: the
+    /// library's identity discovery fails at once, then waits 3 s and 8 s to
+    /// ask again, before SPV starts. A bring-up cut short ends as that one
+    /// does, `PartialNoIdentity`. The cap holds for every later bring-up of
+    /// the session, so this is not for a test whose Platform answers later.
+    #[cfg(test)]
+    pub(crate) async fn start_spv_unreachable(self: &Arc<Self>) -> Result<(), EngineError> {
+        *guard(&self.platform.platform_budget) = Some(Duration::from_millis(200));
+        self.start_spv().await
     }
 
     /// One shielded sync pass while the loops run
@@ -1043,6 +1056,8 @@ impl NetworkSession {
             Ok(keys) => {
                 self.start_recovery_phase(id, restore).await;
                 let left = deadline.saturating_duration_since(Instant::now());
+                #[cfg(test)]
+                let left = guard(&self.platform.platform_budget).map_or(left, |b| left.min(b));
                 self.run_subsystems(manager, id, left, keys.as_ref(), lock.locks)
                     .await
             }

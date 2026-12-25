@@ -1314,6 +1314,15 @@ impl NetworkSession {
             session: Arc::downgrade(&session),
         });
         session.leases.install_tracked(tracked.clone());
+        let weak = Arc::downgrade(&session);
+        let _ = session.leases.tip_time.set(Box::new(move || {
+            let session = weak.upgrade()?;
+            let tracker = session.hub.tracker();
+            Some((
+                tracker.last_tip_time()?,
+                tracker.current_tip_time().is_some(),
+            ))
+        }));
         // The persister's tap clears the shielded spend markers (DEC-1057).
         if let Ok(live) = session.live() {
             live.store.install_leases(&session.leases);
@@ -1329,6 +1338,7 @@ impl NetworkSession {
         session.attach_defeat_resweep();
         session.attach_held_refresh();
         session.attach_lock_rerun();
+        session.watch_unsent_fundings();
         let mut unstored_locks = Vec::new();
         if let Ok(live) = session.live() {
             for wallet in live.store.unloaded().into_iter().map(WalletId) {

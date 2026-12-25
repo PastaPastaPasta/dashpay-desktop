@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { fixtureUrl } from "../helpers";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { fromMore, leaveAndReturn, openPhone, tab, tapPin } from "./phone";
 
@@ -349,26 +350,31 @@ test("a sync that goes on shows the chip's syncing form after about a second", a
   await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
 });
 
-test("a Home that opens while its wallet syncs shows the chip's syncing form only after a second", async ({ page }) => {
+test("a Home that opens while its wallet syncs shows the chip's syncing form only after a second", async ({ page }, info) => {
+  // The page's time stands still but for the steps taken here: how long a busy browser takes to draw Home counts for
+  // nothing. The app's delay is 1,000 ms from there (app/lateSyncing.ts).
+  const step = 20;
+  await page.clock.install({ time: new Date("2026-12-01T10:00:00Z") });
+  await page.clock.pauseAt(new Date("2026-12-01T11:00:00Z"));
+  // Every change of the page, so that a chip that only flashes counts too.
   await page.addInitScript(() => {
-    const w = window as unknown as { __homeAt: number | null; __chipAt: number | null };
-    w.__homeAt = null;
-    w.__chipAt = null;
-    const look = () => {
-      if (w.__homeAt === null && document.querySelector('[data-testid="hero"]')) w.__homeAt = performance.now();
-      if (w.__chipAt === null && document.querySelector('[data-testid="hero-sync"]')) w.__chipAt = performance.now();
-      requestAnimationFrame(look);
-    };
-    requestAnimationFrame(look);
+    const w = window as unknown as { __chip: boolean };
+    w.__chip = false;
+    new MutationObserver(() => {
+      if (document.querySelector('[data-testid="hero-sync"]')) w.__chip = true;
+    }).observe(document, { childList: true, subtree: true });
   });
-  await openPhone(page, "empty-syncing");
-  await expect(page.getByTestId("hero-sync")).toContainText("Syncing");
-  await page.waitForFunction(() => (window as unknown as { __chipAt: number | null }).__chipAt !== null);
-  const { homeAt, chipAt } = await page.evaluate(() => {
-    const w = window as unknown as { __homeAt: number; __chipAt: number };
-    return { homeAt: w.__homeAt, chipAt: w.__chipAt };
-  });
-  expect(chipAt - homeAt).toBeGreaterThan(900);
+  await page.goto(fixtureUrl("empty-syncing", "light", `&device=${info.project.name.startsWith("android") ? "android" : "ios"}`));
+  const hero = page.getByTestId("hero");
+  await expect(async () => {
+    if (!(await hero.count())) await page.clock.runFor(step);
+    expect(await hero.count()).toBe(1);
+  }, "Home opens").toPass({ intervals: [20], timeout: 20_000 });
+  const chip = page.getByTestId("hero-sync");
+  await page.clock.runFor(1_000 - 2 * step);
+  expect(await page.evaluate(() => (window as unknown as { __chip: boolean }).__chip), "before a second").toBe(false);
+  await page.clock.runFor(3 * step);
+  await expect(chip, "after a second").toContainText("Syncing");
 });
 
 test("before any unlock, the locked phone holds nothing of the wallet", async ({ page }) => {

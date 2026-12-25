@@ -292,6 +292,8 @@ function useDexSellDraft(walletId: string, locked: boolean, reviewed: ReviewedSe
   }), [expiresAt, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly, attempt, finishPayment, lockedForPayment, walletId]);
 }
 
+const sayNotOpened = () => showToast(tNow("activity.detail.explorerFailed"));
+
 /** An address or transaction id: one line on a phone (AddressLine), as typed on a computer. */
 function DexAddress({ value, testId }: { value: string | null | undefined; testId?: string }) {
   const compact = useCompact();
@@ -1148,7 +1150,7 @@ export function SellFlow({
   const caption = useMemo(() => display({ unit: "dash", decimalDigits }, network), [decimalDigits, network]);
   const units = useExternalUnits({ unit, shown: dash, caption, pricing, assetReady, available: funds.available, pending, discreet, catalogPending, isMainnet: true });
   /** A balance as From shows it: nothing while balances are hidden. */
-  const held = (balance: number) => (discreet ? null : shown.phone ? `${shown.brief(balance)} ${shown.name}` : shown.withUnit(balance));
+  const held = (balance: number) => (discreet ? null : shown.briefWithUnit(balance));
   const duffs = exactOutput ? null : dashStringToDuffs(amountText);
   const debouncedAmount = useDebounced(amountText.trim(), 350);
   const isMaxInput = !exactOutput && maxInput?.text === amountText;
@@ -1429,7 +1431,7 @@ export function SellFlow({
                   value: unit === "fiat" ? fiatText : amountText,
                   shownError: amountProblem,
                   maxError: maxProblem,
-                  secondary: formatExternalSecondary(estimatedDuffs, unit, dash, { ...pricing, assetPriceUsd: null }, b.locale),
+                  secondary: formatExternalSecondary(estimatedDuffs, unit, caption, { ...pricing, assetPriceUsd: null }, b.locale),
                   maxDisabled: preview || !asset || asset.halted || locked || wallet.watchOnly || max.isPending,
                   onChange: editAmount,
                   onMax: fillMax,
@@ -2248,7 +2250,7 @@ function BuyProgressCard({
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
         <div className="dex-actions-end">
           {order?.explorerUrl && (
-            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!)}>
+            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!).catch(sayNotOpened)}>
               {t("dex.order.openExplorer")}
             </DashButton>
           )}
@@ -2572,7 +2574,7 @@ function SellProgressCard({
         <DashButton variant="tintedGray" onClick={onBack}>{t("dex.order.close")}</DashButton>
         <div className="dex-actions-end">
           {order.explorerUrl && (
-            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!)}>
+            <DashButton variant="plainBlue" size="small" onClick={() => void b.dexOpenExplorer(order.explorerUrl!).catch(sayNotOpened)}>
               {t("dex.order.openExplorer")}
             </DashButton>
           )}

@@ -59,18 +59,18 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
   });
   await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
   await page.getByTestId("pay-frequent-chip").first().click();
-  await expect(page.getByText("Available: 0.50000000 tDASH")).toBeVisible();
+  await expect(page.getByText("Available: 0.50 tDASH")).toBeVisible();
   await page.getByTestId("pay-amount").fill("0.8");
   const reason =
-    "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+    "The amount exceeds the 0.50 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
   await expect(page.locator(".field-error")).toHaveText(reason);
   await expect(page.getByTestId("pay-problem")).toHaveText(reason);
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   expect(await seriousAxeViolations(page)).toEqual([]);
-  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10 tDASH");
   await page.getByTestId("pay-from-mixed").getByRole("radio").check();
   await page.getByTestId("pay-amount").fill("0.05");
-  await expect(page.getByText("Available (fully mixed): 0.10000100 tDASH")).toBeVisible();
+  await expect(page.getByText("Available (fully mixed): 0.10 tDASH")).toBeVisible();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   expect(errors).toEqual([]);
 });

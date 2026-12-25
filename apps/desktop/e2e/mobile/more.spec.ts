@@ -290,7 +290,7 @@ test("the console's command line stays pinned at the bottom", async ({ page }) =
 });
 
 test("Backups' import card is its two actions, and never names the desktop app", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&filePicker=1");
+  await openPhone(page, "funded", "light");
   await fromMore(page, "settings-backups");
   await expect(page.getByTestId("settings-import-card")).toContainText("Import a wallet file");
   await expect(page.getByTestId("settings-import-card")).not.toContainText("…");

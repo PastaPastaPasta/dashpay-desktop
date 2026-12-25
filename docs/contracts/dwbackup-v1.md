@@ -243,6 +243,8 @@ the asset lock is the inviter's.
   no cut of the file leaves one, and only the final newline may be missing) holding one bundle of
   that wallet and network, of a version this build reads, the file at most 1 GiB. Backups written
   by 0.3.0 meet it. Listing, rotation and the same-minute check count only complete backups.
+  Listing and rotation also skip one whose header doesn't say automatic, a file the user saved; the
+  same-minute check counts it.
   Anything but a regular file (a FIFO, a directory; a symlink is followed, and one whose target is
   missing is there, not complete) is not complete and is never opened. A file that cannot be read (other than missing) is not taken for incomplete: at
   this minute's name it fails the backup.
