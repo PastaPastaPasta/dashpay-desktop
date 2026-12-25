@@ -206,12 +206,12 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
               data-testid="old-identity-key"
               data-autofocus
               value={key}
-              readOnly={busy}
               autoComplete="off"
               spellCheck={false}
               aria-invalid={problem !== null || undefined}
               aria-describedby={`${id}-hint ${id}-problem`}
               onChange={(e) => {
+                if (busy) return;
                 setKey(e.target.value);
                 setProblem(null);
               }}
@@ -222,7 +222,7 @@ export function OldIdentitySheet({ walletId, identity, returnFocus, onClose }: {
           </div>
           {line}
           <div className="sheet-actions">
-            <DashButton variant="tintedGray" size="large" type="button" onClick={close}>
+            <DashButton variant="tintedGray" size="large" type="button" data-dismiss onClick={close}>
               {t("common.cancel")}
             </DashButton>
             <DashButton variant="filledBlue" size="large" type="submit" data-testid="old-identity-find" disabled={busy || key.trim() === ""}>
