@@ -3191,11 +3191,15 @@ fn the_coin_summary_gives_the_drafts_reason() {
 /// A coin is locked, or reserved by another payment, after it was chosen: with
 /// a payment entered it is unavailable, as the payment says, and in no sum,
 /// though the other coin would do. Without one, as in Tools, it counts, and
-/// once it is free again.
+/// once it is free again. So too for a paired Trezor's account.
 #[test]
 fn the_coin_summary_leaves_out_a_chosen_coin_the_payment_refuses() {
-    for reserved in [false, true] {
-        let f = fixture(false);
+    for (reserved, trezor) in [(false, false), (true, false), (false, true)] {
+        let f = if trezor {
+            trezor_fixture()
+        } else {
+            fixture(false)
+        };
         let (a, b) = (f.credit(1, COIN), f.credit(2, COIN));
         let chosen = [a, b];
         let said = |amount| f.summary_and_estimate(&chosen, amount, false);
