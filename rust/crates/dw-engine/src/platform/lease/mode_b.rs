@@ -944,7 +944,8 @@ fn numbered_step_order(step: &str, prefix: &str) -> (u32, u32) {
 /// Why Repair's "Resolve stuck funding" (§6.5, §16.10 C9) refuses a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StuckFundingRefusal {
-    /// The wallet's tracked rows were never read this session.
+    /// The wallet's tracked rows were never read this session, or whether the
+    /// payment's coins were spent can't be told now.
     #[error("the wallet's tracked asset locks are not known yet")]
     RowsUnknown,
     /// Only a `MaybeSent` or `WillBeSent` funding is stuck: the others

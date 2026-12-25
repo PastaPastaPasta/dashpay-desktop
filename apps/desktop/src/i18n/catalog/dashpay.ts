@@ -543,8 +543,7 @@ export const dashpay = {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
       notSynced: "Wait until the wallet has finished syncing, then try again.",
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
-      fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
-      /** The same with more than an hour left, as after a device clock that was ahead was corrected. */
+      /** Names no age: after a device clock that was ahead was corrected, only the wait is known. */
       fundingUnknownWaitLong: "The earlier registration's payment may still go through. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
       /** The same, for a registration that had already started. */
