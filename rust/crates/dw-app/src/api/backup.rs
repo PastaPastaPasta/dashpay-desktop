@@ -29,6 +29,10 @@ use crate::state::parse_wallet_id;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
+        "NetworkSession::has_earlier_backup",
+        "internal: `device_unlock_status` says it while a wallet's key is lost",
+    ),
+    (
         "NetworkSession::back_up_after_credential_change",
         "internal: the credential commands call it once the old slots are gone",
     ),

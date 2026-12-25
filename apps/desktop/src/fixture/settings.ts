@@ -136,6 +136,8 @@ export interface SettingsWorld {
   shareOutcome?: boolean | null;
   /** Paths of backups another vault wrote. */
   foreign?: string[];
+  /** The backup folder can't be read. */
+  backupsUnread?: boolean;
   /** `<data root>/settings.json` (U-04 D2). */
   ui: UiSettings;
   /** Registered wallets `unload_wallet` closed: still in `World.wallets`, but every

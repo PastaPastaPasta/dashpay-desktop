@@ -1222,6 +1222,39 @@ impl NetworkSession {
         read.ok().and_then(Result::ok).unwrap_or(OpensWith::Earlier)
     }
 
+    /// Whether the backup folder holds a backup of a wallet that is here, with
+    /// or without its keys, that a typed passphrase may open: not one sealed to
+    /// what only this device keeps now. While the vault is locked, too.
+    pub async fn has_earlier_backup(&self) -> Result<bool, EngineError> {
+        let device = self.vault_is_device_bound().await;
+        let wallets = self.wallet_load_states()?;
+        let vault = self.vault.clone();
+        let (dir, network) = (self.backup_directory(), self.network.dir_name());
+        let look = move || -> Result<bool, EngineError> {
+            let typed = |path: &Path| -> Result<bool, EngineError> {
+                let bytes = std::fs::read(path)?;
+                let (_, _, body) = split_header(&bytes)?;
+                let body = parse_body(body)?;
+                Ok(body.bundles.iter().all(|b| {
+                    b.has_passphrase_slot() && !(device && vault.takes_current_passphrase(b))
+                }))
+            };
+            let mut unread = None;
+            for backup in list_all(&dir, &network)? {
+                if !wallets.iter().any(|w| w.wallet_id == backup.wallet_id) {
+                    continue;
+                }
+                match typed(&backup.path) {
+                    Ok(true) => return Ok(true),
+                    Ok(false) => {}
+                    Err(e) => unread = Some(e),
+                }
+            }
+            unread.map_or(Ok(false), Err)
+        };
+        tokio::task::spawn_blocking(look).await?
+    }
+
     pub fn backup_policy(&self) -> Result<BackupPolicy, EngineError> {
         let _op = self.try_enter()?;
         Ok(BackupPolicy {

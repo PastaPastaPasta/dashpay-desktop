@@ -191,6 +191,13 @@ export function startOverDue(world: World): boolean {
   return lock.walletsWithSecrets.every((id) => (world.phraseBackups?.[id] ?? (world.phraseBackupsMigrated ? "pending" : null)) === "pending");
 }
 
+/** dw-app `earlier_backup`: of a locked wallet whose key is lost. */
+function earlierBackup({ phone, lock, settings, wallets }: World): Pick<DeviceUnlockStatus, "earlierBackup"> {
+  if (lock.state === "unlocked" || !(phone?.pinInvalidated || phone?.pinDestroyed || phone?.keyLost)) return {};
+  if (settings.backupsUnread) return { earlierBackup: "unknown" };
+  return settings.backups.some((b) => wallets.some((w) => w.summary.walletId === b.walletId)) ? { earlierBackup: "here" } : {};
+}
+
 const newPinDue = (world: World) => wayBackIn(world) === "newPin";
 
 /** Refuses a wallet that would go with the vault at its next lock, as dw-app's `adding_wallet`. */
@@ -222,6 +229,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
     ...(startOverDue(world) ? { startOverDue: true } : {}),
+    ...earlierBackup(world),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),

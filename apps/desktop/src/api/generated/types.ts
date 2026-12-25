@@ -1705,7 +1705,15 @@ newPinDue?: boolean,
  * phrase in it is backed up: the vault can give way to an empty one
  * (`startOverWithPin`).
  */
-startOverDue?: boolean, };
+startOverDue?: boolean,
+/**
+ * The wallet is locked and the phone lost its key: whether the app holds a
+ * backup of it that a passphrase from before may open. Absent: none, or
+ * nothing is lost. The locked window learns no more of the backups.
+ */
+earlierBackup?: EarlierBackup, };
+
+export type EarlierBackup = "here" | "unknown";
 
 export type DexAsset = {
 /**

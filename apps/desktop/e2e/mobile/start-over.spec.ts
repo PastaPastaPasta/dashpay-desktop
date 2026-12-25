@@ -77,6 +77,57 @@ test("without a recovery phrase a new PIN opens the app, and the wallet waits fo
   expect(errors).toEqual([]);
 });
 
+/** What the locked app finds in its own backup folder. */
+const backups = (page: Page, found: "here" | "unknown" | "none") =>
+  page.evaluate((found) => {
+    const { settings } = window.__dwFixture!.world;
+    if (found === "none") settings.backups = [];
+    settings.backupsUnread = found === "unknown";
+  }, found);
+const said = (page: Page) => page.getByTestId("start-over-backup");
+/** Back in the app until the sheet says `text` of an earlier backup, or nothing: a return during a read starts no other. */
+const saysOnReturn = (page: Page, text: string | null) =>
+  expect(async () => {
+    await leaveAndReturn(page);
+    if (text === null) await expect(said(page)).toHaveCount(0, { timeout: 1_000 });
+    else await expect(said(page)).toHaveText(text, { timeout: 1_000 });
+  }).toPass({ timeout: 15_000 });
+
+test("an earlier backup in the app is named before and after a start over", async ({ page }) => {
+  await lockLost(page);
+  await entry(page).tap();
+  await expect(page.getByTestId("start-over-facts")).toContainText("recovery phrase, or an earlier backup. Without one of them, nobody can move the Dash.");
+  await expect(said(page)).toHaveText("There is an earlier backup in the app. It opens with a passphrase the wallet had before, never with a PIN.");
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await startOver(page);
+  await expect(page.getByTestId("start-over-done-backup")).toHaveText("The earlier backup is under Settings ▸ Backups. Restore it with a passphrase the wallet had before.");
+  await page.getByTestId("start-over-later").tap();
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("listed-backup").first().tap();
+  await expect(page.getByTestId("listed-backup-restore")).toBeEnabled();
+});
+
+test("without an earlier backup none is named, and one that can't be looked for is not denied", async ({ page }) => {
+  await lockLost(page);
+  await backups(page, "none");
+  await entry(page).tap();
+  await saysOnReturn(page, null);
+  await expect(page.getByTestId("start-over-facts")).toContainText("file, keys or recovery phrase. Without one of them");
+  await backups(page, "unknown");
+  await saysOnReturn(page, "The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.");
+  await expect(page.getByTestId("start-over-facts")).toContainText("or an earlier backup.");
+});
+
+test("the way by hand says that deleting the app deletes the earlier backup", async ({ page }) => {
+  await lockLost(page);
+  await page.evaluate(() => void (window.__dwFixture!.world.phone!.osTooOld = true));
+  await entry(page).tap();
+  await saysOnReturn(page, "There is an earlier backup in the app. It opens with a passphrase the wallet had before, never with a PIN, and only once the app is open again. Deleting the app deletes it.");
+  await backups(page, "none");
+  await saysOnReturn(page, null);
+  await expect(sheet(page)).toContainText("Don't delete it unless you can bring back every wallet in it.");
+});
+
 test("the page says that it is working while the phone asks and the answer is out", async ({ page }) => {
   await lockLost(page, "&prompt=hold");
   await startOver(page);
