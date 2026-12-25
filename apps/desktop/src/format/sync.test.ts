@@ -5,6 +5,7 @@ import { isSyncing, NOT_SETTLED, percentText, SETTLE_BLOCKS, SETTLE_MS, settleSy
 const base: SyncStatus = {
   running: true,
   phases: [],
+  checking: null,
   scan: null,
   activePhase: null,
   tipHeight: null,

@@ -73,8 +73,12 @@ export const signing = {
     identity: "Identity",
     encryptedNote: "Encrypted note",
     publicNote: "Public note",
+    /** Under a text that is too long to show whole: how much of it stands above (`values.shownOf`). */
+    shown: "Characters shown",
     /** What changes in a token's rules; not coins that come back. */
     change: "Change",
+    /** Above `change`: who gets the right, or the new tokens, that the change gives (`values.nobody` and the next five). */
+    taker: "Who gets it",
   },
   values: {
     /** A token's smallest parts, as the token's own contract counts them. */
@@ -94,6 +98,16 @@ export const signing = {
     notFound: "Not found on current identity snapshot",
     payoutAddress: "Registered payout address",
     unchanged: "Unchanged",
+    /** Of `labels.taker`. The contract is the token's; a group is one of the numbered groups of people it names. */
+    nobody: "Nobody",
+    contractOwner: "The contract's owner",
+    identity: "Identity {id}",
+    mainGroup: "The contract's main group",
+    numberedGroup: "Group {number} of the contract",
+    /** Dash's Evolution masternodes, a name kept as it is. */
+    evonodes: "Evonodes",
+    /** Of `labels.shown`: "64 of 100". */
+    shownOf: "{shown} of {total}",
     opaque: "Opaque (encrypted Orchard output)",
     scheduled: "Scheduled",
     regular: "Regular",
@@ -194,7 +208,7 @@ export const signing = {
     changeShieldedAddress: "Changes the Shielded address people pay you at to {address}",
     addressWarning: "Payments to your username go to the addresses in your profile. Approve only if these are yours.",
   },
-  // In every language the marks around {name} are “ and ”, no others: the engine leaves only these out of a name.
+  // In every language the marks around {name} are “ and ”, no others: the engine shows a name that holds a quotation mark as base units.
   tokens: {
     list: "List “{name}” tokens for sale for {price}",
     listByAmount: "List “{name}” tokens for sale, priced by how many are bought",

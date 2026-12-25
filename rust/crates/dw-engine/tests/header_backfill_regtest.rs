@@ -11,6 +11,9 @@
 //! checkpoint makes one: dashd's own headers ending at `ANCHOR` are stored
 //! under the network's `spv` directory before SPV first starts.
 //!
+//! Also chain data that is missing between what is stored: a wallet
+//! scanned past it gets its payment there at the first start that looks.
+//!
 //! Runs only with `DASHD_PATH` set to a dashd binary with `dash-cli` next
 //! to it (e.g. `~/.rust-dashcore-test/dashcore-23.1.0/bin/dashd`); skipped
 //! otherwise.
@@ -19,15 +22,19 @@ use std::net::TcpListener;
 use std::path::{Path, PathBuf};
 use std::process::{Child, Command};
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::time::{Duration, Instant};
 
 use dash_spv::chain::checkpoints::CHECKPOINT_HEADERS;
-use dash_spv::test_utils::{BlockHeaderStorage, PersistentBlockHeaderStorage, PersistentStorage};
+use dash_spv::test_utils::{
+    BlockHeaderStorage, FilterStorage, PersistentBlockHeaderStorage, PersistentFilterStorage,
+    PersistentStorage,
+};
 use dash_spv::types::HashedBlockHeader;
 use dashcore::Network;
 use dw_engine::{
     CoinFilter, DashNetwork, Engine, EngineConfig, EngineEvent, EventSink, HistoryGap,
-    ImportOptions, NetworkSession, SessionOptions, SpvState, WalletId,
+    ImportOptions, NetworkSession, NoticeCode, SessionOptions, SpvState, WalletId,
 };
 use dw_vault::{KdfParams, KdfPolicy, MemoryOsStore, VaultConfig};
 use key_wallet::Wallet;
@@ -178,10 +185,20 @@ impl Drop for Dashd {
     }
 }
 
-struct Silent;
+/// How often the engine said it repaired block filters.
+#[derive(Default)]
+struct Repairs(AtomicUsize);
 
-impl EventSink for Silent {
-    fn emit(&self, _: EngineEvent) {}
+impl EventSink for Repairs {
+    fn emit(&self, event: EngineEvent) {
+        if let EngineEvent::Notice {
+            code: NoticeCode::BlocksMissed,
+            ..
+        } = event
+        {
+            self.0.fetch_add(1, Ordering::SeqCst);
+        }
+    }
 }
 
 fn session_options(node: &Dashd) -> SessionOptions {
@@ -232,36 +249,50 @@ fn chain_with_history(dir: &Path) -> Option<(Dashd, String)> {
 }
 
 struct Fixture {
-    engine: Engine,
+    engine: Arc<Engine>,
+    repairs: Arc<Repairs>,
     session: Arc<NetworkSession>,
 }
 
 impl Fixture {
-    /// An engine on `root` whose `spv` directory holds dashd's headers
-    /// [`HEADER_START`]..=[`ANCHOR`], with a vault and SPV stopped.
-    fn anchored(root: &Path, node: &Dashd) -> Self {
-        let engine = Engine::new(
-            EngineConfig {
-                data_root: root.join("data"),
-                worker_threads: Some(4),
-                vault: VaultConfig {
-                    kdf: KdfPolicy::Fixed(KdfParams::TEST),
-                    os_store: Arc::new(MemoryOsStore::new()),
-                    ..VaultConfig::default()
+    /// An engine on `root` with a vault and SPV stopped.
+    fn new(root: &Path, node: &Dashd) -> Self {
+        let repairs = Arc::new(Repairs::default());
+        let engine = Arc::new(
+            Engine::new(
+                EngineConfig {
+                    data_root: root.join("data"),
+                    worker_threads: Some(4),
+                    vault: VaultConfig {
+                        kdf: KdfPolicy::Fixed(KdfParams::TEST),
+                        os_store: Arc::new(MemoryOsStore::new()),
+                        ..VaultConfig::default()
+                    },
                 },
-            },
-            Arc::new(Silent),
-        )
-        .unwrap();
+                repairs.clone(),
+            )
+            .unwrap(),
+        );
         let session = engine
             .block_on(engine.open_network(DashNetwork::Regtest, session_options(node)))
             .unwrap();
         engine
             .block_on(session.vault_op(|v| v.create(None)))
             .unwrap();
-        let spv = session.data_dir().join("spv");
+        Self {
+            engine,
+            repairs,
+            session,
+        }
+    }
+
+    /// [`Self::new`] whose `spv` directory holds dashd's headers
+    /// [`HEADER_START`]..=[`ANCHOR`].
+    fn anchored(root: &Path, node: &Dashd) -> Self {
+        let fixture = Self::new(root, node);
+        let spv = fixture.session.data_dir().join("spv");
         let headers: Vec<_> = (HEADER_START..=ANCHOR).map(|h| node.header(h)).collect();
-        engine.block_on(async {
+        fixture.engine.block_on(async {
             let mut storage = PersistentBlockHeaderStorage::open(&spv).await.unwrap();
             storage
                 .store_headers_at_height(&headers, HEADER_START)
@@ -269,7 +300,7 @@ impl Fixture {
                 .unwrap();
             storage.persist(&spv).await.unwrap();
         });
-        Self { engine, session }
+        fixture
     }
 
     fn import(&self, phrase: &str, birth: u32) -> WalletId {
@@ -298,12 +329,19 @@ impl Fixture {
     /// Stops SPV, closes the network and opens it again: the wallets reload
     /// from their store and the headers stay as stored.
     fn reopen(&mut self, node: &Dashd) {
+        self.reopen_after(node, |_| {});
+    }
+
+    /// [`Self::reopen`], with `closed` run on the network's folder in between.
+    fn reopen_after(&mut self, node: &Dashd, closed: impl FnOnce(&Path)) {
+        let data = self.session.data_dir().to_path_buf();
         self.engine.block_on(self.session.stop_spv()).unwrap();
         assert!(
             self.engine
                 .block_on(self.engine.close_network(DashNetwork::Regtest))
                 .unwrap()
         );
+        closed(&data);
         self.session = self
             .engine
             .block_on(
@@ -477,4 +515,155 @@ fn retained_filters_recover_older_payments_at_runtime() {
 #[test]
 fn retained_filters_recover_older_payments_after_reopen() {
     a_wallet_born_below_the_header_anchor_gets_its_payment(true, true);
+}
+
+/// Lets the next start look through the chain data again.
+fn forget_the_look(data: &Path) {
+    let db = rusqlite::Connection::open(data.join(dw_appdb::APP_DB_FILE)).unwrap();
+    let forgot = db.execute(
+        "DELETE FROM settings_kv WHERE key = 'chain_gaps.looked'",
+        [],
+    );
+    assert_eq!(forgot.unwrap(), 1);
+}
+
+/// The second file of dash-spv's block filters: 2,000 to 3,999.
+const FILTERS: &str = "spv/filters/segment_000001.dat";
+
+/// Stores the filters of [`FILTERS`] again as `change` leaves them; an empty
+/// one is none.
+fn change_filters(engine: &Engine, data: &Path, change: impl FnOnce(&mut Vec<Vec<u8>>)) {
+    let spv = data.join("spv");
+    engine.block_on(async {
+        let storage = PersistentFilterStorage::open(&spv).await.unwrap();
+        let mut filters = storage.load_filters(2_000..4_000).await.unwrap();
+        change(&mut filters);
+        std::fs::remove_file(data.join(FILTERS)).unwrap();
+        let mut storage = PersistentFilterStorage::open(&spv).await.unwrap();
+        for (height, filter) in (2_000..).zip(&filters) {
+            storage.store_filter(height, filter).await.unwrap();
+        }
+        storage.persist(&spv).await.unwrap();
+    });
+}
+
+/// A wallet was scanned past its payment's block without seeing it, and the
+/// filters around it are missing. The next start that looks finds the place,
+/// fetches the filters again and scans the wallet from there: the payment is a
+/// coin. Likewise with block headers missing. A later start finds nothing more
+/// to do.
+///
+/// A release build of dash-spv passes over missing filters by itself; a debug
+/// build panics there. So the wallet is scanned with another block's
+/// filter in the place of the payment's.
+#[test]
+fn a_payment_passed_over_for_missing_chain_data_is_found() {
+    const LONG_TIP: u32 = 4_300;
+    const HEADERS: &str = "spv/block_headers/segment_000000.dat";
+    let Some(dashd) = std::env::var_os("DASHD_PATH").map(PathBuf::from) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let dir = dw_testutil::private_tempdir();
+    let node_dir = dir.path().join("dashd");
+    std::fs::create_dir(&node_dir).unwrap();
+    let node = Dashd::start(&dashd, &node_dir);
+    node.cli(&["createwallet", "miner"]);
+    node.mine(3_000);
+    let paid = node.pay(&first_receive_address(HISTORY_PHRASE));
+    assert_eq!(node.height(), 3_001);
+    node.mine(LONG_TIP - node.height());
+
+    for headers in [false, true] {
+        let root = dir.path().join(format!("headers-{headers}"));
+        std::fs::create_dir(&root).unwrap();
+        let mut f = Fixture::new(&root, &node);
+        let other = f.import(TIP_PHRASE, 0);
+        let tip = node.height();
+        f.start_spv();
+        f.wait_scanned(other, tip);
+        let engine = Arc::clone(&f.engine);
+        let mut whole = Vec::new();
+        f.reopen_after(&node, |data| {
+            whole = std::fs::read(data.join(FILTERS)).unwrap();
+            change_filters(&engine, data, |filters| filters[1_001] = filters[0].clone());
+        });
+        let history = f.import(HISTORY_PHRASE, 0);
+        f.start_spv();
+        f.wait_scanned(history, tip);
+        assert_eq!(f.holdings(history), (vec![], 0), "headers {headers}");
+
+        f.reopen_after(&node, |data| {
+            if headers {
+                // The filters are whole; headers around the payment are not.
+                std::fs::write(data.join(FILTERS), &whole).unwrap();
+                let mut file = std::fs::read(data.join(HEADERS)).unwrap();
+                for height in 2_900..3_100 {
+                    file[height * 112..][..80].fill(0xff);
+                    file[height * 112 + 3] = 0x7f;
+                }
+                std::fs::write(data.join(HEADERS), file).unwrap();
+            } else {
+                change_filters(&engine, data, |filters| {
+                    filters[500..1_500].fill(Vec::new());
+                });
+            }
+            // As at the first start with this code.
+            forget_the_look(data);
+        });
+        assert_eq!(f.repairs.0.load(Ordering::SeqCst), 0);
+        f.start_spv();
+        f.wait_scanned(history, tip);
+        assert_eq!(f.holdings(history), (vec![paid.clone()], COIN));
+        assert_eq!(f.repairs.0.load(Ordering::SeqCst), 1);
+
+        f.reopen(&node);
+        f.start_spv();
+        node.mine(1);
+        f.wait_scanned(history, tip + 1);
+        f.wait_scanned(other, tip + 1);
+        assert_eq!(f.holdings(history), (vec![paid.clone()], COIN));
+        assert_eq!(f.repairs.0.load(Ordering::SeqCst), 1);
+        f.engine.block_on(f.session.stop_spv()).unwrap();
+    }
+}
+
+/// A block was replaced while the app was closed, and the next start deletes
+/// all chain data, as a filter header is missing: without the old headers
+/// dash-spv cannot tell. The wallet, scanned to the old tip, gets its payment
+/// in the new block all the same, and hears of no missed blocks.
+#[test]
+fn a_payment_in_a_block_replaced_before_the_chain_data_goes_is_found() {
+    let Some(dashd) = std::env::var_os("DASHD_PATH").map(PathBuf::from) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let dir = dw_testutil::private_tempdir();
+    let node_dir = dir.path().join("dashd");
+    std::fs::create_dir(&node_dir).unwrap();
+    let node = Dashd::start(&dashd, &node_dir);
+    node.cli(&["createwallet", "miner"]);
+    node.mine(300);
+    let mut f = Fixture::new(dir.path(), &node);
+    let id = f.import(HISTORY_PHRASE, 0);
+    f.start_spv();
+    f.wait_scanned(id, 300);
+    let mut paid = String::new();
+    f.reopen_after(&node, |data| {
+        let old = node.cli(&["getblockhash", "299"]);
+        node.cli(&["invalidateblock", &old]);
+        paid = node.pay(&first_receive_address(HISTORY_PHRASE));
+        assert_eq!(node.height(), 299);
+        node.mine(3);
+        let file = data.join("spv/filter_headers/segment_000000.dat");
+        let mut hashes = std::fs::read(&file).unwrap();
+        hashes[100 * 32..][..32].fill(0);
+        std::fs::write(file, hashes).unwrap();
+        forget_the_look(data);
+    });
+    f.start_spv();
+    f.wait_scanned(id, 302);
+    assert_eq!(f.holdings(id), (vec![paid], COIN));
+    assert_eq!(f.repairs.0.load(Ordering::SeqCst), 0);
+    f.engine.block_on(f.session.stop_spv()).unwrap();
 }
