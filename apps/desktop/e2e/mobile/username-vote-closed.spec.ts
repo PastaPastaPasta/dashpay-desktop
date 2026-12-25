@@ -1,8 +1,8 @@
-import { setDash, setSyncing } from "../dashpay";
+import { setDash, setShielded, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, namesChanged, voteIs, lateClosedChangesNothing, lateOpenIsAskedAgain, mayBeSentStays, ownVoteIsAnswered, PAID, refusedBeforeASource, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -184,6 +184,48 @@ test("a name nobody new gets stays so on the payment step, and the focus goes to
   await expect(page.getByTestId("registration-pay-with")).toBeVisible();
   await goneAtThePaymentStep(page, press(page));
 });
+
+for (const [what, quoteFails, shielded] of [
+  ["can pay", false, async (page: Page) => expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeEnabled()],
+  ["can't be read", true, async (page: Page) => expect(page.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.")],
+] as const)
+  test(`a closed vote is refused before anything is picked to pay from, with a Shielded balance that ${what}`, async ({ page }, info) => {
+    test.slow();
+    await openPhone(page, "dashpay-no-identity", "light", "", osOf(info.project.name));
+    await setShielded(page, { quoteFails });
+    await setSyncing(page, true);
+    await WAYS["of a new identity"].name(page);
+    await page.getByTestId("registration-sync-wait").waitFor();
+    await setSyncing(page, false);
+    await expect(page.getByTestId("registration-sync-wait")).toHaveCount(0);
+    await refusedBeforeASource(page, press(page), () => shielded(page));
+  });
+
+for (const [what, quoteFails] of [["can pay", false], ["can't be read", true]] as const)
+  test(`a phone settles what pays before the name, and a vote that closes takes its place on Confirm, with a Shielded balance that ${what}`, async ({ page }, info) => {
+    await openPhone(page, "dashpay-no-identity", "light", "", osOf(info.project.name));
+    await setShielded(page, { quoteFails });
+    await WAYS["of a new identity"].name(page);
+    if (quoteFails) {
+      await expect(page.getByTestId("pay-with-shielded-reason")).toBeVisible();
+      await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+      await page.getByTestId("pay-with-core").tap();
+      await page.getByTestId("registration-next").tap();
+    }
+    await closesIn(page, "wilma", 3600);
+    await page.getByTestId("registration-name-field").fill("wilma");
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await page.getByTestId("registration-next").tap();
+    await page.getByTestId("instant-offer-decline").tap();
+    await expect(page.getByTestId("registration-source")).toContainText(quoteFails ? "Dash" : "Shielded");
+    // Its quote fails now as well: the closed vote stands in place of that too.
+    await setShielded(page, { quoteFails: true });
+    await voteIs(page, "wilma", "closed");
+    await namesChanged(page);
+    await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+    for (const id of ["registration-source", "registration-cost", "registration-quote-failed", "registration-pay", "registration-receive"]) await expect(page.getByTestId(id)).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.includes("start_registration"))).toBe(false);
+  });
 
 test("Home keeps why there is no username while a failed read is tried again", async ({ page }, info) => {
   await openPhone(page, "dashpay-no-username", "light", "&fail=registrations:none", osOf(info.project.name));

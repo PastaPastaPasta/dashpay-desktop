@@ -547,6 +547,62 @@ export async function goneAtThePaymentStep(page: Page, press: Press) {
   await expect(line(page)).toHaveText("This username is blocked");
 }
 
+/** A name chosen before what pays (Create while the wallet syncs), on a phone. A closed vote is refused on the name step:
+ * no payment step comes, neither to pick a source by itself nor to ask for one. An open one asks, and picks nothing; the
+ * vote then closes there, and that takes the place of the sources. Nothing starts. `asks`: what the payment step shows
+ * while it asks. */
+export async function refusedBeforeASource(page: Page, press: Press, asks: () => Promise<void>) {
+  const step = page.getByTestId("registration-pay-with");
+  const sources = page.locator('[data-testid^="pay-with-"], [data-testid="registration-source-cost"], [data-testid="registration-receive"]');
+  // Every payment step drawn from here on, by its kind.
+  await page.evaluate(() => {
+    const seen = ((window as unknown as { __steps: string[] }).__steps = []) as string[];
+    const look = () => {
+      const kind = document.querySelector('[data-testid="registration-pay-with"]')?.getAttribute("data-kind");
+      if (kind && seen.at(-1) !== kind) seen.push(kind);
+    };
+    new MutationObserver(look).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  const steps = () => page.evaluate(() => (window as unknown as { __steps: string[] }).__steps);
+  for (const [now, text] of [["closed", CLOSED], ["taken", "Username taken"], ["blocked", "This username is blocked"]] as const) {
+    await voteIs(page, "wilma", now);
+    await type(page, "wilma-77");
+    await expect(line(page)).toHaveText("Username available");
+    await type(page, "wilma");
+    await expect(line(page)).toHaveText(text);
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await page.getByTestId("registration-name-field").press("Enter");
+  }
+  // Closed since it was read: Continue asks once more, and goes nowhere.
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  await expect(line(page)).toContainText("Needs a vote");
+  await closeVote(page, "wilma");
+  await press("registration-next");
+  await expect(line(page)).toHaveText(CLOSED);
+  await page.waitForTimeout(300);
+  expect(await steps()).toEqual([]);
+
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  await expect(line(page)).toContainText("Needs a vote");
+  await press("registration-next");
+  await asks();
+  await page.waitForTimeout(300);
+  expect(await steps()).not.toContain("auto");
+  await expect(step).toBeVisible();
+  await closeVote(page, "wilma");
+  await namesChanged(page);
+  await expect(step).toHaveAttribute("data-kind", "closed");
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(sources).toHaveCount(0);
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => /^(start_registration|resume_registration|authorize)/.test(c)))).toEqual([]);
+  expect(await page.evaluate(() => window.__dwFixture!.world.dashpay.assetLocks)).toBe(0);
+}
+
 /** Continue waits for the network, and the vote's explanation is opened meanwhile: nothing opens over it, and Continue
  * goes on when it is pressed again. */
 export async function explainedWhileAsking(page: Page, press: Press) {
