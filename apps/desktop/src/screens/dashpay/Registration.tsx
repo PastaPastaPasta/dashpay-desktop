@@ -47,7 +47,7 @@ import {
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
-import { isWaitingForSync, roundedCost, shortfallOf, type CardStep, type StatusInputs } from "../../dashpay/status";
+import { isWaitingForSync, READINESS_FAILED, roundedCost, shortfallOf, type CardStep, type StatusInputs } from "../../dashpay/status";
 import type { IdentitiesModel } from "../../dashpay/identities";
 import type { RegistrationWizard } from "../../dashpay/wizard";
 import { useModel } from "../../onboarding/model";
@@ -758,8 +758,9 @@ const SOURCE_NOTE: Partial<Record<PaySource, () => string>> = { shielded: () => 
 type ReadState = "reading" | "read" | "failed";
 
 /** What the source step reads: the step itself, one row per source (balances as a list shows
- * them), and whether the Dash wallet's quote is read yet. */
-function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false) {
+ * them), and whether the Dash wallet's quote is read yet. `slow`: a read of the Shielded balance that
+ * still runs counts as one that failed, until it answers. */
+function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkInfo, identityOnly = false, slow = false) {
   const b = useBackend();
   const shown = useDisplay(network);
   const prefs = useUi((s) => s.prefs);
@@ -769,7 +770,10 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
   const core = coreRead.data ?? null;
   const coreState: ReadState = core !== null ? "read" : coreRead.isError ? "failed" : "reading";
   const pools = usePoolBalances(walletId);
-  const { readiness, latest: shieldedState } = useShieldedRead(walletId, shieldedOn, identityOnly);
+  const read = useShieldedRead(walletId, shieldedOn, identityOnly);
+  const hangs = slow && read.latest === "reading";
+  const shieldedState = hangs ? "failed" : read.latest;
+  const readiness = hangs ? read.readiness ?? READINESS_FAILED : read.readiness;
   const shieldedClosed = useShieldedClosed(walletId, shieldedOn);
   const platform = usePlatformSource(walletId, platformOn, identityOnly);
   const shieldedDuffs = known(pools.shielded) ? pools.shielded : null;
@@ -813,7 +817,9 @@ function usePaySources(walletId: string, inputs: StatusInputs, network: NetworkI
  * Shielded when it can pay now, else the Dash wallet when it can. `"wait"` while one is still being
  * read; `null` when neither can pay, so the step shows why, or Platform for the user to pick: its
  * payment is public. So is the Dash wallet's, so it is the user's pick too when the latest read of
- * the Shielded balance (`shieldedState`) failed: it may have enough by now. The fee screen's "Pay with" row changes it. */
+ * the Shielded balance (`shieldedState`) failed: it may have enough by now. An
+ * earlier answer that Shielded can pay stands: it pays privately, and the fee screen asks for a quote of
+ * its own before it can. The fee screen's "Pay with" row changes it. */
 export function autoSource(step: SourceStep, core: PaySourceRow, coreState: ReadState, shieldedState: ReadState): PaySource | "wait" | null {
   if (step.kind === "loading") return "wait";
   if (step.kind === "sources" && step.preselect === "shielded") return "shielded";
@@ -830,8 +836,8 @@ const autoPicked = new WeakSet<object>();
  * later read that answers changes what it offers, and the pick stays the user's. */
 const asked = new WeakSet<object>();
 
-/** How long a phone waits for a new read of a balance read before: one can hang while a Shielded pass runs. */
-const READ_AGAIN_LASTS_MS = 5_000;
+/** How long a phone waits for a read of the Shielded balance: one can hang while a Shielded pass runs. */
+const READ_LASTS_MS = 5_000;
 
 /** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
  * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
@@ -844,9 +850,8 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const b = useBackend();
   const compact = useCompact();
   const [advanced, setAdvanced] = useState(false);
-  const { step, rows, coreState, shieldedState: latest, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
   const [slow, setSlow] = useState(false);
-  const shieldedState = slow && latest === "reading" ? "failed" : latest;
+  const { step, rows, coreState, shieldedState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly, slow);
   const shown = useDisplay(network);
   const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
   const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
@@ -859,7 +864,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const auto = skips && !leaving && wiz.source === null && !asked.has(wiz.mode) ? autoSource(step, rows[0], coreState, shieldedState) : null;
   useEffect(() => {
     if (auto !== "wait") return;
-    const timer = setTimeout(() => setSlow(true), READ_AGAIN_LASTS_MS);
+    const timer = setTimeout(() => setSlow(true), READ_LASTS_MS);
     return () => clearTimeout(timer);
   }, [auto]);
   const asks = skips && !leaving && auto === null && shieldedState === "failed";

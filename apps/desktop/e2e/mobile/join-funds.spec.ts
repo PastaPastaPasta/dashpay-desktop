@@ -113,6 +113,35 @@ test("a new read of Shielded that hangs keeps a phone waiting for seconds alone,
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
 });
 
+test("a first read of Shielded that hangs keeps a phone waiting for seconds alone, and then it asks", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { quoteHangs: true });
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "auto");
+  await expect(page.getByTestId("pay-with-shielded-reason")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.getByTestId("pay-with-core").tap();
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+test("an earlier answer that Shielded can pay never turns into a public payment, nor any payment while its quote fails", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
+  await readAgain(page, true);
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("alice-77");
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
+  await expect(page.getByTestId("registration-quote-failed")).toBeVisible();
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  await readAgain(page, false);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
+});
+
 test("with Shielded spends turned off, a phone goes on with the Dash wallet: there is nothing to choose", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity-mainnet");
   await setShielded(page, { spendsAvailable: false });

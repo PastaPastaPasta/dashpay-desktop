@@ -64,6 +64,8 @@ export interface ShieldedWorld {
   lastPassFailed?: boolean;
   /** The quote of a registration paid from Shielded fails. */
   quoteFails?: boolean;
+  /** It never answers, as while a pass holds the store. */
+  quoteHangs?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */

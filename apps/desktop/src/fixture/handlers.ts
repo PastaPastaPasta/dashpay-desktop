@@ -1588,6 +1588,7 @@ export const HANDLERS: Handlers = {
       if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
       const spendsOff = shieldedSpendsOff(world);
       if (spendsOff) throw spendsOff;
+      if (world.pending.shielded?.quoteHangs) return new Promise(() => undefined) as never;
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
