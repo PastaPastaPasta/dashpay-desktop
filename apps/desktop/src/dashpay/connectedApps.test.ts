@@ -5,6 +5,7 @@ import { CONNECT_LINKS } from "../fixture/connect";
 import { IDENTITY } from "../fixture/dashpay";
 import { installFixture } from "../fixture/index";
 import { FIXTURE_PASSPHRASE, FIXTURE_WALLET_ID } from "../fixture/scenarios";
+import { shortId } from "../contacts/model";
 import { needsPassphrase } from "../tools/grant";
 import { ConnectedAppsModel, connectedKeyCritical, connectedKeyText, disconnectErrorText } from "./connectedApps";
 
@@ -124,6 +125,18 @@ describe("Disconnect confirm with fee, passphrase, success and errors", () => {
 
     const after = await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice);
     expect(after.apps.map((a) => a.label)).toEqual(["Dash Forum"]);
+  });
+
+  it("names a disconnected app without a readable name by its ID", async () => {
+    const { fixture, backend, model } = setup("dashpay-connected-apps");
+    fixture.world.connectedApps![0].label = "";
+    const app = (await backend.appConnectList(FIXTURE_WALLET_ID, IDENTITY.alice)).apps[0];
+    await model.openDisconnect(app);
+    const done = model.confirmDisconnect();
+    await vi.waitFor(() => expect(model.grants.pending).not.toBeNull());
+    await model.grants.submit(FIXTURE_PASSPHRASE);
+    await done;
+    expect(model.disconnectedLabel).toBe(`App ${shortId(app.appId)}`);
   });
 
   it("records responseMayHaveLanded when an in-flight sign-in response may still reach the app", async () => {

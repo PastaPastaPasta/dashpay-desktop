@@ -6,6 +6,7 @@ import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
+import { NAME_STATES } from "./approvalNames";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
 import { askToSign, SIGN_STATES } from "./signSheets";
@@ -72,6 +73,7 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...NAME_STATES,
   ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
   ...TREZOR_STATES,
 };

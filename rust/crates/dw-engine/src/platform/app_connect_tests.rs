@@ -1305,6 +1305,28 @@ fn a_mainnet_wallet_refuses_a_test_network_request_before_anything_is_read() {
 }
 
 #[test]
+fn the_sheet_and_the_list_give_a_label_only_when_it_can_be_quoted() {
+    for (label, shown) in [
+        ("Zoé's 花店", "Zoé's 花店"),
+        ("متجر العم", "متجر العم"),
+        ("a\"b", ""),
+        ("\u{3164}", ""),
+    ] {
+        let f = Fixture::new();
+        let l = devnet(AppConnectRequest {
+            label: label.into(),
+            ..request()
+        });
+        assert_eq!(f.sheet(&l).unwrap().label, shown);
+        let choice = Fixture::choice();
+        let grant = f.quoted_grant(&l, &choice);
+        f.approve(&l, &choice, &grant).unwrap();
+        let listed = f.list_apps(&b58(&id(ME))).unwrap();
+        assert_eq!(listed.apps[0].label, shown);
+    }
+}
+
+#[test]
 fn the_sheet_shows_the_group_and_signs_nothing() {
     let f = Fixture::new();
     let l = devnet(request());
@@ -8803,6 +8825,12 @@ fn make_token_config(
     dpp::data_contract::TokenConfiguration::V0(cfg)
 }
 
+fn token_display_facts(name: &str) -> TokenDisplayFacts {
+    let tokens = BTreeMap::from([(0u16, make_token_config(name, name, 0))]);
+    let contract = make_real_contract(app(), true, tokens, BTreeMap::new());
+    contract_facts_from_data_contract(&contract, 512).token_display[&0].clone()
+}
+
 fn make_real_contract(
     contract_id: Identifier,
     readonly: bool,
@@ -9239,6 +9267,16 @@ fn token_cost_fails_safe_on_fetch_failure_parse_failure_and_unfetched_external_t
             &bad_map
         ),
         ConnectTokenCost::Unknown,
+    );
+
+    // A name with a quotation mark is not used either.
+    for name in ["a\"b", "a“b"] {
+        let facts = token_display_facts(name);
+        assert_eq!((facts.singular, facts.plural), (None, None), "{name}");
+    }
+    assert_eq!(
+        token_display_facts("Médaille d'or").singular.as_deref(),
+        Some("Médaille d'or")
     );
 
     // 6. Profile is always None; Group is always Unknown.

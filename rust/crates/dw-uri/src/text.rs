@@ -1,6 +1,8 @@
 //! Display sanitization for untrusted text from on-chain data contracts and
 //! payment URIs.
 
+use unicode_normalization::char::is_combining_mark;
+
 /// Maximum length in Unicode scalar values for untrusted on-chain names and
 /// notes shown in approval sheets.
 pub const MAX_UNTRUSTED_TEXT_CHARS: usize = 64;
@@ -73,20 +75,6 @@ pub fn strip_display_controls(raw: &str, max_chars: Option<usize>) -> Option<Str
         }
         None => Some(trimmed.to_owned()),
     }
-}
-
-/// A combining mark: it draws on the character before it.
-fn is_combining(c: char) -> bool {
-    matches!(
-        c,
-        '\u{0300}'..='\u{036F}'
-            | '\u{1AB0}'..='\u{1AFF}'
-            | '\u{1DC0}'..='\u{1DFF}'
-            | '\u{20D0}'..='\u{20FF}'
-            | '\u{3099}'
-            | '\u{309A}'
-            | '\u{FE20}'..='\u{FE2F}'
-    )
 }
 
 /// The joiners and the variation selectors: they change how a neighbour
@@ -187,7 +175,7 @@ fn holds_double_quote(text: &str) -> bool {
         let bare = before.is_none_or(|b| b.is_whitespace() || b == '\u{25CC}');
         let voiced = matches!(c, '\u{3099}'..='\u{309C}' | '\u{FF9E}' | '\u{FF9F}');
         if is_double_quote(c)
-            || (is_combining(c) && bare)
+            || (is_combining_mark(c) && bare)
             || (voiced && !before.is_some_and(is_kana))
         {
             return true;
@@ -196,7 +184,7 @@ fn holds_double_quote(text: &str) -> bool {
     }
     let drawn = |c: &char| {
         !(c.is_whitespace()
-            || is_combining(*c)
+            || (is_combining_mark(*c) && !is_single_quote(*c))
             || is_shaping(*c)
             || is_blank_filler(*c)
             || is_display_format_control(*c))
@@ -214,21 +202,54 @@ pub fn quotable_name(raw: &str) -> Option<String> {
     clean_untrusted_text(raw).filter(|name| visible(name) == *name && !holds_double_quote(name))
 }
 
+/// The longest coin name a swap service's list may give, in characters.
+const MAX_TICKER_CHARS: usize = 24;
+
+/// Whether `raw` is a coin's name as a swap service lists it: a
+/// [`quotable_name`] of one short word. The error is the rule it breaks.
+pub fn check_ticker(raw: &str) -> Result<(), &'static str> {
+    match raw {
+        "" => Err("empty"),
+        _ if raw.chars().count() > MAX_TICKER_CHARS => Err("too long"),
+        _ if raw.contains(char::is_whitespace) => Err("more than one word"),
+        _ if quotable_name(raw).is_none() => Err("a character a name can't hold"),
+        _ => Ok(()),
+    }
+}
+
+/// One line of what can be seen of `raw`, at most `max_chars` of it with a
+/// sign for the cut. `None` when nothing is left.
+pub fn visible_line(raw: &str, max_chars: usize) -> Option<String> {
+    let line = (visible(raw).split_whitespace().collect::<Vec<_>>()).join(" ");
+    let mut shown: String = line.chars().take(max_chars).collect();
+    if shown.len() < line.len() {
+        shown.truncate(shown.trim_end().len());
+        shown.push('…');
+    }
+    (!shown.is_empty()).then_some(shown)
+}
+
 /// `raw` with a sign for what can't be seen: `↵` for a line break, `�` for a
 /// run of anything else that draws nothing where it stands. A tab is a
-/// space.
-pub fn mark_unseen(raw: &str) -> String {
+/// space. Whether a `�` stands for something says the second value: `raw`
+/// may hold one itself.
+pub fn mark_unseen(raw: &str) -> (String, bool) {
+    let mut unseen = false;
     let mut out = String::with_capacity(raw.len());
     for (c, seen) in sight(&raw.replace("\r\n", "\n")) {
         match c {
             '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}' => out.push('↵'),
             '\t' => out.push(' '),
             _ if seen && !is_display_format_control(c) => out.push(c),
-            _ if out.ends_with('\u{FFFD}') => {}
-            _ => out.push('\u{FFFD}'),
+            _ => {
+                unseen = true;
+                if !out.ends_with('\u{FFFD}') {
+                    out.push('\u{FFFD}');
+                }
+            }
         }
     }
-    out
+    (out, unseen)
 }
 
 /// JSON text with what can't be seen in it escaped, its line breaks kept.
@@ -294,53 +315,48 @@ fn is_flag_tag(c: char) -> bool {
 /// so the format controls, the characters that draw nothing, and a shaping
 /// mark that no neighbour uses (Persian, the Indic scripts and emoji use
 /// them; Latin, Greek and Cyrillic never do).
-fn sight(raw: &str) -> Vec<(char, bool)> {
+fn sight(raw: &str) -> impl Iterator<Item = (char, bool)> {
     let shaped = |c: char| !(c.is_whitespace() || (c < '\u{0590}' && c.is_alphabetic()));
-    let joined = |c: char| shaped(c) && !c.is_ascii();
+    let joined = move |c: char| shaped(c) && !c.is_ascii();
     let drawn = |c: char| {
         c.is_whitespace() || is_flag_tag(c) || !(is_display_format_control(c) || is_blank_filler(c))
     };
-    let mut rest = raw.chars().filter(|&c| drawn(c)).peekable();
+    let mut rest = raw.chars().filter(move |&c| drawn(c)).peekable();
     let mut before: Option<char> = None;
-    raw.chars()
-        .map(|c| {
-            if !drawn(c) {
-                return (c, false);
+    raw.chars().map(move |c| {
+        if !drawn(c) {
+            return (c, false);
+        }
+        rest.next();
+        let used = match c {
+            // The zero-width non-joiner and joiner.
+            '\u{200C}' | '\u{200D}' => {
+                before.is_some_and(is_virama)
+                    || (before.is_some_and(|b| joined(b) && !matches!(b, '\u{200C}' | '\u{200D}'))
+                        && rest.peek().is_some_and(|&next| joined(next)))
             }
-            rest.next();
-            let used = match c {
-                // The zero-width non-joiner and joiner.
-                '\u{200C}' | '\u{200D}' => {
-                    before.is_some_and(is_virama)
-                        || (before
-                            .is_some_and(|b| joined(b) && !matches!(b, '\u{200C}' | '\u{200D}'))
-                            && rest.peek().is_some_and(|&next| joined(next)))
-                }
-                // The variation selectors.
-                '\u{FE00}'..='\u{FE0F}' => before.is_some_and(|b| {
-                    let keycap = matches!(b, '#' | '*' | '0'..='9');
-                    keycap || (joined(b) && !is_shaping(b))
-                }),
-                '\u{E0100}'..='\u{E01EF}' => {
-                    before.is_some_and(|b| b >= '\u{2E80}' && !is_shaping(b))
-                }
-                '\u{180B}'..='\u{180D}' | '\u{180F}' => {
-                    before.is_some_and(|b| joined(b) && !is_shaping(b))
-                }
-                _ if is_flag_tag(c) => before.is_some_and(|b| b == '\u{1F3F4}' || is_flag_tag(b)),
-                _ => true,
-            };
-            if used {
-                before = Some(c);
+            // The variation selectors.
+            '\u{FE00}'..='\u{FE0F}' => before.is_some_and(|b| {
+                let keycap = matches!(b, '#' | '*' | '0'..='9');
+                keycap || (joined(b) && !is_shaping(b))
+            }),
+            '\u{E0100}'..='\u{E01EF}' => before.is_some_and(|b| b >= '\u{2E80}' && !is_shaping(b)),
+            '\u{180B}'..='\u{180D}' | '\u{180F}' => {
+                before.is_some_and(|b| joined(b) && !is_shaping(b))
             }
-            (c, used)
-        })
-        .collect()
+            _ if is_flag_tag(c) => before.is_some_and(|b| b == '\u{1F3F4}' || is_flag_tag(b)),
+            _ => true,
+        };
+        if used {
+            before = Some(c);
+        }
+        (c, used)
+    })
 }
 
 /// `raw` without what cannot be seen.
 fn visible(raw: &str) -> String {
-    (sight(raw).into_iter())
+    sight(raw)
         .filter_map(|(c, seen)| seen.then_some(c))
         .collect()
 }
@@ -532,12 +548,64 @@ mod tests {
             ("漢\u{200D}\u{200D}\u{200D}字", "漢\u{200D}\u{FFFD}字"),
             ("می\u{200C}خواهم", "می\u{200C}خواهم"),
         ] {
-            assert_eq!(mark_unseen(raw), shown);
+            assert_eq!(mark_unseen(raw).0, shown);
         }
         assert_eq!(
             escape_unseen("{\n  \"a\": \"b\u{202E}c\u{E0041}é\"\n}"),
             "{\n  \"a\": \"b\\u202ec\\udb40\\udc41é\"\n}"
         );
+    }
+
+    #[test]
+    fn a_sign_of_its_own_stands_for_nothing_unseen() {
+        for (raw, unseen) in [
+            ("a\u{FFFD}b\nc", false),
+            ("a\u{200B}b", true),
+            ("\u{FFFD}\u{200B}", true),
+        ] {
+            assert_eq!(mark_unseen(raw).1, unseen, "{raw:?}");
+        }
+    }
+
+    #[test]
+    fn a_ticker_is_one_short_word() {
+        for name in [
+            "USDC",
+            "USDC.e",
+            "$WIF",
+            "1INCH",
+            "BTC-B",
+            "stETH",
+            "XAUt0",
+            "BTC(OMNI)",
+        ] {
+            assert_eq!(check_ticker(name), Ok(()));
+        }
+        for (name, rule) in [
+            ("", "empty"),
+            ("a b", "more than one word"),
+            ("a\"b", "a character a name can't hold"),
+            ("a\u{200B}b", "a character a name can't hold"),
+            (&"T".repeat(25), "too long"),
+        ] {
+            assert_eq!(check_ticker(name), Err(rule), "{name:?}");
+        }
+    }
+
+    #[test]
+    fn a_line_shows_what_can_be_seen_and_its_cut() {
+        for (raw, shown) in [
+            ("Café «Étoile»", Some("Café «Étoile»")),
+            ("متجر العم", Some("متجر العم")),
+            ("カフェ\u{202E}\n二号", Some("カフェ 二号")),
+            ("a longer name", Some("a longer…")),
+            ("\u{3164}\u{200B} ", None),
+        ] {
+            assert_eq!(
+                visible_line(raw, 13 - usize::from(raw.starts_with("a l")) * 4).as_deref(),
+                shown
+            );
+        }
     }
 
     /// Every `Quotation_Mark` of Unicode 18 (PropList.txt) and every
@@ -573,6 +641,10 @@ mod tests {
         for text in [
             "\u{0301}Gold",
             "Gold \u{0301}",
+            "\u{064B}Gold",
+            "\u{0591}Gold",
+            "Gold \u{093E}Coin",
+            "\u{0E34}Gold",
             "Gold\u{309B}",
             "Gold\u{3099}",
             "Gold\u{FF9E}",
@@ -594,6 +666,11 @@ mod tests {
             "コ\u{3099}ールト",
             "ｺﾞｰﾙﾄﾞ",
             "می\u{200C}خواهم",
+            "كِتَاب ذَهَب",
+            "זָהָב",
+            "हिन्दी सिक्का",
+            "ทองคำ ที่ดี",
+            "1️⃣ ❤️",
         ] {
             assert_eq!(quotable_name(text).as_deref(), Some(text));
         }

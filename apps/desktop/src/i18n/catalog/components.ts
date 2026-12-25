@@ -44,7 +44,7 @@ export const components = {
       move: "to {who}",
       return: "to {who}",
       cancel: "to {who}",
-      /** An app's name is its own claim: quoted, as App Connect's review shows it. */
+      /** An app's name is its own claim: quoted, as App Connect's review shows it, with “ and ” in every language. */
       signIn: "to “{who}”",
       app: "“{who}”",
       vote: "on {what}",

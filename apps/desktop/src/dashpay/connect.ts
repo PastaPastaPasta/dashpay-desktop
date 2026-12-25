@@ -8,6 +8,7 @@ import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import type { AppEvent } from "../api/generated/commands";
 import type { ConnectBinding, ConnectChoice, ConnectDone, ConnectFailureName, ConnectQuote, ConnectSheet, ConnectStep, ErrorCode } from "../api/generated/types";
+import { shortId } from "../contacts/model";
 import { messageTable, t } from "../i18n";
 import { networkName } from "../network/choice";
 import { Model } from "../onboarding/model";
@@ -316,22 +317,28 @@ export function tokenAmountText(amount: string, decimals: number): string {
  * document writes pay. Shows only when the contract's document types in scope can charge tokens
  * (or couldn't be verified), and the critical warning already names tokens where the key can sign
  * token transitions. */
-export function tokenCostText(b: ConnectBinding): string | null {
+export function tokenCostText(b: ConnectBinding): { text: string; charges: string[] } | null {
   if (b.scope.kind === "profile" || signsTokens(b)) return null;
   switch (b.tokenCost.kind) {
     case "none":
       return null;
     case "known": {
-      if (b.tokenCost.charges.length === 0) return t("dashpay.connect.tokenCost");
-      const charges = b.tokenCost.charges.map((c) => `${tokenAmountText(c.maxAmount, c.decimals)} ${c.tokenName}`).join(", ");
-      return b.tokenCost.mutable
-        ? t("dashpay.connect.tokenCostKnownMutable", { charges })
-        : t("dashpay.connect.tokenCostKnown", { charges });
+      if (b.tokenCost.charges.length === 0) return { text: t("dashpay.connect.tokenCost"), charges: [] };
+      return {
+        text: t(b.tokenCost.mutable ? "dashpay.connect.tokenCostKnownMutable" : "dashpay.connect.tokenCostKnown"),
+        charges: b.tokenCost.charges.map((c) => t("dashpay.connect.tokenCostLine", { amount: tokenAmountText(c.maxAmount, c.decimals), token: c.tokenName })),
+      };
     }
     case "unknown":
-      return t("dashpay.connect.tokenCost");
+      return { text: t("dashpay.connect.tokenCost"), charges: [] };
   }
 }
+
+/** An app inside a sentence: the name it gives itself, or its ID where that can't be shown (the engine's `label` is empty). */
+export const appName = (app: { label: string; appId: string }) => app.label || t("dashpay.connect.app.byId", { id: shortId(app.appId) });
+
+/** The app's name as its own claim. */
+export const appClaim = (label: string) => (label ? t("dashpay.connect.app.claim", { label }) : t("dashpay.connect.app.nameless"));
 
 export type ConnectPhase = "loading" | "sheet" | "approving" | "sendFailed" | "sending" | "done" | "denied" | "refused";
 

@@ -189,12 +189,16 @@ export function Pay({
     },
   };
   const [label, setLabel] = useState(prefill?.label ?? "");
-  const labelOrigin = useRef<"none" | "user" | "link">(prefill?.label ? "link" : "none");
-  const setLabelFrom = (origin: "none" | "user" | "link", value: string) => {
+  const labelOrigin = useRef<"none" | "user" | "link" | "saved">(prefill?.label ? "link" : "none");
+  /** The name a link or a scanned code gave: the review says whose word it is while the field still holds it. */
+  const [linkLabel, setLinkLabel] = useState(prefill?.label ?? "");
+  const [reviewedLinkLabel, setReviewedLinkLabel] = useState("");
+  const setLabelFrom = (origin: "none" | "user" | "link" | "saved", value: string) => {
     labelOrigin.current = value === "" ? "none" : origin;
     setLabel(value);
+    if (origin !== "user") setLinkLabel(origin === "link" ? value : "");
     // A label or message a link or a scan filled is shown, even after the note was folded away.
-    if (origin === "link" && value !== "") setNoteOpen(null);
+    if (origin !== "user" && value !== "") setNoteOpen(null);
   };
   const [message, setMessage] = useState(prefill?.message ?? "");
   const messageOrigin = useRef<"none" | "user" | "link">(prefill?.message ? "link" : "none");
@@ -275,7 +279,7 @@ export function Pay({
     focusAmountFirst.current = false;
     setLinkUsername(null);
     if (amountOrigin.current === "link") setAmountFrom("none", "");
-    if (labelOrigin.current === "link") setLabelFrom("none", "");
+    if (labelOrigin.current === "link" || labelOrigin.current === "saved") setLabelFrom("none", "");
     if (messageOrigin.current === "link") setMessageFrom("none", "");
     setFound(null);
     setExternal(null);
@@ -322,7 +326,7 @@ export function Pay({
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const chooseSaved = (address: string, name: string) => {
     changeRecipient(address);
-    if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+    if (labelOrigin.current === "none" && name) setLabelFrom("saved", name);
     focusRecipient();
   };
   const pickContact = (picked: PickedPayee) => {
@@ -861,6 +865,7 @@ export function Pay({
     setReviewedWallet(walletReviewed);
     reviewedUser.current = tip ? found : null;
     setReviewedTip(tip);
+    setReviewedLinkLabel(linkLabel.trim());
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? null // Named as the review does, below.
@@ -1453,6 +1458,7 @@ export function Pay({
       {phase.kind === "confirm" && (
         <ConfirmSheet
           tip={reviewedTip}
+          linkLabel={reviewedLinkLabel}
           confirmed={phase.confirmed}
           spec={phase.spec}
           coins={advanced}
