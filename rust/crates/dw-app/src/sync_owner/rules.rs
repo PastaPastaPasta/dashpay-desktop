@@ -94,6 +94,22 @@ impl Answer {
         self.after_import(!added)
     }
 
+    /// While the app runs, with `wallets` stored: a new one shows that the
+    /// import succeeded, also when nobody is left to say so. Without any
+    /// wallet and any import nothing is left to download for.
+    pub(crate) fn at_work(self, wallets: Option<&[String]>) -> Option<Self> {
+        let Some(wallets) = wallets else {
+            return Some(self);
+        };
+        match &self.import {
+            None if wallets.is_empty() => None,
+            Some(open) if wallets.iter().any(|w| !open.wallets.contains(w)) => {
+                self.after_import(false)
+            }
+            _ => Some(self),
+        }
+    }
+
     /// Its download is through, or so little is left that nobody would be
     /// asked about it.
     pub(crate) fn done(&self, sync: Progress) -> bool {
@@ -114,8 +130,9 @@ pub(crate) enum Connection {
 /// All that decides whether the sync runs.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Facts {
-    /// The network is chosen and syncs at a launch, or the user started it.
-    pub allowed: bool,
+    /// Whether the sync was asked to run (a launch on a network that was
+    /// chosen, or the user), or to stop. `None`: nobody asked for anything.
+    pub asked: Option<bool>,
     pub has_wallet: bool,
     pub answer: Option<Choice>,
     /// The answer came after the sync was last started.
@@ -150,19 +167,20 @@ impl Facts {
     }
 
     pub(crate) fn act(&self) -> Option<Act> {
-        if !self.allowed {
-            return None;
-        }
-        let wanted = !self.resetting && !self.held();
+        let asked = self.asked?;
+        let wanted = asked && !self.resetting && !self.held();
         if wanted == self.on {
             return None;
         }
         if wanted {
             return Some(Act::Start);
         }
-        // Wi-Fi may be gone for a moment only. An answer or a reset is meant.
-        let sure = self.resetting
-            || self.answered
+        // The user means these, whatever is on its way.
+        if self.resetting || !asked {
+            return Some(Act::Stop);
+        }
+        // Wi-Fi may be gone for a moment only.
+        let sure = self.answered
             || matches!(self.connection, Connection::Charged(looks) if looks >= CHARGED_LOOKS);
         match (sure, self.busy) {
             (false, _) => None,
@@ -171,10 +189,11 @@ impl Facts {
         }
     }
 
-    /// What Home, Repair and a payment say: the sync is off, and stays so
-    /// until the connection is free. Not that there is an answer.
+    /// What Home, Repair and a payment say: the sync is off, or about to be,
+    /// and stays so until the connection is free. Not that there is an answer.
     pub(crate) fn waits(&self) -> bool {
-        self.allowed && !self.on && !self.resetting && self.held()
+        let off = !self.on || self.act() == Some(Act::Stop);
+        self.asked == Some(true) && off && !self.resetting && self.held()
     }
 }
 
@@ -183,7 +202,7 @@ mod tests {
     use super::*;
 
     const ON: Facts = Facts {
-        allowed: true,
+        asked: Some(true),
         has_wallet: true,
         answer: None,
         answered: false,
@@ -267,9 +286,29 @@ mod tests {
     }
 
     #[test]
+    fn what_the_user_stops_stops_at_once() {
+        let stopped = Facts {
+            asked: Some(false),
+            busy: true,
+            ..ON
+        };
+        assert_eq!(stopped.act(), Some(Act::Stop));
+        assert_eq!(
+            Facts {
+                on: false,
+                ..stopped
+            }
+            .act(),
+            None
+        );
+        assert!(!stopped.waits());
+    }
+
+    #[test]
     fn a_reset_stops_the_sync_and_nothing_starts_in_it() {
         let reset = Facts {
             resetting: true,
+            busy: true,
             ..ON
         };
         assert_eq!(reset.act(), Some(Act::Stop));
@@ -303,7 +342,7 @@ mod tests {
     fn a_network_that_does_not_sync_is_left_alone() {
         for on in [true, false] {
             let facts = Facts {
-                allowed: false,
+                asked: None,
                 answer: Some(Choice::Wait),
                 connection: CHARGED,
                 on,

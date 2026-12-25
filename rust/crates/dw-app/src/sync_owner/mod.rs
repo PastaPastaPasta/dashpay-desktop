@@ -1,0 +1,511 @@
+//! Whether the window's network syncs, decided in one place: a launch, the
+//! user, an answer to "Wait for Wi-Fi?", a reset of the chain data and the
+//! phone's connection only say what they want. One worker compares that with
+//! what runs, and alone starts and stops the sync ([`rules`]).
+//!
+//! What is wanted lies under a plain lock, never held over an `await` or over
+//! a file's write. Every change has a number, so a caller can wait for the
+//! worker to have done what it asked, and the page can tell which of two
+//! states is the newer one.
+
+mod answers;
+mod rules;
+
+use std::future::Future;
+use std::pin::Pin;
+use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
+use std::time::Duration;
+
+use tokio::sync::{Notify, watch};
+use tokio::time::Instant;
+
+use crate::error::AppError;
+use answers::Answers;
+pub(crate) use rules::Choice;
+use rules::{Act, Answer, Connection, Facts, Progress};
+
+type Doing<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
+
+/// The sync of one open network.
+pub(crate) trait Chain: Send + Sync {
+    /// What it does now, read from memory; `None` once the network is closed.
+    fn see(&self) -> Option<Seen>;
+    fn start(&self) -> Doing<'_>;
+    fn stop(&self) -> Doing<'_>;
+    fn reset(&self) -> Doing<'_>;
+}
+
+#[derive(Debug, Clone)]
+pub(crate) struct Seen {
+    /// The network's directory name.
+    pub network: String,
+    /// Starting or running.
+    pub on: bool,
+    /// Something is on its way that a stop would cut.
+    pub busy: bool,
+    /// The stored wallets, those not loaded too; `None`: they can't be read.
+    pub wallets: Option<Vec<String>>,
+    /// Every wallet's scan has reached its target.
+    pub scanned: bool,
+    /// The bytes left to download, once that is known.
+    pub left: Option<u64>,
+}
+
+/// How often it is looked whether what holds a stop back has ended.
+const BUSY_LOOK: Duration = Duration::from_secs(2);
+/// The first pause after a start or a stop that failed. It doubles each time.
+const RETRY: Duration = Duration::from_secs(5);
+const RETRY_MOST: Duration = Duration::from_secs(300);
+
+/// What the page shows, with the number of the change it comes from.
+#[derive(Debug, Clone, PartialEq, Eq, Default)]
+pub(crate) struct Shown {
+    pub number: u64,
+    pub network: Option<String>,
+    /// The sync is off until the connection charges for nothing.
+    pub waits: bool,
+    /// It waits although its download had begun: Wi-Fi went away.
+    pub paused: bool,
+    /// It will wait, once what is on its way has ended.
+    pub waits_later: bool,
+}
+
+#[derive(Default)]
+struct Wanted {
+    number: u64,
+    network: Option<String>,
+    asked: Option<bool>,
+    answer: Option<Answer>,
+    /// The change that brought `answer`; 0: an earlier run of the app.
+    answered: u64,
+    /// The sync was seen at work on what `answer` was given for.
+    at_work: bool,
+    /// The change that asked for the sync last.
+    asked_at: u64,
+    charged_looks: Option<u8>,
+    resets: u32,
+    /// The change the sync was last started for.
+    started: u64,
+    tried: Option<Tried>,
+    shown: Shown,
+}
+
+struct Tried {
+    number: u64,
+    act: Act,
+    at: Instant,
+    pause: Duration,
+}
+
+impl Wanted {
+    fn change(&mut self) -> u64 {
+        self.number += 1;
+        self.number
+    }
+
+    /// `None`: `seen` is not the network this is about.
+    fn facts(&self, seen: &Seen, phone: bool) -> Option<Facts> {
+        if self.network.as_ref() != Some(&seen.network) {
+            return None;
+        }
+        let connection = match self.charged_looks {
+            Some(looks) if phone => Connection::Charged(looks),
+            _ => Connection::Free,
+        };
+        Some(Facts {
+            asked: self.asked,
+            has_wallet: seen.wallets.as_ref().is_none_or(|w| !w.is_empty()),
+            answer: self.answer.as_ref().map(|a| a.choice),
+            answered: self.answered > self.started,
+            connection,
+            resetting: self.resets > 0,
+            on: seen.on,
+            busy: seen.busy,
+        })
+    }
+
+    /// What `seen` makes of the answer, if that changes it.
+    fn answer_after(&mut self, seen: &Seen) -> Option<Option<Answer>> {
+        if self.network.as_ref() != Some(&seen.network) {
+            return None;
+        }
+        let answer = self.answer.as_ref()?;
+        let next = if self.answered == 0 && self.started == 0 {
+            answer.clone().at_launch(seen.wallets.as_deref())
+        } else {
+            answer.clone().at_work(seen.wallets.as_deref())
+        };
+        if next != self.answer {
+            return Some(next);
+        }
+        self.at_work |= seen.on && !seen.scanned && answer.import.is_none();
+        let sync = Progress {
+            began_after: self.started > self.answered || self.at_work,
+            scanned: seen.on && seen.scanned,
+            left: seen.left,
+        };
+        answer.done(sync).then_some(None)
+    }
+
+    /// Whether to do `act` now, or how long not yet: what the sync did not
+    /// follow is tried again after a pause that doubles.
+    fn attempt(&mut self, act: Act, now: Instant) -> Option<Duration> {
+        let number = self.number;
+        let before = (self.tried.as_ref())
+            .filter(|t| t.number == number && t.act == act && now < t.at + RETRY_MOST * 2);
+        if let Some(tried) = before
+            && now < tried.at + tried.pause
+        {
+            return Some(tried.at + tried.pause - now);
+        }
+        let pause = before.map_or(RETRY, |t| (t.pause * 2).min(RETRY_MOST));
+        self.tried = Some(Tried {
+            number,
+            act,
+            at: now,
+            pause,
+        });
+        if act == Act::Start {
+            self.started = number;
+        }
+        None
+    }
+}
+
+/// How the worker did what a change asked for.
+#[derive(Clone, Default)]
+struct Done {
+    number: u64,
+    failed: Option<AppError>,
+}
+
+type Current = Box<dyn Fn() -> Option<Arc<dyn Chain>> + Send + Sync>;
+
+pub(crate) struct SyncOwner {
+    /// Only a phone's connection charges, and only a phone tries again by
+    /// itself.
+    phone: bool,
+    wanted: Mutex<Wanted>,
+    answers: Answers,
+    /// One writer at a time, taken before `wanted`.
+    writing: Mutex<()>,
+    wake: Notify,
+    done: watch::Sender<Done>,
+    /// The open network's sync; never waits for a command that opens one.
+    current: Current,
+    show: Box<dyn Fn(&Shown) + Send + Sync>,
+}
+
+fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
+    of.lock().unwrap_or_else(PoisonError::into_inner)
+}
+
+/// The chain data is being reset until this is let go, whatever way that is;
+/// then the sync goes on.
+struct Reset<'a> {
+    owner: &'a SyncOwner,
+    network: String,
+}
+
+impl Drop for Reset<'_> {
+    fn drop(&mut self) {
+        lock(&self.owner.wanted).resets -= 1;
+        self.owner.ask(&self.network);
+    }
+}
+
+impl SyncOwner {
+    pub(crate) fn new(
+        phone: bool,
+        root: std::path::PathBuf,
+        current: Current,
+        show: Box<dyn Fn(&Shown) + Send + Sync>,
+    ) -> Arc<Self> {
+        let charged_looks = phone.then_some(1);
+        Arc::new(Self {
+            phone,
+            wanted: Mutex::new(Wanted {
+                charged_looks,
+                ..Wanted::default()
+            }),
+            answers: Answers::new(root),
+            writing: Mutex::default(),
+            wake: Notify::new(),
+            done: watch::Sender::new(Done::default()),
+            current,
+            show,
+        })
+    }
+
+    fn change(&self, change: impl FnOnce(&mut Wanted)) -> u64 {
+        let number = {
+            let mut wanted = lock(&self.wanted);
+            change(&mut wanted);
+            wanted.change()
+        };
+        self.wake.notify_one();
+        number
+    }
+
+    /// Something outside may have changed: a session is in its slot, the sync
+    /// ended by itself, a wallet was added.
+    pub(crate) fn wake(&self) {
+        self.wake.notify_one();
+    }
+
+    /// `network` is being opened, or its sync was asked for.
+    pub(crate) fn ask(&self, network: &str) -> u64 {
+        let _one = lock(&self.writing);
+        let known = lock(&self.wanted).network.as_deref() == Some(network);
+        let answer = (!known).then(|| self.answers.read(network)).flatten();
+        self.change(|w| {
+            if !known {
+                w.answer = answer;
+                w.answered = 0;
+                w.started = 0;
+                w.at_work = false;
+            }
+            w.network = Some(network.to_owned());
+            w.asked = Some(true);
+            w.asked_at = w.number + 1;
+            w.tried = None;
+        })
+    }
+
+    /// The user stops the sync, until it is asked for again.
+    pub(crate) fn stop(&self) -> u64 {
+        self.change(|w| w.asked = Some(false))
+    }
+
+    /// Stores the answer to "Wait for Wi-Fi?" before anything follows it;
+    /// `wallets` are the stored ones, for an import about to begin.
+    pub(crate) fn answer(
+        &self,
+        network: &str,
+        choice: Choice,
+        wallets: Option<Vec<String>>,
+    ) -> std::io::Result<u64> {
+        let _one = lock(&self.writing);
+        let before = self.answer_for(network);
+        let answer = match wallets {
+            Some(wallets) => Answer::for_import(choice, wallets, before.as_ref()),
+            None => Answer::settled(choice),
+        };
+        self.answers.write(network, Some(&answer))?;
+        Ok(self.change(|w| {
+            if w.network.as_deref() == Some(network) {
+                w.answer = Some(answer);
+                w.answered = w.number + 1;
+                w.at_work = false;
+                w.tried = None;
+            }
+        }))
+    }
+
+    fn answer_for(&self, network: &str) -> Option<Answer> {
+        let wanted = lock(&self.wanted);
+        if wanted.network.as_deref() == Some(network) {
+            return wanted.answer.clone();
+        }
+        drop(wanted);
+        self.answers.read(network)
+    }
+
+    /// The import the answer `number` was given for has ended. A newer answer
+    /// stays as it is.
+    pub(crate) fn import_ended(
+        &self,
+        network: &str,
+        number: u64,
+        failed: bool,
+    ) -> std::io::Result<()> {
+        self.settle(network, |w| {
+            let answer = w.answer.clone().filter(|_| w.answered == number)?;
+            Some(answer.after_import(failed))
+        })
+    }
+
+    /// Puts what `to` makes of the answer in its place; `None` leaves it.
+    fn settle(
+        &self,
+        network: &str,
+        to: impl FnOnce(&mut Wanted) -> Option<Option<Answer>>,
+    ) -> std::io::Result<()> {
+        let _one = lock(&self.writing);
+        let next = {
+            let mut wanted = lock(&self.wanted);
+            if wanted.network.as_deref() != Some(network) {
+                return Ok(());
+            }
+            to(&mut wanted)
+        };
+        let Some(next) = next else { return Ok(()) };
+        self.answers.write(network, next.as_ref())?;
+        self.change(|w| w.answer = next);
+        Ok(())
+    }
+
+    /// What a look at the phone's connection found. `front`: the app came back
+    /// to the front, so an older look says nothing.
+    pub(crate) fn looked(&self, free: bool, front: bool) {
+        let changed = {
+            let mut w = lock(&self.wanted);
+            let was = w.charged_looks;
+            w.charged_looks = match (free, was) {
+                (true, _) => None,
+                (false, _) if front => Some(rules::CHARGED_LOOKS),
+                (false, looks) => Some(looks.unwrap_or(0).saturating_add(1)),
+            };
+            let changed = was.map(|l| l.min(rules::CHARGED_LOOKS))
+                != w.charged_looks.map(|l| l.min(rules::CHARGED_LOOKS));
+            if changed {
+                w.change();
+                w.tried = None;
+            }
+            changed
+        };
+        if changed {
+            self.wake.notify_one();
+        }
+    }
+
+    /// Stops the sync, resets the chain data and lets the sync go on, on every
+    /// way out: an error, a page that dies.
+    pub(crate) async fn reset(&self) -> Result<(), AppError> {
+        let chain = (self.current)();
+        let Some((chain, seen)) = chain.and_then(|c| c.see().map(|s| (c, s))) else {
+            return Ok(());
+        };
+        let network = seen.network;
+        lock(&self.wanted).resets += 1;
+        let reset = Reset {
+            owner: self,
+            network,
+        };
+        let number = self.ask(&reset.network);
+        self.settled(number).await?;
+        chain.reset().await
+    }
+
+    /// Waits until the worker has done what `number` asked for.
+    pub(crate) async fn settled(&self, number: u64) -> Result<(), AppError> {
+        let mut done = self.done.subscribe();
+        match done.wait_for(|d| d.number >= number).await {
+            Ok(done) => done.failed.clone().map_or(Ok(()), Err),
+            // The worker went with the app.
+            Err(_) => Ok(()),
+        }
+    }
+
+    pub(crate) fn shown(&self) -> Shown {
+        lock(&self.wanted).shown.clone()
+    }
+
+    /// The worker. There is one, for as long as the app runs.
+    pub(crate) async fn work(self: Arc<Self>) {
+        loop {
+            match self.compare().await {
+                Some(pause) => {
+                    let _ = tokio::time::timeout(pause, self.wake.notified()).await;
+                }
+                None => self.wake.notified().await,
+            }
+        }
+    }
+
+    /// The first result of a change is the one its caller hears.
+    fn finish(&self, number: u64, failed: Option<AppError>) {
+        self.done.send_if_modified(|done| {
+            let new = done.number < number;
+            if new {
+                *done = Done { number, failed };
+            }
+            new
+        });
+    }
+
+    /// Starts and stops until what runs is what is wanted; the time after
+    /// which to look again by itself.
+    async fn compare(&self) -> Option<Duration> {
+        loop {
+            let chain = (self.current)();
+            let seen = chain.as_deref().and_then(Chain::see);
+            if let Some(seen) = &seen {
+                self.look_at_the_answer(seen);
+            }
+            let (number, act) = self.next(seen.as_ref());
+            let (Some(chain), Some(act)) = (chain, act) else {
+                self.finish(number, None);
+                return None;
+            };
+            let result = match act {
+                Next::Later(pause) => {
+                    self.finish(number, None);
+                    return Some(pause);
+                }
+                Next::Start => chain.start().await,
+                Next::Stop => chain.stop().await,
+            };
+            if let Err(e) = &result {
+                tracing::warn!(code = e.code_str(), "the sync did not follow");
+            }
+            self.finish(number, result.err());
+        }
+    }
+
+    /// What to do next, and what is shown meanwhile.
+    fn next(&self, seen: Option<&Seen>) -> (u64, Option<Next>) {
+        let mut w = lock(&self.wanted);
+        let number = w.number;
+        let facts = seen.and_then(|s| w.facts(s, self.phone));
+        let act = facts.and_then(|f| f.act());
+        let waits = facts.is_some_and(|f| f.waits());
+        let shown = Shown {
+            number,
+            network: w.network.clone(),
+            waits,
+            paused: waits && w.started > w.answered,
+            waits_later: act == Some(Act::StopLater),
+        };
+        // A computer starts the sync once for each time it was asked to.
+        let act = act.filter(|act| *act != Act::Start || self.phone || w.started < w.asked_at);
+        let next = act.map(|act| match act {
+            Act::StopLater => Next::Later(BUSY_LOOK),
+            _ => match (w.attempt(act, Instant::now()), act) {
+                (Some(pause), _) => Next::Later(pause),
+                (None, Act::Start) => Next::Start,
+                (None, _) => Next::Stop,
+            },
+        });
+        let new = {
+            let (a, b) = (&shown, &w.shown);
+            (&a.network, a.waits, a.paused, a.waits_later)
+                != (&b.network, b.waits, b.paused, b.waits_later)
+        };
+        w.shown = shown.clone();
+        drop(w);
+        if new {
+            (self.show)(&shown);
+        }
+        (number, next)
+    }
+
+    /// An import that ended settles its answer, and one whose download is
+    /// through has done its work.
+    fn look_at_the_answer(&self, seen: &Seen) {
+        let looked = self.settle(&seen.network, |w| w.answer_after(seen));
+        if let Err(e) = looked {
+            tracing::warn!(error = %e, "an answer about Wi-Fi was not changed");
+        }
+    }
+}
+
+enum Next {
+    Start,
+    Stop,
+    /// Look again after this long.
+    Later(Duration),
+}
+
+#[cfg(test)]
+mod tests;
