@@ -469,17 +469,18 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   });
 
-  // Before the approval is asked for, or between it and the signature.
-  for (const [when, held, grants] of [["approved", "authorize", 0], ["signed", "draft_prepare", 1]] as const)
+  // The coins change before the approval is asked for, or between it and the signature: the call before that step
+  // is held (a held call has read the world already).
+  for (const [when, held, grants] of [["approved", "draft_set_change", 0], ["signed", "authorize", 1]] as const)
     test(`a payment less its fee is not ${when} once its payee would get another amount (#2870)`, async ({ page }) => {
       await open(page);
       await fillPayment(page, PAYEE, "0.5");
       await page.getByTestId("pay-subtract-fee").check();
       await review(page);
-      const release = await page.evaluateHandle((command) => window.__dwFixture!.hold(command), held);
+      const release = await page.evaluateHandle((command) => window.__dwFixture!.hold(command, undefined, true), held);
       await sendWithPassphrase(page);
-      await expect.poll(() => world(page, (w) => [Object.keys(w.send.drafts).length > 0, w.grants.length])).toEqual([true, grants]);
-      // The coins change: two small ones pay it now, for a larger fee out of the amount.
+      await expect.poll(() => world(page, (w) => w.grants.length)).toBe(grants);
+      // Two small coins pay it now, for a larger fee out of the amount.
       await world(page, (w) => {
         const c = w.wallets[0].coins.find((u) => u.amount === 2_000_000_000)!;
         w.wallets[0].coins = [8, 9].map((vout) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount: 30_000_000 }));
