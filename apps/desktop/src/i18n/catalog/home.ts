@@ -252,6 +252,8 @@ export const home = {
   },
   /** The pending transfers sheet: a lock's transaction ID, copied. */
   unfinished: { copyTxid: "Copy transaction ID" },
+  /** Why Finish, Try again or Transfer can't be tapped: a watch-only wallet, also one a new PIN was set for without its recovery phrase. */
+  keysFirst: "Add this wallet's keys first.",
   /** The banner when the network has upgraded past this version (a security notice). */
   advisory: {
     label: "App update available",

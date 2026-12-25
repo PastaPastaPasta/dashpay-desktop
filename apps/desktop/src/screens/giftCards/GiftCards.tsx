@@ -6,7 +6,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { useBackend, useKeyless } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { useUi } from "../../app/ui";
 import { GiftServicesSheet } from "../services/ServicesSheet";
@@ -57,6 +57,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   const b = useBackend();
   const { walletId } = wallet;
   const where = useGiftCountry();
+  const keyless = useKeyless(walletId);
   // A seller that is on is still not contacted until the user agreed to it.
   const agreed = useAgreedSellers();
   const piggyOn = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
@@ -194,6 +195,13 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (ctxEnabled && ctxAccount.isPending) ||
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
+    // Its keys sealed the accounts and the orders: a read fails only where there are some.
+    ordersSealed:
+      keyless &&
+      ((piggySupported && (piggyAccount.isError || piggyOrders.isError)) ||
+        (ctxEnabled && (ctxAccount.isError || ctxOrders.isError)) ||
+        (bitrefillSupported && (bitrefillAccount.isError || bitrefillOrders.isError)) ||
+        (cardsrelaySupported && (cardsrelayAccount.isError || cardsrelayOrders.isError))),
     ordersError:
       (piggySignedIn && piggyOrders.isError ? problem(piggyOrders.error, t("giftCards.providerError")) : null) ??
       (ctxSignedIn && ctxOrders.isError ? problem(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
@@ -511,12 +519,18 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
           {c.ordersLoading && c.orders.length === 0 && <LoadingState testId="gift-orders-loading" text={t("giftCards.loadingOrder")} />}
-          {c.ordersError && (
-            <p className="form-problem" role="alert">
-              {c.ordersError}
+          {c.ordersSealed ? (
+            <p className="field-hint" role="status" data-testid="gift-orders-sealed">
+              {t("giftCards.keysFirst")}
             </p>
+          ) : (
+            c.ordersError && (
+              <p className="form-problem" role="alert">
+                {c.ordersError}
+              </p>
+            )
           )}
-          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
+          {!c.ordersLoading && !c.ordersError && !c.ordersSealed && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
           {c.orders.length > 0 && (
             <ul className="gift-orders-list" data-testid="gift-orders-list">
               {c.orders.map((order) => {

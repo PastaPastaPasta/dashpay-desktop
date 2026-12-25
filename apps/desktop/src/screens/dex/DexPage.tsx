@@ -3,7 +3,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { isAppError, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
-import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
+import { BackendContext, keys, useBackend, useDexAssets, useKeyless, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -407,6 +407,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   }, [mode.kind, chosenBuyAsset, defaultBuy]);
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
+  const keyless = useKeyless(walletId);
 
   useEffect(() => {
     if (!dexPrefill) return;
@@ -713,6 +714,12 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         </div>
       )}
 
+      {/* The wallet's keys sealed them: the read fails only where there are some. */}
+      {keyless && ordersQuery.isError && orders.length === 0 && (
+        <p className="field-hint" role="status" data-testid="dex-orders-sealed">
+          {t("dex.portal.keysFirst")}
+        </p>
+      )}
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
       {orders.length > 0 && (
         <section className="card-l1 dex-panel" data-testid="dex-orders">

@@ -10,7 +10,7 @@ import { handlingUserEvent, takesText } from "../app/userGesture";
 import { useQuery } from "@tanstack/react-query";
 import type { NetworkInfo, ShieldedStatus } from "../api/generated/types";
 import { CREDITS_PER_DUFF, creditsToDuffs } from "../api/pending";
-import { assetLockBalance, shieldedDuffs, shieldedMostRest, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
+import { assetLockBalance, shieldedDuffs, shieldedMostRest, shieldedMostShort, useShieldedMost, useBackend, useBalance, useConfirmedPlainSpendable, useKeyless, usePlainSpendable, usePendingPlatformFunds, usePlatformActivity, usePlatformAddresses, usePlatformMoveQuote, usePoolBalances, useShieldedStatus, useSyncStatus, useUtxos } from "../api/queries";
 import { heldForRescan } from "../app/rescanHold";
 import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
@@ -1039,6 +1039,8 @@ function useTransferReceive(t: TransferModel, route: RouteId | "unsupported" | n
 function TransferForm({ t, pools, network, walletId, status }: { t: TransferModel; pools: Pools; network: NetworkInfo; walletId: string; status: ShieldedStatus | null }) {
   const balanceFmt = useBalanceAmount(network);
   const compact = useCompact();
+  const tr = useT();
+  const keyless = useKeyless(walletId);
   const free = useCoinJoinFree(walletId, network, { moveInPlace: pools.mixed && pools.mixed.movable > 0 ? () => t.pick("from", "mixed", pools) : undefined, sheetsMounted: true });
   const routeNow = t.route;
   const receivePools = routeNow && routeNow !== "unsupported" && isCoreRoute(routeNow) ? withMixedPools(pools, t.includeMixed) : pools;
@@ -1070,7 +1072,7 @@ function TransferForm({ t, pools, network, walletId, status }: { t: TransferMode
       </>
     );
   const route = t.route;
-  const why = route && route !== "unsupported" ? routeWhy(route, pools, t.flows) : null;
+  const why = keyless ? tr("home.keysFirst") : route && route !== "unsupported" ? routeWhy(route, pools, t.flows) : null;
   const off = route === "platformToCore" && !routeActive(route, t.flows) ? platformToCoreOff(pools) : null;
   // On a route from the Dash wallet with mixed coins included, From and Max read both sets together.
   const shownPools = route && route !== "unsupported" && isCoreRoute(route) ? withMixedPools(pools, t.includeMixed) : pools;

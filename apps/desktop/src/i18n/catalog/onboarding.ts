@@ -326,14 +326,14 @@ export const onboarding = {
     open: "No recovery phrase?",
     lead: "This phone lost the key to your wallet. You can go on with a new PIN and add your wallet again.",
     safe: "Your Dash isn't lost. You still see your balance and can receive.",
-    keys: "To pay again, you need the wallet's file, keys or recovery phrase. Without one of them, nobody can move the Dash.",
+    keys: "To pay again, see your gift cards and swaps, or finish transfers under way, you need the wallet's file, keys or recovery phrase. Without one of them, nobody can move the Dash.",
     gone: "These don't come back: masternode keys you added by hand, unused invitation links, and who your Shielded payments went to, with their messages.",
     kept: "The old wallet data stays on this phone until you wipe the wallet.",
     lockFirst: "Set a screen lock in your phone's settings first.",
     /** The phone's lock can't be asked, perhaps only for now. */
     notNow: "This phone's lock can't be checked right now. Close this and try again later.",
     working: "Starting over. This can take a few minutes on a poor connection.",
-    done: "Your new PIN is set. Add your wallet's file, keys or recovery phrase to pay again.",
+    done: "Your new PIN is set. Add your wallet's file or recovery phrase to pay again. Single keys go in under Settings ▸ Backups.",
     later: "Later",
     add: "Add wallet",
     /** The four texts of the sheet where the app can't start over: a phrase was backed up, or the phone can't be asked. */
