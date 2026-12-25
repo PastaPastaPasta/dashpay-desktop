@@ -4184,7 +4184,10 @@ fn send_routes_over_ipc() {
             json!({ "walletId": wallet, "source": source, "recipient": "any", "amountDuffs": 100_000, "step1Credits": "1", "spendGrant": "no-grant", "grant": "no-grant", "confirmUnrecorded": false }),
             "platform.sync_not_ready",
         );
-        assert_eq!(refused["data"], json!({ "kind": "reason", "reason": "stopped" }));
+        assert_eq!(
+            refused["data"],
+            json!({ "kind": "reason", "reason": "stopped" })
+        );
     }
     assert_eq!(
         demo.ok("send_routes", json!({ "walletId": wallet })),
