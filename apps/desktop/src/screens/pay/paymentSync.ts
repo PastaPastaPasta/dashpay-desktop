@@ -37,13 +37,13 @@ export function paymentSyncText(state: PaymentSyncName, late = false): string | 
   }
 }
 
-const STATES: readonly PaymentSyncName[] = ["starting", "checking", "stopped", "rescanning", "rescanInterrupted", "rescanFirst"];
+const WAITS: Record<Exclude<PaymentSyncName, "ready">, true> = { starting: true, checking: true, stopped: true, rescanning: true, rescanInterrupted: true, rescanFirst: true };
 
 /** The engine's refusal of a payment's move (`platform.sync_not_ready`) in words; `null` for another error. */
 export function syncRefusalText(e: unknown): string | null {
   if (!isAppError(e) || e.code !== "platform.sync_not_ready") return null;
   const reason = e.data?.kind === "reason" ? e.data.reason : "";
-  return paymentSyncText(STATES.find((s) => s === reason) ?? "starting");
+  return paymentSyncText(Object.hasOwn(WAITS, reason) ? (reason as keyof typeof WAITS) : "starting");
 }
 
 /** Whether the sync is off for good while a payment waits for its Dash: nothing brings that Dash into view now. An
