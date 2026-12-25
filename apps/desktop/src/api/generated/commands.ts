@@ -1207,8 +1207,11 @@ export function importWallet(mnemonic: string, bip39Passphrase: string | null, o
   return invoke<string>("import_wallet", { mnemonic, bip39Passphrase, options });
 }
 
-export function trezorAccount(operationId: string): Promise<TrezorAccount> {
-  return invoke<TrezorAccount>("trezor_account", { operationId });
+/**
+ * `path` is the account's on the device, such as `m/44'/5'/1'`; `null` the first Dash account's.
+ */
+export function trezorAccount(operationId: string, path: string | null): Promise<TrezorAccount> {
+  return invoke<TrezorAccount>("trezor_account", { operationId, path });
 }
 
 export function trezorPrompt(operationId: string): Promise<TrezorPrompt | null> {
@@ -5730,7 +5733,7 @@ export type CommandArgs = {
   wallet_scan_height: { walletId: string };
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
-  trezor_account: { operationId: string };
+  trezor_account: { operationId: string; path: string | null };
   trezor_prompt: { operationId: string };
   trezor_cancel: { operationId: string };
   trezor_reply: { operationId: string; promptId: string; answer: string | null; confirmation: string | null };
@@ -7837,6 +7840,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.quote_changed",
   "registration.refunded",
   "registration.payment_consumed",
+  "registration.registered_elsewhere",
   "name.invalid",
   "name.taken",
   "name.contest_open",

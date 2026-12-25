@@ -870,14 +870,16 @@ impl NetworkSession {
     ) -> Result<u32, PlatformError> {
         let _op = self.enter().await?;
         let options = IdentityDiscoveryOptions::default();
-        self.discover_with(id, Some(grant), options).await
+        let (found, _) = self.discover_with(id, Some(grant), options).await?;
+        Ok(found)
     }
 
     /// [`Self::discover_identities_of`] from index 0 until `gap` indexes in a
     /// row are empty, with no grant: the vault must answer without a prompt.
-    /// One that found nothing with a read unanswered is `Unavailable`. Run in
-    /// a registration's call, which holds the session's admission, or in a
-    /// task that a close aborts.
+    /// One with a read unanswered, or that ended early, fails, though what it
+    /// found is stored: what it did not find may exist. Run in a
+    /// registration's call, which holds the session's admission, or in a task
+    /// that a close aborts.
     pub(super) async fn search_identities_of(
         self: &Arc<Self>,
         id: WalletId,
@@ -887,11 +889,13 @@ impl NetworkSession {
             start_index: Some(0),
             gap_limit: gap,
         };
-        let found = self.discover_with(id, None, options).await?;
-        if found == 0 && self.identity_scan_incomplete(id).await? {
-            return Err(PlatformError::Unavailable);
+        match self.discover_with(id, None, options).await? {
+            (_, Some(cut)) => Err(cut),
+            (_, None) if self.identity_scan_incomplete(id).await? => {
+                Err(PlatformError::Unavailable)
+            }
+            (found, None) => Ok(found),
         }
-        Ok(found)
     }
 
     /// Whether the wallet's last search left an index unanswered.
@@ -905,13 +909,14 @@ impl NetworkSession {
         Ok(info.identity_manager.identity_scan_is_incomplete(&id.0))
     }
 
-    /// The caller holds the session's admission, or a close aborts it.
+    /// How many identities it found, and what cut it short if it stored some
+    /// first. The caller holds the session's admission, or a close aborts it.
     async fn discover_with(
         self: &Arc<Self>,
         id: WalletId,
         grant: Option<String>,
         options: IdentityDiscoveryOptions,
-    ) -> Result<u32, PlatformError> {
+    ) -> Result<(u32, Option<PlatformError>), PlatformError> {
         // Admitted before the wallet is checked, so a removal from here on
         // waits for this call.
         let (mut ending, generation) = self
@@ -945,11 +950,11 @@ impl NetworkSession {
                     // So does one at an index asked again beside a scan that
                     // got no answer.
                     Err(
-                        PlatformError::Timeout
+                        cut @ (PlatformError::Timeout
                         | PlatformError::Unavailable
-                        | PlatformError::ContextUnavailable,
-                    ) if stored > 0 => Ok(stored),
-                    ended => ended.map(|found| found.max(stored)),
+                        | PlatformError::ContextUnavailable),
+                    ) if stored > 0 => Ok((stored, Some(cut))),
+                    ended => ended.map(|found| (found.max(stored), None)),
                 }
             }
         }

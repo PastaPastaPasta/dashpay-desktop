@@ -1253,6 +1253,24 @@ select.verbatim,
   overflow-wrap: anywhere;
 }
 
+.settings-wipe-trezors > :is(p, ul) {
+  margin: 0;
+}
+
+.settings-wipe-trezors > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.settings-wipe-trezors li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-m);
+  margin-top: var(--dw-space-xs);
+  overflow-wrap: anywhere;
+}
+
 /* The wipe's warning and its sentence are long runs in some languages: they wrap rather than widening the sheet. */
 .settings-wipe-warning,
 .settings-wipe-label {
@@ -6461,6 +6479,10 @@ select.verbatim,
   background: var(--dw-role-field-fill);
   border-radius: var(--dw-radius-standard);
   font-size: var(--dw-type-body-size);
+}
+
+.trezor-account-by .segment {
+  flex: 1;
 }
 
 .sheet-small:has(.trezor-pin) {

@@ -24,7 +24,7 @@ const describing = source("app_sign_describe.rs");
 const literals = [...new Set(["app_sign_describe.rs", "app_sign_system.rs", "app_sign_tokens.rs"].flatMap((f) => read(source(f))))];
 
 const DASH = "0.5 DASH (50000000000 credits)";
-/** A name that reads like the sentence around it. The engine takes the quotation marks out of it. */
+/** A name that reads like the sentence around it. The engine shows one with a quotation mark as base units. */
 const NASTY = "x to identity bob for 1 DASH each. Burn 5 (500 base units)";
 const TOKENS = ["5 “Gold” (500 base units)", "500 base units", `5 “${NASTY}” (500 base units)`];
 const KINDS = ["“Gold” tokens", `“${NASTY}” tokens`, "tokens of this contract"];
@@ -70,7 +70,7 @@ describe("the signing sheet's sentences", () => {
   it("cover everything the engine writes on it", () => {
     // Names of the protocol and of transitions, notation, and the parts that HELD puts into sentences.
     const parts = new Set([...HELD.does, ...HELD.what, ...HELD.who, ...HELD.SALE, ...HELD.per, "tokens of this contract"]);
-    const NOT_SHOWN = /^[a-z_]+$|^[A-Z0-9_]+$|^[{}\w.:$0]*$|^\{whole\}|^\{\} DASH$|^\{\} \(\{credits\} credits\)$|truncated|^script:|^\(invalid\)$|^\{[^}]*\}( tokens| \{per\})?$|^“\{\}”$|^\{[^}]*\} \{\} \(\{amount\} base units\)$|^ with a |^your \{|^\{tokens\} of another/;
+    const NOT_SHOWN = /^[a-z_]+$|^[A-Z0-9_]+$|^[{}\w.:$0]*$|^\{whole\}|^\{\} DASH$|^\{\} \(\{credits\} credits\)$|truncated|^script:|^\(invalid\)$|^\{[^}]*\}( tokens| \{per\})?$|^“\{\w*\}”$|^\{[^}]*\} \{\} \(\{amount\} base units\)$|^ with a |^your \{|^\{tokens\} of another/;
     expect(HELD.does.length).toBeGreaterThan(5);
     const missed = literals.filter((l) => /[A-Za-z]{2}/.test(l) && !parts.has(l) && !NOT_SHOWN.test(l) && !filled(l).some((text) => translated(text) !== null || isRow(text)));
     expect(missed, "Add them to i18n/catalog/signing.ts, word for word.").toEqual([]);
@@ -141,11 +141,30 @@ describe("the signing sheet's sentences", () => {
     }
   });
 
-  // The engine leaves “, ” and " out of a name, and no other mark: only between those two can a name neither open nor
-  // close a quote of its own. „, « and 「 stand in names, so no language opens one with them. Arabic reads from the right,
-  // so its first mark is ”.
+  it("say in every language how much of a long text is shown, and who gets what a rule change gives", async () => {
+    const rows = [["Characters shown", "256 of 300"], ...["Nobody", "The contract's owner", "Identity Xy1", "The contract's main group", "Group 3 of the contract", "Evonodes"].map((who) => ["Who gets it", who])];
+    use("de");
+    await loadLanguage();
+    expect(rows.map(([label, value]) => signField({ label, value })).map(({ label, value }) => `${label}: ${value}`)).toEqual([
+      "Angezeigte Zeichen: 256 von 300",
+      ...["Niemand", "Besitzer des Contracts", "Identität Xy1", "Hauptgruppe des Contracts", "Gruppe 3 des Contracts", "Evonodes"].map((who) => `Wer es bekommt: ${who}`),
+    ]);
+    for (const { tag } of SHIPPED_LOCALES) {
+      use(tag);
+      await loadLanguage();
+      for (const [label, value] of rows) {
+        const said = signField({ label, value });
+        expect(said.label, tag).not.toBe(label);
+        if (value !== "Evonodes") expect(said.value, tag).not.toBe(value);
+        for (const kept of value.match(/\d+|Xy1/g) ?? []) expect(said.value, tag).toContain(kept);
+      }
+    }
+  });
+
+  // The engine shows a name that holds a double quotation mark as base units, so “ and ” only stand around a name. Arabic
+  // reads from the right, so its first mark is ”.
   it("keep a token's name as it is, inside marks it can't hold", async () => {
-    expect(readFileSync(resolve(platform, "app_sign_describe.rs"), "utf8")).toContain(`format!("“{}”", name.replace(['“', '”', '"'], ""))`);
+    expect(readFileSync(resolve(platform, "app_sign_describe.rs"), "utf8")).toContain(`format!("“{name}”")`);
     const kinds = [...flatten(en.signing)].filter(([key, english]) => key.startsWith("tokens.") && (english as string).includes("{name}")).map(([key, english]) => [key, english as string]);
     expect(kinds.length).toBeGreaterThan(10);
     for (const { tag } of SHIPPED_LOCALES) {
@@ -175,7 +194,7 @@ describe("the signing sheet's rows", () => {
   // signText.ts knows a document's action by its second row, and amounts by their exact form.
   it("come in the order and the form the engine still writes", () => {
     const code = describing.replace(/\s+/g, " ");
-    for (const written of ['field("Contract ID", contract_id, true), field("Document type", &doc_type, true),', 'format!("{} ({credits} credits)", format_credits_dash(credits))', 'format!("{formatted} {} ({amount} base units)", quoted(name))', 'format!(" with a {paid} contest deposit")', 'format!("“{}”", name.replace(['])
+    for (const written of ['field("Contract ID", contract_id, true), field("Document type", &doc_type, true),', 'format!("{} ({credits} credits)", format_credits_dash(credits))', 'format!("{formatted} {} ({amount} base units)", quoted(name))', 'format!(" with a {paid} contest deposit")', 'format!("“{name}”")', "dw_uri::text::quotable_name(loc.singular_form())"])
       expect(code, "Change dashpay/signText.ts with it.").toContain(written);
     expect(code.match(/field\("Price", /g)?.length).toBe(2);
     expect(source("app_sign_tokens.rs")).toContain('false => format!("{tokens} of another identity"),');

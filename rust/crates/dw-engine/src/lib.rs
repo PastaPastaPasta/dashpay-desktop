@@ -138,7 +138,7 @@ pub use events::{
 pub use experimental::{ExperimentalFeature, ExperimentalOverrides};
 pub use fees::{
     CoinSelectionSummary, FEE_TARGETS, FeePolicy, FeeSource, FeeTarget, MAX_BROADCAST_RATE_PER_KB,
-    SummaryRecipient, fee_policy,
+    SummaryRecipient, SummaryRefusal, fee_policy,
 };
 pub use history::{
     AddressChain, DropCause, DropState, HistoryFilter, HistoryPage, HistoryQuery, HistorySort,

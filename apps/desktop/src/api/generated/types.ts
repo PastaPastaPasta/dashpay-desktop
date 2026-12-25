@@ -858,7 +858,11 @@ change: number, changeToFee: boolean,
 /**
  * "Insufficient funds!".
  */
-insufficientFunds: boolean, feeTolerancePerInput: number,
+insufficientFunds: boolean,
+/**
+ * Why the coins cannot pay when more of them would not help.
+ */
+refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
  * Selected coins that are spent or gone (QT-074).
  */
@@ -2215,7 +2219,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported" | "invalidPath" | "forbiddenPath";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -4445,7 +4449,7 @@ export type RegistrarCapabilityName = { "kind": "available", signer: RegistrarSi
 
 export type RegistrarSignerName = "keychain" | "attached";
 
-export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed";
+export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed" | "registration.registered_elsewhere";
 
 export type RegistrationFacts = { registeredHeight: number | null, collateral: CollateralStateName, ownerAddress: string | null, votingAddress: string | null, payoutAddress: string | null, payoutScript: string | null,
 /**
@@ -5856,6 +5860,11 @@ export type SummaryRecipient = {
  */
 address: string | null, amount: number, subtractFee: boolean, };
 
+/**
+ * Why a payment from the chosen coins is refused, other than for too little Dash.
+ */
+export type SummaryRefusal = "tooSmallAfterFee" | "txTooLarge";
+
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
  * The height votes count to for this superblock (MG-06 D13).
@@ -6905,7 +6914,11 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean,
+/**
+ * Where the Trezor keeps the account, such as `m/44'/5'/0'`.
+ */
+trezorPath: string | null, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**

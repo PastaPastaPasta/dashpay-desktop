@@ -4,7 +4,11 @@
 use std::collections::BTreeMap;
 
 use dpp::balances::credits::TokenAmount;
+use dpp::data_contract::associated_token::token_configuration_item::TokenConfigurationChangeItem;
 use dpp::data_contract::associated_token::token_distribution_key::TokenDistributionType;
+use dpp::data_contract::associated_token::token_perpetual_distribution::distribution_recipient::TokenDistributionRecipient;
+use dpp::data_contract::associated_token::token_perpetual_distribution::methods::v0::TokenPerpetualDistributionV0Accessors;
+use dpp::data_contract::change_control_rules::authorized_action_takers::AuthorizedActionTakers;
 use dpp::fee::Credits;
 use dpp::prelude::Identifier;
 use dpp::state_transition::batch_transition::batched_transition::token_burn_from_pool_transition::v0::v0_methods::TokenBurnFromPoolTransitionV0Methods;
@@ -29,12 +33,18 @@ use dpp::tokens::emergency_action::TokenEmergencyAction;
 use dpp::tokens::token_pricing_schedule::TokenPricingSchedule;
 
 use super::app_sign_describe::{
-    SignField, b58, clean_public_note, field, format_credits, format_token_amount, quoted,
+    SignField, b58, field, format_credits, format_token_amount, quoted, text_rows,
 };
 use super::app_sign_system::SystemAction;
 
 /// The most prices of a schedule the sheet lists; the decoded fields hold all.
 const MAX_PRICES: usize = 20;
+
+/// How much of a public note the sheet shows.
+const MAX_NOTE_CHARS: usize = 256;
+
+/// How much of a change to a token's rules the sheet shows.
+const MAX_CHANGE_CHARS: usize = 1024;
 
 /// Platform makes new tokens for a buyer and pays the owner of the token's
 /// contract, who need not be the signer.
@@ -137,6 +147,68 @@ impl Token<'_> {
     }
 }
 
+/// Who gets the right, or the new tokens, that a change to a token's rules
+/// gives; `None` for one that gives nobody anything. Every kind of change is
+/// named, so a new one is decided here before it can be signed.
+fn taker(change: &TokenConfigurationChangeItem) -> Option<String> {
+    use TokenConfigurationChangeItem as C;
+    let owner = || "The contract's owner".to_owned();
+    let identity = |id: &Identifier| format!("Identity {}", b58(id));
+    let group = |number: &u16| format!("Group {number} of the contract");
+    let who = match change {
+        C::ConventionsControlGroup(who)
+        | C::ConventionsAdminGroup(who)
+        | C::MaxSupplyControlGroup(who)
+        | C::MaxSupplyAdminGroup(who)
+        | C::PerpetualDistributionControlGroup(who)
+        | C::PerpetualDistributionAdminGroup(who)
+        | C::NewTokensDestinationIdentityControlGroup(who)
+        | C::NewTokensDestinationIdentityAdminGroup(who)
+        | C::MintingAllowChoosingDestinationControlGroup(who)
+        | C::MintingAllowChoosingDestinationAdminGroup(who)
+        | C::ManualMinting(who)
+        | C::ManualMintingAdminGroup(who)
+        | C::ManualBurning(who)
+        | C::ManualBurningAdminGroup(who)
+        | C::Freeze(who)
+        | C::FreezeAdminGroup(who)
+        | C::Unfreeze(who)
+        | C::UnfreezeAdminGroup(who)
+        | C::DestroyFrozenFunds(who)
+        | C::DestroyFrozenFundsAdminGroup(who)
+        | C::EmergencyAction(who)
+        | C::EmergencyActionAdminGroup(who)
+        | C::MarketplaceTradeModeControlGroup(who)
+        | C::MarketplaceTradeModeAdminGroup(who)
+        | C::MinimumPoolNotesForOutgoingControlGroup(who)
+        | C::MinimumPoolNotesForOutgoingAdminGroup(who) => match who {
+            AuthorizedActionTakers::NoOne => "Nobody".to_owned(),
+            AuthorizedActionTakers::ContractOwner => owner(),
+            AuthorizedActionTakers::Identity(id) => identity(id),
+            AuthorizedActionTakers::MainGroup => "The contract's main group".to_owned(),
+            AuthorizedActionTakers::Group(number) => group(number),
+        },
+        C::PerpetualDistribution(Some(distribution)) => match distribution.distribution_recipient()
+        {
+            TokenDistributionRecipient::ContractOwner => owner(),
+            TokenDistributionRecipient::Identity(id) => identity(&id),
+            TokenDistributionRecipient::EvonodesByParticipation => "Evonodes".to_owned(),
+        },
+        C::NewTokensDestinationIdentity(Some(id)) => identity(id),
+        C::MainControlGroup(Some(number)) => group(number),
+        C::TokenConfigurationNoChange
+        | C::Conventions(_)
+        | C::MaxSupply(_)
+        | C::PerpetualDistribution(None)
+        | C::NewTokensDestinationIdentity(None)
+        | C::MintingAllowChoosingDestination(_)
+        | C::MarketplaceTradeMode(_)
+        | C::MainControlGroup(None)
+        | C::MinimumPoolNotesForOutgoing(_) => return None,
+    };
+    Some(who)
+}
+
 fn distribution(kind: TokenDistributionType) -> SignField {
     let kind = match kind {
         TokenDistributionType::PreProgrammed => "Scheduled",
@@ -163,7 +235,7 @@ pub(crate) fn describe(
         true => format!("your {tokens}"),
         false => format!("{tokens} of another identity"),
     };
-    let (does, mut fields) = match action {
+    let (mut does, mut fields) = match action {
         T::Transfer(t) => {
             let encrypted =
                 t.shared_encrypted_note().is_some() || t.private_encrypted_note().is_some();
@@ -250,15 +322,19 @@ pub(crate) fn describe(
             vec![],
         ),
         T::ConfigUpdate(t) => {
-            let change = format!("{:?}", t.update_token_configuration_item());
-            let shown = clean_public_note(&change).unwrap_or_default();
+            let change = t.update_token_configuration_item();
+            let mut rows: Vec<_> = taker(change)
+                .map(|who| field("Who gets it", who, false))
+                .into_iter()
+                .collect();
+            rows.extend(text_rows("Change", &format!("{change:?}"), MAX_CHANGE_CHARS, true).0);
             (
                 SystemAction::warned(
                     format!("Change the rules of {tokens}"),
                     "Approve it only if you know exactly what it does.",
                 )
                 .described(false),
-                vec![field("Change", shown, true)],
+                rows,
             )
         }
         T::Shield(t) => (
@@ -325,8 +401,12 @@ pub(crate) fn describe(
             )
         }
     };
-    if let Some(note) = public_note(action).and_then(|n| clean_public_note(n)) {
-        fields.push(field("Public note", note, false));
+    if let Some(note) = public_note(action).filter(|note| !note.is_empty()) {
+        let (rows, whole) = text_rows("Public note", note, MAX_NOTE_CHARS, false);
+        fields.extend(rows);
+        if !whole {
+            does = does.described(false);
+        }
     }
     (does, fields)
 }

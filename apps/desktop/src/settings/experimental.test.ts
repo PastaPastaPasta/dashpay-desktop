@@ -61,7 +61,7 @@ describe("experimental feature overrides", () => {
     expect(featureDefault("identityToPlatformAddresses", "testnet")).toBe(true);
     expect(featureDefault("platformRegistration", "mainnet")).toBe(false);
     expect(featureDefault("platformRegistration", "testnet")).toBe(true);
-    expect(featureDefault("shieldedRegistration", "mainnet")).toBe(false);
+    expect(featureDefault("shieldedRegistration", "mainnet")).toBe(true);
     expect(featureDefault("shieldedRegistration", "testnet")).toBe(true);
     expect(featureDefault("platformContactPayment", "mainnet")).toBe(false);
     expect(featureDefault("platformContactPayment", "testnet")).toBe(true);
