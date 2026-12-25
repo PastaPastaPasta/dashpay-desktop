@@ -8,6 +8,7 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SignField, SignItem } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
@@ -109,6 +110,7 @@ function ItemCard({ item, index }: { item: SignItem; index: number }) {
 
 function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo }) {
   const t = useT();
+  const keysFirst = useKeysFirst(flow.walletId);
   const backend = useBackend();
   const shown = useDisplay(network);
   const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
@@ -200,7 +202,7 @@ function ReviewStep({ flow, network }: { flow: SignFlow; network: NetworkInfo })
         <DashButton variant="tintedGray" size="large" type="button" data-testid="sign-deny" disabled={flow.busy} onClick={() => void flow.deny()}>
           {t("dashpay.sign.deny")}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="sign-approve" arm disabled={flow.busy}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="sign-approve" arm disabled={flow.busy || keysFirst !== null} why={keysFirst}>
           {t("dashpay.sign.approve")}
         </DashButton>
       </div>

@@ -23,6 +23,7 @@ describe("paneActions", () => {
     expect(paneActions(row({ relation: "pendingIncoming" }), true)).toEqual({ kind: "request", acceptBlocked: null });
     expect(paneActions(row({ relation: "pendingIncoming" }), undefined)).toEqual({ kind: "request", acceptBlocked: null });
     expect(paneActions(row({ relation: "pendingIncoming" }), false)).toEqual({ kind: "request", acceptBlocked: "Enable DashPay first." });
+    expect(paneActions(row({ relation: "pendingIncoming" }), false, "Add this wallet's keys first.")).toEqual({ kind: "request", acceptBlocked: "Add this wallet's keys first." });
   });
 
   it("IOS-074 offers Pay to a contact whose channel is ready, and says why not otherwise", () => {

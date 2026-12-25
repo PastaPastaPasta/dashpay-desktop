@@ -20,6 +20,7 @@ import { dayKey } from "../../app/localDay";
 import { useCompact } from "../../app/layout";
 import { device } from "../../app/device";
 import { useNotificationPermission } from "../../app/notifyPermission";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { useT } from "../../i18n";
 import { eventLink, eventText, feedOf, inbox, namesFrom, popoverCut, withoutWaitingRequests, type NameOf } from "../../notifications/model";
 import { useEventFeed, useReadOnOpen } from "../../notifications/queries";
@@ -304,6 +305,8 @@ function Requests({
   const titleId = useId();
   const { locale } = useBackend();
   const rows = useLeavingRows(REMOVED_CONTACTS, contacts, (c) => c.contact);
+  const keysFirst = useKeysFirst(actions.walletId);
+  const keysNoteId = useId();
   return (
     <section className={requests ? "bell-section card-l1 ph-section" : "bell-section ph-section"} aria-labelledby={titleId} data-testid={testId} {...leave}>
       <h3 className="bell-section-title ph-group-title" id={titleId}>
@@ -335,7 +338,7 @@ function Requests({
                     </span>
                     {request && <span className="bell-row-sub">{detailDate(new Date(request.event.at * 1000), locale)}</span>}
                   </button>
-                  <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
+                  <RequestButtons contact={c} actions={actions} hasKeys={hasKeys} keysNoteId={keysNoteId} testPrefix="bell" onDone={(o) => onDone(o, c.contact, i)} />
                 </li>
               )}
             </Leaving>
@@ -343,9 +346,9 @@ function Requests({
         })}
       </ul>
       {more > 0 && <p className="bell-more">{t("notifications.moreRequests", { count: more })}</p>}
-      {hasKeys === false && (
-        <p className="bell-more" data-testid={`${testId}-enable-first`}>
-          {t("notifications.enableFirst")}
+      {(keysFirst || hasKeys === false) && (
+        <p className="bell-more" id={keysNoteId} data-testid={`${testId}-enable-first`}>
+          {keysFirst ?? t("notifications.enableFirst")}
         </p>
       )}
     </section>
