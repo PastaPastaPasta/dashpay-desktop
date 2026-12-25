@@ -145,6 +145,7 @@ apps/desktop/src/screens/giftCards/PurchasePane.tsx
 apps/desktop/src/screens/giftCards/ProviderIdentity.tsx
 apps/desktop/src/screens/giftCards/model.ts
 apps/desktop/src/screens/giftCards/funding.ts
+apps/desktop/src/screens/giftCards/shieldedInvoice.ts
 
 # Payment requests (BIP70/BIP72): fetched, verified and paid in the app, with the merchant told; CTX gift cards pay through them.
 rust/crates/dw-app/src/api/bip70.rs

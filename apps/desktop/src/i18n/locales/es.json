@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Código de canje",
   "giftCards.cardsrelay.refundSent": "Reembolso enviado: {amount} a la dirección {address}.",
   "giftCards.cardsrelay.refundTo": "Los reembolsos van a la dirección {address} de esta billetera.",
+  "giftCards.cardsrelay.refundToLessFee": "Los reembolsos van a la dirección {address} de esta billetera, menos la comisión de red.",
   "giftCards.cardsrelay.refundTxLabel": "Transacción del reembolso",
   "giftCards.cardsrelay.sendCode": "Enviar código de acceso",
   "giftCards.cardsrelay.sentPending": "Puede que tu pago se haya enviado y todavía podría llegar a CardsRelay. Revisa Actividad y conserva este pedido: CardsRelay emite la tarjeta o reembolsa a esta billetera.",

@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "f30826163f",
   "giftCards.cardsrelay.refundSent": "3f43d34a25",
   "giftCards.cardsrelay.refundTo": "11f7b31de7",
+  "giftCards.cardsrelay.refundToLessFee": "c0dd2fbb69",
   "giftCards.cardsrelay.refundTxLabel": "0fe9156311",
   "giftCards.cardsrelay.sendCode": "1146734c10",
   "giftCards.cardsrelay.sentPending": "d48bc538d1",

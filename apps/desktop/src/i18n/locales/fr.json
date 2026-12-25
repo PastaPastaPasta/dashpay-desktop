@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Code d’utilisation",
   "giftCards.cardsrelay.refundSent": "Remboursement envoyé : {amount} à {address}.",
   "giftCards.cardsrelay.refundTo": "Les remboursements sont envoyés à {address}, dans ce portefeuille.",
+  "giftCards.cardsrelay.refundToLessFee": "Les remboursements, moins les frais de réseau, sont envoyés à {address}, dans ce portefeuille.",
   "giftCards.cardsrelay.refundTxLabel": "Transaction de remboursement",
   "giftCards.cardsrelay.sendCode": "Envoyer le code de connexion",
   "giftCards.cardsrelay.sentPending": "Votre paiement est peut-être parti et pourrait encore parvenir à CardsRelay. Consultez Activité et conservez cette commande : CardsRelay émet la carte ou rembourse ce portefeuille.",

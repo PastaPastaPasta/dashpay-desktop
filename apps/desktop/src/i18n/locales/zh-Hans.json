@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "兑换码",
   "giftCards.cardsrelay.refundSent": "退款已发送：{amount} 至 {address}。",
   "giftCards.cardsrelay.refundTo": "退款将发到此钱包中的 {address}。",
+  "giftCards.cardsrelay.refundToLessFee": "退款扣除网络手续费后，将发到此钱包中的 {address}。",
   "giftCards.cardsrelay.refundTxLabel": "退款交易",
   "giftCards.cardsrelay.sendCode": "发送登录验证码",
   "giftCards.cardsrelay.sentPending": "您的付款可能已发送，仍可能到达 CardsRelay。请查看“活动”，并保留此订单：CardsRelay 会发放卡片，或退款到此钱包。",

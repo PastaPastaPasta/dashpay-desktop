@@ -526,6 +526,10 @@ savings: Array<CardsRelaySaving>, hasLogo: boolean,
  */
 delayed: boolean, range: boolean,
 /**
+ * An order for it can ask to be paid from Shielded.
+ */
+shielded: boolean,
+/**
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */
@@ -540,6 +544,12 @@ terms: string | null,
  */
 instructions: string | null, };
 
+/**
+ * How a CardsRelay order is paid: a Core transaction, or a Shielded send.
+ * Fixed when the order is placed.
+ */
+export type CardsRelayNetwork = "core" | "shielded";
+
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
  * The card's face value.
@@ -548,7 +558,11 @@ cents: number,
 /**
  * What CardsRelay charges for it, in US cents.
  */
-paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, invoice: GiftInvoice | null, txid: string | null, paymentUnknown: boolean,
+paymentCents: number | null, discountBps: number | null, status: CardsRelayOrderStatus, reason: CardsRelayOrderReason | null, network: CardsRelayNetwork, invoice: GiftInvoice | null,
+/**
+ * The payment: a Core txid, or a Shielded send's Platform transition.
+ */
+txid: string | null, paymentUnknown: boolean,
 /**
  * Where CardsRelay sends any refund of this order.
  */

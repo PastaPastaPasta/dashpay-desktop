@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Código de resgate",
   "giftCards.cardsrelay.refundSent": "Reembolso enviado: {amount} para o endereço {address}.",
   "giftCards.cardsrelay.refundTo": "Os reembolsos vão para o endereço {address} desta carteira.",
+  "giftCards.cardsrelay.refundToLessFee": "Os reembolsos vão para o endereço {address} desta carteira, menos a taxa de rede.",
   "giftCards.cardsrelay.refundTxLabel": "Transação do reembolso",
   "giftCards.cardsrelay.sendCode": "Enviar código de login",
   "giftCards.cardsrelay.sentPending": "Seu pagamento pode ter sido enviado e ainda pode chegar à CardsRelay. Verifique a Atividade e guarde este pedido: a CardsRelay emite o cartão ou reembolsa esta carteira.",

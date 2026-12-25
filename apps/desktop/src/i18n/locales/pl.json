@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Kod realizacji",
   "giftCards.cardsrelay.refundSent": "Zwrot wysłany: {amount} na adres {address}.",
   "giftCards.cardsrelay.refundTo": "Zwroty trafiają na adres {address} w tym portfelu.",
+  "giftCards.cardsrelay.refundToLessFee": "Zwroty trafiają na adres {address} w tym portfelu, pomniejszone o opłatę sieciową.",
   "giftCards.cardsrelay.refundTxLabel": "Transakcja zwrotu",
   "giftCards.cardsrelay.sendCode": "Wyślij kod logowania",
   "giftCards.cardsrelay.sentPending": "Twoja płatność mogła zostać wysłana i może jeszcze dotrzeć do CardsRelay. Sprawdź Aktywność i zachowaj to zamówienie: CardsRelay wyda kartę albo zwróci środki do tego portfela.",
