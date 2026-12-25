@@ -6381,8 +6381,9 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     transitions is asked with its first one alone and then runs to its end, as the user's own would. From the second
     answer until the grant is redeemed nothing stops SPV (`platform.lifecycle`, held for the redeeming alone, never
     for the proof or the broadcast); that check never waits for the guard, and a guard someone holds reads as
-    `starting`. `Own`, the user's own move and the finish of an open one, asks nothing: it may go while the sync is
-    off, and the wallet shows it once the sync runs again. A host that leaves the purpose out means `Payment`.
+    `starting`, or as `checking` while a restart looks through the stored blocks. `Own`, the user's own move and the
+    finish of an open one, asks nothing: it may go while the sync is off, and the wallet shows it once the sync
+    runs again. A host that leaves the purpose out means `Payment`.
     `NetworkSession.payment_sync()` says the state before anything is approved: `ready`, `starting`, `checking` (it
-    starts, and looks through the stored blocks first, which can take minutes after an update) or `stopped`
+    starts, or starts again, and looks through the stored blocks first, which can take minutes) or `stopped`
     (nothing starts it).

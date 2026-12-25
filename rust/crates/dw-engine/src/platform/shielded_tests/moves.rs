@@ -4101,9 +4101,9 @@ fn a_payments_move_is_told_that_the_stored_blocks_are_checked() {
         let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
         not_ready(refused, said);
     };
-    let checking = fx.s.hub.checking_data(&fx.s.rt);
     sync_is(&fx, crate::SpvState::Starting);
     says(PaymentSync::Starting);
+    let checking = fx.s.hub.checking_data(&fx.s.rt);
     std::thread::sleep(crate::sync::CHECK_QUIET);
     says(PaymentSync::Checking);
     sync_is(&fx, crate::SpvState::Running);

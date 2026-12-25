@@ -48,8 +48,8 @@ pub enum PaymentSync {
     Ready,
     /// It starts, or starts again, and is there in a moment.
     Starting,
-    /// It starts, and looks through the stored blocks first: that can take
-    /// minutes after an update.
+    /// It starts, or starts again, and looks through the stored blocks first:
+    /// that can take minutes.
     Checking,
     /// It is off, and nothing starts it: its start failed, or it was stopped.
     Stopped,
