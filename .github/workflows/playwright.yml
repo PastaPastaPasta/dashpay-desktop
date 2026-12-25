@@ -72,6 +72,7 @@ jobs:
           SHARDS: ${{ inputs.shard_count }}
         run: |
           selected=$(../../ci/github/playwright-files.sh "$MODE" "$SHARD" "$SHARDS")
+          [[ -n $selected ]] || { echo "::error::no Playwright files selected for $MODE shard $SHARD/$SHARDS"; exit 1; }
           mapfile -t files <<< "$selected"
           ((${#files[@]} > 0)) || { echo "::error::no Playwright files selected for $MODE shard $SHARD/$SHARDS"; exit 1; }
           printf 'files=%s\n' "${files[*]}" >> "$GITHUB_OUTPUT"
