@@ -508,8 +508,9 @@ files by descending size to the currently lightest shard, then run four shards (
 `ui-playwright` artifact, with all shards' `test-results/`. The required check `UI tests (Playwright, axe)` fails unless
 the selected suite passed. On a pull request, a changed desktop spec runs as an affected-spec check, ordinary renderer
 changes run the smoke specs (`scenarios`, `screens`, `a11y`), and layout, fixture, dependency or UI-CI changes run all
-four shards. A pull request that changes no UI passes without running them. Main merges and dispatches always call the
-full four-shard suite, and the four-hourly main schedule keeps post-merge full coverage when no merge follows. WebKit
+four shards. A pull request that changes no UI passes without running them. Main runs that select Playwright and
+dispatches call the full four-shard suite, and the four-hourly main schedule keeps post-merge coverage when no merge
+follows. WebKit
 and visual baselines remain nightly coverage.
 In `nightly.yml`, `ui-playwright-webkit` runs the WebKit suite in two shards (`--project=webkit`), plus the
 Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh`

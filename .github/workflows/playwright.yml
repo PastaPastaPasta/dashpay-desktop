@@ -71,7 +71,8 @@ jobs:
           SHARD: ${{ matrix.shard }}
           SHARDS: ${{ inputs.shard_count }}
         run: |
-          mapfile -t files < <(../../ci/github/playwright-files.sh "$MODE" "$SHARD" "$SHARDS")
+          selected=$(../../ci/github/playwright-files.sh "$MODE" "$SHARD" "$SHARDS")
+          mapfile -t files <<< "$selected"
           ((${#files[@]} > 0)) || { echo "::error::no Playwright files selected for $MODE shard $SHARD/$SHARDS"; exit 1; }
           printf 'files=%s\n' "${files[*]}" >> "$GITHUB_OUTPUT"
       - name: playwright test (Chromium, light and dark, axe, errors, lock report, security)

@@ -56,8 +56,6 @@ funds_word='send|sign|psbt|coin|fee|key|seed|phrase|mnemonic|vault|wallet|backup
 copy='^apps/desktop/src/i18n/catalog/[^/]+\.ts$'
 # Stylesheets, fixture data, renderer dependencies and the test harness affect many screens. Their pull requests run
 # the full UI suite. A changed desktop spec runs by itself, and other renderer changes run a small smoke set.
-layout='^apps/desktop/src/styles/'
-renderer_deps='^apps/desktop/(package\.json|pnpm-lock\.yaml|pnpm-workspace\.yaml)$'
 # The fee bounds and the tests that meter Platform against them (#2687), and the masternode withdrawal's copy of
 # Drive's destination rule (#2729).
 fee_paths='^rust/crates/dw-engine/src/masternodes/withdrawal/(drive\.rs|tests\.rs|tests/drive_)|^rust/crates/dw-engine/src/platform/(credit_costs\.rs|credit_transfer\.rs|withdrawal\.rs|shielded_pool\.rs|fee_bound_tests\.rs|keys_policy\.rs|registration_platform\.rs|platform_fund)|^ci/github/fee-bounds\.sh$'
@@ -69,14 +67,14 @@ set_ui_mode() {
   case $1 in
     full) ui_mode=full ;;
     affected)
-      if [[ $ui_mode == none || $ui_mode == smoke || $ui_mode == affected ]]; then ui_mode=affected; fi ;;
+      if [[ $ui_mode == none || $ui_mode == affected ]]; then ui_mode=affected; else ui_mode=full; fi ;;
     smoke)
-      if [[ $ui_mode == none ]]; then ui_mode=smoke; fi ;;
+      if [[ $ui_mode == none ]]; then ui_mode=smoke; elif [[ $ui_mode == affected ]]; then ui_mode=full; fi ;;
   esac
 }
 ui_path_mode() {
   case $1 in
-    apps/desktop/src/styles/*|apps/desktop/src/fixture/*|apps/desktop/playwright.config.ts|.github/workflows/ui.yml|.github/workflows/playwright.yml|ci/github/pr-jobs.sh|ci/github/playwright-files.sh)
+    apps/desktop/src/styles/*|apps/desktop/src/fixture/*|apps/desktop/playwright.config.ts|apps/desktop/vite.config.ts|.github/workflows/ui.yml|.github/workflows/playwright.yml|ci/github/pr-jobs.sh|ci/github/playwright-files.sh)
       echo full ;;
     apps/desktop/package.json|apps/desktop/pnpm-lock.yaml|apps/desktop/pnpm-workspace.yaml)
       if version_only "$1"; then return 1; else echo full; fi ;;
@@ -113,7 +111,7 @@ while IFS= read -r -d '' f; do
     kind=funds rust=true renderer=true full=true
     set_ui_mode full
   fi
-  if mode=$(ui_path_mode "$f"); then set_ui_mode "$mode"; fi
+  if [[ $kind != docs ]] && mode=$(ui_path_mode "$f"); then set_ui_mode "$mode"; fi
   if [[ $f =~ $guard_paths ]]; then guard=true; fi
   if [[ $f =~ $fee_paths ]] || fee_lines "$f"; then fees=true; fi
   echo "$kind $f" >&2
