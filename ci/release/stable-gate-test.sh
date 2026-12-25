@@ -47,6 +47,7 @@ cat > "$work/bin/gh" <<'FAKE'
 path=$2 filter=$4
 case "$path" in
   */releases/tags/*) f=release-${path##*/}.json ;;
+  */releases/latest) f=latest.json ;;
   */workflows/ci.yml/*) f=ci.json ;;
   */workflows/nightly.yml/*) f=nightly.json ;;
   */actions/runs/*/jobs*) f=${path#*/actions/runs/}; f=jobs-${f%%/*}.json ;;
@@ -169,6 +170,40 @@ good; echo '[{"number": 14}]' > "$F/hold.json"; gate v1.0.0
 check "an open release-hold is refused" 'refused "release-hold issues: 14"'
 good; rm "$F/hold.json"; gate v1.0.0
 check "holds that cannot be listed are refused" 'refused "cannot list the open release-hold"'
+
+# --route prerelease: no candidate, everything else, and newer than Latest
+latest() { jq -n --arg t "$1" '{tag_name: $t}' > "$F/latest.json"; }
+pre() { gate v1.0.0 --route prerelease --sha "${want:-$sha}" "$@"; }
+good; rm "$F/release-v1.0.0-rc.1.json"; latest v0.9.10; GITHUB_STEP_SUMMARY=$work/summary4 pre
+check "route prerelease: passes without a candidate, and says that the files are not tested yet" \
+  '[[ $rc -eq 0 ]] && grep -q "| Tested as | not yet: its own files are" "$work/summary4"'
+good; rm "$F/release-v1.0.0-rc.1.json"; pre
+check "route prerelease: passes when there is no Latest release yet" '[[ $rc -eq 0 ]]'
+for t in v1.0.1 v1.0.10 v2.0.0; do
+  good; latest "$t"; pre
+  check "route prerelease: a version older than Latest $t is refused" 'refused "is older than the Latest release, $t"'
+done
+good; latest v1.0.0; pre
+check "route prerelease: Latest itself is refused" 'refused "is the Latest release already"'
+good; latest nightly; pre
+check "route prerelease: a Latest release that is no version is refused" 'refused "not a stable version"'
+good; runs ci failure; pre
+check "route prerelease: a red CI is refused" 'refused "ci.yml is not green"'
+good; runs nightly failure; pre
+check "route prerelease: a red nightly is refused" 'refused "nightly.yml is not green"'
+good; echo '[{"number": 14}]' > "$F/hold.json"; pre
+check "route prerelease: an open release-hold is refused" 'refused "release-hold issues: 14"'
+good; pre --expedite "Fixes a crash when opening the wallet"
+check "route prerelease: there is no soak to shorten" 'refused "the route prerelease has none"'
+good; want=$later pre
+check "route prerelease: a tag that names another commit than the approved one is refused" 'refused "names $sha, not $later"'
+good; gate v1.0.0 --route prerelease
+check "route prerelease: the approved commit is required" 'refused "needs --sha"'
+good; gate v1.0.0 --sha "$later"
+check "a candidate's tag is compared too when a commit is given" 'refused "names $sha, not $later"'
+good; gate v1.0.0 --route latest
+check "an unknown route is refused" 'refused "must be candidate or prerelease"'
+
 echo '{"pgp_fingerprint": "B"}' > docs/release/signing-identities.json
 save commit -q -m pins
 git push -q origin main
