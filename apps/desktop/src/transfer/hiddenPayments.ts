@@ -15,6 +15,17 @@ export function paymentLineHidden(walletId: string, txid: string): boolean {
   }
 }
 
+/** Forgets what was hidden of `walletId`, once it has been removed or wiped. */
+export function forgetHiddenPayments(walletId: string, storageKeys: readonly string[]): void {
+  const own = `${PREFIX}${walletId}:`;
+  for (const k of [...hiddenHere]) if (k.startsWith(own)) hiddenHere.delete(k);
+  try {
+    for (const k of storageKeys) if (k.startsWith(own)) localStorage.removeItem(k);
+  } catch {
+    // Ignore restricted storage contexts.
+  }
+}
+
 export function hidePaymentLine(walletId: string, txid: string): void {
   hiddenHere.add(key(walletId, txid));
   try {

@@ -1,4 +1,5 @@
 import { clearWalletTxNotes } from "../history/notes";
+import { forgetHiddenPayments } from "../transfer/hiddenPayments";
 import { forgetBackupReminder } from "./backupReminder";
 import { forgetBip39Restore } from "./bip39Restore";
 import { forgetCreatedWallet } from "./createdWallet";
@@ -57,6 +58,7 @@ export function forgetWalletLocalState(walletId: string): void {
   forgetHomeCardHint(walletId, storageKeys());
   forgetPhraseBackup(walletId);
   forgetLegacyPools(walletId, storageKeys());
+  forgetHiddenPayments(walletId, storageKeys());
   try {
     localStorage.removeItem(`${COINJOIN_EXPLAINER_PREFIX}${walletId}`);
     for (const k of storageKeys()) {
