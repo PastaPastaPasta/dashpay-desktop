@@ -67,20 +67,30 @@ for (const [what, change, why] of [
     expect(errors).toEqual([]);
   });
 
+/** Platform's own event: what was read before is kept while it is read again, unlike `setShielded`'s. */
+const readAgain = (page: Page, quoteFails: boolean) =>
+  page.evaluate(async (fails) => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.quoteFails = fails;
+    const asked = () => f.calls.filter((c) => c === "registration_quote").length;
+    const before = asked();
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+    while (asked() === before) await new Promise(requestAnimationFrame);
+    await new Promise((done) => setTimeout(done, 300));
+  }, quoteFails);
+
 test("a phone that asked keeps asking once Shielded is read again, and after an earlier answer that it could not pay", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity-mainnet");
   await setShielded(page, { balance: "0", notes: ["0"] });
   await tab(page, "contacts");
   await expect(page.getByTestId("join-create")).toBeEnabled();
-  await setShielded(page, { quoteFails: true });
   await settle(page);
+  await readAgain(page, true);
   await page.getByTestId("join-create").tap();
   const without = page.getByTestId("privacy-without");
   await expect(without).toBeEnabled();
   await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
-  await setShielded(page, { quoteFails: false });
-  await settle(page);
-  await page.waitForTimeout(500);
+  await readAgain(page, false);
   await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
   expect(await horizontalOverflow(page)).toEqual([]);
   await without.tap();
