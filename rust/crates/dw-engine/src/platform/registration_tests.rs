@@ -1688,6 +1688,15 @@ impl RegistrationLib for Fake {
 /// funding statuses from what is durable. With `journal`, the dispatch
 /// journal is that copy, as a crash left it.
 fn reopen_with(f: &mut Fixture, journal: Option<&std::path::Path>) {
+    reopen_on(f, journal);
+    assert!(
+        f.engine
+            .block_on(f.session.leases.refresh_funding(f.wallet))
+    );
+}
+
+/// [`reopen_with`], whatever becomes of a journal that cannot be read.
+fn reopen_on(f: &mut Fixture, journal: Option<&std::path::Path>) {
     f.engine
         .block_on(f.engine.close_network(DashNetwork::Regtest))
         .unwrap();
@@ -1712,10 +1721,16 @@ fn reopen_with(f: &mut Fixture, journal: Option<&std::path::Path>) {
             },
         ))
         .unwrap();
-    assert!(
-        f.engine
-            .block_on(f.session.leases.refresh_funding(f.wallet))
-    );
+}
+
+/// A copy of the dispatch journal as it is now.
+fn journal_now(f: &Fixture) -> std::path::PathBuf {
+    let copy = f._dir.path().join("kept-dispatch.sqlite");
+    rusqlite::Connection::open(f.session.data_dir().join("dispatch.sqlite"))
+        .unwrap()
+        .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+        .unwrap();
+    copy
 }
 
 /// The process dies while the run's funding call waits before its
@@ -1727,11 +1742,7 @@ fn crash_before_the_funding_signature(f: &mut Fixture) -> (Arc<Fake>, i64) {
     let draft = f.insert(core_row(PLAIN));
     f.spawn(&lib, draft, Some(f.lease()));
     eventually("the funding call runs", || lib.hung.load(Ordering::SeqCst));
-    let crashed = f._dir.path().join("crashed-dispatch.sqlite");
-    rusqlite::Connection::open(f.session.data_dir().join("dispatch.sqlite"))
-        .unwrap()
-        .execute("VACUUM INTO ?1", [crashed.to_str().unwrap()])
-        .unwrap();
+    let crashed = journal_now(f);
     f.kill(draft);
     reopen_with(f, Some(&crashed));
     let lib = f.fake();

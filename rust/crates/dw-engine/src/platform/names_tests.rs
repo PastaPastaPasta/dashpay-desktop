@@ -10,6 +10,7 @@ use std::collections::{BTreeMap, HashMap, VecDeque};
 use std::sync::Mutex;
 use std::sync::atomic::{AtomicU32, Ordering};
 
+use dash_sdk::drive::query::vote_poll_vote_state_query::ContestedDocumentVotePollDriveQuery;
 use dash_sdk::drive::query::{VotePollsByEndDateDriveQuery, WhereClause, WhereOperator};
 use dash_sdk::platform::DocumentQuery;
 use dash_sdk::query_types::{Documents, VotePollsGroupedByTimestamp};
@@ -1406,7 +1407,7 @@ fn an_unknown_join_deadline_spends_nothing() {
 }
 
 /// Platform as [`lookup`] asks it about "a11ce": no domain, `contenders` in its
-/// vote state, and `polls`, by end date (ms) and normalized label, in the
+/// vote state, in as many pages as they fill, and `polls`, by end date (ms) and normalized label, in the
 /// list of vote polls (`None`: it does not answer). Every answer is a block
 /// of `time_ms`'s.
 async fn network(
@@ -1435,9 +1436,9 @@ async fn network(
         .with_where(is("normalizedParentDomainName", "dash"))
         .with_where(is("normalizedLabel", "a11ce"));
     domain.limit = 1;
-    let state = Contenders {
+    let state = |page: &[Identifier]| Contenders {
         winner: None,
-        contenders: contenders
+        contenders: page
             .iter()
             .map(|id| {
                 let contender = ContenderWithSerializedDocumentV0 {
@@ -1484,12 +1485,20 @@ async fn network(
     mock.expect_fetch_many::<_, Document, _, Documents>(domain, Some(Documents::default()))
         .await
         .unwrap();
-    mock.expect_fetch_many::<_, ContenderWithSerializedDocument, _, Contenders>(
-        vote_state_query("a11ce", DEFAULT_QUERY_LIMIT),
-        Some(state),
-    )
-    .await
-    .unwrap();
+    let mut after = None;
+    for page in contenders.chunks(usize::from(DEFAULT_QUERY_LIMIT)) {
+        let query = ContestedDocumentVotePollDriveQuery {
+            start_at: after,
+            ..vote_state_query("a11ce", DEFAULT_QUERY_LIMIT)
+        };
+        mock.expect_fetch_many::<_, ContenderWithSerializedDocument, _, Contenders>(
+            query,
+            Some(state(page)),
+        )
+        .await
+        .unwrap();
+        after = page.last().map(|id| (id.to_buffer(), false));
+    }
     for from in pages {
         let query = VotePollsByEndDateDriveQuery {
             start_time: from,
@@ -1552,6 +1561,29 @@ async fn a_running_contest_is_looked_up_with_its_blocks_time() {
         assert_eq!(found, want);
         let entry = contest_entry(&found, None, on, 0).map_err(|e| e.code());
         assert_eq!(entry, says, "{end:?}");
+    }
+}
+
+/// A contest whose contenders fill more than a page is read whole, at the
+/// block time its answers carry: an identity on the second page is in the vote
+/// already and may ask again after the deadline, as nobody else may.
+#[tokio::test]
+async fn a_contest_of_more_than_a_page_of_contenders_is_read_whole() {
+    let on = (&DashNetwork::Mainnet, PlatformVersion::latest());
+    let time = 1_800_000_000;
+    let end = time + 24 * 3600;
+    let all: Vec<_> = (1..=103).map(id).collect();
+    let sdk = network(&all, Some(&[(end * 1000, "a11ce")]), time * 1000 + 7).await;
+    let found = lookup(&sdk, &username_check("alice")).await.unwrap();
+    assert_eq!(found, contest_read_at(time, all, Some(end)));
+    for (who, says) in [
+        (Some(id(1)), Ok(())),
+        (Some(id(103)), Ok(())),
+        (Some(id(104)), Err("name.contest_open")),
+        (None, Err("name.contest_open")),
+    ] {
+        let entry = contest_entry(&found, who.as_ref(), on, 0).map_err(|e| e.code());
+        assert_eq!(entry, says, "{who:?}");
     }
 }
 

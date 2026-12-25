@@ -744,11 +744,12 @@ pub(crate) fn join_until(
 /// Whether a contested name may be paid for at `now`, for `identity` or, with
 /// none, for one the payment is to create: [`registration_step`]'s refusals,
 /// the contest's join deadline ([`join_until`]) taken as
-/// [`JOIN_MARGIN_MAINNET`] (or the test networks' margin) earlier. `now` is this machine's clock: the later of it
-/// and the network's time counts, so a slow clock lets nothing late through
-/// and a node that lags does not either; a fast one only refuses. For a
-/// payment that has not begun only: a name already paid for has until the
-/// deadline itself, by the network's time alone ([`DashPay::register_name`]).
+/// [`JOIN_MARGIN_MAINNET`] (or the test networks' margin) earlier. `now` is
+/// this machine's clock: the later of it and the network's time counts, so a
+/// slow clock lets nothing late through and a node that lags does not either;
+/// a fast one only refuses. For a payment that has not begun only: a name
+/// already paid for has until the deadline itself, by the network's time alone
+/// ([`DashPay::register_name`]).
 pub(crate) fn contest_entry(
     found: &Lookup,
     identity: Option<&Identifier>,

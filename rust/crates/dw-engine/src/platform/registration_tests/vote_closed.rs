@@ -874,3 +874,43 @@ fn a_start_past_an_unknown_funding_needs_an_open_vote() {
     assert_eq!(phase(&f.row(next)), Phase::Done);
     assert_eq!(payments(&lib), 2);
 }
+
+/// A dispatch journal that cannot be read shows no more of a claim that may be
+/// out than of one never sent: the vote is not asked about, the claim's permit
+/// refuses, and the row stays to go on once the journal is readable.
+#[test]
+fn a_claim_whose_journal_cannot_be_read_is_not_ended_by_the_vote() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let (draft, _) = paid(&f, &lib, Way::Invitation);
+    let kept = journal_now(&f);
+    f.kill(draft);
+    let garbage = f._dir.path().join("garbage");
+    std::fs::write(&garbage, [0x5a; 4096]).unwrap();
+    reopen_on(&mut f, Some(&garbage));
+    assert!(!f.session.leases.journal_ready());
+    let lib = f.fake();
+    let closed = joinable_for(&lib, -TICK);
+    says(&lib, Ok(closed.clone()));
+    f.drive(&lib, draft, Some(claim_lease(&f)), false);
+    let row = f.row(draft);
+    assert_eq!(lib.w().lookups, 0, "{row:?}");
+    assert_eq!(payments(&lib), 0, "{row:?}");
+    assert_eq!(phase(&row), Phase::KeysPrepared, "{row:?}");
+    assert!(row.error.is_none() || row.retryable, "{row:?}");
+
+    f.kill(draft);
+    reopen_with(&mut f, Some(&kept));
+    let lib = f.fake();
+    says(&lib, Ok(closed));
+    let grant = f.grant(0, 9 * COIN * 1000, Credential::None);
+    super::resume(&f, &lib, draft, Some(grant));
+    f.settle(draft);
+    let row = f.row(draft);
+    assert_eq!(lib.w().lookups, 0, "{row:?}");
+    assert_eq!(row.identity, Some(claimed_id()), "{row:?}");
+    assert_eq!(
+        (phase(&row), row.error, row.name_error.as_deref()),
+        (Phase::Done, None, Some(CLOSED))
+    );
+}

@@ -2971,11 +2971,14 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             }
             None => {}
         }
-        let released = {
+        // A journal that is not read shows no marker either: the claim's permit
+        // then refuses, and the row waits for it.
+        let unsent = {
+            let leases = &self.session.leases;
             let step = identity_step(row.id);
-            claim_released(self.session.leases.call_step(self.wallet, &step).status)
+            leases.journal_ready() && !claim_released(leases.call_step(self.wallet, &step).status)
         };
-        if !released && let Some(step) = self.vote_first(row).await {
+        if unsent && let Some(step) = self.vote_first(row).await {
             return Ok(step);
         }
         let link = match self.session.read_invitation(link_id.to_owned()).await {
