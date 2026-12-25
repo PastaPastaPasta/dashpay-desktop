@@ -733,6 +733,8 @@ impl AppState {
                     ) {
                         tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
                     }
+                    #[cfg(mobile)]
+                    crate::shell::mobile::follow_sync(event);
                     // A payment while a phone app is in the background: an OS notification.
                     #[cfg(mobile)]
                     crate::shell::notices::observe(

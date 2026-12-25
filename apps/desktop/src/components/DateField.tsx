@@ -34,6 +34,9 @@ export function parseDay(text: string): Day | null {
 
 export const dayText = (d: Day) => `${String(d.year).padStart(4, "0")}-${String(d.month).padStart(2, "0")}-${String(d.day).padStart(2, "0")}`;
 
+/** A day in the user's words ("Mar 3, 2021"). */
+export const dayLabel = (d: Day, locale: string | undefined) => new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(utc(d));
+
 const utc = (d: Day) => Date.UTC(d.year, d.month - 1, d.day);
 const fromUtc = (ms: number): Day => {
   const x = new Date(ms);
@@ -138,7 +141,7 @@ export function DateField({
       />
     );
   const chosen = parseDay(value);
-  const shown = chosen ? new Intl.DateTimeFormat(locale, { dateStyle: "medium", timeZone: "UTC" }).format(utc(chosen)) : (placeholder ?? "");
+  const shown = chosen ? dayLabel(chosen, locale) : (placeholder ?? "");
   return (
     <>
       <button

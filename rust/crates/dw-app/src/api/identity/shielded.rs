@@ -414,7 +414,7 @@ pub enum ShieldState {
     NotApplied { error: String },
     /// The apply may have executed, unproved (Platform said the lock is
     /// already consumed, or the apply failed after signing): it stays
-    /// pending (`consumptionUnknown`, "Checking") until a proved apply
+    /// pending (`consumptionUnknown`, "Checking") until Platform's proof
     /// (`resumeShield`, "Check again"); it blocks no new shield.
     ConsumptionUnknown,
 }
@@ -650,9 +650,14 @@ pub struct PendingShield {
     /// The lock may already be applied ("Checking": Platform said so
     /// unproved, an apply failed after signing, or a restore read it back);
     /// its amount may already be in the shielded balance. `resumeShield`
-    /// checks again; only a proved apply clears it. It blocks no new
+    /// checks again; only Platform's proof clears it. It blocks no new
     /// shield.
     pub consumption_unknown: bool,
+    /// A payment to `recipient` whose Dash was used on Platform, with nothing
+    /// that shows the recipient was paid: only they can say.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub used: Option<bool>,
 }
 
 impl From<engine::PendingShield> for PendingShield {
@@ -667,6 +672,7 @@ impl From<engine::PendingShield> for PendingShield {
             proved,
             pending_dispatch,
             consumption_unknown,
+            used,
         } = p;
         PendingShield {
             payment_plan: payment_plan.map(hex::encode),
@@ -678,6 +684,7 @@ impl From<engine::PendingShield> for PendingShield {
             proved,
             pending_dispatch: Some(pending_dispatch.into()),
             consumption_unknown,
+            used: used.then_some(true),
         }
     }
 }

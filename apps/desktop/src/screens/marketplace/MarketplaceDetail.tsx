@@ -1,4 +1,5 @@
-import { useEffect, useState } from "react";
+import { useEffect, useId, useState } from "react";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import type { NetworkInfo, MarketplaceName, MarketplaceHistoryEvent } from "../../api/generated/types";
 import { creditsToDuffs, creditsToDuffsUp } from "../../api/pending";
 import { DashButton } from "../../components/basics";
@@ -88,6 +89,8 @@ function TradeActionsOf({
   const t = useT();
   const fmt = useDisplay(network);
   const [open, setOpen] = useState<Open>(null);
+  const keysId = useId();
+  const keysFirst = useKeysFirst(walletId);
   useModel(trade);
   // The last outcome belongs to the name it was for.
   useEffect(() => () => trade.clear(), [trade, name.documentId]);
@@ -100,20 +103,20 @@ function TradeActionsOf({
   };
   const buttons = isOwner ? (
     <>
-      <DashButton variant="filledBlue" size="medium" data-testid="marketplace-list" disabled={trade.busy} onClick={show("list")}>
+      <DashButton variant="filledBlue" size="medium" data-testid="marketplace-list" disabled={trade.busy || keysFirst !== null} why={keysFirst} whyId={keysId} onClick={show("list")}>
         {t(name.price !== null ? "marketplace.list.change" : "marketplace.action.list")}
       </DashButton>
       {name.price !== null && (
-        <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-delist" disabled={trade.busy} onClick={show("delist")}>
+        <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-delist" disabled={trade.busy || keysFirst !== null} why={keysFirst} whyId={keysId} onClick={show("delist")}>
           {t("marketplace.action.delist")}
         </DashButton>
       )}
-      <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-transfer" disabled={trade.busy} onClick={show("transfer")}>
+      <DashButton variant="tintedBlue" size="medium" data-testid="marketplace-transfer" disabled={trade.busy || keysFirst !== null} why={keysFirst} whyId={keysId} onClick={show("transfer")}>
         {t("marketplace.action.transfer")}
       </DashButton>
     </>
   ) : name.price !== null ? (
-    <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy" disabled={trade.busy} onClick={show("buy")}>
+    <DashButton variant="filledBlue" size="medium" data-testid="marketplace-buy" disabled={trade.busy || keysFirst !== null} why={keysFirst} whyId={keysId} onClick={show("buy")}>
       {t("marketplace.action.buy", { price: `${fmt.exact(creditsToDuffsUp(name.price))} ${fmt.name}` })}
     </DashButton>
   ) : null;
@@ -128,6 +131,11 @@ function TradeActionsOf({
         <div className="marketplace-actions" data-testid="marketplace-actions">
           {buttons}
         </div>
+      )}
+      {buttons && keysFirst && (
+        <p className="field-hint" id={keysId} data-testid="marketplace-keys-first">
+          {keysFirst}
+        </p>
       )}
       <p className="marketplace-outcome" role="status" data-testid="marketplace-outcome">
         {outcome?.text}

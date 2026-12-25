@@ -617,6 +617,22 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// Keeps the screen on while the app is in front and the phone does not
+    /// save battery (Battery Saver, Low Power Mode).
+    pub fn set_keep_awake(&self, on: bool) -> Result<()> {
+        self.call::<serde_json::Value>("setKeepAwake", serde_json::json!({ "on": on }))
+            .map(drop)
+    }
+
+    /// Whether the connection may charge for data; `true` without one.
+    pub fn metered(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            metered: bool,
+        }
+        self.call::<Reply>("metered", ()).map(|r| r.metered)
+    }
+
     /// Where the device is, asked of the OS on every call (its permission
     /// prompt included). `fresh`: only a fix newer than the call, else the
     /// OS's last one at once when it is recent.

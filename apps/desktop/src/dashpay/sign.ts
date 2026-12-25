@@ -73,6 +73,7 @@ const BY_CODE: Partial<Record<ErrorCode, string>> = {
 /** What a `dashpay://sign` refusal says, strictly from its error code and structured data. */
 export function signErrorText(e: unknown, network: string, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.sign.err.check");
+  if (e.code === "signer.no_secret") return t("home.keysFirst");
   if (e.code === "platform.restored") return t("dashpay.sign.err.platformRestored");
   if (e.code === "platform.unavailable" || e.code === "platform.timeout") return t("dashpay.sign.err.platformUnavailable");
   if (e.code === "sign.network" && e.data?.kind === "connectNetwork") {

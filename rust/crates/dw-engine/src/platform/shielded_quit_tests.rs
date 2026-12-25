@@ -962,3 +962,47 @@ fn a_spend_whose_row_is_not_saved_is_not_sent() {
     let artifact = engine.block_on(session.leases.shielded_artifact(wallet, Route::Send.id()));
     assert_eq!(artifact, Ok(None));
 }
+
+/// Whatever became of its row, the journal tells the note a payment from the
+/// Shielded balance sent, so it is never taken for the one that a payment
+/// from the Dash wallet sent (`shield_used.rs`).
+#[test]
+fn a_payments_note_is_known_by_the_journal_alone() {
+    for landed in [Landed::Together, Landed::Alone] {
+        let app = Relaunched::after_with("proved quit", no_kept_rows).unlocked();
+        let (s, wallet) = (Arc::clone(&app.session), app.wallet);
+        let known = || {
+            let s = Arc::clone(&s);
+            app.engine.block_on(async move {
+                let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
+                pool::ShieldedLib::known_history(&lib).await.unwrap().1
+            })
+        };
+        assert!(known().is_empty(), "{landed:?}: nothing scanned yet");
+        (app.engine).block_on(scan(&app.session, wallet, landed));
+        let outputs: std::collections::HashSet<_> =
+            ROUTES.iter().flat_map(|r| r.outputs()).collect();
+        assert_eq!(known(), outputs, "{landed:?}");
+    }
+}
+
+/// While a scan holds the notes, a payment reads what it can of them and goes
+/// on to its funding.
+#[test]
+fn a_payment_funds_beside_a_scan_that_holds_the_notes() {
+    let app = Relaunched::after_with("proved quit", no_kept_rows).unlocked();
+    let (s, wallet) = (Arc::clone(&app.session), app.wallet);
+    app.engine.block_on(async move {
+        let lib = pool::PwShielded::open(&s, wallet).await.unwrap();
+        let c = coordinator(&s).await;
+        let checked = &s.platform.shielded_checked_at;
+        checked.store(1, std::sync::atomic::Ordering::Release);
+        let state = pool::ShieldedLib::sync_state(&lib);
+        assert!(state.last_sync_at.is_some() && !state.last_pass_failed && !state.syncing);
+        let _scan = c.store().write().await;
+        let to = payee().to_raw_bytes();
+        let before = super::super::shield_used::sent_before(&lib, &to);
+        let before = tokio::time::timeout(std::time::Duration::from_secs(20), before).await;
+        assert_eq!(before.expect("waits for the scan"), None);
+    });
+}

@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { legacyNote } from "../history/notes";
 import { noteFunded } from "./backupReminder";
 import { noteBip39Restore, restoredWithBip39 } from "./bip39Restore";
+import { hidePaymentLine, paymentLineHidden } from "../transfer/hiddenPayments";
 import { forgetWalletLocalState, giftFavoritesKey, readGiftFavorites, writeGiftFavorites } from "./walletLocalState";
 
 describe("forgetWalletLocalState", () => {
@@ -54,9 +55,14 @@ describe("forgetWalletLocalState", () => {
     localStorage.setItem("dashpay.last-wallet:mainnet", "w-1");
     localStorage.setItem("dashpay.last-wallet:testnet", "w-2");
     localStorage.setItem("dashpay.sidebar.collapsed", "1");
+    hidePaymentLine("w-1", "tx-a");
+    hidePaymentLine("w-10", "tx-a");
 
     forgetWalletLocalState("w-1");
 
+    expect(paymentLineHidden("w-1", "tx-a")).toBe(false);
+    expect(paymentLineHidden("w-10", "tx-a")).toBe(true);
+    expect([...store.keys()].filter((k) => k.includes("w-1:"))).toEqual([]);
     expect(legacyNote("w-1", "tx-a")).toBeNull();
     expect(legacyNote("w-1", "tx-b")).toBeNull();
     expect(legacyNote("w-2", "tx-a")).toBe("Second wallet memo");

@@ -24,7 +24,7 @@ import { useFormats } from "../ShieldedSheet";
 import { CLAIM_COPY, claimHasIdentity, claimRow } from "../../dashpay/claim";
 import { useNamesRead, usePlatformSource, useRegistrations, useShieldedReadiness, useStatusInputs, useUsernameQuoteRead } from "../../dashpay/queries";
 import { temporaryOutcome } from "../../dashpay/instantOffer";
-import { foundModel, holdsIdentity, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
+import { continuesUnsigned, foundModel, holdsIdentity, isExistingNamePair, namedModel, pendingModel, screenModel, type ScreenActionKind } from "../../dashpay/registration";
 import { COPY, isWaitingForSync, JOIN_COPY, joinModel, READINESS_FAILED, shieldedFunds, shortfallRoom, type CardActionKind, type Funds } from "../../dashpay/status";
 import { headerModel, PROFILE_COPY } from "../../dashpay/profile";
 import { profileAvatarKey } from "../../dashpay/profileQueries";
@@ -428,7 +428,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     });
     return (
       <Page route="joinDashPay" title={pageTitle}>
-        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} onAction={onScreenAction} inputs={inputs} share={share} search={screen.actions.some((a) => a.kind === "findIdentity") ? { running: finder.running, result: searched ? finder.result : null, grants: finder.grants } : null} />
+        <RegistrationScreen wiz={wiz} model={screen} phase={row.phase} waiting={row.waiting} claim={row.invitation !== null} fromPlatform={row.fromPlatform} unsigned={continuesUnsigned(row)} onAction={onScreenAction} inputs={inputs} share={share} search={screen.actions.some((a) => a.kind === "findIdentity") ? { running: finder.running, result: searched ? finder.result : null, grants: finder.grants } : null} />
       </Page>
     );
   }

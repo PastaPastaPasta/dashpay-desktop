@@ -35,7 +35,7 @@ import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
 import { useStatusBarOver } from "../app/statusBar";
-import { DateField, dayText } from "../components/DateField";
+import { DateField, dayLabel, dayText, parseDay } from "../components/DateField";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
 import { focusIsLost } from "../components/sheet";
@@ -300,6 +300,7 @@ function Step({
             }}
             coreConfirm={{ checked: model.coreConfirmed, onChange: (on) => model.setCoreConfirmed(on) }}
           />
+          <FirstUsed model={model} />
           <RestoreAdvanced model={model} />
           <DashButton
             variant="filledBlue"
@@ -1195,6 +1196,44 @@ function RestoreAdvanced({ model }: { model: OnboardingModel }) {
   );
 }
 
+/** A phone asks the wallet's age beside its phrase: a date spares most of the download. "I don't
+ * know" is the default and scans everything. */
+function FirstUsed({ model }: { model: OnboardingModel }) {
+  const t = useT();
+  const id = useId();
+  if (!model.phone) return null;
+  const day = model.scanStart === "date" ? model.scanDate : "";
+  return (
+    <div className="form-field first-used">
+      <span id={id}>{t("onboarding.options.firstUsed")}</span>
+      <span className="first-used-field">
+        <DateField
+          label={t("onboarding.options.firstUsed")}
+          labelledBy={id}
+          describedBy={`${id}-hint`}
+          placeholder={t("onboarding.options.firstUsedUnknown")}
+          testId="restore-first-used"
+          value={day}
+          max={localToday()}
+          onChange={(picked) => {
+            // A tablet's own field can be emptied: that is "I don't know" again.
+            if (picked === "") return model.setScanStart("genesis");
+            model.setScanDate(picked);
+            model.setScanStart("date");
+          }}
+        />
+        {/* Its place is kept: the field does not change width with a date in it. */}
+        <DashButton variant="tintedGray" disabled={day === ""} data-hidden={day === "" || undefined} data-testid="restore-first-used-clear" onClick={() => model.setScanStart("genesis")}>
+          {t("onboarding.options.firstUsedClear")}
+        </DashButton>
+      </span>
+      <p className="form-hint" id={`${id}-hint`}>
+        {t("onboarding.options.firstUsedHint")}
+      </p>
+    </div>
+  );
+}
+
 /** Today on this device's calendar, as a date field's value. */
 function localToday(): string {
   const now = new Date();
@@ -1208,8 +1247,11 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
   const scan = model.scanStart;
   const { birthHeight, coreCompat } = model.options;
   const [dateTouched, setDateTouched] = touched;
+  const { locale } = useBackend();
   const compact = useCompact();
   const datePending = scan === "date" && model.scanDate === "" && !dateTouched;
+  // A phone's date is on the phrase's own screen (`FirstUsed`).
+  const dated = model.phone && scan === "date" ? parseDay(model.scanDate) : null;
   return (
     <>
       <Bip39Field
@@ -1233,15 +1275,17 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
           {t("onboarding.options.scanFrom")}
         </span>
         <label className="check-row">
-          <input type="radio" name={`${id}-scan`} data-testid="restore-scan-genesis" checked={scan === "genesis"} onChange={() => model.setScanStart("genesis")} />
-          {t("onboarding.options.genesis")}
+          <input type="radio" name={`${id}-scan`} data-testid="restore-scan-genesis" checked={scan === "genesis" || dated !== null} onChange={() => model.setScanStart("genesis")} />
+          {dated ? t("onboarding.options.fromDate", { date: dayLabel(dated, locale) }) : t("onboarding.options.genesis")}
         </label>
-        <label className="check-row">
-          <input type="radio" name={`${id}-scan`} data-testid="restore-scan-date" checked={scan === "date"} onChange={() => model.setScanStart("date")} />
-          {t("onboarding.options.date")}
-        </label>
-        {scan === "date" && (
-          // A computer's field counts as touched once left; a phone's opens a sheet, so only a pick does.
+        {!model.phone && (
+          <label className="check-row">
+            <input type="radio" name={`${id}-scan`} data-testid="restore-scan-date" checked={scan === "date"} onChange={() => model.setScanStart("date")} />
+            {t("onboarding.options.date")}
+          </label>
+        )}
+        {scan === "date" && !model.phone && (
+          // A computer's field counts as touched once left; a narrow window's opens a sheet, so only a pick does.
           <span className="scan-date" onBlur={compact ? undefined : () => setDateTouched(true)}>
             <DateField
               label={t("onboarding.options.dateLabel")}
@@ -1273,7 +1317,7 @@ function RestoreOptionsFields({ model, touched }: { model: OnboardingModel; touc
           />
         )}
         {datePending ? (
-          // A phone's field says it in its own placeholder.
+          // A narrow window's field says it in its own placeholder.
           !compact && (
             <p className="form-hint" data-testid="restore-date-hint">
               {t("onboarding.options.datePick")}

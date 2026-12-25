@@ -17,7 +17,7 @@ import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { useGiftCountry } from "./country";
 import { FavoriteStar } from "./FavoriteStar";
-import { comingCovers, coveredWith, useShieldedReach } from "./funding";
+import { coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { TextRow } from "./RedeemCard";
@@ -425,7 +425,7 @@ export function PurchasePane({
   // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
   // and of neither while the Shielded balance is still being read.
   const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
-  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) && !comingCovers(wallet.walletId, dashShort) ? dashShort : null;
+  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
   const blocker = quoteBlocker(chosen, {
     busy,
