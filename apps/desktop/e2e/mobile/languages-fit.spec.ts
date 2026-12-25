@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
+import { OLD_IDENTITY_STEPS } from "../oldIdentity";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
@@ -75,6 +76,15 @@ const SHEETS: Case[] = [
       await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
     },
   },
+  ...Object.entries(OLD_IDENTITY_STEPS).map(([step, open]) => ({
+    name: `old-identity-${step}`,
+    scenario: "dashpay-one-username",
+    open: async (page: Page) => {
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-usernames-row").tap();
+      await open(page);
+    },
+  })),
   ...Object.entries(SIGN_STATES).map(([name, sheet]) => ({ name, scenario: "dashpay-registered", open: (page: Page) => askToSign(page, sheet) })),
 ];
 

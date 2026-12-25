@@ -36,6 +36,8 @@
     "allow-search-users",
     "allow-resolve-user",
     "allow-refresh-usernames",
+    "allow-old-identity-check",
+    "allow-old-identity-transfer",
     "allow-search-marketplace-names",
     "allow-marketplace-name-state",
     "allow-marketplace-name-history",

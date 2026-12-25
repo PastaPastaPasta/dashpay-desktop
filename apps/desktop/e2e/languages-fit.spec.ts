@@ -8,6 +8,7 @@ import { seedExplainerDismissed } from "./coinjoin";
 import { fixtureUrl } from "./helpers";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
+import { OLD_IDENTITY_STEPS } from "./oldIdentity";
 import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
 import { TREZOR_STATES } from "./trezorStates";
@@ -84,6 +85,12 @@ const STATES: Record<string, State> = {
       await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
     },
   },
+  ...Object.fromEntries(
+    Object.entries(OLD_IDENTITY_STEPS).map(([step, go]): [string, State] => [
+      `sheet-old-identity-${step}`,
+      { scenario: "dashpay-one-username", go: async (page) => (await navigate(page, "profile"), await go(page)) },
+    ]),
+  ),
   ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
   ...TREZOR_STATES,
 };

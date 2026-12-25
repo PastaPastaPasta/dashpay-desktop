@@ -200,6 +200,7 @@ import type {
   NodeSummary,
   NodeWarning,
   NotificationPermission,
+  OldIdentityCheck,
   OpenedFile,
   OpenedNetwork,
   OutPoint,
@@ -2642,6 +2643,22 @@ export function marketplacePurchase(walletId: string, identity: string, name: st
  */
 export function marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_transfer", { walletId, identity, name, recipient, grant });
+}
+
+/**
+ * What a private key of another identity can do for that identity's
+ * usernames. The key is a secret: used for this call, never stored.
+ */
+export function oldIdentityCheck(walletId: string, identity: string, key: string): Promise<OldIdentityCheck> {
+  return invoke<OldIdentityCheck>("old_identity_check", { walletId, identity, key });
+}
+
+/**
+ * Moves a username to this wallet's `identity` from `from`, the identity
+ * the check named, signed with a private key of it.
+ */
+export function oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null> {
+  return invoke<null>("old_identity_transfer", { walletId, identity, from, name, key });
 }
 
 /**
@@ -5958,6 +5975,8 @@ export type CommandArgs = {
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
   marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
+  old_identity_check: { walletId: string; identity: string; key: string };
+  old_identity_transfer: { walletId: string; identity: string; from: string; name: string; key: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -6601,6 +6620,8 @@ export type CommandResults = {
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
   marketplace_transfer: MarketplaceName;
+  old_identity_check: OldIdentityCheck;
+  old_identity_transfer: null;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -7246,6 +7267,8 @@ export const COMMANDS: Record<CommandName, string> = {
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
   marketplace_transfer: "identity",
+  old_identity_check: "identity",
+  old_identity_transfer: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",
