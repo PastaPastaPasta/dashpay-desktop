@@ -1,6 +1,7 @@
 import type { Backend } from "../api/backend";
 import type { ShieldedStatus, TipAddresses, TipKindName } from "../api/generated/types";
 import { shortId } from "../contacts/model";
+import { t } from "../i18n";
 
 export interface TipRecipient {
   walletId: string;
@@ -12,7 +13,12 @@ export interface TipRecipient {
 
 export class TipChanged extends Error {}
 /** An earlier payment that may still go through holds this one (`earlierPayment`). */
-export class TipPending extends Error {}
+export class TipPending extends Error {
+  /** `used`: no earlier payment can go through any more, and nothing shows that one arrived. */
+  constructor(readonly used = false) {
+    super();
+  }
+}
 
 /** Who a payment to a username pays, as its review says it: the verified username. */
 export const tipName = (tip: Pick<TipRecipient, "identity" | "username">): string => (tip.username ? `@${tip.username}` : shortId(tip.identity));
@@ -31,13 +37,22 @@ export const openPaymentTo = (s: Pick<ShieldedStatus, "pendingShields">, address
 export const earlierPayment = (s: Earlier, address: string): boolean =>
   BigInt(s.held) !== 0n || s.unresolvedSpends.length > 0 || s.unrecordedSpends.length > 0 || openPaymentTo(s, address);
 
+/** Whether each earlier payment that holds one to `address` had its Dash used on Platform: none can
+ * go through any more, but it may have arrived, and only the recipient can say. */
+export const earlierUsed = (s: Earlier, address: string): boolean =>
+  openPaymentTo(s, address) && s.pendingShields.every((p) => !!p.used || (p.recipient !== address && !p.recipientUnavailable))
+  && BigInt(s.held) === 0n && s.unresolvedSpends.length === 0 && s.unrecordedSpends.length === 0;
+
+/** Why a payment to a username's Shielded address waits. */
+export const earlierText = (used: boolean): string => t(used ? "dashpay.tips.paymentUnconfirmed" : "dashpay.tips.spendPending");
+
 /** A payment to a username's Shielded address, checked as it is authorized: the Shielded status read
  * now shows no earlier payment that may still go through. `earlier`: what holds it (the Shielded
  * balance's own spends are the engine's to refuse; an open Dash wallet payment is checked here). */
 export async function verifyNoEarlier(api: Partial<Pick<Backend, "shieldedStatus">>, walletId: string, address: string, earlier: (s: ShieldedStatus, address: string) => boolean = earlierPayment) {
   const status = await api.shieldedStatus?.(walletId).catch(() => null);
   if (!status?.active) throw new TipChanged();
-  if (earlier(status, address)) throw new TipPending();
+  if (earlier(status, address)) throw new TipPending(earlierUsed(status, address));
 }
 
 export type Published = Pick<TipAddresses, TipKindName>;

@@ -5,7 +5,7 @@
 // funds can be spent. This module is the renderer's side: the grants each step asks for, the calls,
 // and what a payment's sheet says of it in each state.
 
-import { TipChanged, TipPending, verifyNoEarlier, verifyTip, type TipRecipient } from "../../dashpay/tips";
+import { earlierText, TipChanged, TipPending, verifyNoEarlier, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
 import type { AuthGrant, OutPoint, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
@@ -67,7 +67,7 @@ const SHORT = ["send.amount_exceeds_balance", "send.amount_with_fee_exceeds_bala
  * `chosen`: the Dash wallet pays from coins the user chose, and a refusal of those coins says so. */
 export function routeErrorText(e: unknown, call: Busy, f: RouteErrorFormat, source?: PaymentQuote["source"] | null, chosen = false): string {
   if (e instanceof TipChanged) return t("dashpay.tips.changed");
-  if (e instanceof TipPending) return t("dashpay.tips.spendPending");
+  if (e instanceof TipPending) return earlierText(e.used);
   if (isAppError(e) && e.code === "send.route_refused") {
     const reason = e.data?.kind === "reason" ? e.data.reason : "";
     switch (reason) {

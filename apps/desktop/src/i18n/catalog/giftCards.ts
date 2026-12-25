@@ -66,6 +66,9 @@ export const giftCards = {
   funding: {
     late: "The payment could not be sent in time.",
     moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** Under an order that expired or was cancelled unpaid (MovedNote.tsx). */
+    coming: "The DASH moved for this card is on its way to your Dash wallet.",
+    arrived: "The DASH moved for this card went to your Dash wallet.",
   },
   expired: "This price expired.",
   sentPending: "Your payment may have been sent and could still reach PiggyCards. Check Activity or contact support@piggy.cards with order {id}.",

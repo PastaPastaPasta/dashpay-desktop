@@ -19,6 +19,7 @@ use super::credits::{CoreMax, FundAmount};
 use super::dashpay::DashPay;
 use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
+use super::incoming::PurchaseIntent;
 use super::payments::Counterparty;
 use super::platform_addresses::TopUpIntent;
 use super::shielded_pool::{
@@ -245,7 +246,7 @@ pub enum ShieldState {
     /// The apply may have executed, unproved: Platform answered that the
     /// lock is already consumed (any node can say it), or the apply failed
     /// after its transition was signed. The lock stays pending
-    /// (`consumption_unknown`, "Checking") until a proved apply
+    /// (`consumption_unknown`, "Checking") until Platform's proof
     /// (`resume_shield`, "Check again"); it blocks no new shield.
     ConsumptionUnknown,
 }
@@ -313,9 +314,14 @@ pub struct PendingShield {
     /// The lock may already be applied ("Checking"): Platform said so
     /// without proof, an apply failed after signing, or a restore read it
     /// back from the chain. Its amount may already be in the shielded
-    /// balance, unconfirmed. `resume_shield` checks again; only a proved
-    /// apply clears it. It blocks no new shield.
+    /// balance, unconfirmed. `resume_shield` checks again; only
+    /// Platform's proof clears it. It blocks no new shield.
     pub consumption_unknown: bool,
+    /// A payment to `recipient` whose lock Platform proved used, a whole scan
+    /// showing nothing of its arrival (`shield_used.rs`). Not a sign that it
+    /// failed: only the recipient can say.
+    #[serde(default)]
+    pub used: bool,
 }
 
 /// Who a payment to a Shielded address paid, as Send named them: the DashPay
@@ -721,6 +727,9 @@ impl DashPay {
             if status.ready {
                 session.hub.note_shielded_ready(wallet);
             }
+            if status.pending_shields.iter().any(|p| p.proved) {
+                super::shield_used::start(&session, wallet);
+            }
             pool::marked_status(&session, wallet, status).await
         })
         .await
@@ -937,7 +946,8 @@ impl DashPay {
     /// Applies the pending Core → Shielded lock `txid` (`pending_shields`)
     /// again, its consumption known or not ("Check again"): the same
     /// outpoint, with any proof the library derives for it, never a new
-    /// lock, new funding or other coins; only a proved apply settles it.
+    /// lock, new funding or other coins; only Platform's proof settles it
+    /// (`shield_used.rs`).
     pub async fn resume_shield(
         &self,
         txid: String,
@@ -1117,7 +1127,11 @@ impl DashPay {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `purchase` is the
+    /// gift card payment a move to Core is made for: kept before the move is
+    /// sent, so a restart finds it ([`Self::purchase_moves`]). One without a
+    /// seller, an order or an amount, or of a move to Platform, is
+    /// `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
@@ -1125,8 +1139,13 @@ impl DashPay {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purchase: Option<PurchaseIntent>,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        if let Some(purchase) = &purchase {
+            purchase.check(to)?;
+        }
+        let to = (to, purchase.map(Into::into));
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::start(
                 &session,
@@ -1179,6 +1198,22 @@ impl DashPay {
         let wallet = self.wallet_id;
         on_pool(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// Gives up the rest of the moves made for the gift card order `order`
+    /// of `provider` that were cut off part way, as
+    /// [`Self::shielded_move_dismiss`] does for one: before a payment of the
+    /// order moves that rest itself.
+    pub async fn stop_purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, _| async move {
+            super::shielded_move::stop_for_purchase(&session, wallet, &provider, &order).await
         })
         .await
     }

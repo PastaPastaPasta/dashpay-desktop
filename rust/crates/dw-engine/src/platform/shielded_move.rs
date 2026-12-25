@@ -101,6 +101,7 @@ use serde::{Deserialize, Serialize};
 
 use super::errors::{PlatformError, ShieldedError};
 use super::flows::{BudgetPurpose, FlowKind};
+use super::incoming::{HandedStep, MovePurchase, PurchaseLink};
 use super::lease::{Lease, LeaseError};
 use super::registration::grant_cap;
 use super::registration_flow::CREDITS_PER_DUFF;
@@ -131,6 +132,12 @@ pub const MAX_TRANSITIONS: usize = 24;
 /// close to 120 s on a slow day, and one armed after it is refused, leaving
 /// the move unfinished for a second authorisation.
 pub const MAX_TRANSITIONS_OWN_KEY: usize = 5;
+
+/// Settings key prefix, in its wallet's local scope, of the gift card payment
+/// a move is made for ([`MovePurchase::key_of`]). A row of its own with all of
+/// it in the key: an older app that finishes the move writes the record
+/// without what it does not know, and leaves this row (#2688).
+const PURCHASE_PREFIX: &str = "shielded-move-purchase:";
 
 /// Settings key prefix of a move record in its wallet's local scope.
 pub(crate) const MOVE_PREFIX: &str = "shielded-move:";
@@ -281,6 +288,11 @@ pub struct MoveRecord {
     /// without one reads unreadable.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub tag: Option<String>,
+    /// The gift card payment a move to Core is made for (#2688), which each
+    /// of its transitions is linked to: from its own row
+    /// ([`PURCHASE_PREFIX`]), not of the record as stored.
+    #[serde(skip)]
+    pub(super) purchase: Option<MovePurchase>,
 }
 
 impl MoveRecord {
@@ -1214,15 +1226,17 @@ pub(crate) async fn records(
     let scope = scope(wallet);
     let rows = session
         .appdb_op(move |db| {
-            let rows = db.settings_with_prefix(&scope, MOVE_PREFIX)?;
-            let left = db.settings_with_prefix(&scope, LEFT_PREFIX)?;
-            let forged = db.settings_with_prefix(&scope, FORGED_PREFIX)?;
-            Ok((rows, left, forged))
+            let rows = db.settings_with_prefix_lossy(&scope, MOVE_PREFIX)?;
+            let left = db.settings_with_prefix_lossy(&scope, LEFT_PREFIX)?;
+            let forged = db.settings_with_prefix_lossy(&scope, FORGED_PREFIX)?;
+            let purchases = db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)?;
+            Ok((rows, left, forged, purchases))
         })
         .await
         .map_err(engine)?;
-    let (rows, left, forged) = rows;
-    let ids = |rows: Vec<(String, String)>, prefix: &str| -> HashSet<String> {
+    let (rows, left, forged, purchases) = rows;
+    let mut purchases: HashMap<String, MovePurchase> = purchases_of(purchases);
+    let ids = |rows: Vec<(String, Option<String>)>, prefix: &str| -> HashSet<String> {
         (rows.into_iter())
             .map(|(k, _)| k[prefix.len()..].to_owned())
             .collect()
@@ -1231,8 +1245,12 @@ pub(crate) async fn records(
     let mut all = Records::default();
     for (key, raw) in rows {
         let id = &key[MOVE_PREFIX.len()..];
-        match readable(id, raw, forged.contains(id)) {
-            Ok(stored) => all.known.push(stored),
+        // One that is not text is as unreadable as any other, and fails no other.
+        match readable(id, raw.unwrap_or_default(), forged.contains(id)) {
+            Ok(mut stored) => {
+                stored.record.purchase = purchases.remove(id);
+                all.known.push(stored);
+            }
             Err(other) if !left.contains(&other.id) => {
                 tracing::warn!(%key, "a shielded move record is unreadable");
                 all.other.push(other);
@@ -1244,6 +1262,66 @@ pub(crate) async fn records(
         (a.record.created_at, &a.record.id).cmp(&(b.record.created_at, &b.record.id))
     });
     Ok(all)
+}
+
+/// The payments of the [`PURCHASE_PREFIX`] rows, by move id.
+fn purchases_of(rows: Vec<(String, Option<String>)>) -> HashMap<String, MovePurchase> {
+    (rows.iter())
+        .filter_map(|(key, _)| MovePurchase::of_key(key.strip_prefix(PURCHASE_PREFIX)?))
+        .collect()
+}
+
+/// The transitions handed to the library of the moves made for the gift card
+/// order hashed `order`. One noted planned again took no notes: a later spend
+/// of them is another's. A record of theirs that does not read fails the call.
+pub(super) async fn made_for(
+    session: &NetworkSession,
+    wallet: WalletId,
+    order: &str,
+) -> Result<Vec<HandedStep>, ShieldedError> {
+    let (rows, prefix) = (scope(wallet), format!("{PURCHASE_PREFIX}{order}:"));
+    let named = session
+        .appdb_op(move |db| db.settings_with_prefix_lossy(&rows, &prefix))
+        .await
+        .map_err(engine)?;
+    let ids = purchases_of(named);
+    if ids.is_empty() {
+        return Ok(Vec::new());
+    }
+    let all = records(session, wallet).await?;
+    if all.other.iter().any(|o| ids.contains_key(&o.id)) {
+        return Err(PlatformError::Storage {
+            detail: "an unreadable record of a gift card order's move".into(),
+        }
+        .into());
+    }
+    let mut out = Vec::new();
+    for record in all.known.into_iter().map(|s| s.record) {
+        let Some(purchase) = ids.get(&record.id) else {
+            continue;
+        };
+        let script =
+            pool::core_address(session.vault().network(), &record.address)?.script_pubkey();
+        for step in &record.steps {
+            let sent = match step.noted {
+                StepNote::Done | StepNote::Pending => true,
+                StepNote::Sending => false,
+                StepNote::Planned | StepNote::Refused { .. } => continue,
+            };
+            let at = record.created_at;
+            out.push(HandedStep {
+                link: PurchaseLink::of_step(purchase.clone(), &script, step.credits, at),
+                notes: step.notes.iter().filter_map(|n| id_of(n)).collect(),
+                activity: step.activity.as_deref().and_then(id_of),
+                sent,
+            });
+        }
+    }
+    Ok(out)
+}
+
+fn id_of(hex: &str) -> Option<[u8; 32]> {
+    hex::decode(hex).ok()?.try_into().ok()
 }
 
 /// [`read_record`], and unreadable once its tag failed ([`FORGED_PREFIX`]).
@@ -1284,18 +1362,31 @@ async fn record(
 ) -> Result<Result<Stored, Other>, ShieldedError> {
     let (scope, key) = (scope(wallet), key_of(id));
     let forged = format!("{FORGED_PREFIX}{id}");
-    let (value, forged) = session
-        .appdb_op(move |db| Ok((db.setting(&scope, &key)?, db.setting(&scope, &forged)?)))
+    let (rows, forged, purchases) = session
+        .appdb_op(move |db| {
+            Ok((
+                db.settings_with_prefix_lossy(&scope, &key)?,
+                db.setting(&scope, &forged)?,
+                db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)?,
+            ))
+        })
         .await
         .map_err(engine)?;
-    let raw = value.ok_or_else(|| PlatformError::InvalidArgument {
+    let value = rows.into_iter().find(|(k, _)| *k == key_of(id));
+    let (_, raw) = value.ok_or_else(|| PlatformError::InvalidArgument {
         detail: "no such shielded move".into(),
     })?;
-    Ok(readable(id, raw, forged.is_some()))
+    Ok(
+        readable(id, raw.unwrap_or_default(), forged.is_some()).map(|mut stored| {
+            stored.record.purchase = purchases_of(purchases).remove(id);
+            stored
+        }),
+    )
 }
 
 /// Writes `after` in place of the record stored as `before` (`None`: a new
-/// record), durably and only if the stored text is still `before`.
+/// record, with its payment's row), durably and only if the stored text is
+/// still `before`.
 async fn replace(
     session: &NetworkSession,
     wallet: WalletId,
@@ -1304,14 +1395,14 @@ async fn replace(
 ) -> Result<Stored, ShieldedError> {
     let (scope, key) = (scope(wallet), key_of(&after.id));
     let old = before.map(|b| b.raw.clone());
+    let named = purchase_key(&after).filter(|_| before.is_none());
     let new = json(&after)?;
     let raw = new.clone();
     let written = session
         .appdb_op(move |db| {
-            db.set_scoped_settings_if_durable(
-                Some((&scope, &key, old.as_deref())),
-                &[(&scope, &key, Some(&new))],
-            )
+            let mut writes = vec![(&*scope, &*key, Some(&*new))];
+            writes.extend(named.as_deref().map(|named| (&*scope, named, Some("1"))));
+            db.set_scoped_settings_if_durable(Some((&scope, &key, old.as_deref())), &writes)
         })
         .await
         .map_err(engine)?;
@@ -1322,6 +1413,12 @@ async fn replace(
         .into());
     }
     Ok(Stored { record: after, raw })
+}
+
+/// The key of `record`'s [`PURCHASE_PREFIX`] row, if it is made for a payment.
+fn purchase_key(record: &MoveRecord) -> Option<String> {
+    let purchase = record.purchase.as_ref()?;
+    Some(format!("{PURCHASE_PREFIX}{}", purchase.key_of(&record.id)))
 }
 
 /// Forgets finished and dismissed records older than [`KEEP_SECS`].
@@ -1339,10 +1436,12 @@ async fn prune(session: &NetworkSession, wallet: WalletId, lib: &impl ShieldedLi
         }
         let state = move_state(&r, &states(&r, &notes));
         if matches!(state, ShieldedMoveState::Done | ShieldedMoveState::Stopped) {
-            let (scope, key) = (scope(wallet), key_of(&r.id));
+            let (scope, key, named) = (scope(wallet), key_of(&r.id), purchase_key(&r));
             let _ = session
                 .appdb_op(move |db| {
-                    db.set_scoped_settings_if_durable(None, &[(&scope, &key, None)])
+                    let mut writes = vec![(&*scope, &*key, None)];
+                    writes.extend(named.as_deref().map(|named| (&*scope, named, None)));
+                    db.set_scoped_settings_if_durable(None, &writes)
                 })
                 .await;
         }
@@ -1430,7 +1529,9 @@ async fn destination(
     Ok(match record.to {
         ShieldedMoveTo::Core => match pool::core_address(lib.network(), &record.address) {
             Err(_) => Err(NotOwn::Never),
-            Ok(address) if lib.owns_core_address(&address).await? => Ok(To::Core(address)),
+            Ok(address) if lib.owns_core_address(&address).await? => {
+                Ok(To::Core(address, record.purchase.clone()))
+            }
             Ok(_) => Err(NotOwn::Unresolved),
         },
         ShieldedMoveTo::Platform => match pool::platform_address(lib.network(), &record.address) {
@@ -2057,12 +2158,13 @@ fn from_unshield(
 /// before anything is reserved or signed when the grant does not cover its
 /// total (`platform.grant_exceeded`, the grant kept); its first transition's
 /// refusal is the call's error, and its record, written before the
-/// hand-off, is kept dismissed until pruned.
+/// hand-off, is kept dismissed until pruned. `purchase`: the gift card
+/// payment a move to Core is made for.
 pub(crate) async fn start(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
-    to: ShieldedMoveTo,
+    (to, purchase): (ShieldedMoveTo, Option<MovePurchase>),
     credits: u64,
     grant: &str,
     confirmed: bool,
@@ -2073,8 +2175,9 @@ pub(crate) async fn start(
     if steps.len() <= 1 {
         return match to {
             ShieldedMoveTo::Core => {
+                let own = (None, purchase);
                 let (o, fee) =
-                    pool::unshield_fee(session, wallet, lib, credits, None, grant, confirmed)
+                    pool::unshield_fee(session, wallet, lib, credits, own, grant, confirmed)
                         .await?;
                 Ok(from_spend(to, &quote, fee, o))
             }
@@ -2122,6 +2225,7 @@ pub(crate) async fn start(
         dismissed: false,
         opening: false,
         tag: None,
+        purchase,
     };
     prune(session, wallet, lib).await;
     let ran = run(
@@ -2262,6 +2366,29 @@ pub(crate) async fn dismiss(
             view_of(&after.record, &noted_states(&after.record), None, None)
         }
     })
+}
+
+/// Gives up the rest of every move made for the gift card order `order` of
+/// `provider`, as [`dismiss`] does for one: a payment about to move that
+/// rest itself (#2688) asks first, so an unfinished move's own finish never
+/// moves it too. Waits for a run of the wallet's under its lock.
+pub(crate) async fn stop_for_purchase(
+    session: &Arc<NetworkSession>,
+    wallet: WalletId,
+    provider: &str,
+    order: &str,
+) -> Result<(), ShieldedError> {
+    let lock = pool::wallet_lock(session, wallet);
+    let _moving = lock.lock().await;
+    for stored in records(session, wallet).await?.known {
+        let made_for = (stored.record.purchase.as_ref()).is_some_and(|p| p.is_for(provider, order));
+        if made_for && !stored.record.dismissed {
+            let mut after = stored.record.clone();
+            after.dismissed = true;
+            replace(session, wallet, Some(&stored), after).await?;
+        }
+    }
+    Ok(())
 }
 
 /// A move's run of the wallet, under its lock: while it lives a transition

@@ -88,6 +88,18 @@ export function subscribeWalletGate(l: () => void): () => void {
   return () => void listeners.delete(l);
 }
 
+/** Settles while the wallet is unlocked: at once, or with the next unlock. */
+export function whenUnlocked(): Promise<void> {
+  return new Promise((settle) => {
+    if (!closed) return settle();
+    const stop = subscribeWalletGate(() => {
+      if (closed) return;
+      stop();
+      settle();
+    });
+  });
+}
+
 export const useWalletGateClosed = (): boolean => useSyncExternalStore(subscribeWalletGate, walletGateClosed);
 
 /** The vault locked: the gate closes at once, before anything is invalidated or read again. A

@@ -7,6 +7,7 @@ import { device } from "./device";
 const NOW = new Date("2026-12-21T00:00:00Z");
 
 function setup(metered: boolean | null, extra: Partial<DownloadApi> = {}, kind: NetworkInfo["kind"] = "mainnet") {
+  resetWalletGate(false);
   vi.spyOn(device, "info", "get").mockReturnValue({ ...device.info, mobile: true });
   vi.spyOn(device, "metered").mockResolvedValue(metered);
   const order: string[] = [];

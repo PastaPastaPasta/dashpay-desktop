@@ -4,8 +4,9 @@
 //! that has just moved everything does not read zero.
 //!
 //! Built at each read from the engine's own durable records of what this
-//! wallet started; nothing here signs, selects, holds or sends, and the
-//! only thing it writes is a display mark ([`LANDED_PREFIX`]).
+//! wallet started; nothing here signs, selects, holds or sends, and all it
+//! writes is a display mark ([`LANDED_PREFIX`]) and, from the dispatch hook,
+//! which gift card payment a withdrawal is made for ([`PURCHASE_PREFIX`]).
 //!
 //! **Routes.** Each entry is one record, by the id of the row that record
 //! already gives the screens:
@@ -81,12 +82,15 @@
 //! transfer leaves it and this list read after can still count it twice,
 //! or the reverse can miss it, for the time between the two reads.
 
+use std::collections::hash_map::Entry;
 use std::collections::{BTreeSet, HashMap, HashSet};
 use std::sync::{Arc, Mutex, PoisonError};
 
 use dashcore::ScriptBuf;
 use dashcore::address::NetworkUnchecked;
+use dashcore::hashes::sha256;
 use dpp::balances::credits::CREDITS_PER_DUFF;
+use dw_appdb::dispatch::ShieldedArtifact;
 use platform_wallet::PlatformWallet;
 use serde::{Deserialize, Serialize};
 
@@ -96,7 +100,8 @@ use super::platform_addresses::PlatformActivityState as State;
 use super::platform_moves::{
     self, FromShieldedRecord, FromShieldedSource, MoveKind, MoveRecord, Snapshot,
 };
-use super::shielded_kept::{self, Awaited, OwnWithdrawal, Unlock};
+use super::shielded_kept::{self, Awaited, OwnWithdrawal, Standing, Unlock};
+use super::shielded_move::{self, ShieldedMoveTo};
 use crate::events::unix_now;
 use crate::session::Manager;
 use crate::{NetworkSession, WalletId};
@@ -106,6 +111,115 @@ use crate::{NetworkSession, WalletId};
 /// an unshield's rise. Display only: once landed it is never listed again,
 /// whatever later moves do to that balance or a restart forgets.
 const LANDED_PREFIX: &str = "incoming.landed.";
+
+/// Settings key prefix, in the wallet's local scope, of the gift card
+/// payment a Shielded withdrawal was made for, by the order's hash and the
+/// withdrawal's activity id: a [`PurchaseLink`].
+const PURCHASE_PREFIX: &str = "shielded-purchase:";
+
+/// The gift card payment a move from Shielded to the Dash wallet is made
+/// for: the order `order` of the seller `provider`, and what its invoice
+/// asks for.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseIntent {
+    pub provider: String,
+    pub order: String,
+    pub duffs: u64,
+}
+
+/// A move made for a gift card order that went, or still may.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub struct PurchaseMove {
+    /// The payment it was made for ([`PurchaseIntent::duffs`]).
+    pub duffs: u64,
+    /// What it brings to the Dash wallet at least.
+    pub brings: u64,
+    /// The Dash wallet can't spend it yet.
+    pub arriving: bool,
+}
+
+/// [`PurchaseIntent`] as stored: the order by its hash, as the order's own
+/// row is kept.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct MovePurchase {
+    order: String,
+    duffs: u64,
+}
+
+/// A withdrawal's payment, and what the withdrawal pays: enough to follow
+/// it with no other record of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct PurchaseLink {
+    pub(super) purchase: MovePurchase,
+    /// The output script it pays, hex.
+    script: String,
+    credits: u64,
+    at: u64,
+}
+
+impl PurchaseLink {
+    fn withdrawal(&self, id: [u8; 32]) -> Option<OwnWithdrawal> {
+        Some(OwnWithdrawal {
+            id,
+            script: ScriptBuf::from(hex::decode(&self.script).ok()?),
+            credits: self.credits,
+            duffs: self.credits / CREDITS_PER_DUFF,
+            at: self.at,
+        })
+    }
+}
+
+impl MovePurchase {
+    pub(super) fn is_for(&self, provider: &str, order: &str) -> bool {
+        self.order == order_hash(provider, order)
+    }
+
+    /// It and the move `id` made for it as one settings key past its prefix.
+    pub(super) fn key_of(&self, id: &str) -> String {
+        format!("{}:{}:{id}", self.order, self.duffs)
+    }
+
+    /// The move id and the payment [`Self::key_of`] wrote.
+    pub(super) fn of_key(key: &str) -> Option<(String, Self)> {
+        let mut parts = key.splitn(3, ':');
+        let (order, duffs, id) = (parts.next()?, parts.next()?, parts.next()?);
+        let purchase = Self {
+            order: order.to_owned(),
+            duffs: duffs.parse().ok()?,
+        };
+        Some((id.to_owned(), purchase))
+    }
+}
+
+impl PurchaseIntent {
+    /// Refuses a move to `to` that could not be found by this payment again:
+    /// only one to Core is linked, and by an order and an amount.
+    pub(super) fn check(&self, to: ShieldedMoveTo) -> Result<(), PlatformError> {
+        let detail = if to != ShieldedMoveTo::Core {
+            "a purchase is paid from the Dash wallet"
+        } else if self.provider.is_empty() || self.order.is_empty() || self.duffs == 0 {
+            "a purchase names its seller, its order and its amount"
+        } else {
+            return Ok(());
+        };
+        Err(PlatformError::InvalidArgument {
+            detail: detail.into(),
+        })
+    }
+}
+
+impl From<PurchaseIntent> for MovePurchase {
+    fn from(p: PurchaseIntent) -> Self {
+        Self {
+            order: order_hash(&p.provider, &p.order),
+            duffs: p.duffs,
+        }
+    }
+}
+
+fn order_hash(provider: &str, order: &str) -> String {
+    sha256::Hash::hash(format!("{provider}\n{order}").as_bytes()).to_string()
+}
 
 /// One of the wallet's balances.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, Serialize, Deserialize)]
@@ -283,6 +397,22 @@ fn core_script(address: &str) -> Option<ScriptBuf> {
     Some(address.assume_checked().script_pubkey())
 }
 
+/// The moves to Core among `moves`, each with the payout it awaits.
+fn to_core<'a>(moves: &[&'a MoveRecord]) -> Vec<(&'a MoveRecord, Awaited)> {
+    (moves.iter())
+        .filter(|m| m.kind == MoveKind::ToCore)
+        .filter_map(|m| {
+            let awaited = Awaited {
+                script: core_script(&m.to)?,
+                duffs: m.expected_duffs,
+                withdrawn: false,
+                at: m.at,
+            };
+            Some((*m, awaited))
+        })
+        .collect()
+}
+
 /// The cached balance of `to` holds the rise a proved read saw: it is at
 /// least what that read stored for it.
 fn cache_caught_up(to: &str, cache: &Snapshot, baseline: Option<&Snapshot>) -> bool {
@@ -310,24 +440,9 @@ pub(crate) fn incoming(
     let moves: Vec<&MoveRecord> = (one_per_key(r.moves).into_iter())
         .filter(|m| attributed(m))
         .collect();
-    let to_core: Vec<(&MoveRecord, ScriptBuf)> = (moves.iter())
-        .filter(|m| m.kind == MoveKind::ToCore)
-        .filter_map(|m| Some((*m, core_script(&m.to)?)))
-        .collect();
-    let mut awaited: Vec<Awaited> = (to_core.iter())
-        .map(|(m, script)| Awaited {
-            script: script.clone(),
-            duffs: m.expected_duffs,
-            withdrawn: false,
-            at: m.at,
-        })
-        .collect();
-    awaited.extend(r.withdrawals.iter().map(|w| Awaited {
-        script: w.script.clone(),
-        duffs: w.duffs,
-        withdrawn: true,
-        at: w.at,
-    }));
+    let to_core = to_core(&moves);
+    let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
+    awaited.extend(r.withdrawals.iter().map(OwnWithdrawal::awaited));
     let paid = shielded_kept::paid(&awaited, r.unlocks);
     let (moves_paid, withdrawals_paid) = paid.split_at(to_core.len());
 
@@ -396,6 +511,295 @@ impl DashPay {
         })
         .await
     }
+
+    /// The moves from Shielded made for the gift card order `order` of
+    /// `provider`, the oldest first, and which of them the Dash wallet can't
+    /// spend yet: what a restart in the middle of one goes on with. One that
+    /// can never land is not listed. Reads only.
+    pub async fn purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<Vec<PurchaseMove>, CreditsError> {
+        let wallet_id = self.wallet_id;
+        self.on_wallet(move |session, manager, _| async move {
+            read_purchase(
+                &session,
+                &manager,
+                wallet_id,
+                &order_hash(&provider, &order),
+            )
+            .await
+        })
+        .await
+    }
+}
+
+/// The gift card payment of the wallet's withdrawal about to sign, standing
+/// while this lives: `send_armed` sets it under the wallet's shielded lock,
+/// so the wallet's next accepted withdrawal is the one made for it. A second
+/// one is refused while it stands.
+pub(super) struct PurchaseSlot<'a> {
+    session: &'a NetworkSession,
+    wallet: WalletId,
+}
+
+impl<'a> PurchaseSlot<'a> {
+    pub(super) fn set(
+        session: &'a NetworkSession,
+        wallet: WalletId,
+        purchase: &MovePurchase,
+        (to, credits): (&dashcore::Address, u64),
+    ) -> Result<Self, PlatformError> {
+        let link = PurchaseLink {
+            purchase: purchase.clone(),
+            script: hex::encode(to.script_pubkey().as_bytes()),
+            credits,
+            at: unix_now(),
+        };
+        match guard(&session.platform.purchase_intents).entry(wallet) {
+            Entry::Occupied(_) => Err(PlatformError::Internal {
+                detail: "another withdrawal's purchase stands".into(),
+            }),
+            Entry::Vacant(slot) => {
+                slot.insert(link);
+                Ok(Self { session, wallet })
+            }
+        }
+    }
+}
+
+impl Drop for PurchaseSlot<'_> {
+    fn drop(&mut self) {
+        guard(&self.session.platform.purchase_intents).remove(&self.wallet);
+    }
+}
+
+/// Links the withdrawal `activity` to the payment [`PurchaseSlot`] names,
+/// durably; nothing with none. From the dispatch hook's accept, before the
+/// spend's artifact: a link without one is of a spend that never went, and
+/// lists nothing.
+pub(super) async fn note_purchase(
+    session: &NetworkSession,
+    wallet: WalletId,
+    activity: [u8; 32],
+) -> Result<(), crate::EngineError> {
+    let Some(link) = guard(&session.platform.purchase_intents)
+        .get(&wallet)
+        .cloned()
+    else {
+        return Ok(());
+    };
+    let value =
+        serde_json::to_string(&link).map_err(|e| crate::EngineError::Internal(e.to_string()))?;
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let order = &link.purchase.order;
+    let key = format!("{PURCHASE_PREFIX}{order}:{}", hex::encode(activity));
+    session
+        .appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
+        .await
+}
+
+type Links = HashMap<[u8; 32], PurchaseLink>;
+
+/// The stored links, and the withdrawals of `order` whose link does not
+/// read (`None`: which one it is does not either).
+fn links_of(rows: Vec<(String, Option<String>)>, order: &str) -> (Links, Vec<Option<[u8; 32]>>) {
+    let (mut links, mut damaged) = (Links::new(), Vec::new());
+    for (key, value) in rows {
+        let key = key.strip_prefix(PURCHASE_PREFIX).unwrap_or_default();
+        let (of, id) = key.split_once(':').unwrap_or((key, ""));
+        let id: Option<[u8; 32]> = hex::decode(id).ok().and_then(|id| id.try_into().ok());
+        let link = value
+            .and_then(|v| serde_json::from_str::<PurchaseLink>(&v).ok())
+            .filter(|l| l.purchase.order == of);
+        match (id, link) {
+            (Some(id), Some(link)) if link.withdrawal(id).is_some() => {
+                links.insert(id, link);
+            }
+            (id, _) if of == order => damaged.push(id),
+            _ => {}
+        }
+    }
+    (links, damaged)
+}
+
+/// A transition of a move made for a gift card payment that was handed to
+/// the library, as the move's own record has it.
+pub(super) struct HandedStep {
+    pub(super) link: PurchaseLink,
+    /// The nullifiers of the notes it spends, sorted.
+    pub(super) notes: Vec<[u8; 32]>,
+    /// Its activity row, once the record names it.
+    pub(super) activity: Option<[u8; 32]>,
+    /// Its outcome was noted: it went, or may have.
+    pub(super) sent: bool,
+}
+
+impl PurchaseLink {
+    pub(super) fn of_step(
+        purchase: MovePurchase,
+        script: &ScriptBuf,
+        credits: u64,
+        at: u64,
+    ) -> Self {
+        Self {
+            purchase,
+            script: hex::encode(script.as_bytes()),
+            credits,
+            at,
+        }
+    }
+}
+
+/// The links of `steps`, by the activity of the spend that took each one's
+/// notes: an older app that finishes a move writes none (#2688). One that
+/// went, or may have, and that nothing names fails the read; one with no
+/// noted outcome never went where the journal, written before a send, has
+/// none of its notes.
+fn handed_links(
+    steps: Vec<HandedStep>,
+    artifacts: Option<&[ShieldedArtifact]>,
+) -> Result<Links, PlatformError> {
+    let mut links = Links::new();
+    for step in steps {
+        let mut found = false;
+        for a in artifacts.unwrap_or_default() {
+            let mut took: Vec<[u8; 32]> = a.selected.iter().map(|(n, _)| *n).collect();
+            took.sort_unstable();
+            if took == step.notes {
+                found = true;
+                let link = PurchaseLink {
+                    at: a.at,
+                    ..step.link.clone()
+                };
+                links.insert(a.activity, link);
+            }
+        }
+        if let Some(id) = step.activity {
+            found = true;
+            links.entry(id).or_insert(step.link);
+        }
+        if !found && (step.sent || artifacts.is_none()) {
+            return Err(PlatformError::Storage {
+                detail: "a transition of a gift card order's move has no record".into(),
+            });
+        }
+    }
+    Ok(links)
+}
+
+/// `DashPay::purchase_moves`: the withdrawals linked to `order` that went or
+/// still may ([`shielded_kept::may_still_pay`]). One of them whose link does
+/// not read fails the call.
+async fn read_purchase(
+    session: &Arc<NetworkSession>,
+    manager: &Manager,
+    wallet_id: WalletId,
+    order: &str,
+) -> Result<Vec<PurchaseMove>, CreditsError> {
+    let scope = dw_appdb::local_scope(&wallet_id.to_string());
+    let rows = (session.appdb_op(move |db| db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)))
+        .await
+        .map_err(PlatformError::from)?;
+    let (mut links, damaged) = links_of(rows, order);
+    let handed = shielded_move::made_for(session, wallet_id, order).await?;
+    if damaged.is_empty() && handed.is_empty() && !links.values().any(|l| l.purchase.order == order)
+    {
+        return Ok(Vec::new());
+    }
+    let moves = platform_moves::records(session, wallet_id).await?;
+    let mut withdrawals =
+        (shielded_kept::own_withdrawals(session, wallet_id).await).map_err(PlatformError::from)?;
+    // A withdrawal whose kept row does not read is followed by its link.
+    let kept: HashSet<[u8; 32]> = withdrawals.iter().map(|w| w.id).collect();
+    let artifacts = shielded_kept::artifacts(session, &wallet_id.to_string()).await;
+    for (id, link) in handed_links(handed, artifacts.as_deref())? {
+        links.entry(id).or_insert(link);
+    }
+    let went = |id: &[u8; 32]| {
+        kept.contains(id) || shielded_kept::may_still_pay(false, id, artifacts.as_deref())
+    };
+    if damaged.iter().any(|id| id.as_ref().is_none_or(went)) {
+        return Err(PlatformError::Storage {
+            detail: "an unreadable link of a gift card order's move".into(),
+        }
+        .into());
+    }
+    withdrawals.extend(
+        (links.iter())
+            .filter(|(id, _)| !kept.contains(*id))
+            .filter(|(id, _)| shielded_kept::may_still_pay(false, id, artifacts.as_deref()))
+            .filter_map(|(id, link)| link.withdrawal(*id)),
+    );
+    let unlocks = (session.with_view(manager, wallet_id, |view| {
+        (crate::history::unlocks_of(view).into_iter())
+            .map(|u| {
+                let entry = view.history.get(&u.outpoint.txid);
+                let standing = entry.map_or(Standing::Dead, |e| {
+                    crate::coins::unlock_standing(e, view.tip)
+                });
+                (u, standing)
+            })
+            .collect::<Vec<_>>()
+    }))
+    .await
+    .map_err(PlatformError::from)?;
+    // Off, the wallet's own unlock is not spent before its block either.
+    let own = if (session.spends_unconfirmed().await).map_err(PlatformError::from)? {
+        let own: Vec<Awaited> = (shielded_kept::own_payouts(session, wallet_id).await)
+            .into_iter()
+            .map(|(awaited, _)| awaited)
+            .collect();
+        shielded_kept::own_unlocks(&own, unlocks.clone())
+    } else {
+        HashSet::new()
+    };
+    let mut made = purchase_moves(&moves, &withdrawals, (unlocks, &own), &links);
+    made.retain(|(link, _)| link.order == order);
+    Ok(made.into_iter().map(|(_, made)| made).collect())
+}
+
+/// Each of `withdrawals` a link names, the oldest first, with its payment.
+/// One is arriving until the coin list may spend its payout:
+/// an unlock paired to it ([`shielded_kept::pairs`]) is settled, or one of
+/// `own`, the unmined unlocks spent as the wallet's own (none with "Spend
+/// unconfirmed funds" off).
+pub(crate) fn purchase_moves<'a>(
+    moves: &[MoveRecord],
+    withdrawals: &[OwnWithdrawal],
+    (unlocks, own): (Vec<(Unlock, Standing)>, &HashSet<dashcore::Txid>),
+    links: &'a Links,
+) -> Vec<(&'a MovePurchase, PurchaseMove)> {
+    let moves: Vec<&MoveRecord> = (one_per_key(moves).into_iter())
+        .filter(|m| attributed(m))
+        .collect();
+    let to_core = to_core(&moves);
+    let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
+    awaited.extend(withdrawals.iter().map(OwnWithdrawal::awaited));
+    let spendable: HashSet<dashcore::OutPoint> = (unlocks.iter())
+        .filter(|(u, s)| *s == Standing::Settled || own.contains(&u.outpoint.txid))
+        .map(|(u, _)| u.outpoint)
+        .collect();
+    let arrived: HashSet<usize> =
+        shielded_kept::pairs(&awaited, unlocks.into_iter().map(|(u, _)| u).collect())
+            .into_iter()
+            .filter(|(_, outs)| outs.iter().any(|o| spendable.contains(o)))
+            .map(|(i, _)| i)
+            .collect();
+    let mut linked: Vec<(usize, &OwnWithdrawal)> = withdrawals.iter().enumerate().collect();
+    linked.sort_by_key(|(_, w)| w.at);
+    (linked.into_iter())
+        .filter_map(|(i, w)| {
+            let link = &links.get(&w.id)?.purchase;
+            let made = PurchaseMove {
+                duffs: link.duffs,
+                brings: w.duffs.saturating_sub(shielded_kept::UNLOCK_FEE),
+                arriving: !arrived.contains(&(to_core.len() + i)),
+            };
+            Some((link, made))
+        })
+        .collect()
 }
 
 /// `DashPay::incoming_transfers`: [`incoming`] over the stored records, the

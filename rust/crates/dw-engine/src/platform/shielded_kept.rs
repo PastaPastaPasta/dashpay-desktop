@@ -745,7 +745,10 @@ impl Outcomes {
 }
 
 /// `owner`'s artifacts; `None` when the journal does not read.
-async fn artifacts(session: &NetworkSession, owner: &str) -> Option<Vec<ShieldedArtifact>> {
+pub(super) async fn artifacts(
+    session: &NetworkSession,
+    owner: &str,
+) -> Option<Vec<ShieldedArtifact>> {
     let owner = owner.parse::<WalletId>().ok()?;
     if !session.leases.journal_ready() {
         return None;
@@ -885,6 +888,17 @@ pub(crate) struct OwnWithdrawal {
     pub duffs: u64,
     /// UNIX seconds the row was recorded.
     pub at: u64,
+}
+
+impl OwnWithdrawal {
+    pub(crate) fn awaited(&self) -> Awaited {
+        Awaited {
+            script: self.script.clone(),
+            duffs: self.duffs,
+            withdrawn: true,
+            at: self.at,
+        }
+    }
 }
 
 /// Whether an own kept withdrawal row, not failed, may still pay: a
