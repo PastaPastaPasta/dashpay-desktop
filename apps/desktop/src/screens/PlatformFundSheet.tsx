@@ -21,7 +21,7 @@ import { coreMaxNotes } from "../transfer/model";
 import { namedElsewhere } from "../tools/grant";
 import { platformHoldText } from "../api/platformHold";
 
-/** Formats for the sheet: Dash in the display unit with its full decimals, masked in discreet mode. */
+/** Formats for the sheet: Dash in the display unit to the duff, masked in discreet mode. */
 function useFormats(network: NetworkInfo) {
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);

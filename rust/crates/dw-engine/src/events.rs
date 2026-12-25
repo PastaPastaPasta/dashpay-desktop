@@ -29,7 +29,7 @@ use platform_wallet::manager::shielded_sync::{ShieldedSyncPassSummary, WalletShi
 
 use crate::history::{ForkRestorations, HistoryStore};
 use crate::pump::{EventPump, NewTxs, PumpTarget, TxidSet};
-use crate::sync::{SyncSnapshot, SyncTracker};
+use crate::sync::{CHECK_QUIET, DataCheck, SyncSnapshot, SyncTracker};
 use crate::tools::{RescanState, better_chainlock, count_masternodes};
 use crate::{DashNetwork, WalletBalances, WalletId};
 
@@ -341,6 +341,9 @@ pub enum NoticeCode {
     /// deleted: the detail is its path, for the user to delete. Sent again
     /// at each open until a delete succeeds.
     ExportStagingNotDeleted,
+    /// The stored chain data had empty places a wallet had been scanned past
+    /// (`chain_gaps`): it is scanned again from there. Engine-side.
+    BlocksMissed,
 }
 
 impl NoticeCode {
@@ -353,6 +356,7 @@ impl NoticeCode {
                 | Self::UnscopedDispatch
                 | Self::DispatchJournalUnavailable
                 | Self::PlatformTrustMismatch
+                | Self::BlocksMissed
         )
     }
 }
@@ -858,6 +862,11 @@ pub(crate) struct SessionHub {
     pub(crate) pause_resend: Mutex<Option<Arc<crate::coins::TestPause>>>,
     #[cfg(test)]
     pub(crate) pause_rebroadcast_rearm: Mutex<Option<Arc<crate::coins::TestPause>>>,
+    /// The last answer of [`crate::NetworkSession::finally_spent`] per wallet.
+    pub(crate) final_spends: Mutex<HashMap<WalletId, crate::tx_actions::FinalSpends>>,
+    /// Tests: how often it read the store.
+    #[cfg(test)]
+    pub(crate) final_spend_reads: std::sync::atomic::AtomicUsize,
     /// Tests: each txid an abandon stopped dash-spv rebroadcasting, with
     /// whether its abandon mark was already written then.
     #[cfg(test)]
@@ -1041,6 +1050,20 @@ impl Drop for AbandonBatch<'_> {
             self.hub.note_unheld(self.wallet);
             self.hub.mark_drops(self.wallet);
         }
+    }
+}
+
+/// [`SessionHub::checking_data`].
+pub(crate) struct CheckingData {
+    hub: Arc<SessionHub>,
+    shown: tokio::task::JoinHandle<()>,
+}
+
+impl Drop for CheckingData {
+    fn drop(&mut self) {
+        self.shown.abort();
+        self.hub.tracker().set_checking(None);
+        self.hub.pump.mark_sync();
     }
 }
 
@@ -1268,6 +1291,9 @@ impl SessionHub {
             pause_resend: Mutex::new(None),
             #[cfg(test)]
             pause_rebroadcast_rearm: Mutex::new(None),
+            final_spends: Mutex::new(HashMap::new()),
+            #[cfg(test)]
+            final_spend_reads: std::sync::atomic::AtomicUsize::new(0),
             #[cfg(test)]
             stopped_rebroadcasts: Mutex::new(Vec::new()),
             #[cfg(test)]
@@ -2562,6 +2588,31 @@ impl SessionHub {
             .and_then(|wallets| wallets.get(id))
             .cloned()
             .unwrap_or_default()
+    }
+
+    /// The stored chain data is checked until the value drops: hosts hear of
+    /// it once that takes [`CHECK_QUIET`].
+    pub(crate) fn checking_data(self: &Arc<Self>, rt: &tokio::runtime::Handle) -> CheckingData {
+        self.tracker()
+            .set_checking(Some(DataCheck { percent: None }));
+        let hub = Arc::clone(self);
+        let shown = rt.spawn(async move {
+            tokio::time::sleep(CHECK_QUIET).await;
+            hub.pump.mark_sync();
+        });
+        CheckingData {
+            hub: Arc::clone(self),
+            shown,
+        }
+    }
+
+    /// `done` of the `size` bytes of the stored chain data are looked
+    /// through.
+    pub(crate) fn data_checked(&self, done: u64, size: u64) {
+        let percent = (done.min(size) * 100).checked_div(size).unwrap_or(100);
+        let percent = u8::try_from(percent).ok().filter(|p| *p < 100);
+        self.tracker().set_checking(Some(DataCheck { percent }));
+        self.pump.mark_sync();
     }
 
     pub(crate) fn set_spv_running(&self, running: bool) {

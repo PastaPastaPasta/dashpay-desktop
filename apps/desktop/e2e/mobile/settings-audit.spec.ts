@@ -46,12 +46,70 @@ test("Wipe wallet names the keys too where a wallet holds some no phrase brings 
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
 });
 
+test("Remove and Wipe say that backup files may stay where their list could not be read", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+test("an empty list of backups read earlier is no answer once a later read fails", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await page.getByTestId("settings-wipe-sentence").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
+  await page.getByTestId("settings-wipe-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-wipe-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await page.getByTestId("settings-remove-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-remove-sheet")).toHaveCount(0);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+for (const some of [true, false])
+  test(`Wipe says that backup files may stay until their list is read, with ${some ? "some" : "none"} in it`, async ({ page }) => {
+    await openPhone(page, "two-wallets", "light", "&hold=automatic_backups");
+    if (!some) await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-wipe").tap();
+    const keeps = page.getByTestId("settings-wipe-keeps");
+    await expect(keeps).toHaveText("Backup files may stay behind.");
+    await page.evaluate(() => window.__dwFixture!.release("automatic_backups"));
+    if (some) await expect(keeps).toHaveText("Earlier backup files stay on this device.");
+    else {
+      await settle(page);
+      await expect(keeps).toHaveText("Backup files may stay behind.");
+    }
+  });
+
 test("a wallet with a passphrase still names its backups in Wipe wallet", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
+});
+
+test("the question before fewer backups names no folder on a phone", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup-keep").tap();
+  await page.getByTestId("settings-backup-keep-1").tap();
+  const sheet = page.getByTestId("settings-backup-keep-sheet");
+  await expect(sheet).toContainText("each wallet's newest automatic backup on this device");
+  await expect(sheet).not.toContainText("/");
 });
 
 test("Remove wallet says a passphrase wallet's automatic backups stay", async ({ page }) => {

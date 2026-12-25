@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import type { Backend } from "../api/backend";
 import type { NetworkInfo, ShieldedSpendQuote, ShieldedStatus } from "../api/generated/types";
 import { keys } from "../api/queries";
-import { full } from "../format/amount";
+import { exact } from "../format/amount";
 import { ShieldedFlow, type ShieldedApi } from "../shielded/flow";
 import { ShieldedBody } from "./ShieldedSheet";
 import { inSheet, renderWith } from "./testMarkup";
@@ -14,7 +14,7 @@ import { inSheet, renderWith } from "./testMarkup";
 const WALLET = "w";
 const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as NetworkInfo;
 const backend = new Proxy({}, { get: () => () => new Promise<never>(() => undefined) }) as Backend;
-const duffs = (d: number) => `${full(d, false)} tDASH`;
+const duffs = (d: number) => `${exact(d, false)} tDASH`;
 
 /** The confirm step of a send of 7,000,000,000 credits whose Total is 7,000,000,500, with the Shielded balance
  * `balance` (credits; `null`: not read). */

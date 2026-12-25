@@ -221,6 +221,11 @@ pub struct PendingTopUp {
     /// Platform is unknown: it blocks the identity's top-ups until
     /// `resumeTopUp` applies it with proof or `resolveTopUp`.
     pub consumption_unknown: bool,
+    /// Platform proved it unused since, whatever a call was answered
+    /// before: nothing was added yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub proved_unused: Option<bool>,
 }
 
 impl From<engine::PendingTopUp> for PendingTopUp {
@@ -232,6 +237,7 @@ impl From<engine::PendingTopUp> for PendingTopUp {
             duffs,
             proved,
             consumption_unknown,
+            proved_unused,
         } = p;
         PendingTopUp {
             txid,
@@ -240,6 +246,7 @@ impl From<engine::PendingTopUp> for PendingTopUp {
             duffs,
             proved,
             consumption_unknown,
+            proved_unused: proved_unused.then_some(true),
         }
     }
 }
@@ -600,7 +607,9 @@ mod tests {
         );
         let a: WithdrawAmount = serde_json::from_str(r#"{"kind":"all"}"#).unwrap();
         assert_eq!(engine::WithdrawAmount::from(a), engine::WithdrawAmount::All);
-        assert!(serde_json::from_str::<WithdrawAmount>(r#"{"kind":"credits","credits":5}"#).is_err());
+        assert!(
+            serde_json::from_str::<WithdrawAmount>(r#"{"kind":"credits","credits":5}"#).is_err()
+        );
     }
 
     #[test]
@@ -626,9 +635,7 @@ mod tests {
             serde_json::to_value(s).unwrap(),
             serde_json::json!({"kind": "notApplied", "error": "platform.unavailable"})
         );
-        let s = TopUpState::from(engine::TopUpState::AlreadyApplied {
-            balance: Some(7),
-        });
+        let s = TopUpState::from(engine::TopUpState::AlreadyApplied { balance: Some(7) });
         assert_eq!(
             serde_json::to_value(s).unwrap(),
             serde_json::json!({"kind": "alreadyApplied", "balance": "7"})

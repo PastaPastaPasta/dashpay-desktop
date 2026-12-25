@@ -16,6 +16,7 @@ import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, SlotLabel } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
+import { usePinsFeet } from "../../components/pinnedFoot";
 import { SelectMenu } from "../../components/SelectMenu";
 import { Sheet } from "../../components/sheet";
 import { useDisplay } from "../../format/display";
@@ -43,7 +44,7 @@ import { useT } from "../../i18n";
 import { useAmountField } from "../pay/form";
 import { failureText } from "../pay/model";
 import { useNowSecs } from "./common";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, typesPassphrase, useCredential } from "./credential";
 
 type Step = 1 | 2 | 3;
 const STEPS = [
@@ -158,6 +159,9 @@ export function CreateProposalSheet({
     t(`masternodes.governance.createSheet.ask`),
     figures ? feeGrantCap(figures) : null,
   );
+  const pinsFeet = usePinsFeet();
+  /** The review asks its passphrase beside its actions, in a window. */
+  const footed = pinsFeet && step === 3 && !!draft && !!figures && !preview.isPending && typesPassphrase(credential);
   /** The draft on screen now, for a press whose awaits outlive it. */
   const shownKey = useRef(draftKey);
   shownKey.current = draftKey;
@@ -498,11 +502,11 @@ export function CreateProposalSheet({
                       ? "masternodes.governance.createSheet.reviewPaymentsTo"
                       : "masternodes.governance.createSheet.reviewPayments",
                   {
-                    amount: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount) : shown.compact(draft.paymentAmount)} unitName={shown.name} />,
+                    amount: <AmountText text={shown.exact(draft.paymentAmount)} unitName={shown.name} />,
                     count: String(draft.paymentCount),
                     first: firstSb ? shortDate(firstSb.estimatedTime) : "",
                     last: lastSb ? shortDate(lastSb.estimatedTime) : "",
-                    total: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount * draft.paymentCount) : shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
+                    total: <AmountText text={shown.exact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
                   },
                 )}
               </DetailRow>
@@ -532,7 +536,7 @@ export function CreateProposalSheet({
             <p className="mg-notice mg-notice-warning" data-testid="create-fee-warning">
               <strong>{t("masternodes.governance.feeWarning", { fee: PROPOSAL_FEE })}</strong> {GovText.feeAfter}
             </p>
-            <CredentialField c={credential} busy={busy} testId="create" className="mg-create-credential" />
+            {!footed && <CredentialField c={credential} busy={busy} testId="create" className="mg-create-credential" />}
             {after?.kind === "checking" && <LoadingState testId="create-checking" text={t("masternodes.governance.createSheet.checkingMade")} />}
             {after?.kind === "created" && (
               <div className="mg-notice mg-notice-warning" role="alert" data-testid="create-already-made">
@@ -570,7 +574,7 @@ export function CreateProposalSheet({
 
   const current = STEPS.find((s) => s.n === step)!;
   const tryAgain = t("masternodes.governance.tryAgain");
-  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` });
+  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.exact(figures?.fee ?? 100_000_000)} ${shown.name}` });
   return (
     <Sheet title={t("masternodes.governance.createSheet.title")} width="large" stepped testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
       <form
@@ -593,7 +597,7 @@ export function CreateProposalSheet({
               </li>
             ))}
           </ol>
-          <div className="mg-step" data-testid={`create-step-${step}`}>
+          <div className={footed ? "mg-step mg-create-review" : "mg-step"} data-testid={`create-step-${step}`}>
             <h3 className="mg-step-title">{t(`masternodes.governance.createSheet.${current.heading}`)}</h3>
             {body}
             <p className="form-problem" role="alert" data-testid="create-general">
@@ -601,42 +605,45 @@ export function CreateProposalSheet({
             </p>
           </div>
         </div>
-        <footer className="mg-sheet-footer">
-          <span className="mg-sheet-footer-note">
-            <span className="mg-step-of">{t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}</span>
-          </span>
-          <span className="mg-actions ph-footer is-pair">
-            {step > 1 ? (
-              <DashButton
-                variant="tintedGray"
-                size="medium"
-                data-testid="create-back"
-                disabled={(busy && !rereading) || (after !== null && !refused)}
-                onClick={() => {
-                  if (!leaveReread()) return;
-                  // A refusal paid nothing: the user may go back and rename, and Pay comes back.
-                  if (refused) setAfter(null);
-                  setStep((s) => (s - 1) as Step);
-                }}
-              >
-                {t("masternodes.governance.createSheet.back")}
-              </DashButton>
-            ) : (
-              <DashButton variant="tintedGray" size="medium" data-testid="create-cancel" onClick={onClose}>
-                {t("common.cancel")}
-              </DashButton>
-            )}
-            {step < 3 ? (
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-continue" disabled={step === 2 && amountPending}>
-                {t("masternodes.governance.createSheet.continue")}
-              </DashButton>
-            ) : (
-              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)} arm armKey={figures}>
-                <SlotLabel label={readAgain ? tryAgain : payLabel} other={readAgain ? payLabel : tryAgain} />
-              </DashButton>
-            )}
-          </span>
-        </footer>
+        <CredentialFoot c={credential} asks={footed}>
+          {footed && <CredentialField c={credential} busy={busy} testId="create" className="mg-create-field" />}
+          <footer className="mg-sheet-footer">
+            <span className="mg-sheet-footer-note">
+              <span className="mg-step-of">{t("masternodes.governance.createSheet.stepOf", { step: String(current.n), steps: String(STEPS.length) })}</span>
+            </span>
+            <span className="mg-actions ph-footer is-pair">
+              {step > 1 ? (
+                <DashButton
+                  variant="tintedGray"
+                  size="medium"
+                  data-testid="create-back"
+                  disabled={(busy && !rereading) || (after !== null && !refused)}
+                  onClick={() => {
+                    if (!leaveReread()) return;
+                    // A refusal paid nothing: the user may go back and rename, and Pay comes back.
+                    if (refused) setAfter(null);
+                    setStep((s) => (s - 1) as Step);
+                  }}
+                >
+                  {t("masternodes.governance.createSheet.back")}
+                </DashButton>
+              ) : (
+                <DashButton variant="tintedGray" size="medium" data-testid="create-cancel" onClick={onClose}>
+                  {t("common.cancel")}
+                </DashButton>
+              )}
+              {step < 3 ? (
+                <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-continue" disabled={step === 2 && amountPending}>
+                  {t("masternodes.governance.createSheet.continue")}
+                </DashButton>
+              ) : (
+                <DashButton type="submit" variant="filledBlue" size="medium" data-testid="create-pay" disabled={!readAgain && (busy || after !== null || !figures || !credential.ready)} arm armKey={figures}>
+                  <SlotLabel label={readAgain ? tryAgain : payLabel} other={readAgain ? payLabel : tryAgain} />
+                </DashButton>
+              )}
+            </span>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );

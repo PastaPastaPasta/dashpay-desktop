@@ -1,5 +1,6 @@
 // dw-fixture-module: never in a production build (vite.config.ts, noFixtureModules).
 import type { AppError, BitrefillAccount, BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayOrder, CtxAccount, CtxMerchant, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, ShieldedMost } from "../api/generated/types";
+import { CARDSRELAY_PRICE_CHANGED } from "../screens/giftCards/model";
 import { HUDSON_MARKET_LOGO } from "./explore";
 import type { Ctx, Handlers } from "./handlers";
 import { isProviderRequest, openProviderRequest, paymentRequestHandlers, providerOrderOfDraft } from "./paymentRequests";
@@ -22,9 +23,9 @@ const CTX_MERCHANTS: CtxMerchant[] = [
   { id: "ctx-2", name: "Corner Roast Coffee", values: [1000, 2500, 5000], min: null, max: null, wholeDollarsOnly: false, discountBps: 650, hasLogo: true },
 ];
 const CARDSRELAY_MERCHANTS: CardsRelayMerchant[] = [
-  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, hasLogo: true, delayed: false, range: true },
-  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, hasLogo: false, delayed: false, range: false },
-  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, hasLogo: false, delayed: true, range: false },
+  { id: "cr-groceries-range", name: "Fixture Groceries", values: [], min: 500, max: 20_000, wholeDollarsOnly: false, discountBps: 400, savings: [{ min: 500, max: 9_999, discountBps: -150 }, { min: 10_000, max: 20_000, discountBps: 400 }], hasLogo: true, delayed: false, range: true, countries: ["US"], terms: "This card is redeemable in the U.S. only.\nIt cannot be exchanged for cash, except as required by law.\nLost or stolen cards are not replaced.", instructions: "1. Choose your groceries.\n2. Show the card\'s barcode at the till, or enter its number and PIN online." },
+  { id: "cr-barcode-fixed", name: "Fixture Barcode", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: 70, savings: [], hasLogo: false, delayed: false, range: false, countries: ["GLOBAL"], terms: null, instructions: null },
+  { id: "cr-premium-fixed", name: "Fixture Premium", values: [1000, 2500], min: null, max: null, wholeDollarsOnly: false, discountBps: -150, savings: [], hasLogo: false, delayed: true, range: false, countries: ["US"], terms: null, instructions: null },
 ];
 const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
   US: [
@@ -35,6 +36,7 @@ const BITREFILL_CATALOG: Record<string, BitrefillMerchant[]> = {
     { id: "amazon_de-germany", name: "Amazon.de Germany", country: "DE", currency: "EUR", inStock: true },
     { id: "rewe-germany", name: "REWE Germany", country: "DE", currency: "EUR", inStock: true },
   ],
+  FR: [{ id: "rewe-france", name: "REWE France", country: "FR", currency: "EUR", inStock: true }],
   GB: [
     { id: "amazon_co_uk-uk", name: "Amazon.co.uk UK", country: "GB", currency: "GBP", inStock: true },
   ],
@@ -109,6 +111,19 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Show the voucher code at any REWE checkout in Germany.",
+  },
+  "rewe-france": {
+    id: "rewe-france",
+    name: "REWE France",
+    country: "FR",
+    currency: "EUR",
+    inStock: true,
+    supportsDash: true,
+    packages: [{ packageValue: "30", faceMinor: 3000, paymentMinor: 3000 }],
+    minMinor: null,
+    maxMinor: null,
+    stepMinor: null,
+    instructions: null,
   },
   "amazon_co_uk-uk": {
     id: "amazon_co_uk-uk",
@@ -585,7 +600,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     cardsrelay_gift_card_merchants: (_args, { world }) => {
       cardsrelayState(world);
-      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, values: [], min: null, max: null }));
+      return CARDSRELAY_MERCHANTS.map((m) => ({ ...m, values: [], min: null, max: null, savings: [], terms: null, instructions: null }));
     },
     cardsrelay_gift_card_logo: ({ merchantId }, { world }) => {
       cardsrelayState(world);
@@ -595,7 +610,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       cardsrelayState(world);
       const m = CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId);
       if (!m) throw fail("This CardsRelay merchant is currently unavailable.");
-      return { ...m, hasLogo: false, delayed: false };
+      const less = world.cardsrelayDearerBps ?? 0;
+      const savings = m.savings.map((s) => ({ ...s, discountBps: s.discountBps - less }));
+      return { ...m, discountBps: m.discountBps - less, savings, hasLogo: false, delayed: false };
     },
     cardsrelay_gift_card_open_claim: ({ orderId, card, host }, { world }) => {
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
@@ -603,7 +620,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       world.giftClaimOpened = host;
       return null;
     },
-    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents }, { world }) => {
+    cardsrelay_gift_card_purchase: ({ walletId, merchantId, merchantName, cents, discountBps: shown }, { world }) => {
       const s = cardsrelaySignedIn(world);
       const m = CARDSRELAY_MERCHANTS.find((m) => m.id === merchantId);
       if (!m || !(m.values.includes(cents) || (m.min !== null && m.max !== null && cents >= m.min && cents <= m.max))) {
@@ -611,18 +628,21 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       }
       const createdAt = Math.floor(Date.now() / 1000);
       const mainnet = world.launch.network.kind === "mainnet";
+      const discountBps = (m.savings.find((s) => cents >= s.min && cents <= s.max) ?? m).discountBps - (world.cardsrelayDearerBps ?? 0);
+      if (discountBps < shown) throw fail(CARDSRELAY_PRICE_CHANGED);
       const order: CardsRelayOrder & { walletId: string; paid: boolean } = {
         id: `cr-order-${s.nextOrderId++}`,
         merchantId,
         merchantName,
         cents,
-        paymentCents: Math.round((cents * (10_000 - m.discountBps)) / 10_000),
-        discountBps: m.discountBps,
+        paymentCents: Math.round((cents * (10_000 - discountBps)) / 10_000),
+        discountBps,
         status: "unpaid",
         reason: null,
         invoice: { address: mainnet ? ADDRESS : "yXdjeVZqmWp4ZcVJ2Hh8hcFhUzFE8wD1Cd", duffs: 12_345_678 },
         txid: null,
         paymentUnknown: false,
+        country: m.countries[0] ?? null,
         refundAddress: mainnet ? "XpESxaUmonkq8RaLLp46Brx2K39ggQe226" : "yMsgnH1xKGa85n4bq2imrZbG2KgrmGttAV",
         createdAt,
         expiresAt: createdAt + 1740,
@@ -751,6 +771,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         status: "unpaid",
         invoice: { address: ADDRESS, duffs: 12_345_678 },
         txid: null,
+        country: d.country,
         paymentUnknown: false,
         createdAt,
         expiresAt: createdAt + 900,

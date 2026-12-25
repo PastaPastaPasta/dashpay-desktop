@@ -902,6 +902,7 @@ export function useHeroSync(walletId: string): HeroSync {
     walletId,
     arrival,
     running: !!sync.raw?.running,
+    checking: !!sync.raw?.checking,
     networkCaughtUp: !!sync.data?.caughtUp,
     tip: sync.raw?.tipHeight ?? null,
     scanHeight: scan.data,
@@ -1216,6 +1217,13 @@ export function useAutomaticBackups() {
   // The engine writes an automatic backup on its own after an import or a restore and says nothing
   // when it is done, so the list is read again whenever the tab shows (D28).
   return useQuery({ queryKey: keys.automaticBackups, queryFn: () => b.automaticBackups(null), refetchOnMount: "always" });
+}
+
+/** The automatic backups when they are known: `undefined` while they are first read and when the last read failed,
+ * whatever an earlier one said. */
+export function useKnownBackups() {
+  const { data, isError } = useAutomaticBackups();
+  return isError ? undefined : data;
 }
 
 export function useAutomaticBackupFailures() {

@@ -305,8 +305,9 @@ for (const [broadcast, size, frame] of [["rejected", { width: 390, height: 844 }
         });
         w.__seen.push({ t: performance.now() - t0, morph: panel.hasAttribute("data-morph"), live: live.map((b) => b.dataset.testid ?? b.className) });
       };
+      // Until a button takes a press: a busy WebKit can draw its next frame long after the 200 ms.
       const tick = () => {
-        if (performance.now() - t0 > 600) return;
+        if (w.__seen.at(-1)?.live.length) return;
         setTimeout(read, 0);
         requestAnimationFrame(tick);
       };
@@ -322,10 +323,10 @@ for (const [broadcast, size, frame] of [["rejected", { width: 390, height: 844 }
     }, frame);
     await confirmSend(page);
     await expect(page.getByTestId("pay-result")).not.toHaveAttribute("data-unarmed");
-    await page.waitForTimeout(700);
-    const seen = await page.evaluate(() => (window as unknown as { __seen: { t: number; morph: boolean; live: string[] }[] }).__seen);
+    const frames = () => page.evaluate(() => (window as unknown as { __seen: { t: number; morph: boolean; live: string[] }[] }).__seen);
+    await expect.poll(async () => (await frames()).some((f) => f.live.length > 0), "buttons taking a press once armed").toBe(true);
+    const seen = await frames();
     expect(seen.filter((f) => f.t < 200 && f.live.length > 0), "buttons taking a press before 200 ms").toEqual([]);
-    expect(seen.some((f) => f.live.length > 0), "buttons taking a press once armed").toBe(true);
     // It checks the guard, not the travel, only when a frame was drawn before 200 ms with the travel already ended
     // by the resize. A loaded machine can draw none (the resize's frame comes later): that run says so, not fails.
     if (!seen.some((f) => f.t < 200 && !f.morph))
@@ -883,6 +884,7 @@ test("a lock on the way ends the travel, and nothing of the payment stays drawn"
 /** A $25 PiggyCards card at Hudson Market, at its checkout's review: gift card checkouts pay through Send's
  * review and result sheets; a sent order goes to the order, any other outcome to the result. */
 async function giftReview(page: Page, broadcast: Broadcast): Promise<Place> {
+  test.slow(); // the whole purchase comes first: more than 30 s in a WebKit just started
   await page.setViewportSize({ width: 390, height: 844 });
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");

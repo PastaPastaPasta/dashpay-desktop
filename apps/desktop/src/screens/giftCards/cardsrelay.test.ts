@@ -1,7 +1,11 @@
 import { QueryClient } from "@tanstack/react-query";
 import { describe, expect, it } from "vitest";
 import type { CardsRelayMerchant, CardsRelayOrder } from "../../api/generated/types";
+import { isGiftFavorite, merchantSections } from "./favorites";
 import {
+  cardCountry,
+  cardsrelayBySaving,
+  cardsrelayIn,
   cardsrelayStatusHint,
   combineOrders,
   forgetSignedOutOrders,
@@ -19,9 +23,13 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   max: null,
   wholeDollarsOnly: false,
   discountBps: 70,
+  savings: [],
   hasLogo: false,
   delayed: false,
   range: false,
+  countries: ["US"],
+  terms: null,
+  instructions: null,
   ...over,
 });
 
@@ -38,9 +46,51 @@ const order = (over: Partial<CardsRelayOrder>): CardsRelayOrder => ({
   txid: null,
   paymentUnknown: false,
   refundAddress: null,
+  country: null,
   createdAt: 10,
   expiresAt: 0,
   ...over,
+});
+
+describe("CardsRelay outside the US", () => {
+  it("lists only the cards that work in the country chosen, and its global ones everywhere", () => {
+    const us = listing({ id: "us" });
+    const anywhere = listing({ id: "global", countries: ["GLOBAL"] });
+    const spain = listing({ id: "es", countries: ["ES", "PT"] });
+    const unsaid = listing({ id: "unsaid", countries: [] });
+    const ids = (country: string) => cardsrelayIn([us, anywhere, spain, unsaid], country).map((l) => l.id);
+    expect(ids("US")).toEqual(["us", "global", "unsaid"]);
+    expect(ids("ES")).toEqual(["global", "es"]);
+    expect(ids("DE")).toEqual(["global"]);
+  });
+
+  it("keeps its USD card beside a card of the same name in another currency", () => {
+    const euro = { id: "nord-spain", name: "Nord VPN Spain", country: "ES", currency: "EUR", inStock: true };
+    const cards = [listing({ id: "a", name: "Nord VPN Global", countries: ["GLOBAL"] }), listing({ id: "b", name: "Nord VPN Global", countries: ["GLOBAL"], discountBps: 300 })];
+    const rows = mergeMerchants([], [], [], [euro], cards.map((c) => ({ ...c, name: "Nord VPN" })));
+    expect(rows.map((r) => [r.key, r.currency])).toEqual([["nord vpn", "EUR"], ["nord vpn#cardsrelay", "USD"]]);
+    expect(rows[1].cardsrelayOffers.map((o) => o.id)).toEqual(["a", "b"]);
+    expect(rows[1].bestDiscountBps).toBe(300);
+    expect(cardCountry(rows[0], "bitrefill", "ES")).toBe("ES");
+    expect(cardCountry(rows[1], "cardsrelay", "ES")).toBe("GLOBAL");
+    // Both rows keep their own star, and a purchase made in USD leads with the USD one.
+    const starred = new Set(["merchant:nord vpn"]);
+    expect(rows.map((r) => isGiftFavorite(r, starred))).toEqual([false, true]);
+    const bought = { merchantName: "Nord VPN", statusHint: "complete" as const, currency: "USD" };
+    expect(merchantSections(rows, [bought], new Set()).pinned).toEqual([rows[1]]);
+  });
+
+  it("never says a card works in the country chosen when it doesn't", () => {
+    const card = (...countries: string[][]) => mergeMerchants([], [], [], [], countries.map((c, i) => listing({ id: `${i}`, countries: c })))[0];
+    expect(cardCountry(card(["US"]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card([]), "cardsrelay", "US")).toBeNull();
+    expect(cardCountry(card(["US"], []), "cardsrelay", "US")).toBeNull();
+    expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE")).toBe("US");
+    expect(cardCountry(card(["ES", "PT"]), "cardsrelay", "PT")).toBe("PT");
+    // The listing chosen says it, not another one of the same name.
+    expect(cardCountry(card(["ES", "PT"], ["ES"]), "cardsrelay", "PT", "1")).toBe("ES");
+    expect(cardCountry(card(["GLOBAL"], ["US"]), "cardsrelay", "DE", "0")).toBe("GLOBAL");
+  });
 });
 
 describe("CardsRelay in the merchant list", () => {
@@ -89,6 +139,46 @@ describe("CardsRelay in the merchant list", () => {
       packages: [], minMinor: 500, maxMinor: 10_000, stepMinor: 100, instructions: null,
     };
     expect(providerCatalogs(null, null, bitrefill, premium).map((c) => c.provider)).toEqual(["bitrefill", "cardsrelay"]);
+  });
+});
+
+describe("a CardsRelay card whose saving depends on the amount", () => {
+  const signedIn = { ctx: false, piggy: false };
+  const airline = cardsrelayBySaving(listing({
+    range: true, min: 2000, max: 250_000, discountBps: -150,
+    savings: [{ min: 2000, max: 64_000, discountBps: -150 }, { min: 64_001, max: 187_999, discountBps: 160 }, { min: 188_000, max: 250_000, discountBps: -150 }],
+  }));
+  const quote = (cents: number) => pickOffersForAmount(cents, null, null, null, signedIn, null, airline).map((o) => [o.discountBps, o.paymentCents]);
+
+  it("quotes each amount of a range with its own saving", () => {
+    expect(quote(5000)).toEqual([[-150, 5075]]);
+    expect(quote(100_000)).toEqual([[160, 98_400]]);
+    expect(quote(200_000)).toEqual([[-150, 203_000]]);
+    expect(resolveAmountOptions(null, null, null, airline)).toMatchObject({ range: { min: 2000, max: 250_000 }, bestDiscountBps: 160 });
+  });
+
+  it("says its best saving is one of several until an amount is chosen", () => {
+    expect(providerCatalogs(null, null, null, airline)).toMatchObject([{ discountBps: 160, discountVaries: true, range: { min: 2000, max: 250_000 } }]);
+  });
+
+  it("lets another seller lead where the card costs more than its value, and leads where it saves", () => {
+    const bitrefill = {
+      id: "b-1", name: "Mock Dual", country: "US", currency: "USD", inStock: true, supportsDash: true,
+      packages: [{ packageValue: "50", faceMinor: 5000, paymentMinor: 5000 }, { packageValue: "1000", faceMinor: 100_000, paymentMinor: 100_000 }],
+      minMinor: null, maxMinor: null, stepMinor: null, instructions: null,
+    };
+    const first = (cents: number) => pickOffersForAmount(cents, null, null, null, signedIn, bitrefill, airline)[0].provider;
+    expect([first(5000), first(100_000)]).toEqual(["bitrefill", "cardsrelay"]);
+  });
+
+  it("splits fixed values by saving, and keeps a listing whose amounts are not read whole", () => {
+    const fixed = cardsrelayBySaving(listing({
+      values: [1000, 2500, 5000],
+      savings: [{ min: 1000, max: 1000, discountBps: 380 }, { min: 2500, max: 2500, discountBps: 380 }, { min: 5000, max: 5000, discountBps: -30 }],
+    }));
+    expect(fixed.map((l) => [l.values, l.min, l.discountBps])).toEqual([[[1000, 2500], null, 380], [[5000], null, -30]]);
+    const unread = listing({});
+    expect(cardsrelayBySaving(unread)).toEqual([unread]);
   });
 });
 

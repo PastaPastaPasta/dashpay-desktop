@@ -29,13 +29,14 @@ import { AmountText, Chip, DashButton, VisuallyHidden } from "../../components/b
 import { DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { DetailsSheet } from "../../components/DetailsSheet";
+import { PinnedFoot } from "../../components/pinnedFoot";
 import { Sheet, SheetClose } from "../../components/sheet";
 import { useArmed } from "../../components/arm";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { feeWarningText, payFeeWarning } from "../../format/feeWarning";
 import { messageTable, t as tr, useT } from "../../i18n";
-import { full } from "../../format/amount";
+import { exact } from "../../format/amount";
 import { swapQuoteRefused } from "../../dex/expiry";
 import { expiryText, paymentRequestRefused, requestErrorText, requestLive, requestUnconfirmed, type RequestFacts } from "./paymentRequest";
 import { Avatar } from "../contacts/Avatar";
@@ -983,7 +984,7 @@ export function ConfirmSheet({
     <DetailRow label={spec.fee.kind === "recommended" ? t("pay.confirm.feeTarget") : t("pay.confirm.feeRate")} testId="pay-confirm-fee-mode">
       {spec.fee.kind === "recommended"
         ? targetTitle(spec.fee.targetBlocks)
-        : t("pay.confirm.feeRateValue", { rate: full(spec.fee.duffsPerKb, false), unit: network.unitName })}
+        : t("pay.confirm.feeRateValue", { rate: exact(spec.fee.duffsPerKb, false), unit: network.unitName })}
     </DetailRow>
   );
   const usingRow = <DetailRow label={t("pay.confirm.usingLabel")} testId="pay-confirm-using">{draft.paidFrom?.(estimate) ?? coinsText(coins)}</DetailRow>;
@@ -1161,6 +1162,7 @@ export function ConfirmSheet({
             {t(fullyMixed ? "pay.confirm.unmixedSome" : "pay.confirm.unmixed")}
           </p>
         )}
+        <PinnedFoot>
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
@@ -1301,6 +1303,7 @@ export function ConfirmSheet({
             </DashButton>
           )}
         </div>
+        </PinnedFoot>
       </form>
       {contact?.acceptsToo && shortfall !== null && (
         <IdentityTopUp

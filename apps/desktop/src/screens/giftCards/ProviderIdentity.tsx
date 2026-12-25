@@ -1,7 +1,9 @@
 import { useId } from "react";
 import { useT } from "../../i18n";
 import ctxLogo from "./assets/ctx.svg";
+import { useCardCountryName } from "./country";
 import {
+  cardCountry,
   formatDiscountBps,
   formatMoney,
   type ProviderCatalog,
@@ -56,10 +58,19 @@ export function ProviderIdentity({ provider, context }: {
   );
 }
 
-export function MerchantProviders({ merchant, context }: { merchant: UnifiedMerchant; context?: "soldBy" }) {
+/** Where a seller's card works, beside the seller's name; nothing for a country the app doesn't know. */
+export function WorksIn({ country }: { country: string | null }) {
+  const t = useT();
+  const name = useCardCountryName()(country);
+  return name && <span className="gift-works-in" data-testid="gift-works-in">{t("giftCards.worksIn", { country: name })}</span>;
+}
+
+export function MerchantProviders({ merchant, context, country }: { merchant: UnifiedMerchant; context?: "soldBy"; country?: string }) {
+  const providers = merchantProviders(merchant);
   return (
     <span className="gift-provider-list" data-testid="gift-merchant-providers">
-      {merchantProviders(merchant).map((p) => <ProviderIdentity key={p} provider={p} context={context} />)}
+      {providers.map((p) => <ProviderIdentity key={p} provider={p} context={context} />)}
+      {country && providers.length > 0 && <WorksIn country={cardCountry(merchant, providers[0], country)} />}
     </span>
   );
 }
@@ -114,8 +125,8 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
             />
             <span className="gift-offer-body">
               <ProviderIdentity provider={catalog.provider} />
-              {discountBps !== null && (
-                <span className="gift-offer-discount">
+              {discountBps !== null && !(upTo && discountBps <= 0) && (
+                <span className={`gift-offer-discount${discountBps > 0 ? " is-saving" : discountBps < 0 ? " is-premium" : ""}`}>
                   {discountBps > 0
                     ? t(upTo ? "giftCards.saveUpTo" : "giftCards.saveBadge", { percent: formatDiscountBps(discountBps) })
                     : discountBps < 0

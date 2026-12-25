@@ -302,6 +302,7 @@ import type {
   StashedLinkInfo,
   StuckShieldFunding,
   StuckTopUpFunding,
+  SummaryRecipient,
   SuperblockDate,
   SyncLoopStatus,
   SyncPassReport,
@@ -2125,11 +2126,12 @@ export function feePolicy(): Promise<FeePolicy> {
 
 /**
  * dash-qt's coin-control panel values for `outpoints` paying
- * `payAmounts` at `fee` (QT-072/074). `allChangeToFee` is the CoinJoin
- * page rule. Signs and reserves nothing.
+ * `recipients` at `fee`, with change to `changeAddress` or the wallet's
+ * own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+ * and reserves nothing.
  */
-export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, payAmounts: Array<number>, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
-  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, payAmounts, fee, allChangeToFee });
+export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
+  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, recipients, changeAddress, fee, allChangeToFee });
 }
 
 /**
@@ -2658,8 +2660,8 @@ export function creditsResumeTopUp(walletId: string, txid: string, grant: string
 }
 
 /**
- * Resolves the pending top-up `txid` whose consumption is unknown (the
- * user saw its credits arrive): it no longer blocks the identity's
+ * Settles the pending top-up `txid`, whose credits the user saw arrive,
+ * once Platform proves it used: it no longer blocks the identity's
  * top-ups.
  */
 export function creditsResolveTopUp(walletId: string, txid: string): Promise<null> {
@@ -3112,8 +3114,9 @@ export function shieldMixedQuote(walletId: string): Promise<MixedShieldQuote> {
 }
 
 /**
- * The wallet's moves into Shielded whose payment may have been sent,
- * each with what Tools ▸ Repair would spend to settle it.
+ * The wallet's moves into Shielded and to its Platform address whose
+ * payment may have been sent, each with what Tools ▸ Repair would spend
+ * to settle it.
  */
 export function stuckShieldFundings(walletId: string): Promise<Array<StuckShieldFunding>> {
   return invoke<Array<StuckShieldFunding>>("stuck_shield_fundings", { walletId });
@@ -3808,6 +3811,16 @@ export function saveFileAs(purpose: FilePurpose, suggestedName: string, data: st
  */
 export function chooseFilePath(purpose: FilePurpose, save: boolean, suggestedName: string | null): Promise<string | null> {
   return invoke<string | null>("choose_file_path", { purpose, save, suggestedName });
+}
+
+/**
+ * Deletes a phone's copy of a file it picked (`choose_file_path`'s
+ * answer), once its import ended or was given up. One that cannot be
+ * deleted is an error and is tried again while the app runs, and at the
+ * next start. Nothing on a computer, which made no copy.
+ */
+export function forgetPickedFile(path: string): Promise<null> {
+  return invoke<null>("forget_picked_file", { path });
 }
 
 /**
@@ -5086,8 +5099,8 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
 /**
  * Orders one CardsRelay gift card, refunds to this wallet.
  */
-export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number): Promise<CardsRelayOrder> {
-  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents });
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps });
 }
 
 /**
@@ -5832,7 +5845,7 @@ export type CommandArgs = {
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
-  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; payAmounts: Array<number>; fee: FeeMode; allChangeToFee: boolean };
+  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
   parse_payment_uri: { network: string; text: string };
   build_payment_uri: { address: string; amount: number | null; label: string | null; message: string | null; user: string | null };
   classify_address: { network: string; text: string };
@@ -6044,6 +6057,7 @@ export type CommandArgs = {
   open_file: { purpose: FilePurpose };
   save_file_as: { purpose: FilePurpose; suggestedName: string; data: string };
   choose_file_path: { purpose: FilePurpose; save: boolean; suggestedName: string | null };
+  forget_picked_file: { path: string };
   screen_scan_mode: {  };
   scan_qr_file: {  };
   scan_qr_image: { data: string };
@@ -6201,7 +6215,7 @@ export type CommandArgs = {
   cardsrelay_gift_card_merchants: {  };
   cardsrelay_gift_card_logo: { merchantId: string };
   cardsrelay_gift_card_merchant: { merchantId: string; name: string };
-  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number };
   cardsrelay_gift_card_orders: { walletId: string };
   cardsrelay_gift_card_details: { walletId: string; orderId: string };
   cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
@@ -6682,6 +6696,7 @@ export type CommandResults = {
   open_file: OpenedFile | null;
   save_file_as: string | null;
   choose_file_path: string | null;
+  forget_picked_file: null;
   screen_scan_mode: ScreenScanMode;
   scan_qr_file: Array<string> | null;
   scan_qr_image: Array<string>;
@@ -7322,6 +7337,7 @@ export const COMMANDS: Record<CommandName, string> = {
   open_file: "files",
   save_file_as: "files",
   choose_file_path: "files",
+  forget_picked_file: "files",
   screen_scan_mode: "scan",
   scan_qr_file: "scan",
   scan_qr_image: "scan",
@@ -7730,6 +7746,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
+  "compat.not_flushed",
   "backup.vault_locked",
   "backup.passphrase_required",
   "backup.wrong_passphrase",

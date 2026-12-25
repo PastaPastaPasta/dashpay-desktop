@@ -1031,7 +1031,7 @@ fn parse_product_details(v: &Value, fallback_id: &str) -> Result<BitrefillMercha
     let country = v
         .get("country_code")
         .and_then(Value::as_str)
-        .unwrap_or("US")
+        .unwrap_or("")
         .trim()
         .to_ascii_uppercase();
     let currency = v
@@ -2303,6 +2303,7 @@ payment_methods:
         let val = toon::parse(sample).unwrap();
         let d = parse_product_details(&val, "amazon_com-usa").unwrap();
         assert_eq!(d.id, "amazon_com-usa");
+        assert_eq!(d.country, "US");
         assert!(d.supports_dash);
         assert_eq!(d.packages.len(), 3);
         assert_eq!(d.packages[0].face_minor, 1000);
@@ -2329,6 +2330,7 @@ payment_methods:
             }]
         });
         let parsed_jpy = parse_product_details(&jpy, "amazon_jp-japan").unwrap();
+        assert_eq!(parsed_jpy.country, "", "a country that isn't said is not guessed");
         assert_eq!(parsed_jpy.packages[0].face_minor, 100_000);
         assert_eq!(parsed_jpy.packages[0].payment_minor, None);
         assert_eq!(d.min_minor, Some(1500));
