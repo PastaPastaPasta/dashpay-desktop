@@ -601,8 +601,6 @@ pub struct NetworkSession {
     /// The previous session of this network did not close cleanly (its
     /// marker file was still there at open).
     pub(crate) unclean_previous: bool,
-    /// The stored chain data was looked through ([`crate::chain_gaps`]).
-    pub(crate) chain_looked: AtomicBool,
     /// This open upgraded the wallet data without a before-upgrade copy it
     /// can restore ([`NetworkSession::upgrade_notice`]).
     upgrade_notice: Option<dw_store_upgrade::UpgradeNotice>,
@@ -1256,7 +1254,6 @@ impl NetworkSession {
             withdrawal_nonces: Default::default(),
             opened_at: crate::events::unix_now(),
             unclean_previous,
-            chain_looked: Default::default(),
             upgrade_notice,
             startup_list: Mutex::new(startup_list),
             relock: Mutex::new(None),
@@ -1788,25 +1785,47 @@ impl NetworkSession {
     /// Starts dash-spv and spawns its run loop. The caller announces the
     /// start ([`Self::emit_spv_running`]) once `spv_state` reads `Running`.
     /// `cancel`: a stop or close of it has come. Nothing ends dash-spv's own
-    /// start once that has begun.
+    /// start once that has begun. The caller does not hold `wallet_lifecycle`,
+    /// which the check of the chain data can take: a restart of a running
+    /// client goes as in [`Self::rotate_peers`], and one that holds the
+    /// wallets too as in [`Self::rebuild_spv`].
     pub(crate) async fn start_spv_inner(
         &self,
         manager: &Manager,
         cancel: Option<&watch::Receiver<bool>>,
     ) -> Result<(), EngineError> {
-        let config = self.spv_config()?;
+        // dash-spv reads all of the chain data too when it opens it.
+        let _checking = self.hub.checking_data(&self.rt);
+        self.check_chain_data(manager, cancel).await?;
+        self.open_spv(manager).await
+    }
+
+    /// Makes sure of the stored chain data, before each start of dash-spv.
+    async fn check_chain_data(
+        &self,
+        manager: &Manager,
+        cancel: Option<&watch::Receiver<bool>>,
+    ) -> Result<(), EngineError> {
+        // A client whose stop took too long can still save, also what the look
+        // would then not know of.
+        manager.spv().stop().await?;
+        self.hub.end_rebroadcast_holds();
         // Owner-only before dash-spv creates it with the umask's mode.
         let dir = self.data_dir.clone();
         blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
             crate::chain_files::recover(&dir)
         })
         .await??;
-        // dash-spv reads all of the chain data too when it opens it.
-        let _checking = self.hub.checking_data(&self.rt);
         self.repair_chain_gaps(manager, cancel).await?;
         if cancel.is_some_and(|cancel| *cancel.borrow()) {
             return Err(std::io::Error::from(std::io::ErrorKind::Interrupted).into());
         }
+        Ok(())
+    }
+
+    /// Starts dash-spv on chain data just checked ([`Self::check_chain_data`]).
+    async fn open_spv(&self, manager: &Manager) -> Result<(), EngineError> {
+        let config = self.spv_config()?;
         let dir = self.data_dir.clone();
         blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
             create_owned_dir(&dir, Path::new(SPV_DIR))
@@ -1846,6 +1865,15 @@ impl NetworkSession {
             network: self.network.clone(),
             running: true,
         });
+    }
+
+    /// Announces a start nothing has stopped meanwhile, and the missed blocks
+    /// it fetches.
+    pub(crate) async fn spv_runs(&self) {
+        self.emit_spv_running();
+        if let Err(e) = self.tell_of_missed_blocks().await {
+            tracing::warn!(error = %e, "could not note that the user knows of missed blocks");
+        }
     }
 
     pub(crate) async fn stop_spv_inner(&self, manager: &Manager) -> Result<(), EngineError> {
@@ -1936,9 +1964,12 @@ impl NetworkSession {
         // Coalesce more durable drops after the old timer has stopped.
         // Repair holds the wallet lifecycle through its batch and rewind.
         tokio::time::sleep(Duration::from_millis(200)).await;
+        let _checking = self.hub.checking_data(&self.rt);
+        // Before the lock, which it can take itself.
+        self.check_chain_data(manager, None).await?;
         let _wallets = self.wallet_lifecycle.hold().await;
-        self.start_spv_inner(manager, None).await?;
-        self.emit_spv_running();
+        self.open_spv(manager).await?;
+        self.spv_runs().await;
         Ok(())
     }
 
