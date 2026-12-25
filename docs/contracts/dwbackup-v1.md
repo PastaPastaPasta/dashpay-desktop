@@ -114,8 +114,13 @@ How the backup key is recovered:
 with AAD `dw-vault/backup-vault-wrap/v2 ‖ vault_id ‖ network ‖ wallet_id`: the vault that wrote a
 bundle opens it with its own DEK, whatever the slot, also after `encrypt` and `change_passphrase`,
 but only under a `RevealSecret` grant for the bundle's wallet (review DW-E0-03 r3), so on an
-encrypted vault only with its passphrase. Passphrase attempts on a bundle's slot are not
-throttled: the file is the user's, not the vault's.
+encrypted vault only with its passphrase. Passphrase attempts on a bundle's slot do not count
+toward the vault's throttle: a mistyped one must not lock the unlock out. `restore_backup` counts
+those for bundles this vault wrote, and for any file in the network's own backup folder, by
+itself while the session is open, with the same waits (`vault.throttled`). Today's passphrase,
+on a backup whose slot takes it, starts that count anew, an earlier one leaves it as it is;
+where a secret only the device keeps opens the vault, any right one does. Another vault's file
+from elsewhere is the user's, and not throttled.
 
 A reader refuses passphrase-slot KDF parameters above m = 4 GiB, t = 64 or p = 16 as
 `backup.corrupt` (§5).
@@ -154,7 +159,8 @@ it is no longer written.
    passphrase on an unencrypted vault. On an encrypted one, the vault passphrase, and only for a
    bundle whose slot does not take the current one (`vault_key`, or a `vault_passphrase` slot made
    under an earlier passphrase); the passphrase is then checked as the vault's and counts toward
-   its throttle. Every other bundle opens through its slot alone. Without a passphrase:
+   its throttle. Not where a secret only the device keeps opens the vault (`set_device_bound`): no
+   passphrase can be it. Every other bundle opens through its slot alone. Without a passphrase:
    `backup.passphrase_required`.
 3. Check that the seed derives `wallet_id` on this network.
 4. Store the secret under this vault's DEK and register the wallet (seed-safety order, as

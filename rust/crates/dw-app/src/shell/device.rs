@@ -309,6 +309,8 @@ pub enum ShareOutcome {
     Saved,
     /// It went to something the user picked, which may keep it or not.
     Shared,
+    /// It ended with an error, and may have gone out before or not (iOS).
+    Failed,
     Cancelled,
 }
 

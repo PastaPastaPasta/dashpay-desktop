@@ -7199,6 +7199,42 @@ select.verbatim,
   list-style: none;
 }
 
+.listed-backups {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listed-backups.in-window {
+  overflow: hidden;
+}
+
+.listed-backups.in-window .choice-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding-block: var(--dw-space-s);
+  border-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.listed-backups.in-window > li + li > .choice-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.listed-backups.in-window .choice-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.onboarding-listed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
 .settings-wallet,
 .settings-backup {
   display: flex;

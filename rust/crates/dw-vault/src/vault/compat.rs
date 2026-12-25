@@ -486,6 +486,15 @@ impl Vault {
         }
     }
 
+    /// Whether `bundle` has a slot that takes the vault's current passphrase.
+    /// In-memory read.
+    pub fn takes_current_passphrase(&self, bundle: &WalletBackupBundle) -> bool {
+        matches!(bundle.slot, BackupKeySlot::VaultPassphrase { .. })
+            && self.wrote_bundle(bundle)
+            && !self.own_key_only(bundle)
+            && self.status().encrypted
+    }
+
     /// Opens a bundle: recovers its key, then the wallet's secrets and the
     /// payload. Stores nothing. Reads versions 1 and 2; any other is
     /// `Corrupt` here, so callers check [`reads_bundle_version`] first.
