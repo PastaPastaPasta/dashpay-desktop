@@ -3,7 +3,7 @@
 // (`useDashPayShell`).
 
 import { useEffect, useMemo } from "react";
-import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
@@ -76,19 +76,27 @@ export function useRegistrations(walletId: string, enabled = true) {
 
 /** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
  * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
- * the start decides (D3). */
-const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string, label: string) => ({
-  queryKey: dashpayKeys.availability(walletId, label),
-  queryFn: () => b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" })),
-  staleTime: 0,
-  gcTime: 0,
-});
+ * the start decides (D3). A vote known to be closed stays so until the network says otherwise. */
+const availabilityRead = (b: Pick<Backend, "nameAvailability">, client: QueryClient, walletId: string, label: string) => {
+  const queryKey = dashpayKeys.availability(walletId, label);
+  return {
+    queryKey,
+    queryFn: async (): Promise<NameAvailability> => {
+      const answer = await b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" }));
+      const last = client.getQueryData<NameAvailability>(queryKey);
+      return last !== undefined && voteEntry(last, true) === "closed" && voteEntry(answer, true) === "unchecked" ? last : answer;
+    },
+    staleTime: 0,
+    gcTime: 0,
+  };
+};
 
 /** `availabilityRead` while `enabled`, read once more when the vote it tells of closes. The last answer stays while the
  * same name is read again. */
 function useAvailability(walletId: string, label: string, network: NetworkKind, enabled: boolean): NameAvailability | undefined {
   const b = useBackend();
-  const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label), enabled });
+  const client = useQueryClient();
+  const { data, refetch } = useQuery({ ...availabilityRead(b, client, walletId, label), enabled });
   useEffect(() => (enabled ? rereadAtClose(network, data, () => void refetch()) : undefined), [enabled, network, data, refetch]);
   return data;
 }
@@ -104,7 +112,7 @@ export function useNameChecks(walletId: string, label: string, network: NetworkK
   const asks = settled === label && check.data?.valid === true;
   const availability = useAvailability(walletId, settled, network, asks);
   const ask = async (): Promise<NameAvailability> => {
-    const read = availabilityRead(b, walletId, label);
+    const read = availabilityRead(b, client, walletId, label);
     await client.cancelQueries({ queryKey: read.queryKey, exact: true });
     const answer = await read.queryFn();
     client.setQueryData(read.queryKey, answer);
@@ -449,7 +457,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
       closedVote: effective?.kind === "ready" ? closedVoteLine(rows.data, main) : null,
-      closedVoteUnread: effective?.kind === "ready" && rows.data === undefined && !rows.isError,
+      closedVoteUnread: effective?.kind === "ready" && !rows.isFetched,
       instant,
     },
     retry: () => void status.refetch(),

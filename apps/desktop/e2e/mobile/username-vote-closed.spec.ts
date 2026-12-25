@@ -1,7 +1,7 @@
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesWhileOpen, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -117,6 +117,42 @@ for (const [way, { scenario, name, again }] of Object.entries(WAYS))
     await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
     await closesWhileOpen(page, press(page));
   });
+
+for (const [way, { scenario, name }] of Object.entries(WAYS))
+  test(`a vote ${way} stays closed while the network is away, and nothing opens over its explanation`, async ({ page }, info) => {
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await explainedWhileAsking(page, press(page));
+    await page.getByTestId("instant-offer-decline").tap();
+    await page.getByTestId("registration-back").tap();
+    await closesByItselfAtConfirm(page, press(page));
+    await closedOutlivesTheNetwork(page, press(page));
+  });
+
+test("Home keeps why there is no username while a failed read is tried again", async ({ page }, info) => {
+  await openPhone(page, "dashpay-no-username", "light", "&fail=registrations:none", osOf(info.project.name));
+  await homeKeepsItsCard(page);
+});
+
+test("a vote that closes under the question about a stuck payment takes it away, but not from a start under way", async ({ page }, info) => {
+  test.slow();
+  await openPhone(page, "tools-stuck-funding", "light", "", osOf(info.project.name));
+  await stuckFunding(page);
+  await WAYS["of a new identity"].name(page);
+  // The test data starts past a stuck payment only from the Dash wallet.
+  const fromDash = async () => {
+    const source = page.getByTestId("registration-source");
+    if ((await source.textContent())!.includes("Shielded")) {
+      await source.tap();
+      await page.getByTestId("registration-source-sheet").getByTestId("pay-with-core").tap();
+      await expect(page.getByTestId("registration-source-sheet")).toHaveCount(0);
+    }
+    await expect(source).toContainText("Dash");
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await pay(page)();
+  };
+  await closesUnderTheWedge(page, press(page), fromDash, () => authorize(page, page.getByTestId("registration-wedge-ok")));
+});
 
 for (const [width, height] of [[390, 844], [320, 568]])
   test(`a name read again moves nothing at ${width}x${height}`, async ({ page }, info) => {

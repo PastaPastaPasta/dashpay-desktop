@@ -79,6 +79,8 @@ export async function askedAgainAtContinue(page: Page, press: Press, another = "
   await expect(page.getByTestId("registration-next")).toHaveAttribute("aria-busy", "true");
   expect(await places(page)).toEqual(before);
   await expect(line(page)).toHaveText(said!);
+  // Heard, not seen.
+  await expect(page.getByTestId("registration-asking")).toHaveText("Checking…");
   // A second press asks nothing more.
   await press("registration-next");
   expect(await lookups(page)).toBe(asked + 1);
@@ -89,6 +91,7 @@ export async function askedAgainAtContinue(page: Page, press: Press, another = "
   await expect(page.getByTestId("registration-next")).not.toHaveAttribute("aria-busy", "true");
   await expect(page.getByTestId("instant-offer")).toHaveCount(0);
   await expect(page.getByTestId("registration-name-field")).toBeFocused();
+  await expect(page.getByTestId("registration-asking")).toBeEmpty();
 
   // Another name typed meanwhile: the answer about the first leads nowhere.
   await type(page, another);
@@ -177,6 +180,110 @@ export async function rereadMovesNothing(page: Page, press: Press) {
   await expect(recheck).toHaveCount(0);
   await expect(page.getByTestId("registration-name-field")).toBeFocused();
   expect(await actions(page)).toEqual(open);
+}
+
+/** On a Confirm closed by `closesByItselfAtConfirm`: the network goes and a wallet event reads the vote again. What is
+ * known stays, there and on the name step after, until the network says otherwise. */
+export async function closedOutlivesTheNetwork(page: Page, press: Press) {
+  const offline = (on: boolean) => page.evaluate((off) => void (window.__dwFixture!.world.dashpay.searchOffline = off), on);
+  const readAgain = async () => {
+    const asked = await lookups(page);
+    await namesChanged(page);
+    await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
+    await page.waitForTimeout(300);
+  };
+  const another = page.getByTestId("registration-choose-another");
+  await another.focus();
+  await offline(true);
+  await readAgain();
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  for (const gone of ["registration-pay", "registration-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
+  await expect(another).toBeFocused();
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText(CLOSED);
+  await readAgain();
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-recheck")).toHaveCount(0);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await offline(false);
+  await closesIn(page, "wilma", 3600);
+  await readAgain();
+  await expect(line(page)).toContainText("Needs a vote");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+}
+
+/** Continue waits for the network, and the vote's explanation is opened meanwhile: nothing opens over it, and Continue
+ * goes on when it is pressed again. */
+export async function explainedWhileAsking(page: Page, press: Press) {
+  await type(page, "wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await press("registration-next");
+  await expect(page.getByTestId("registration-next")).toHaveAttribute("aria-busy", "true");
+  await press("registration-voting-info");
+  const sheet = page.getByRole("dialog");
+  await expect(sheet).toHaveCount(1);
+  await held.evaluate((go) => go());
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("instant-offer")).toHaveCount(0);
+  await expect(sheet).toHaveCount(1);
+  await page.keyboard.press("Escape");
+  await expect(sheet).toHaveCount(0);
+  await expect(page.getByTestId("registration-voting-info")).toBeFocused();
+  await press("registration-next");
+  await expect(page.getByTestId("instant-offer")).toBeVisible();
+}
+
+/** Join DashPay in "tools-stuck-funding": a payment nobody knows the end of, no longer the status's registration, so a
+ * new start is refused behind it and the wallet asks whether to start past it. */
+export const stuckFunding = (page: Page) =>
+  page.evaluate(() => {
+    const f = window.__dwFixture!;
+    f.world.dashpay.status = { kind: "noIdentity", reason: null };
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "registration", draft: f.world.dashpay.registrations[0].draft } });
+  });
+
+/** From the name step over `stuckFunding`: the question goes when the vote closes under it, and does not come back for
+ * another name; while a start past it runs, the start decides. */
+export async function closesUnderTheWedge(page: Page, press: Press, pay: () => Promise<void>, past: () => Promise<void>) {
+  const wedge = page.getByTestId("registration-wedge");
+  const toWedge = async () => {
+    await closesIn(page, "wilma", 3600);
+    await type(page, "wilma");
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+    await press("registration-next");
+    await press("instant-offer-decline");
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await pay();
+    await expect(wedge).toBeVisible();
+  };
+  await toWedge();
+  await closeVote(page, "wilma");
+  await namesChanged(page);
+  await expect(wedge).toHaveCount(0);
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect.poll(() => page.evaluate(() => document.activeElement !== document.body)).toBe(true);
+  await press("registration-choose-another");
+  await type(page, "wilma-77");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await expect(page.getByTestId("registration-confirm")).toBeVisible();
+  await page.waitForTimeout(300);
+  await expect(wedge).toHaveCount(0);
+
+  await press("registration-back");
+  await toWedge();
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("start_registration_past_unknown_funding"));
+  await past();
+  await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.includes("start_registration_past_unknown_funding"))).toBe(true);
+  await closeVote(page, "wilma");
+  const asked = await lookups(page);
+  await namesChanged(page);
+  await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
+  await page.waitForTimeout(300);
+  await expect(wedge).toBeVisible();
+  await held.evaluate((go) => go());
+  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "progress");
 }
 
 /** On the name step: a closed vote and one that is over offer no way on, and nothing of the vote or its fee; another
@@ -413,4 +520,26 @@ export async function homeSaysWhyAtOnce(page: Page, open: () => Promise<unknown>
   await expect(card).toContainText(text);
   await page.waitForTimeout(300);
   expect(await page.evaluate(() => (window as unknown as { __cards: string[] }).__cards)).toHaveLength(1);
+}
+
+/** Home, opened with `fail=registrations`: once that read failed the card shows, and stays while it is read again. */
+export async function homeKeepsItsCard(page: Page) {
+  const card = page.locator('[data-testid="dashpay-card"][data-state="noUsername"]');
+  await expect(card).toBeVisible();
+  const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "registrations").length);
+  const read = await reads();
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("registrations"));
+  await page.evaluate(() => {
+    (window as unknown as { __gone: number }).__gone = 0;
+    new MutationObserver(() => {
+      if (!document.querySelector('[data-testid="dashpay-card"][data-state="noUsername"]')) (window as unknown as { __gone: number }).__gone++;
+    }).observe(document.body, { subtree: true, childList: true, attributes: true });
+  });
+  await namesChanged(page);
+  await expect.poll(reads).toBeGreaterThan(read);
+  await page.waitForTimeout(300);
+  await expect(card).toBeVisible();
+  await held.evaluate((go) => go());
+  await page.waitForTimeout(300);
+  expect(await page.evaluate(() => (window as unknown as { __gone: number }).__gone)).toBe(0);
 }

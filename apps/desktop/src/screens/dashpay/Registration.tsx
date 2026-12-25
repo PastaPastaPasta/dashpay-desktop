@@ -268,6 +268,12 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
     setAsking(null);
     if (from === "next" && goesOn(answer, false)) wiz.next(true);
   };
+  // Continue no longer waits then: the instant username's offer would open over this sheet.
+  const openVotingInfo = () => {
+    turn.current++;
+    setAsking(null);
+    setVotingInfo(true);
+  };
   const next = useRef<HTMLButtonElement>(null);
   useLayoutEffect(() => {
     if (next.current?.disabled && next.current === document.activeElement) placePageFocus(field.current);
@@ -335,7 +341,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
             {line?.text}
           </p>
           {voted && (
-            <button type="button" className="info-sheet-tip" data-testid="registration-voting-info" aria-label={REG_COPY.name.votingLink} aria-haspopup="dialog" onClick={() => setVotingInfo(true)}>
+            <button type="button" className="info-sheet-tip" data-testid="registration-voting-info" aria-label={REG_COPY.name.votingLink} aria-haspopup="dialog" onClick={openVotingInfo}>
               <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true">
                 <circle cx="10" cy="10" r="7.5" />
                 <path d="M10 9v5M10 6.5v.5" />
@@ -344,6 +350,9 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
           )}
           {unchecked && <Recheck busy={asking === "retry"} field={field} onPress={() => void askAgain("retry")} />}
         </div>
+        <span className="sr-only" role="status" data-testid="registration-asking">
+          {asking !== null && t("dashpay.registration.availability.checking")}
+        </span>
         {refused && (
           <p className="registration-line registration-problem" id={`${id}-refused`} role="alert" data-testid="registration-instant-only">
             {limited ? CLAIM_COPY.name.contestedRefused : REG_COPY.name.instantOnly}
@@ -739,6 +748,10 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       ? credits.isSuccess && !credits.isFetching && check.data?.valid === true
       : quote.data !== undefined && !quote.isError && stands && (pair ? !quote.isFetching : confirmModel(quote.data, inputs.amount).shortfall === null && block === null);
   const disabled = waitingForSync || !ready || wiz.running !== null || shortfall !== null;
+  // Nor is there anything left to start past.
+  useEffect(() => {
+    if (closed && wiz.wedge !== null) wiz.dismissWedge();
+  }, [wiz, wiz.wedge, closed]);
   // A top-up the user is in stays; one for a closed vote is not opened.
   const toppingUp = useRef(false);
   const topsUp = identity !== null && shortfall !== null && (!closed || toppingUp.current);
@@ -801,7 +814,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       )}
       {/* Pay's credential step shows here, in place of the actions (tools `GrantSheet`). */}
       <CredentialPlace grants={wiz.grants} />
-      {wiz.wedge !== null && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
+      {wiz.wedge !== null && !closed && quote.data && <WedgeSheet wiz={wiz} quote={quote.data} inputs={inputs} />}
       {topsUp && (
         <IdentityTopUp
           walletId={walletId}

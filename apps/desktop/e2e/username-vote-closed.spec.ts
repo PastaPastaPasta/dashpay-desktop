@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesWhileOpen, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -60,7 +60,7 @@ const WAYS: Record<string, Way> = {
   },
 };
 
-async function open(page: Page, { scenario, extra, name }: Way) {
+async function open(page: Page, { scenario, extra, name }: Pick<Way, "scenario" | "extra" | "name">) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl(scenario, "light", extra ?? ""));
   await page.getByTestId("toolbar").waitFor();
@@ -112,6 +112,16 @@ for (const [who, way] of Object.entries(WAYS)) {
     await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
     await expect(page.getByTestId("registration-next")).toBeDisabled();
     await closesWhileOpen(page, press(page));
+    expect(errors).toEqual([]);
+  });
+
+  test(`a closed vote stays closed while the network is away, and nothing opens over its explanation ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await explainedWhileAsking(page, press(page));
+    await page.getByTestId("instant-offer-decline").click();
+    await page.getByTestId("registration-back").click();
+    await closesByItselfAtConfirm(page, press(page));
+    await closedOutlivesTheNetwork(page, press(page));
     expect(errors).toEqual([]);
   });
 
@@ -206,6 +216,24 @@ test("Home says at once why there is no username", async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-no-username", "light", "&hold=registrations"));
     await page.getByTestId("toolbar").waitFor();
   }, PAID);
+});
+
+test("Home keeps why there is no username while a failed read is tried again", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-no-username", "light", "&fail=registrations:none"));
+  await page.getByTestId("toolbar").waitFor();
+  await homeKeepsItsCard(page);
+});
+
+test("a vote that closes under the question about a stuck payment takes it away, but not from a start under way", async ({ page }) => {
+  const errors = await open(page, {
+    scenario: "tools-stuck-funding",
+    name: async (p) => {
+      await stuckFunding(p);
+      await join(p, payFromDashWallet);
+    },
+  });
+  await closesUnderTheWedge(page, press(page), pay(page), () => authorize(page, page.getByTestId("registration-wedge-ok")));
+  expect(errors).toEqual([]);
 });
 
 for (const size of [{ width: 1280, height: 820 }, { width: 920, height: 600 }]) {
