@@ -108,7 +108,7 @@ describe("when an open vote is read again", () => {
   it.each(["mainnet", "testnet"] as const)("on %s, once the engine takes no payment for one any more", (network) => {
     const reread = vi.fn();
     // Open for ten more seconds.
-    rereadAtClose(network, contest(true, NOW + MARGIN[network] + 10), reread);
+    rereadAtClose(network, contest(true, NOW + MARGIN[network] + 10), reread, new Set());
     vi.advanceTimersByTime(10_000);
     expect(reread).not.toHaveBeenCalled();
     vi.advanceTimersByTime(1_000);
@@ -117,13 +117,26 @@ describe("when an open vote is read again", () => {
     expect(reread).toHaveBeenCalledTimes(1);
   });
 
-  it("not for a vote with no known end, one closed, one past that time still open to the wallet's own, or one left open for good", () => {
+  it("not for a vote with no known end, one closed, or one left open for good", () => {
     const reread = vi.fn();
-    for (const a of [undefined, contest(true, null), contest(false), contest(null), contest(true, NOW + 60), contest(true, 9_223_372_036_854_775), { kind: "available", contested: true, votePollMs: 5_400_000 } as const])
-      expect(rereadAtClose("testnet", a, reread)).toBeUndefined();
-    rereadAtClose("testnet", contest(true, NOW + MARGIN.testnet + 10), reread)!();
+    for (const a of [undefined, contest(true, null), contest(false), contest(null), contest(true, 9_223_372_036_854_775), { kind: "available", contested: true, votePollMs: 5_400_000 } as const])
+      expect(rereadAtClose("testnet", a, reread, new Set())).toBeUndefined();
+    rereadAtClose("testnet", contest(true, NOW + MARGIN.testnet + 10), reread, new Set())!();
     vi.runAllTimers();
     expect(reread).not.toHaveBeenCalled();
+  });
+});
+
+describe("an answer that came after the vote closed, and still says open", () => {
+  it("is read again once, and never again for the wallet's own, which stays open to it", () => {
+    const reread = vi.fn();
+    const late = new Set<number>();
+    const own = contest(true, NOW + 60);
+    for (let i = 0; i < 5; i++) expect(rereadAtClose("testnet", { ...own }, reread, late, NOW * 1000)).toBeUndefined();
+    expect(reread).toHaveBeenCalledTimes(1);
+    // Another name's.
+    rereadAtClose("testnet", contest(true, NOW + 61), reread, late, NOW * 1000);
+    expect(reread).toHaveBeenCalledTimes(2);
   });
 });
 

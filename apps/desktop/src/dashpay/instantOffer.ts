@@ -59,14 +59,21 @@ export function voteDuration(network: NetworkKind, ms?: number | null): string {
  * engine takes no payment for one (names.rs `JOIN_MARGIN_MAINNET`, `JOIN_MARGIN_TEST`), in seconds. */
 const closesBefore = (network: NetworkKind) => (network === "mainnet" ? WEEK_SECS + 3_600 : 45 * 60 + 600);
 
-/** Calls `reread` once the open vote `availability` tells of should have closed: the engine's next answer decides. Nothing
- * for a vote with no known end, or for one past that time already: the wallet's own stays open to it. Returns the
- * cancel. */
-export function rereadAtClose(network: NetworkKind, availability: NameAvailability | undefined, reread: () => void, now = Date.now()): (() => void) | undefined {
+/** Calls `reread` once the open vote `availability` tells of should have closed: the engine's next answer decides. An answer
+ * that came after that time was asked for before it, or the vote is the wallet's own, which stays open to it: read again
+ * once, `late` holding the ends of the votes that were. Nothing for a vote with no known end. Returns the cancel. */
+export function rereadAtClose(network: NetworkKind, availability: NameAvailability | undefined, reread: () => void, late: Set<number>, now = Date.now()): (() => void) | undefined {
   if (availability?.kind !== "contestOpen" || !availability.joinable || availability.endsAt === null) return undefined;
   const wait = (availability.endsAt - closesBefore(network) + 1) * 1000 - now;
+  if (wait <= 0) {
+    if (!late.has(availability.endsAt)) {
+      late.add(availability.endsAt);
+      reread();
+    }
+    return undefined;
+  }
   // A timer holds 31 bits of milliseconds; a vote left open for good has no close to wait for.
-  if (wait <= 0 || wait > 0x7fff_ffff) return undefined;
+  if (wait > 0x7fff_ffff) return undefined;
   const timer = setTimeout(reread, wait);
   return () => clearTimeout(timer);
 }

@@ -57,7 +57,7 @@ const coin = (amount: number, over: Partial<Utxo> = {}): Utxo => ({
 const LOCKED = { userLocked: true, spendable: false, assetLockSpendable: false } as const;
 const UNSEEN = { confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, spendable: false, assetLockSpendable: false } as const;
 
-function start(scenario: "empty" | "empty-activity", shielded: Record<string, unknown> = {}, opened: "open" | "again" = "open", network?: "mainnet") {
+function start(scenario: "empty" | "empty-activity" | "dashpay-no-username", shielded: Record<string, unknown> = {}, opened: "open" | "again" = "open", network?: "mainnet") {
   vi.stubGlobal("window", globalThis);
   const fixture = installFixture({ scenario, network });
   const { world } = fixture;
@@ -69,12 +69,12 @@ function start(scenario: "empty" | "empty-activity", shielded: Record<string, un
     renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, createElement(JoinDashPayPage, { walletId, network: world.launch.network }))));
   const queries = () => client.getQueryCache().getAll();
   const asked = (q: ReturnType<typeof queries>[number]) => (q.options as { enabled?: unknown }).enabled !== false;
-  /** Every read the page asks for, until it asks for no more. */
-  const settled = async () => {
+  /** Every read the page asks for, until it asks for no more; `held`: but the reads of that kind. */
+  const settled = async (held?: string) => {
     for (;;) {
       for (const q of queries()) if (!asked(q)) client.getQueryCache().remove(q);
       const html = page();
-      const due = queries().filter((q) => asked(q) && q.state.dataUpdateCount + q.state.errorUpdateCount === 0);
+      const due = queries().filter((q) => asked(q) && q.state.dataUpdateCount + q.state.errorUpdateCount === 0 && q.queryKey[1] !== held);
       if (due.length === 0) return html;
       await Promise.all(due.map((q) => q.fetch().catch(() => undefined)));
     }
@@ -337,6 +337,14 @@ describe("Platform can't be read until the Dash network has synced far enough to
       await app.client.getQueryCache().find({ queryKey: keys.dashpayStatus(walletId) })!.fetch();
     };
   };
+
+  it("the page of an identity without a username waits for its registrations, and speaks of no sync", async () => {
+    const app = start("dashpay-no-username", NO_SHIELDED);
+    const html = await app.settled("registrations");
+    expect(off(html, "join-create")).toBe(true);
+    expect(has(html, "join-waiting")).toBe(false);
+    expect(has(await app.settled(), "join-create")).toBe(false);
+  });
 
   it("the page waits for the sync, and that refusal never counts as too little", async () => {
     const app = start("empty-activity", NO_SHIELDED);

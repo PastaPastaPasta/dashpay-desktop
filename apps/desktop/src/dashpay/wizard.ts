@@ -13,7 +13,7 @@ import { GrantModel, namedElsewhere, type NamedRequest } from "../tools/grant";
 import type { StepSummary } from "../components/stepSummary";
 import { CLAIM_KEPT, claimFoundIdentity } from "./claim";
 import { LIVE_SOURCES, type PaySource } from "./payWith";
-import { isExistingNamePair, onlyLocalCompletionRemains } from "./registration";
+import { isExistingNamePair, mayHavePaid, onlyLocalCompletionRemains } from "./registration";
 import { checksAgain, QUOTE_REQUEST } from "./status";
 import { outsideShieldedSpend, shieldedRegistrationStarted } from "../shielded/flow";
 
@@ -151,6 +151,8 @@ export class RegistrationWizard extends Model {
   running: RunningCall | null = null;
   /** The last call's refusal, as the screen says it (`startErrorText`); cleared by the next call. */
   error: unknown = null;
+  /** The refusal before the running call's, where it may mean a payment: a call cancelled at the passphrase brings it back. */
+  #sent: unknown = null;
   /** `registration.in_progress` past wedged fundings (m4 §2.2): the blockers the user is asked
    * to start past, each one the engine named so far. */
   wedge: string[] | null = null;
@@ -187,6 +189,7 @@ export class RegistrationWizard extends Model {
     this.named = null;
     this.found = false;
     this.error = null;
+    this.#sent = null;
     this.wedge = null;
     this.requoteAt = null;
     this.changed();
@@ -322,9 +325,7 @@ export class RegistrationWizard extends Model {
       this.step = "name";
       this.source = null;
     } else this.step = null;
-    this.error = null;
-    this.wedge = null;
-    this.grants.cancel();
+    this.#left();
     this.changed();
   }
 
@@ -332,9 +333,7 @@ export class RegistrationWizard extends Model {
   chooseAnother() {
     this.step = "name";
     this.temporaryLabel = null;
-    this.error = null;
-    this.wedge = null;
-    this.grants.cancel();
+    this.#left();
     this.changed();
   }
 
@@ -353,10 +352,8 @@ export class RegistrationWizard extends Model {
     this.draft = null;
     this.named = null;
     this.found = false;
-    this.error = null;
-    this.wedge = null;
     this.finished = null;
-    this.grants.cancel();
+    this.#left();
     this.changed();
   }
 
@@ -508,7 +505,21 @@ export class RegistrationWizard extends Model {
 
   clearError() {
     this.error = null;
+    this.#sent = null;
     this.changed();
+  }
+
+  /** Whether the last thing pressed on Confirm may have paid: said there whatever becomes of the vote. */
+  get mayHavePaid(): boolean {
+    return mayHavePaid(this.error === null ? this.#sent : this.error, this.mode.kind === "credits" && this.temporaryLabel === null);
+  }
+
+  /** The step was left, and what was said on it goes. */
+  #left() {
+    this.error = null;
+    this.#sent = null;
+    this.wedge = null;
+    this.grants.cancel();
   }
 
   #started(draft: string) {
@@ -520,6 +531,7 @@ export class RegistrationWizard extends Model {
   /** `run` under a `platformOp` grant of `caps`; `null` when the user cancelled the passphrase. */
   async #withGrant<T>(caps: GrantRequest, run: (g: AuthGrant) => Promise<T>, named?: NamedRequest): Promise<T | null> {
     const got = await this.grants.withGrant(platformOp(caps), this.walletId, run, undefined, undefined, named);
+    if (!got) this.error = this.#sent;
     return got ? got.value : null;
   }
 
@@ -527,6 +539,7 @@ export class RegistrationWizard extends Model {
   async #call(kind: RunningCall, run: () => Promise<void>) {
     if (this.running) return;
     this.running = kind;
+    this.#sent = this.mayHavePaid ? this.error : null;
     this.error = null;
     this.changed();
     try {
@@ -540,6 +553,7 @@ export class RegistrationWizard extends Model {
         this.step = null;
       } else this.error = e;
     } finally {
+      this.#sent = null;
       this.running = null;
       this.changed();
     }

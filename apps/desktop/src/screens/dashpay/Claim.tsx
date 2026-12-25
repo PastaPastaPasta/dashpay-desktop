@@ -37,7 +37,7 @@ import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
 import { holdsImage, imageOf } from "./ConnectAppSheet";
-import { ChosenName, ErrorLine, InstantConfirmation, lastMayHavePaid, StepHeader, useFocusFallback, useStepVote, VoteClosedActions, VoteClosedLine, VoteLine } from "./Registration";
+import { ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, useStepVote, VoteClosedActions, VoteClosedLine, VoteLine } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -222,7 +222,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {REG_COPY.confirm.syncWait}
         </p>
       )}
-      {(!closed || lastMayHavePaid(wiz)) && <ErrorLine wiz={wiz} inputs={inputs} />}
+      {(!closed || wiz.mayHavePaid) && <ErrorLine wiz={wiz} inputs={inputs} />}
       {closed ? (
         <VoteClosedActions wiz={wiz} />
       ) : (

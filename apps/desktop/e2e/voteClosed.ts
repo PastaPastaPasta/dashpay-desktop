@@ -473,6 +473,25 @@ export async function lateClosedChangesNothing(page: Page, press: Press) {
   await press("registration-back");
 }
 
+/** Asked while the vote was open, and answered so after it closed: the name step asks once more, with nothing pressed, and
+ * no more than once. From the name step. */
+export async function lateOpenIsAskedAgain(page: Page) {
+  await closesIn(page, "wilma", 3);
+  const asked = await lookups(page);
+  const answer = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await type(page, "wilma");
+  await expect.poll(() => lookups(page)).toBe(asked + 1);
+  await page.waitForTimeout(4_500);
+  await answer.evaluate((f) => f());
+  await expect(line(page)).toHaveText(CLOSED);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.waitForTimeout(500);
+  expect(await lookups(page)).toBe(asked + 2);
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma-77");
+  await expect(line(page)).toHaveText("Username available");
+}
+
 /** The name step says a closed vote again when it is come back to, and goes on once the network says it can be had. */
 export async function closedOutlivesTheNameStep(page: Page) {
   await voteIs(page, "wilma", "closed");

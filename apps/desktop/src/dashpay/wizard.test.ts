@@ -154,6 +154,44 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ step: "confirm", draft: null, error: null });
   });
 
+  it("a retry cancelled at the passphrase brings back that the press before it may have paid; a result replaces it, and leaving Confirm ends it", async () => {
+    const { wiz, api } = setup({ encrypted: true });
+    const maySent = appError("platform.broadcast_unknown");
+    /** Pressed again after `error`, until the passphrase is asked for. */
+    const again = async (error: unknown) => {
+      wiz.begin({ kind: "credits", identity: "ID", extra: true });
+      wiz.setLabel("bob-77");
+      wiz.next();
+      wiz.error = error;
+      const done = wiz.registerName("ID", { maxDuffs: 0, maxCredits: "2000000000" });
+      await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+      // Not said while the retry runs, but not taken back either.
+      expect(wiz).toMatchObject({ error: null, mayHavePaid: error === maySent });
+      return { done };
+    };
+    let retry = await again(maySent);
+    wiz.grants.cancel();
+    await retry.done;
+    expect(wiz).toMatchObject({ step: "confirm", running: null, error: maySent, mayHavePaid: true });
+    // Refused before anything was paid: nothing to bring back.
+    retry = await again(appError("platform.insufficient_credits"));
+    wiz.grants.cancel();
+    await retry.done;
+    expect(wiz).toMatchObject({ step: "confirm", error: null, mayHavePaid: false });
+    for (const leave of [() => wiz.back(), () => wiz.chooseAnother(), () => wiz.close()]) {
+      retry = await again(maySent);
+      leave();
+      await retry.done;
+      expect(wiz).toMatchObject({ error: null, mayHavePaid: false });
+    }
+    const refused = appError("name.contest_open");
+    api.registerName.mockRejectedValueOnce(refused);
+    retry = await again(maySent);
+    expect(await wiz.grants.submit("pw")).toBe(true);
+    await retry.done;
+    expect(wiz).toMatchObject({ error: refused, mayHavePaid: false });
+  });
+
   it("a refusal is kept for the screen, and its unused grant is revoked", async () => {
     const { wiz, api, vault } = setup();
     api.startRegistration.mockRejectedValueOnce(appError("registration.funding_insufficient", { kind: "duffs", needed: 3_002_260, available: 1 }));

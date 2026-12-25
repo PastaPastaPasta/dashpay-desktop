@@ -2,7 +2,7 @@
 // `Platform` signal re-reads them (events.ts); the status and the main identity are the shell's
 // (`useDashPayShell`).
 
-import { useEffect, useMemo, useSyncExternalStore } from "react";
+import { useEffect, useMemo, useRef, useSyncExternalStore } from "react";
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
@@ -95,8 +95,9 @@ const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string
 function useAvailability(walletId: string, label: string, network: NetworkInfo, enabled: boolean): NameAvailability | undefined {
   const b = useBackend();
   const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
-  useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch()) : undefined), [enabled, network.kind, data, refetch]);
   const name = nameKey(walletId, label, network);
+  const late = useRef(new Set<number>());
+  useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch(), late.current) : undefined), [enabled, network.kind, data, refetch]);
   const newest = () => nameAnswers.newest(name);
   useSyncExternalStore(nameAnswers.subscribe, newest, newest);
   return nameAnswers.shown(name, data);
