@@ -3,6 +3,7 @@
 
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetworkInfo } from "../api/generated/types";
+import { resetWalletGate } from "../api/lockGate";
 import { answerPending, pendingDownload } from "../app/downloadAnswer";
 import { device } from "../app/device";
 import type { FeePolicy, IdentitySummary, RegistrationQuote, RegistrationStatus, RescanStart, RescanStatus, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
@@ -191,6 +192,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
 
   it("a phone's answer goes with the reset and with an earlier start; a closed question changes nothing", async () => {
     const { api, grants } = setup();
+    resetWalletGate(false);
     vi.spyOn(device, "info", "get").mockReturnValue({ ...device.info, mobile: true });
     vi.spyOn(device, "metered").mockResolvedValue(true);
     const asks = { ...api, activeNetwork: async () => ({ kind: "mainnet" }) as NetworkInfo, answerWifi: vi.fn(), listWallets: async () => [{ walletId: WALLET_A, birthHeight: 2_000_000 }], now: () => new Date("2026-12-21T00:00:00Z") };
