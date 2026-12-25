@@ -65,11 +65,13 @@ fn lock_state(demo: &Demo) -> Value {
     demo.ok("lock_status", json!({}))
 }
 
+/// What an unlock behind the phone's prompt is asked with.
+fn by_prompt() -> Value {
+    json!({ "mixingOnly": false, "prompt": prompt() })
+}
+
 fn unlock_device(demo: &Demo) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_device",
-        json!({ "mixingOnly": false, "prompt": prompt() }),
-    )
+    demo.call("unlock_with_device", by_prompt())
 }
 
 #[test]
@@ -1081,10 +1083,7 @@ fn enroll(demo: &Demo) -> Result<Value, Value> {
 }
 
 fn unlock_biometric(demo: &Demo) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_biometrics",
-        json!({ "mixingOnly": false, "prompt": prompt() }),
-    )
+    demo.call("unlock_with_biometrics", by_prompt())
 }
 
 fn biometric_index(demo: &Demo) -> Option<Value> {
@@ -1263,15 +1262,32 @@ fn a_recovery_forgets_the_biometric_key() {
     assert!(store.entries.lock().unwrap().is_empty());
 }
 
-/// Runs `f`, which must answer in 25 s: a step slowed by load, never one queued behind a held
-/// probe, which holds its worker for [`HELD`].
-fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: std::time::Duration = std::time::Duration::from_secs(25);
+/// `cmd`'s answer, which must come in 60 s: a step slowed by load, never one queued behind what
+/// `held` holds, for up to [`HELD`]. A call that is late is let go through `held`, so that the test
+/// fails then.
+#[track_caller]
+pub(crate) fn promptly(
+    demo: &Demo,
+    held: &std::sync::mpsc::Sender<()>,
+    cmd: &str,
+    args: Value,
+) -> Result<Value, Value> {
+    const BOUND: std::time::Duration = std::time::Duration::from_secs(60);
     const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
-    let at = std::time::Instant::now();
-    let out = f();
-    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
-    out
+    let call = demo.caller();
+    let (answered, answer) = std::sync::mpsc::channel();
+    let answer = std::thread::scope(|s| {
+        s.spawn(move || answered.send(call(cmd, args)));
+        let answer = answer.recv_timeout(BOUND);
+        if answer.is_err() {
+            let _ = held.send(());
+        }
+        answer
+    });
+    match answer {
+        Ok(answer) => answer,
+        Err(e) => panic!("no answer to {cmd} within {BOUND:?}: {e}"),
+    }
 }
 
 /// Waits (at most 20 s) until `done`.
@@ -1300,16 +1316,16 @@ fn relaunch_held(demo: &Demo, store: &Arc<FakeStore>) -> std::sync::mpsc::Sender
 fn a_device_wallets_launch_never_waits_on_a_probe() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
-    let _held = relaunch_held(&demo, &store);
+    let held = relaunch_held(&demo, &store);
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["protected"], &status["keyLost"]),
         (&json!(true), &json!(false)),
         "{status}"
     );
     assert_eq!(
-        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert_eq!(
@@ -1325,12 +1341,12 @@ fn a_device_wallets_launch_never_waits_on_a_probe() {
 fn a_biometric_wallets_launch_never_waits_on_a_probe() {
     let store = FakeStore::new();
     let (demo, _, _) = biometric(&store);
-    let _held = relaunch_held(&demo, &store);
+    let held = relaunch_held(&demo, &store);
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(status["biometricUnlock"], true, "{status}");
     assert_eq!(
-        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_biometrics", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert_eq!(
@@ -1349,33 +1365,32 @@ fn a_biometric_wallets_launch_never_waits_on_a_probe() {
 fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
     let store = FakeStore::new();
     let (demo, wallet, mnemonic) = protected(&store);
-    let _held = relaunch_held(&demo, &store);
-    let answer = promptly("the probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let held = relaunch_held(&demo, &store);
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     eventually(|| store.probe_held());
     let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(status["protected"], true, "{status}");
     still_held("the status");
     assert_eq!(
-        promptly("the device prompt", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     demo.ok("lock", json!({}));
     assert_eq!(
-        promptly("the device prompt again", || unlock_device(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_device", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     demo.ok("lock", json!({}));
     still_held("the device prompts");
-    let recovered = promptly("a recovery onto a new device lock", || {
-        demo.ok(
-            "recover_with_device",
-            json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "prompt": prompt() }),
-        )
-    });
+    let recovered = promptly(
+        &demo,
+        &held,
+        "recover_with_device",
+        json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "prompt": prompt() }),
+    )
+    .unwrap();
     assert!(recovered.is_object(), "{recovered}");
     still_held("the recovery");
     assert_eq!(
@@ -1387,13 +1402,11 @@ fn a_probe_out_holds_up_no_device_prompt_or_new_device_lock() {
 
     let store = FakeStore::new();
     let (demo, _, _) = biometric(&store);
-    let _held = relaunch_held(&demo, &store);
-    promptly("the probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let held = relaunch_held(&demo, &store);
+    promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     eventually(|| store.probe_held());
     assert_eq!(
-        promptly("the biometric prompt", || unlock_biometric(&demo)).unwrap()["state"],
+        promptly(&demo, &held, "unlock_with_biometrics", by_prompt()).unwrap()["state"],
         "unlocked"
     );
     assert!(

@@ -765,8 +765,8 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this computer. The vault's old passphrases protect their keys.",
     },
     "wipeKeepsCopies@mobile": {
-      one: "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this device. The vault's old passphrase protects its keys.",
-      other: "{count} earlier copies of the vault, left by resets with a recovery phrase, stay on this device. The vault's old passphrases protect their keys.",
+      one: "An earlier copy of your wallet data, kept by a restore or a start over, is deleted too.",
+      other: "{count} earlier copies of your wallet data, kept by a restore or a start over, are deleted too.",
     },
     /** The folder, while its path is not known yet. */
     backupFolder: "the backup folder",

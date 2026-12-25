@@ -2,6 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
+import { OLD_IDENTITY_STEPS } from "../oldIdentity";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
@@ -13,7 +14,7 @@ import { askToSign, SIGN_STATES } from "../signSheets";
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
 
 /** Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
-const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) => Promise<void>): Case => ({
+const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", then?: (p: Page) => Promise<void>): Case => ({
   name,
   scenario: "coinjoin-move",
   open: async (p) => {
@@ -24,17 +25,26 @@ const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) 
   },
 });
 
+/** Two payments into Shielded whose Dash was used, with no sign that they arrived. */
+const unconfirmed = (name: string, open: (p: Page) => Promise<void>): Case => ({ name: `payment-unconfirmed-${name}`, scenario: "shielded-payment-unconfirmed", open });
+const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
   stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
   stuckAdd("repair-payment-stopped", "stopped"),
+  stuckAdd("repair-coins-uncounted", "uncounted"),
+  unconfirmed("home", (p) => p.getByTestId("pending-unconfirmed").first().waitFor()),
+  unconfirmed("list", async (p) => void (await p.getByTestId("breakdown-shielded").tap(), await p.getByTestId("pending-unconfirmed-note").first().waitFor())),
+  unconfirmed("details", async (p) => void (await p.locator(UNCONFIRMED_ROW).first().tap(), await p.getByTestId("tx-detail-unconfirmed").waitFor())),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-next-start", scenario: "dashpay-seed-unverified", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "more-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").waitFor()) },
+  { name: "home-waits-for-network", scenario: "platform-waits-for-network", extra: "&network=mainnet", open: async (p) => void (await p.getByTestId("hero-sync").waitFor(), await p.getByTestId("dashpay-card").waitFor()) },
   { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
@@ -57,6 +67,25 @@ const SHEETS: Case[] = [
   { name: "remove-wallet-backups-unread", scenario: "two-wallets", extra: "&unlock=passphrase&fail=backups:rpc", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },
   { name: "reset-keeps-old-vault", scenario: "two-wallets", extra: "&prompt=cancel&unlock=passphrase", open: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-forgot").tap(), await p.getByTestId("forgot-wallet").first().tap(), await p.getByTestId("forgot-keeps-old").waitFor()) },
   { name: "set-pin", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-protection-advanced").tap(), await p.getByTestId("settings-use-pin").tap(), await p.getByTestId("settings-pin-keeps").waitFor()) },
+  { name: "start-over", extra: "&unlock=pin-nobio", open: (p) => startOver(p, "what") },
+  { name: "start-over-done", extra: "&unlock=pin-nobio", open: (p) => startOver(p, "done") },
+  { name: "start-over-by-hand", extra: "&unlock=pin-nobio", open: (p) => startOver(p, "byHand") },
+  {
+    name: "words-in-part",
+    extra: "&unlock=pin-nobio&keyGone=1",
+    open: async (p) => {
+      await p.getByTestId("lost-pin").waitFor();
+      await p.evaluate(() => {
+        const { world, emit } = window.__dwFixture!;
+        const { summary } = world.wallets[0];
+        world.wallets[0].summary = { ...summary, legacyIssued: true };
+        emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: summary.walletId, loaded: true });
+      });
+      await p.getByTestId("lost-pin-new-phrase").tap();
+      await p.getByTestId("recovery-reveal").tap();
+      await p.getByTestId("recovery-keys").waitFor();
+    },
+  },
   {
     name: "new-pin-not-saved",
     extra: "&unlock=pin-nobio&keyGone=1",
@@ -69,6 +98,15 @@ const SHEETS: Case[] = [
       await p.getByTestId("lost-pin").getByRole("alert").filter({ hasText: "wasn't saved" }).waitFor();
     },
   },
+  ...Object.entries(OLD_IDENTITY_STEPS).map(([step, open]) => ({
+    name: `old-identity-${step}`,
+    scenario: "dashpay-one-username",
+    open: async (page: Page) => {
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-usernames-row").tap();
+      await open(page);
+    },
+  })),
   ...Object.entries(SIGN_STATES).map(([name, sheet]) => ({ name, scenario: "dashpay-registered", open: (page: Page) => askToSign(page, sheet) })),
 ];
 
@@ -137,3 +175,19 @@ test("Swap's coin keeps its arrow, and Buy's first two steps their names, in eve
   await each("step 2", step);
   expect(wrong).toEqual([]);
 });
+
+/** The locked wallet whose key the phone lost, at a step of its "No recovery phrase?" sheet. */
+async function startOver(p: Page, step: "what" | "done" | "byHand") {
+  await p.evaluate((verified) => {
+    const { world, shellCommand } = window.__dwFixture!;
+    world.phone!.pinInvalidated = true;
+    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, verified ? "verified" : "pending"] as const));
+    shellCommand({ kind: "lock" });
+  }, step === "byHand");
+  await p.getByTestId("lock-start-over").tap();
+  await p.getByTestId(step === "byHand" ? "start-over-close" : "start-over-continue").waitFor();
+  if (step !== "done") return;
+  await p.getByTestId("start-over-continue").tap();
+  for (const _ of ["new", "again"]) await enterPin(p, "start-over-pin", "246810");
+  await p.getByTestId("start-over-done").waitFor();
+}

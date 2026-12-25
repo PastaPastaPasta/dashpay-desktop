@@ -157,6 +157,23 @@ test("Advanced: an identity without a username resumes once and receives its fir
   expect(errors).toEqual([]);
 });
 
+test("Advanced: a new identity takes its first username with a key of the old one", async ({ page }) => {
+  const errors = await open(page, "dashpay-no-identity");
+  await complete(page, await identityOnly(page, "core"));
+  await expect(screen(page)).toHaveAttribute("data-kind", "identityReady");
+  await page.getByTestId("old-identity-open").click();
+  await page.getByTestId("old-identity-key").fill("fixture-key-carol");
+  await page.keyboard.press("Enter");
+  await page.getByTestId("old-identity-move").click();
+  // The page behind already shows the username; the result stays until it is closed.
+  await expect(page.getByTestId("identity-transfer")).toHaveCount(0);
+  await expect(page.getByTestId("old-identity-done")).toContainText("@coffee");
+  await page.getByTestId("old-identity-finish").click();
+  await expect(screen(page)).toContainText("Your username is now @coffee");
+  await expect(screen(page).getByRole("heading", { level: 2 })).toBeFocused();
+  expect(errors).toEqual([]);
+});
+
 test("Advanced: Continue finishes a recorded Shielded identity without another grant or debit", async ({ page }) => {
   const errors = await open(page, "dashpay-no-identity");
   const draft = await identityOnly(page, "shielded");

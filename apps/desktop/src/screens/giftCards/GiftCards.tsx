@@ -6,7 +6,7 @@ import { companyMessage, orderMessage } from "../../api/errorText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
-import { useBackend } from "../../api/queries";
+import { useBackend, useKeyless } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
 import { useUi } from "../../app/ui";
 import { GiftServicesSheet } from "../services/ServicesSheet";
@@ -54,6 +54,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   const b = useBackend();
   const { walletId } = wallet;
   const where = useGiftCountry();
+  const keyless = useKeyless(walletId);
   // A seller that is on is still not contacted until the user agreed to it.
   const agreed = useAgreedSellers();
   const piggyOn = useUi((s) => s.prefs.giftCardsNetworks.includes(network.dirName)) && network.kind === "mainnet";
@@ -191,6 +192,9 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (ctxEnabled && ctxAccount.isPending) ||
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
+    // Only the wallet's keys open the accounts and the orders: without them every read fails, cards or not, and
+    // what was read before can't be opened.
+    ordersSealed: keyless,
     ordersError:
       (piggySignedIn && piggyOrders.isError ? orderMessage(piggyOrders.error, t("giftCards.providerError")) : null) ??
       (ctxSignedIn && ctxOrders.isError ? orderMessage(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
@@ -335,16 +339,21 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
   return (
     <Sheet title={t("giftCards.accounts")} width="medium" testId="gift-accounts-drawer" returnFocus={returnFocus} onClose={onClose}>
       <div className="gift-accounts-sheet">
-        {c.piggySupported && c.piggyAccount.data && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
-        {c.piggySupported && c.piggyAccount.isError && (
+        {c.ordersSealed && (
+          <p className="field-hint" role="status" data-testid="gift-accounts-sealed">
+            {t("giftCards.keysFirst")}
+          </p>
+        )}
+        {c.piggySupported && c.piggyAccount.data && !c.ordersSealed && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
+        {c.piggySupported && c.piggyAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.piggyName")} message={companyMessage(c.piggyAccount.error, t("giftCards.providerError"))} fetching={c.piggyAccount.isFetching} retry={() => void c.piggyAccount.refetch()} />
         )}
-        {c.ctxEnabled && c.ctxAccount.data && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
-        {c.ctxEnabled && c.ctxAccount.isError && (
+        {c.ctxEnabled && c.ctxAccount.data && !c.ordersSealed && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
+        {c.ctxEnabled && c.ctxAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.ctxName")} message={companyMessage(c.ctxAccount.error, t("giftCards.ctx.providerError"))} fetching={c.ctxAccount.isFetching} retry={() => void c.ctxAccount.refetch()} />
         )}
-        {c.bitrefillSupported && c.bitrefillAccount.data && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
-        {c.bitrefillSupported && c.bitrefillAccount.isError && (
+        {c.bitrefillSupported && c.bitrefillAccount.data && !c.ordersSealed && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
+        {c.bitrefillSupported && c.bitrefillAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.bitrefillName")}
             message={companyMessage(c.bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}
@@ -352,8 +361,8 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
             retry={() => void c.bitrefillAccount.refetch()}
           />
         )}
-        {c.cardsrelaySupported && c.cardsrelayAccount.data && <CardsRelayAccountPanel walletId={walletId} status={c.cardsrelayAccount.data} />}
-        {c.cardsrelaySupported && c.cardsrelayAccount.isError && (
+        {c.cardsrelaySupported && c.cardsrelayAccount.data && !c.ordersSealed && <CardsRelayAccountPanel walletId={walletId} status={c.cardsrelayAccount.data} />}
+        {c.cardsrelaySupported && c.cardsrelayAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.cardsrelayName")}
             message={companyMessage(c.cardsrelayAccount.error, t("giftCards.cardsrelay.providerError"))}
@@ -507,14 +516,20 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
       {accounts && <GiftAccountsSheet wallet={wallet} catalog={c} onClose={() => setAccounts(false)} returnFocus={() => accountsButton.current} />}
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
-          {c.ordersLoading && c.orders.length === 0 && <LoadingState testId="gift-orders-loading" text={t("giftCards.loadingOrder")} />}
-          {c.ordersError && (
-            <p className="form-problem" role="alert">
-              {c.ordersError}
+          {c.ordersLoading && !c.ordersSealed && c.orders.length === 0 && <LoadingState testId="gift-orders-loading" text={t("giftCards.loadingOrder")} />}
+          {c.ordersSealed ? (
+            <p className="field-hint" role="status" data-testid="gift-orders-sealed">
+              {t("giftCards.keysFirst")}
             </p>
+          ) : (
+            c.ordersError && (
+              <p className="form-problem" role="alert">
+                {c.ordersError}
+              </p>
+            )
           )}
-          {!c.ordersLoading && !c.ordersError && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
-          {c.orders.length > 0 && (
+          {!c.ordersLoading && !c.ordersError && !c.ordersSealed && c.orders.length === 0 && <EmptyState title={t("giftCards.noCards")} testId="gift-orders-empty" />}
+          {c.orders.length > 0 && !c.ordersSealed && (
             <ul className="gift-orders-list" data-testid="gift-orders-list">
               {c.orders.map((order) => {
                 const selected = active?.provider === order.provider && active.id === order.id;

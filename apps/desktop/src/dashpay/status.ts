@@ -105,8 +105,8 @@ export interface StatusInputs {
   deviceUnlocked?: boolean;
   /** Sync progress (0–100) while syncing, else `null`. */
   syncPercent: number | null;
-  /** The Dash network has not synced far enough for Platform's answers (format/syncItems.ts). */
-  awaitsNetwork: boolean;
+  /** The Dash network does not run, and DashPay looks again only while it does. */
+  networkStopped: boolean;
   /** A contest's end (UNIX s) as the screen shows a date. */
   date: (secs: number) => string;
   /** Duffs with the unit. */
@@ -115,6 +115,8 @@ export interface StatusInputs {
   discreet: boolean;
   /** While the own contest is open: what the instant username's offer reads (D4 reversed). */
   instant?: InstantInputs;
+  /** The wallet's keys are not on this device (api/queries.ts `useKeyless`). */
+  keyless?: boolean;
 }
 
 /** `table` with `rest`'s members, its getters kept (a spread would read them once). */
@@ -350,7 +352,8 @@ function unlockAction(lock: LockStateName | undefined, deviceUnlocked?: boolean)
 }
 
 /** S3–S6: DashPay has not said whether the wallet has an identity (BL-153 D2, D16). */
-function startupCard(startup: StartupStatus, lock: LockStateName | undefined, awaitsNetwork: boolean, deviceUnlocked = false): CardModel {
+function startupCard(startup: StartupStatus, lock: LockStateName | undefined, networkStopped: boolean, deviceUnlocked = false): CardModel {
+  const waits = () => card("waitsForNetwork", "quiet", COPY.looking.title, [t("shell.sync.items.network")]);
   switch (startup) {
     case "notRun":
       return card("notStarted", "quiet", COPY.notStarted.title, [COPY.notStarted.message]);
@@ -361,11 +364,13 @@ function startupCard(startup: StartupStatus, lock: LockStateName | undefined, aw
     // The identity's keys do not check against the seed: a restart does not change that.
     case "seedBindingUnverified":
       return card("lookFailed", "problem", COPY.unverified.title, [COPY.unverified.message]);
+    case "waitingForNetwork":
+      return waits();
     case "discoveryFailed":
     case "identityScanIncomplete":
     case "partialNoIdentity":
-      return awaitsNetwork
-        ? card("waitsForNetwork", "quiet", COPY.looking.title, [t("shell.sync.items.network")])
+      return networkStopped
+        ? waits()
         : card("lookFailed", "problem", COPY.lookFailed.title, [t("dashpay.card.looksAgainShortly")]);
     case "partialAccountsPending":
       return card("lookFailed", "problem", COPY.lookFailed.title, [COPY.lookFailed.message]);
@@ -456,13 +461,27 @@ export function homeCardPending(i: StatusInputs): boolean {
  * identity whose credits are low or depleted has DP1-10's card (S19, S20, D8).
  */
 export function homeCard(i: StatusInputs): CardModel | null {
+  const c = cardFor(i);
+  return c && i.keyless ? withoutKeys(c) : c;
+}
+
+/** What the wallet's keys must sign: off until they are back, and the card says so. */
+const NEEDS_KEYS = new Set<CardActionKind>(["join", "continue", "moveToCore", "chooseName", "buyCredits", "instantName", "instantRetry"]);
+
+function withoutKeys(c: CardModel): CardModel {
+  const off = (a: CardAction | null) => (a && NEEDS_KEYS.has(a.kind) ? { ...a, disabled: true } : a);
+  const held = [c.action, c.secondary].some((a) => a !== null && NEEDS_KEYS.has(a.kind));
+  return held ? { ...c, lines: [...c.lines, t("home.keysFirst")], action: off(c.action), secondary: off(c.secondary) } : c;
+}
+
+function cardFor(i: StatusInputs): CardModel | null {
   if (i.statusError) return card("error", "problem", COPY.error.title, [COPY.error.message], { action: action("retry", COPY.error.action) });
   const s = i.status;
   switch (s?.kind) {
     case undefined:
       return null;
     case "startupIncomplete":
-      return startupCard(s.startup, i.lock, i.awaitsNetwork, i.deviceUnlocked);
+      return startupCard(s.startup, i.lock, i.networkStopped, i.deviceUnlocked);
     case "noIdentity":
       if (s.reason === "watchOnly") return card("watchOnly", "quiet", COPY.watchOnly.title, [COPY.watchOnly.message]);
       if (s.reason === "waitingForSync") {

@@ -810,7 +810,10 @@ call permit when its task lands.
   `NotSent` and is refused `Step(Some(NotSent))` by its standing marker. Hence H12's exception (§5.7).
 - **Repair's refusals are typed** (review Opus O-5): `EngineError::StuckFunding(StuckFundingRefusal)`
   (`stuck_funding`), with `StuckFundingRefusal::code()` per refusal and `retry_later()` for those that pass unaided
-  (`rows_unknown`, `call_running`, `spend_unsettled`, `journal_unavailable`; O-13b). `lock_inputs_spent` reads "asset
+  (`rows_unknown`, `call_running`, `spend_unsettled`, `journal_unavailable`; O-13b). `lock_coins_uncounted` is a lock
+  that Repair stopped and one or more of whose coins the wallet doesn't count, though nothing spent those: key-wallet
+  credits a coin that became final this session only at the next load, so a restart is the way out. For the same reason
+  the app gives up an overtaken payment by itself only once no such coin is among those it frees. `lock_inputs_spent` reads "asset
   lock …: every coin it spends is already spent", and with `no_known_lock` is the lasting case DP1-02's copy
   explains (nothing else is blocked, the other funds are free, a new registration can start, the draft resolves if
   its lock appears).
@@ -956,7 +959,8 @@ unresolved set too, not only the coins: an input the wallet already reads spent 
   either; the day's wait leaves it to Repair. That spend counts too when the wallet recorded the lock as sent: the
   library drops the lock's row when the block arrives (`remove_tracked_asset_locks_for_swept`), and the engine drops the
   row of a payment that Repair stopped or an earlier run sent, which the library no longer holds
-  (`drop_overtaken_locks`). One that pays nothing to
+  (`drop_overtaken_locks`). The background look then abandons the lock's payment too, on the same evidence
+  (`abandon_overtaken_payments`), so that the coins the other payment left come back. One that pays nothing to
   the wallet is in no history; the store's block spends name it, read under the ChainLock on the current header chain.
   Until then the inputs are held for Repair's self-spend (O-2). **Residual:** a second wallet instance on the same seed
   can still spend them.

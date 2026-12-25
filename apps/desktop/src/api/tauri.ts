@@ -173,6 +173,7 @@ export class IpcBackend implements Backend {
       () => cmd.resetPinWithBiometric(newPin, devicePrompt("pinEnroll")),
     );
   replaceLostPin = (newPin: string) => cmd.replaceLostPin(newPin, devicePrompt("confirm"));
+  startOver = (pin: string) => cmd.startOverWithPin(pin, devicePrompt("confirm"));
   generateMnemonic = (wordCount: number) => cmd.generateMnemonic(wordCount, "english");
   checkMnemonic = cmd.checkMnemonic;
   importWallet = cmd.importWallet;
@@ -231,7 +232,7 @@ export class IpcBackend implements Backend {
   unshieldToPlatform: Backend["unshieldToPlatform"] = (walletId, credits, to, grant, confirmed, progressId, topUp) => orUnavailable(cmd.unshieldToPlatform(walletId, credits, to, grant, confirmed, progressId ?? null, topUp ?? null));
   shieldedMoveQuote = (...a: Parameters<typeof cmd.shieldedMoveQuote>) => orUnavailable(cmd.shieldedMoveQuote(...a));
   shieldedMost = (...a: Parameters<typeof cmd.shieldedMost>) => orUnavailable(cmd.shieldedMost(...a));
-  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null));
+  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId, purchase) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null, purchase ?? null));
   shieldedMoveFinish: Backend["shieldedMoveFinish"] = (walletId, id, grant, progressId) => orUnavailable(cmd.shieldedMoveFinish(walletId, id, grant, progressId ?? null));
   shieldedMoveDismiss = (...a: Parameters<typeof cmd.shieldedMoveDismiss>) => orUnavailable(cmd.shieldedMoveDismiss(...a));
   shieldedMoves = (walletId: string) => orAbsent(cmd.shieldedMoves(walletId));
@@ -258,6 +259,8 @@ export class IpcBackend implements Backend {
   platformFund: Backend["platformFund"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.platformFund(walletId, amount, grant, progressId ?? null));
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
   incomingTransfers = (walletId: string) => cmd.incomingTransfers(walletId);
+  purchaseMoves = cmd.purchaseMoves;
+  stopPurchaseMoves = cmd.stopPurchaseMoves;
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;
@@ -386,8 +389,8 @@ export class IpcBackend implements Backend {
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();
   utxos = cmd.utxos;
-  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode) =>
-    cmd.coinSelectionSummary(walletId, outpoints, recipients, changeAddress, fee, false);
+  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], payment: boolean, recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode) =>
+    cmd.coinSelectionSummary(walletId, outpoints, payment, recipients, changeAddress, fee, false);
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   quickUnlockProvider = cmd.quickUnlockProvider;
@@ -506,6 +509,8 @@ export class IpcBackend implements Backend {
   marketplaceDelist = cmd.marketplaceDelist;
   marketplacePurchase = cmd.marketplacePurchase;
   marketplaceTransfer = cmd.marketplaceTransfer;
+  oldIdentityCheck = cmd.oldIdentityCheck;
+  oldIdentityTransfer = cmd.oldIdentityTransfer;
   tokenBalances = cmd.tokenBalances;
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;

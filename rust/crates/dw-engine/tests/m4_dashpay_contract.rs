@@ -150,6 +150,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.platform_addresses",
     "DashPay.platform_activity",
     "DashPay.incoming_transfers",
+    "DashPay.purchase_moves",
     "DashPay.sync_platform_addresses",
     "DashPay.move_to_core_quote",
     "DashPay.move_to_core",
@@ -195,6 +196,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_move",
     "DashPay.shielded_move_finish",
     "DashPay.shielded_move_dismiss",
+    "DashPay.stop_purchase_moves",
     "DashPay.shielded_moves",
     "DashPay.shielded_history",
     // 0.2 RECOVERY: unfinished transfers.
@@ -225,6 +227,9 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.delist_name",
     "DashPay.purchase_name",
     "DashPay.transfer_name",
+    // Moving a username with a raw key of its old identity.
+    "DashPay.old_identity_check",
+    "DashPay.old_identity_transfer",
     // Platform tokens.
     "DashPay.token_balances",
     "DashPay.token_history",
@@ -253,6 +258,7 @@ const FACADE: &[&str] = &[
     "marketplace.rs",
     "names.rs",
     "notifications.rs",
+    "old_identity.rs",
     "payments.rs",
     "platform_addresses.rs",
     "profile.rs",
@@ -356,6 +362,7 @@ const NOT_FACADE: &[&str] = &[
     "names_check.rs",
     "names_net.rs",
     "notifications_tests.rs",
+    "old_identity_tests.rs",
     "own_unlock_tests.rs",
     "payment_locks.rs",
     "payments_tests.rs",
@@ -405,6 +412,7 @@ const NOT_FACADE: &[&str] = &[
     "shield_drain_lib_tests.rs",
     "shield_drain_tests.rs",
     "shielded",
+    "shield_used.rs",
     "shielded_bound.rs",
     "shielded_close_tests.rs",
     "shielded_dispatch_tests.rs",
@@ -1747,6 +1755,11 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.delist_name(s(), s(), s()).await.map(drop),
             dp.purchase_name(s(), s(), 1, s()).await.map(drop),
             dp.transfer_name(s(), s(), s(), s()).await.map(drop),
+            dp.old_identity_check(s(), BearerSecret::new(s()))
+                .await
+                .map(drop),
+            dp.old_identity_transfer(s(), s(), s(), BearerSecret::new(s()))
+                .await,
         ] {
             assert_eq!(refused.unwrap_err().code(), "invalid_argument");
         }
@@ -1881,6 +1894,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_addresses().await.map(drop),
             dp.platform_activity().await.map(drop),
             dp.incoming_transfers().await.map(drop),
+            dp.purchase_moves(s(), s()).await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
             dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
@@ -1929,11 +1943,12 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
-            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None)
+            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None, None)
                 .await
                 .map(drop),
             dp.shielded_move_finish(s(), s(), None).await.map(drop),
             dp.shielded_move_dismiss(s()).await.map(drop),
+            dp.stop_purchase_moves(s(), s()).await,
             dp.shielded_moves().await.map(drop),
             dp.shielded_history(0, 10).await.map(drop),
         ] {

@@ -439,7 +439,8 @@ pub(in crate::platform) fn paid_elsewhere(
 }
 
 /// `tx` reaches the wallet in a block as a scan hands it over, through
-/// key-wallet's own checker, which drops its record once it is ChainLocked.
+/// key-wallet's own checker, which drops its record once it is ChainLocked. The
+/// block is on the headers, and `chain_locked` the wallet's ChainLock.
 fn mined(
     engine: &crate::Engine,
     session: &Arc<NetworkSession>,
@@ -448,7 +449,12 @@ fn mined(
     chain_locked: bool,
 ) {
     use key_wallet::transaction_checking::WalletTransactionChecker;
-    let block = BlockInfo::new(900, dashcore::BlockHash::from_byte_array([9; 32]), 0);
+    use key_wallet::wallet::managed_wallet_info::wallet_info_interface::WalletInfoInterface;
+    let hash = dashcore::BlockHash::from_byte_array([9; 32]);
+    (session.hub).attach_headers(Arc::new(move |height| {
+        Box::pin(async move { (height == 900).then_some(hash) })
+    }));
+    let block = BlockInfo::new(900, hash, 0);
     let context = match chain_locked {
         true => TransactionContext::InChainLockedBlock(block),
         false => TransactionContext::InBlock(block),
@@ -462,6 +468,13 @@ fn mined(
         let checked = (info.core_wallet)
             .check_core_transaction(&tx, context.clone(), &mut wallet, true, true)
             .await;
+        if chain_locked {
+            info.core_wallet.apply_chain_lock(dashcore::ChainLock {
+                block_height: 900,
+                block_hash: hash,
+                signature: dashcore::bls_sig_utils::BLSSignature::from([0; 96]),
+            });
+        }
         recorded(&s, id, tx, context);
         Ok(checked.is_relevant)
     }));

@@ -5,7 +5,6 @@
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { useBackend, useDashPayShell, useSyncStatus, useWallets } from "../../api/queries";
-import { awaitsMasternodes } from "../../format/syncItems";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -69,7 +68,7 @@ export function DashPayInfoCard({ phone = false }: { phone?: boolean }) {
     watchOnly: wallet?.watchOnly ?? false,
     status,
     sync: sync.data,
-    awaitsNetwork: awaitsMasternodes(network.data),
+    networkStopped: !network.data?.running,
     // A failed refetch keeps the last data: the error shows only when nothing was read.
     syncError: wallets.isError && !wallets.data ? failureText(wallets.error) : sync.isError && !sync.data ? failureText(sync.error) : null,
     quorumSource: source.data,

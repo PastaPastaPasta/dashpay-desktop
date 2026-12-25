@@ -42,7 +42,8 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   const byPhrase = !!unwritten && !(other && keepsKeys);
   const why = byPhrase || !backups || !wallets ? "lock.pin.lost" : keepsKeys ? "lock.pin.lostKeysOnly" : "lock.pin.lostBackedUp";
   const failed = byPhrase ? "lock.pin.unsavedPhrase" : "lock.pin.unsaved";
-  const said = (key: typeof why | typeof failed) => (keepsKeys && key !== "lock.pin.lostKeysOnly" ? `${t(key)} ${t("lock.pin.keepKeys")}` : t(key));
+  const said = (key: typeof why | typeof failed | "lock.pin.setting") => (keepsKeys && key !== "lock.pin.lostKeysOnly" && key !== "lock.pin.setting" ? `${t(key)} ${t("lock.pin.keepKeys")}` : t(key));
+  const shown = busy ? "lock.pin.setting" : unsaved ? failed : why;
   const set = async (pin: string) => {
     setBusy(true);
     setError(null);
@@ -64,14 +65,16 @@ export function LostPinSheet({ walletId, onClose }: { walletId: string | null; o
   if (phraseOf) return <RecoveryPhraseSheet walletId={phraseOf} backup named={phraseOf !== walletId} onClose={backToPin} />;
   return (
     <Sheet title={t("lock.pin.setNew")} width="small" testId="lost-pin" closable={!busy} onClose={onClose}>
-      {/* As tall as the taller of its two texts, so the pad stays where it is. */}
+      {/* As tall as the tallest of its texts, so the pad stays where it is. */}
       <div className="lost-pin-why">
-        <p key={failures} className="sheet-text" role={unsaved ? "alert" : undefined} data-testid="lost-pin-why">
-          {said(unsaved ? failed : why)}
+        <p key={`${failures} ${busy}`} className="sheet-text" role={busy ? "status" : unsaved ? "alert" : undefined} data-testid="lost-pin-why">
+          {said(shown)}
         </p>
-        <p className="sheet-text" aria-hidden="true">
-          {said(unsaved ? why : failed)}
-        </p>
+        {([why, failed, "lock.pin.setting"] as const).filter((key) => key !== shown).map((key) => (
+          <p key={key} className="sheet-text" aria-hidden="true">
+            {said(key)}
+          </p>
+        ))}
       </div>
       <NewPin testId="lost-pin-new" title={t("lock.pin.new")} error={error} busy={busy} onPin={set} onPhrase={unwritten ? () => setPhraseOf(unwritten) : undefined} phraseOf={other && walletDisplayName(other)} />
     </Sheet>

@@ -845,7 +845,7 @@ export type CoinJoinUnavailable = { "kind": "disabled" } | { "kind": "watchOnly"
  */
 export type CoinSelectionSummary = {
 /**
- * Selected coins that are still unspent and selectable.
+ * Selected coins that count: all but the `unavailable` ones.
  */
 quantity: number, amount: number, bytes: number, fee: number,
 /**
@@ -865,7 +865,9 @@ insufficientFunds: boolean,
  */
 refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
- * Selected coins that are spent or gone (QT-074).
+ * Selected coins that are spent or gone (QT-074), and for a payment those
+ * it refuses now: locked, reserved, immature, or a CoinJoin account's.
+ * Those can become available again.
  */
 unavailable: Array<OutPoint>, };
 
@@ -1697,7 +1699,13 @@ pinUnknown: boolean,
  * recovery phrase was never backed up: a new PIN can be set now
  * (`replaceLostPin`), and after the next lock nothing opens it.
  */
-newPinDue?: boolean, };
+newPinDue?: boolean,
+/**
+ * The wallet is locked, the phone lost its PIN's key, and no recovery
+ * phrase in it is backed up: the vault can give way to an empty one
+ * (`startOverWithPin`).
+ */
+startOverDue?: boolean, };
 
 export type DexAsset = {
 /**
@@ -3338,6 +3346,11 @@ export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "unclea
 export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /**
+ * What a pasted private key of another identity can do for its usernames.
+ */
+export type OldIdentityCheck = { "kind": "notAKey" } | { "kind": "wrongNetwork" } | { "kind": "noIdentity" } | { "kind": "sameIdentity" } | { "kind": "masterKey", identity: string, } | { "kind": "keyCannotSign", identity: string, } | { "kind": "noUsernames", identity: string, } | { "kind": "ready", identity: string, names: Array<string>, };
+
+/**
  * What a tapped OS notification is about (`shell::notices`), as the bell
  * opens it: a wallet's transaction, or a contact's pane.
  */
@@ -3563,10 +3576,15 @@ pendingDispatch?: PendingDispatch,
  * The lock may already be applied ("Checking": Platform said so
  * unproved, an apply failed after signing, or a restore read it back);
  * its amount may already be in the shielded balance. `resumeShield`
- * checks again; only a proved apply clears it. It blocks no new
+ * checks again; only Platform's proof clears it. It blocks no new
  * shield.
  */
-consumptionUnknown: boolean, };
+consumptionUnknown: boolean,
+/**
+ * A payment to `recipient` whose Dash was used on Platform, with nothing
+ * that shows the recipient was paid: only they can say.
+ */
+used?: boolean, };
 
 /**
  * A top-up lock of the wallet that Platform has not taken yet.
@@ -4289,6 +4307,30 @@ export type PsbtSignability = "noWallet" | "watchOnly" | "trezor" | "noMatchingK
 export type PsbtStatus = "missingInputInfo" | "needsSignatures" | "complete";
 
 export type PublishStateName = "local" | "published" | "deferredUntilTwoContacts";
+
+/**
+ * The gift card payment a move from Shielded to the Dash wallet is made
+ * for: the order `order` of the seller `provider`, and what its invoice
+ * asks for.
+ */
+export type PurchaseIntent = { provider: string, order: string, duffs: number, };
+
+/**
+ * A move made for a gift card order that went, or still may.
+ */
+export type PurchaseMove = {
+/**
+ * The payment it was made for (`PurchaseIntent.duffs`).
+ */
+duffs: number,
+/**
+ * What it brings to the Dash wallet at least, in duffs.
+ */
+brings: number,
+/**
+ * The Dash wallet can't spend it yet.
+ */
+arriving: boolean, };
 
 /**
  * QR code modules, row-major: `modules[y * size + x]`, `true` = dark.
@@ -5162,7 +5204,7 @@ export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", comma
 /**
  * With `Front` after `Away`: how long the user was away.
  */
-awayMs?: number, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
+awayMs?: number, } | { "kind": "awake", on: boolean, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
@@ -5266,7 +5308,7 @@ export type ShieldRepairBlocked = { reason: ShieldRepairBlockedReason,
  */
 retryLater: boolean, };
 
-export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
+export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "coinsUncounted" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
 
 /**
  * Repair's payment of every coin of a stuck move back to the wallet.
@@ -5766,7 +5808,7 @@ nodeRunBy: string | null, };
 /**
  * The bring-up outcome.
  */
-export type StartupStatus = "notRun" | "starting" | "ready" | "noIdentity" | "partialNoIdentity" | "discoveryFailed" | "partialAccountsPending" | "seedBindingUnverified" | "identityScanIncomplete" | "identityUnsettled";
+export type StartupStatus = "notRun" | "starting" | "waitingForNetwork" | "ready" | "noIdentity" | "partialNoIdentity" | "discoveryFailed" | "partialAccountsPending" | "seedBindingUnverified" | "identityScanIncomplete" | "identityUnsettled";
 
 /**
  * A link in the stash, without its text.
@@ -5820,7 +5862,7 @@ hint: StoreHint | null, };
  * Why Repair refused a stuck funding step (E0-04 §6.5; the engine's
  * `StuckFundingRefusal`). Txids are display hex.
  */
-export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
+export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockCoinsUncounted", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
  * A move into Shielded (a shield or a move of mixed coins) or an "Add

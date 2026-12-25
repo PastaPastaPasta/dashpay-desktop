@@ -340,6 +340,13 @@ const WELCOME_KINDS: readonly WelcomeStepKind[] = ["editProfile", "findFriends",
 export const welcomeSteps = (): { kind: WelcomeStepKind; title: string }[] =>
   WELCOME_KINDS.map((kind) => ({ kind, title: t(`dashpay.registration.welcome.${kind}.title`) }));
 
+/** What the wallet's keys must sign, at once or at the end of the steps it opens. */
+export const SIGNED_ACTIONS: ReadonlySet<ScreenActionKind> = new Set<ScreenActionKind>(["continue", "moveToCore", "finish", "another", "reconfirm", "instantRetry", "reviewName"]);
+
+/** Continue runs no step that asks for approval: a Shielded payment is only checked again, or only this
+ * device's own steps are left. */
+export const continuesUnsigned = (row: RegistrationStatus): boolean => checksAgain(row) || onlyLocalCompletionRemains(row);
+
 export interface ScreenAction {
   kind: ScreenActionKind;
   label: string;
@@ -612,7 +619,7 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
     // m4 §2.2, verbatim.
     return secs === null
       ? t("dashpay.registration.startError.fundingUnknownLater")
-      : t("dashpay.registration.startError.fundingUnknownWait", { wait: waitText(secs) });
+      : t("dashpay.registration.startError.fundingUnknownWaitLong", { wait: waitText(secs) });
   }
   if (hasCode(e, "registration.identity_found")) return t("dashpay.registration.startError.identityFound");
   if (hasCode(e, "registration.identity_out_of_reach")) return t("dashpay.registration.startError.identityOutOfReach");

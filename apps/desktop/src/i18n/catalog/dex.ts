@@ -10,6 +10,8 @@ export const dex = {
     sellAction: "Sell Dash",
     activeSwaps: "Recent swaps",
     noOrders: "No swaps yet.",
+    /** In place of the recent swaps: there are some, and only the wallet's keys open them. */
+    keysFirst: "Add this wallet's keys to see its swaps.",
     refreshAll: "Refresh",
     loading: "Loading markets…",
     retry: "Try again",

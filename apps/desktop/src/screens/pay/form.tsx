@@ -20,7 +20,7 @@ import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/
 import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
-import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
+import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, DEFAULT_TARGET_BLOCKS, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, outpointOf, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
 import { unsentKeeper, type Unsent } from "./unsent";
 import type { DraftApi, DraftSpec } from "./useDraft";
@@ -393,18 +393,38 @@ export function useAvailable(walletId: string, advanced: Advanced, hold: boolean
   return useAvailableRead(walletId, advanced, hold).duffs;
 }
 
-/** `useAvailable`, and whether its read failed (unread and failed both leave `duffs` undefined). */
-export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean): { duffs: number | undefined; failed: boolean } {
+/** The chosen coins (`keys`) a payment takes, summed up by the engine as in the coin list. The fee and who is
+ * paid change neither their number nor their amount. */
+export function useChosenSummary(walletId: string, keys: readonly string[], on = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: ["coins", walletId, "chosen", keys] as const,
+    queryFn: () => b.coinSelectionSummary(walletId, keys.map(outpointOf), true, [], null, { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS }),
+    enabled: on && keys.length > 0,
+    retry: false,
+  });
+}
+
+/** `useAvailable`, and whether its read failed. Zero is a figure (chosen coins none of which can pay); `undefined`:
+ * none yet, or none at all. Chosen coins one of which the payment refuses have no most to send: the figure is then
+ * what the others hold, as in the coin list. Not for a payment to a Shielded address (`toShielded`), which takes
+ * other coins than that list counts. */
+export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean, toShielded = false): { duffs: number | undefined; failed: boolean } {
   const b = useBackend();
   const source = coinSource(advanced);
-  const none = advanced.coins === "selected" && advanced.selected.length === 0;
+  const picked = advanced.coins === "selected";
+  const none = picked && advanced.selected.length === 0;
   const available = useQuery({
     queryKey: [...keys.coinsAll(walletId), "available", source],
     queryFn: () => b.maxSpendable(walletId, source, feeMode(advanced) ?? feeMode(DEFAULT_ADVANCED)!),
     enabled: !none && !hold,
     retry: false,
   });
-  return { duffs: none ? undefined : available.data, failed: !none && available.isError };
+  const others = useChosenSummary(walletId, advanced.selected, picked && !toShielded && !hold).data;
+  if (none) return { duffs: undefined, failed: false };
+  const failed = available.isError;
+  if (!picked || (!failed && available.data !== undefined)) return { duffs: available.data, failed };
+  return { duffs: toShielded ? undefined : others?.amount, failed };
 }
 
 /** The draft's live estimate of `spec` and what its refusal says: on a field, or under the form

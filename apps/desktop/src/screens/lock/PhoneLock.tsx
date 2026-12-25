@@ -77,11 +77,17 @@ function PinLock({ pin, scanned, line, faded, onForgot, onStartOver, report }: F
     <>
       <h1 className="sr-only">{t("lock.title")}</h1>
       <div className="phone-gone">
-        <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
-          <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
-          <span className="phone-unlock-label">{t("lock.device.restore")}</span>
-        </button>
-        {onStartOver && <button className="phone-link" type="button" data-testid="lock-start-over" onClick={onStartOver}>{t("onboarding.startOver.open")}</button>}
+        {onForgot && (
+          <button className="phone-unlock" type="button" data-testid="lock-forgot" onClick={onForgot}>
+            <Dial><VectorIcon name="key" size={60} stroke={1.35} /></Dial>
+            <span className="phone-unlock-label">{t("lock.device.restore")}</span>
+          </button>
+        )}
+        {onStartOver && (
+          <button className="phone-link" type="button" data-testid="lock-start-over" onClick={onStartOver}>
+            {t(onForgot ? "onboarding.startOver.open" : "onboarding.startOver.title")}
+          </button>
+        )}
       </div>
       {report}
     </>

@@ -314,17 +314,27 @@ pub(super) fn wallet_funded_unmined() -> (
     Transaction,
 ) {
     let (dir, engine, session, id) = engine_wallet();
-    mined(&engine, &session, id, FUNDED_AT, vec![foreign()]);
+    let paid = funded_unmined(&engine, &session, id);
+    (dir, engine, session, id, paid)
+}
+
+/// [`wallet_funded_unmined`] of a new wallet that is already there.
+pub(super) fn funded_unmined(
+    engine: &Engine,
+    session: &Arc<NetworkSession>,
+    id: WalletId,
+) -> Transaction {
+    mined(engine, session, id, FUNDED_AT, vec![foreign()]);
     let to: Vec<Address> = (0..COINS)
-        .map(|_| fresh_address(&engine, &session, id))
+        .map(|_| fresh_address(engine, session, id))
         .collect();
     let paid = funding(7, &to, COIN);
-    mempool(&engine, &session, id, &paid);
-    instant_lock(&engine, &session, id, &paid);
-    let b = balances(&session, id);
+    mempool(engine, session, id, &paid);
+    instant_lock(engine, session, id, &paid);
+    let b = balances(session, id);
     assert!(!b.catching_up);
     assert_eq!((b.confirmed, b.total), (12 * COIN, 12 * COIN));
-    (dir, engine, session, id, paid)
+    paid
 }
 
 /// Whether a payment from `coin` alone can be prepared (signed and
@@ -8752,7 +8762,7 @@ fn closing_a_wallet_during_a_coin_read_does_not_panic() {
         let s = Arc::clone(&session);
         let held = crate::coins::HOLD_APPDB_JOB.scope(Arc::clone(&pause), async move {
             let fee = crate::send::FeeMode::PerKb(1_000);
-            (s.coin_selection_summary(id, Vec::new(), Vec::new(), None, fee, false)).await
+            (s.coin_selection_summary(id, Vec::new(), false, Vec::new(), None, fee, false)).await
         });
         session.rt.spawn(held)
     };

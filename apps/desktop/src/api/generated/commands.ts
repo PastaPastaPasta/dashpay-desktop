@@ -200,6 +200,7 @@ import type {
   NodeSummary,
   NodeWarning,
   NotificationPermission,
+  OldIdentityCheck,
   OpenedFile,
   OpenedNetwork,
   OutPoint,
@@ -242,6 +243,8 @@ import type {
   ProtocolCompatibility,
   PsbtAnalysis,
   PublishStateName,
+  PurchaseIntent,
+  PurchaseMove,
   QrMatrix,
   QuickUnlockPolicy,
   QuorumSource,
@@ -950,6 +953,8 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  * Deletes the vault once it holds no secrets (`vault.not_empty`): the
  * last step of "Delete All" after every wallet was removed. The
  * credential must be the passphrase on an encrypted vault. Idempotent.
+ * On a phone the kept copies of earlier vaults go too: the app has no way
+ * to open one there.
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });
@@ -1148,6 +1153,21 @@ export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<Devic
  */
 export function recoverWithPin(walletId: string, mnemonic: string, bip39Passphrase: string, pin: string): Promise<VaultRecovery> {
   return invoke<VaultRecovery>("recover_with_pin", { walletId, mnemonic, bip39Passphrase, pin });
+}
+
+/**
+ * Start over: the phone lost a PIN wallet's key and no phrase in the
+ * vault is backed up (`startOverDue` in the status). The vault gives way
+ * to an empty one under a new secret sealed under `pin`, and the old file
+ * is kept aside; every wallet is listed in the result and watch-only
+ * until its file, keys or phrase is imported. `app.pin_required` while
+ * the wallet still opens, `app.restore_needed` wherever it can't be told
+ * that the phone lost the key. The phone's own lock is asked first (one
+ * system prompt); without one it is `app.device_unlock_unavailable`. The
+ * vault file changes only when the new one is in place.
+ */
+export function startOverWithPin(pin: string, prompt: DevicePrompt): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("start_over_with_pin", { pin, prompt });
 }
 
 /**
@@ -2171,11 +2191,12 @@ export function feePolicy(): Promise<FeePolicy> {
 /**
  * dash-qt's coin-control panel values for `outpoints` paying
  * `recipients` at `fee`, with change to `changeAddress` or the wallet's
- * own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+ * own (QT-072/074). `payment`: the coins are to pay, so one a payment
+ * refuses is unavailable. `allChangeToFee` is the CoinJoin page rule. Signs
  * and reserves nothing.
  */
-export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
-  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, recipients, changeAddress, fee, allChangeToFee });
+export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, payment: boolean, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
+  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee });
 }
 
 /**
@@ -2660,6 +2681,22 @@ export function marketplaceTransfer(walletId: string, identity: string, name: st
 }
 
 /**
+ * What a private key of another identity can do for that identity's
+ * usernames. The key is a secret: used for this call, never stored.
+ */
+export function oldIdentityCheck(walletId: string, identity: string, key: string): Promise<OldIdentityCheck> {
+  return invoke<OldIdentityCheck>("old_identity_check", { walletId, identity, key });
+}
+
+/**
+ * Moves a username to this wallet's `identity` from `from`, the identity
+ * the check named, signed with a private key of it.
+ */
+export function oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null> {
+  return invoke<null>("old_identity_transfer", { walletId, identity, from, name, key });
+}
+
+/**
  * Credit costs of the DashPay actions, for "about N contact requests"
  * and the low-credit warnings.
  */
@@ -2786,6 +2823,15 @@ export function platformActivity(walletId: string): Promise<Array<PlatformActivi
  */
 export function incomingTransfers(walletId: string): Promise<Array<IncomingTransfer>> {
   return invoke<Array<IncomingTransfer>>("incoming_transfers", { walletId });
+}
+
+/**
+ * The moves from Shielded made for the gift card order `order` of
+ * `provider`, the oldest first: a restart in the middle of one goes on
+ * with it.
+ */
+export function purchaseMoves(walletId: string, provider: string, order: string): Promise<Array<PurchaseMove>> {
+  return invoke<Array<PurchaseMove>>("purchase_moves", { walletId, provider, order });
 }
 
 /**
@@ -3249,9 +3295,10 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
 /**
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
+ * `purchase`: the gift card payment a move to the Dash wallet is for.
  */
-export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedMoveOutcome> {
-  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId });
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purchase: PurchaseIntent | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purchase });
 }
 
 /**
@@ -3266,6 +3313,14 @@ export function shieldedMoveFinish(walletId: string, id: string, grant: string, 
  */
 export function shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView> {
   return invoke<ShieldedMoveView>("shielded_move_dismiss", { walletId, id });
+}
+
+/**
+ * Gives up the rest of the moves made for a gift card order that were
+ * cut off part way, before a payment of the order moves it itself.
+ */
+export function stopPurchaseMoves(walletId: string, provider: string, order: string): Promise<null> {
+  return invoke<null>("stop_purchase_moves", { walletId, provider, order });
 }
 
 /**
@@ -5767,6 +5822,7 @@ export type CommandArgs = {
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
   recover_with_pin: { walletId: string; mnemonic: string; bip39Passphrase: string; pin: string };
+  start_over_with_pin: { pin: string; prompt: DevicePrompt };
   set_pin_biometric: { pin: string; on: boolean; prompt: DevicePrompt };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
@@ -5894,7 +5950,7 @@ export type CommandArgs = {
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
-  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
+  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; payment: boolean; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
   parse_payment_uri: { network: string; text: string };
   build_payment_uri: { address: string; amount: number | null; label: string | null; message: string | null; user: string | null };
   classify_address: { network: string; text: string };
@@ -5957,6 +6013,8 @@ export type CommandArgs = {
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
   marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
+  old_identity_check: { walletId: string; identity: string; key: string };
+  old_identity_transfer: { walletId: string; identity: string; from: string; name: string; key: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -5974,6 +6032,7 @@ export type CommandArgs = {
   platform_addresses: { walletId: string };
   platform_activity: { walletId: string };
   incoming_transfers: { walletId: string };
+  purchase_moves: { walletId: string; provider: string; order: string };
   platform_addresses_sync: { walletId: string };
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
@@ -6031,9 +6090,10 @@ export type CommandArgs = {
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
-  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase: PurchaseIntent | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
+  stop_purchase_moves: { walletId: string; provider: string; order: string };
   shielded_moves: { walletId: string };
   shielded_history: { walletId: string; offset: number; limit: number };
   unfinished_transfers: { walletId: string };
@@ -6410,6 +6470,7 @@ export type CommandResults = {
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
+  start_over_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
@@ -6600,6 +6661,8 @@ export type CommandResults = {
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
   marketplace_transfer: MarketplaceName;
+  old_identity_check: OldIdentityCheck;
+  old_identity_transfer: null;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -6617,6 +6680,7 @@ export type CommandResults = {
   platform_addresses: PlatformAddressBalance;
   platform_activity: Array<PlatformActivity>;
   incoming_transfers: Array<IncomingTransfer>;
+  purchase_moves: Array<PurchaseMove>;
   platform_addresses_sync: PlatformAddressBalance;
   platform_move_to_core_quote: MoveToCoreQuote;
   platform_shield_quote: PlatformShieldQuote;
@@ -6677,6 +6741,7 @@ export type CommandResults = {
   shielded_move: ShieldedMoveOutcome;
   shielded_move_finish: ShieldedMoveOutcome;
   shielded_move_dismiss: ShieldedMoveView;
+  stop_purchase_moves: null;
   shielded_moves: Array<ShieldedMoveView>;
   shielded_history: Array<ShieldedActivity>;
   unfinished_transfers: UnfinishedTransfers;
@@ -7055,6 +7120,7 @@ export const COMMANDS: Record<CommandName, string> = {
   passphrase_to_pin: "vault",
   device_to_pin: "vault",
   recover_with_pin: "vault",
+  start_over_with_pin: "vault",
   set_pin_biometric: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
@@ -7245,6 +7311,8 @@ export const COMMANDS: Record<CommandName, string> = {
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
   marketplace_transfer: "identity",
+  old_identity_check: "identity",
+  old_identity_transfer: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",
@@ -7262,6 +7330,7 @@ export const COMMANDS: Record<CommandName, string> = {
   platform_addresses: "identity",
   platform_activity: "identity",
   incoming_transfers: "identity",
+  purchase_moves: "identity",
   platform_addresses_sync: "identity",
   platform_move_to_core_quote: "identity",
   platform_shield_quote: "identity",
@@ -7322,6 +7391,7 @@ export const COMMANDS: Record<CommandName, string> = {
   shielded_move: "identity",
   shielded_move_finish: "identity",
   shielded_move_dismiss: "identity",
+  stop_purchase_moves: "identity",
   shielded_moves: "identity",
   shielded_history: "identity",
   unfinished_transfers: "identity",
@@ -8084,6 +8154,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "check_mnemonic",
   "recover_with_mnemonic",
   "recover_with_pin",
+  "start_over_with_pin",
   "recover_with_device",
   "forget_picked_file",
   "drop_phrase_check",
