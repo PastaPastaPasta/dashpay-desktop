@@ -35,7 +35,7 @@ test("the button stays above the keyboard while the key is looked up, and the ke
   await page.getByTestId("old-identity-open").tap();
   const key = page.getByTestId("old-identity-key");
   const find = page.getByTestId("old-identity-find");
-  await expect(page.getByTestId("old-identity-sheet").locator("[data-dismiss]")).toBeHidden();
+  await expect(page.getByTestId("old-identity-sheet").getByRole("button", { name: "Cancel" })).toHaveCount(0);
   await page.evaluate(() => document.documentElement.style.setProperty("--keyboard-inset", "300px"));
   await key.fill("fixture-key-master");
   await settle(page);
