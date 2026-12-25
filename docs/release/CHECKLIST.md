@@ -123,7 +123,7 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
       02:30 UTC, the newest commit of `main` whose full CI run is green, as the next `vX.Y.Z-rc.N`. It waits for no
       Nightly, notes or manual test, and `main` stays open for merges the whole time. If a candidate's build fails, the
       next one gets the next number. The open issue "Nightly failure: the daily candidate" says when a day has none
-      and why. Never delete a candidate's tag: the same number would be used again. How it runs: [`docs/ci.md`](../ci.md), "The daily candidate".
+      and why, unless an open issue labelled `release-hold` pauses them. Never delete a candidate's tag: the same number would be used again. How it runs: [`docs/ci.md`](../ci.md), "The daily candidate".
 - [ ] After a stable release, bump the version (section 2) at once: no candidate is tagged until `main` has a new one.
 - [ ] Linux testnet smoke (DEC-1806): on the published candidate's AppImage, and always before the final tag, on the
       candidate whose commit gets that tag. A fresh install and an upgrade from the previous release; create, restore,
