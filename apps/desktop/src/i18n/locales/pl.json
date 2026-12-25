@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "Połączenie tej aplikacji nie ma już portfela. Połącz ją ponownie.",
   "errors.walletconnect.unavailable": "WalletConnect jest teraz niedostępny.",
   "errors.walletconnect.unlock": "Odblokuj portfel, aby używać WalletConnect.",
-  "errors.walletconnect.watchOnly": "Portfel tylko do podglądu nie może łączyć się z aplikacjami. Wybierz portfel z frazą odzyskiwania.",
+  "errors.walletconnect.watchOnly": "To portfel tylko do podglądu. Dodaj plik portfela, klucze lub frazę odzyskiwania, aby połączyć go z aplikacjami.",
   "errors.watchOnly": "To portfel tylko do podglądu: nie może podpisywać.",
   "explore.atm.buy": "Kup Dash",
   "explore.atm.buyAndSell": "Kupno i sprzedaż",

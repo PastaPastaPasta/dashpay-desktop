@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "このアプリの接続には、もうウォレットがありません。もう一度接続してください。",
   "errors.walletconnect.unavailable": "WalletConnectは今は利用できません。",
   "errors.walletconnect.unlock": "WalletConnectを使うにはウォレットのロックを解除してください。",
-  "errors.walletconnect.watchOnly": "閲覧専用ウォレットはアプリに接続できません。復元フレーズのあるウォレットを選んでください。",
+  "errors.walletconnect.watchOnly": "これは閲覧専用ウォレットです。アプリに接続するには、このウォレットのファイル、キー、または復元フレーズを追加してください。",
   "errors.watchOnly": "これは閲覧専用ウォレットのため、署名できません。",
   "explore.atm.buy": "Dashを購入",
   "explore.atm.buyAndSell": "購入と売却",

@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "Bu uygulamanın bağlantısının artık bir cüzdanı yok. Yeniden bağlayın.",
   "errors.walletconnect.unavailable": "WalletConnect bağlantısı şu anda kullanılamıyor.",
   "errors.walletconnect.unlock": "WalletConnect bağlantısını kullanmak için cüzdanın kilidini açın.",
-  "errors.walletconnect.watchOnly": "Yalnızca izleme cüzdanı uygulamalara bağlanamaz. Kurtarma sözcük grubu olan bir cüzdan seçin.",
+  "errors.walletconnect.watchOnly": "Bu yalnızca izleme cüzdanı. Uygulamalara bağlamak için dosyasını, anahtarlarını veya kurtarma sözcük grubunu ekleyin.",
   "errors.watchOnly": "Bu yalnızca izleme cüzdanı: imzalayamaz.",
   "explore.atm.buy": "Dash satın al",
   "explore.atm.buyAndSell": "Alım ve satım",

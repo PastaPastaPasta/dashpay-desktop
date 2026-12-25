@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "La conexión de esta app ya no tiene billetera. Vuelve a conectarla.",
   "errors.walletconnect.unavailable": "WalletConnect no está disponible ahora.",
   "errors.walletconnect.unlock": "Desbloquea la billetera para usar WalletConnect.",
-  "errors.walletconnect.watchOnly": "Una billetera de solo lectura no puede conectarse a apps. Elige una billetera con frase de recuperación.",
+  "errors.walletconnect.watchOnly": "Esta billetera es de solo lectura. Añade su archivo, sus claves o su frase de recuperación para conectarla a apps.",
   "errors.watchOnly": "Esta es una billetera de solo lectura: no puede firmar.",
   "explore.atm.buy": "Comprar Dash",
   "explore.atm.buyAndSell": "Comprar y vender",

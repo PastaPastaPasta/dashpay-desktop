@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "La connexion de cette application n’a plus de portefeuille. Connectez-la à nouveau.",
   "errors.walletconnect.unavailable": "WalletConnect n’est pas disponible pour le moment.",
   "errors.walletconnect.unlock": "Déverrouillez le portefeuille pour utiliser WalletConnect.",
-  "errors.walletconnect.watchOnly": "Un portefeuille en lecture seule ne peut pas se connecter à des applications. Choisissez un portefeuille avec une phrase de récupération.",
+  "errors.walletconnect.watchOnly": "Ce portefeuille est en lecture seule. Ajoutez son fichier, ses clés ou sa phrase de récupération pour le connecter à des applications.",
   "errors.watchOnly": "Ce portefeuille est en lecture seule : il ne peut pas signer.",
   "explore.atm.buy": "Acheter des Dash",
   "explore.atm.buyAndSell": "Achat et vente",

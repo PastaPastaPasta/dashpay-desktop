@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "لم يعد لاتصال هذا التطبيق محفظة. أعد توصيله.",
   "errors.walletconnect.unavailable": "WalletConnect غير متاح الآن.",
   "errors.walletconnect.unlock": "افتح قفل المحفظة لاستخدام WalletConnect.",
-  "errors.walletconnect.watchOnly": "لا يمكن لمحفظة للمراقبة فقط الاتصال بالتطبيقات. اختر محفظة لها عبارة استرداد.",
+  "errors.walletconnect.watchOnly": "هذه محفظة للمراقبة فقط. أضف ملفها أو مفاتيحها أو عبارة استردادها لتوصيلها بالتطبيقات.",
   "errors.watchOnly": "هذه محفظة للمراقبة فقط: لا يمكنها التوقيع.",
   "explore.atm.buy": "شراء Dash",
   "explore.atm.buyAndSell": "شراء وبيع",

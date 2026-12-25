@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "У підключення цього застосунку вже немає гаманця. Підключіть його ще раз.",
   "errors.walletconnect.unavailable": "WalletConnect зараз недоступний.",
   "errors.walletconnect.unlock": "Розблокуйте гаманець, щоб користуватися WalletConnect.",
-  "errors.walletconnect.watchOnly": "Гаманець лише для перегляду не може підключатися до застосунків. Виберіть гаманець із фразою відновлення.",
+  "errors.walletconnect.watchOnly": "Це гаманець лише для перегляду. Щоб підключати його до застосунків, додайте файл гаманця, ключі або фразу відновлення.",
   "errors.watchOnly": "Це гаманець лише для перегляду: він не може підписувати.",
   "explore.atm.buy": "Купити Dash",
   "explore.atm.buyAndSell": "Купівля та продаж",

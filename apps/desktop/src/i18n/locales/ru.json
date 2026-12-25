@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "У подключения этого приложения больше нет кошелька. Подключите его снова.",
   "errors.walletconnect.unavailable": "WalletConnect сейчас недоступен.",
   "errors.walletconnect.unlock": "Разблокируйте кошелёк, чтобы пользоваться WalletConnect.",
-  "errors.walletconnect.watchOnly": "Кошелёк только для просмотра не может подключаться к приложениям. Выберите кошелёк с фразой восстановления.",
+  "errors.walletconnect.watchOnly": "Это кошелёк только для просмотра. Чтобы подключать его к приложениям, добавьте файл кошелька, ключи или фразу восстановления.",
   "errors.watchOnly": "Это кошелёк только для просмотра: он не может подписывать.",
   "explore.atm.buy": "Купить Dash",
   "explore.atm.buyAndSell": "Покупка и продажа",

@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "A conexão deste app não tem mais uma carteira. Conecte-o novamente.",
   "errors.walletconnect.unavailable": "O WalletConnect não está disponível no momento.",
   "errors.walletconnect.unlock": "Desbloqueie a carteira para usar o WalletConnect.",
-  "errors.walletconnect.watchOnly": "Uma carteira somente leitura não pode se conectar a apps. Escolha uma carteira com frase de recuperação.",
+  "errors.walletconnect.watchOnly": "Esta carteira é somente leitura. Adicione o arquivo, as chaves ou a frase de recuperação dela para conectá-la a apps.",
   "errors.watchOnly": "Esta é uma carteira somente leitura: ela não pode assinar.",
   "explore.atm.buy": "Comprar Dash",
   "explore.atm.buyAndSell": "Compra e venda",

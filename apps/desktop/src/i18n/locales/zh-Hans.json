@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "此应用的连接已没有对应的钱包。请重新连接。",
   "errors.walletconnect.unavailable": "WalletConnect 目前不可用。",
   "errors.walletconnect.unlock": "请解锁钱包以使用 WalletConnect。",
-  "errors.walletconnect.watchOnly": "观察钱包无法连接应用。请选择有助记词的钱包。",
+  "errors.walletconnect.watchOnly": "这是观察钱包。添加钱包文件、密钥或助记词，即可将它连接到应用。",
   "errors.watchOnly": "这是观察钱包，无法签名。",
   "explore.atm.buy": "购买 Dash",
   "explore.atm.buyAndSell": "买卖",

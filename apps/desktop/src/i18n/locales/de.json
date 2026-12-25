@@ -2484,7 +2484,7 @@
   "errors.walletconnect.reconnect": "Die Verbindung dieser App hat keine Wallet mehr. Verbinde sie erneut.",
   "errors.walletconnect.unavailable": "WalletConnect ist gerade nicht verfügbar.",
   "errors.walletconnect.unlock": "Entsperre die Wallet, um WalletConnect zu nutzen.",
-  "errors.walletconnect.watchOnly": "Eine Nur-Lese-Wallet kann keine Apps verbinden. Wähle eine Wallet mit Wiederherstellungsphrase.",
+  "errors.walletconnect.watchOnly": "Das ist eine Nur-Lese-Wallet. Füge ihre Datei, Schlüssel oder Wiederherstellungsphrase hinzu, um sie mit Apps zu verbinden.",
   "errors.watchOnly": "Das ist eine Nur-Lese-Wallet: Sie kann nicht signieren.",
   "explore.atm.buy": "Dash kaufen",
   "explore.atm.buyAndSell": "Kaufen und verkaufen",
