@@ -6,9 +6,10 @@ import type { Backend } from "../../api/backend";
 import type { NetworkInfo, TxEstimate, Utxo } from "../../api/generated/types";
 import { resetWalletGate } from "../../api/lockGate";
 import { BackendContext } from "../../api/queries";
+import { forgetScanned } from "../../api/walletScanned";
 import { WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
-import { FEE_ROOM, resetFunding, useShieldedFunding, type FundedEstimate } from "../giftCards/funding";
+import { FEE_ROOM, resetFunding, runFunding, useShieldedFunding, type FundedEstimate } from "../giftCards/funding";
 import { useChosenFunds } from "./payFunds";
 import { asideCovers, resetAsides } from "./shieldedAlone";
 import type { DraftApi, DraftSpec } from "./useDraft";
@@ -35,6 +36,8 @@ function world() {
     shieldedMove: async () => ({ view: { id: null, to: "core", address: "yMoved", credits: "1", feeCredits: "1", movedCredits: "0", leftCredits: "5", remainingCredits: "0", state: "done" }, balance: "1", stopped: null, unresolved: null, pendingReason: null, record: null }),
     shieldedHistory: async () => [],
     spendUnconfirmedChange: async () => true,
+    syncStatus: async () => ({ running: true, caughtUp: true, tipHeight: 100, phases: [], scan: null }),
+    walletScanHeight: async () => 100,
     utxos: async () => (landed ? [coin] : []),
   };
   return { b: b as unknown as Backend, land: () => void (landed = true) };
@@ -54,6 +57,7 @@ afterEach(async () => {
   client.clear();
   resetAsides();
   resetFunding();
+  forgetScanned();
   resetShielded();
   resetWalletGate(false);
   vi.unstubAllGlobals();
@@ -261,4 +265,28 @@ it.each([[{ giftOrder: true }, "Check the order before you pay again."], [{ gift
   const funding = draft.funding!(await draft.estimate(SPEC), SPEC)!;
   await expect(funding.run("grant")).rejects.toMatchObject({ text: expect.stringMatching(new RegExp(`${end}$`)), moved: true });
   expect(asked).toBe(3);
+});
+
+it("left to the wallet, Dash both balances' move left on its way still pays while the wallet is scanned again", async () => {
+  const w = world();
+  const short = { code: "send.amount_exceeds_balance", message: "", data: { kind: "duffs", needed: null, available: 0 } };
+  Object.assign(w.b, { coinjoinStatus: async () => ({ balances: { fullyMixed: 0 } }) });
+  const plan = { credits: "1", arrives: AMOUNT + FEE_ROOM, cost: 1, grant: { maxDuffs: 0, maxCredits: "1" } };
+  const estimate = async () => Promise.reject(short);
+  await runFunding(w.b, WALLET_A, estimate, SPEC, plan, "g", 0, String, async () => undefined).catch(() => undefined);
+  Object.assign(w.b, { walletScanHeight: async () => 5 });
+  const base = { estimate, prepare: async () => undefined, broadcast: async () => undefined, spendOnly: async () => undefined } as unknown as DraftApi;
+  let draft!: DraftApi;
+  function Page() {
+    draft = useChosenFunds(WALLET_A, base, network, 0, "Dash moved.", "auto");
+    return null;
+  }
+  const noop = () => {};
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+  await act(async () => root!.render(createElement(QueryClientProvider, { client }, createElement(BackendContext, { value: w.b }, createElement(Page)))));
+  await expect(draft.estimate(SPEC)).resolves.toMatchObject({ fundedBy: { credits: null } });
+  // Nothing on its way: it waits for the scan.
+  resetFunding();
+  await expect(draft.estimate(SPEC)).rejects.toMatchObject({ text: "The wallet is still syncing. Try again once it has finished." });
 });
