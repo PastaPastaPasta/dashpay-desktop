@@ -158,6 +158,7 @@ Three more jobs are picked by path, beside the table above:
 | `apps/desktop/src/fixture/vectors/` | `dw-app` `history_vectors_tests`, `governance_vectors_tests`, `error/platform.rs`, `api/social/events.rs`; `dw-engine` `notifications_tests`, `requests_tests` | `rust-linux` for both |
 | `apps/desktop/src/dashpay/editProfile.ts` | `dw-engine` `platform/avatar_tests.rs` | `rust-linux` for dw-engine |
 | `apps/desktop/src/fixture/handlers.ts` | `dw-app` `api/app.rs` (project URL parity) | `rust-linux` for dw-app |
+| `apps/desktop/src/i18n/catalog/onboarding.ts` | `dw-vault` `sealed_kinds_tests` (the texts name what a start over loses) | `rust-linux` for dw-vault |
 | `docs/design/E0-13-facade-coverage.md` | `dw-app` `coverage` (the table is current) | `rust-linux` for dw-app |
 | `docs/contracts/` | `dw-engine`'s contract tests, and vitest | `rust-linux` for dw-engine; `desktop-renderer` |
 | `docs/release/*.asc`, `signing-identities.json` | `dw-app` `updates.rs` compiles the release keys in; `dw-update-manifest` checks them | `rust-linux` for both |
