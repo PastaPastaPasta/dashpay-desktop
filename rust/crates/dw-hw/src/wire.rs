@@ -233,6 +233,7 @@ impl<LinkType: Link> Wire<LinkType> {
             return Err(match failure.code {
                 Some(4 | 6) => Error::Cancelled,
                 Some(7) => Error::WrongPin,
+                _ if failure.message().contains("Forbidden key path") => Error::ForbiddenPath,
                 _ => Error::Refused,
             });
         }
@@ -337,8 +338,8 @@ impl<LinkType: Link> Wire<LinkType> {
                     Ok((3, bytes)) => {
                         // Model One can abort the PIN countdown or process Cancel just after it.
                         self.cancel_followup = match proto::Failure::decode(&bytes[..]) {
-                            Ok(proto::Failure { code: Some(6) }) => Some(7), // PinCancelled, PinInvalid
-                            Ok(proto::Failure { code: Some(7) }) => Some(4), // PinInvalid, ActionCancelled
+                            Ok(proto::Failure { code: Some(6), .. }) => Some(7), // PinCancelled, PinInvalid
+                            Ok(proto::Failure { code: Some(7), .. }) => Some(4), // PinInvalid, ActionCancelled
                             _ => None,
                         };
                         break;
@@ -370,9 +371,17 @@ impl<LinkType: Link> Wire<LinkType> {
 #[cfg(test)]
 mod tests {
     use super::*;
-    use crate::tests::ACCOUNT;
-    use key_wallet::bip32::{ChildNumber, ExtendedPubKey};
+    use crate::Account;
+    use crate::tests::{ACCOUNT, account};
+    use key_wallet::bip32::ChildNumber;
     use std::collections::VecDeque;
+
+    fn failure(code: u32) -> proto::Failure {
+        proto::Failure {
+            code: Some(code),
+            message: None,
+        }
+    }
 
     #[derive(Default)]
     struct Loopback(
@@ -405,11 +414,15 @@ mod tests {
         }
     }
 
-    fn pairing_account() -> (ExtendedPubKey, dashcore::Address) {
-        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
-        let first = account.derive_pub(&[ChildNumber::from(0); 2]).unwrap();
-        let address =
-            dashcore::Address::p2pkh(&dashcore::PublicKey::new(first.public_key), account.network);
+    fn pairing_account() -> (Account, dashcore::Address) {
+        let account = account();
+        let first = (account.key())
+            .derive_pub(&[ChildNumber::from(0); 2])
+            .unwrap();
+        let address = dashcore::Address::p2pkh(
+            &dashcore::PublicKey::new(first.public_key),
+            account.network(),
+        );
         (account, address)
     }
 
@@ -448,7 +461,7 @@ mod tests {
             let result = crate::pair_device(&mut wire, &account);
             assert_eq!(wire.read(false).unwrap().0, 29);
             if matches {
-                assert_eq!(result, Ok((account, address.clone())));
+                assert_eq!(result, Ok((account.clone(), address.clone())));
             } else {
                 assert_eq!(result, Err(Error::Mismatch));
             }
@@ -492,11 +505,17 @@ mod tests {
             }),
         ));
         wire.write(26, proto::Empty {}).unwrap();
-        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
-        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(3, failure(4)).unwrap();
+        wire.write(3, failure(4)).unwrap();
         wire.write(2, proto::Empty {}).unwrap();
 
-        let result = crate::session(&mut wire.link, account.network, None, crate::pair_device);
+        let result = crate::session(
+            &mut wire.link,
+            account.network(),
+            account.path(),
+            None,
+            crate::pair_device,
+        );
         assert_eq!(result, Err(Error::Cancelled));
         assert!(wire.link.1.is_empty());
         for expected in [0, 11, 0, 29, 27, 20, 83] {
@@ -511,8 +530,12 @@ mod tests {
 
     #[test]
     fn established_sessions_end_on_success_refusal_and_account_mismatch() {
-        let account: ExtendedPubKey = ACCOUNT.parse().unwrap();
-        let wrong = account.derive_pub(&[ChildNumber::from(1)]).unwrap();
+        let account = account();
+        let wrong = Account::new(
+            "m/44'/1'/0'/1".parse().unwrap(),
+            account.key().derive_pub(&[ChildNumber::from(1)]).unwrap(),
+        )
+        .unwrap();
         for outcome in [Ok(()), Err(Error::Refused), Err(Error::Mismatch)] {
             let mut wire = Wire::new(Loopback::default());
             let (state, key) = queue_session_start(&mut wire);
@@ -520,7 +543,7 @@ mod tests {
                 wire.write(17, state.clone()).unwrap();
                 wire.write(12, key.clone()).unwrap();
             } else {
-                wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+                wire.write(3, failure(4)).unwrap();
             }
             wire.write(
                 if outcome == Err(Error::Refused) { 3 } else { 2 },
@@ -528,14 +551,15 @@ mod tests {
             )
             .unwrap();
             let expected = if outcome == Err(Error::Mismatch) {
-                wrong
+                &wrong
             } else {
-                account
+                &account
             };
             let result = crate::session(
                 &mut wire.link,
-                account.network,
-                Some(&expected),
+                account.network(),
+                account.path(),
+                Some(expected),
                 |device, _| {
                     assert_ne!(outcome, Err(Error::Mismatch));
                     device.buttons += 1;
@@ -686,7 +710,7 @@ mod tests {
         };
         wire.write(18, proto::PinMatrixRequest { kind: Some(1) })
             .unwrap();
-        wire.write(3, proto::Failure { code: Some(7) }).unwrap();
+        wire.write(3, failure(7)).unwrap();
         wire.link.1.push_back((
             Prompt::Pin,
             Ok(Reply {
@@ -735,7 +759,7 @@ mod tests {
         )
         .unwrap();
         wire.link.0.pop_front();
-        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(3, failure(4)).unwrap();
         wire.write(2, proto::Empty {}).unwrap();
         wire.write(17, proto::Empty {}).unwrap();
         wire.cancel();
@@ -802,7 +826,7 @@ mod tests {
         for failures in [&[6][..], &[6, 7], &[7, 4]] {
             let mut wire = Wire::new(Loopback::default());
             for &code in failures {
-                wire.write(3, proto::Failure { code: Some(code) }).unwrap();
+                wire.write(3, failure(code)).unwrap();
             }
             wire.write(2, proto::Empty {}).unwrap();
             wire.write(17, proto::Empty {}).unwrap();
@@ -817,6 +841,23 @@ mod tests {
     }
 
     #[test]
+    fn a_path_strict_safety_checks_refuse_has_its_own_error() {
+        // A release's text, then a debug build's.
+        for text in [
+            "Forbidden key path",
+            "fsm_msg_coin.h:274:Forbidden key path",
+        ] {
+            let mut wire = Wire::new(Loopback::default());
+            let refusal = proto::Failure {
+                code: Some(3),
+                message: Some(text.into()),
+            };
+            wire.write(3, refusal).unwrap();
+            assert_eq!(wire.reply(false), Err(Error::ForbiddenPath));
+        }
+    }
+
+    #[test]
     fn end_session_preserves_device_failure_codes() {
         for (code, expected) in [
             (4, Error::Cancelled),
@@ -825,7 +866,7 @@ mod tests {
             (1, Error::Refused),
         ] {
             let mut wire = Wire::new(Loopback::default());
-            wire.write(3, proto::Failure { code: Some(code) }).unwrap();
+            wire.write(3, failure(code)).unwrap();
             assert_eq!(wire.end_session(), Err(expected));
         }
     }
@@ -834,7 +875,7 @@ mod tests {
     fn cancellation_drains_the_reply_even_with_an_in_flight_prompt() {
         let mut wire = Wire::new(Loopback::default());
         wire.write(26, proto::Empty {}).unwrap();
-        wire.write(3, proto::Failure { code: Some(4) }).unwrap();
+        wire.write(3, failure(4)).unwrap();
         wire.cancel();
         assert_eq!(wire.read(false).unwrap(), (20, vec![]));
         assert!(wire.link.0.is_empty());

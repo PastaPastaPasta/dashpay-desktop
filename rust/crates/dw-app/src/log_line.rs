@@ -703,6 +703,17 @@ pub(crate) mod tests {
             .collect()
     }
 
+    /// A command refused because the wallet is locked is not named, as nothing
+    /// failed; one that did fail is.
+    #[test]
+    fn what_a_locked_wallet_refuses_is_not_named() {
+        use crate::error::{AppError, ErrorData, VaultCode};
+        let locked = || AppError::new(VaultCode::Locked, "the wallet is locked");
+        let log = |e: AppError| kept(|| crate::ipc::log_failure("a_command_only_here", &e));
+        assert!(log(locked().with(ErrorData::LockGate)).is_empty());
+        assert_eq!(log(locked()).len(), 1);
+    }
+
     /// The events of platform-wallet and key-wallet that say who was paid and
     /// how much, with their fields as those crates write them.
     #[test]

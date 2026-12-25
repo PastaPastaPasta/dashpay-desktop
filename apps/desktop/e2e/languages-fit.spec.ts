@@ -11,6 +11,7 @@ import { expectLanguagesFit } from "./languageFit";
 import { OLD_IDENTITY_STEPS } from "./oldIdentity";
 import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
+import { TREZOR_STATES } from "./trezorStates";
 
 /** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
 const stuckAdd = (state: "recorded" | "stopped", then?: (page: Page) => Promise<void>): State => ({
@@ -79,6 +80,7 @@ const STATES: Record<string, State> = {
     ]),
   ),
   ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
+  ...TREZOR_STATES,
 };
 
 const SIZES = [

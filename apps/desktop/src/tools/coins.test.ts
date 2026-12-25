@@ -53,6 +53,7 @@ const summaryOf = (coins: Utxo[], spent: Set<string>, outpoints: OutPoint[]): Co
     change: 0,
     changeToFee: false,
     insufficientFunds: false,
+    refusal: null,
     feeTolerancePerInput: 2,
     unavailable: outpoints.filter((o) => spent.has(outpointKey(o))),
   };

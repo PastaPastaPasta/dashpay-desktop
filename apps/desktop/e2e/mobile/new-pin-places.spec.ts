@@ -109,9 +109,19 @@ const VOTE: Place = {
   done: async (page) => expect(page.getByTestId("vote-result-title")).toBeVisible({ timeout: 15_000 }),
 };
 
+/** An unwritten phrase takes the phone's own lock (lost-pin.spec.ts). Written down there, with the new PIN not
+ * set yet, it takes a PIN again. */
+const writtenDown = (page: Page) =>
+  page.evaluate(() => {
+    const w = window.__dwFixture!.world;
+    w.phone!.newPinStays = true;
+    w.phraseBackups = Object.fromEntries(w.lock.walletsWithSecrets.map((id) => [id, "verified" as const]));
+  });
+
 const PLACES: Record<CredentialPlace, Place> = {
   phraseFromBackups: {
     open: async (page) => {
+      await writtenDown(page);
       await fromMore(page, "settings-backups");
       await page.getByTestId("settings-backups-phrase").tap();
     },
@@ -120,11 +130,12 @@ const PLACES: Record<CredentialPlace, Place> = {
   },
   phraseFromSecurity: {
     open: async (page) => {
+      await writtenDown(page);
       await security(page);
-      await page.getByTestId("settings-backup-phrase").tap();
+      await page.getByTestId("settings-security-recovery-phrase").tap();
     },
     prompt: "recovery-passphrase",
-    then: { pad: "recovery-passphrase-pin", press: tap("settings-backup-phrase") },
+    then: { pad: "recovery-passphrase-pin", press: tap("settings-security-recovery-phrase") },
   },
   removeWallet: REMOVE,
   exportForCore: {

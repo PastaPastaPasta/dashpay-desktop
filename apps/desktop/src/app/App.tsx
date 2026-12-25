@@ -778,7 +778,7 @@ function Shell() {
       )}
       {drawnDialog === "lostPin" && (
         <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
-          <LostPinSheet onClose={closeLostPin} />
+          <LostPinSheet walletId={wallet?.walletId ?? null} onClose={closeLostPin} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "unsent" && unsent && (

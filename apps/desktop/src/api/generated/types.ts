@@ -858,7 +858,11 @@ change: number, changeToFee: boolean,
 /**
  * "Insufficient funds!".
  */
-insufficientFunds: boolean, feeTolerancePerInput: number,
+insufficientFunds: boolean,
+/**
+ * Why the coins cannot pay when more of them would not help.
+ */
+refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
  * Selected coins that are spent or gone (QT-074).
  */
@@ -1868,7 +1872,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "lockGate" } | { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -2215,7 +2219,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported" | "invalidPath" | "forbiddenPath";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -5856,6 +5860,11 @@ export type SummaryRecipient = {
  */
 address: string | null, amount: number, subtractFee: boolean, };
 
+/**
+ * Why a payment from the chosen coins is refused, other than for too little Dash.
+ */
+export type SummaryRefusal = "tooSmallAfterFee" | "txTooLarge";
+
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
  * The height votes count to for this superblock (MG-06 D13).
@@ -6905,7 +6914,24 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean,
+/**
+ * Where the Trezor keeps the account, such as `m/44'/5'/0'`.
+ */
+trezorPath: string | null, };
+
+/**
+ * What a wallet is called, and nothing else of it.
+ */
+export type WalletName = { walletId: string, name: string,
+/**
+ * As in `WalletSummary`.
+ */
+customName: string | null,
+/**
+ * As in `WalletSummary`.
+ */
+dpnsUsername: string | null, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**

@@ -85,6 +85,7 @@ export interface WalletRow {
   loadOnStartup: boolean;
   watchOnly: boolean;
   trezor: boolean;
+  trezorPath: string | null;
   hasMnemonic: boolean | null;
   legacyIssued: boolean | null;
 }
@@ -106,7 +107,7 @@ export function optionalName(text: string): string | null | undefined {
   return text.trim() === "" ? null : (walletName(text) ?? undefined);
 }
 
-type ListApi = Pick<Backend, "walletLoadStates" | "listWallets" | "loadWallet" | "unloadWallet" | "setLoadOnStartup" | "renameWallet">;
+type ListApi = Pick<Backend, "walletLoadStates" | "listWallets" | "accountXpub" | "loadWallet" | "unloadWallet" | "setLoadOnStartup" | "renameWallet">;
 
 export class WalletsModel extends Model {
   rows: WalletRow[] = [];
@@ -129,6 +130,9 @@ export class WalletsModel extends Model {
     const seq = ++this.#seq;
     try {
       const [states, summaries] = await Promise.all([this.api.walletLoadStates().catch(() => null), this.api.listWallets()]);
+      const paths = new Map<string, string>();
+      if (!states)
+        await Promise.all(summaries.filter((s) => s.trezor).map(({ walletId }) => this.api.accountXpub(walletId, 0).then((x) => void paths.set(walletId, x.derivationPath), () => {})));
       if (seq !== this.#seq) return;
       const open = new Map(summaries.map((s) => [s.walletId, s]));
       this.fallback = states === null;
@@ -137,7 +141,7 @@ export class WalletsModel extends Model {
             const summary = open.get(s.walletId);
             return { ...s, hasMnemonic: summary?.hasMnemonic ?? null, legacyIssued: summary?.legacyIssued ?? null };
           })
-        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, trezor, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, trezor, hasMnemonic, legacyIssued }));
+        : summaries.map(({ walletId, name, customName, dpnsUsername, watchOnly, trezor, hasMnemonic, legacyIssued }) => ({ walletId, name, customName, dpnsUsername, loaded: true, loadOnStartup: true, watchOnly, trezor, trezorPath: paths.get(walletId) ?? null, hasMnemonic, legacyIssued }));
       if (this.#readFailed) this.error = null;
       this.#readFailed = false;
     } catch (e) {

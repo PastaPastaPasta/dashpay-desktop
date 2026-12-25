@@ -12,6 +12,8 @@ export interface FixtureTrezor {
   pin?: string;
   passphrase?: boolean;
   account?: "standard" | "hidden" | "alternate";
+  /** Its safety checks are set to Prompt: it opens paths outside the Dash accounts. */
+  prompts?: boolean;
 }
 
 function fixtureAccount(answer: string): FixtureTrezor["account"] {

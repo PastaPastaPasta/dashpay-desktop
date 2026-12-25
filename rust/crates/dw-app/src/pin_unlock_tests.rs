@@ -1137,6 +1137,7 @@ fn a_four_digit_wallet_says_its_length_while_locked_and_counts_only_four_digit_t
 fn change_pin_moves_between_the_lengths_and_the_status_follows() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     assert_eq!(pin_length(&demo), 6);
     demo.err(
         "change_pin",
@@ -1378,6 +1379,7 @@ fn a_native_importer_makes_the_vault_with_the_old_pin_and_its_wallet_keeps_the_w
 fn wrong_pins_wait_then_destroy_and_the_phrase_restores() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     let pools = json!({ "walletId": wallet, "pools": { "shielded": 1, "platform": 2 } });
     demo.ok("set_home_pools", pools);
     for _ in 0..3 {
@@ -1462,6 +1464,7 @@ fn a_seal_that_cannot_be_read_counts_nothing_and_wrong_pins_count() {
 fn change_pin_needs_the_current_pin() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     demo.err(
         "change_pin",
         json!({ "oldPin": OTHER, "newPin": "111111" }),
@@ -1481,6 +1484,7 @@ fn change_pin_needs_the_current_pin() {
 fn a_pin_change_that_went_through_is_not_reported_failed_when_its_status_cannot_be_read() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = pin_wallet(&store, &clock);
+    demo.behind_lock_gate();
     *store.state_error_after_put_bound.lock().unwrap() =
         Some(DeviceStoreError::Failed("the store is busy".into()));
     assert_eq!(
@@ -2464,6 +2468,7 @@ fn set_aside(dir: &std::path::Path) -> Vec<String> {
 fn wipe_deletes_every_device_slot_set_aside() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, dir, first) = a_device_slot_the_vault_refuses(&store, &clock);
+    demo.behind_lock_gate();
     demo.err(
         "unlock_with_device",
         json!({ "mixingOnly": false, "prompt": prompt() }),
@@ -2905,6 +2910,95 @@ fn a_wallet_made_after_the_earlier_list_was_taken_is_never_adopted_as_backed_up(
     }
 }
 
+/// A phrase check that was passed and never saved lets no wrong PIN destroy the PIN; saved, by the
+/// next attempt, it does.
+#[test]
+fn a_phrase_backup_that_is_not_saved_lets_no_wrong_pin_destroy() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    let wrong = || {
+        clock.advance_secs(10 * 86_400 * 40);
+        unlock_pin(&demo, OTHER).unwrap_err()
+    };
+    with_record_failing(&demo, || {
+        unlock_pin(&demo, PIN).unwrap();
+        back_up(&demo, &wallet, &mnemonic);
+        assert_eq!(backup_state(&demo), json!("verified"));
+        demo.ok("lock", json!({}));
+        for n in 1..PIN_MAX_ATTEMPTS + 2 {
+            let e = wrong();
+            assert_eq!(code(&e), "app.pin_wrong", "attempt {n}: {e}");
+            // Said before each try all the same: with the check saved, the last one destroys. While it
+            // isn't, that last one stays ahead.
+            let left = PIN_MAX_ATTEMPTS - n.min(PIN_MAX_ATTEMPTS - 1);
+            let status = demo.ok("device_unlock_status", json!({}));
+            assert_eq!(
+                status["pinAttemptsLeft"],
+                json!(left),
+                "attempt {n}: {status}"
+            );
+        }
+    });
+    let saved = || std::fs::read_to_string(backup_record(&demo)).unwrap();
+    assert!(!saved().contains("verified"));
+    assert_eq!(code(&wrong()), "app.pin_destroyed");
+    assert!(saved().contains("verified"));
+}
+
+/// The phone lost only the PIN's key, and the phrase check that was passed is not saved: the
+/// biometric item still opens the wallet, stays, and sets a new PIN. Once the check is saved, the
+/// lost PIN counts as destroyed, as on any backed-up wallet.
+#[test]
+fn a_phrase_backup_that_is_not_saved_keeps_the_biometric_item() {
+    for resets in [true, false] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        unlock_pin(&demo, PIN).unwrap();
+        demo.ok(
+            "set_pin_biometric",
+            json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+        );
+        let by_biometric = || {
+            demo.call(
+                "unlock_with_biometrics",
+                json!({ "mixingOnly": false, "prompt": prompt() }),
+            )
+        };
+        with_record_failing(&demo, || {
+            back_up(&demo, &wallet, &mnemonic);
+            demo.ok("lock", json!({}));
+            let seal = (pin_entries(&store).into_iter())
+                .find(|l| l.starts_with("dw-pin-"))
+                .unwrap();
+            store.entries.lock().unwrap().remove(&seal);
+            // The lock screen offers it.
+            let status = demo.ok("device_unlock_status", json!({}));
+            assert_eq!(
+                (&status["biometricUnlock"], &status["keyLost"]),
+                (&json!(true), &json!(false)),
+                "{status}"
+            );
+            assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+            demo.ok("lock", json!({}));
+            assert_eq!(by_biometric().unwrap()["state"], "unlocked");
+            assert!(has_biometric_item(&store));
+            if resets {
+                demo.ok(
+                    "reset_pin_with_biometric",
+                    json!({ "newPin": NEW_PIN, "prompt": prompt() }),
+                );
+            }
+            demo.ok("lock", json!({}));
+        });
+        if resets {
+            assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+        } else {
+            assert_eq!(code(&by_biometric().unwrap_err()), "app.pin_destroyed");
+            assert!(!has_biometric_item(&store));
+        }
+    }
+}
+
 /// Where `demo` keeps the record of what was backed up.
 fn backup_record(demo: &Demo) -> std::path::PathBuf {
     let state = demo.handle().state::<AppState>();
@@ -2966,6 +3060,7 @@ fn a_wallet_is_not_imported_when_its_backup_record_cannot_be_saved() {
 fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    demo.behind_lock_gate();
     let facts = json!([{ "walletId": wallet, "state": "pending" }]);
     // Locked: the vault takes no secret.
     import(&demo, TYPED).unwrap_err();
@@ -2990,6 +3085,7 @@ fn an_import_that_is_refused_leaves_the_backup_record_as_it_was() {
 fn a_phone_wallet_without_a_backup_record_keeps_its_key_through_ten_wrong_pins() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    demo.behind_lock_gate();
     std::fs::remove_file(backup_record(&demo)).unwrap();
     assert_eq!(demo.ok("phrase_backups", json!({})), json!([]));
     assert_eq!(
@@ -4733,6 +4829,7 @@ fn a_lost_pin_key_gives_way_to_a_new_pin_while_the_wallet_is_open() {
     for with_dead_biometric in [false, true] {
         let (store, clock) = (FakeStore::new(), FakeClock::new());
         let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        demo.behind_lock_gate();
         unlock_pin(&demo, PIN).unwrap();
         assert!(!new_pin_due(&demo), "the PIN works");
         if with_dead_biometric {
@@ -4853,6 +4950,7 @@ fn a_new_pin_is_refused_wherever_an_open_app_is_not_enough() {
     // Locked: the vault holds no key to keep.
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    demo.behind_lock_gate();
     demo.ok("lock", json!({}));
     refused(&demo, &store, "app.restore_needed");
 }
@@ -5006,6 +5104,79 @@ fn a_new_pin_whose_vault_write_failed_stays_due_and_the_next_one_makes_it_good()
     assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
 }
 
+/// The same, and then the store loses the entry made for that new PIN too: a new PIN stays due, nothing
+/// sends the user to a restart, and the next try makes it good.
+#[test]
+fn a_new_pin_stays_due_when_the_entry_of_a_failed_one_is_lost_too() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.new_pin_unsaved", "{e}");
+    let seals = pin_entries(&store);
+    (store.invalidated.lock().unwrap())
+        .extend(seals.into_iter().filter(|l| l.starts_with("dw-pin-")));
+    assert!(new_pin_due(&demo));
+    demo.err(
+        "pin_to_passphrase",
+        json!({ "pin": SHORT, "newPassphrase": "a long new passphrase" }),
+        "app.new_pin_unsaved",
+    );
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    assert!(!new_pin_due(&demo));
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, NEW_PIN).unwrap()["state"], "unlocked");
+}
+
+/// Once a new PIN is in force, the failed one before it counts no more: a passphrase wallet whose later
+/// vault write fails is offered no new PIN.
+#[test]
+fn a_failed_new_pin_is_forgotten_once_the_next_one_is_in_force() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), NEW_PIN).unwrap();
+    demo.ok(
+        "pin_to_passphrase",
+        json!({ "pin": NEW_PIN, "newPassphrase": "a long new passphrase" }),
+    );
+    let state = demo.handle().state::<AppState>();
+    let session = state.session_for_lock().expect("a session");
+    state.device.hold_unsettled(&session);
+    assert!(!new_pin_due(&demo));
+}
+
+/// A restore to a passphrase takes the place of the vault whose new PIN failed: its wallet is not taken
+/// for lost, and wallets can be added at once.
+#[test]
+fn a_failed_new_pin_is_forgotten_once_a_restore_replaced_its_vault() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, false);
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    std::fs::remove_dir(&blocker).unwrap();
+    demo.ok("lock", json!({}));
+    demo.ok(
+        "recover_with_mnemonic",
+        json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "newPassphrase": "a long new passphrase" }),
+    );
+    assert!(!new_pin_due(&demo));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+}
+
 /// Locked with the new PIN unsaved, the app has no key left to lose: a new session reads what the disk
 /// holds, and that is what a restart is for.
 #[test]
@@ -5098,6 +5269,568 @@ fn a_new_pin_whose_entry_the_store_does_not_keep_says_it_was_not_saved() {
         replace_pin(demo.caller(), SHORT).unwrap();
         assert!(!new_pin_due(&demo), "{entry}");
     }
+}
+
+/// Runs once the new slot has taken the index, at this device-bound write from now: no index is written
+/// any more, as on a full disk.
+fn no_index_is_written_from(demo: &Demo, store: &FakeStore, write: usize) -> std::path::PathBuf {
+    let blocker = session_dir(demo).join("pin-unlock.json.tmp");
+    let made = blocker.clone();
+    *store.after_bound_write.lock().unwrap() =
+        Some((write, Box::new(move || std::fs::create_dir(&made).unwrap())));
+    blocker
+}
+
+/// The new PIN could not be kept, and the index it had replaced can't be written back either: the open
+/// wallet still says that a new PIN is due, still shows its phrase, and takes no backup that only the
+/// lost PIN would open. The next try makes it good.
+#[test]
+fn a_new_pin_whose_way_back_fails_too_stays_due() {
+    let no_space = || DeviceStoreError::Failed("no space left".into());
+    for stage in ["store", "read back"] {
+        for phrase_first in [false, true] {
+            let why = format!("{stage}, phrase first: {phrase_first}");
+            let (store, clock) = (FakeStore::new(), FakeClock::new());
+            let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, false);
+            let state = demo.handle().state::<AppState>();
+            let session = tauri::async_runtime::block_on(state.session()).unwrap();
+            let bound = state.device.bound(session.data_dir().to_owned());
+            let id = session.vault().vault_id().unwrap();
+            // The attempt record is written first, then the seal.
+            let blocker = no_index_is_written_from(&demo, &store, 1);
+            let failures = match stage {
+                "store" => &store.bound_write_failures,
+                _ => &store.bound_failures,
+            };
+            (failures.lock().unwrap()).push_back(("dw-pin-".into(), no_space()));
+            let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+            assert_eq!(code(&e), "app.new_pin_unsaved", "{why}: {e}");
+            assert!(
+                !session_dir(&demo).join("pin-unlock.json").exists(),
+                "{why}"
+            );
+            assert!(new_pin_due(&demo), "{why}");
+            assert!(bound(&id), "{why}");
+            demo.err(
+                "backup_wallet",
+                json!({ "walletId": wallet, "fileName": "mine", "backupPassphrase": null }),
+                "app.device_protected_backup",
+            );
+            if phrase_first {
+                let shown = demo.ok(
+                    "reveal_lost_phrase",
+                    json!({ "walletId": wallet, "prompt": prompt() }),
+                );
+                assert_eq!(shown["phrase"], json!(mnemonic), "{why}");
+            }
+            std::fs::remove_dir(&blocker).unwrap();
+            replace_pin(demo.caller(), SHORT).unwrap();
+            assert!(!new_pin_due(&demo), "{why}");
+            demo.ok("lock", json!({}));
+            assert_eq!(
+                unlock_pin(&demo, SHORT).unwrap()["state"],
+                "unlocked",
+                "{why}"
+            );
+        }
+    }
+}
+
+/// "Use a passphrase" or "Add a passphrase" whose vault write failed, and then the phone loses the key:
+/// the slot marked for that change says nothing any more, and a new PIN is due all the same.
+#[test]
+fn a_key_lost_after_a_failed_passphrase_change_leaves_a_new_pin() {
+    for pin in [true, false] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let demo = if pin {
+            let (demo, ..) = pin_wallet_backed_up(&store, &clock, false);
+            unlock_pin(&demo, PIN).unwrap();
+            demo
+        } else {
+            let demo = phone(&store, &clock);
+            demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+            demo.ok("create_wallet", json!({ "wordCount": 12 }));
+            demo
+        };
+        let blocker = (session_dir(&demo).join(dw_vault::VAULT_DIR)).join("vault.dwv.tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        let (command, args) = if pin {
+            (
+                "pin_to_passphrase",
+                json!({ "pin": PIN, "newPassphrase": "correct horse battery" }),
+            )
+        } else {
+            (
+                "add_passphrase",
+                json!({ "newPassphrase": "correct horse battery", "prompt": prompt() }),
+            )
+        };
+        demo.call(command, args).unwrap_err();
+        assert!(
+            !new_pin_due(&demo),
+            "{command}: the phone still has the key"
+        );
+        let keys: Vec<String> = store.entries.lock().unwrap().keys().cloned().collect();
+        store.invalidated.lock().unwrap().extend(keys);
+        assert!(new_pin_due(&demo), "{command}");
+        std::fs::remove_dir(&blocker).unwrap();
+        replace_pin(demo.caller(), SHORT).unwrap();
+        demo.ok("lock", json!({}));
+        assert_eq!(
+            unlock_pin(&demo, SHORT).unwrap()["state"],
+            "unlocked",
+            "{command}"
+        );
+    }
+}
+
+/// A wallet behind the phone's lock whose backup record was damaged once: that says nothing of a PIN it
+/// never had, also after a new PIN's vault write failed.
+#[test]
+fn a_device_wallets_new_pin_stays_due_after_a_failed_try_whatever_the_record_said() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault_with_device", json!({ "prompt": prompt() }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    std::fs::write(backup_record(&demo), "{").unwrap();
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    let keys: Vec<String> = store.entries.lock().unwrap().keys().cloned().collect();
+    store.invalidated.lock().unwrap().extend(keys);
+    assert!(new_pin_due(&demo));
+    let blocker = (session_dir(&demo).join(dw_vault::VAULT_DIR)).join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert!(new_pin_due(&demo));
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap();
+    assert!(!new_pin_due(&demo));
+}
+
+/// "Use a passphrase" that changed the vault and left its marked PIN slot: a restore that then fails puts
+/// the mark back too, so the passphrase still opens the wallet once the PIN was refused.
+#[test]
+fn a_failed_restore_keeps_the_mark_that_lets_the_passphrase_in() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, dir, blocker, wallet, _) = set_a_pin_whose_commit_failed(&store, &clock);
+    std::fs::remove_dir(&blocker).unwrap();
+    use_a_passphrase_stopped_after_the_change(&demo, &dir, "new words");
+    demo.ok("lock", json!({}));
+    let before = std::fs::read(dir.join("pin-unlock.json")).unwrap();
+    demo.call(
+        "recover_with_pin",
+        json!({ "walletId": wallet, "mnemonic": TYPED, "bip39Passphrase": "", "pin": SHORT }),
+    )
+    .unwrap_err();
+    assert_eq!(std::fs::read(dir.join("pin-unlock.json")).unwrap(), before);
+    unlock_pin(&demo, PIN).unwrap_err();
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "new words" }))["state"],
+        "unlocked"
+    );
+}
+
+/// Locked in that state, the wallet says that its key is lost, and asks for no passphrase nobody has.
+#[test]
+fn locked_after_a_failed_way_back_the_key_reads_as_lost() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = open_with_a_lost_key(&store, &clock, false);
+    no_index_is_written_from(&demo, &store, 1);
+    (store.bound_write_failures.lock().unwrap()).push_back((
+        "dw-pin-".into(),
+        DeviceStoreError::Failed("no space left".into()),
+    ));
+    replace_pin(demo.caller(), SHORT).unwrap_err();
+    demo.ok("lock", json!({}));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(
+        (&status["pin"], &status["keyLost"], &status["newPinDue"]),
+        (&json!(true), &json!(true), &Value::Null),
+        "{status}"
+    );
+}
+
+/// An index that can't be read leaves the phrase only. A restore that then fails, and can't put that
+/// index back, changes nothing of it: no wallet is added, and no new PIN takes the place of the phrase.
+#[test]
+fn a_failed_restore_that_cannot_put_back_an_unreadable_index_still_takes_the_phrase() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    std::fs::write(session_dir(&demo).join("pin-unlock.json"), "{").unwrap();
+    no_index_is_written_from(&demo, &store, 1);
+    (store.bound_write_failures.lock().unwrap()).push_back((
+        "dw-pin-".into(),
+        DeviceStoreError::Failed("no space left".into()),
+    ));
+    demo.call(
+        "recover_with_pin",
+        json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": SHORT }),
+    )
+    .unwrap_err();
+    assert!(!session_dir(&demo).join("pin-unlock.json").exists());
+    demo.err(
+        "create_wallet",
+        json!({ "wordCount": 12 }),
+        "app.restore_needed",
+    );
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["keyLost"], json!(true), "{status}");
+}
+
+/// A restore in the open wallet whose vault write failed, or landed and said it failed, leaves no dead
+/// end: a wallet never backed up takes a new PIN, which keeps every wallet of the open vault.
+#[test]
+fn a_restore_that_failed_in_the_open_wallet_leaves_a_new_pin() {
+    for (command, landed) in [
+        ("recover_with_pin", false),
+        ("recover_with_pin", true),
+        ("recover_with_device", false),
+        ("recover_with_device", true),
+    ] {
+        let why = format!("{command}, landed: {landed}");
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+        unlock_pin(&demo, PIN).unwrap();
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        lose_pin_key(&store);
+        let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+        let blocker = vault.join("vault.dwv.tmp");
+        if landed {
+            dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+        } else {
+            std::fs::create_dir(&blocker).unwrap();
+        }
+        let restore = json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": NEW_PIN, "prompt": prompt() });
+        demo.caller()(command, restore.clone()).expect_err(&why);
+        if !landed {
+            std::fs::remove_dir(&blocker).unwrap();
+        }
+        demo.err(command, restore, "app.new_pin_unsaved");
+        assert!(new_pin_due(&demo), "{why}");
+        replace_pin(demo.caller(), SHORT).expect(&why);
+        assert_eq!(
+            store.entries.lock().unwrap().len(),
+            2,
+            "{why}: a seal and its record"
+        );
+        demo.ok("close_network", json!({}));
+        demo.open();
+        let status = unlock_pin(&demo, SHORT).expect(&why);
+        assert_eq!(status["state"], "unlocked", "{why}");
+        assert_eq!(
+            status["walletsWithSecrets"].as_array().unwrap().len(),
+            2,
+            "{why}"
+        );
+    }
+}
+
+/// Every phrase is backed up: only then does such a restore ask for the restart that lets it through.
+/// While the phone can't say, a wallet nobody wrote down may still get its new PIN.
+#[test]
+fn a_restore_that_failed_names_a_restart_only_once_every_phrase_is_backed_up() {
+    for backed_up in [false, true] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, backed_up);
+        let blocker = session_dir(&demo)
+            .join(dw_vault::VAULT_DIR)
+            .join("vault.dwv.tmp");
+        std::fs::create_dir(&blocker).unwrap();
+        let restore = json!({ "walletId": wallet, "mnemonic": mnemonic, "bip39Passphrase": "", "pin": NEW_PIN });
+        demo.caller()("recover_with_pin", restore.clone()).unwrap_err();
+        std::fs::remove_dir(&blocker).unwrap();
+        store.set_unavailable(Some(DeviceUnavailableReason::NoHardware));
+        let refusal = if backed_up {
+            "app.device_unlock_restart"
+        } else {
+            "app.restore_needed"
+        };
+        demo.err("recover_with_pin", restore, refusal);
+        store.set_unavailable(None);
+        assert_eq!(new_pin_due(&demo), !backed_up);
+    }
+}
+
+fn show_phrase(
+    call: impl Fn(&str, Value) -> Result<Value, Value>,
+    wallet: &str,
+) -> Result<Value, Value> {
+    call(
+        "reveal_lost_phrase",
+        json!({ "walletId": wallet, "prompt": prompt() }),
+    )
+}
+
+/// Answers the check `revealed` came with; what the command says of saving it.
+fn write_down(demo: &Demo, revealed: &Value) -> Value {
+    let words: Vec<&str> = revealed["phrase"].as_str().unwrap().split(' ').collect();
+    let answers: Vec<&str> = (revealed["check"]["positions"].as_array().unwrap().iter())
+        .map(|p| words[p.as_u64().unwrap() as usize])
+        .collect();
+    demo.ok(
+        "confirm_phrase_backup",
+        json!({ "ticket": revealed["check"]["ticket"], "words": answers }),
+    )
+}
+
+fn backup_state(demo: &Demo) -> Value {
+    demo.ok("phrase_backups", json!({}))[0]["state"].clone()
+}
+
+/// The phone lost the key and nobody wrote the phrase down: the open wallet shows it behind the
+/// phone's own lock, asked each time, and that changes nothing kept anywhere.
+#[test]
+fn the_open_wallet_shows_an_unwritten_phrase_behind_the_phones_lock_each_time() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, false);
+    demo.behind_lock_gate();
+    let files = || {
+        let file = |name: &str| std::fs::read(session_dir(&demo).join(name)).ok();
+        (
+            file("pin-unlock.json"),
+            file("vault/vault.dwv"),
+            file("phrase-backup.json"),
+        )
+    };
+    let mut entries = pin_entries(&store);
+    entries.sort();
+    let before = files();
+    let prompts = store.prompt_count();
+    for asked in 1..=2 {
+        let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+        assert_eq!(revealed["phrase"], json!(mnemonic));
+        assert_eq!(store.prompt_count(), prompts + asked, "asked each time");
+    }
+    for (outcome, refusal) in [
+        (Outcome::Cancel, "app.device_unlock_cancelled"),
+        (Outcome::LockOut, "app.device_unlock_locked_out"),
+        (Outcome::Timeout, "app.device_unlock_timeout"),
+    ] {
+        store.then(outcome);
+        let e = show_phrase(demo.caller(), &wallet).unwrap_err();
+        assert_eq!(code(&e), refusal, "{e}");
+        assert!(!e.to_string().contains(&mnemonic));
+    }
+    let mut after = pin_entries(&store);
+    after.sort();
+    assert_eq!((after, files()), (entries, before));
+    assert!(new_pin_due(&demo));
+}
+
+/// Every other state keeps the phrase behind the PIN, with nothing asked.
+#[test]
+fn an_unwritten_phrase_stays_behind_the_pin_in_every_other_state() {
+    let refused = |demo: &Demo, store: &FakeStore, wallet: &str, why: &str| {
+        let prompts = store.prompt_count();
+        let e = show_phrase(demo.caller(), wallet).unwrap_err();
+        assert_eq!(code(&e), why, "{e}");
+        assert_eq!(store.prompt_count(), prompts, "nothing asked: {why}");
+    };
+    // The PIN works, and then its biometric item alone.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    refused(&demo, &store, &wallet, "app.pin_required");
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    lose_pin_key(&store);
+    refused(&demo, &store, &wallet, "app.pin_required");
+
+    // The tries were used up on a backed-up wallet.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    nine_wrong(&demo, &clock, &wallet);
+    reveal_grant(demo.caller(), &wallet, OTHER).unwrap_err();
+    refused(&demo, &store, &wallet, "app.restore_needed");
+    // Nor once its backup record is damaged and it reads as never backed up.
+    std::fs::write(backup_record(&demo), "{").unwrap();
+    refused(&demo, &store, &wallet, "app.restore_needed");
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    assert_eq!(backup_state(&demo), json!("pending"));
+    refused(&demo, &store, &wallet, "app.restore_needed");
+
+    // The key is lost, and the phrase is backed up.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, true);
+    refused(&demo, &store, &wallet, "app.restore_needed");
+
+    // Another wallet's phrase is not backed up; this one's is.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    let other = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    back_up(&demo, &wallet, &mnemonic);
+    lose_pin_key(&store);
+    refused(&demo, &store, &wallet, "app.pin_required");
+    let revealed = show_phrase(demo.caller(), other["walletId"].as_str().unwrap()).unwrap();
+    assert_eq!(revealed["phrase"], other["mnemonic"]);
+
+    // Locked, or a phone whose lock can't be asked.
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
+    for reason in [
+        DeviceUnavailableReason::OsTooOld,
+        DeviceUnavailableReason::NoHardware,
+    ] {
+        store.set_unavailable(Some(reason));
+        refused(&demo, &store, &wallet, "app.restore_needed");
+    }
+    store.set_unavailable(None);
+    demo.behind_lock_gate();
+    demo.ok("lock", json!({}));
+    refused(&demo, &store, &wallet, "app.restore_needed");
+}
+
+/// A phone with no lock left to ask: the rule of a new PIN, no looser.
+#[test]
+fn an_unwritten_phrase_asks_the_phones_lock_only_where_there_is_one() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = open_with_a_lost_key(&store, &clock, false);
+    store.set_unavailable(Some(DeviceUnavailableReason::NoSecureLockScreen));
+    let prompts = store.prompt_count();
+    assert!(new_pin_due(&demo));
+    let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+    assert_eq!(revealed["phrase"], json!(mnemonic));
+    assert_eq!(store.prompt_count(), prompts);
+}
+
+/// The answer goes by what holds once the phone's lock answered, not by what held when it was asked.
+#[test]
+fn an_unwritten_phrase_goes_by_what_holds_once_the_phones_lock_answered() {
+    for locked in [false, true] {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
+        let prompts = store.prompt_count();
+        let open = store.hold_prompt();
+        let call = demo.caller();
+        let state = demo.handle().state::<AppState>();
+        std::thread::scope(|s| {
+            let shown = s.spawn(|| show_phrase(call, &wallet));
+            eventually(|| store.prompt_count() > prompts);
+            if locked {
+                let session = tauri::async_runtime::block_on(state.session()).unwrap();
+                drop(session.vault().lock());
+            } else {
+                let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+                crate::phrase_backup::record(
+                    &session_dir(&demo),
+                    &wallet,
+                    crate::phrase_backup::PhraseBackup::Verified,
+                    &limit,
+                )
+                .unwrap();
+            }
+            drop(open);
+            let e = shown.join().unwrap().unwrap_err();
+            assert_eq!(code(&e), "app.restore_needed", "locked: {locked}: {e}");
+        });
+    }
+}
+
+/// Written down, it is shown no more, and the new PIN stays offered: until that PIN is in force, and
+/// for no key lost after it.
+#[test]
+fn a_phrase_written_down_in_the_open_wallet_counts_and_leaves_the_new_pin_offered() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
+    let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+    assert_eq!(write_down(&demo, &revealed), json!(true), "saved");
+    assert_eq!(backup_state(&demo), json!("verified"));
+    assert!(new_pin_due(&demo), "stays offered");
+    let prompts = store.prompt_count();
+    let e = show_phrase(demo.caller(), &wallet).unwrap_err();
+    assert_eq!(code(&e), "app.pin_required", "{e}");
+    assert_eq!(store.prompt_count(), prompts);
+    // Also after a try that could not be saved.
+    let blocker = session_dir(&demo)
+        .join(dw_vault::VAULT_DIR)
+        .join("vault.dwv.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let e = replace_pin(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.new_pin_unsaved", "{e}");
+    assert!(new_pin_due(&demo), "stays offered");
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap();
+    assert!(!new_pin_due(&demo));
+    // The new PIN's key goes too. This time the phrase was backed up before that.
+    let old = store.invalidated.lock().unwrap().clone();
+    let seal = (pin_entries(&store).into_iter())
+        .find(|l| l.starts_with("dw-pin-") && !old.contains(l))
+        .unwrap();
+    store.invalidated.lock().unwrap().push(seal);
+    assert!(!new_pin_due(&demo));
+    let e = replace_pin(demo.caller(), OTHER).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
+}
+
+/// An approval the biometric item gave shows the phone had a way in after all: the offer kept for the
+/// written-down phrase is over, and a key lost later is judged anew.
+#[test]
+fn an_approval_ends_the_new_pin_kept_for_a_written_down_phrase() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    lose_pin_key(&store);
+    let item = (store.entries.lock().unwrap().keys())
+        .find(|l| l.starts_with("dw-biounlock-pin-"))
+        .unwrap()
+        .clone();
+    store.invalidated.lock().unwrap().push(item.clone());
+    let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+    write_down(&demo, &revealed);
+    assert!(new_pin_due(&demo));
+    // The store finds the item again, and it approves a payment.
+    store.invalidated.lock().unwrap().retain(|l| *l != item);
+    demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "spend", "maxDuffs": 1 }, "walletId": wallet, "credential": { "kind": "biometric", "prompt": prompt() } }),
+    );
+    store.invalidated.lock().unwrap().push(item);
+    assert!(!new_pin_due(&demo));
+}
+
+/// Shown and not written down, the phrase changes nothing: a damaged record still takes it.
+#[test]
+fn a_phrase_only_shown_keeps_no_new_pin_past_a_damaged_record() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
+    show_phrase(demo.caller(), &wallet).unwrap();
+    std::fs::write(backup_record(&demo), "{").unwrap();
+    assert!(!new_pin_due(&demo));
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    assert_eq!(backup_state(&demo), json!("pending"));
+    assert!(!new_pin_due(&demo));
+}
+
+/// On a full disk the phrase still counts as backed up, and the answer says it was not saved. The new
+/// PIN, set once there is room, saves it too.
+#[test]
+fn a_phrase_written_down_counts_though_the_phone_could_not_save_that() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = open_with_a_lost_key(&store, &clock, false);
+    let record = backup_record(&demo);
+    let saved = || std::fs::read_to_string(&record).unwrap();
+    let blocker = record.with_extension("json.tmp");
+    std::fs::create_dir(&blocker).unwrap();
+    let revealed = show_phrase(demo.caller(), &wallet).unwrap();
+    assert_eq!(write_down(&demo, &revealed), json!(false), "not saved");
+    assert!(!saved().contains("verified"), "{}", saved());
+    assert_eq!(backup_state(&demo), json!("verified"));
+    let e = show_phrase(demo.caller(), &wallet).unwrap_err();
+    assert_eq!(code(&e), "app.pin_required", "{e}");
+    assert!(new_pin_due(&demo), "stays offered");
+    std::fs::remove_dir(&blocker).unwrap();
+    replace_pin(demo.caller(), SHORT).unwrap();
+    assert!(saved().contains("verified"), "{}", saved());
 }
 
 /// The phone's lock refused, or the phrase backed up while its prompt was up: no new PIN.
