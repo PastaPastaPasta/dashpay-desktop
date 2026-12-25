@@ -216,8 +216,9 @@
 }
 
 /* Large text (C2-32): a value that does not fit beside its title goes under it, whole, on the row's
-   second line from the title's start, never cut (components/adaptive.tsx useRowFit); a row taller
-   than one line keeps its glyph on the title's first line. */
+   second line from the title's start, never cut (components/adaptive.tsx useRowFit): a name with
+   nowhere to break wraps inside the row. A row taller than one line keeps its glyph on the title's
+   first line. */
 [data-layout="compact"] :is(.ph-group, .more-group) .ph-item[data-value-under],
 [data-layout="compact"] .page-settings .settings-card .ph-item[data-value-under] {
   flex-wrap: wrap;
@@ -230,6 +231,7 @@
   flex: 1 0 100%;
   max-width: none;
   overflow: visible;
+  overflow-wrap: anywhere;
   text-align: start;
   white-space: normal;
 }
