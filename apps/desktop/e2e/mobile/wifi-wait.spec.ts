@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { expectLanguagesFit } from "../languageFit";
 import { expect, test, type Page } from "./base";
-import { openPhone, protectWallet, settle } from "./phone";
+import { fromMore, openPhone, protectWallet, settle } from "./phone";
 
 // What a phone says around "Wait for Wi-Fi" holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes a picture per language, as languages-fit.spec.ts does.
@@ -94,4 +94,42 @@ test("a restore on mobile data asks, waits, and Home starts it on a tap", async 
   await page.getByTestId("wifi-wait-now").tap();
   await expect(row).toHaveCount(0);
   expect(await page.evaluate(() => window.__dwFixture!.world.sync.running)).toBe(true);
+});
+
+test("a reset of the chain data on mobile data asks first, over its own question", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&metered=1");
+  const resets = () => page.evaluate(() => window.__dwFixture!.world.tools.resets);
+  const reset = async () => {
+    await page.getByTestId("repair-advanced").tap();
+    await page.getByTestId("repair-reset-chain").tap();
+    await page.getByTestId("repair-confirm-ok").tap();
+  };
+  await fromMore(page, "tools-repair");
+  await reset();
+  await page.getByTestId("restore-download").locator(".sheet-close").tap();
+  await settle(page);
+  expect(await resets()).toBe(0);
+  await reset();
+  await page.getByTestId("restore-download-wait").tap();
+  await expect(page.getByTestId("repair-outcome")).toContainText("It syncs again on Wi-Fi.");
+  expect(await resets()).toBe(1);
+});
+
+test("an import in Settings on mobile data asks before it begins", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&metered=1&unlock=passphrase");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-import-keys").tap();
+  await page.getByTestId("settings-keys-hdSeed").tap();
+  const keys = page.getByTestId("settings-keys-text");
+  await keys.fill("5e".repeat(64));
+  const imported = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => ["answer_wifi", "import_key_material", "wifi_import_ended"].includes(c)));
+  await page.getByTestId("settings-keys-import").tap();
+  await page.getByTestId("restore-download").locator(".sheet-close").tap();
+  await settle(page);
+  expect(await imported()).toEqual([]);
+  await expect(keys, "closed: still there to go on with").toHaveValue("5e".repeat(64));
+  await page.getByTestId("settings-keys-import").tap();
+  await page.getByTestId("restore-download-now").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+  expect(await imported()).toEqual(["answer_wifi", "import_key_material", "wifi_import_ended"]);
 });

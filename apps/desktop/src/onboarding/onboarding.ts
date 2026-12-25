@@ -13,6 +13,7 @@ import { forgetCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
+import { AnswerNotKept, downloadFailureText, LARGE_DOWNLOAD, type Download } from "../app/downloadAnswer";
 import { birthHeightFor, scanDownload } from "./birthHeight";
 import { LockModel } from "./lock";
 import { failureText, Model } from "./model";
@@ -73,12 +74,6 @@ type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createV
 
 /** A number in [0, 1) from the system's CSPRNG. */
 
-/** A download worth asking about on a connection that may charge for data. */
-const LARGE_DOWNLOAD = 100e6;
-
-/** The answer about the download could not be stored, so the import did not begin. */
-class AnswerNotKept extends Error {}
-
 /** Vault states that need the passphrase before a wallet can be added. */
 const NEEDS_UNLOCK: ReadonlySet<LockStateName> = new Set(["locked", "unlockedMixingOnly"]);
 
@@ -125,7 +120,7 @@ export class OnboardingModel extends Model {
   #coreCompatChosen = false;
   /** The restore waits for an answer: its download, in bytes at most, may cost the user on this connection. */
   download: number | null = null;
-  #downloadAnswer: "now" | "wait" | null = null;
+  #downloadAnswer: Download | null = null;
 
   /** A phone: a new wallet's backup can wait ("Later"), and a restore's biometric is the system
    * prompt itself, not a question first (it was just typed in full). */
@@ -604,7 +599,7 @@ export class OnboardingModel extends Model {
   }
 
   /** The answer: download now, or once the phone is on Wi-Fi. The restore goes on either way. */
-  async answerDownload(answer: "now" | "wait") {
+  async answerDownload(answer: Download) {
     this.download = null;
     this.#downloadAnswer = answer;
     this.changed();
@@ -806,7 +801,7 @@ export class OnboardingModel extends Model {
         this.vaultState = "locked";
         await this.#askUnlock("finish");
       } else {
-        this.failure = this.flow === "hardware" && hasCode(e, "wallet_already_exists") ? t("onboarding.hardware.errors.alreadyAdded") : e instanceof AnswerNotKept ? t("onboarding.download.notKept") : failureText(e);
+        this.failure = this.flow === "hardware" && hasCode(e, "wallet_already_exists") ? t("onboarding.hardware.errors.alreadyAdded") : downloadFailureText(e);
         this.#go("failed");
       }
     }

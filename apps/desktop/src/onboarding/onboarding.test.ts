@@ -1066,7 +1066,7 @@ describe("a restore's large download", () => {
     await full.model.finishRestore();
     await full.model.answerDownload("wait");
     expect([full.model.step, full.world.imports.length, full.ended.mock.calls]).toEqual(["failed", 0, []]);
-    expect(full.model.failure).toBe("Your choice couldn't be saved, so nothing was restored. Try again.");
+    expect(full.model.failure).toBe("Your choice couldn't be saved, so nothing was done. Try again.");
     full.model.back();
     await full.model.finishRestore();
     expect(full.model.download).not.toBeNull();

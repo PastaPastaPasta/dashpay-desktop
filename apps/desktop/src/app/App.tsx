@@ -26,6 +26,7 @@ import { CompactTopBar, MoneySheet, TabBar } from "../components/compactShell";
 import { barSync } from "../format/syncItems";
 import { useCompact } from "./layout";
 import { usePageStack } from "./navigation";
+import { DownloadQuestion } from "../components/DownloadQuestion";
 import { showShellToast, ToastHost } from "../components/toast";
 import { useScanOpen } from "../components/scanOpen";
 import { TrezorPromptHost } from "../components/TrezorPrompt";
@@ -807,6 +808,7 @@ function Shell() {
           <UnlockSheet onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
+      <DownloadQuestion />
       {drawnDialog === "sync" && (
         <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
           <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />

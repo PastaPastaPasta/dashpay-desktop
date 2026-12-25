@@ -36,10 +36,10 @@ import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
 import { useStatusBarOver } from "../app/statusBar";
 import { DateField, dayLabel, dayText, parseDay } from "../components/DateField";
-import { downloadSize } from "../onboarding/birthHeight";
+import { DownloadSheet } from "../components/DownloadQuestion";
 import { DashMark } from "../components/icons/dashMark";
 import { VectorIcon } from "../components/icons/vector";
-import { focusIsLost, Sheet } from "../components/sheet";
+import { focusIsLost } from "../components/sheet";
 import { AdvancedDisclosure } from "../components/AdvancedDisclosure";
 import { SwitchInput } from "../components/adaptive";
 
@@ -1239,24 +1239,8 @@ function FirstUsed({ model }: { model: OnboardingModel }) {
 
 /** A large download over a connection that may charge for data: asked once, before it starts. */
 function AskDownload({ model }: { model: OnboardingModel }) {
-  const t = useT();
-  const { locale } = useBackend();
   if (model.download === null) return null;
-  return (
-    <Sheet title={t("onboarding.download.title")} width="small" testId="restore-download" onClose={() => model.dismissDownload()}>
-      <p className="sheet-text" data-testid="restore-download-text">
-        {t("onboarding.download.text", { size: downloadSize(model.download, locale) })}
-      </p>
-      <div className="sheet-actions">
-        <DashButton variant="tintedBlue" data-testid="restore-download-now" onClick={() => void model.answerDownload("now")}>
-          {t("onboarding.download.now")}
-        </DashButton>
-        <DashButton variant="filledBlue" data-autofocus data-testid="restore-download-wait" onClick={() => void model.answerDownload("wait")}>
-          {t("onboarding.download.wait")}
-        </DashButton>
-      </div>
-    </Sheet>
-  );
+  return <DownloadSheet bytes={model.download} onAnswer={(answer) => void model.answerDownload(answer)} onClose={() => model.dismissDownload()} />;
 }
 
 /** Today on this device's calendar, as a date field's value. */

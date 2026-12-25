@@ -8,6 +8,7 @@ import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { noteKeepFileRead } from "../../app/keepFile";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
+import { downloadFailureText, withDownloadAnswer } from "../../app/downloadAnswer";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { CaptureGuard, ui, useSecretScreen, useUi } from "../../app/ui";
 import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
@@ -530,9 +531,17 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
           className="secret-form"
           onSubmit={(e) => {
             e.preventDefault();
-            const p = passphrase;
-            setPassphrase("");
-            void model.run(plan.passphrase ? p : null, name);
+            const p = plan.passphrase ? passphrase : null;
+            const problem = model.problem(p, name);
+            if (problem) {
+              setPassphrase("");
+              return model.refuse(problem);
+            }
+            void withDownloadAnswer(backend, true, async () => {
+              setPassphrase("");
+              await model.run(p, name);
+              return !!model.done?.walletIds.length;
+            }).catch((e: unknown) => model.refuse(downloadFailureText(e)));
           }}
         >
           <p className="sheet-text" data-testid="settings-import-kind">
@@ -623,8 +632,16 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
           onSubmit={(e) => {
             e.preventDefault();
             const raw = text;
-            setText("");
-            void model.run(kind, raw, name);
+            const problem = model.problem(kind, raw, name);
+            if (problem) {
+              setText("");
+              return model.refuse(problem);
+            }
+            void withDownloadAnswer(backend, true, async () => {
+              setText("");
+              await model.run(kind, raw, name);
+              return model.done !== null;
+            }).catch((e: unknown) => model.refuse(downloadFailureText(e)));
           }}
         >
           <div className="segmented" role="group" aria-label={t("settings.backups.keyKindGroup")}>

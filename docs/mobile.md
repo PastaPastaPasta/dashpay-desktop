@@ -790,9 +790,11 @@ A phone that sleeps suspends the app, and a scan of the whole chain (about
 
 ### Waiting for Wi-Fi
 
-Before a restore that would download 100 MB or more on a connection that may
-charge for it, a phone asks once: "Wait for Wi-Fi" or "Download now". Without a
-connection it waits unasked, as the next one may charge.
+Before a restore, an import in Settings or a reset of the chain data that would
+download 100 MB or more on a connection that may charge for it, a phone asks once:
+"Wait for Wi-Fi" or "Download now" (`app/downloadAnswer.ts`; the first screens ask
+in `onboarding.ts`). Closing the question does nothing. Without a connection it waits
+unasked, as the next one may charge.
 
 - **One owner.** `sync_owner` alone starts and stops SPV: a launch, a network
   switch, Repair's reset, the user's answers and the looks at the connection only

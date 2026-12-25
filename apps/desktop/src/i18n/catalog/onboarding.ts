@@ -262,14 +262,15 @@ export const onboarding = {
     words: "Words",
     mistake: "Wrong word. Try again.",
   },
-  /** Before a restore's download over mobile data or another connection that may charge for it. */
+  /** Before a restore, an import or a reset of the chain data whose download is large, over mobile data or another
+   * connection that may charge for it. */
   download: {
     title: "Wait for Wi-Fi?",
-    text: "Restoring may download up to {size}. Your connection may charge for data.",
+    text: "This may download up to {size}. Your connection may charge for data.",
     now: "Download now",
     wait: "Wait for Wi-Fi",
-    /** The choice could not be stored, so the restore did not begin. */
-    notKept: "Your choice couldn't be saved, so nothing was restored. Try again.",
+    /** The choice could not be stored, so the restore, import or reset did not begin. */
+    notKept: "Your choice couldn't be saved, so nothing was done. Try again.",
   },
   options: {
     custom: "Advanced options (customized)",

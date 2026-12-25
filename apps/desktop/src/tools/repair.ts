@@ -11,6 +11,7 @@ import { resetSyncProgress } from "../api/syncDisplay";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { birthHeightFor, checkpointTime, SAFETY_MARGIN_SECS } from "../onboarding/birthHeight";
+import { downloadFailureText, withDownloadAnswer, type DownloadApi } from "../app/downloadAnswer";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
@@ -140,7 +141,7 @@ export function shieldBlockedText(b: ShieldRepairBlocked, spendsOff = false): st
 /** Copy for the engine's Repair refusals (the Swift `L10n.M2Errors`); `what` is the action refused,
  * when it changes the copy. */
 export function repairErrorText(e: unknown, what?: Confirmation): string {
-  if (!isAppError(e)) return failureText(e);
+  if (!isAppError(e)) return downloadFailureText(e);
   if (what === "dropUnconfirmed" && e.code === "rescan_in_progress") return t("tools.repair.removeUnconfirmed.catchingUp");
   switch (e.code) {
     case "spv_running":
@@ -264,21 +265,23 @@ export interface StuckTopUp {
   name: string | null;
 }
 
-export type ResyncApi = Pick<Backend, "resetChainData">;
+export type ResyncApi = Pick<Backend, "resetChainData"> & DownloadApi;
 
 /** "Reset chain data and resync" (D11), from Repair or Home's history-gap notice. The app stops the
- * sync for it and lets it go on after it, whatever the reset did and whether this page is still there. */
-export function resetChainAndResync(api: ResyncApi): Promise<void> {
+ * sync for it and lets it go on after it, whatever the reset did and whether this page is still there. A phone may
+ * ask first whether the download waits for Wi-Fi; `false`: that was closed, and nothing was reset. */
+export function resetChainAndResync(api: ResyncApi): Promise<boolean> {
   let reset = resets.get(api);
   if (!reset) {
-    reset = api.resetChainData().then(() => undefined).finally(() => resets.delete(api));
+    const go = () => api.resetChainData().then(() => true);
+    reset = withDownloadAnswer(api, false, go).finally(() => resets.delete(api));
     resets.set(api, reset);
   }
   return reset;
 }
 
 /** The reset under way per backend: Home and Repair asking at once share it. */
-const resets = new WeakMap<object, Promise<void>>();
+const resets = new WeakMap<object, Promise<boolean>>();
 
 /** A reset of `api`'s chain data runs: its own stop of sync is not a stopped sync to read for. */
 export const resetUnderway = (api: object): boolean => resets.has(api);
@@ -310,7 +313,7 @@ type Api = Pick<
   | "stuckShieldFundings"
   | "listWallets"
 > &
-  Partial<Pick<Backend, "syncWait">>;
+  DownloadApi;
 
 export class RepairModel extends Model {
   state: RepairState = { kind: "idle" };
@@ -429,7 +432,7 @@ export class RepairModel extends Model {
         if (dropped > 0) resetSyncProgress(this.api);
         return { kind: "done", text: RepairText.dropped(dropped) };
       }
-      await resetChainAndResync(this.api);
+      if (!(await resetChainAndResync(this.api))) return { kind: "idle" };
       const wait = await this.api.syncWait?.().catch(() => null);
       return { kind: "done", text: wait?.waits ? RepairText.resetWaits : RepairText.resetDone };
     }, what);
