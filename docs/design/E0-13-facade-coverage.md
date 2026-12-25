@@ -275,8 +275,10 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::avatars_dir` | dw-engine/src/session.rs | excluded (network): internal: avatars cross as bytes |
 | `NetworkSession::back_up_after_credential_change` | dw-engine/src/backup.rs | excluded (backup): internal: the credential commands call it once the old slots are gone |
 | `NetworkSession::backup_directory` | dw-engine/src/backup.rs | `backup_directory` |
+| `NetworkSession::backup_opens_with` | dw-engine/src/backup.rs | `share_backup` |
 | `NetworkSession::backup_policy` | dw-engine/src/backup.rs | `backup_policy` |
 | `NetworkSession::backup_wallet` | dw-engine/src/backup.rs | `backup_wallet` |
+| `NetworkSession::backups` | dw-engine/src/backup.rs | `backups` |
 | `NetworkSession::balances` | dw-engine/src/wallets.rs | `balance` |
 | `NetworkSession::begin_flow` | dw-engine/src/platform/flows.rs | `begin_flow` |
 | `NetworkSession::broadcast_psbt` | dw-engine/src/send/psbt.rs | `broadcast_psbt` |
@@ -608,6 +610,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::store_masternode_key` | dw-vault/src/vault/masternode.rs | excluded (vault): internal: reached through `Masternodes::attach_key`, which checks the key first (MG-03 D8, MG-01 D7) |
 | `Vault::store_wallet_secret` | dw-vault/src/vault.rs | excluded (vault): internal: `importWallet` and the backup restore store seeds, never the host directly |
 | `Vault::take_stashed_link` | dw-vault/src/vault/links.rs | excluded (vault): internal: reached through `NetworkSession::take_stashed_link` (`open_stashed_link`), which passes only the kinds it hands back |
+| `Vault::takes_current_passphrase` | dw-vault/src/vault/compat.rs | excluded (vault): internal: the engine's backup bookkeeping |
 | `Vault::unlock` | dw-vault/src/vault.rs | `selftest_unlock`, `unlock`, `unlock_for`, `unlock_mixing_only`, `unlock_with_device`, `unlock_with_pin` |
 | `Vault::unlock_device` | dw-vault/src/vault/device.rs | `quick_unlock` |
 | `Vault::unlock_quick` | dw-vault/src/vault.rs | `unlock_with_biometrics` |

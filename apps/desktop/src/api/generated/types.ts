@@ -3383,6 +3383,11 @@ export type OpenedNetwork = { network: NetworkInfo, lock: LockStatus,
 notice: StoreLine | null, };
 
 /**
+ * Which passphrase a backup takes on another device.
+ */
+export type OpensWithName = "today" | "own" | "earlier";
+
+/**
  * The operator's BLS public key: given, the keychain's, or the next unused.
  */
 export type OperatorChoice = { "kind": "given", publicKey: string, } | { "kind": "keychain", index: number, } | { "kind": "next_unused" };
@@ -4965,7 +4970,7 @@ dataBase64: string, };
 /**
  * How the share sheet closed, as far as the OS tells.
  */
-export type ShareOutcome = "saved" | "shared" | "cancelled";
+export type ShareOutcome = "saved" | "shared" | "failed" | "cancelled";
 
 export type ShareReturn = { shareIndex: number, amount: number, refundAddress: string | null, mine: boolean, };
 
@@ -5018,6 +5023,15 @@ operatorReward: number, earlyPeriodBlocks: number,
  * Duffs, as received.
  */
 earlyPenalty: number, };
+
+/**
+ * What became of a copy of a listed backup (`shareBackup`).
+ */
+export type SharedBackup = {
+/**
+ * As [`BackupSummary::shared`].
+ */
+shared: boolean | null, opensWith: OpensWithName, };
 
 export type SharedCapability = {
 /**

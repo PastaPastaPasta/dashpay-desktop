@@ -477,9 +477,29 @@ A wallet such a file or keys added without a recovery phrase: the page that ends
 the import says to keep them, and does not close before that is known. Home says
 it too until someone has closed that line (`src/app/keepFile.ts`), whatever opens
 the wallet: with a PIN or the phone's lock no backup file is made, and the
-automatic ones of a typed passphrase cannot be restored on the phone. The app keeps on
+automatic ones of a typed passphrase go with the app. The app keeps on
 the phone for which wallets it was closed, not for which it is owed, so an import
 that a lock, a link or the end of the app cut off owes it all the same.
+
+### Automatic backups
+
+Nobody reaches the app's folder on a phone, so Settings ▸ Backups opens each
+backup in it, automatic or of "Back up wallet" (`screens/settings/ListedBackups.tsx`): "Restore" for a wallet
+that is not in the app, and "Save a copy", which hands the file to the share
+sheet (`share_backup`, only while unlocked). Both take a path
+`backups` listed, a plain file in the session's own backup folder, and
+no other. With a PIN or the phone's lock the list holds the backups from before,
+if there are any; "Restore from a file" on the first screen lists them too, as
+they stay when the last wallet is removed and when everything is deleted. The
+question before deleting everything says so, and that they go with the app
+("Offload App" on an iPhone keeps them). Neither system puts them in a backup of
+the phone.
+
+An automatic backup follows the wallet's passphrase when that changes; one of
+"Back up wallet" keeps the one it was made under. A wrong one typed there never
+counts as a wrong unlock of a vault that opens with a PIN or the phone's lock.
+Versions up to 1.0.0 also made automatic backups under a PIN: nothing opens
+those, unless the same wallet takes a typed passphrase later, which they follow.
 
 ### Shared files
 
@@ -502,7 +522,8 @@ if left), dw-app reads it into memory and deletes it, and the plugin writes the
 sheet's copy into the same directory, which goes as above. Its report and a
 backup's carry what the sheet can tell (`shared`): `true` only for iOS's Save
 to Files, `false` when iOS's sheet was closed, and `null` for the rest: a
-completed Copy, Print, AirDrop or message on iOS, and everything on Android,
+completed Copy, Print, AirDrop or message and one that ended with an error on
+iOS, and everything on Android,
 whose chooser reports only a picked target, may hear of one late, and never
 whether the target kept the file. `false` on both when the sheet could not be
 shown. iOS names the activity (`ShareReply` in the plugin); UIKit has no
@@ -513,7 +534,9 @@ surely did not send says so and can be tried again. Only a backup surely saved
 (`true`) completes the backup reminder on a phone (the file stays in the app's
 backups either way); where the sheet can't tell, the backup's last screen asks
 whether it was saved: "I saved it" completes the
-reminder, "Try again" and its × leave it open.
+reminder, "Try again" and its × leave it open. "Save a copy" of a listed backup
+completes it only if today's passphrase opens the copy elsewhere, or if the
+wallet was just restored with the copy's own (`SharedBackup.opensWith`).
 
 A plaintext key export is shared without copy actions where the platform
 allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal
