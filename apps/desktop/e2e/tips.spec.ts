@@ -731,9 +731,9 @@ for (const theme of FUNCTIONAL_THEMES) {
 // they can pay, with the coins at hand and Review or its reason: never on one that leaves neither.
 test.describe("a username paid from chosen coins", () => {
   type Publishes = readonly Kind[];
-  /** mallory publishes `publishes`; the Shielded balance is as `shielded` says, the Platform balance holds some. */
-  async function start(page: Page, publishes: Publishes, shielded: "funded" | "empty" = "empty") {
-    await page.goto(fixtureUrl("dashpay-registered", "light"));
+  /** mallory publishes `publishes`; the Shielded balance is as `shielded` says, the Platform balance holds some, once it is read. */
+  async function start(page: Page, publishes: Publishes, shielded: "funded" | "empty" = "empty", platform: "read" | "loading" | "failed" = "read") {
+    await page.goto(fixtureUrl("dashpay-registered", "light", { read: "", loading: "&hold=platform_addresses", failed: "&fail=platform_addresses:feature" }[platform]));
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(
       ({ id, publishes, shielded }) => {
@@ -825,6 +825,17 @@ test.describe("a username paid from chosen coins", () => {
     await page.getByTestId("pay-amount").fill("0.01");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });
+
+  for (const read of ["loading", "failed"] as const)
+    test(`without a Dash address the coins start on the Shielded one ${read === "loading" ? "while the Platform balance is read" : "when the Platform balance can't be read"}`, async ({ page }) => {
+      await start(page, ["shielded", "platform"], "empty", read);
+      await page.getByTestId("coin-choice-selected").check();
+      await tick(page, 1);
+      await toMallory(page);
+      await startsOn(page, "shielded");
+      await page.getByTestId("pay-amount").fill("0.01");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    });
 
   // The Dash wallet pays a Shielded address too: a funded Shielded balance still decides that it is that one.
   test("held coins start on the Shielded address while the Shielded balance holds funds, with the coins and the reason", async ({ page }) => {

@@ -65,6 +65,24 @@ describe("which published address a payment to a username pays", () => {
         }
   });
 
+  it("with a balance picked waits only for one that could change the address", () => {
+    const kinds = ["core", "shielded", "platform"] as const;
+    for (const published of [1, 2, 3, 4, 5, 6, 7])
+      for (const picked of ["core", "mixed", "shielded", "platform"] as const)
+        for (let read = 0; read < 27; read++) {
+          const p = Object.fromEntries(kinds.map((k, i) => [k, published & (1 << i) ? all[k] : null])) as unknown as Published;
+          const seen = kinds.map((_, i) => [0, 5, undefined][Math.floor(read / 3 ** i) % 3]);
+          const ends = new Set([0, 1, 2, 3, 4, 5, 6, 7].map((funded) => startKind(p, Object.fromEntries(kinds.map((k, i) => [k, seen[i] ?? (funded & (1 << i) ? 5 : 0)])) as Record<(typeof kinds)[number], number>, picked)));
+          const kind = startKind(p, Object.fromEntries(kinds.map((k, i) => [k, seen[i]])) as Record<(typeof kinds)[number], number | undefined>, picked);
+          expect(kind, `${published} ${picked} ${seen}`).toBe(ends.size === 1 ? [...ends][0] : undefined);
+        }
+    // Chosen coins pay the Shielded address whatever the Platform balance holds.
+    expect(startKind({ ...all, core: null }, { core: 1, shielded: 0, platform: undefined }, "core")).toBe("shielded");
+    // Their Dash address is public: it is not taken before the Shielded balance is read.
+    expect(startKind(all, { core: 1, shielded: undefined, platform: 0 }, "core")).toBeUndefined();
+    expect(startKind(all, { core: 1, shielded: 5, platform: undefined }, "core")).toBe("shielded");
+  });
+
   it("nothing published is no payment by username", () => {
     expect(startKind(none, { core: 5, shielded: 5, platform: 5 })).toBeNull();
     expect(publishedKinds(none)).toEqual([]);

@@ -58,14 +58,13 @@ export const kindFrom = (source: Source, p: Published): TipKindName | null => (p
  * address that one can't pay in one payment, if they publish another it can: the form would have no Review. */
 export function startKind(p: Published, funds: Record<TipKindName, number | undefined>, picked: Source | null = null): TipKindName | null | undefined {
   const kinds = publishedKinds(p);
-  const start = (): TipKindName | null | undefined => {
-    for (const kind of kinds) {
-      if (funds[kind] === undefined) return undefined;
-      if (funds[kind]! > 0) return kind;
-    }
-    return kinds[0] ?? null;
-  };
-  const kind = start();
+  const kind = kinds.find((k) => funds[k] === undefined || funds[k]! > 0) ?? kinds[0] ?? null;
+  if (kind && funds[kind] === undefined) {
+    if (!picked) return undefined;
+    // Unread, but the balance picked may leave the same address whether that one holds funds or not.
+    const [held, empty] = [1, 0].map((duffs) => startKind(p, { ...funds, [kind]: duffs }, picked));
+    return held === empty ? held : undefined;
+  }
   if (!kind || !picked || PAYS[picked] === kind || (picked === "core" && kind === "shielded")) return kind;
   return kindFrom(picked, p) ?? kind;
 }
