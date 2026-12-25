@@ -459,6 +459,19 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("coins-done").click();
     await expect(chooser.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    // One of them is locked: the other, still unconfirmed, is no figure the lock could take.
+    const lock = (on: boolean) =>
+      page.evaluate((on) => {
+        const f = window.__dwFixture!;
+        const wallet = f.world.wallets[0];
+        Object.assign(wallet.coins.find((c) => c.amount === 19_698_287)!, { userLocked: on, spendable: !on });
+        f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+      }, on);
+    await lock(true);
+    await expect(page.getByTestId("pay-from-core-balance")).toHaveCount(0);
+    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    await lock(false);
+    await expect(page.getByTestId("pay-from-core-balance")).toContainText("0.39");
     // The wallet's coins are all spent while the list is open: it says so and lets the choice go.
     await chooser.getByTestId("coin-choose").click();
     const spend = (all: boolean) =>

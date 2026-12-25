@@ -104,7 +104,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0 && !gone) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  const problem = gone || chosen?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  const problem = gone || chosen?.unavailable.length || s?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
   // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (

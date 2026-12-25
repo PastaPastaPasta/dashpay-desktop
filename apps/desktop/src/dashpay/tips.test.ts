@@ -47,6 +47,24 @@ describe("which published address a payment to a username pays", () => {
     expect(startKind({ ...all, shielded: null }, { core: 5, shielded: undefined, platform: undefined })).toBe("core");
   });
 
+  it("starts on an address the balance picked already pays at once, whenever they publish one", () => {
+    const kinds = ["core", "shielded", "platform"] as const;
+    const pays = { core: ["core", "shielded"], mixed: ["core"], shielded: ["shielded"], platform: ["platform"] } as const;
+    for (const published of [1, 2, 3, 4, 5, 6, 7])
+      for (const funded of [0, 1, 2, 3, 4, 5, 6, 7])
+        for (const picked of ["core", "mixed", "shielded", "platform"] as const) {
+          const p = Object.fromEntries(kinds.map((k, i) => [k, published & (1 << i) ? all[k] : null])) as unknown as Published;
+          const funds = Object.fromEntries(kinds.map((k, i) => [k, funded & (1 << i) ? 5 : 0])) as Record<(typeof kinds)[number], number>;
+          const kind = startKind(p, funds, picked)!;
+          expect(p[kind], `${published} ${funded} ${picked}`).toBeTruthy();
+          const can = publishedKinds(p).some((k) => (pays[picked] as readonly string[]).includes(k));
+          expect((pays[picked] as readonly string[]).includes(kind), `${published} ${funded} ${picked}`).toBe(can);
+          // Where the picked balance pays it anyway, nothing else changes.
+          const before = startKind(p, funds)!;
+          if ((pays[picked] as readonly string[]).includes(before)) expect(kind).toBe(before);
+        }
+  });
+
   it("nothing published is no payment by username", () => {
     expect(startKind(none, { core: 5, shielded: 5, platform: 5 })).toBeNull();
     expect(publishedKinds(none)).toEqual([]);

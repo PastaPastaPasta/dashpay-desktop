@@ -401,26 +401,30 @@ export function useChosenSummary(walletId: string, keys: readonly string[], on =
     queryKey: ["coins", walletId, "chosen", keys] as const,
     queryFn: () => b.coinSelectionSummary(walletId, keys.map(outpointOf), true, [], null, { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS }),
     enabled: on && keys.length > 0,
+    retry: false,
   });
 }
 
-/** `useAvailable`, and whether its read failed (unread and failed both leave `duffs` undefined). Chosen coins one
- * of which the payment refuses have no most to send: the figure is then what the others hold, as in the coin list,
- * and none without another. */
-export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean): { duffs: number | undefined; failed: boolean } {
+/** `useAvailable`, and whether its read failed. Zero is a figure (chosen coins none of which can pay); `undefined`:
+ * none yet, or none at all. Chosen coins one of which the payment refuses have no most to send: the figure is then
+ * what the others hold, as in the coin list. Not for a payment to a Shielded address (`toShielded`), which takes
+ * other coins than that list counts. */
+export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean, toShielded = false): { duffs: number | undefined; failed: boolean } {
   const b = useBackend();
   const source = coinSource(advanced);
-  const none = advanced.coins === "selected" && advanced.selected.length === 0;
+  const picked = advanced.coins === "selected";
+  const none = picked && advanced.selected.length === 0;
   const available = useQuery({
     queryKey: [...keys.coinsAll(walletId), "available", source],
     queryFn: () => b.maxSpendable(walletId, source, feeMode(advanced) ?? feeMode(DEFAULT_ADVANCED)!),
     enabled: !none && !hold,
     retry: false,
   });
-  const chosen = useChosenSummary(walletId, advanced.selected, advanced.coins === "selected" && !hold).data;
+  const others = useChosenSummary(walletId, advanced.selected, picked && !toShielded && !hold).data;
   if (none) return { duffs: undefined, failed: false };
-  if (advanced.coins !== "selected" || (available.data !== undefined && !available.isError)) return { duffs: available.data, failed: available.isError };
-  return { duffs: chosen?.quantity ? chosen.amount : undefined, failed: available.isError };
+  const failed = available.isError;
+  if (!picked || (!failed && available.data !== undefined)) return { duffs: available.data, failed };
+  return { duffs: toShielded ? undefined : others?.amount, failed };
 }
 
 /** The draft's live estimate of `spec` and what its refusal says: on a field, or under the form

@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { IDENTITY } from "../../src/fixture/dashpay";
 import { openPhone, settle } from "./phone";
 
 // Send ▸ Options ▸ Advanced on a phone: three rows (Send with, Fee, Change address), each opening its
@@ -113,6 +114,61 @@ test("a chosen coin locked meanwhile counts neither in the list nor in the form'
   await expect(page.getByTestId("coin-choose")).toContainText(/1 coin · 2\.50/);
   await lock(false);
   await expect(page.getByTestId("coin-choose")).toContainText(/2 coins · 2\.69/);
+});
+
+// The Dash wallet can't pay their Platform address, though the Platform balance holds funds.
+test("a username paid from chosen coins that are all held opens the form on their Dash address, with the coins and the reason", async ({ page }, info) => {
+  const os = info.project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "dashpay-registered", "light", "", os);
+  await page.evaluate((id) => {
+    const w = window.__dwFixture!.world;
+    w.dashpay.tips![id] = { ...w.dashpay.tips![id], shielded: null };
+    w.pending.shielded!.balance = "0";
+  }, IDENTITY.mallory);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  const advanced = async () => {
+    await page.getByTestId("pay-options-fold").tap();
+    await page.getByTestId("pay-more-options-toggle").tap();
+  };
+  // Options and Advanced, the upper one first.
+  const closeSheets = async () => {
+    const close = page.locator('.sheet:not(:has([data-testid="pay-amount"])) .sheet-close');
+    for (let open = await close.count(); open > 0; open--) {
+      await close.last().tap();
+      await expect(close).toHaveCount(open - 1);
+    }
+  };
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await advanced();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  await page.getByTestId("coin-table").locator("input[type=checkbox]:enabled").first().check();
+  await page.getByTestId("coins-done").tap();
+  await expect(page.getByTestId("coins-sheet")).toHaveCount(0);
+  const hold = (on: boolean) =>
+    page.evaluate((on) => {
+      const f = window.__dwFixture!;
+      const wallet = f.world.wallets[0];
+      for (const coin of wallet.coins) Object.assign(coin, { userLocked: on, spendable: !on });
+      f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+    }, on);
+  await hold(true);
+  await expect(page.getByTestId("coin-choose")).toContainText(/0 coins/);
+  await closeSheets();
+  await page.getByTestId("pay-recipient-clear").tap();
+  await page.getByTestId("pay-address").fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+  await expect(page.getByTestId("pay-recipient-note")).toHaveText(/^@mallory receives this at a public Dash address/);
+  await page.getByTestId("pay-amount").fill("0.01");
+  await expect(page.getByTestId("pay-continue")).toBeVisible();
+  await expect(page.getByTestId("pay-continue")).toBeDisabled();
+  await expect(page.getByText("A selected coin is no longer available. Choose the coins again.").first()).toBeVisible();
+  await advanced();
+  await expect(page.getByTestId("coin-choose")).toContainText(/0 coins/);
+  await hold(false);
+  await expect(page.getByTestId("coin-choose")).toContainText(/1 coin/);
+  await closeSheets();
+  await expect(page.getByTestId("pay-continue")).toBeEnabled();
 });
 
 test("Choose coins sorts by amount from the phone sheet", async ({ page }) => {
