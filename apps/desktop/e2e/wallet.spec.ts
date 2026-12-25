@@ -684,6 +684,7 @@ test.describe("Pay", () => {
     test("the wallet's last coin is spent: the list keeps the reason, and Select none clears it", async ({ page }) => {
       await open(page);
       await world(page, (w) => void (w.wallets[0].coins = w.wallets[0].coins.filter((c) => c.amount === 19_698_287)));
+      await change(page, {});
       await fillPayment(page, PAYEE, "0.1");
       await openPaySection(page, "pay-more-options");
       await page.getByTestId("coin-choice-selected").check();

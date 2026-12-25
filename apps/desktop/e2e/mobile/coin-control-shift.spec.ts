@@ -121,9 +121,11 @@ test("a username paid from chosen coins that are all held opens the form on thei
   const os = info.project.name.startsWith("android") ? "android" : "ios";
   await openPhone(page, "dashpay-registered", "light", "", os);
   await page.evaluate((id) => {
-    const w = window.__dwFixture!.world;
+    const f = window.__dwFixture!;
+    const w = f.world;
     w.dashpay.tips![id] = { ...w.dashpay.tips![id], shielded: null };
     w.pending.shielded!.balance = "0";
+    f.emit({ kind: "platform", network: "testnet", walletId: w.wallets[0].summary.walletId, change: { domain: "shielded" } });
   }, IDENTITY.mallory);
   await page.getByTestId("tab-money").tap();
   await page.getByTestId("money-send").tap();

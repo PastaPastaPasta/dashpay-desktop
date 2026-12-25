@@ -737,11 +737,14 @@ test.describe("a username paid from chosen coins", () => {
     await page.getByTestId("toolbar").waitFor();
     await page.evaluate(
       ({ id, publishes, shielded }) => {
-        const w = window.__dwFixture!.world;
+        const f = window.__dwFixture!;
+        const w = f.world;
         const all = w.dashpay.tips![id];
         const kept = (kind: Kind) => (publishes.includes(kind) ? all[kind] : null);
         w.dashpay.tips![id] = { ...all, core: kept("core"), shielded: kept("shielded"), platform: kept("platform") };
         if (shielded === "empty") w.pending.shielded!.balance = "0";
+        // The page may have read it already.
+        f.emit({ kind: "platform", network: "testnet", walletId: w.wallets[0].summary.walletId, change: { domain: "shielded" } });
       },
       { id: IDENTITY.mallory, publishes, shielded },
     );
