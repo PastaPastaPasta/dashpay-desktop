@@ -22,6 +22,7 @@ import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/wa
 import { useT } from "../../i18n";
 import { UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
 import { failureText, useModel } from "../../onboarding/model";
+import { accountOf } from "../../onboarding/trezorPath";
 import { RemoveWalletModel, removeFundedKey, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
 import { Done, Hint, Problem, SettingsCard, useBackupsStay } from "./parts";
@@ -83,6 +84,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
               <WalletItem
                 key={row.walletId}
                 row={row}
+                network={network}
                 displayName={walletDisplayName(row)}
                 model={model}
                 onSheet={(kind) => setSheet({ kind, row })}
@@ -105,12 +107,14 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
 
 function WalletItem({
   row,
+  network,
   displayName,
   model,
   onSheet,
   onChanged,
 }: {
   row: WalletRow;
+  network: NetworkInfo;
   displayName: string;
   model: WalletsModel;
   onSheet: (kind: "rename" | "remove" | "xpub") => void;
@@ -120,6 +124,7 @@ function WalletItem({
   const id = useId();
   const testId = `settings-wallet-${row.walletId.slice(0, 8)}`;
   const busy = model.busy !== null;
+  const account = row.trezorPath === null ? null : accountOf(network.kind, row.trezorPath);
   const closeWallet = async () => {
     const closed = await model.close(row.walletId);
     if (ui.get().walletId === row.walletId && (closed || model.rows.some((w) => w.walletId === row.walletId && !w.loaded))) {
@@ -163,6 +168,11 @@ function WalletItem({
           </span>
         )}
         {row.watchOnly && <Chip tone="info">{t(row.trezor ? "onboarding.hardware.name" : "settings.wallets.watchOnly")}</Chip>}
+        {row.trezorPath && (
+          <span className="field-hint" data-testid={`${testId}-account`}>
+            {account !== null ? t("onboarding.hardware.accounts.named", { number: account }) : <bdi className="mono">{row.trezorPath}</bdi>}
+          </span>
+        )}
       </div>
       <RegularOnly>
         <span className="mono field-hint">{row.walletId}</span>
@@ -382,6 +392,7 @@ function RemoveWarning({ row, displayName, network, keepsBackups }: { row: Walle
   return (
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
+      <TrezorPathWarning row={row} network={network} />
       {keepsBackups !== false && (
         <p className="field-hint" data-testid="settings-remove-keeps">
           {t(keepsBackups === null ? "settings.wallets.backupsMayStay" : phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
@@ -389,6 +400,23 @@ function RemoveWarning({ row, displayName, network, keepsBackups }: { row: Walle
       )}
       <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
     </>
+  );
+}
+
+/** What a Trezor account past the first needs to be added again: removing the wallet forgets it. */
+function TrezorPathWarning({ row, network }: { row: WalletRow; network: NetworkInfo }) {
+  const t = useT();
+  if (!row.trezor) return null;
+  const account = row.trezorPath === null ? null : accountOf(network.kind, row.trezorPath);
+  if (account === 1) return null;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-trezor-path">
+      {row.trezorPath === null
+        ? t("settings.wallets.removeTrezorUnread")
+        : account !== null
+        ? t("settings.wallets.removeTrezorAccount", { number: account })
+        : t.rich("settings.wallets.removeTrezorPath", { path: <bdi className="mono">{row.trezorPath}</bdi> })}
+    </p>
   );
 }
 

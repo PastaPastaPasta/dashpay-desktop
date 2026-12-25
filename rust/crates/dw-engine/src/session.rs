@@ -576,8 +576,7 @@ pub struct NetworkSession {
     >,
     /// Wallet registrations and removals, one at a time (DEC-210 (3b)).
     pub(crate) wallet_lifecycle: WalletLifecycle,
-    pub(crate) pending_trezor:
-        Mutex<Option<(key_wallet::bip32::ExtendedPubKey, std::time::Instant)>>,
+    pub(crate) pending_trezor: Mutex<Option<(dw_hw::Account, std::time::Instant)>>,
     pub(crate) trezor_prompts: crate::trezor::Prompts,
     live: RwLock<Option<Live>>,
     pump: Mutex<Option<PumpTask>>,

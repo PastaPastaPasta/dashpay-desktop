@@ -47,6 +47,18 @@ describe("hardware onboarding", () => {
     expect(device.importTrezorAccount).not.toHaveBeenCalled();
   });
 
+  it("says what to do about a Trezor account DashPay already has", async () => {
+    const device = {
+      trezorAccount: vi.fn(async () => ({ xpub: "tpub", firstAddress: "address" })),
+      importTrezorAccount: vi.fn().mockRejectedValue(appError("wallet_already_exists")),
+    };
+    const model = new OnboardingModel(unlockedWorld(), "testnet", { device });
+    model.startHardware();
+    await model.connectHardware();
+    expect(model.step).toBe("failed");
+    expect(model.failure).toBe("This account is already in DashPay. If it's a watch-only wallet, remove it in Settings, then add it from your Trezor.");
+  });
+
   it("imports the public account once the device confirms the address", async () => {
     const world = unlockedWorld();
     const device = {
@@ -56,11 +68,38 @@ describe("hardware onboarding", () => {
     const model = new OnboardingModel(world, "testnet", { device });
     model.startHardware();
     await model.connectHardware();
+    expect(device.trezorAccount).toHaveBeenCalledWith("m/44'/1'/0'");
     expect(device.importTrezorAccount).toHaveBeenCalledWith("tpub");
     expect(model.walletId).toBe(NEXT_WALLET);
     expect(model.step).toBe("done");
     expect(model.account).toBeNull();
     expect(new OnboardingModel(world, "regtest", { device }).device).toBeUndefined();
+  });
+
+  it("asks the device for the account or path chosen, and for nothing while that is none", async () => {
+    const device = {
+      trezorAccount: vi.fn().mockRejectedValue({ code: "hardware", message: "", data: { kind: "hardware", reason: "forbiddenPath" } }),
+      importTrezorAccount: vi.fn(),
+    };
+    const model = new OnboardingModel(unlockedWorld(), "mainnet", { device });
+    model.startHardware();
+    model.setTrezorAccount({ trezorAccountText: "0" });
+    await model.connectHardware();
+    expect(model.trezorProblem).toBe("Enter an account number from 1 to 101.");
+    model.setTrezorAccount({ trezorBy: "path" });
+    expect(model.trezorProblem).toBeNull();
+    await model.connectHardware();
+    expect(model.trezorProblem).toContain("such as m/44'/5'/0'");
+    expect(device.trezorAccount).not.toHaveBeenCalled();
+
+    model.setTrezorAccount({ trezorPathText: "0h" });
+    await model.connectHardware();
+    expect(device.trezorAccount).toHaveBeenLastCalledWith("m/0'");
+    expect(model.failure).toContain("strict safety checks");
+    expect(model.trezorPathText).toBe("0h");
+    model.setTrezorAccount({ trezorBy: "account", trezorAccountText: "3" });
+    await model.connectHardware();
+    expect(device.trezorAccount).toHaveBeenLastCalledWith("m/44'/5'/2'");
   });
 });
 

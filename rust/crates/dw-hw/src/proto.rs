@@ -53,10 +53,12 @@ pub struct Features {
     pub firmware_corrupted: Option<bool>,
 }
 
-#[derive(Clone, Copy, PartialEq, Message)]
+#[derive(Clone, PartialEq, Message)]
 pub struct Failure {
     #[prost(uint32, optional, tag = "1")]
     pub code: Option<u32>,
+    #[prost(string, optional, tag = "2")]
+    pub message: Option<String>,
 }
 
 #[derive(Clone, Copy, PartialEq, Message)]
