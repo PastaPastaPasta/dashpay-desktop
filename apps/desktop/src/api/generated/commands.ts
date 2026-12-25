@@ -3275,6 +3275,9 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
  * `purchase`: the gift card payment a move to the Dash wallet is for.
+ * `purpose` of any other: what is not said is a payment, refused while
+ * the sync is not running (`platform.sync_not_ready`) before `grant` is
+ * used, as a gift card's is.
  */
 export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purchase: PurchaseIntent | null, purpose: MovePurposeName | null): Promise<ShieldedMoveOutcome> {
   return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purchase, purpose });
