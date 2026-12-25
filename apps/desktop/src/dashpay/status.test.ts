@@ -17,7 +17,7 @@ const inputs = (status: DashPayStatus | undefined, rest: Partial<StatusInputs> =
   registration: undefined,
   lock: "unlocked",
   syncPercent: null,
-  awaitsNetwork: false,
+  networkStopped: false,
   date: (secs) => `day ${secs}`,
   amount,
   discreet: false,
@@ -86,6 +86,7 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     const states: Record<StartupStatus, string> = {
       notRun: "notStarted",
       starting: "looking",
+      waitingForNetwork: "waitsForNetwork",
       ready: "looking",
       noIdentity: "looking",
       partialNoIdentity: "lookFailed",
@@ -99,14 +100,16 @@ describe("IOS-065 / AND-024 Home card: one per banner state", () => {
     expect(homeCard(inputs(startup("starting")))!.busy).toBe(true);
     expect(homeCard(inputs(startup("discoveryFailed")))!.tone).toBe("problem");
     // The engine looks again by itself where Platform left the start unanswered (DASHPAY §3.2).
-    const lines = (s: StartupStatus, awaitsNetwork = false) => homeCard(inputs(startup(s), { awaitsNetwork }));
+    const lines = (s: StartupStatus, networkStopped = false) => homeCard(inputs(startup(s), { networkStopped }));
+    const waits = { state: "waitsForNetwork", tone: "quiet", busy: false, title: COPY.looking.title, lines: ["Waiting for the Dash network"] };
+    for (const stopped of [false, true]) expect(lines("waitingForNetwork", stopped)).toMatchObject(waits);
     for (const s of ["discoveryFailed", "identityScanIncomplete", "partialNoIdentity"] as const) {
       expect(lines(s), s).toMatchObject({ title: COPY.lookFailed.title, lines: ["DashPay Desktop looks again shortly."] });
-      expect(lines(s, true), s).toMatchObject({ state: "waitsForNetwork", tone: "quiet", title: COPY.looking.title, lines: ["Waiting for the Dash network"] });
+      expect(lines(s, true), s).toMatchObject(waits);
     }
-    for (const awaits of [false, true]) {
-      expect(lines("partialAccountsPending", awaits)).toMatchObject({ state: "lookFailed", lines: [COPY.lookFailed.message] });
-      expect(lines("seedBindingUnverified", awaits)).toMatchObject({ state: "lookFailed", lines: [COPY.unverified.message] });
+    for (const stopped of [false, true]) {
+      expect(lines("partialAccountsPending", stopped)).toMatchObject({ state: "lookFailed", lines: [COPY.lookFailed.message] });
+      expect(lines("seedBindingUnverified", stopped)).toMatchObject({ state: "lookFailed", lines: [COPY.unverified.message] });
     }
     // A seed that does not match the identity's keys is not fixed by a restart.
     expect(homeCard(inputs(startup("seedBindingUnverified")))).toMatchObject({ title: COPY.unverified.title, lines: [COPY.unverified.message] });
@@ -554,6 +557,7 @@ describe("Home's DashPay row still being found", () => {
     expect(homeCardPending(inputs({ kind: "registering", draft: "reg-1" }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "contestPending", identity: "A", label: "alice", endsAt: null, votePollMs: null }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "identityUnsettled" }))).toBe(false);
+    expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "waitingForNetwork" }))).toBe(false);
     expect(homeCardPending(inputs({ kind: "startupIncomplete", startup: "notRun" }))).toBe(false);
     expect(homeCardPending(inputs(READY, { statusError: true, mainUnread: true }))).toBe(false);
   });

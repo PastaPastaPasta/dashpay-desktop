@@ -5,15 +5,15 @@
 // and Sync progress says why. A sync whose status was never read counts as syncing, and one whose
 // read failed as unread: neither is Synced.
 
-import type { DashPaySyncStatus, LockStateName, ShieldedSyncInfo, StartupStatus, SyncStatus } from "../api/generated/types";
+import type { DashPaySyncStatus, LockStateName, QuorumSource, ShieldedSyncInfo, StartupStatus, SyncStatus } from "../api/generated/types";
 import { scanShare, shieldedReceiveGate } from "../shielded/syncing";
 import { isSyncing, syncPercent, syncState } from "./sync";
 import { t } from "../i18n";
 
 export type SyncItemName = "core" | "platform" | "shielded";
 
-/** `done`; `syncing` (with a percent when known; also a status not read yet); `network`: it stopped
- * short before the Dash network had synced far enough for it; `incomplete`: it stopped short and
+/** `done`; `syncing` (with a percent when known; also a status not read yet); `network`: it waits for
+ * the Dash network to sync far enough for it; `incomplete`: it stopped short and
  * tries again later; `unread`: its status could not be read; `unlock`: it waits
  * for an unlock; `unlockFully`: for a full unlock, the wallet being unlocked for mixing only;
  * `watchOnly`: this wallet cannot run it; `offline` and `waiting`: the network's own (not running,
@@ -24,7 +24,7 @@ export interface SyncItem {
   name: SyncItemName;
   state: SyncItemState;
   percent: number | null;
-  /** `incomplete` for a pass that is tried again shortly, not one that waits for the next start. */
+  /** Left to a pass the session runs by itself, not to the next start. */
   pass?: boolean;
   reason?: string;
   /** Contacts whose accounts are still to be built: the session goes on with them. */
@@ -40,16 +40,20 @@ export function coreItem(sync: SyncStatus | undefined): SyncItem {
 }
 
 /** Platform's and Shielded's answers verify only against the masternode list, which needs the headers
- * (the engine's `masternodes_synced`). The look through the wallet's blocks after it holds neither. */
-export function awaitsMasternodes(sync: SyncStatus | undefined): boolean {
+ * (the engine's `masternodes_synced`). The look through the wallet's blocks after it holds neither.
+ * With quorum keys from the trusted service (`source`) they wait only for the network to run. */
+export function awaitsMasternodes(sync: SyncStatus | undefined, source?: QuorumSource): boolean {
   if (!sync?.running) return true;
+  if (source === "trusted") return false;
   return isSyncing(sync) && !(["headers", "masternodes"] as const).every((name) => sync.phases.some((p) => p.phase === name && p.done));
 }
 
-/** A Platform or Shielded item that stopped short before the network could verify it waits for the
- * network. A reason of its own, and the contacts left to set up, say more. */
-export function besideNetwork(sync: SyncStatus | undefined, i: SyncItem | null): SyncItem | null {
-  if (i?.state !== "incomplete" || i.reason !== undefined || i.contacts !== undefined || !awaitsMasternodes(sync)) return i;
+/** A Platform or Shielded item that stopped short, or whose pass has not ended, before the network
+ * could verify it waits for the network. A reason of its own, and the contacts left to set up, say
+ * more. */
+export function besideNetwork(sync: SyncStatus | undefined, i: SyncItem | null, source?: QuorumSource): SyncItem | null {
+  const short = i?.state === "incomplete" || (i?.state === "syncing" && i.pass === true);
+  if (!short || i.reason !== undefined || i.contacts !== undefined || !awaitsMasternodes(sync, source)) return i;
   return item(i.name, "network");
 }
 
@@ -82,13 +86,14 @@ export function platformItem(s: DashPaySyncStatus | null | undefined, failed = f
   if (s === undefined) return item("platform", failed ? "unread" : "syncing");
   if (!s.platformEnabled) return null;
   if (s.startup === "starting") return item("platform", "syncing");
+  if (s.startup === "waitingForNetwork") return item("platform", "network");
   const contacts = contactsItem(s, lock);
   const waits = contacts?.state === "unlock" || contacts?.state === "unlockFully";
   if (contacts && !waits) return contacts;
   if (PLATFORM_UNANSWERED.has(s.startup)) return { ...item("platform", "incomplete"), pass: true };
   // The recovery phrase on this device is not this wallet's: only the next start looks again.
   if (!contacts && s.startup === "seedBindingUnverified") return item("platform", "incomplete");
-  if (s.addresses === "pending") return item("platform", "syncing");
+  if (s.addresses === "pending") return { ...item("platform", "syncing"), pass: true };
   if (s.addresses === "failed") return { ...item("platform", "incomplete"), pass: true };
   // The bar does not wait on an unlock, so it comes after what would hide behind it.
   if (contacts) return contacts;
@@ -123,7 +128,8 @@ export function barSync(sync: SyncStatus | undefined, items: readonly (SyncItem 
   if (!sync.running) return { text: syncState(sync), percent: sync.checking?.percent ?? null, button: sync.checking ? "syncing" : "offline" };
   if (isSyncing(sync)) return { text: syncState(sync), percent: syncPercent(sync), button: "syncing" };
   const others = items.filter((i): i is SyncItem => i !== null && i.name !== "core");
-  const syncing = others.find((i) => i.state === "syncing");
+  // The network is up to date here: a status that still waits for it is a moment old.
+  const syncing = others.find((i) => i.state === "syncing" || i.state === "network");
   if (syncing) return { text: t(syncing.name === "platform" ? "shell.status.syncingPlatform" : "shell.status.syncingShielded"), percent: syncing.percent, button: "syncing" };
   const incomplete = others.find((i) => i.state === "incomplete" || i.state === "unread");
   if (incomplete?.state === "unread") return { text: t(incomplete.name === "platform" ? "shell.status.platformUnread" : "shell.status.shieldedUnread"), percent: null, button: "incomplete" };

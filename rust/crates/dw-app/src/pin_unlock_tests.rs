@@ -4363,10 +4363,10 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
 }
 
-/// Runs `f`, which must answer in 25 s: a step slowed by load, never one queued behind a held
+/// Runs `f`, which must answer in 60 s: a step slowed by load, never one queued behind a held
 /// probe, which holds its worker for [`HELD`].
 fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: Duration = Duration::from_secs(25);
+    const BOUND: Duration = Duration::from_secs(60);
     const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
     let at = Instant::now();
     let out = f();

@@ -719,7 +719,8 @@ close: cancel a running bring-up → quiesce the loops → stop SPV → manager.
 - **Startup status values.**
   - The library's 7 `WalletStartupStatus` variants: `Ready`, `NoIdentity`, `PartialNoIdentity`, `DiscoveryFailed`,
     `PartialAccountsPending`, `SeedBindingUnverified`, `IdentityScanIncomplete`.
-  - Plus our own `NotRun` and `Starting`.
+  - Plus our own `NotRun`, `Starting`, `IdentityUnsettled` (ran without keys; the first unlock runs it again) and
+    `WaitingForNetwork` (ended unanswered before masternode sync, which runs it again; strict trust only).
 
 ### 3.3 Keys, signer scopes, grants and leases
 

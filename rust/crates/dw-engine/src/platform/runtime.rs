@@ -1504,12 +1504,12 @@ impl NetworkSession {
         startup.read_only = read_only;
         // Strict trust: a look the bring-up could not answer before SPV runs
         // again at masternode sync (`supervise`); until then, while SPV runs
-        // or is starting, it is starting.
+        // or is starting, it waits for that.
         if self.trust.awaits_spv()
             && startup.startup.is_incomplete()
             && guard(&self.platform.supervisor).is_some()
         {
-            startup.startup = StartupStatus::Starting;
+            startup.startup = StartupStatus::WaitingForNetwork;
         }
         Ok(startup)
     }

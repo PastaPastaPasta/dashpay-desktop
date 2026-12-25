@@ -39,7 +39,7 @@ const inputs = (over: Partial<DashPayInfoInputs> = {}): DashPayInfoInputs => ({
   watchOnly: false,
   status: READY,
   sync: sync(),
-  awaitsNetwork: false,
+  networkStopped: false,
   syncError: null,
   quorumSource: undefined,
   trustedOnly: false,
@@ -117,8 +117,8 @@ describe("the card's state (D2)", () => {
         // n7: a pass does not look for the identity again.
         syncNow: { disabled: true, note: INFO_COPY.heldNoIdentityYet },
       });
-      // Before masternode sync nothing on Platform can be verified, so it waits.
-      const waits = dashpayInfo(inputs({ sync: sync({ startup }), status: { kind: "startupIncomplete", startup }, awaitsNetwork: true }));
+      // DashPay looks again only while the network runs, so it waits for that.
+      const waits = dashpayInfo(inputs({ sync: sync({ startup }), status: { kind: "startupIncomplete", startup }, networkStopped: true }));
       if (startup === "partialAccountsPending") expect(waits.state).toBe("failed");
       else {
         expect(waits, startup).toMatchObject({ state: "starting", tone: "neutral", headline: COPY.looking.title, line: "Waiting for the Dash network", syncNow: { disabled: true } });
@@ -157,6 +157,10 @@ describe("the card's state (D2)", () => {
       headline: COPY.unlockToLook.title,
       busy: false,
     });
+    // The engine's own word that it waits for the masternode list, whatever is read of the network.
+    const waiting = dashpayInfo(inputs({ sync: sync({ startup: "waitingForNetwork" }), status: { kind: "startupIncomplete", startup: "waitingForNetwork" } }));
+    expect(waiting).toMatchObject({ state: "starting", tone: "neutral", headline: COPY.looking.title, line: "Waiting for the Dash network", busy: false, syncNow: { disabled: true } });
+    expect(waiting.rows[0]).toEqual({ title: "Identity scan", value: "Waiting for the Dash network" });
     // BL-153 D16: an outcome read from a snapshot, no identity known yet.
     expect(stateOf({ sync: sync({ startup: "noIdentity" }), status: { kind: "startupIncomplete", startup: "noIdentity" } })).toBe("starting");
   });
@@ -178,6 +182,14 @@ describe("the card's state (D2)", () => {
       tone: "neutral",
       headline: INFO_COPY.startingUp,
       busy: true,
+      syncNow: { disabled: true, note: INFO_COPY.heldStartingUp },
+    });
+    expect(dashpayInfo(inputs({ sync: sync({ startup: "waitingForNetwork", loops: stopped }) }))).toMatchObject({
+      state: "starting",
+      tone: "neutral",
+      headline: INFO_COPY.startingUp,
+      line: "Waiting for the Dash network",
+      busy: false,
       syncNow: { disabled: true, note: INFO_COPY.heldStartingUp },
     });
     // Once its loops run, the card says what they verify.

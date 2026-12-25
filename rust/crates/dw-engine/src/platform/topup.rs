@@ -511,7 +511,7 @@ pub(crate) async fn top_up<L: TopUpLib>(
         .await;
     if let Some(wait) = lib.funding_hold() {
         if wait == RegistrationWait::Startup {
-            // Nothing else runs it again before the next start.
+            // Ask for a run now: the session's own next one can be minutes away.
             session.platform.retry_startup(wallet);
         }
         return Err(held(wait).into());

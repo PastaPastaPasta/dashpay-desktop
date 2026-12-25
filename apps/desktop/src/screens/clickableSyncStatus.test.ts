@@ -151,7 +151,7 @@ function waitingInputs(reason: "waitingForSync" | null = "waitingForSync"): Stat
     registration: undefined,
     lock: "unlocked",
     syncPercent: reason === "waitingForSync" ? 65.0 : null,
-    awaitsNetwork: false,
+    networkStopped: false,
     date: String,
     amount: (duffs) => `${duffs / 1e8} tDASH`,
     discreet: false,

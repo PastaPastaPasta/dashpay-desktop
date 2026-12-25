@@ -1777,8 +1777,9 @@ const SCENARIOS = {
     w.dashpay.addresses = "failed";
     return w;
   },
-  /** Platform's start stopped short while the Dash network, which it needs, still syncs. */
-  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }), sync: syncing() }),
+  /** Platform's start ended unanswered before the Dash network's masternode list: the engine runs it
+   * again once that is in, and says so (`dashpay_startup`). */
+  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "waitingForNetwork" }), sync: syncing() }),
   /** Shielded's sync status cannot be read: the bar says so, never Synced. */
   "shielded-sync-unread": (t) => {
     const w = base(t);

@@ -51,8 +51,8 @@ export interface DashPayInfoInputs {
   /** BL-153's status (the shell's query), `undefined` while unread or when it failed. */
   status: DashPayStatus | undefined;
   sync: DashPaySyncStatus | undefined;
-  /** The Dash network has not synced far enough for Platform's answers (format/syncItems.ts). */
-  awaitsNetwork: boolean;
+  /** The Dash network does not run, and DashPay looks again only while it does. */
+  networkStopped: boolean;
   /** Why the sync status (or the wallet list) could not be read, else `null`. */
   syncError: string | null;
   /** `quorum_source` (no wallet) or the sync status's own. */
@@ -158,6 +158,9 @@ export const STARTUP_TEXT: Readonly<Record<StartupStatus, { value: string; note?
   },
   get starting() {
     return { value: t("tools.dashpayInfo.startup.starting") };
+  },
+  get waitingForNetwork() {
+    return { value: t("shell.sync.items.network") };
   },
   get ready() {
     return { value: t("tools.dashpayInfo.startup.ready") };
@@ -266,8 +269,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     return card("error", "danger", INFO_COPY.error, { line: i.syncError });
   }
   const found = (i.status?.kind === "ready" || i.status?.kind === "contestPending") && NO_IDENTITY.has(s.startup);
-  const waits = !found && i.awaitsNetwork && PLATFORM_UNANSWERED.has(s.startup);
-  const verdict = waits ? { value: t("shell.sync.items.network") } : STARTUP_TEXT[found ? "ready" : s.startup];
+  const waits = s.startup === "waitingForNetwork" || (!found && i.networkStopped && PLATFORM_UNANSWERED.has(s.startup));
+  const verdict = STARTUP_TEXT[found ? "ready" : waits ? "waitingForNetwork" : s.startup];
   const pendingTitle = t("tools.dashpayInfo.pendingContacts");
   const rows: InfoRow[] = [
     { title: t("tools.dashpayInfo.identityScan"), ...verdict },
@@ -317,6 +320,8 @@ export function dashpayInfo(i: DashPayInfoInputs): DashPayInfo {
     });
   // D19: every launch runs the bring-ups before SPV and the loops start (bringup.rs `supervise`).
   if (!looping && s.startup === "starting") return at("starting", "neutral", INFO_COPY.startingUp, { busy: true, syncNow: held(INFO_COPY.heldStartingUp) });
+  if (!looping && s.startup === "waitingForNetwork")
+    return at("starting", "neutral", INFO_COPY.startingUp, { line: t("shell.sync.items.network"), syncNow: held(INFO_COPY.heldStartingUp) });
   // Sync now's note says why.
   if (!looping) return at("stopped", "neutral", INFO_COPY.stopped);
   if (s.quorumSource !== "spv") return at("degraded", "warning", degradedHeadline(s.quorumSource, i.trustedOnly));

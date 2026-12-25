@@ -5754,7 +5754,7 @@ nodeRunBy: string | null, };
 /**
  * The bring-up outcome.
  */
-export type StartupStatus = "notRun" | "starting" | "ready" | "noIdentity" | "partialNoIdentity" | "discoveryFailed" | "partialAccountsPending" | "seedBindingUnverified" | "identityScanIncomplete" | "identityUnsettled";
+export type StartupStatus = "notRun" | "starting" | "waitingForNetwork" | "ready" | "noIdentity" | "partialNoIdentity" | "discoveryFailed" | "partialAccountsPending" | "seedBindingUnverified" | "identityScanIncomplete" | "identityUnsettled";
 
 /**
  * A link in the stash, without its text.

@@ -3,7 +3,7 @@ import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { THEMES } from "../helpers";
 import { fromMore, horizontalOverflow, leaveAndReturn, openPhone, settle } from "./phone";
-import { enterPin, FIXTURE_PIN_DIGITS as SIX, FIXTURE_SHORT_PIN_DIGITS as FOUR } from "./pin";
+import { enterPin, FIXTURE_PIN_DIGITS as SIX, FIXTURE_SHORT_PIN_DIGITS as FOUR, refusedPin } from "./pin";
 
 // A PIN has six digits (the default) or four, or the wallet takes a passphrase: chosen wherever a
 // new PIN is typed (first run, restore, the reset, Security). Every pad that asks for the wallet's
@@ -121,8 +121,7 @@ for (const theme of THEMES)
       await lock(page);
       await expect(dots(page, "lock-pin")).toHaveCount(digits);
       expect(await seriousAxeViolations(page)).toEqual([]);
-      await enterPin(page, "lock-pin", wrong);
-      await expect(page.getByTestId("lock-pin-dots")).toHaveClass(/is-shaking/);
+      await refusedPin(page, "lock-pin", wrong);
       await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
       await enterPin(page, "lock-pin", pin.slice(0, -1));
       expect(await world<string>(page, "lock.state")).toBe("locked");
