@@ -75,7 +75,7 @@ function renderPage(opts: {
     registration: undefined,
     lock: "unlocked",
     syncPercent: null,
-    awaitsNetwork: false,
+    networkStopped: false,
     date: (secs) => `day ${secs}`,
     amount: (duffs) => `${duffs / 1e8} ${unitName}`,
     discreet: opts.discreet ?? false,

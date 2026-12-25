@@ -124,6 +124,7 @@ fn rules_without_an_identity_need_an_established_absence() {
     for startup in [
         StartupStatus::NotRun,
         StartupStatus::Starting,
+        StartupStatus::WaitingForNetwork,
         StartupStatus::PartialNoIdentity,
         StartupStatus::DiscoveryFailed,
         StartupStatus::IdentityUnsettled,

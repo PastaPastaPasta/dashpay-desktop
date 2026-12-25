@@ -2885,8 +2885,9 @@ fn a_new_install_never_latches_the_fallback() {
 
 /// Strict trust: the bring-up runs before SPV starts, when nothing on
 /// Platform can verify, so a restore's first look ends unanswered. Until
-/// masternode sync the status says DashPay is still starting, not that the
-/// look failed; masternode sync runs the bring-up again by itself, once.
+/// masternode sync the status says that DashPay waits for the network, not
+/// that the look failed; masternode sync runs the bring-up again by itself,
+/// once.
 #[test]
 fn masternode_sync_runs_an_unanswered_bring_up_again() {
     let dir = dw_testutil::private_tempdir();
@@ -2904,13 +2905,21 @@ fn masternode_sync_runs_an_unanswered_bring_up_again() {
             && s.platform.startup_of(&id).map(|s| s.startup)
                 == Some(StartupStatus::PartialNoIdentity)
     });
-    assert_eq!(startup(&s, id), StartupStatus::Starting);
+    assert_eq!(startup(&s, id), StartupStatus::WaitingForNetwork);
     assert_eq!(
         s.dashpay_status_of(id).unwrap(),
         crate::platform::DashPayStatus::StartupIncomplete {
-            startup: StartupStatus::Starting
+            startup: StartupStatus::WaitingForNetwork
         }
     );
+    assert_eq!(
+        s.dashpay(id).sync_status().unwrap().startup,
+        StartupStatus::WaitingForNetwork
+    );
+    // With the trusted service's quorum keys nothing waits for the list.
+    s.trust.set_trusted_only(true);
+    assert_eq!(startup(&s, id), StartupStatus::PartialNoIdentity);
+    s.trust.set_trusted_only(false);
     // The look was polled and is waiting for masternode sync.
     wait_until("the look waiting for sync", || {
         s.platform.look_awaits_sync.load(Ordering::SeqCst) > 0
@@ -3039,7 +3048,7 @@ fn a_restart_of_spv_in_the_session_runs_an_unanswered_bring_up_again() {
             && s.platform.startup_of(&id).map(|s| s.startup)
                 == Some(StartupStatus::PartialNoIdentity)
     });
-    assert_eq!(startup(&s, id), StartupStatus::Starting);
+    assert_eq!(startup(&s, id), StartupStatus::WaitingForNetwork);
     wait_until("the second run's look waiting for sync", || {
         s.platform.look_awaits_sync.load(Ordering::SeqCst) > awaited
     });

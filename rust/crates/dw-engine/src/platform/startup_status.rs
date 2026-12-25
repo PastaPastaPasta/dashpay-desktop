@@ -37,6 +37,7 @@ impl StartupStatus {
         match self {
             Self::NotRun => "not_run",
             Self::Starting => "starting",
+            Self::WaitingForNetwork => "waiting_for_network",
             Self::Ready => "ready",
             Self::NoIdentity => "no_identity",
             Self::PartialNoIdentity => "partial_no_identity",

@@ -3,7 +3,7 @@
 // a watch-only wallet) says why in Sync progress.
 
 import { describe, expect, it } from "vitest";
-import type { DashPaySyncStatus, ShieldedSyncInfo, SyncStatus } from "../api/generated/types";
+import type { DashPaySyncStatus, QuorumSource, ShieldedSyncInfo, SyncStatus } from "../api/generated/types";
 import { barSync, besideNetwork, coreItem, itemText, platformItem, shieldedItem, type SyncItem } from "./syncItems";
 import { percentText } from "./sync";
 
@@ -90,7 +90,7 @@ describe("the status bar", () => {
 
   it("lists Platform before Shielded, and the network before both", () => {
     const s = shielded({ established: false });
-    expect(bar(platform({ startup: "starting" }), s).text).toBe("Syncing Platform…");
+    for (const startup of ["starting", "waitingForNetwork"] as const) expect(bar(platform({ startup }), s)).toEqual({ text: "Syncing Platform…", percent: null, button: "syncing" });
     const behind = { ...caughtUp, caughtUp: false, phases: [{ phase: "headers" as const, currentHeight: 50, targetHeight: 100, done: false }] };
     expect(bar(platform({ startup: "starting" }), s, behind)).toEqual({ text: "Synchronizing with network…", percent: 50, button: "syncing" });
     expect(bar(platform(), s, { ...caughtUp, running: false })).toEqual({ text: "Not syncing", percent: null, button: "offline" });
@@ -265,7 +265,7 @@ describe("a sync the bar does not wait on", () => {
 });
 
 // Owner, 12-23: "didn't finish" beside a network at 82% reads as a fault, though Platform only waits for it.
-describe("a sync that stopped short while the Dash network still syncs", () => {
+describe("a sync while the Dash network still syncs", () => {
   const at = (headers: boolean, masternodes: boolean): SyncStatus => ({
     ...caughtUp,
     caughtUp: false,
@@ -275,7 +275,7 @@ describe("a sync that stopped short while the Dash network still syncs", () => {
       { phase: "filters", currentHeight: 50, targetHeight: 100, done: false },
     ],
   });
-  const beside = (i: SyncItem | null, sync: SyncStatus = at(true, false)) => besideNetwork(sync, i);
+  const beside = (i: SyncItem | null, sync: SyncStatus = at(true, false), source: QuorumSource = "spv") => besideNetwork(sync, i, source);
   const short = [
     ...(["discoveryFailed", "identityScanIncomplete", "partialNoIdentity", "seedBindingUnverified"] as const).map((startup) => platformItem(platform({ startup }))),
     platformItem(platform({ addresses: "failed" })),
@@ -286,6 +286,27 @@ describe("a sync that stopped short while the Dash network still syncs", () => {
     for (const i of short) {
       for (const sync of [at(true, false), at(false, true), { ...caughtUp, running: false }]) expect(row(beside(i, sync))).toBe("Waiting for the Dash network");
       expect(row(besideNetwork(undefined, i))).toBe("Waiting for the Dash network");
+    }
+  });
+
+  // What the engine reports for the whole of a normal first sync (`dashpay_startup`).
+  it("waits where the engine says that Platform does", () => {
+    const i = platformItem(platform({ startup: "waitingForNetwork" }));
+    expect(row(i)).toBe("Waiting for the Dash network");
+    for (const sync of [at(true, false), caughtUp]) expect(beside(i, sync)).toBe(i);
+  });
+
+  it("waits while the wallet's first Platform-address pass has not ended", () => {
+    const i = platformItem(platform({ addresses: "pending" }));
+    expect(row(beside(i))).toBe("Waiting for the Dash network");
+    expect(row(beside(i, at(true, true)))).toBe("Syncing…");
+  });
+
+  // Quorum keys from the trusted service only (developer setting): nothing waits for the list.
+  it("does not wait for the masternode list where it is not asked", () => {
+    for (const i of [...short, platformItem(platform({ addresses: "pending" }))]) {
+      expect(beside(i, at(false, false), "trusted")).toBe(i);
+      expect(row(beside(i, { ...caughtUp, running: false }, "trusted"))).toBe("Waiting for the Dash network");
     }
   });
 
