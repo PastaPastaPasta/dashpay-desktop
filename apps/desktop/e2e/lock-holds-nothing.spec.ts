@@ -8,7 +8,7 @@ import { PAYEE } from "./wallet";
 // over them, so the page's text and markup carry no balance, wallet name, history row, contact or
 // address until the unlock, and the renderer reads none of them meanwhile.
 
-const BALANCE = "32.04698287";
+const BALANCE = "32.04";
 
 /** What the renderer may ask the engine while locked: the window, the lock and its report, the menus. */
 const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "get_network_choice", "open_network", "lock_status", "device_unlock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
@@ -230,7 +230,7 @@ test("an unlock before the broadcast answers shows the payment being sent, then 
   await unlock(page);
   await expect(page.getByTestId("pay-sending")).toBeVisible();
   await expect(page.getByTestId("pay-sending").getByRole("button", { name: "Close", exact: true })).toBeFocused();
-  await expect(page.getByTestId("pay-sending")).toContainText("0.50000000");
+  await expect(page.getByTestId("pay-sending")).toContainText("0.50");
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();

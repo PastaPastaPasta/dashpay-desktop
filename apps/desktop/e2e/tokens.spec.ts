@@ -156,7 +156,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("token-send-amount").fill("100");
     await expect(problem).toHaveText("");
     await page.getByTestId("token-send-review").click();
-    await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.0002 tDASH");
     await expect(sheet).not.toContainText(/credit/i);
     expect(await seriousAxeViolations(page)).toEqual([]);
     await authorize(page, page.getByTestId("token-send-confirm"));
@@ -171,7 +171,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("token-send-amount").fill("25");
     await sheet.getByLabel("Public note (optional)").fill("Dinner");
     await page.getByTestId("token-send-review").click();
-    await expect(page.getByTestId("token-send-fee")).toContainText("0.00300000 tDASH");
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.003 tDASH");
     await expect(sheet).not.toContainText(/credit/i);
     await authorize(page, page.getByTestId("token-send-confirm"));
     await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "done");
@@ -195,7 +195,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("token-send-recipient").fill("tdash1" + "q9".repeat(36));
     await page.getByTestId("token-send-amount").fill("100");
     await page.getByTestId("token-send-review").click();
-    await expect(page.getByTestId("token-send-fee")).toContainText("0.00020000 tDASH");
+    await expect(page.getByTestId("token-send-fee")).toContainText("0.0002 tDASH");
     await authorize(page, page.getByTestId("token-send-confirm"));
     await expect(page.getByTestId("token-send-success")).toHaveAttribute("data-state", "pending");
     await expect(page.getByTestId("token-send-success")).toContainText("Don't send it again");

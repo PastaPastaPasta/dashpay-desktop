@@ -24,13 +24,13 @@ test.describe("payment toast privacy", () => {
     await open(page);
     await page.clock.pauseAt(new Date(start.getTime() + 60_000));
     await pay(page, 999_819);
-    await expect(page.locator(".toast")).toHaveText("Received 0.00999819 tDASH");
+    await expect(page.locator(".toast")).toHaveText("Received 0.0099 tDASH");
     await page.getByTestId("toolbar-discreet").click();
     await expect(page.locator(".toast")).toHaveText("Received a payment");
     expect(await toastText(page)).not.toContain("0.00999819");
     // And back: the toast is the same one, not a new announcement.
     await page.getByTestId("toolbar-discreet").click();
-    await expect(page.locator(".toast")).toHaveText("Received 0.00999819 tDASH");
+    await expect(page.locator(".toast")).toHaveText("Received 0.0099 tDASH");
     // It goes when its time is up, and not before.
     await page.clock.runFor(4000);
     await expect(page.locator(".toast")).toHaveCount(0);
@@ -39,7 +39,7 @@ test.describe("payment toast privacy", () => {
   test("a toast on screen is dismissed when the wallet locks", async ({ page }) => {
     await open(page);
     await pay(page, 999_819);
-    await expect(page.locator(".toast")).toHaveText("Received 0.00999819 tDASH");
+    await expect(page.locator(".toast")).toHaveText("Received 0.0099 tDASH");
     await page.getByTestId("toolbar-lock").click();
     await expect(page.getByTestId("lock-screen")).toBeVisible();
     // Read now, not retried: a retrying assertion would pass once the toast timed out by itself.
@@ -274,7 +274,7 @@ test.describe("Receive waits for the notice lookup", () => {
     await page.waitForTimeout(2500);
     await expect(address).toHaveText(first);
     await release.evaluate((f) => (f as unknown as () => void)());
-    await expect(page.getByTestId("receive-received")).toHaveText("✓ Received 0.00999819 tDASH");
+    await expect(page.getByTestId("receive-received")).toHaveText("✓ Received 0.0099 tDASH");
     await expect(address).toHaveText(first);
     await expect(address).not.toHaveText(first, { timeout: 8000 });
   });
@@ -304,7 +304,7 @@ test.describe("Pay's confirm sheet warns about fees", () => {
 
   test("22% of a small payment says so", async ({ page }) => {
     await review(page, "0.001");
-    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.000226");
     await expect(page.getByTestId("pay-confirm-fee-warning")).toHaveText("Fees are 22% of this amount.");
   });
 
@@ -317,7 +317,7 @@ test.describe("Pay's confirm sheet warns about fees", () => {
   test("with the fee subtracted it counts against what the payee receives", async ({ page }) => {
     await review(page, "0.001", true);
     // The payee gets 100,000 - 22,600 duffs: the fee is 29% of that.
-    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.00077400");
+    await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.000774");
     await expect(page.getByTestId("pay-confirm-fee-warning")).toHaveText("Fees are 29% of this amount.");
   });
 });

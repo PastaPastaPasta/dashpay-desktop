@@ -30,7 +30,7 @@ import { shortfall, type Shortfall } from "./model";
  * coin the move adds, and a refusal that names no fee leaves it out. All of it goes to the fee. */
 export const FEE_ROOM = 200_000;
 
-/** The most change, in duffs, a gift card payment gives to its fee (dw-engine `SMALL_CHANGE`). */
+/** The most change, in duffs, a gift card payment, a swap deposit or a payment request gives to its fee (dw-engine `SMALL_CHANGE`). */
 export const SMALL_CHANGE = 200_000;
 
 /** The engine's rate, in duffs (dw-engine `RECOMMENDED_FEE_PER_KB`; feeRate.test.ts holds the two together). */

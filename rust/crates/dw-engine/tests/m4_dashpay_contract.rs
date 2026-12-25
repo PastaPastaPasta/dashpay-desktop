@@ -453,6 +453,7 @@ const NOT_FACADE: &[&str] = &[
     "users.rs",
     "users_tests.rs",
     "withdrawal.rs",
+    "withdrawal_tests",
     "withdrawal_tests.rs",
 ];
 

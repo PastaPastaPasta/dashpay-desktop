@@ -9,7 +9,7 @@ import { useUi } from "../app/ui";
 import { useKeepsKeypad } from "../components/AmountInput";
 import { DashButton } from "../components/basics";
 import { useT } from "../i18n";
-import type { Display } from "../format/display";
+import { fieldAmount, type Display } from "../format/display";
 import { duffsToMinor, formatMinor, minorToDuffs, minorToPlain, minorUnits, parseFiat } from "../format/fiat";
 import { useBackend } from "../api/queries";
 import { FiatLine, useFiat } from "./rates";
@@ -43,8 +43,9 @@ export interface FiatEntry {
   note: string | null;
   /** `why`: the reason it is disabled, on the line `whyId` names (DEC-1058). */
   toggle: { shown: boolean; disabled: boolean; why: string | null; whyId: string; flip: () => void };
-  /** In fiat: the DASH the typed fiat converts to. */
+  /** In fiat: the DASH the typed fiat converts to, short, and every duff of it (its tooltip). */
   dash: string | null;
+  dashWhole: string | null;
   fiat: ReturnType<typeof useFiat>;
   discreet: boolean;
 }
@@ -94,7 +95,7 @@ export function useFiatEntry(shown: Display, amount: AmountText): FiatEntry {
   useEffect(() => {
     if (active && typed.current && fresh && fresh.currency === currency.current && fiatText.trim() !== "") {
       const duffs = convert(fiatText, fresh);
-      write(duffs === null ? "" : shown.full(duffs));
+      write(duffs === null ? "" : fieldAmount(shown, duffs));
     }
   }, [fresh?.price]);
 
@@ -116,7 +117,7 @@ export function useFiatEntry(shown: Display, amount: AmountText): FiatEntry {
     setFiatText(text);
     typed.current = true;
     const duffs = fresh && text.trim() !== "" ? convert(text, fresh) : null;
-    write(duffs === null ? "" : shown.full(duffs));
+    write(duffs === null ? "" : fieldAmount(shown, duffs));
   };
 
   const code = view?.rate?.currency ?? view?.settings.currency ?? null;
@@ -125,6 +126,7 @@ export function useFiatEntry(shown: Display, amount: AmountText): FiatEntry {
   // An amount whose duffs are past what a number holds exactly: never left as an empty DASH text.
   const tooLarge = typedAmount && !invalid && !!fresh && convert(fiatText, fresh) === null;
   const converted = active && fresh && !invalid && !tooLarge && typed.current ? convert(fiatText, fresh) : null;
+  const inDash = !active ? null : converted ?? (typeof amount.duffs === "number" && !typed.current ? amount.duffs : null);
   return {
     active,
     currency: code,
@@ -141,7 +143,8 @@ export function useFiatEntry(shown: Display, amount: AmountText): FiatEntry {
       whyId: `${id}-fiat-why`,
       flip,
     },
-    dash: active ? (converted !== null ? `${shown.full(converted)} ${shown.name}` : typeof amount.duffs === "number" && !typed.current ? `${shown.full(amount.duffs)} ${shown.name}` : null) : null,
+    dash: inDash === null ? null : shown.briefWithUnit(inDash),
+    dashWhole: inDash === null ? null : shown.withUnit(inDash),
     fiat,
     discreet,
   };
@@ -181,7 +184,7 @@ export function FiatSecondary({ entry, duffs, testId }: { entry: FiatEntry; duff
       {entry.active ? (
         entry.dash && (
           <span className="amount-secondary" data-testid={testId}>
-            <bdi dir="ltr">{entry.dash}</bdi>
+            <bdi dir="ltr" title={entry.dashWhole ?? undefined}>{entry.dash}</bdi>
           </span>
         )
       ) : typeof duffs === "number" && duffs > 0 ? (

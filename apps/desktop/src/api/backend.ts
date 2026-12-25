@@ -744,6 +744,8 @@ export interface Backend {
   openFile(purpose: FilePurpose): Promise<OpenedFile | null>;
   saveFileAs(purpose: FilePurpose, suggestedName: string, data: string): Promise<string | null>;
   chooseFilePath(purpose: FilePurpose, save: boolean, suggestedName: string | null): Promise<string | null>;
+  /** Deletes a phone's copy of a picked file: its import ended or was given up. */
+  forgetPickedFile(path: string): Promise<null>;
   // Governance (MG-09 over BL-232's binding; mg-engine §2). Reads answer `governance.not_synced`
   // until a run reached `synced`; the clock, the info and the sync state need only the tip.
   governanceSyncEnabled(): Promise<boolean>;
