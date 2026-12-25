@@ -340,6 +340,7 @@ function shieldedDenomination(credits: bigint): bigint {
 /** A Shielded-funded quote (registration.rs `shielded_plan`): nothing in duffs; the grant is the
  * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
+  if (s?.quoteFails) throw fail("platform.unavailable", "the Shielded balance could not be read");
   const { contested, credits } = shieldedNameCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
   const denomination = readiness.denomination === null ? 0n : BigInt(readiness.denomination);
@@ -392,9 +393,10 @@ export interface PlatformRegisterPlan {
 export type PlatformCreateOutcome = "registered" | "unknown" | "held" | "paidFailure" | "replanRefused";
 
 /** What a Shielded-funded identity create comes to (C-funding F12): proved, unknown (waits),
- * executed without the identity (`registration.refunded`), or its notes spent with no identity
- * (`registration.payment_consumed`). */
-export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed";
+ * executed without the identity (`registration.refunded`), its notes spent with no identity
+ * (`registration.payment_consumed`), or spent by another device's create, whose identity the
+ * wallet then finds, or does not (`registration.registered_elsewhere`). */
+export type ShieldedCreateOutcome = "registered" | "unknown" | "refunded" | "consumed" | "elsewhere" | "notFound";
 
 const short = (needed: bigint, available: bigint) =>
   fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(needed), available: String(available) });
@@ -582,6 +584,7 @@ function lookElsewhere(ctx: Ctx, walletId: string, dp: DashPayWorld) {
   const found = dp.elsewhere;
   if (found === undefined) return;
   if (found === "unreachable") throw fail("registration.identity_unchecked", "whether the wallet already has an identity could not be checked");
+  if (found === "notFound") throw fail("registration.registered_elsewhere", "another device registered with this wallet's notes, and its identity is not found");
   dp.elsewhere = undefined;
   if (found === "outOfReach") throw fail("registration.identity_out_of_reach", "the wallet's phrase has an identity this wallet cannot find");
   dp.identities = [found];
@@ -672,7 +675,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
    * that commits nothing until its create is named. */
   function startFromShielded(ctx: Ctx, walletId: string, request: RegistrationRequest, grantId: string, denomination: string): string {
     const { world } = ctx;
-    // Shielded-funded username registration remains separately gated on mainnet.
+    // Settings can turn a username paid from the Shielded balance off.
     if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
     const spendsOff = shieldedSpendsOff(world);
     if (spendsOff) throw spendsOff;
@@ -1070,12 +1073,18 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         Object.assign(row, { waiting: "paymentUnknown", fundsCommitted: true });
         break;
       }
-      if (outcome === "refunded" || outcome === "consumed") {
-        const code = outcome === "refunded" ? "registration.refunded" : "registration.payment_consumed";
+      if (outcome === "refunded" || outcome === "consumed" || outcome === "elsewhere" || outcome === "notFound") {
+        const code = { refunded: "registration.refunded", consumed: "registration.payment_consumed", elsewhere: "registration.registered_elsewhere", notFound: "registration.registered_elsewhere" }[outcome] as RegistrationFailure["code"];
+        if (outcome === "notFound") dp.elsewhere = "notFound";
+        if (outcome === "elsewhere") {
+          dp.identities = [createdIdentity(String(denomination - CREATE_CREDITS))];
+          ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
+        }
         const failure: RegistrationFailure = { phase: row.phase, code, retryable: false, needed: null, available: null };
         Object.assign(row, { phase: "failed", fundsCommitted: false, failure });
         end(ctx, walletId, dp, row, d);
-        settleStatus(dp);
+        if (outcome === "elsewhere") dp.status = { kind: "ready", main: dp.identities[0].identity };
+        else settleStatus(dp);
         break;
       }
       Object.assign(row, { phase: "identityRegistered", identity: NEW_IDENTITY, waiting: null, fundsCommitted: true });

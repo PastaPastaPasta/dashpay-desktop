@@ -7837,6 +7837,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.quote_changed",
   "registration.refunded",
   "registration.payment_consumed",
+  "registration.registered_elsewhere",
   "name.invalid",
   "name.taken",
   "name.contest_open",

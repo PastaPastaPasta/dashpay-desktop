@@ -8,7 +8,7 @@ import { QUERY_DEFAULTS } from "../../api/queryDefaults";
 import { BackendContext, keys } from "../../api/queries";
 import { IpcBackend } from "../../api/tauri";
 import { device } from "../../app/device";
-import { ui } from "../../app/ui";
+import { DEFAULT_PREFS, ui } from "../../app/ui";
 import { resetWizards, wizardFor } from "../../dashpay/wizard";
 import { installFixture } from "../../fixture";
 import { fundFor } from "../../platform/fund";
@@ -289,6 +289,43 @@ describe("F: a Platform read that failed says nothing about the balance", () => 
   });
 });
 
+describe("a Shielded read that failed says nothing about the balance", () => {
+  const failShielded = (app: ReturnType<typeof start>) => {
+    const quote = app.backend.registrationQuote.bind(app.backend);
+    app.backend.registrationQuote = async (id, request) => {
+      if (request.funding.kind === "shielded") throw appError("platform.unavailable");
+      return quote(id, request);
+    };
+    return () => (app.backend.registrationQuote = quote);
+  };
+
+  for (const network of [undefined, "mainnet"] as const)
+    it(`with none before it, no Dash is asked for, and the step says it was not read${network ? ", on mainnet" : ""}`, async () => {
+      const app = start("empty-activity", {}, "open", network);
+      failShielded(app);
+      const html = await app.settled();
+      expect(has(html, "join-create")).toBe(true);
+      expect(off(html, "join-create")).toBe(false);
+      for (const id of ["join-receive", "join-shortfall", "join-shielded-readiness"]) expect(has(html, id)).toBe(false);
+      app.step();
+      const step = await app.settled();
+      expect(kind(step)).toBe("sources");
+      expect(has(step, "pay-with-shielded")).toBe(true);
+      expect(has(step, "registration-receive")).toBe(false);
+      expect(off(step, "registration-next")).toBe(true);
+      expect(step).toContain("Dash Platform did not answer. Try again.");
+    });
+
+  it("with an answer before it, that one stands", async () => {
+    const app = start("empty-activity");
+    const before = await app.settled();
+    expect(has(before, "join-receive")).toBe(true);
+    failShielded(app);
+    await Promise.all(app.quotes().map((q) => q.fetch().catch(() => undefined)));
+    expect(app.page()).toBe(before);
+  });
+});
+
 describe("Platform can't be read until the Dash network has synced far enough to check its answers", () => {
   const unchecked = (app: ReturnType<typeof start>) => {
     const { status } = app.world.dashpay;
@@ -334,7 +371,10 @@ describe("Platform can't be read until the Dash network has synced far enough to
   });
 });
 
-describe("on mainnet, where only the Dash wallet pays, the payment step of a wallet still syncing", () => {
+describe.each([true, false])("on mainnet, where Platform cannot pay, with Shielded on: %s, the payment step of a wallet still syncing", (shieldedRegistration) => {
+  beforeEach(() => ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration } } } }));
+  afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
+
   const after = {
     "no Dash": { coins: [], username: "Add about 0.031 DASH to create a username.", identity: "You need at least 0.031 DASH to create this identity.", button: "registration-receive" },
     "Dash arriving": { coins: [coin(3_100_000, UNSEEN)], username: "Your Dash is arriving.", identity: "0.031 DASH is still confirming.", button: "registration-next" },
@@ -372,7 +412,8 @@ describe("on mainnet, where only the Dash wallet pays, the payment step of a wal
             const synced = await app.settled();
             const says = identityOnly ? line.identity : line.username;
             if (button === null) {
-              expect(["sources", "auto"]).toContain(kind(synced));
+              // A phone that asks for no name first pays from the Dash wallet by itself; else the step says to shield first.
+              expect(kind(synced)).toBe(phone && identityOnly ? "auto" : shieldedRegistration ? "tip" : "sources");
               expect(has(synced, "registration-receive")).toBe(false);
               return;
             }

@@ -55,8 +55,9 @@ export interface DashPayWorld {
    * logs the failure and goes on to the contest). */
   temporaryRefused?: boolean;
   /** An identity made elsewhere from this phrase, which the next start finds; `unreachable`: it
-   * cannot tell; `outOfReach`: it exists and is not found, said once (registration_look.rs). */
-  elsewhere?: IdentitySummary | "unreachable" | "outOfReach";
+   * cannot tell; `outOfReach`: it exists and is not found, said once; `notFound`: another device
+   * registered it with this wallet's notes, and every start is refused (registration_look.rs). */
+  elsewhere?: IdentitySummary | "unreachable" | "outOfReach" | "notFound";
   /** C-funding F3: each Platform-funded row's stored funding and plan, by draft. */
   platformPlans?: Record<string, PlatformRegisterPlan>;
   /** C-funding F10: what each next identity create from the Platform balance comes to, first
