@@ -214,6 +214,7 @@ jobs:
       - run: python3 -I ci/github/ios-swift-pins-test.py
       - run: python3 -I ci/github/release-checksums-test.py
       - run: ci/github/phone-candidate-issue-test.sh
+      - run: ci/release/cut-candidate-test.sh
 
   script-tests-macos:
     name: Release scripts (macOS Bash 3.2, Python, osslsigncode)

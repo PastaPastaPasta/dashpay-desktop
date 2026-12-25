@@ -10,14 +10,13 @@ import { expectOneReviewLayout } from "./reviewGeometry";
 const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const ADDRESS = "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf";
 
-// `binds`: the Total is what the authorisation binds (exact, or the grant's cap). Platform to Shielded's is not:
-// Platform meters its fee from what input 0 keeps with no cap, so the Total is an estimate, unmarked.
+// `binds`: the Total is what the authorisation binds (exact, or the grant's cap).
 const ROUTES = [
   { route: "coreToShielded", from: null, to: null, go: "shielded-go", amount: "0.5", binds: true },
   { route: "coreToPlatform", from: null, to: "platform", go: "platform-fund-go", amount: "0.5", binds: true },
   { route: "shieldedToCore", from: "shielded", to: "core", go: "shielded-go", amount: "0.5", binds: true },
   { route: "shieldedToPlatform", from: "shielded", to: "platform", go: "shielded-go", amount: "0.5", binds: true },
-  { route: "platformToShielded", from: "platform", to: "shielded", go: "platform-shield-go", amount: "0.1", binds: false },
+  { route: "platformToShielded", from: "platform", to: "shielded", go: "platform-shield-go", amount: "0.1", binds: true },
   { route: "platformToCore", from: "platform", to: "core", go: "platform-move-go", amount: "", binds: true },
 ] as const;
 

@@ -203,7 +203,7 @@ fn token_meta(
 /// The name of a document type or an index, with a sign for what can't be
 /// shown and for a cut.
 fn clean_doc_type(raw: &str) -> String {
-    let name = mark_unseen(raw);
+    let (name, _) = mark_unseen(raw);
     let mut shown: String = name
         .chars()
         .take(dw_uri::text::MAX_UNTRUSTED_TEXT_CHARS)
@@ -227,7 +227,7 @@ pub(super) fn text_rows(
     limit: usize,
     mono: bool,
 ) -> (Vec<SignField>, bool) {
-    let text = mark_unseen(raw);
+    let (text, unseen) = mark_unseen(raw);
     let total = text.chars().count();
     let count = total.min(limit);
     let mut rows = vec![field(
@@ -242,7 +242,7 @@ pub(super) fn text_rows(
             false,
         ));
     }
-    (rows, count == total && !text.contains('\u{FFFD}'))
+    (rows, count == total && !unseen)
 }
 
 pub(crate) fn purpose_name(purpose: Purpose) -> &'static str {
@@ -445,7 +445,7 @@ fn is_identifier_type(t: &DocumentPropertyType) -> bool {
 /// its brackets and quotes its text, so `["a, b"]` never reads as `["a", "b"]`.
 pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
     match value {
-        Value::Text(text) => mark_unseen(text),
+        Value::Text(text) => mark_unseen(text).0,
         Value::Identifier(bytes) | Value::Bytes32(bytes) if as_id => b58(&Identifier::new(*bytes)),
         Value::Bytes(bytes) if as_id && bytes.len() == 32 => {
             Identifier::from_bytes(bytes).map_or_else(|_| hex::encode(bytes), |id| b58(&id))
@@ -459,7 +459,7 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
                 .iter()
                 .map(|item| match item {
                     Value::Text(text) => {
-                        serde_json::to_string(&mark_unseen(text)).unwrap_or_default()
+                        serde_json::to_string(&mark_unseen(text).0).unwrap_or_default()
                     }
                     other => document_value_text(other, as_id),
                 })
@@ -468,7 +468,7 @@ pub(crate) fn document_value_text(value: &Value, as_id: bool) -> String {
         }
         other => {
             let raw = serde_json::to_string(other).unwrap_or_else(|_| format!("{other:?}"));
-            mark_unseen(&raw)
+            mark_unseen(&raw).0
         }
     }
 }

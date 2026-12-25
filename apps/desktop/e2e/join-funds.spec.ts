@@ -290,6 +290,36 @@ test("a Shielded balance that could not be read asks for no Dash, and is read ag
   await expect(page.getByTestId("registration-next")).toBeEnabled();
 });
 
+for (const [what, change, why] of [
+  ["not answered for", { quoteFails: true }, "Dash Platform did not answer. Try again."],
+  ["closed this session", { closed: "failed" }, "Shielded couldn't open"],
+] as const)
+  test(`a Shielded balance ${what} is named beside a Dash wallet that can pay, and nothing is picked`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-no-identity-mainnet", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate((c) => {
+      Object.assign(window.__dwFixture!.world.pending.shielded!, c);
+      return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
+    }, change);
+    await create(page).click();
+    await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText(why);
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await page.getByTestId("pay-with-core").getByRole("radio").check();
+    await expect(page.getByTestId("registration-next")).toBeEnabled();
+  });
+
+test("Shielded spends turned off read as a balance this build does not offer: the Dash wallet alone", async ({ page }) => {
+  await page.goto(fixtureUrl("dashpay-no-identity-mainnet", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.spendsAvailable = false;
+    return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
+  });
+  await create(page).click();
+  await expect(page.getByTestId("pay-with-core")).toBeVisible();
+  await expect(page.getByTestId("pay-with-shielded")).toHaveCount(0);
+});
+
 /** Platform, the only way to pay, is the user's pick; the pick moves nothing. */
 async function pickPlatform(page: Page) {
   const radio = page.getByTestId("pay-with-platform").getByRole("radio");

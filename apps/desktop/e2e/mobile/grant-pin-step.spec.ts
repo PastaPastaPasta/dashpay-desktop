@@ -823,9 +823,8 @@ test("a review read again with the same figures keeps its PIN step: what was typ
 
 // The line's figure is what the grant binds: the cap the press asked for, to the duff the review
 // shows (a cap in credits shows truncated to the duff).
-// Reviews whose Total is an estimate the grant does not bind (Platform's metered fee has no cap): the
-// Total is unmarked (ReviewSummary `binds`), so their step shows no line.
-const NO_LINE = new Set(["TransferSheet-platformToShielded"]);
+// Reviews whose Total is an estimate the grant does not bind are omitted from the PIN step.
+const NO_LINE = new Set<string>();
 const WITH_TOTAL = ["TransferSheet-coreToShielded", "TransferSheet-coreToPlatform", "TransferSheet-platformToCore", "TransferSheet-platformToShielded", "TopUpSheet-platform", "PayFromPlatform", "WithdrawSheet", "ShieldedSheet", "MoveMixedSheet", "ReturnToCoreSheet"];
 for (const name of WITH_TOTAL)
   test(`${name}: the line's figure is the cap of the grant the press asked for`, async ({ page }, info) => {

@@ -304,8 +304,14 @@ fn open_backup(session: &NetworkSession, path: &Path) -> (BackupHeader, serde_js
     let bytes = std::fs::read(path).unwrap();
     let (header, header_line, body) = split_header(&bytes).unwrap();
     let body = parse_body(body).unwrap();
-    let (_, plain) =
-        open_bundle(session.vault(), &body.bundles[0], Some(b"bk"), header_line).unwrap();
+    let (_, plain) = open_bundle(
+        session.vault(),
+        &body.bundles[0],
+        Some(b"bk"),
+        header_line,
+        true,
+    )
+    .unwrap();
     (header, serde_json::from_slice(&plain).unwrap())
 }
 
@@ -1196,6 +1202,10 @@ fn automatic_backups_follow_a_passphrase_change() {
     bytes.extend(serde_json::to_vec(&cut).unwrap());
     std::fs::write(&broken, &bytes).unwrap();
 
+    let opens = |path: &Path| engine.block_on(session.backup_opens_with(path.into()));
+    assert_eq!(opens(&saved), OpensWith::Today);
+    assert_eq!(opens(&old(ids[0])), OpensWith::Today);
+
     change(&engine, &session, b"new pw");
     wait_for_runs(&session, 2);
 
@@ -1211,6 +1221,20 @@ fn automatic_backups_follow_a_passphrase_change() {
         let restored = restores(dir.path(), &b.path, b"new pw").unwrap();
         assert_eq!(restored, [b.wallet_id], "{:?}", b.path);
     }
+    assert_eq!(opens(&old(ids[0])), OpensWith::Today, "made over");
+    // Today's passphrase restores it here, but opens no copy of it elsewhere.
+    assert_eq!(opens(&saved), OpensWith::Earlier);
+    let missing = dir.path().join("none.dwbackup");
+    assert_eq!(opens(&missing), OpensWith::Earlier);
+    let (other, elsewhere) = open(dir.path().join("b"), Arc::new(Notices::default()));
+    let there = other.block_on(elsewhere.backup_opens_with(saved.clone()));
+    assert_eq!(there, OpensWith::Own, "another vault's");
+    session.set_device_bound(Arc::new(|_| true));
+    assert_eq!(
+        opens(&saved),
+        OpensWith::Own,
+        "a PIN restores it only with that"
+    );
     let after = std::fs::read(old(ids[0])).unwrap();
     let parts = |bytes: &[u8]| {
         let end = header_end(bytes);
@@ -1226,6 +1250,31 @@ fn automatic_backups_follow_a_passphrase_change() {
         restores(dir.path(), &saved, VAULT_PASSPHRASE).unwrap(),
         [ids[0]]
     );
+}
+
+/// A backup from before the wallet had any passphrase, on a phone whose PIN
+/// opens it now: none that is typed opens it, so none is asked for again.
+#[test]
+fn a_backup_only_the_device_could_open_takes_no_typed_passphrase() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open(dir.path().join("a"), Arc::new(Notices::default()));
+    let id = import(&engine, &session, PHRASE);
+    wait_for_listed(&engine, &session, 1);
+    let made = engine
+        .block_on(session.automatic_backups(Some(id)))
+        .unwrap();
+    session.set_device_bound(Arc::new(|_| true));
+    let grant = (session.vault())
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    let secret = b"a secret of the device";
+    engine
+        .block_on(session.encrypt_vault(Zeroizing::new(secret.to_vec()), grant.id))
+        .unwrap();
+    session.vault().unlock(secret, UnlockScope::Full).unwrap();
+    let typed = Some(Zeroizing::new(b"typed".to_vec()));
+    let restored = engine.block_on(session.restore_backup(made[0].path.clone(), typed));
+    assert!(wrong_passphrase(restored));
 }
 
 /// A second change right after the first, whose clean-up still runs: every
@@ -2490,6 +2539,54 @@ fn pruning_keeps_the_newest_complete_backup_whatever_incomplete_files_there_are(
             cut
         );
     }
+}
+
+/// "Keep" counts and deletes automatic backups only; the list shows both
+/// kinds, says which is which, and leaves out what is not whole, not the
+/// app's own file or not named as it was made.
+#[test]
+fn keep_never_touches_the_backups_the_user_made() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, bytes) = automatic_bytes(dir.path(), PHRASE);
+    let backups = session.backup_directory();
+    for minute in 0..=3 {
+        std::fs::write(backups.join(at_minute(id, minute)), &bytes).unwrap();
+    }
+    let made: Vec<_> = (0..3)
+        .map(|n| backups.join(format!("Main-{n}.dwbackup")))
+        .collect();
+    for path in &made {
+        let passphrase = Some(Zeroizing::new(b"mine".to_vec()));
+        engine
+            .block_on(session.backup_wallet(id, path.clone(), passphrase))
+            .unwrap();
+    }
+    std::fs::write(backups.join("cut.dwbackup"), &bytes[..bytes.len() / 2]).unwrap();
+    std::fs::write(backups.join("renamed.dwbackup"), &bytes).unwrap();
+    std::fs::write(backups.join(".half.dwbackup"), &bytes).unwrap();
+    #[cfg(unix)]
+    std::os::unix::fs::symlink(&made[0], backups.join("link.dwbackup")).unwrap();
+
+    let of = |automatic: bool| {
+        let listed = engine.block_on(session.backups()).unwrap();
+        let mut paths: Vec<_> = listed
+            .into_iter()
+            .inspect(|b| assert_eq!(b.wallet_id, id))
+            .filter(|b| b.automatic == automatic)
+            .map(|b| b.path)
+            .collect();
+        paths.sort();
+        paths
+    };
+    assert!(of(true).len() >= 4);
+    assert_eq!(of(false), made);
+
+    prune(&backups, "regtest", None, 1, None).unwrap();
+    assert_eq!(of(true).len(), 1);
+    assert_eq!(of(false), made);
+    prune(&backups, "regtest", Some(id), 0, None).unwrap();
+    assert!(of(true).is_empty());
+    assert_eq!(of(false), made);
 }
 
 /// Waits until the current minute has at least 15 seconds left.

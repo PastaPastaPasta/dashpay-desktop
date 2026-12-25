@@ -1619,6 +1619,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+.contacts-group-note {
+  margin: 0;
+  padding: var(--dw-space-xxs) var(--dw-space-l) var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 .contacts-disclosure {
   display: inline-flex;
   align-items: center;
@@ -5450,6 +5458,47 @@ select.verbatim,
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+.confirm-label-source {
+  display: block;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.merchant-memo {
+  display: grid;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+.merchant-memo-text {
+  margin: 0;
+  /* Four lines, fewer on a low screen: the sheet's own words and its button keep their place. */
+  max-height: min(4 * var(--dw-type-subhead-line) + 2 * var(--dw-space-s), 13vh);
+  padding: var(--dw-space-s);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+.connect-key-note > p,
+.connect-token-lines {
+  margin: 0;
+}
+
+.connect-token-lines {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
+}
+
 .confirm .form-problem {
   margin: 0;
 }
@@ -7156,6 +7205,42 @@ select.verbatim,
   margin: 0;
   padding: 0;
   list-style: none;
+}
+
+.listed-backups {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listed-backups.in-window {
+  overflow: hidden;
+}
+
+.listed-backups.in-window .choice-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding-block: var(--dw-space-s);
+  border-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.listed-backups.in-window > li + li > .choice-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.listed-backups.in-window .choice-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.onboarding-listed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
 }
 
 .settings-wallet,

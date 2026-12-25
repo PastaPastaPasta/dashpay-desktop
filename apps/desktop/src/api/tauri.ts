@@ -372,6 +372,7 @@ export class IpcBackend implements Backend {
   cardsrelayGiftCardDeleteOrder = asks("cardsrelay", cmd.cardsrelayGiftCardDeleteOrder);
   cardsrelayGiftCardDraft = asks("cardsrelay", cmd.cardsrelayGiftCardDraft);
   cardsrelayGiftCardBroadcast = asks("cardsrelay", cmd.cardsrelayGiftCardBroadcast);
+  cardsrelayGiftCardPayShielded = asks("cardsrelay", cmd.cardsrelayGiftCardPayShielded);
   dexAssets = asks("swap", cmd.dexAssets);
   dexSellMax = asks("swap", cmd.dexSellMax);
   dexQuote = asks("swap", cmd.dexQuote);
@@ -454,6 +455,8 @@ export class IpcBackend implements Backend {
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;
   automaticBackups = cmd.automaticBackups;
+  backups = () => cmd.backups();
+  shareBackup = cmd.shareBackup;
   automaticBackupFailures = () => cmd.automaticBackupFailures();
   backupDirectory = () => cmd.backupDirectory();
   openBackupDirectory = () => cmd.openBackupDirectory();

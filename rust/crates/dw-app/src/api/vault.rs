@@ -407,6 +407,10 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the engine's backup bookkeeping",
     ),
     (
+        "Vault::takes_current_passphrase",
+        "internal: the engine's backup bookkeeping",
+    ),
+    (
         "Vault::old_copies_follow",
         "internal: the engine has the app's older copies follow only a passphrase the user types",
     ),

@@ -1691,6 +1691,34 @@ fn earlier_backups_follow_a_passphrase_and_never_a_pin() {
     assert_eq!(copies(), json!(1));
 }
 
+/// Guessing the passphrase of a backup from before the PIN never counts as a
+/// wrong unlock: it waits after three, and the PIN still opens the vault at once.
+#[test]
+fn guessing_an_earlier_backups_passphrase_does_not_lock_the_pin_out() {
+    const FIRST: &str = "correct horse battery";
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": FIRST }));
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
+    demo.ok(
+        "passphrase_to_pin",
+        json!({ "passphrase": FIRST, "newPin": PIN }),
+    );
+    let listed = demo.ok("backups", json!({}));
+    let restore = |p: &str| json!({ "path": listed[0]["path"], "passphrase": p });
+    demo.err("restore_backup", restore(FIRST), "backup.already_exists");
+    for guess in ["one", "two", "three"] {
+        demo.err("restore_backup", restore(guess), "backup.wrong_passphrase");
+    }
+    demo.err("restore_backup", restore("four"), "vault.throttled");
+    demo.ok("lock", json!({}));
+    demo.ok(
+        "unlock_with_pin",
+        json!({ "pin": PIN, "mixingOnly": false }),
+    );
+}
+
 /// A PIN wallet whose vault file an earlier version wrote, so that it does
 /// not say what kind of passphrase it has: its slot does. The backup from
 /// before the PIN keeps every byte and opens with the passphrase from then.

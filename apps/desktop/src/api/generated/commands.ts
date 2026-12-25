@@ -38,6 +38,7 @@ import type {
   BuyProvider,
   CardsRelayAccount,
   CardsRelayMerchant,
+  CardsRelayNetwork,
   CardsRelayOrder,
   CardsRelayOrderDetails,
   ChangePolicy,
@@ -120,6 +121,7 @@ import type {
   GiftBrand,
   GiftBrandSummary,
   GiftCardProduct,
+  GiftInvoice,
   GiftOrder,
   GiftOrderDetails,
   GiftStoredAccount,
@@ -273,6 +275,7 @@ import type {
   SessionSettings,
   ShareContent,
   ShareOutcome,
+  SharedBackup,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -1836,6 +1839,23 @@ export function restoreBackup(path: string, passphrase: string | null): Promise<
  */
 export function automaticBackups(walletId: string | null): Promise<Array<BackupSummary>> {
   return invoke<Array<BackupSummary>>("automatic_backups", { walletId });
+}
+
+/**
+ * Every backup in the app's own folder, newest first: the automatic
+ * ones and those of `backup_wallet`, told apart by `automatic`.
+ */
+export function backups(): Promise<Array<BackupSummary>> {
+  return invoke<Array<BackupSummary>>("backups");
+}
+
+/**
+ * "Save a copy": hands a backup that `backups` listed to a
+ * phone's share sheet. Needs the vault unlocked (`vault.locked`).
+ * `app.device_unsupported` on a computer, which shows the folder instead.
+ */
+export function shareBackup(path: string): Promise<SharedBackup> {
+  return invoke<SharedBackup>("share_backup", { path });
 }
 
 /**
@@ -5179,10 +5199,11 @@ export function cardsrelayGiftCardMerchant(merchantId: string, name: string): Pr
 }
 
 /**
- * Orders one CardsRelay gift card, refunds to this wallet.
+ * Orders one CardsRelay gift card, refunds to this wallet. `network`:
+ * how it will be paid; the order says which one CardsRelay took.
  */
-export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder> {
-  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps });
+export function cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder> {
+  return invoke<CardsRelayOrder>("cardsrelay_gift_card_purchase", { walletId, merchantId, merchantName, cents, discountBps, network });
 }
 
 /**
@@ -5225,6 +5246,15 @@ export function cardsrelayGiftCardDraft(walletId: string, orderId: string): Prom
  */
 export function cardsrelayGiftCardBroadcast(orderId: string, draft: number, prepared: number): Promise<BroadcastOutcome> {
   return invoke<BroadcastOutcome>("cardsrelay_gift_card_broadcast", { orderId, draft, prepared });
+}
+
+/**
+ * Pays a CardsRelay order's Shielded invoice, once, under a
+ * `platformOp` grant of its quote. `invoice` is the one the user
+ * reviewed: refused, the grant unused, unless the order still asks for it.
+ */
+export function cardsrelayGiftCardPayShielded(walletId: string, orderId: string, invoice: GiftInvoice, grant: string): Promise<BroadcastOutcome> {
+  return invoke<BroadcastOutcome>("cardsrelay_gift_card_pay_shielded", { walletId, orderId, invoice, grant });
 }
 
 /**
@@ -5890,6 +5920,8 @@ export type CommandArgs = {
   backup_wallet: { walletId: string; fileName: string; backupPassphrase: string | null };
   restore_backup: { path: string; passphrase: string | null };
   automatic_backups: { walletId: string | null };
+  backups: {  };
+  share_backup: { path: string };
   automatic_backup_failures: {  };
   backup_directory: {  };
   open_backup_directory: {  };
@@ -6304,13 +6336,14 @@ export type CommandArgs = {
   cardsrelay_gift_card_merchants: {  };
   cardsrelay_gift_card_logo: { merchantId: string };
   cardsrelay_gift_card_merchant: { merchantId: string; name: string };
-  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number };
+  cardsrelay_gift_card_purchase: { walletId: string; merchantId: string; merchantName: string; cents: number; discountBps: number; network: CardsRelayNetwork };
   cardsrelay_gift_card_orders: { walletId: string };
   cardsrelay_gift_card_details: { walletId: string; orderId: string };
   cardsrelay_gift_card_open_claim: { walletId: string; orderId: string; card: number; host: string };
   cardsrelay_gift_card_delete_order: { walletId: string; orderId: string };
   cardsrelay_gift_card_draft: { walletId: string; orderId: string };
   cardsrelay_gift_card_broadcast: { orderId: string; draft: number; prepared: number };
+  cardsrelay_gift_card_pay_shielded: { walletId: string; orderId: string; invoice: GiftInvoice; grant: string };
   bitrefill_gift_card_account: { walletId: string };
   bitrefill_gift_card_resume: { walletId: string };
   bitrefill_gift_card_sign_in: { walletId: string };
@@ -6536,6 +6569,8 @@ export type CommandResults = {
   backup_wallet: BackupSummary;
   restore_backup: Array<string>;
   automatic_backups: Array<BackupSummary>;
+  backups: Array<BackupSummary>;
+  share_backup: SharedBackup;
   automatic_backup_failures: Array<AutomaticBackupFailure>;
   backup_directory: string;
   open_backup_directory: null;
@@ -6957,6 +6992,7 @@ export type CommandResults = {
   cardsrelay_gift_card_delete_order: null;
   cardsrelay_gift_card_draft: number;
   cardsrelay_gift_card_broadcast: BroadcastOutcome;
+  cardsrelay_gift_card_pay_shielded: BroadcastOutcome;
   bitrefill_gift_card_account: BitrefillAccount;
   bitrefill_gift_card_resume: BitrefillAccount;
   bitrefill_gift_card_sign_in: BitrefillAccount;
@@ -7184,6 +7220,8 @@ export const COMMANDS: Record<CommandName, string> = {
   backup_wallet: "backup",
   restore_backup: "backup",
   automatic_backups: "backup",
+  backups: "backup",
+  share_backup: "backup",
   automatic_backup_failures: "backup",
   backup_directory: "backup",
   open_backup_directory: "backup",
@@ -7605,6 +7643,7 @@ export const COMMANDS: Record<CommandName, string> = {
   cardsrelay_gift_card_delete_order: "gift_cards",
   cardsrelay_gift_card_draft: "gift_cards",
   cardsrelay_gift_card_broadcast: "gift_cards",
+  cardsrelay_gift_card_pay_shielded: "gift_cards",
   bitrefill_gift_card_account: "gift_cards",
   bitrefill_gift_card_resume: "gift_cards",
   bitrefill_gift_card_sign_in: "gift_cards",

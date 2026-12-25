@@ -6,6 +6,7 @@
 import { useRef, useSyncExternalStore } from "react";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { device } from "../../app/device";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { markRemoved, unmarkRemoved } from "../../components/leavingRows";
 import { SETTLE_HOLD_MS, type ActionOutcome, type ContactActions } from "../../contacts/actions";
@@ -112,18 +113,22 @@ export function RequestButtons({
   contact: c,
   actions,
   hasKeys,
+  keysNoteId,
   testPrefix,
   onDone,
 }: {
   contact: ContactSummaryInfo;
   actions: ContactActions;
   hasKeys: boolean | undefined;
+  /** The list's line that says a wallet without its keys can't accept. */
+  keysNoteId: string;
   testPrefix: string;
   /** Gets the outcome (`null`: cancelled, or another action ran). */
   onDone?: (outcome: ActionOutcome | null) => void;
 }) {
   useModel(actions);
   const t = useT();
+  const keysFirst = useKeysFirst(actions.walletId);
   const root = useRef<HTMLSpanElement>(null);
   const name = shownName(c);
   const done = actions.isSettling(c.contact);
@@ -140,7 +145,9 @@ export function RequestButtons({
         data-phase={phase}
         aria-label={phase !== "idle" ? t("contacts.request.acceptingName", { name }) : t("contacts.request.acceptName", { name })}
         title={hasKeys === false ? t("contacts.pane.enableFirst") : undefined}
-        disabled={actions.busy || hasKeys === false || done}
+        disabled={actions.busy || hasKeys === false || keysFirst !== null || done}
+        why={keysFirst}
+        whyId={keysNoteId}
         onClick={() => {
           const li = root.current?.closest("li");
           if (li?.closest('[data-testid="contacts-group-requests"]')) {

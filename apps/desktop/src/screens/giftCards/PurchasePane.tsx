@@ -2,7 +2,7 @@ import { useQueries, useQuery, useQueryClient } from "@tanstack/react-query";
 import { companyMessage } from "../../api/errorText";
 import { useEffect, useMemo, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { isAppError, type Backend } from "../../api/backend";
-import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
+import type { BitrefillAccount, BitrefillOrder, CardsRelayAccount, CardsRelayNetwork, CardsRelayOrder, CtxAccount, CtxOrder, GiftAccount, GiftOrder, GiftStoredAccount, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useCompact } from "../../app/layout";
 import { useBackend, usePlainSpendable } from "../../api/queries";
 import { useBackHandler } from "../../app/navigation";
@@ -17,7 +17,8 @@ import { FormField } from "../pay/form";
 import { CardsRelayAccountPanel, CtxAccountPanel, PiggyAccountPanel, useBitrefillAuth } from "./AccountForms";
 import { useGiftCountry } from "./country";
 import { FavoriteStar } from "./FavoriteStar";
-import { coveredWith, useShieldedReach } from "./funding";
+import { coveredWith, useShieldedReach, useShieldedWaiting } from "./funding";
+import { cardsrelayNetwork, useShieldedPaysWhole } from "./shieldedInvoice";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
 import { TextRow } from "./RedeemCard";
@@ -75,13 +76,14 @@ export async function placeGiftOrder(
   cents: number,
   merchantName: string,
   guestEmail: string,
+  network: CardsRelayNetwork = "core",
 ): Promise<CreatedOrder> {
   if (chosen.provider === "ctx") {
     const order = await b.ctxGiftCardPurchase(walletId, chosen.merchantId, cents);
     return { provider: "ctx", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCtxOrder: order };
   }
   if (chosen.provider === "cardsrelay") {
-    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents, chosen.discountBps);
+    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents, chosen.discountBps, network);
     return { provider: "cardsrelay", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCardsRelayOrder: order };
   }
   if (chosen.provider === "bitrefill") {
@@ -425,8 +427,10 @@ export function PurchasePane({
   // What the Dash wallet lacks the Shielded balance may pay (funding.ts): the card is short only of both,
   // and of neither while the Shielded balance is still being read.
   const shielded = useShieldedReach(wallet.walletId, dashShort !== null);
-  const estimatedShort = dashShort && shielded !== undefined && !coveredWith(dashShort, shielded) ? dashShort : null;
+  const paysWhole = useShieldedPaysWhole(wallet.walletId, dashShort && chosen?.provider === "cardsrelay" && chosen.shielded ? dashShort.needed : null);
+  const estimatedShort = dashShort && shielded !== undefined && paysWhole === false && !coveredWith(dashShort, shielded) ? dashShort : null;
   const short = estimatedShort ?? quotedShort;
+  const waiting = useShieldedWaiting(wallet.walletId, short !== null);
   const blocker = quoteBlocker(chosen, {
     busy,
     watchOnly: wallet.watchOnly,
@@ -447,7 +451,8 @@ export function PurchasePane({
     setError(null);
     setQuotedShort(null);
     try {
-      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
+      const network = chosen.provider === "cardsrelay" && chosen.shielded && dashShort ? await cardsrelayNetwork(b, wallet.walletId, dashShort.needed) : "core";
+      onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail, network));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
       if (chosen.provider === "cardsrelay" && isAppError(err) && err.message === CARDSRELAY_PRICE_CHANGED) void client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", networkDir, "merchant", chosen.merchantId] });
@@ -856,7 +861,7 @@ export function PurchasePane({
           )}
 
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
-          {short && !busy && <InsufficientNote short={short} network={network} />}
+          {short && !busy && (waiting > 0 && coveredWith(short, waiting) ? <p className="form-problem" role="alert" data-testid="gift-syncing">{t("errors.stillSyncing")}</p> : <InsufficientNote short={short} network={network} />)}
           {error && <p className="form-problem" role="alert">{error}</p>}
 
           {(said?.instructions || said?.terms) && (

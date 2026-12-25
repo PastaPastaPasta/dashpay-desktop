@@ -176,6 +176,10 @@
   margin-bottom: var(--dw-space-m);
 }
 
+[data-layout="compact"] .contacts-feedback .contacts-hint {
+  flex: none;
+}
+
 [data-layout="compact"] .contacts-hint {
   min-height: var(--compact-tap);
   padding: var(--dw-space-xs) var(--dw-space-m);

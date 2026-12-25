@@ -64,6 +64,8 @@ export interface ShieldedWorld {
   lastPassFailed?: boolean;
   /** The quote of a registration paid from Shielded fails. */
   quoteFails?: boolean;
+  /** It never answers, as while a pass holds the store. */
+  quoteHangs?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */
@@ -83,6 +85,8 @@ export interface ShieldedWorld {
   pendingShields: PendingShield[];
   activity: ShieldedActivity[];
   next: SpendResult;
+  /** The next gift card's Shielded payment goes out and its record can't be read. */
+  recordLost?: boolean;
   /** Spends whose result is not confirmed (`pending`): the library re-sends them itself. */
   unresolved: UnresolvedSpend[];
   /** Spends of unknown result whose record was lost (DEC-1057). */

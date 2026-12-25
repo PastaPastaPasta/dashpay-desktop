@@ -114,8 +114,10 @@ export const TRANSFER_COPY = {
     return t("transfer.platformToCoreIntro");
   },
   fee: (fee: string, receive: string) => t("transfer.fee", { fee, receive }),
+  feeAtMost: (fee: string, receive: string) => t("transfer.feeAtMost", { fee, receive }),
   /** A phone's line: the fee already says how close it is ("< $0.01", "about 0.0011 DASH"). */
   feePhone: (fee: string) => t("transfer.feePhone", { fee }),
+  feePhoneAtMost: (fee: string) => t("transfer.feePhoneAtMost", { fee }),
   get quoting() {
     return t("transfer.quoting");
   },
@@ -722,7 +724,9 @@ export function feeText(route: AmountRouteId, state: LineState<unknown>, fmt: (d
   if (state.kind === "quoting") return TRANSFER_COPY.quoting;
   const duffs = (c: bigint) => Number(c / CREDITS_PER_DUFF);
   const f = reviewFigures({ route, quote: state.quote } as ReviewQuote);
-  return phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
+  return route === "platformToShielded"
+    ? phone ? TRANSFER_COPY.feePhoneAtMost(phone(duffs(f.fees))) : TRANSFER_COPY.feeAtMost(fmt(duffs(f.fees)), fmt(duffs(f.received)))
+    : phone ? TRANSFER_COPY.feePhone(phone(duffs(f.fees))) : TRANSFER_COPY.fee(fmt(duffs(f.fees)), fmt(duffs(f.received)));
 }
 
 export type TransferApi = ShieldedApi & PlatformFundApi & PlatformMoveApi & PlatformShieldApi & MixAmountApi & MoveMixedApi & ReturnToCoreApi & Pick<Backend, "shieldQuote" | "shieldedMoveQuote" | "platformFundQuote">;
