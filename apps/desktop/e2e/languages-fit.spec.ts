@@ -10,6 +10,7 @@ import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
 import { askToSign, SIGN_STATES } from "./signSheets";
 import { STATES as SWEPT, type State } from "./sweepStates";
+import { TREZOR_STATES } from "./trezorStates";
 
 /** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
 const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Page) => Promise<void>): State => ({
@@ -31,6 +32,8 @@ const STATES: Record<string, State> = {
   ...SWEPT,
   ...JOIN_STATES,
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  "sync-scan": { scenario: "sync-long-scan", go: (page) => page.getByTestId("status-sync-trigger").locator("progress").waitFor() },
+  "sync-checking": { scenario: "sync-checking-blocks", go: (page) => page.getByTestId("hero-sync-line").waitFor() },
   "import-refused": {
     scenario: "funded",
     go: async (page) => {
@@ -58,6 +61,8 @@ const STATES: Record<string, State> = {
   "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
   "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
+  // A tablet with a PIN: this layout names no backups folder there.
+  "sheet-wipe-tablet-backups-unread": { scenario: "funded", extra: "&device=ios&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-security").click(), await page.getByTestId("settings-wipe").click(), await page.getByTestId("settings-wipe-keeps").getByText("Backup files may stay behind.").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,
@@ -69,6 +74,7 @@ const STATES: Record<string, State> = {
     },
   },
   ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
+  ...TREZOR_STATES,
 };
 
 const SIZES = [

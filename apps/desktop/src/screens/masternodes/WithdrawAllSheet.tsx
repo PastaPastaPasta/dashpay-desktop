@@ -21,7 +21,7 @@ import { useT } from "../../i18n";
 import { canAttach, formatCredits, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useMasternodes } from "../../masternodes/queries";
 import { candidates, type Destination, type Entry, entryOf, unfinished, paysTo, pooled, type Ready, requestOf, type RunItem, type RunStatus, runWithdrawals, type SkipReason, snapshotOf, totals, wasSent } from "../../masternodes/withdrawAll";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 import { SheetFooter } from "./tracking";
 
 const P = "masternodes.withdrawAll";
@@ -278,22 +278,24 @@ export function WithdrawAllSheet({ wallet, network, onClose, onUnlock, onImport 
           </ul>
           {review.items.some((item) => item.entry.key === "owner") && <p className="mg-small mg-flush">{t(`${P}.ownerWarning`)}</p>}
           {error && <p role="alert" className="mg-field-error">{error}</p>}
-          <CredentialField c={credential} busy={busy} testId="mn-withdraw-all" />
-          <footer className="mg-sheet-footer">
-            <span />
-            <span className="mg-actions ph-footer">
-              <DashButton variant="tintedGray" size="medium" disabled={busy} data-testid="mn-withdraw-all-edit" onClick={() => {
-                setReview(null);
-                setError(null);
-                setPhase("choose");
-              }}>
-                {t(`${P}.edit`)}
-              </DashButton>
-              <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-all-send" disabled={busy || !credential.ready} onClick={() => void send()}>
-                {t(`${P}.confirm`)}
-              </DashButton>
-            </span>
-          </footer>
+          <CredentialFoot c={credential}>
+            <CredentialField c={credential} busy={busy} testId="mn-withdraw-all" />
+            <footer className="mg-sheet-footer">
+              <span />
+              <span className="mg-actions ph-footer">
+                <DashButton variant="tintedGray" size="medium" disabled={busy} data-testid="mn-withdraw-all-edit" onClick={() => {
+                  setReview(null);
+                  setError(null);
+                  setPhase("choose");
+                }}>
+                  {t(`${P}.edit`)}
+                </DashButton>
+                <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-all-send" disabled={busy || !credential.ready} onClick={() => void send()}>
+                  {t(`${P}.confirm`)}
+                </DashButton>
+              </span>
+            </footer>
+          </CredentialFoot>
         </div>
       </Sheet>
     );

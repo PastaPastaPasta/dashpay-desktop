@@ -64,6 +64,29 @@ test("Advanced is rows that open their own sheets; nothing moves", async ({ page
   expect(await rows()).toEqual(before);
 });
 
+test("Done stays where it is when the coins' problem takes fewer lines", async ({ page }, info) => {
+  const os = info.project.name.startsWith("android") ? "android" : "ios";
+  await openPhone(page, "funded", "light", "", os);
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-send").tap();
+  await page.getByTestId("pay-address").fill(ADDRESS);
+  await page.getByTestId("pay-amount").fill("0.000006");
+  await page.getByTestId("pay-options-fold").tap();
+  await page.getByTestId("pay-options-subtract-fee").check();
+  await page.getByTestId("pay-more-options-toggle").tap();
+  await page.getByTestId("coin-choice-row").tap();
+  await page.getByTestId("coin-choice-selected").tap();
+  await settle(page);
+  const done = page.getByTestId("coins-done");
+  const place = await done.boundingBox();
+  const problem = page.getByTestId("coin-insufficient");
+  await expect(problem).toBeHidden();
+  await page.getByTestId("coin-table").locator("input[type=checkbox]").first().check();
+  await expect(problem).toHaveText("The amount is too small to pay its share of the fee.");
+  await expect(problem).toBeVisible();
+  expect(await done.boundingBox()).toEqual(place);
+});
+
 test("Choose coins sorts by amount from the phone sheet", async ({ page }) => {
   await openPhone(page, "fiat-testnet-dashpay", "light", "", "android");
   await page.getByTestId("tab-money").tap();

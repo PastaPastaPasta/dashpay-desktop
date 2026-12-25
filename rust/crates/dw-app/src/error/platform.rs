@@ -71,6 +71,7 @@ codes! {
         QuoteChanged = "registration.quote_changed",
         Refunded = "registration.refunded",
         PaymentConsumed = "registration.payment_consumed",
+        RegisteredElsewhere = "registration.registered_elsewhere",
     }
 }
 
@@ -439,6 +440,7 @@ impl From<RegistrationError> for AppError {
             R::QuoteChanged => (RegistrationCode::QuoteChanged, None),
             R::Refunded => (RegistrationCode::Refunded, None),
             R::PaymentConsumed => (RegistrationCode::PaymentConsumed, None),
+            R::RegisteredElsewhere => (RegistrationCode::RegisteredElsewhere, None),
             R::Name(e) => return e.into(),
             R::Invitation(e) => return e.into(),
             R::Credits(e) => return e.into(),
@@ -890,6 +892,7 @@ mod tests {
             RegistrationError::QuoteChanged,
             RegistrationError::Refunded,
             RegistrationError::PaymentConsumed,
+            RegistrationError::RegisteredElsewhere,
             RegistrationError::Name(NameError::Taken),
             RegistrationError::Invitation(InvitationError::Expired),
             RegistrationError::Credits(CreditsError::MovePending { id: s() }),

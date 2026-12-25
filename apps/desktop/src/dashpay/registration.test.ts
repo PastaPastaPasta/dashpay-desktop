@@ -15,6 +15,7 @@ import {
   pendingModel,
   phoneOffer,
   REG_COPY,
+  holdsIdentity,
   screenModel,
   platformRefusalText,
   startErrorText,
@@ -330,6 +331,31 @@ describe("IOS-068 the progress and result screens (R1–R11)", () => {
     expect(consumed.lines.join(" ")).not.toContain("registration.payment_consumed");
   });
 
+  it("C-funding F12: Shielded funds another device registered with show that identity, and offer no second one", () => {
+    const elsewhere = row({ phase: "failed", waiting: null, fundsCommitted: false, fromShielded: true, failure: failure("registration.registered_elsewhere", { retryable: false }) });
+    expect(screenModel(elsewhere, { ...I, mainName: "alice" })).toMatchObject({
+      kind: "found",
+      title: "You already have a DashPay identity",
+      lines: ["Your username is @alice.", t("dashpay.failure.registeredElsewhere")],
+      actions: [{ kind: "profile" }],
+    });
+    expect(kinds(elsewhere)).toEqual(["found", "profile"]);
+    expect(screenModel(elsewhere, { ...I, hasIdentity: false })).toMatchObject({
+      kind: "failed",
+      title: "Registration failed",
+      lines: [t("dashpay.failure.registeredElsewhere")],
+      actions: [{ kind: "wallet", label: "Go to wallet" }],
+    });
+  });
+
+  it("C-funding F12: an identity whose summary is unread or can't be read is not said to be missing", () => {
+    const none = { main: undefined, mainUnread: false, mainFailed: false };
+    expect(holdsIdentity(none)).toBe(false);
+    expect(holdsIdentity({ main: undefined })).toBe(false);
+    expect(holdsIdentity({ ...none, mainUnread: true })).toBe(true);
+    expect(holdsIdentity({ ...none, mainFailed: true })).toBe(true);
+  });
+
   it("F22: a Platform run stopped by a changed plan says so in its own words and goes back to Confirm", () => {
     const changed = screenModel(row({ phase: "failed", waiting: null, fundsCommitted: false, fromPlatform: true, failure: failure("registration.quote_changed", { retryable: false }) }), I);
     expect([changed.kind, changed.title, ...changed.actions.map((a) => `${a.kind}:${a.label}`)]).toEqual(["failed", "Registration failed", "reconfirm:Review the fee"]);
@@ -410,6 +436,7 @@ describe("refusals of a start", () => {
     expect(kinds(row({ phase: "failed", waiting: null, fundsCommitted: false, failure: failure("registration.identity_out_of_reach", { retryable: true }) }))).toEqual(["retry", "continue", "another"]);
     const claim = row({ phase: "failed", waiting: null, fundsCommitted: false, invitation: { linkId: "l1", inviter: null, requestFailure: null }, failure: failure("registration.identity_out_of_reach", { retryable: true }) });
     expect(screenModel(claim, I).lines.join(" ")).toMatch(/use the invitation to create a new one\./);
+    expect(startErrorText(appError("registration.registered_elsewhere"), amount)).toBe(t("dashpay.failure.registeredElsewhere"));
     expect(startErrorText(appError("registration.identity_unchecked"), amount)).toMatch(/couldn't check.*Nothing was paid\. Try again\.$/);
     expect(startErrorText(new Error("boom"), amount)).toBe("Something went wrong.");
   });

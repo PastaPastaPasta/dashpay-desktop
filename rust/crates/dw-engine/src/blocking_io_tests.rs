@@ -164,7 +164,7 @@ fn session_disk_work_runs_off_the_async_worker_and_in_order() {
     assert!(marker.is_file(), "the reopen returned before its marker");
     let s = Arc::clone(&session);
     engine
-        .block_on(session.on_runtime(async move { s.start_spv_inner(&*s.manager()?).await }))
+        .block_on(session.on_runtime(async move { s.start_spv_inner(&*s.manager()?, None).await }))
         .unwrap();
     assert!(network_dir.join(crate::session::SPV_DIR).is_dir());
     hand_over(&engine);

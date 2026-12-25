@@ -273,18 +273,20 @@ describe("fixture send engine", () => {
 
   it("says of chosen coins what the payment then does with them: short, without change, with change", async () => {
     const coin = fixture.world.wallets[0].coins.find((u) => u.amount === 19_698_287)!;
-    const said = async (left: number, subtractFee = false) => {
+    const script = "8f4crgYfsFrfFZzRsDBwfrfavQKu58svt9";
+    const said = async (left: number, subtractFee = false, address = pay(1).address, change: string | null = null) => {
       const amount = coin.amount - left;
-      const to = { ...pay(amount), subtractFeeFromAmount: subtractFee };
-      const s = await cmd.coinSelectionSummary(W, [coin.outpoint], [{ address: to.address, amount, subtractFee }], null, { kind: "recommended", targetBlocks: 6 }, false);
+      const to = { ...pay(amount), address, subtractFeeFromAmount: subtractFee };
+      const s = await cmd.coinSelectionSummary(W, [coin.outpoint], [{ address, amount, subtractFee }], change, { kind: "recommended", targetBlocks: 6 }, false);
       const d = await draftFor(to);
       await cmd.draftSetSource(d, { kind: "outpoints", outpoints: [coin.outpoint] });
+      if (change) await cmd.draftSetChange(d, { kind: "address", address: change });
       const paid = await cmd.draftEstimate(d).then((e) => ({ fee: e.fee, change: e.change ?? 0 }), () => null);
-      return { short: s.insufficientFunds, said: { fee: s.fee, change: s.change }, paid };
+      return { short: s.insufficientFunds, refusal: s.refusal, said: { fee: s.fee, change: s.change }, paid };
     };
     const before = await cmd.coinSelectionSummary(W, [coin.outpoint], [], null, { kind: "recommended", targetBlocks: 6 }, false);
     expect(before).toMatchObject({ bytes: 226, fee: 22_600, afterFee: coin.amount - 22_600, change: 0, changeToFee: false, insufficientFunds: false });
-    expect(await said(19_199)).toEqual({ short: true, said: { fee: 19_200, change: 0 }, paid: null });
+    expect(await said(19_199)).toEqual({ short: true, refusal: null, said: { fee: 19_200, change: 0 }, paid: null });
     for (const left of [19_200, 20_000, 22_600, 23_146, 1_000_000]) {
       const { short, said: s, paid } = await said(left);
       expect(short, `${left} left`).toBe(false);
@@ -295,6 +297,12 @@ describe("fixture send engine", () => {
       expect(short, `${left} left, the recipient pays the fee`).toBe(false);
       expect(s, `${left} left, the recipient pays the fee`).toEqual(paid);
     }
+    // A script address makes an output two bytes smaller, as recipient and for the change.
+    expect(await said(0, true, script)).toMatchObject({ said: { fee: 19_000, change: 0 }, paid: { fee: 19_000, change: 0 } });
+    expect(await said(1_000_000, false, script, script)).toMatchObject({ said: { fee: 22_200, change: 977_800 }, paid: { fee: 22_200, change: 977_800 } });
+    // Refused for another reason than too little Dash.
+    expect(await said(coin.amount - 23_145, true)).toEqual({ short: false, refusal: "tooSmallAfterFee", said: { fee: 19_200, change: 0 }, paid: null });
+    expect((await said(coin.amount - 23_146, true)).refusal).toBeNull();
   });
 
   it("requires a passphrase for a spend grant while every payment needs authentication", async () => {

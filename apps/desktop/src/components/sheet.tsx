@@ -26,7 +26,7 @@ import { CREDITS_PER_DUFF } from "../api/pending";
 import { useBackHandler } from "../app/navigation";
 import { t, useT } from "../i18n";
 import { DashButton } from "./basics";
-import { keepLastWordsTogether } from "./sheetTitle";
+import { splitLastWords } from "./sheetTitle";
 import { lastSheetOpened, sheetCovered, sheetOpened, watchSheets } from "./sheetOrder";
 import { appAway, giveWay, leaveBehind } from "./sheetExit";
 import { leavePlace, morphInto, stepTravels, takePlace } from "./sheetMorph";
@@ -550,6 +550,18 @@ function useMoreBelow(panel: { current: HTMLElement | null }, body: { current: H
   }, [enabled]);
 }
 
+/** A phone sheet's title, its last two words kept together where they fit (components/sheetTitle.ts). */
+function PhoneTitle({ title }: { title: string }) {
+  const [head, end] = splitLastWords(title, useT().language.dir === "rtl");
+  if (!end) return title;
+  return (
+    <>
+      {head}
+      <span className="sheet-title-end">{end}</span>
+    </>
+  );
+}
+
 export function Sheet({
   title,
   onClose,
@@ -781,8 +793,8 @@ export function Sheet({
         <header className="sheet-header" data-testid={`${testId}-header`}>
           {/* A phone centres the title between two equal sides. */}
           {compact && <span className="sheet-header-side" />}
-          <h2 id={`${testId}-title`} className="sheet-title">
-            {compact && typeof title === "string" ? keepLastWordsTogether(title) : title}
+          <h2 id={`${testId}-title`} className="sheet-title" aria-label={compact && typeof title === "string" ? title : undefined}>
+            {compact && typeof title === "string" ? <PhoneTitle title={title} /> : title}
           </h2>
           <span className="sheet-header-side">
             <button type="button" className="sheet-close" aria-label={t("components.sheet.close")} disabled={!closable} onClick={onClose}>
