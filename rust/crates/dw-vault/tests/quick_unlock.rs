@@ -1137,6 +1137,51 @@ fn a_wipe_that_stopped_is_finished_at_the_next_start() {
     assert!(!aside.exists() && !vault.exists());
 }
 
+/// The same after each step of the wipe: the vault set aside, then one copy gone, then every copy gone.
+#[test]
+fn a_wipe_is_finished_whichever_step_it_stopped_after() {
+    for gone in 0..=2 {
+        let fx = Fixture::new();
+        let v = fx.open();
+        v.create(Some(PASS)).unwrap();
+        v.lock();
+        v.start_over(OTHER).unwrap();
+        v.lock();
+        v.start_over(PASS).unwrap();
+        drop(v);
+        let aside = fx.vault_dir().join("vault.dwv.wiping");
+        std::fs::rename(fx.vault_dir().join("vault.dwv"), &aside).unwrap();
+        let copies = replaced_copies(&fx);
+        assert_eq!(copies.len(), 2);
+        for (name, _) in copies.iter().take(gone) {
+            std::fs::remove_file(fx.vault_dir().join(name)).unwrap();
+        }
+        let v = fx.open();
+        assert_eq!(v.status().state, LockState::NoVault, "{gone} copies gone");
+        assert!(replaced_copies(&fx).is_empty() && !aside.exists());
+        v.create(Some(PASS)).unwrap();
+        assert_eq!(v.status().replaced_vault_copies, 0);
+    }
+}
+
+/// A crash while a new vault is first written is no wipe: the kept copies stay.
+#[test]
+fn a_half_written_vault_leaves_the_kept_copies() {
+    let fx = Fixture::new();
+    let v = fx.open();
+    v.create(Some(PASS)).unwrap();
+    v.lock();
+    v.start_over(OTHER).unwrap();
+    drop(v);
+    std::fs::rename(
+        fx.vault_dir().join("vault.dwv"),
+        fx.vault_dir().join("vault.dwv.tmp"),
+    )
+    .unwrap();
+    assert_eq!(fx.open().status().replaced_vault_copies, 1);
+    assert_eq!(replaced_copies(&fx).len(), 1);
+}
+
 /// A phrase is no way into a vault that holds no seed for its wallet (one
 /// added watch-only, or none at all): the vault, its seeds and its
 /// passphrase stay as they were.
