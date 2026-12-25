@@ -7,6 +7,7 @@ use serde::{Deserialize, Serialize};
 use ts_rs::TS;
 
 use super::flows::GrantRequest;
+use super::platform_addresses::PurchaseIntent;
 use crate::dto::mirror_enum;
 use crate::dto::platform::{DispatchStateName, PendingDispatch};
 use crate::error::{AppError, EngineCode};
@@ -1248,6 +1249,15 @@ impl MovePurposeName {
         match said {
             Some(Self::Own) => engine::MovePurpose::Own,
             Some(Self::Payment) | None => engine::MovePurpose::Payment,
+        }
+    }
+
+    /// As [`Self::of`]; a purchase wins over what was said.
+    pub(super) fn what(said: Option<Self>, purchase: Option<PurchaseIntent>) -> engine::MoveFor {
+        match (purchase, Self::of(said)) {
+            (Some(order), _) => engine::MoveFor::Purchase(order.into()),
+            (None, engine::MovePurpose::Payment) => engine::MoveFor::Payment,
+            (None, engine::MovePurpose::Own) => engine::MoveFor::Own,
         }
     }
 }

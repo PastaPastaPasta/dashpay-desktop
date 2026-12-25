@@ -1484,11 +1484,7 @@ commands! {
     ) -> ShieldedMoveOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
-        let what = match (purchase, MovePurposeName::of(purpose)) {
-            (Some(order), _) => engine::MoveFor::Purchase(order.into()),
-            (None, engine::MovePurpose::Payment) => engine::MoveFor::Payment,
-            (None, engine::MovePurpose::Own) => engine::MoveFor::Own,
-        };
+        let what = MovePurposeName::what(purpose, purchase);
         Ok(dashpay
             .shielded_move(
                 to.into(),

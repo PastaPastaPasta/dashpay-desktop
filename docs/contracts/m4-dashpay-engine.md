@@ -2538,6 +2538,12 @@ pub enum MovePurpose {
     Payment,
     Own,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MoveFor {
+    Purchase(PurchaseIntent),
+    Payment,
+    Own,
+}
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PaymentSync {
     Ready,
