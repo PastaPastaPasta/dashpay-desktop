@@ -1,9 +1,10 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { OutPoint, ShieldedActivity, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
+import type { OutPoint, ShieldedActivity, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, SyncStatus, TxEstimate, Utxo } from "../../api/generated/types";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
+import { forgetScanned } from "../../api/walletScanned";
 import { FEE_ROOM, feeBeyondRoom } from "../giftCards/funding";
-import { asideCovers, estimateAlone, resetAsides, runAlone } from "./shieldedAlone";
+import { asideCovers, estimateAlone, forgetAsides, resetAsides, runAlone } from "./shieldedAlone";
 import type { DraftSpec } from "./useDraft";
 
 const AMOUNT = 50_000_000;
@@ -37,6 +38,8 @@ function world(lands: Utxo[][] = [], over: object = {}) {
     coinjoinStatus: vi.fn(),
     shieldedHistory: vi.fn(async () => [withdrawal("old", "yOlder")]),
     spendUnconfirmedChange: vi.fn(async () => true),
+    syncStatus: vi.fn(async () => ({ running: true, caughtUp: true, tipHeight: 2_000_000 }) as SyncStatus),
+    walletScanHeight: vi.fn(async (): Promise<number | null> => 2_000_000),
     utxos: vi.fn(async () => [own, ...(lands[Math.min(read++, lands.length - 1)] ?? [])]),
     ...over,
   };
@@ -51,6 +54,7 @@ const run = (w: ReturnType<typeof world>, p: Parameters<typeof runAlone>[4] = pl
 afterEach(() => {
   resetShielded();
   resetAsides();
+  forgetScanned();
   vi.useRealTimers();
 });
 
@@ -72,6 +76,37 @@ describe("the review of a payment from Shielded alone", () => {
     expect(await estimateAlone(world([], { shieldedMoveQuote: vi.fn().mockRejectedValue(appError("shielded.insufficient_funds")) }).api, WALLET_A, spec)).toBeNull();
     expect(await estimateAlone(world([], { shieldedStatus: vi.fn(async () => null) }).api, WALLET_A, spec)).toBeNull();
   });
+});
+
+describe("a wallet whose first scan is not done", () => {
+  const behind = { walletScanHeight: vi.fn(async (): Promise<number | null> => 1_998_000) };
+  const syncing = "The wallet is still syncing. Try again once it has finished.";
+
+  it("moves nothing from Shielded, at the review or at Send, and says it is syncing", async () => {
+    await expect(estimateAlone(world([], behind).api, WALLET_A, spec)).rejects.toMatchObject({ text: syncing });
+    const w = world([], behind);
+    await expect(run(w)).rejects.toMatchObject({ text: syncing, moved: false });
+    expect(w.api.shieldedMove).not.toHaveBeenCalled();
+    expect(asideCovers(WALLET_A, 1)).toBe(false);
+  });
+
+  it("still spends Dash an earlier move brought", async () => {
+    const landed = coin(0, AMOUNT + FEE_ROOM);
+    await expect(run(world(), plan, 0)).rejects.toMatchObject({ moved: true });
+    forgetScanned();
+    const w = world([[landed]], behind);
+    expect((await estimateAlone(w.api, WALLET_A, spec))?.fundedBy?.credits).toBeNull();
+    await expect(run(w, { ...plan, credits: null as never })).resolves.toMatchObject({ cost: 0 });
+  });
+});
+
+it("a removed wallet's moved Dash is forgotten, and no other wallet's", async () => {
+  await expect(run(world(), plan, 0)).rejects.toMatchObject({ moved: true });
+  expect(asideCovers(WALLET_A, AMOUNT)).toBe(true);
+  forgetAsides("other");
+  expect(asideCovers(WALLET_A, AMOUNT)).toBe(true);
+  forgetAsides(WALLET_A);
+  expect(asideCovers(WALLET_A, AMOUNT)).toBe(false);
 });
 
 describe("paying from Shielded alone", () => {

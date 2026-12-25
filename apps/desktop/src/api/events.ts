@@ -6,7 +6,7 @@
 import type { InfiniteData, QueryClient, QueryKey } from "@tanstack/react-query";
 import type { Backend } from "./backend";
 import type { AppEvent } from "./generated/commands";
-import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers, ShieldedActivity } from "./generated/types";
+import type { DashPayStatus, HistoryRows, MnWithdrawalQuote, PlatformChangeName, ShieldedStatus, UnfinishedTransfers, ShieldedActivity, WalletSummary } from "./generated/types";
 import { profileKeys } from "../dashpay/profileQueries";
 import { alertDashPayNews } from "../dashpay/alerts";
 import { recordConnectProgress } from "../dashpay/connect";
@@ -27,6 +27,8 @@ import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
 import { announceable, endSync, feedSync } from "./syncDisplay";
+import { walletRemoved } from "./walletRemoved";
+import { forgetScanned, noteScanned } from "./walletScanned";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
 import { onBlocksMissed, readBlocksMissed } from "../app/blocksMissed";
 import { forgetCreatedWallet } from "../app/createdWallet";
@@ -271,6 +273,8 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
       forgetUnsent(event.walletId);
+      forgetScanned(event.walletId);
+      walletRemoved(event.walletId);
       // A wallet added again with the same id is a restore, not the one created here.
       forgetCreatedWallet(event.walletId);
       forgetKeepFileRead(event.walletId);
@@ -283,7 +287,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
       heldNews.clear();
       forgetReceived();
       forgetUnsent();
+      forgetScanned();
     }
+    // What was lost may be a wallet that went and was restored.
+    if (event.kind === "eventsOverflowed") forgetScanned();
     // A notice's detail can name a wallet or an asset lock: not while locked.
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
     if (event.kind === "notice" && event.code === "backupFailed") showShellToast(t("settings.backups.automaticFailed.toast"));
@@ -292,7 +299,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     // The engine's own reading, as it arrives: the display's (api/syncDisplay.ts) and what decides
     // below. Not the query's, which only follows once its refetch is back.
     if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) endSync(backend);
-    if (event.kind === "sync") feedSync(backend, event.status);
+    if (event.kind === "sync") {
+      feedSync(backend, event.status);
+      noteScanned(backend, event.status, client.getQueryData<WalletSummary[]>(keys.wallets) ?? []);
+    }
     // A payment that arrives while the app is open is announced (toast, bell, Receive); what the
     // sync found on catching up is not news (`toAnnounce`). The smoothed display never decides this.
     // While locked, only those txids are held for the unlock.
