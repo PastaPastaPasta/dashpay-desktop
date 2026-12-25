@@ -88,15 +88,18 @@ pub(crate) trait TokenNet: Send + Sync {
 }
 
 /// The wallet's view of `config`: its English names (the first
-/// localization without one, empty without any; dpp's own `_or_default`
-/// accessors panic then), decimals and whether Platform keeps its transfer
+/// localization without one, empty without any or for one that can't stand in
+/// a sentence; dpp's own `_or_default` accessors panic then), decimals and whether Platform keeps its transfer
 /// history.
 pub(crate) fn config_of(config: &TokenConfiguration) -> TokenConfig {
     let conventions = config.conventions();
     let localizations = conventions.localizations();
     let names = (localizations.get("en"))
         .or_else(|| localizations.values().next())
-        .map(|l| (l.singular_form().to_owned(), l.plural_form().to_owned()));
+        .map(|l| {
+            let name = |raw| dw_uri::text::quotable_name(raw).unwrap_or_default();
+            (name(l.singular_form()), name(l.plural_form()))
+        });
     let (singular, plural) = names.unwrap_or_default();
     TokenConfig {
         singular,

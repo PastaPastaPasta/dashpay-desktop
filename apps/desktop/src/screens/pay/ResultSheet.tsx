@@ -27,6 +27,22 @@ const ICON: Record<Outcome["kind"], UsedIcon> = {
   failed: "txDetailError",
 };
 
+/** The merchant's own words, under the wallet's: marked as theirs, and a long one scrolls inside its box. */
+function MerchantMemo({ memo }: { memo: string }) {
+  const t = useT();
+  const id = useId();
+  return (
+    <div className="merchant-memo" data-testid="pay-result-memo">
+      <span id={id} className="detail-label">
+        {t("pay.request.ack.memo")}
+      </span>
+      <p className="merchant-memo-text" dir="auto" role="group" aria-labelledby={id} tabIndex={0} data-testid="pay-result-memo-text">
+        {memo}
+      </p>
+    </div>
+  );
+}
+
 export function ResultSheet({
   outcome,
   network,
@@ -84,7 +100,7 @@ export function ResultSheet({
     const { txid: held, draft: d, prepared, amount, fee, note, waits: w } = outcome;
     try {
       const { txid } = await draft.broadcast(d, prepared);
-      settle({ kind: "sent", txid, amount, fee, note: draft.sentNote?.(prepared) ?? note, waits: w });
+      settle({ kind: "sent", txid, amount, fee, note, waits: w, ...draft.sentNote?.(prepared) });
     } catch (e) {
       settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note, waits: w }, false, shown.amountUnit, false, paysGiftOrder(draft)));
     } finally {
@@ -158,11 +174,15 @@ export function ResultSheet({
       {/* A phone's sent state is the mark, the amount and who: the fee and txid are under View details. */}
       {outcome.kind === "sent" ? (
         compact ? (
-          outcome.note && <p className="result-text" data-testid="pay-result-note">{outcome.note}</p>
+          <>
+            {outcome.note && <p className="result-text" data-testid="pay-result-note">{outcome.note}</p>}
+            {outcome.memo && <MerchantMemo memo={outcome.memo} />}
+          </>
         ) : <DetailsPanel testId="pay-result-details" summary={t("transfer.outcome.details")}>
           {facts}
           <div className="transfer-outcome-details">
             {outcome.note && <p data-testid="pay-result-note">{outcome.note}</p>}
+            {outcome.memo && <MerchantMemo memo={outcome.memo} />}
             <DashButton variant="tintedBlue" size="medium" data-testid="pay-result-show" onClick={() => onDone(true)}>
               {t("pay.result.show")}
             </DashButton>

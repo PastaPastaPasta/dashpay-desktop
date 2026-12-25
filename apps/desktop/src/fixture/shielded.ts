@@ -12,7 +12,7 @@ import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
 import { shieldedSeam } from "./shieldedSeam";
 import { nextRowAt, type PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
-import { isAssetLockSpendable, moveCoreBalance } from "./send";
+import { isAssetLockSpendable, moveCoreBalance, onCoinJoinAccount } from "./send";
 import { arriveLater } from "./incoming";
 import { FIXTURE_NOW } from "./wallet";
 
@@ -64,6 +64,8 @@ export interface ShieldedWorld {
   lastPassFailed?: boolean;
   /** The quote of a registration paid from Shielded fails. */
   quoteFails?: boolean;
+  /** It never answers, as while a pass holds the store. */
+  quoteHangs?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */
@@ -298,6 +300,8 @@ function shieldQuote(ctx: Ctx, walletId: string, duffs: number): ShieldQuote {
   const w = wallet(ctx.world, walletId);
   const available = w.coins.filter(isAssetLockSpendable).reduce((n, c) => n + c.amount, 0);
   if (total > available) raise(SHIELDED_CODES.fundingInsufficient, "insufficient funds", { kind: "duffs", needed: total, available });
+  // `held_funding_coins`: one held coin of the funding accounts refuses it, though the others would do.
+  if (w.coins.some((c) => !onCoinJoinAccount(ctx.world, c) && (c.userLocked || c.reserved) && c.excluded === null)) raise(SHIELDED_CODES.coinsLocked, "coins locked");
   const inputs = lockInputs(w, total);
   if (inputs > SHIELD_LOCK_INPUTS) raise(SHIELDED_CODES.tooManyInputs, "too many inputs", { kind: "number", value: inputs });
   return { duffs, feeDuffs: LOCK_FEE_DUFFS, totalDuffs: total, poolFeeCredits: String(POOL_FEE_CREDITS), credits: String(BigInt(duffs) * CREDITS_PER_DUFF - POOL_FEE_CREDITS), grant: { maxDuffs: total, maxCredits: "0" }, max: null };

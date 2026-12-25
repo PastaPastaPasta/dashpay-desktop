@@ -52,6 +52,8 @@ export interface PayWithInputs {
   shieldedDuffs: number | null;
   /** The Shielded quote's readiness (C4b-1). */
   readiness: ShieldedReadiness | null;
+  /** The Shielded store stays closed this session, which is why its quote failed. */
+  shieldedClosed?: boolean;
   /** What payments that may still go through hold of the Shielded balance. */
   shieldedHold?: ShieldedHold | null;
   /** Dash on its way into Shielded (`useShieldArriving`). */
@@ -87,9 +89,10 @@ export function shieldedReason(
   hold: ShieldedHold | null = null,
   balanceDuffs: number | null = null,
   arrivingDuffs: number | null = null,
+  closed = false,
 ): string | null {
   if (readiness === null) return null;
-  if (readiness === READINESS_FAILED) return t("transfer.move.error.unavailable");
+  if (readiness === READINESS_FAILED) return t(closed ? "transfer.shielded.closed.title" : "transfer.move.error.unavailable");
   const failed = readiness.checks.find((c) => !c.ready)?.check;
   if (failed === undefined) return null;
   if (NOT_OFFERED.includes(failed)) return PAY_WITH_COPY.notOffered;
@@ -144,7 +147,7 @@ export function payWithRows(i: PayWithInputs): PaySourceRow[] {
       source: "shielded",
       label: PAY_WITH_COPY.shielded,
       balance: shown(i.shieldedDuffs),
-      reason: live.has("shielded") ? shieldedReason(i.readiness, i.amount, i.clock, i.shieldedHold, i.shieldedDuffs, i.shieldedArriving) : PAY_WITH_COPY.notOffered,
+      reason: live.has("shielded") ? shieldedReason(i.readiness, i.amount, i.clock, i.shieldedHold, i.shieldedDuffs, i.shieldedArriving, i.shieldedClosed) : PAY_WITH_COPY.notOffered,
     },
   ];
 }
@@ -211,7 +214,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
  * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
  * funds first" waits while the funds rest or are on their way, or the pool is too small. With neither the Dash wallet
  * nor Shielded holding enough, Platform is the one source, or nothing can pay; a balance that
- * could not be read, or a Platform one that waits for another move, is listed with that. */
+ * could not be read, or a Platform one that waits for another move, is listed with that. A Shielded
+ * one that could not be read is listed beside a Dash wallet that can pay too: it may have enough. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;
   const [core, platform, shielded] = payWithRows(i);
@@ -220,20 +224,20 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
   if (shieldedLive && i.readiness === null) return { kind: "loading", platform: advanced };
   const tip = shieldedLive ? privacyTip(i) : null;
   const corePays = core.reason === null;
+  // Shielded first, where it stays once it is read: rows that trade places lose one in Chromium.
+  const unread = shieldedLive && i.readiness === READINESS_FAILED ? [shielded] : [];
   const shieldedWaits = tip !== null && tip.kind !== "nothing" && tip.kind !== "partly";
   if (!corePays && shielded.reason !== null && !shieldedWaits) {
     const funds = live.has("platform") ? platformFunds(i.platform) : "no";
     if (funds === "unread") return { kind: "loading", platform: null };
-    const unread = shieldedLive && i.readiness === READINESS_FAILED ? [shielded] : [];
     if (funds === "no" && unread.length === 0) return { kind: "short", platform: null };
     const rows = funds === "yes" ? [platform] : funds === "unknown" ? [core, platform] : [core];
-    // Shielded first, where it stays once it is read: rows that trade places lose one in Chromium.
     return { kind: "sources", rows: [...unread, ...rows], preselect: null, platform: null };
   }
   if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
   if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "arriving" && tip.kind !== "pool", platform: advanced };
   const canPay = shielded.reason === null;
-  const rows = canPay ? [shielded, core] : [core];
+  const rows = canPay ? [shielded, core] : [...unread, core];
   return { kind: "sources", rows, preselect: canPay ? "shielded" : null, platform: advanced };
 }
 

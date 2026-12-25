@@ -170,6 +170,10 @@ export const dashpay = {
      * with the same recovery phrase (C-funding F12): one payment, for that identity. */
     registeredElsewhere:
       "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once.",
+    /** The same while this wallet has not found that identity: under a button that looks for it
+     * again, or where a new registration was refused for it. */
+    registeredElsewhereMissing:
+      "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once. DashPay Desktop can't find that identity yet. Look for it again later, or use DashPay on the other device for now.",
     /** A Shielded-funded run whose readiness no longer held when it was about to pay. */
     shieldedNotReady: "Your Shielded balance can't pay right now. Nothing was spent. Try again in a moment.",
     /** A Shielded payment that was refused before it was sent. */
@@ -1071,7 +1075,12 @@ export const dashpay = {
     title: "Sign in to an app",
     loading: "Checking this request with Platform…",
     app: {
+      // In every language the marks around {label} and {token} are “ and ”, here and below, as around a token's name in `signing.tokens`.
       claim: "“{label}” (name given by the app, not verified)",
+      /** Instead of `claim`, where the app's name can't be shown. The App ID stands below. */
+      nameless: "This app gives no readable name",
+      /** Such an app inside another sentence, by its shortened ID. */
+      byId: "App {id}",
       unverified: "DashPay Desktop can't tell which app sent this. Approve only if you just started signing in on that app's own website.",
       id: "App ID",
       copyId: "Copy App ID",
@@ -1114,12 +1123,13 @@ export const dashpay = {
     /** Under a binding when document writes may spend tokens, but the token name or cap isn't known
      * (contract fetch/parse failed, external token, mutable whole-contract, or group). */
     tokenCost: "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.",
-    /** Under a binding whose document types declare fixed token costs. `charges` lists each token and
-     * its maximum per-action amount, e.g. "50 Yappr Points". */
-    tokenCostKnown: "This key can spend up to {charges} per action. The funding limit doesn't apply to tokens.",
-    /** Under a non-read-only whole-contract binding whose document types declare token costs now, and
-     * where a future contract update could add more. */
-    tokenCostKnownMutable: "This key can spend up to {charges} per action, and the contract can add more. The funding limit doesn't apply to tokens.",
+    /** Under a binding whose document types declare fixed token costs: a line of its own for each token follows
+     * (`tokenCostLine`), with the most of it that one action can spend. */
+    tokenCostKnown: "This key can spend tokens. The funding limit doesn't apply to them. At most, per action:",
+    /** The same, where a future update of the contract could add more. */
+    tokenCostKnownMutable: "This key can spend tokens, and the contract can add more. The funding limit doesn't apply to them. At most now, per action:",
+    /** One token under `tokenCostKnown`: "50 “Yappr Points”". The same marks as in `app.claim`. */
+    tokenCostLine: "{amount} “{token}”",
     /** Under the DashPay profile key's row, which is off until the user turns it on. */
     profileNote: "With this key, the app can change the addresses people pay you at.",
     /** As `cannot`, when the app asks for the DashPay profile key. */

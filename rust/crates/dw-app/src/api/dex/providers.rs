@@ -558,14 +558,24 @@ where
     })
 }
 
+/// Whether the app lists a coin `service` names `symbol`. One it doesn't is
+/// logged with the rule its name breaks.
+pub(super) fn lists_coin(service: &str, symbol: &str) -> bool {
+    let checked = dw_uri::text::check_ticker(symbol);
+    if let Err(rule) = checked {
+        tracing::info!(service, rule, "dex: a coin is left out for its name");
+    }
+    checked.is_ok()
+}
+
 pub(super) fn parse_near_tokens(raw: Vec<Value>) -> Vec<NearToken> {
     let mut out = Vec::with_capacity(raw.len());
     for entry in raw {
         match serde_json::from_value::<NearToken>(entry) {
             Ok(tok)
                 if !tok.asset_id.trim().is_empty()
-                    && !tok.symbol.trim().is_empty()
-                    && !tok.symbol.to_ascii_uppercase().contains("DEPRECATED") =>
+                    && !tok.symbol.to_ascii_uppercase().contains("DEPRECATED")
+                    && lists_coin("NEAR Intents", &tok.symbol) =>
             {
                 out.push(tok);
             }
@@ -985,6 +995,25 @@ mod tests {
             .map(|t| t.symbol)
             .collect();
         assert_eq!(symbols, ["USDT", "DASH"]);
+    }
+
+    #[test]
+    fn near_tokens_parser_lists_plain_symbols_only() {
+        let token = |symbol: &str| {
+            serde_json::json!({
+                "assetId": "nep141:sol.omft.near", "decimals": 9, "blockchain": "sol",
+                "symbol": symbol, "price": 1,
+            })
+        };
+        let listed: Vec<String> = parse_near_tokens(
+            ["USDC.e", "", " ", "a b", "a\"b", "$WIF"]
+                .map(token)
+                .into(),
+        )
+        .into_iter()
+        .map(|t| t.symbol)
+        .collect();
+        assert_eq!(listed, ["USDC.e", "$WIF"]);
     }
 
     #[test]
