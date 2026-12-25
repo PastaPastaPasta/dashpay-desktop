@@ -113,7 +113,7 @@ test("until its keys are back the wallet says what waits for them, and offers no
   await startOver(page);
   await page.getByTestId("start-over-later").tap();
   await expect(page.getByTestId("compact-topbar")).toBeVisible();
-  // What the old keys sealed: the app answers so only where there is something.
+  // What the old keys sealed can't be read.
   await page.evaluate(() => {
     for (const c of ["dex_orders", "gift_card_account", "ctx_gift_card_account", "bitrefill_gift_card_account", "bitrefill_gift_card_orders", "cardsrelay_gift_card_account"] as const) window.__dwFixture!.fail(c, "rpc");
   });
@@ -145,6 +145,13 @@ test("a payment, a username and a top-up that wait for the keys can't be tapped,
   await expect(page.getByTestId("route-sheet-finish")).toBeDisabled();
   await expect(page.getByTestId("route-sheet")).toContainText(why);
   await expect(page.getByTestId("route-sheet-cancel")).toBeEnabled();
+  await page.getByTestId("route-sheet").getByRole("button", { name: "Close" }).tap();
+  await page.getByTestId("breakdown-core").tap();
+  const row = page.getByTestId("route-finish-row");
+  await expect(row.getByTestId("route-finish")).toBeDisabled();
+  await expect(row).toContainText(why);
+  expect(await row.evaluate((e) => e.scrollWidth - e.clientWidth)).toBeLessThanOrEqual(0);
+  expect(await horizontalOverflow(page)).toEqual([]);
 
   await page.goto("about:blank");
   await openPhone(page, "dashpay-registering-paused");
@@ -152,6 +159,9 @@ test("a payment, a username and a top-up that wait for the keys can't be tapped,
   await keysGone();
   await expect(page.getByTestId("dashpay-card-action")).toBeDisabled();
   await expect(page.getByTestId("dashpay-card-lines")).toContainText(why);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await expect(page.getByTestId("registration-continue")).toBeDisabled();
+  await expect(page.getByTestId("registration-keyless")).toHaveText(why);
 
   await page.goto("about:blank");
   await openPhone(page, "dashpay-registered");

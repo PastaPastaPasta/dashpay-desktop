@@ -4,7 +4,7 @@ import { beforeEach, describe, expect, it, vi } from "vitest";
 import type { IdentitySummary } from "../../api/generated/types";
 import { ui } from "../../app/ui";
 import { editProfileFor, type EditProfileApi } from "../../dashpay/editProfile";
-import { namedModel, type ScreenActionKind } from "../../dashpay/registration";
+import { namedModel, type ScreenActionKind, type ScreenModel } from "../../dashpay/registration";
 import type { StatusInputs } from "../../dashpay/status";
 import { findFriends, openEditProfile } from "../../dashpay/welcome";
 import type { RegistrationWizard } from "../../dashpay/wizard";
@@ -150,5 +150,19 @@ describe("where the steps lead", () => {
     openEditProfile(api, "w-unread", undefined);
     expect(ui.get().route).toBe("profile");
     expect(editProfileFor(api, "w-unread").open).toBe(false);
+  });
+});
+
+describe("a registration of a wallet whose keys are not on this device", () => {
+  const paused = { kind: "paused", label: "alice", title: "", lines: [], step: null, busy: false, actions: [{ kind: "continue", label: "Continue" }, { kind: "repair", label: "Repair" }] } as ScreenModel;
+  const html = (keyless: boolean, unsigned = false) => renderToStaticMarkup(createElement(RegistrationScreen, { wiz, model: paused, unsigned, onAction: () => undefined, inputs: { ...inputs, keyless } }));
+  const off = (markup: string, kind: string) => / disabled=""/.test(new RegExp(`<button[^>]*data-testid="registration-${kind}"[^>]*>`).exec(markup)![0]);
+  it("holds Continue and says why; what needs no keys stays on", () => {
+    expect([off(html(true), "continue"), off(html(true), "repair")]).toEqual([true, false]);
+    expect(html(true)).toContain('data-testid="registration-keyless"');
+    for (const markup of [html(false), html(true, true)]) {
+      expect(off(markup, "continue")).toBe(false);
+      expect(markup).not.toContain("registration-keyless");
+    }
   });
 });

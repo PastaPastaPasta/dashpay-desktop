@@ -7,7 +7,7 @@
 import { useEffect, useId, useRef, useState } from "react";
 import type { NetworkInfo, StuckShieldFunding, WalletSummary } from "../../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
-import { keys, useBackend, useShieldedSyncInfo, useSyncStatus, useUnfinishedTransfers } from "../../api/queries";
+import { keys, useBackend, useKeyless, useShieldedSyncInfo, useSyncStatus, useUnfinishedTransfers } from "../../api/queries";
 import { device } from "../../app/device";
 import { useCompact } from "../../app/layout";
 import { shieldedSpendsKnownOn } from "../../shielded/spends";
@@ -42,6 +42,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
   }, [spendsOff]);
   const [model] = useState(() => new RepairModel(b, grants, wallet.walletId, () => spendsOffNow.current));
   const unfinished = useUnfinishedTransfers(wallet.walletId);
+  const keyless = useKeyless(wallet.walletId);
   useModel(model);
   // A phone picks a rescan start and the wallet's start by date (RescanChoices, BirthChoice); a
   // window keeps its block-height fields.
@@ -256,7 +257,7 @@ export function RepairTab({ grants, wallet, network }: { grants: GrantModel; wal
           </p>
         )}
         <div className="tool-actions">
-          <DashButton variant="tintedBlue" size="small" data-testid="repair-finish-transfers" disabled={model.busy} onClick={() => void model.finishTransfers()}>
+          <DashButton variant="tintedBlue" size="small" data-testid="repair-finish-transfers" disabled={model.busy || keyless} why={keyless ? t("home.keysFirst") : null} onClick={() => void model.finishTransfers()}>
             {t("tools.repair.finishButton")}
           </DashButton>
         </div>
