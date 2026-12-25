@@ -52,6 +52,8 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::move_to_core_quote` | dw-engine/src/platform/platform_addresses.rs | `platform_move_to_core_quote`, `send_route_quote` |
 | `DashPay::my_user_link` | dw-engine/src/platform/contacts.rs | `dashpay_my_user_link` |
 | `DashPay::name_availability` | dw-engine/src/platform/names.rs | `name_availability` |
+| `DashPay::old_identity_check` | dw-engine/src/platform/old_identity.rs | `old_identity_check` |
+| `DashPay::old_identity_transfer` | dw-engine/src/platform/old_identity.rs | `old_identity_transfer` |
 | `DashPay::payment_lock` | dw-engine/src/platform/payments.rs | `contact_payment_lock` |
 | `DashPay::pending_platform_funds` | dw-engine/src/platform/platform_addresses.rs | `pending_platform_funds` |
 | `DashPay::pending_setup_count` | dw-engine/src/platform/contacts.rs | `dashpay_pending_setup_count` |

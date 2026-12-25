@@ -1180,6 +1180,8 @@ every network: mainnet, testnet, devnet and regtest.
 | `delist_name(identity, name, grant)` | async | Remove a DPNS name from sale. Resolves the identity via the wallet's managed identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. An unlisted name is `platform.not_for_sale`. **Implemented (#1386).** | `NameError` |
 | `purchase_name(identity, name, expected_price, grant)` | async | Purchase a DPNS name at `expected_price` credits. Resolves the identity. Charges `expected_price + DOCUMENT_10K_CREDITS` (overflow refused) against the grant's credit cap. A listing at another price is `platform.price_changed` and an unlisted one `platform.not_for_sale`, from the library's pre-flight read or Platform's consensus refusal (DPP 40109, 40108); neither executed. **Implemented (#1386).** | `NameError` |
 | `transfer_name(identity, name, recipient, grant)` | async | Transfer a DPNS name to another identity. Resolves both identities. Charges `DOCUMENT_10K_CREDITS` against the grant's credit cap. **Implemented (#1386).** | `NameError` |
+| `old_identity_check(identity, key)` | async | What `key`, one private key (WIF or 64 hex) of an identity the wallet need not hold, can do for that identity's usernames before they move to `identity`, one of this wallet's (`identity.not_found` otherwise; `platform.signer_unavailable` for a wallet without its seed). The holder is found by the key's hash, unique keys first. The refusals are answers, not errors: `NotAKey`, `WrongNetwork`, `NoIdentity`, `SameIdentity`, `MasterKey`, `KeyCannotSign` (purpose, level, disabled, expired or bound elsewhere) and `NoUsernames`; `Ready` names the old identity and the labels it owns. The key is used for the call and never stored. Ends within 30 s (`READ_BUDGET`), else `platform.timeout`. | `NameError` |
+| `old_identity_transfer(identity, from, name, key)` | async | Transfer the DPNS name `name` to `identity`, one of this wallet's, from `from`, the identity `old_identity_check` named and the user confirmed, which signs with `key` and pays the fee. A name `from` no longer owns is `invalid_argument`, also when another identity sharing the key owns it. Takes no grant: the wallet signs and spends nothing. Refuses a wallet without its seed (`platform.signer_unavailable`), which could not manage the name. Checks the key and the owner again before signing. A failure is settled by a proved read of the owner (`platform.broadcast_unknown` when that read fails after an `internal` one), so a lost answer that executed is a success, and so is a name `identity` already owns. A read of the name that failed is `platform.unavailable`. A lock does not stop a move under way: it uses no key of the wallet. | `NameError` |
 
 ### 2.17 Platform tokens (`tokens.rs`; #1608)
 
@@ -2531,6 +2533,25 @@ impl DashPay {
     pub async fn events(&self, identity: String, cursor: Option<u64>, limit: u32) -> Result<EventPage, PlatformError>;
     pub fn unread_count(&self, identity: String) -> Result<u32, PlatformError>;
     pub async fn mark_read(&self, identity: String, up_to: u64) -> Result<(), PlatformError>;
+}
+// src/platform/old_identity.rs
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum OldIdentityCheck {
+    NotAKey,
+    WrongNetwork,
+    NoIdentity,
+    SameIdentity,
+    MasterKey { identity: String },
+    KeyCannotSign { identity: String },
+    NoUsernames { identity: String },
+    Ready { identity: String, names: Vec<String> },
+}
+impl std::fmt::Debug for RawKey;
+impl Signer<IdentityPublicKey> for RawKey;
+impl OldIdentityNet for SdkNet;
+impl DashPay {
+    pub async fn old_identity_check(&self, identity: String, key: BearerSecret) -> Result<OldIdentityCheck, NameError>;
+    pub async fn old_identity_transfer(&self, identity: String, from: String, name: String, key: BearerSecret) -> Result<(), NameError>;
 }
 // src/platform/payment_sync.rs
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
