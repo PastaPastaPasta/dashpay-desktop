@@ -225,11 +225,18 @@ impl NetworkSession {
     /// with change to `change_address` or the wallet's own (QT-072/074). An
     /// address that is no Dash address counts as an ordinary (P2PKH) one.
     /// Selected coins that are no longer unspent coins of the wallet are
-    /// listed in `unavailable` and left out of the sums.
+    /// listed in `unavailable` and left out of the sums. For a `payment`, its
+    /// amounts entered or not, so are those it refuses: locked, reserved,
+    /// immature or not of a funding account
+    /// ([`SendFailure::OutpointUnavailable`]).
+    ///
+    /// [`SendFailure::OutpointUnavailable`]: crate::SendFailure::OutpointUnavailable
+    #[expect(clippy::too_many_arguments, reason = "coin control's choices")]
     pub async fn coin_selection_summary(
         self: &Arc<Self>,
         wallet_id: WalletId,
         outpoints: Vec<OutPoint>,
+        payment: bool,
         recipients: Vec<SummaryRecipient>,
         change_address: Option<String>,
         fee: FeeMode,
@@ -260,6 +267,7 @@ impl NetworkSession {
                 this.coin_snapshot(&fence, &wallet).await?
             };
             let mut unspent: HashMap<OutPoint, Utxo> = (snapshot.coins.into_iter())
+                .filter(|c| !payment || c.payment_may_choose(snapshot.height))
                 .map(|c| (c.utxo.outpoint, c.utxo))
                 .collect();
             let mut seen = HashSet::new();

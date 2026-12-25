@@ -64,7 +64,9 @@ import {
   GRANT_MARGIN_MS,
   movedNote,
   notSentOutcome,
-  orderNotSent,
+  contactRefusal,
+  orderNotSentOutcome,
+  paysGiftOrder,
   PayFundingRefused,
   contactPrepareNotSent,
   isContact,
@@ -154,7 +156,8 @@ export function ConfirmSheet({
   // Read and not there, or not readable: Send stays hidden, and the sheet says why.
   const walletUnknown = watchOnlyKnown === undefined && (wallets.isError || wallets.isSuccess);
   const request = draft.paymentRequest;
-  const invoice = draft.giftOrderId !== undefined || draft.dexSwap === true || request !== undefined;
+  const giftOrder = paysGiftOrder(draft);
+  const invoice = giftOrder || draft.dexSwap === true || request !== undefined;
   const canCreateUnsigned = !contact && !invoice;
   const watchOnlyNote = !canCreateUnsigned && watchOnlyKnown === true
     ? t(contact ? "pay.contact.watchOnly" : "pay.request.watchOnly")
@@ -632,6 +635,8 @@ export function ConfirmSheet({
       release?.();
     }
   };
+  /** What a refusal says of this payment: a gift card order's can come after it was paid. */
+  const paymentRefused = (e: unknown) => (giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit)));
   const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
@@ -645,7 +650,7 @@ export function ConfirmSheet({
     const refused = (e: unknown) => {
       setBusy(false);
       if (!mounted.current) {
-        attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+        attempt.outcome(paymentRefused(e));
         return;
       }
       const refusal = isAppError(e) ? authRefusal(e) : { kind: "other" as const };
@@ -686,7 +691,7 @@ export function ConfirmSheet({
         setError(refusal.text);
         // The vault refuses every attempt until then: Send waits too (Sol r1).
         if (refusal.waitSecs > 0) setRetryAt(monotonicMs() + refusal.waitSecs * 1000);
-      } else attempt.outcome(notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+      } else attempt.outcome(paymentRefused(e));
     };
 
     // Accept and pay (DP3-06 D10): the accept runs first, under the lease the prepare takes.
@@ -722,8 +727,9 @@ export function ConfirmSheet({
         return;
       }
       const toContact = isContact(spec.recipient);
-      const o = notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
-      attempt.outcome(o);
+      attempt.outcome(giftOrder
+        ? orderNotSentOutcome(e, chain, amountUnit)
+        : notSentOutcome(e, () => failureText(e, chain, amountUnit, toContact, shownSync(b)?.caughtUp !== true), toContact ? contactPrepareNotSent() : undefined));
       return;
     }
     if (contact?.acceptsToo) {
@@ -871,7 +877,7 @@ export function ConfirmSheet({
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
         if (e instanceof PayFundingRefused) notSent(e.text, undefined, e.moved || moved !== "");
         else {
-          const o = notSentOutcome(e, () => failureText(e, chain, amountUnit));
+          const o = paymentRefused(e);
           notSent(o.text, o.error);
         }
         return;
@@ -893,8 +899,9 @@ export function ConfirmSheet({
       if (notice) attempt.notice(notice);
       else {
         // A contact payment's prepare sends nothing whatever failed: a refusal with no words of its own says so.
-        const said = () => failureText(e, chain, amountUnit, toContact, syncing);
-        const o = notSentOutcome(e, said, toContact ? contactPrepareNotSent() : draft.giftOrderId !== undefined ? orderNotSent() : undefined);
+        const o = giftOrder
+          ? orderNotSentOutcome(e, chain, amountUnit)
+          : notSentOutcome(e, () => (toContact ? contactRefusal(e, chain, amountUnit, syncing) : failureText(e, chain, amountUnit)), toContact ? contactPrepareNotSent() : undefined);
         notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error);
       }
       return;
@@ -923,7 +930,7 @@ export function ConfirmSheet({
       // after a broadcast.
       const never = refusedWhileLocked(e);
       const invoiceRefused = invoice && (hasCode(e, "invalid_argument") || requestErrorText(e) !== null);
-      const o = invoiceRefused ? notSentOutcome(e, () => failureText(e, chain, amountUnit), draft.giftOrderId !== undefined ? orderNotSent() : undefined) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
+      const o = invoiceRefused ? paymentRefused(e) : never ? notSentOutcome(e) : broadcastFailure(e, chain, { txid: prepared.summary.txid, draft: d, prepared: prepared.handle, ...sent }, true, amountUnit, toContact);
       if (o.kind === "failed") {
         const engineHolds = toContact || never || invoiceRefused || hasCode(e, UNRECORDED);
         await settleNotSent(engineHolds ? () => draft.abandon(d, prepared.handle) : null, () => notSent(`${o.text}${movedNote(e, moved, o.text)}`, o.error));

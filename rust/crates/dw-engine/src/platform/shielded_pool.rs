@@ -596,8 +596,9 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn no_peers(&self) -> bool {
         false
     }
-    /// Whether the wallet's DashPay bring-up is running (not run yet, or
-    /// starting): a `Startup` hold that clears on its own.
+    /// Whether the wallet's DashPay bring-up is running (not run yet,
+    /// starting, or waiting for the network): a `Startup` hold that clears on
+    /// its own.
     fn startup_running(&self) -> bool {
         false
     }
@@ -6758,7 +6759,10 @@ impl ShieldedLib for PwShielded {
     fn startup_running(&self) -> bool {
         use super::startup::StartupStatus as S;
         let startup = self.pw.session.dashpay_startup(&self.pw.wallet_id);
-        matches!(startup.map(|s| s.startup), Ok(S::NotRun | S::Starting))
+        matches!(
+            startup.map(|s| s.startup),
+            Ok(S::NotRun | S::Starting | S::WaitingForNetwork)
+        )
     }
 
     fn spv_running(&self) -> bool {

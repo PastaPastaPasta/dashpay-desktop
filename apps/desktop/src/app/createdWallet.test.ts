@@ -25,7 +25,7 @@ const baseInputs = (status: StatusInputs["status"], syncPercent: number | null =
   lock: "unlocked",
   deviceUnlocked: false,
   syncPercent,
-  awaitsNetwork: false,
+  networkStopped: false,
   date: () => "Jan 1, 2026",
   amount: (d) => `${d} tDASH`,
   discreet: false,

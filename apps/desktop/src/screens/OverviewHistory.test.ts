@@ -4,7 +4,7 @@ import { act, createElement } from "react";
 import { createRoot } from "react-dom/client";
 import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { BackendContext, keys } from "../api/queries";
 import { feedSync } from "../api/syncDisplay";
 import { IpcBackend } from "../api/tauri";

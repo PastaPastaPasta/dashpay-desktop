@@ -52,7 +52,7 @@ const statusInputs = (rest: Partial<StatusInputs>): StatusInputs => ({
   registration: undefined,
   lock: "unlocked",
   syncPercent: null,
-  awaitsNetwork: false,
+  networkStopped: false,
   date: (secs) => `day ${secs}`,
   amount,
   discreet: false,

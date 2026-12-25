@@ -9,7 +9,7 @@ import { useLateSyncing } from "../app/lateSyncing";
 import { navigate, openActivity, openPayContact, ui, useUi } from "../app/ui";
 import { usePageStack } from "../app/navigation";
 import { useCompact } from "../app/layout";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { backupReminder, dismissBackupReminder, snoozeBackupReminder } from "../app/backupReminder";
 import { usePhraseOnly } from "../app/useDeviceUnlock";
 import { phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, usePhraseBackupRowState, usePhraseBackups } from "../app/phraseBackup";
@@ -58,6 +58,7 @@ import { RestoredBanner } from "./RestoredBanner";
 import { RestoredStatePanel } from "./RestoredStatePanel";
 import { UpgradeNoticeBanner } from "./UpgradeNoticeBanner";
 import { DroppedNoticeBanner } from "./DroppedNoticeBanner";
+import { KeepFileNotice } from "./KeepFileNotice";
 import { UpgradeReplayNotice } from "./UpgradeReplayNotice";
 import { HistoryGapNotice } from "./HistoryGapNotice";
 import { WifiWaitNotice } from "./WifiWaitNotice";
@@ -1417,6 +1418,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
         <ProtocolAdvisoryBanner network={network} />
         <HomeInvitationCard />
         <DroppedNoticeBanner walletId={walletId} network={network} />
+        <KeepFileNotice />
         {!trezor && <PhraseBackupRow walletId={walletId} />}
         {!trezor && <TransferAttention walletId={walletId} network={network} />}
         {!trezor && <RouteSheet walletId={walletId} network={network} />}

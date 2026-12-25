@@ -512,6 +512,7 @@ fn run_desktop() {
         exit_launch("data-root", 1);
     });
     launch.data_dir = Some(root.clone());
+    shell::texts::load(&root);
     startup_phase(started, "data-root");
     // The instance lock ends a second launch on this root that cannot hand
     // its links over; it is taken before the main window, webview or tray

@@ -345,7 +345,7 @@ export interface Backend {
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
   feePolicy(): Promise<FeePolicy>;
   utxos(walletId: string, filter: UtxoFilter): Promise<Utxo[]>;
-  coinSelectionSummary(walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode): Promise<CoinSelectionSummary>;
+  coinSelectionSummary(walletId: string, outpoints: OutPoint[], payment: boolean, recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode): Promise<CoinSelectionSummary>;
   /** Whether this phone can protect a wallet with its lock, and whether the open wallet is so
    * protected (docs/design/MOBILE-UNLOCK.md); `null` where the engine has no such command. */
   deviceUnlockStatus?(): Promise<DeviceUnlockStatus | null>;
@@ -945,7 +945,3 @@ export function pinAttemptsLeft(e: unknown): number | null {
   return isAppError(e) && e.data?.kind === "pinWrong" ? e.data.attemptsLeft : null;
 }
 
-/** Display text for anything a backend call or a query may throw. */
-export function errorMessage(e: unknown): string {
-  return isAppError(e) || e instanceof Error ? e.message : String(e);
-}

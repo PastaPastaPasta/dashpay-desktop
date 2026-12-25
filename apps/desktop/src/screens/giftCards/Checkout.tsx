@@ -1,5 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
+import { orderMessage } from "../../api/errorText";
 import type { GiftInvoice, GiftOrderDetails, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
@@ -7,7 +8,7 @@ import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { ConfirmSheet } from "../pay/ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "../pay/form";
-import { confirmedOf, DEFAULT_ADVANCED, failureText } from "../pay/model";
+import { confirmedOf, DEFAULT_ADVANCED, failureText, sendErrorText } from "../pay/model";
 import { ResultSheet, SendingSheet } from "../pay/ResultSheet";
 import { useDraft } from "../pay/useDraft";
 import { confirmSheetVisible, invoiceRecipient, paymentSent, showExpiredNotice } from "./model";
@@ -124,7 +125,7 @@ export function Checkout({
               try {
                 await backend.giftCardResend(walletId, order.id);
               } catch (error) {
-                setRelayError(failureText(error, shown.chain, shown.amountUnit));
+                setRelayError(sendErrorText(error, shown.chain, shown.amountUnit)?.text ?? orderMessage(error, t("giftCards.providerError")));
               } finally {
                 setRelaying(false);
                 refresh();

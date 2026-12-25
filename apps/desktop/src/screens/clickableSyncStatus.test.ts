@@ -70,6 +70,7 @@ vi.mock("../dashpay/queries", async (original) => ({
   useUsernameQuote: () => mockState.quote,
   useUsernameQuoteRead: () => ({ data: mockState.quote, isError: false }),
   useVoteFor: () => "1 hour 30 minutes",
+  useVotePrice: () => null,
 }));
 
 function captureTree<P extends object>(Component: (props: P) => ReactNode, props: P): { tree: ReactNode; html: string } {
@@ -148,7 +149,7 @@ function waitingInputs(reason: "waitingForSync" | null = "waitingForSync"): Stat
     registration: undefined,
     lock: "unlocked",
     syncPercent: reason === "waitingForSync" ? 65.0 : null,
-    awaitsNetwork: false,
+    networkStopped: false,
     date: String,
     amount: (duffs) => `${duffs / 1e8} tDASH`,
     discreet: false,

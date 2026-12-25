@@ -2184,11 +2184,12 @@ export function feePolicy(): Promise<FeePolicy> {
 /**
  * dash-qt's coin-control panel values for `outpoints` paying
  * `recipients` at `fee`, with change to `changeAddress` or the wallet's
- * own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+ * own (QT-072/074). `payment`: the coins are to pay, so one a payment
+ * refuses is unavailable. `allChangeToFee` is the CoinJoin page rule. Signs
  * and reserves nothing.
  */
-export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
-  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, recipients, changeAddress, fee, allChangeToFee });
+export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, payment: boolean, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
+  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee });
 }
 
 /**
@@ -4091,8 +4092,9 @@ export function devicePageLoaded(): Promise<null> {
 
 /**
  * The renderer's words, in the user's language, for what the shell
- * shows outside the web view: the background notifications and the
- * launcher shortcuts. Sent at start and when the language changes.
+ * shows outside the web view: a phone's background notifications and
+ * launcher shortcuts, a computer's menus and dialogs. Sent at start and
+ * when the language changes.
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });
@@ -5915,7 +5917,7 @@ export type CommandArgs = {
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
-  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
+  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; payment: boolean; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
   parse_payment_uri: { network: string; text: string };
   build_payment_uri: { address: string; amount: number | null; label: string | null; message: string | null; user: string | null };
   classify_address: { network: string; text: string };

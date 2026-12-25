@@ -5,6 +5,7 @@
 // funding (D12, DP1-10 D16); returning a stuck Shielded move’s coins after showing the fee;
 // and Finish transfers (DP1-09 D10).
 
+import { errorMessage } from "../api/errorText";
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
@@ -118,6 +119,7 @@ const SHIELD_BLOCKED = messageTable("tools.repair.shieldBlockedReason", [
   "ownLockUnconfirmed",
   "coinsChecked",
   "lockInputsSpent",
+  "coinsUncounted",
   "unattributedLock",
   "noKnownLock",
   "coinsHeld",
@@ -158,7 +160,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
     case "app.network_busy":
       return e.data?.kind === "networkBusy" && e.data.mixing ? t("settings.updates.busy.mixing") : failureText(e);
     case "stuck_funding":
-      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : e.message;
+      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : errorMessage(e);
     default:
       return failureText(e);
   }
@@ -167,6 +169,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
 /** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
+  if (r.kind === "lockCoinsUncounted") return t("tools.repair.stuckRefusal.lockCoinsUncounted");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
   const text = ((): string => {
     switch (r.kind) {

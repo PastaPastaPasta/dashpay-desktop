@@ -40,6 +40,8 @@ pub(crate) struct WalletStore {
     /// Each wallet's filter checkpoint as `load` last read it.
     loaded_at: std::sync::Mutex<HashMap<RawWalletId, u32>>,
     sweep_committed: std::sync::OnceLock<Box<SweepCommitted>>,
+    /// See [`Self::spend_writes`].
+    spend_writes: std::sync::atomic::AtomicU64,
     /// The records a fork replaced the block of (#1219).
     pub(crate) forks: crate::fork_marks::ForkMarker,
     /// Tests: a store the predicate matches fails (`LockPoisoned`) and
@@ -100,6 +102,7 @@ impl WalletStore {
             replay: std::sync::OnceLock::new(),
             loaded_at: Default::default(),
             sweep_committed: Default::default(),
+            spend_writes: Default::default(),
             #[cfg(test)]
             fail_store: Default::default(),
             #[cfg(test)]
@@ -193,6 +196,11 @@ impl WalletStore {
                 )
             },
         )
+    }
+
+    /// How often a batch with spends by blocks, of any wallet, was stored.
+    pub(crate) fn spend_writes(&self) -> u64 {
+        self.spend_writes.load(std::sync::atomic::Ordering::SeqCst)
     }
 
     pub(crate) fn unloaded(&self) -> Vec<RawWalletId> {
@@ -388,6 +396,9 @@ impl PlatformWalletPersistence for WalletStore {
             }
         }
         let mined = crate::fork_marks::mined_again(&changeset);
+        let spends = (changeset.core.as_ref()).is_some_and(|c| {
+            !c.block_spends.is_empty() || c.block_spends_truncated_above.is_some()
+        });
         // A claim sweep's note lands before the sweep itself (#797): a stop
         // after the sweep is saved still has the note, and a note written
         // for a sweep that then fails names a parent the store still holds.
@@ -397,6 +408,10 @@ impl PlatformWalletPersistence for WalletStore {
                 replay.note_store_failed(WalletId(wallet_id));
             }
             return Err(e);
+        }
+        if spends {
+            self.spend_writes
+                .fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         }
         #[cfg(test)]
         hold_lock(LockHold::Stored);

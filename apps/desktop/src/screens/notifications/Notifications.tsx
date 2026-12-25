@@ -4,7 +4,7 @@
 
 import { useEffect, useId, useRef, type RefObject } from "react";
 import type { ContactSummaryInfo, NetworkInfo, DashPayEventInfo } from "../../api/generated/types";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { useBackend } from "../../api/queries";
 import { navigate, ui, useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";

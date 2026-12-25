@@ -31,11 +31,15 @@ export async function quoteSellMax(b: Backend, walletId: string, asset: DexAsset
   throw new Error("The swap could not be quoted within the spending budget.");
 }
 
-export function sellMaxError(error: unknown, format: (duffs: number) => string): string {
+/** The least or the most a route takes, where that is why it refused an amount of Dash; else `null`. */
+export function sellLimitText(error: unknown, format: (duffs: number) => string): string | null {
   const limit = isAppError(error) ? error.data : null;
-  if (limit?.kind === "dexSellLimit") {
-    return t(limit.minimum ? "dex.sell.maxBelowMinimum" : "dex.sell.maxAboveMaximum", { amount: format(limit.duffs) });
-  }
+  return limit?.kind === "dexSellLimit" ? t(limit.minimum ? "dex.sell.maxBelowMinimum" : "dex.sell.maxAboveMaximum", { amount: format(limit.duffs) }) : null;
+}
+
+export function sellMaxError(error: unknown, format: (duffs: number) => string): string {
+  const limit = sellLimitText(error, format);
+  if (limit !== null) return limit;
   if (isAppError(error) && (error.code === "send.dust_amount" || error.code === "send.amount_too_small_after_fee")) {
     return t("pay.error.tooSmallAfterFee");
   }

@@ -118,7 +118,7 @@ test("Done keeps its place as the coins' summary is worked out: a press across t
   // The press goes down on Done, the summary of the coin just ticked arrives, the press comes up. Had Done
   // moved in between, the press would end on nothing and the sheet would stay.
   const pressAcrossSummary = async (amount: string, count: string, short: boolean) => {
-    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("coin_selection_summary"));
+    const release = await page.evaluateHandle(() => window.__dwFixture!.hold("coin_selection_summary", undefined, true));
     await coin(amount).check();
     await expect(quantity).toBeHidden();
     expect(await done.boundingBox()).toEqual(place);

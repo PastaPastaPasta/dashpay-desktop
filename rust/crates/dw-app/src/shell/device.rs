@@ -305,6 +305,9 @@ impl std::fmt::Debug for ShareFile {
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub enum ShareOutcome {
+    /// A file is where the user saved it (iOS's Save to Files).
+    Saved,
+    /// It went to something the user picked, which may keep it or not.
     Shared,
     Cancelled,
 }

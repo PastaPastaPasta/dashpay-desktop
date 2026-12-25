@@ -444,7 +444,7 @@ pub(crate) struct PlatformRuntime {
     /// Tests: holds the next supervisor between starting SPV and marking it
     /// running (`runtime_tests.rs`).
     #[cfg(test)]
-    pub(super) pause_before_running: Mutex<Option<Arc<TestPause>>>,
+    pub(crate) pause_before_running: Mutex<Option<Arc<TestPause>>>,
     /// Tests: polls at which the supervisor's post-sync look still waited
     /// for masternode sync, and post-sync looks it has ended (`supervise`).
     #[cfg(test)]
@@ -546,9 +546,9 @@ impl Drop for Waiting<'_> {
 /// A one-shot pause point for tests.
 #[cfg(test)]
 #[derive(Default)]
-pub(super) struct TestPause {
-    pub(super) reached: AtomicBool,
-    pub(super) release: tokio::sync::Notify,
+pub(crate) struct TestPause {
+    pub(crate) reached: AtomicBool,
+    pub(crate) release: tokio::sync::Notify,
 }
 
 /// The bring-up's blocking vault work: building its keys can read the OS
@@ -1510,12 +1510,12 @@ impl NetworkSession {
         startup.read_only = read_only;
         // Strict trust: a look the bring-up could not answer before SPV runs
         // again at masternode sync (`supervise`); until then, while SPV runs
-        // or is starting, it is starting.
+        // or is starting, it waits for that.
         if self.trust.awaits_spv()
             && startup.startup.is_incomplete()
             && guard(&self.platform.supervisor).is_some()
         {
-            startup.startup = StartupStatus::Starting;
+            startup.startup = StartupStatus::WaitingForNetwork;
         }
         Ok(startup)
     }

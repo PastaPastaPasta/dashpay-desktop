@@ -9,6 +9,7 @@ import { fakeVault } from "../tools/testApi";
 import { amountCanChange, FINISH_GRANT, identityShortfall, minTopUp, onTopUpSettled, openMove, outcomeText, PRESETS, resetTopUps, routesToRepair, topUpCredits, topUpDuffs, topUpErrorText, topUpFor, TopUpFlow, unshieldCreditsFor } from "./topup";
 import { fromPlatformErrorText } from "./topupSource";
 import { outsideShieldedSpend, resetShielded, shieldedEstimate, shieldedFor } from "../shielded/flow";
+import { nextMillisecond } from "../shielded/testClock";
 
 it("prefills enough to cover a proved shortfall and the Platform fee, rounded up", () => {
   const costs = { creditsPerDuff: 1_000, topUpFee: "50000000", topUpMinDuffs: 1_000_000 };
@@ -170,7 +171,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(topUpErrorText(appError("rescan_interrupted"), amount)).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
   });
 
-  it("review r3 R3-m2: a refusal with a detail shows the detail (the 50-coin bound and its advice)", () => {
+  it("review r3 R3-m2: a refusal with a detail says what to do (combine the coins first)", () => {
     // The engine's message for 51 coins, as lock_inputs_tests.rs pins it.
     const tooMany = appError(
       "invalid_argument",
@@ -178,7 +179,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
       "invalid argument: this payment would use 51 coins and at most 50 can be used: send Dash to your own wallet first to combine them, then try again",
     );
     expect(topUpErrorText(tooMany, amount)).toBe(
-      "This payment would use 51 coins and at most 50 can be used: send Dash to your own wallet first to combine them, then try again.",
+      "This payment would use too many coins at once. Send Dash to your own wallet first to combine them, then try again.",
     );
     expect(topUpErrorText(appError("invalid_argument"), amount)).toBe("It stopped with invalid_argument.");
   });
@@ -879,18 +880,16 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     await during.finish();
     expect(shieldedEstimate(WALLET_A)).toBeNull();
     // A status read taken after the top-up ended counts its spend: a move on it stacks.
-    await new Promise((r) => setTimeout(r, 2));
+    await nextMillisecond();
     const after = heldSheetMove(api, "send", Date.now());
     await after.finish();
     expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
   });
 
-  const tick = () => new Promise((r) => setTimeout(r, 2));
-
   it("a sheet move on a status read before a top-up from Shielded ended drops instead of stacking", async () => {
     const { flow, api } = setup();
     const readAt = Date.now();
-    await tick();
+    await nextMillisecond();
     await topUp(api, flow);
     // Go pressed on the cached status from before the top-up: its 1.0 still counts the 0.3 spent.
     await heldSheetMove(api, "send", readAt).finish();
@@ -900,7 +899,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
   it("a sheet move on a status read after a top-up from Shielded ended stacks", async () => {
     const { flow, api } = setup();
     await topUp(api, flow);
-    await tick();
+    await nextMillisecond();
     await heldSheetMove(api, "send", Date.now()).finish();
     expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
   });
@@ -910,7 +909,7 @@ describe("the Shielded estimate beside a top-up from Shielded", () => {
     await expect((async () => outsideShieldedSpend(WALLET_A, () => {
       throw new Error("refused before any call");
     }))()).rejects.toThrow("refused before any call");
-    await tick();
+    await nextMillisecond();
     await heldSheetMove(api, "send", Date.now()).finish();
     expect(shieldedEstimate(WALLET_A)?.duffs).toBe(80_000_000);
   });

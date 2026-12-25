@@ -3,7 +3,7 @@ import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { seriousAxeViolations } from "../axe";
 import { trackPageErrors } from "../helpers";
 import { backUpNow, fromMore, leaveAndReturn, openActivity, openPhone, settle, tab } from "./phone";
-import { enterPin, FIXTURE_PIN_DIGITS as PIN } from "./pin";
+import { enterPin, FIXTURE_PIN_DIGITS as PIN, refusedPin } from "./pin";
 
 // The app PIN on a phone (briefs/pin-unlock.md): the fixture phone's default wallet is a PIN wallet
 // with Face ID; `unlock=pin-nobio` has no biometric on it, `pinFailed=<n>` counts wrong PINs.
@@ -73,8 +73,7 @@ test.describe("lock screen", () => {
 
   test("a wrong PIN shakes, clears and says Wrong PIN where the eye is; the wallet stays locked", async ({ page }) => {
     await lockToPad(page);
-    await enterPin(page, "lock-pin", "000000");
-    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "lock-pin", "000000");
     await expect(dots(page, "lock-pin")).toHaveAttribute("data-count", "0");
     // Calm: the count shows only once a few tries remain.
     await expect(page.getByTestId("lock-error")).toHaveText("Wrong PIN");
@@ -347,8 +346,7 @@ test.describe("lock screen", () => {
     await page.getByTestId("forgot-close").tap();
     await expect(page.getByTestId("forgot-passphrase")).toHaveCount(0);
     await lockedOrLock(page);
-    await enterPin(page, "lock-pin", PIN);
-    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "lock-pin", PIN);
     await enterPin(page, "lock-pin", "246810");
     await home(page);
   });
@@ -711,8 +709,7 @@ test.describe("credential prompts", () => {
     await page.getByTestId("pay-confirm-send").tap();
     await expect(page.getByTestId("pay-confirm-pin-keys")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
-    await enterPin(page, "pay-confirm-pin", "000000");
-    await expect(dots(page, "pay-confirm-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "pay-confirm-pin", "000000");
     expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length)).toBe(0);
     await enterPin(page, "pay-confirm-pin", PIN);
     await expect.poll(() => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_broadcast").length), { timeout: 20_000 }).toBe(1);
@@ -782,8 +779,7 @@ test.describe("credential prompts", () => {
     await expect(page.getByTestId("recovery-passphrase-pin-keys")).toBeVisible();
     await expect(page.getByTestId("recovery-passphrase-pin-biometric")).toHaveCount(0);
     await expect(page.getByTestId("recovery-passphrase-biometric")).toHaveCount(0);
-    await enterPin(page, "recovery-passphrase-pin", "000000");
-    await expect(dots(page, "recovery-passphrase-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "recovery-passphrase-pin", "000000");
     await enterPin(page, "recovery-passphrase-pin", PIN);
     await expect(page.getByTestId("recovery-words")).toBeVisible();
     expect(await prompts(page)).toBe(before);
@@ -1017,8 +1013,7 @@ test.describe("a pending transfer's Finish where every payment asks", () => {
     await expect(page.getByRole("dialog", { name: "Authorize" })).toHaveCount(0);
     await expect(page.getByRole("dialog", { name: "Shield" }).getByTestId("grant-sheet")).toBeVisible();
     await expect(page.getByTestId("grant-sheet")).not.toContainText(/passphrase/i);
-    await enterPin(page, "grant-sheet-pin", "000000");
-    await expect(dots(page, "grant-sheet-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "grant-sheet-pin", "000000");
     await enterPin(page, "grant-sheet-pin", PIN);
     await finished(page);
   });
@@ -1125,8 +1120,7 @@ test.describe("Security", () => {
     await fromMore(page, "settings-security");
     await page.getByTestId("settings-change-pin").tap();
     await expect(page.getByTestId("settings-pin-sheet")).toContainText("Current PIN");
-    await enterPin(page, "settings-pin", "000000");
-    await expect(dots(page, "settings-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "settings-pin", "000000");
     await enterPin(page, "settings-pin", PIN);
     await expect(page.getByTestId("settings-pin-sheet")).toContainText("New PIN");
     await enterPin(page, "settings-pin", "246810");
@@ -1136,8 +1130,7 @@ test.describe("Security", () => {
     await enterPin(page, "settings-pin", "246810");
     await expect(page.getByTestId("settings-pin-sheet")).toHaveCount(0);
     await lockedOrLock(page);
-    await enterPin(page, "lock-pin", PIN);
-    await expect(dots(page, "lock-pin")).toHaveClass(/is-shaking/);
+    await refusedPin(page, "lock-pin", PIN);
     await enterPin(page, "lock-pin", "246810");
     await home(page);
   });

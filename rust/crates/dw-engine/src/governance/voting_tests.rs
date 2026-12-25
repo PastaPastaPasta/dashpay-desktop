@@ -80,8 +80,10 @@ fn voting_like(v: &Voting) -> Voting {
     seeded(fixture(false), v.time)
 }
 
-/// [`voting`] on `f`, its proposal made at `t`.
+/// [`voting`] on `f`, its proposal made at `t`. The test looks at the kept
+/// votes, the follower does not.
 fn seeded(f: Fixture, t: i64) -> Voting {
+    f.engine.block_on(f.session.governance.only_manual_ticks());
     let gov = f.session.governance();
     let keys = f
         .engine
@@ -600,10 +602,6 @@ impl Voting {
     fn restarted(self) -> Self {
         let Voting { mut f, time, .. } = self;
         f.reopen();
-        f.session
-            .governance
-            .manual_ticks
-            .store(true, std::sync::atomic::Ordering::SeqCst);
         seeded(f, time)
     }
 }

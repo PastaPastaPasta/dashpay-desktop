@@ -906,6 +906,7 @@ select.verbatim,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--dw-space-l);
   height: var(--dw-layout-status-bar-height);
   padding: 0 var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
@@ -946,19 +947,37 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
 
-.status-left,
-.status-right {
+.status-left {
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  margin-inline-end: auto;
+}
+
+/* Its items are the bar's own, so that one of them can give way. */
+.status-right {
+  display: contents;
+}
+
+/* One line in every language: the voting item gives way first (its tooltip says it whole), then the progress, then the state's
+   end. At a small shrink ratio the text would lose a part of a pixel too, and that is enough for an ellipsis. */
+.status-bar {
   white-space: nowrap;
 }
 
-/* In a narrow window the progress beside a long text gives way first: the text loses nothing (not even a
-   part of a pixel, which would cut it) until the progress is at its least. */
+.status-right > * {
+  flex: none;
+}
+
+.status-right > .status-governance {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .status-left,
-.status-sync-trigger,
-.status-state {
+.status-sync-trigger {
   min-width: 0;
 }
 
@@ -967,14 +986,10 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
-.status-right {
-  flex: none;
-}
-
 .status-progress {
-  flex: 0 100000 auto;
-  min-width: var(--dw-space-xl);
+  flex: 0 1000000 auto;
   width: var(--dw-layout-status-progress-width);
+  min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
 }
@@ -990,6 +1005,18 @@ select.verbatim,
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+@media (max-width: 1000px) {
+  .status-bar,
+  .status-left,
+  .status-sync-trigger {
+    gap: var(--dw-space-s);
+  }
+
+  .status-progress {
+    min-width: var(--dw-space-xs);
+  }
 }
 
 @media (hover: hover) {
@@ -1026,6 +1053,7 @@ select.verbatim,
 
 .form-problem {
   color: var(--dw-role-danger);
+  overflow-wrap: anywhere;
 }
 
 .tabs {
@@ -6384,6 +6412,11 @@ select.verbatim,
   color: var(--dw-role-success-text);
 }
 
+/* A transaction's number is one long word. */
+.outcome {
+  overflow-wrap: anywhere;
+}
+
 .outcome:empty {
   position: absolute;
   margin: 0;
@@ -8547,7 +8580,7 @@ button.bell-row-open:focus-visible {
 .registration-live,
 .registration-form,
 .registration-cost,
-.registration-contested {
+.registration-status {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -8557,8 +8590,8 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
-/* A contested name: one line under its availability, with the ⓘ that explains voting. */
-.registration-contested {
+/* The name's one status line, with the ⓘ that explains voting for a voted name. */
+.registration-status {
   flex-direction: row;
   align-items: center;
   gap: var(--dw-space-xs);
@@ -8613,7 +8646,13 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-type-footnote-line);
 }
 
-.registration-availability[data-tone="ok"] {
+/* A voted name's fee keeps its room until it is known, so its arrival moves nothing. */
+.registration-availability[data-fee-room]::after {
+  content: attr(data-fee-room);
+  visibility: hidden;
+}
+
+.registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }
 
@@ -8656,8 +8695,59 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-.registration-contested .dash-button {
-  align-self: flex-start;
+/* It adds no height to the text line it sits on. */
+:where(.registration) .info-sheet-tip {
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: calc((24px - var(--dw-type-footnote-line)) / -2);
+  margin-inline-start: var(--dw-space-xxs);
+}
+
+/* The name a Confirm is about. */
+.registration-chosen {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  overflow-wrap: anywhere;
+}
+
+/* The vote and what a lost one costs: the one line that can cost money, never behind the ⓘ. */
+.registration-vote {
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+  overflow-wrap: anywhere;
+}
+
+.registration-cost-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.registration-offer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+.registration-offer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--dw-space-m);
+}
+
+.registration-offer-row > dd {
+  grid-column: 2;
+  margin: 0;
+  text-align: end;
 }
 
 .registration-fee {
@@ -9607,6 +9697,17 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
 }
 
 .history-gap-actions {

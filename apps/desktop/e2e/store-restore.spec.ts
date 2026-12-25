@@ -309,7 +309,7 @@ test.describe("what RESTORED waits for", () => {
       await page.getByTestId("restored-finish-without-platform").click();
       await unlockIfLocked(page);
       await expect(page.getByTestId("restored-state-problem")).toHaveText(
-        "DashPay Desktop couldn't reopen without Dash Platform, so it opened as usual. You can try again from here. Details: testnet did not open without Platform: fixture",
+        "DashPay Desktop couldn't reopen without Dash Platform, so it opened as usual. You can try again from here. Details: The network could not be opened.",
       );
       await expect(page.getByTestId("restored-banner")).toBeVisible();
       await expect(page.getByTestId("restored-waiting-platformPass")).toBeVisible();

@@ -5767,6 +5767,7 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     let manager = session.manager().unwrap();
     (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap_err();
     drop(manager);
+    assert_eq!(told.times(), 0, "nothing is checked yet");
     assert_eq!(numbers(&data), [0, 1, 2]);
     let back = Some((4_099, 7_000));
     assert_eq!(replay_record(&engine, &session, id), back);
@@ -5785,12 +5786,104 @@ fn a_repair_of_missing_filters_cut_short_is_ended_by_the_next_start() {
     assert_eq!(numbers(&data), [0, 1, 2]);
     assert_eq!(replay_record(&engine, &session, id), back);
     assert_eq!(synced_height(&engine, &session, id), 4_099);
-    assert_eq!(told.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+    // dash-spv reads the made-up checksum of a test file as filters: too many in
+    // a full one.
+    std::fs::remove_dir_all(data.join("spv")).unwrap();
+    start_offline_spv(&engine, &session);
+    engine.block_on(session.stop_spv()).unwrap();
+    assert_eq!(told.times(), 1);
+}
+
+/// The missing filters are repaired, and then the start is cancelled, dash-spv
+/// does not start, SPV is stopped while it does, or the setting cannot be
+/// read. The user hears of the missed blocks at the next start, and once.
+#[test]
+fn the_user_hears_of_missed_blocks_once_spv_runs() {
+    use crate::chain_gaps::tests::{numbers, write};
+    use std::sync::atomic::Ordering;
+    for case in ["none", "cancelled", "refused", "stopped", "unread"] {
+        let dir = tempfile::tempdir().unwrap();
+        let told = Arc::new(Told::default());
+        let (engine, session) = open_engine_heard(dir.path().join("data"), offline(), told.clone());
+        create_vault(&engine, &session);
+        let id = import_from_genesis(&engine, &session);
+        store_checkpoint(&engine, &session, id, 7_000);
+        let data = session.data_dir().to_path_buf();
+        for number in 0..4 {
+            write(&data, number, |place| number > 0 || place < 100);
+        }
+        let wait = |what: &str, there: &dyn Fn() -> bool| {
+            let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
+            while !there() {
+                assert!(std::time::Instant::now() < deadline, "{case}: {what}");
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            }
+        };
+        match case {
+            "cancelled" => {
+                let manager = session.manager().unwrap();
+                (engine.block_on(session.repair_chain_gaps(&manager, None))).unwrap();
+                let this = Arc::clone(&session);
+                let start = session.on_runtime(async move {
+                    let (_cancel, cancel) = tokio::sync::watch::channel(true);
+                    this.start_spv_inner(&manager, Some(&cancel)).await
+                });
+                engine.block_on(start).unwrap_err();
+            }
+            "refused" => {
+                // dash-spv cannot open its lock file.
+                std::fs::create_dir(data.join("spv.lock")).unwrap();
+                engine.block_on(session.start_spv_unreachable()).unwrap();
+                let stopped = || session.spv_state().unwrap() == crate::SpvState::Stopped;
+                wait("SPV still starts", &stopped);
+                std::fs::remove_dir(data.join("spv.lock")).unwrap();
+            }
+            "stopped" => {
+                let pause = Arc::default();
+                *session.platform.pause_before_running.lock().unwrap() = Some(Arc::clone(&pause));
+                engine.block_on(session.start_spv_unreachable()).unwrap();
+                wait("no start", &|| pause.reached.load(Ordering::SeqCst));
+                let cancelled = session.platform.stopping().unwrap();
+                let this = Arc::clone(&session);
+                let stop = std::thread::spawn(move || {
+                    let rt = this.rt.clone();
+                    rt.block_on(this.stop_spv())
+                });
+                wait("not told to stop", &|| *cancelled.borrow());
+                pause.release.notify_one();
+                stop.join().unwrap().unwrap();
+            }
+            "unread" => {
+                let point = "chain_gaps.untold";
+                dw_appdb::fault::arm(&data, point, dw_appdb::fault::Stage::After);
+                start_offline_spv(&engine, &session);
+                engine.block_on(session.stop_spv()).unwrap();
+            }
+            _ => {}
+        }
+        assert_eq!(told.times(), 0, "{case}");
+        let repaired = case != "none";
+        assert_eq!(numbers(&data).contains(&3), !repaired, "{case}");
+
+        let session = reopen(&engine, session);
+        for _ in 0..2 {
+            start_offline_spv(&engine, &session);
+            // Waits for the start, which tells once it reads `Running`.
+            engine.block_on(session.stop_spv()).unwrap();
+            assert_eq!(told.times(), 1, "{case}");
+        }
+    }
 }
 
 /// How often the engine said that blocks were missed.
 #[derive(Default)]
 struct Told(std::sync::atomic::AtomicUsize);
+
+impl Told {
+    fn times(&self) -> usize {
+        self.0.load(std::sync::atomic::Ordering::SeqCst)
+    }
+}
 
 impl crate::EventSink for Told {
     fn emit(&self, event: crate::EngineEvent) {
@@ -5830,6 +5923,7 @@ fn missing_headers_leave_the_chain_data_whole_or_gone() {
         let repaired = engine.block_on(session.repair_chain_gaps(&manager, None));
         drop(manager);
         assert_eq!(repaired.is_err(), whole, "{point}");
+        assert_eq!(told.times(), 0, "{point}");
         let left: &[u32] = if whole { &[0, 1, 2, 3] } else { &[] };
         assert_eq!(numbers(&data), left, "{point}");
         assert_eq!(synced_height(&engine, &session, id), 4_099, "{point}");
@@ -5841,7 +5935,8 @@ fn missing_headers_leave_the_chain_data_whole_or_gone() {
         let record = replay_record(&engine, &session, id);
         assert_eq!(record, Some((4_099, 7_000)), "{point}");
         assert_eq!(synced_height(&engine, &session, id), 4_099, "{point}");
-        assert_eq!(told.0.load(std::sync::atomic::Ordering::SeqCst), 1);
+        engine.block_on(session.stop_spv()).unwrap();
+        assert_eq!(told.times(), 1);
     }
 }
 

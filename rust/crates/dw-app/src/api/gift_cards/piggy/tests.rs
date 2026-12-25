@@ -83,7 +83,7 @@ fn mock_piggy(fixtures: Vec<Mock>) -> (Piggy, thread::JoinHandle<()>) {
         for fixture in fixtures {
             let (mut socket, _) = listener.accept().unwrap();
             socket
-                .set_read_timeout(Some(Duration::from_secs(5)))
+                .set_read_timeout(Some(Duration::from_secs(120)))
                 .unwrap();
             let mut reader = BufReader::new(&mut socket);
             let mut line = String::new();

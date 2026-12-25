@@ -323,8 +323,8 @@ bodies decided where the rows leave room:
   still appear on the network. You can start a new registration now. The earlier payment may still confirm. If it does,
   its funds show up as a transfer this wallet can recover later with Tools ▸ Repair ▸ Finish transfers, as a separate
   identity, so you may have paid for two registrations. The earlier registration can't be discarded." On
-  `registration.funding_unknown_recent`: "The earlier registration's payment was sent less than an hour ago. Try again
-  in {minutes} minutes." With `wait_secs` none, the step shows no release time (P2b's `funding_release.at`;
+  `registration.funding_unknown_recent`: "The earlier registration's payment may still go through. Try again in
+  {wait}." It names no age: after a device clock that was ahead at the release is corrected, only the wait is known. With `wait_secs` none, the step shows no release time (P2b's `funding_release.at`;
   the call fails closed): "This wallet can't yet tell when the earlier registration's payment was sent. Try again later." On
   `registration.not_synced`: "Wait until the wallet has finished syncing, then try again."
   A `Cancelled` row is discarded, never resumed: to register again the user starts a new registration. A row this build cannot run reads as failed, not retryable: a
@@ -3357,6 +3357,7 @@ pub enum NoIdentityReason {
 pub enum StartupStatus {
     NotRun,
     Starting,
+    WaitingForNetwork,
     Ready,
     NoIdentity,
     PartialNoIdentity,
@@ -3890,8 +3891,10 @@ The shapes are in §3. What they mean, where the name does not say:
 - **`DashPayStatus.NoIdentity{reason}`.** `None` means the user can join. `WatchOnly`: the wallet has no keys
   ("This wallet can't use DashPay because it has no keys"). `WaitingForSync`: Core or masternode sync has not finished,
   so Join is disabled (F1, DASHPAY §2.2 rule 5).
-- **`StartupStatus`.** The library's seven `WalletStartupStatus` values plus our own `NotRun`, `Starting` and
-  `IdentityUnsettled`: the bring-up ran with a locked vault and no signers ("identity unsettled", §3.2) and runs again
+- **`StartupStatus`.** The library's seven `WalletStartupStatus` values plus our own `NotRun`, `Starting`,
+  `WaitingForNetwork` and `IdentityUnsettled`. `WaitingForNetwork`: the bring-up ended unanswered before SPV had the
+  masternode list, which strict trust checks Platform's proofs against, and runs again once it is in; never with the
+  trusted service's quorum keys. `IdentityUnsettled`: the bring-up ran with a locked vault and no signers ("identity unsettled", §3.2) and runs again
   at the first unlock.
 - **`unverified`** on `IdentitySummary`, `ContactSummary`, `UserHit` and `ScannedContact` (DEC-125, positive
   provenance): once the trusted-quorum fallback has served a read in this installation (a persisted latch, the
@@ -4745,7 +4748,7 @@ renames or reshapes them takes the next version bump:
       wallet whose bring-up Platform's proof of no identity (7 days) had skipped held its registrations at `Sync`
       the same way, restarts included.
     - **The hold.** Once SPV has synced, a bring-up running or ended without the seed's identity indexes
-      (`Starting`, `NotRun`, `PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) holds a funding at
+      (`Starting`, `WaitingForNetwork`, `NotRun`, `PartialNoIdentity`, `DiscoveryFailed`, `IdentityScanIncomplete`) holds a funding at
       `Startup`, never `Network`. A registration run waits there in the run with its lease, polling every 5 s, as it
       waits at `Sync`; a run that does not wait (Finish transfers) parks. `IdentityUnsettled` still parks at
       `Unlock`. `top_up` held there is `platform.unavailable`.
