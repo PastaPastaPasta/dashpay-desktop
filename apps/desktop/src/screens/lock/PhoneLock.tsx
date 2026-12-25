@@ -41,6 +41,8 @@ interface Unlock {
 interface Feedback {
   scanned: ReturnType<typeof scanPrompt>;
   onForgot?: () => void;
+  /** The phone lost the wallet's key: what a wallet without a recovery phrase comes back from. */
+  onStartOver?: () => void;
   line: string | null;
   faded: boolean;
 }
@@ -69,7 +71,7 @@ function Dial({ children }: { children: ReactNode }) {
 
 /** The PIN lock: the entry, then the lock report (a payment signed before the lock may still go
  * out: it sits above the pad, as main's did, never pushed under it), then the pad. */
-function PinLock({ pin, scanned, line, faded, onForgot, onStartOver, report }: Feedback & { pin: Pin; onStartOver?: () => void; report: ReactNode }) {
+function PinLock({ pin, scanned, line, faded, onForgot, onStartOver, report }: Feedback & { pin: Pin; report: ReactNode }) {
   const t = useT();
   const status = faded ? null : line;
   if (pin.setup) return <><div className="phone-pin-setup" data-testid="lock-new-pin-step">{pin.setup}</div>{report}</>;
@@ -117,7 +119,7 @@ function PinLock({ pin, scanned, line, faded, onForgot, onStartOver, report }: F
   );
 }
 
-function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unlock: Unlock }) {
+function UnlockForm({ unlock, line, faded, scanned, onForgot, onStartOver }: Feedback & { unlock: Unlock }) {
   const t = useT();
   const typing = !unlock.deviceLock && unlock.fieldShown;
   return (
@@ -185,6 +187,7 @@ function UnlockForm({ unlock, line, faded, scanned, onForgot }: Feedback & { unl
       {onForgot && <button className="phone-link" type="button" data-testid="lock-forgot" onClick={onForgot}>
         {unlock.deviceLock ? t("lock.device.restore") : t("lock.forgot")}
       </button>}
+      {onStartOver && <button className="phone-link" type="button" data-testid="lock-start-over" onClick={onStartOver}>{t("onboarding.startOver.open")}</button>}
     </form>
   );
 }

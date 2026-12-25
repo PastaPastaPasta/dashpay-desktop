@@ -28,6 +28,11 @@ on:
     # do not compete with the daily release's macOS/iOS builds for the 5-runner macOS pool.
     - cron: "17 5 * * *"
   workflow_dispatch:
+    inputs:
+      force:
+        description: Run all suites even when this commit already has a green Nightly run
+        type: boolean
+        default: false
 
 permissions:
   contents: read
@@ -36,9 +41,13 @@ defaults:
   run:
     shell: bash
 
+# On main, tags and chore/nightly-* dispatches, serialize by commit SHA without cancelling an
+# in-progress run: once it finishes green, a queued duplicate exits immediately in `decide` instead
+# of burning another full suite (GitHub keeps one run waiting: a third cancels the second and, seeing it
+# cancelled, runs the suites). Feature-branch dispatches still cancel older runs on that branch.
 concurrency:
-  group: nightly-${{ github.ref }}
-  cancel-in-progress: ${{ github.ref != 'refs/heads/main' }}
+  group: ${{ (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/') || startsWith(github.ref, 'refs/heads/chore/nightly-')) && format('nightly-sha-{0}', github.sha) || format('nightly-{0}', github.ref) }}
+  cancel-in-progress: ${{ github.ref != 'refs/heads/main' && !startsWith(github.ref, 'refs/tags/') && !startsWith(github.ref, 'refs/heads/chore/nightly-') }}
 
 env:
   CARGO_TERM_COLOR: always
@@ -52,8 +61,31 @@ env:
   LOGS: ${{ github.workspace }}/regtest-logs
 
 jobs:
+  decide:
+    name: Skip if this commit already passed Nightly
+    runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
+    timeout-minutes: 5
+    permissions:
+      actions: read
+      contents: read
+    outputs:
+      run: ${{ steps.check.outputs.run }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          sparse-checkout: ci/github
+      - id: check
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          FORCE: ${{ inputs.force == true && 'true' || 'false' }}
+        run: ci/github/nightly-decide.sh
+
   regtest:
     name: Regtest suites (T1)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 210
     env:
@@ -227,6 +259,8 @@ jobs:
   # build or check otherwise. The debug legs run in PR CI.
   release-check:
     name: Release check (MG-04b, mix-shield, invite_create_gate)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -261,6 +295,8 @@ jobs:
   # or the fee bounds change.
   fee-bounds:
     name: Platform fee bounds
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -289,6 +325,8 @@ jobs:
   # previous nights' corpus. What a target finds is uploaded as `fuzz-findings`.
   fuzz:
     name: Fuzz the untrusted-input parsers (H-02)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 240
     env:
@@ -335,6 +373,8 @@ jobs:
   # binary), kills it with SIGKILL at a named point and checks what the relaunch finds.
   kill9:
     name: Kill -9 matrix (H-03), shielded prover warm-up (E0-12)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 90
     steps:
@@ -369,6 +409,8 @@ jobs:
   # fixture guard negative control.
   ui-playwright-webkit:
     name: UI tests (Playwright WebKit, visual), shard ${{ matrix.shard }} of 2
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 120
     strategy:
@@ -425,6 +467,8 @@ jobs:
   # android-chromium on main as well.
   phone-ui:
     name: Phone UI tests
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     uses: ./.github/workflows/phone-ui.yml
     with:
       projects: iphone-webkit android-chromium iphone-chromium
@@ -432,6 +476,8 @@ jobs:
 
   deep-links:
     name: Deep links (${{ matrix.os }})
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     strategy:
       fail-fast: false
       matrix:
@@ -540,6 +586,8 @@ jobs:
 
   macos:
     name: macOS (engine)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     # About 141 minutes on 2026-12-22, 77 of them dw-engine's unit tests.
     timeout-minutes: 240
     runs-on: macos-latest
@@ -596,6 +644,8 @@ jobs:
 
   windows:
     name: Windows (engine)
+    needs: decide
+    if: ${{ needs.decide.outputs.run == 'true' }}
     runs-on: windows-latest
     # The steps' own limits add up to 330 minutes, and a hosted job may run for 360.
     timeout-minutes: 340
@@ -653,17 +703,18 @@ jobs:
         run: echo "CACHE_ON_FAILURE=false" >> "$GITHUB_ENV"
 
   # While a scheduled run is red, one open issue labelled nightly-failure names its failed jobs;
-  # the next green run closes it. A cancelled job counts as red: a job that runs out of time may
-  # be reported so.
+  # the next green run closes it, and so does one that `decide` skipped, because its commit passed.
+  # A job somebody cancelled is no failure; one that ran out of time is (ci/github/nightly-result.sh).
   report:
     name: Report the nightly's result
     if: ${{ always() && github.event_name == 'schedule' }}
-    needs: [regtest, release-check, fee-bounds, fuzz, kill9, ui-playwright-webkit, phone-ui, deep-links, macos, windows]
+    needs: [decide, regtest, release-check, fee-bounds, fuzz, kill9, ui-playwright-webkit, phone-ui, deep-links, macos, windows]
     runs-on: ${{ vars.DASH_LIGHT_RUNNER || 'ubuntu-24.04' }}
     timeout-minutes: 10
     permissions:
       contents: read
       actions: read
+      checks: read # who cancelled a job
       issues: write
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
@@ -679,26 +730,15 @@ jobs:
           ATTEMPT: ${{ github.run_attempt }}
           RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
         run: |
-          # A rerun of an older night must not open, update or close the issue of a newer one.
-          # A first attempt always reports: a newer run can only be queued behind it.
-          if [ "$ATTEMPT" -gt 1 ]; then
-            if ! latest=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?event=schedule&per_page=1" \
-              --jq '.workflow_runs[0].id') || [[ ! $latest =~ ^[0-9]+$ ]]; then
-              echo "the latest scheduled run could not be read: the issue is left as it is" >&2
-              exit 1
-            fi
-            if [ "$latest" != "$RUN" ]; then
-              echo "run $latest is newer: nothing reported for this rerun"
-              exit 0
-            fi
+          # An older night, rerun or still running beside a newer one of another commit, must not open,
+          # update or close the issue of the newer one.
+          if ! latest=$(gh api "repos/$GH_REPO/actions/workflows/nightly.yml/runs?event=schedule&per_page=1" \
+            --jq '.workflow_runs[0].id') || [[ ! $latest =~ ^[0-9]+$ ]]; then
+            echo "the latest scheduled run could not be read: the issue is left as it is" >&2
+            exit 1
           fi
-          what="The nightly run of $(date -u +%F) at ${GITHUB_SHA:0:8}"
-          case " $RESULTS " in
-            *" failure "* | *" cancelled "*)
-              failed=$(gh api "repos/$GH_REPO/actions/runs/$RUN/attempts/$ATTEMPT/jobs?per_page=100" \
-                --jq '.jobs[] | select(.conclusion == "failure" or .conclusion == "timed_out" or .conclusion == "cancelled") | "- [\(.name)](\(.html_url))"') ||
-                failed="(the failed jobs could not be listed)"
-              ci/github/nightly-issue.sh failed "GitHub Actions" "$what failed: $RUN_URL"$'\n\n'"$failed"
-              ;;
-            *) ci/github/nightly-issue.sh green "GitHub Actions" "$what passed: $RUN_URL" ;;
-          esac
+          if [ "$latest" != "$RUN" ]; then
+            echo "run $latest is newer: nothing reported for this one"
+            exit 0
+          fi
+          ci/github/nightly-result.sh

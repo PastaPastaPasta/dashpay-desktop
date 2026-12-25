@@ -49,10 +49,10 @@ for (const theme of THEMES) {
     await sheet.getByTestId("mn-import-withdraw").click();
 
     const all = page.getByTestId("mn-withdraw-all");
-    await expect(all.getByTestId(`mn-withdraw-all-node-${CLUB}`)).toContainText("0.42000000");
-    await expect(all.getByTestId(`mn-withdraw-all-node-${DEPOT}`)).toContainText("1.18000000");
-    await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).toContainText("0.67500000");
-    await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2.27500000");
+    await expect(all.getByTestId(`mn-withdraw-all-node-${CLUB}`)).toContainText("0.42");
+    await expect(all.getByTestId(`mn-withdraw-all-node-${DEPOT}`)).toContainText("1.18");
+    await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).toContainText("0.675");
+    await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2.275");
     await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("3 evonodes");
     // Guild signs with its owner key; no warning is shown merely because its payout address is unknown.
     await expect(all.getByTestId(`mn-withdraw-all-node-${GUILD}`)).toContainText("owner key");
@@ -65,7 +65,7 @@ for (const theme of THEMES) {
     await shot(page, "to-wallet", theme);
     await all.getByTestId("mn-withdraw-all-next").click();
     const review = all.getByTestId("mn-withdraw-all-review");
-    await expect(review).toContainText("2.27500000");
+    await expect(review).toContainText("2.275");
     await all.getByTestId("mn-withdraw-all-passphrase").waitFor();
     await shot(page, "review", theme);
     expect(await seriousAxeViolations(page)).toEqual([]);
@@ -134,6 +134,20 @@ for (const theme of THEMES) {
     await all.getByTestId(`mn-withdraw-all-node-${CLUB}`).getByRole("checkbox").uncheck();
     await all.getByTestId(`mn-withdraw-all-node-${DEPOT}`).getByRole("checkbox").uncheck();
     await expect(all.getByTestId("mn-withdraw-all-next")).toBeDisabled();
+    expect(errors).toEqual([]);
+  });
+
+  test(`a newer Platform leaves out the owner-key evonode only ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme, "mn-evonodes-keys");
+    await page.evaluate(() => { window.__dwFixture!.world.masternodes.newerPlatform = true; });
+    await page.getByTestId("mn-summary-withdraw-all").click();
+    const all = page.getByTestId("mn-withdraw-all");
+    const guildRow = all.getByTestId(`mn-withdraw-all-node-${GUILD}`);
+    await expect(guildRow).toContainText("Update DashPay Desktop to use the owner key");
+    await expect(guildRow.getByRole("checkbox")).toBeDisabled();
+    await expect(all.getByTestId("mn-withdraw-all-total")).toContainText("2 evonodes");
+    await shot(page, "newer-platform", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
 }
@@ -226,7 +240,7 @@ test("an evonode that left the list is imported by its key and its remaining rew
   await expect(page.getByTestId("mn-withdraw-open")).toBeVisible();
   await menu(page, "withdrawAll");
   const all = page.getByTestId("mn-withdraw-all");
-  await expect(all.getByTestId(`mn-withdraw-all-node-${EXITED}`)).toContainText("0.09300000");
+  await expect(all.getByTestId(`mn-withdraw-all-node-${EXITED}`)).toContainText("0.093");
   await expect(all.getByTestId(`mn-withdraw-all-node-${CLUB}`)).toHaveCount(0);
   await all.getByTestId("mn-withdraw-all-next").click();
   await all.getByTestId("mn-withdraw-all-passphrase").fill(FIXTURE_PASSPHRASE);

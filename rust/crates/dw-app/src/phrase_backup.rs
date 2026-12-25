@@ -142,10 +142,16 @@ enum Unread {
     Damaged(String),
 }
 
-/// The facts in force: the file's, and what could not be saved to it.
+/// The facts in force: the file's, and what could not be saved to it. Read as one: [`update`] writes the
+/// file and only then drops what it took along.
 fn load(dir: &Path) -> Result<Facts, Unread> {
+    let unsaved = unsaved();
     let mut facts = load_saved(dir)?;
-    for wallet in unsaved().get(dir).into_iter().flatten() {
+    #[cfg(test)]
+    if let Some(then) = tests::AFTER_READ.take() {
+        then();
+    }
+    for wallet in unsaved.get(dir).into_iter().flatten() {
         facts.wallets.insert(wallet.clone(), PhraseBackup::Verified);
     }
     Ok(facts)
@@ -525,9 +531,15 @@ pub(crate) fn confirm(
     }
     match found.origin {
         Origin::Wallet { dir, wallet } => {
+            let already = load_saved(&dir)
+                .is_ok_and(|saved| saved.of(&wallet) == Some(PhraseBackup::Verified));
             let Err(e) = record(&dir, &wallet, PhraseBackup::Verified, limit) else {
                 return Ok(true);
             };
+            // Checked once more: the record says so already.
+            if already {
+                return Ok(true);
+            }
             if read(&dir).is_err() {
                 return Err(AppError::invalid_argument(format!(
                     "the backup was not recorded: {e}"
@@ -665,6 +677,11 @@ mod tests {
             load_saved(d.path()).ok().unwrap().of("w1"),
             Some(PhraseBackup::Verified)
         );
+        // Checked once more while nothing can be saved: the record says so already.
+        std::fs::create_dir(&blocker).unwrap();
+        assert!(answer("w1").unwrap());
+        assert!(!has_unsaved(d.path()));
+        std::fs::remove_dir(&blocker).unwrap();
         // Saved, it no longer outlives what is recorded after it.
         importing(d.path(), "w1", &held()).unwrap();
         assert_eq!(
@@ -676,6 +693,47 @@ mod tests {
         std::fs::create_dir(&blocker).unwrap();
         assert!(answer("w1").is_err());
         assert!(read(d.path()).is_err());
+    }
+
+    thread_local! {
+        /// Runs once in this thread's next [`load`], right after it read the file.
+        pub(super) static AFTER_READ: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// Nothing can be saved between a read's look at the file and its look at what waits to be saved: the
+    /// save would take its entry out of both.
+    #[test]
+    fn a_read_during_the_save_of_a_check_still_counts_it() {
+        let d = dir();
+        record(d.path(), "w1", PhraseBackup::Pending, &held()).unwrap();
+        unsaved()
+            .entry(d.path().to_owned())
+            .or_default()
+            .insert("w1".into());
+        let at = d.path().to_owned();
+        AFTER_READ.set(Some(Box::new(move || {
+            // Other tests hold it for a moment only; this read must hold it all along.
+            let free = (0..200).any(|_| {
+                let free = UNSAVED.try_lock().is_ok();
+                std::thread::sleep(Duration::from_millis(1));
+                free
+            });
+            if free {
+                save_unsaved(&at, &held()).unwrap();
+            }
+        })));
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
+        assert!(AFTER_READ.take().is_none(), "the read never got there");
+        save_unsaved(d.path(), &held()).unwrap();
+        assert!(!has_unsaved(d.path()));
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
     }
 
     #[test]

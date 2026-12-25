@@ -57,7 +57,10 @@ from its first step. A changed PIN starts at the length the old one had. Nothing
   PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
   three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
   your phrase"); before a try the line says only the last three; beside a wait only the count; a
-  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left, and under it
+  "No recovery phrase?", on every lock screen of a wallet whose key the phone lost. Its sheet starts
+  over where that is allowed ("No recovery phrase" below). Elsewhere it changes nothing and says what a
+  wallet that came from a file or keys comes back from, and how.
 - **How many dots.** A pad that asks for the wallet's own PIN draws `DeviceUnlockStatus.pinLength`
   dots from its first frame, and its last digit submits. A change of credential drops what earlier
   reads said (`credentialChanged`), so no lock screen draws the old PIN's dots first.
@@ -590,14 +593,15 @@ also when the wallet locks, a screen fails or the page is loaded again.
 sharing the screen, nor close a sheet. There the page shows less while the screen is recorded, mirrored
 or shared (`data-captured` on its root, set by the plugin from `UIScreen.isCaptured`): the pad draws no
 pressed key, a passphrase shown on the lock screen goes back to dots (`useCaptured`), and a field that
-shows a secret in the clear is masked (`CAPTURE_MASK`). A capture still has the number of digits, their
+shows a secret in the clear is masked (`.capture-mask`). A capture still has the number of digits, their
 rhythm and wrong tries, and the keyboard's own pop-ups while such a masked field is typed by hand. A
 **computer's** window stays capturable (#2258).
 
 Three fields show a secret in the clear as it is typed (`useClearTextGuard`): an invitation link in Join
 DashPay and in Open URI, and the console's line once it reaches the arguments of a command dash-qt keeps
 out of its history. Android keeps captures out while they are on screen, a computer while they hold one.
-Nothing is said about it on screen.
+Until the shell has confirmed that, and for good when it fails, the text is drawn as dots; an OS without
+such a protection shows it. Nothing is said about it on screen.
 
 ### Importing a wallet with its PIN
 
@@ -800,12 +804,13 @@ can be asked for it any more. It is shown only while a new PIN is due and that w
 recorded as not backed up, both read before the phone's lock is asked and again after it, under the PIN
 limit's lock. The phone's lock is asked each time, right before; a phone that has none is held to the
 rule of a new PIN (below), no looser. In every other state the phrase stays behind the PIN. The view is
-the usual one: capture protection first, no copy on a phone, dropped from the page when it closes or
-goes to its check, and nothing logged.
+the usual one, with the wallet's name over the words where it is not the wallet shown: capture protection first, no copy on a phone, dropped from the page when it closes or
+goes to its check, and no word of it logged.
 
 Its check passed, the wallet counts as backed up, also when the disk is full: the fact then lives in
 memory until a later save takes it along (`phrase_backup::UNSAVED`), and the sheet says that it was not
-saved. The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was shown the phrase could set
+saved. Until then it destroys nothing: neither wrong PINs nor a lost PIN key take the PIN or its biometric
+item with them (`saved_pin_cap`). The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was shown the phrase could set
 one already, so writing it down takes nothing more. That ends when a new PIN is in force or a credential
 opens the vault, and it never outweighs `phraseOnly`.
 
@@ -830,7 +835,8 @@ of their sheets and pages, not by each.
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
 whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
-is added; the next try makes it good, and until then that PIN is not tried on the vault. Every prompt
+is added. That holds too where the PIN index that says the old key is lost can't be put back
+(`DeviceUnlock::keep_way`): without an index the vault would read as one with a typed passphrase; the next try makes it good, and until then that PIN is not tried on the vault. Every prompt
 that is given it answers `app.new_pin_unsaved`, and none sends the user to a restart: only the open app
 still has the key. Once the wallet locked there is no key left to lose, and a new session, which reads the
 vault from disk, is all that can still help (`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
@@ -860,10 +866,13 @@ PIN limit's lock. All of it must hold, and whatever can't be read means the reco
   A PIN attempt or a restore makes the mark, also when it then fails, so on data without one each sets
   `phraseOnly` first.
 - The phone has a lock of its own this app can ask. Whoever starts over sees the balances, so a phone
-  without one is told to set it first.
+  without one is told to set it first. On Android 10, where the app can't ask it, the sheet says how to
+  do it by hand, as where a phrase is backed up: first the way that deletes nothing, the phrase of
+  another wallet, then deleting the app and what that removes.
 
 **Order.** The phone's prompt; the new secret sealed under the PIN, its slot pending and read back; the old
-file copied to `vault.dwv.replaced-<time>` (a name in use is never written over); the new file renamed
+file copied to `vault.dwv.replaced-<time>` (a name in use is never written over), the copy and its name
+synced to disk; the new file renamed
 into place; the slot committed. The vault file changes only at that rename. What stops before it leaves
 the file and the old slot as they were; a write in doubt is settled at the next start, as a restore's is.
 The answer then waits for a Shielded sync pass under way, as after every change of the vault: minutes on a
@@ -882,8 +891,7 @@ to install it again.
 
 **Wipe** on a phone deletes the kept copies too, before the vault and once its credential is right; one that
 can't be deleted stops the wipe, which can be tried again. The app has no way to open a copy on a phone. A
-computer keeps its copies, which open with their old passphrase. On either, a kept copy also goes once the
-vault holds every key in it and the user has set a passphrase they type (`Vault::retire_replaced_copies`).
+computer keeps its copies, which open with their old passphrase.
 
 ### Flows
 
@@ -1099,8 +1107,7 @@ Two limits are disclosed:
   outside it (`KeyInfo.isInsideSecureHardware`), never exportable, usable only
   while the device is unlocked, and the same attempt record, written before
   each try. No fingerprint on top there. Proven on an API 29 emulator (its
-  Keystore is software, below); not tried in a work profile, on 10 or 11. Below API 29 onboarding offers a
-  passphrase. The app's `minSdk` stays 24.
+  Keystore is software, below); not tried in a work profile, on 10 or 11. The app's `minSdk` is 29 too.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
   `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen

@@ -81,8 +81,10 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "what the lock cut short: the lock's report, and the calls that end a flow, a grant, a draft or a Trezor's prompt",
+        "what the lock cut short: the lock's report, and the calls that end a flow, a grant, a draft, a Trezor's prompt, a recovery phrase's check or an import, whose copy of the picked file goes",
         &[
+            "forget_picked_file",
+            "drop_phrase_check",
             "last_lock_report",
             "leases",
             "dispatch_status",
@@ -113,7 +115,7 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the device's own functions, Scan to pay's camera among them, which know nothing of a wallet",
+        "the device's own functions, Scan to pay's camera among them, which answer nothing of a wallet: a shared log goes to the phone's share sheet",
         &[
             "device_info",
             "device_haptic",
@@ -232,6 +234,30 @@ pub(crate) async fn run<T>(
 /// Refuses `session` to a command of another one, or of none, when its wallet is locked. A command that
 /// already had it goes on, as any command under way at a lock.
 pub(crate) async fn check(state: &AppState, session: &Arc<NetworkSession>) -> Result<(), AppError> {
+    match judge(state, session) {
+        Some(refusal) => Err(refusal.answer().await),
+        None => Ok(()),
+    }
+}
+
+/// A command refused by [`judge`]; `answer` waits, so nothing others need may be held over it.
+pub(crate) struct Refusal {
+    first: bool,
+}
+
+impl Refusal {
+    pub(crate) async fn answer(self) -> AppError {
+        tokio::time::sleep(REFUSED_AFTER).await;
+        if self.first {
+            refused()
+        } else {
+            AppError::new(VaultCode::Locked, "the wallet is locked")
+        }
+    }
+}
+
+/// [`check`], decided at once.
+pub(crate) fn judge(state: &AppState, session: &Arc<NetworkSession>) -> Option<Refusal> {
     let first = ADMITTED.try_with(|admitted| {
         let first = !admitted.reached.replace(true);
         let mut own = admitted.session.borrow_mut();
@@ -245,15 +271,7 @@ pub(crate) async fn check(state: &AppState, session: &Arc<NetworkSession>) -> Re
         *own = Some(session_ref);
         None
     });
-    let Ok(Some(first)) = first else {
-        return Ok(());
-    };
-    tokio::time::sleep(REFUSED_AFTER).await;
-    Err(if first {
-        refused()
-    } else {
-        AppError::new(VaultCode::Locked, "the wallet is locked")
-    })
+    first.ok().flatten().map(|first| Refusal { first })
 }
 
 /// An event for the page. Its amounts and its news go only to the window whose wallet it is about, open

@@ -91,11 +91,16 @@ export const lock = {
     lost: "This wallet won't open again without one, so set it now and write down your recovery phrase.",
     /** The same where no recovery phrase brings the wallet back. */
     lostKeysOnly: "This wallet won't open again without one. Keep the file or keys you added it with.",
+    /** In the same sheet, after a sentence on a new PIN or on the phrase to write down, and over the words of that phrase wherever they show: the phrase alone doesn't bring back all of this wallet. */
+    keepKeys: "Keep the file or keys you added this wallet with, too.",
     /** The same once no phrase is left to write down. */
     lostBackedUp: "Without one, this phone can't open the wallet again after it locks.",
-    /** While it is being set: the answer waits for a sync under way. */
+    /** In that sheet while the new PIN is being set: the answer waits for a sync under way. */
     setting: "Setting the new PIN. This can take a few minutes on a poor connection.",
-    unsaved: "The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.",
+    /** In the open wallet's new-PIN sheet, in place of its sentence. Never sends the user out of the app: the wallet could lock meanwhile, and nothing opens it then. */
+    unsaved: "The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one.",
+    /** The same, in that sheet too, while its recovery phrase can still be written down there. */
+    unsavedPhrase: "The new PIN wasn't saved. Stay in the app and try again, or write down your recovery phrase before the wallet locks.",
     /** Then, in place of any prompt for the old PIN: its button is `setNew`. */
     lostFirst: "The phone lost this wallet's key. Set a new PIN first.",
     /** The biometric offer right after the PIN is set: `method` is "Face ID", "Touch ID"… */

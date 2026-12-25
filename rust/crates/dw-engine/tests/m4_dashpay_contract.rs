@@ -388,6 +388,7 @@ const NOT_FACADE: &[&str] = &[
     "names_tests.rs",
     "registration_flow.rs",
     "registration_ledger.rs",
+    "registration_look.rs",
     "registration_platform.rs",
     "registration_platform_tests.rs",
     "registration_rows.rs",
@@ -450,6 +451,7 @@ const NOT_FACADE: &[&str] = &[
     "users.rs",
     "users_tests.rs",
     "withdrawal.rs",
+    "withdrawal_tests",
     "withdrawal_tests.rs",
 ];
 
@@ -1145,6 +1147,9 @@ fn error_codes_match_the_contract() {
             RegistrationError::IslockTimeout,
             RegistrationError::Recoverable { draft: s() },
             RegistrationError::AlreadyHasUsername,
+            RegistrationError::IdentityFound,
+            RegistrationError::IdentityOutOfReach,
+            RegistrationError::IdentityUnchecked,
             RegistrationError::Unsupported,
             RegistrationError::FundedElsewhere,
             RegistrationError::FundingCancelled,

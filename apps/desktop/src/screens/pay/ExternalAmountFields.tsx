@@ -133,7 +133,7 @@ export function useExternalUnits({
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefLine(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefWithUnit(pending) }) : null,
   };
 }
 
@@ -271,7 +271,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = shown.invalidAmount;
       line = t("pay.amountLine.enterInUnit", { unit: shown.name });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     }
   } else if (unit === "fiat") {
     if (!pricing.fiatPrice) {
@@ -289,7 +289,7 @@ export function useExternalPayAmount({
       } else if (parsed.kind === "invalid") {
         error = ENTRY_TEXT.invalid(pricing.fiatCurrency);
         line = t("pay.amountLine.enterInCurrency", { currency: pricing.fiatCurrency });
-        typingPrefix = text.trim() === ".";
+        typingPrefix = /^[.,]$/.test(text.trim());
       } else if (parsed.kind === "tooLarge") {
         error = ENTRY_TEXT.tooLarge;
         line = t("pay.amountLine.tooLargeToConvert");
@@ -304,7 +304,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = t("pay.external.invalidAssetAmount", { symbol: pricing.assetSymbol });
       line = t("pay.amountLine.enterInUnit", { unit: pricing.assetSymbol });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     } else if (parsed.kind === "ok") {
       normalizedAssetAmount = parsed.normalized;
     }
@@ -613,7 +613,8 @@ export function ExternalPhoneAmount({ shown, amount, discreet, line, inputRef }:
       whyId: `${id}-fiat-why`,
       flip: () => amount.selectUnit(active ? "dash" : "fiat"),
     },
-    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.full(duffs)} ${shown.name}` : null,
+    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.briefWithUnit(duffs)}` : null,
+    dashWhole: active && duffs !== null && duffs > 0 ? shown.withUnit(duffs) : null,
     // The price the amount converts at, which may be the swap catalog's when the app has none.
     fiat: {
       ...fiat,

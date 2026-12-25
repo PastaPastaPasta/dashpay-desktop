@@ -95,7 +95,7 @@ test("Add wallet opens the ways to add one", async ({ page }) => {
   await expect(page.getByTestId("onboarding")).toBeVisible();
 });
 
-test("it is offered only where the phone lost a key and no phrase is backed up", async ({ page }) => {
+test("it is offered only where the phone lost a key; with a phrase backed up it says what else helps, and starts nothing", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
   await expect(page.getByTestId("lock-forgot")).toBeVisible();
@@ -113,7 +113,11 @@ test("it is offered only where the phone lost a key and no phrase is backed up",
     );
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
     await expect(page.getByTestId("lock-forgot")).toHaveText(/Restore with recovery phrase/);
-    await expect(entry(page)).toHaveCount(0);
+    await entry(page).tap();
+    await expect(sheet(page)).toContainText("The file or keys you added it with bring it back");
+    await expect(page.getByTestId("start-over-continue")).toHaveCount(0);
+    await page.getByTestId("start-over-close").tap();
+    await expect(sheet(page)).toHaveCount(0);
   }
 });
 
@@ -173,7 +177,8 @@ test("Android 10 can't ask the phone's lock: the page says how to do it by hand"
   await page.evaluate(() => void (window.__dwFixture!.world.phone!.osTooOld = true));
   await entry(page).tap();
   await leaveAndReturn(page);
-  await expect(page.getByTestId("start-over-cannot")).toContainText("install it again and add the wallet");
+  await expect(sheet(page)).toContainText("delete the app and install it again");
+  await expect(sheet(page)).toContainText("Don't delete it unless you can bring back every wallet in it.");
   await expect(page.getByTestId("start-over-continue")).toHaveCount(0);
   await expect(page.getByTestId("start-over-lock-first")).toHaveCount(0);
 });
@@ -185,7 +190,7 @@ test("a phone whose lock can't be asked for now is never told to delete the app"
   await leaveAndReturn(page);
   await expect(page.getByTestId("start-over-lock-first")).toHaveText("This phone's lock can't be checked right now. Close this and try again later.");
   await expect(page.getByTestId("start-over-continue")).toBeDisabled();
-  await expect(page.getByTestId("start-over-cannot")).toHaveCount(0);
+  await expect(sheet(page)).not.toContainText(/delete the app/i);
 });
 
 test("the page stays through an app switch, and a lock at its last step holds Add wallet back", async ({ page }) => {

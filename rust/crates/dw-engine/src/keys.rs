@@ -777,26 +777,9 @@ impl NetworkSession {
     /// end: a change of the setting lands before the read, or after the
     /// write, where its grant (the old vault's) is refused. The choice is
     /// written only for a new vault id; a failed write leaves the new vault
-    /// asking every payment. Returns the wallets left without secrets. What
-    /// the replaced vault left behind goes once the new one is backed up and
-    /// holds all of it ([`Self::settle_old_copies`]).
+    /// asking every payment. Returns the wallets left without secrets. The
+    /// replaced vault's file and its automatic backups stay as they are.
     pub async fn recover_vault(
-        self: &Arc<Self>,
-        wallet: dw_vault::WalletId,
-        mnemonic: Zeroizing<Vec<u8>>,
-        bip39_passphrase: Zeroizing<Vec<u8>>,
-        new_passphrase: Zeroizing<Vec<u8>>,
-    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let recovery = self.replace_vault(move |v| {
-            v.recover_to_typed_passphrase(&wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
-        });
-        self.changing_passphrase(recovery).await
-    }
-
-    /// [`Self::recover_vault`] to a secret nobody types (an app PIN's or the
-    /// device lock's): the replaced vault and its automatic backups stay, as
-    /// the new vault has none that opens with anything the user knows.
-    pub async fn recover_with_device_secret(
         self: &Arc<Self>,
         wallet: dw_vault::WalletId,
         mnemonic: Zeroizing<Vec<u8>>,
@@ -809,9 +792,9 @@ impl NetworkSession {
         self.changing_passphrase(recovery).await
     }
 
-    /// Start over (`Vault::start_over`): [`Self::recover_with_device_secret`]
-    /// with no wallet carried over. The caller has made sure who may ask, and
-    /// that nothing opens the vault any more.
+    /// Start over (`Vault::start_over`): [`Self::recover_vault`] with no
+    /// wallet carried over. The caller has made sure who may ask, and that
+    /// nothing opens the vault any more.
     pub async fn start_over(
         self: &Arc<Self>,
         new_passphrase: Zeroizing<Vec<u8>>,
@@ -820,6 +803,7 @@ impl NetworkSession {
         self.changing_passphrase(start).await
     }
 
+    /// The callers hold [`Self::changing_passphrase`] around it.
     async fn replace_vault<F>(
         self: &Arc<Self>,
         replace: F,
@@ -1226,6 +1210,9 @@ impl NetworkSession {
         let registered = manager.get_wallet(&wallet_id.0).await.is_some();
         if registered && had_secret {
             return Err(EngineError::WalletAlreadyExists(wallet_id.to_string()));
+        }
+        if !registered {
+            self.live()?.replay.forget(wallet_id).await;
         }
         // Keys for a watch-only wallet: it gets Core's range first. A range
         // applied before a later step fails is not narrowed again: its

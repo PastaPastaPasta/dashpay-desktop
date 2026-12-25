@@ -142,6 +142,7 @@ impl TxDraft {
         let given = (session.lease_for(&wallet_id, &grant_id))
             .transpose()
             .map_err(|e| lease_failure(e, 0))?;
+        session.require_named(&wallet_id, &grant_id)?;
         let named = session.named_payment(&wallet_id, &grant_id);
         match &given {
             Some(lease) => {
@@ -155,14 +156,10 @@ impl TxDraft {
                 (lease.check_tx_signer(BudgetPurpose::Spend)).map_err(|e| lease_failure(e, 0))?;
             }
             None => {
-                let kind = if named.is_some() {
-                    GrantKind::Payment
-                } else {
-                    GrantKind::Spend
-                };
                 if let Err(
                     e @ (VaultError::NoVault | VaultError::Locked | VaultError::MixingOnly),
-                ) = (session.vault).check_grant(&grant_id, kind, Some(&wallet_id.0))
+                ) =
+                    (session.vault).check_grant(&grant_id, GrantKind::Payment, Some(&wallet_id.0))
                 {
                     return Err(vault_failure(e));
                 }
@@ -193,6 +190,8 @@ impl TxDraft {
                 .await
                 .map_err(|e| lease_failure(e, 0))?,
         };
+        let of_lease = lease.payment().ok_or(SendFailure::GrantInvalid)?;
+        self.check_named(Some(of_lease), &r)?;
         let outflow = external_sent.saturating_add(r.plan.fee);
         let purpose = BudgetPurpose::Spend;
         let (charge, signer) =

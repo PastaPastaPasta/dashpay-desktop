@@ -90,8 +90,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("sh-dissolve-open").click();
     await page.getByTestId("sh-dissolve-together").click();
     const fee = page.getByTestId("sh-together-fee");
-    await expect(fee).toHaveValue("0.00001000");
-    await expect(page.getByTestId("sh-together-fee-help")).toHaveText("Suggested fee for 3 shares: 0.00001000 tDASH");
+    await expect(fee).toHaveValue("0.00001");
+    await expect(page.getByTestId("sh-together-fee-help")).toHaveText("Suggested fee for 3 shares: 0.00001 tDASH");
     await expect(page.getByTestId("sh-dissolve-together-form")).not.toContainText("duffs");
     await passphrase(page, "sh-together-credential");
     await expect(page.getByTestId("sh-together-start")).toBeEnabled();
@@ -122,8 +122,8 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("sh-standby-save-0-1000").click();
     await expect(page.getByTestId("sh-standby-export")).toBeVisible();
     await expect(page.getByTestId("sh-export-facts")).toContainText("Alice");
-    await expect(page.getByTestId("sh-export-facts")).toContainText("0.00001000 tDASH");
-    await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT("your share", "20.00000000 tDASH"));
+    await expect(page.getByTestId("sh-export-facts")).toContainText("0.00001 tDASH");
+    await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT("your share", "20.00 tDASH"));
     await expect(page.getByTestId("sh-export-save")).toHaveText("Save a copy…");
     await shot(page, "sh-standby-export", theme, chromium);
     await passphrase(page, "sh-export-credential");
@@ -182,7 +182,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, "sh-standby-export-full-early", theme, chromium);
     await page.getByTestId("sh-standby-export").getByRole("button", { name: /close/i }).first().click();
     await page.getByTestId("sh-standby-save-1-1000").click();
-    await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT(BOB_SHARE, "20.00000000 tDASH"));
+    await expect(page.getByTestId("sh-export-alert")).toHaveText(PENALTY_ALERT(BOB_SHARE, "20.00 tDASH"));
     await shot(page, "sh-standby-export-other", theme, chromium);
     expect(errors).toEqual([]);
   });
@@ -207,6 +207,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("sh-dissolve").locator('input[type="radio"]')).toHaveCount(0);
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("You get back (Bob)");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Remaining shares");
+    // The penalty splits unevenly; what is approved shows every duff.
+    await expect(page.getByTestId("sh-dissolve-others")).toContainText("411.42857142 tDASH");
+    await expect(page.getByTestId("sh-dissolve-others")).toContainText("308.57142857 tDASH");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("Alice");
     await expect(page.getByTestId("sh-dissolve-figures")).toContainText("yours");
     await shot(page, "sh-dissolve-two-shares", theme, chromium);

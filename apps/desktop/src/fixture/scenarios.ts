@@ -141,6 +141,8 @@ export interface World {
   phrases: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
+  /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */
+  phraseBackupsSaved?: Record<string, "verified" | "pending">;
   /** Each wallet's extra word (BIP39 passphrase), by wallet id; none when missing. */
   bip39Passphrases?: Record<string, string>;
   /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
@@ -1768,6 +1770,8 @@ const SCENARIOS = {
     w.dashpay.addresses = "failed";
     return w;
   },
+  /** Platform's start stopped short while the Dash network, which it needs, still syncs. */
+  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }), sync: syncing() }),
   /** Shielded's sync status cannot be read: the bar says so, never Synced. */
   "shielded-sync-unread": (t) => {
     const w = base(t);
@@ -2552,6 +2556,7 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
+  "dashpay-seed-unverified": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "seedBindingUnverified" }),
   // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
   // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts
@@ -2945,6 +2950,8 @@ const SCENARIOS = {
   "dashpay-top-up-pending": (t) => withCredits(base(t), { pending: [topUpLock({ proved: false })] }),
   /** A top-up lock Platform answered "already consumed" for, proved (C6). */
   "dashpay-top-up-unknown": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })] }),
+  /** The same, which Platform's proved state shows unused. */
+  "dashpay-top-up-unused": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })], proves: "unused" }),
   /** A top-up funding whose outcome is unknown: Repair resolves it (C7, D16). */
   "dashpay-top-up-stuck": (t) =>
     withCredits(base(t), { stuck: [{ step: topUpStep(0, 1), identityIndex: 0, identity: IDENTITY.alice, state: "maybeSent" }] }),

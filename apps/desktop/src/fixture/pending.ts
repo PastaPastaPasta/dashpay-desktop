@@ -59,6 +59,9 @@ export type FundResult = "done" | "proofWaiting" | "checking" | "notApplied" | "
  * its apply, the lock still waiting (`needsGrant`). */
 export type ResumeResult = "done" | "needsGrant";
 
+/** The step of the add `fundUnknown` leaves possibly sent. */
+export const FUND_STEP = "paddr/0/funding";
+
 /** The Core fee bound of the lock, in duffs. */
 const FUND_LOCK_FEE_DUFFS = 1_000;
 
@@ -116,12 +119,17 @@ function sendPlan(p: PlatformWorld, credits: bigint): SendSource | null {
 export const nextRowAt = (p: PlatformWorld) => p.activity.reduce((at, a) => Math.max(at, a.at + 1), Math.floor(FIXTURE_NOW.getTime() / 1000));
 
 export interface PlatformWorld {
+  /** Platform does not answer what a registration paid from these addresses takes. */
+  quoteFails?: boolean;
   addresses: { address: string; credits: string }[];
   activity: PlatformActivity[];
   nextMove: MoveResult;
   nextSend: SendResult;
   /** What the next "Add from Dash wallet" comes to. */
   nextFund: FundResult;
+  /** An add's payment may have been sent: the next ones are refused `platform.broadcast_unknown` until
+   * Repair settles it. */
+  fundUnknown?: boolean | "recorded" | "stopped";
   /** An add left waiting for its proof gets it this long after (ms): it turns ready. */
   fundProofAfterMs?: number;
   /** When each waiting add gets its proof (ms since the epoch). */
@@ -929,7 +937,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
       return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
     }
     // A first run's choice of the window's own network (issue 1867): saved, and kept through the boot that follows.
-    world.pending.networkChoice = { chosen: network, saved: true };
+    if (!world.networkSwitch?.saveFails) world.pending.networkChoice = { chosen: network, saved: true };
     keepWorlds(world);
     return { opened: openedNetwork(world, world.launch.network), choice: networkView(world) };
   },
@@ -1062,6 +1070,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
     if (g.grant.purpose.maxDuffs < q.totalDuffs)
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "funding", needed: String(q.totalDuffs), remaining: String(g.grant.purpose.maxDuffs) });
     if (q.max && g.grant.purpose.maxDuffs !== q.totalDuffs) throw fail("credits.coins_changed", "the coins changed since the quote");
+    if (p.fundUnknown) throw fail("platform.broadcast_unknown", "funding outcome unknown", { kind: "artifact", artifact: FUND_STEP });
     useGrant(world, grant);
     ctx.moveStage?.("coreAssetLock");
     const txid = `f0${(p.activity.length + 1).toString(16).padStart(2, "0")}`.padEnd(64, "d");

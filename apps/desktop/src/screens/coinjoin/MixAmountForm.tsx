@@ -73,8 +73,8 @@ export function MixAmountForm({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
-  const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefLine(duffs));
-  // A phone's target and cap ("up to"), every duff: a cap never reads below itself.
+  const fmt = (duffs: number) => (discreet ? shown.masked() : shown.briefWithUnit(duffs));
+  // A target and a cap ("up to"), every duff: a cap never reads below itself.
   const capText = (duffs: number) => (discreet ? shown.masked() : `${shown.exact(duffs)} ${shown.name}`);
   // The phone's form (its amount row, the line cell sized for the widest figures, the money line, the button's words)
   // is CoinJoin's page's. Transfer's sheet (`onCancel`) fits itself round its own form: there the form is drawn as in a
@@ -154,7 +154,7 @@ export function MixAmountForm({
         : plan
         ? phone
           ? phoneLine(plan)
-          : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(fmt(plan.maxCoreDuffs))}`
+          : `${MIX_AMOUNT_COPY.targetLine(fmt(plan.targetDash * DUFFS_PER_DASH))} ${MIX_AMOUNT_COPY.maxCore(capText(plan.maxCoreDuffs))}`
         : most === null
           ? T.loading
           : "");
@@ -167,7 +167,7 @@ export function MixAmountForm({
   const start = () => {
     if (!ready || amount == null || coreDuffs === null) return;
     if (text === "") flow.setText(fieldAmount(shown, amount), true);
-    void flow.start(amount, coreDuffs, fmt, mayTurnOn).then(async (ok) => {
+    void flow.start(amount, coreDuffs, capText, mayTurnOn).then(async (ok) => {
       await client.invalidateQueries({ queryKey: keys.coinjoinAll });
       if (ok && flow.started) onStarted?.();
     });
@@ -180,7 +180,7 @@ export function MixAmountForm({
     : phone || amount == null || !plan
       ? MIX_AMOUNT_COPY.mix
       : text === ""
-        ? MIX_AMOUNT_COPY.mixUpTo(fmt(plan.maxCoreDuffs))
+        ? MIX_AMOUNT_COPY.mixUpTo(capText(plan.maxCoreDuffs))
         : MIX_AMOUNT_COPY.mixAmount(discreet ? shown.masked() : `${shown.brief(amount)} ${shown.name}`);
   const Actions = onCancel ? PlainActions : ActionBar;
   return (

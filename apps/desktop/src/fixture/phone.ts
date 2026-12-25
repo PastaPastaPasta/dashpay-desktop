@@ -180,7 +180,7 @@ export function wayBackIn(world: World): "open" | "newPin" | "phrase" {
   if (!phone || !world.lock.encrypted) return "open";
   const lost = phone.pin ? phone.pinDestroyed || phone.pinUnproven || (phone.pinInvalidated === true && !world.lock.quickUnlockEnrolled) : phone.protected && phone.keyLost;
   if (!lost) return "open";
-  return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !pinLastDestroys(world)) ? "newPin" : "phrase";
+  return world.lock.state === "unlocked" && !phone.pinDestroyed && (phone.newPinStays || !everyPhraseBackedUp(world)) ? "newPin" : "phrase";
 }
 
 /** dw-app `start_over_allowed`: the phone lost a locked PIN wallet's key, and no phrase is backed up
@@ -218,7 +218,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     biometricUnlock,
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
-    pinAttemptsLeft: pin && !phone.pinDestroyed && pinLastDestroys(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
+    pinAttemptsLeft: pin && !phone.pinDestroyed && everyPhraseBackedUp(world) && phone.pinFailed > 0 ? PIN_ATTEMPTS - phone.pinFailed : null,
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
     ...(startOverDue(world) ? { startOverDue: true } : {}),
@@ -252,10 +252,20 @@ export function phraseBackupFacts(world: World): Record<string, "verified" | "pe
   return facts;
 }
 
+/** dw-app `save_unsaved`: what a full disk did not take is saved, if it takes it now. */
+export function savePhraseBackups(world: World) {
+  if (!world.phone?.recordFull) world.phraseBackupsSaved = undefined;
+}
+
 /** dw-app's cap (src/phrase_backup.rs): the last attempt destroys the PIN only while every wallet's
- * phrase is backed up. Before the one-time migration a wallet with no record reads as backed up
- * here, as the migration records it at start; dw-app itself waits until it is recorded. */
+ * phrase is backed up, and that is saved (`savePhraseBackups`). */
 export function pinLastDestroys(world: World): boolean {
+  return !world.phraseBackupsSaved && everyPhraseBackedUp(world);
+}
+
+/** Before the one-time migration a wallet with no record reads as backed up here, as the migration
+ * records it at start; dw-app itself waits until it is recorded. */
+function everyPhraseBackedUp(world: World): boolean {
   const ids = world.lock.walletsWithSecrets;
   const facts = phraseBackupFacts(world);
   return ids.length > 0 && ids.every((id) => (facts[id] ?? "verified") === "verified");
@@ -292,6 +302,7 @@ export function checkPin(world: World, pin: string) {
   if (wait !== null) throw { code: "app.pin_wait", message: "fixture: wait", data: { kind: "retryAfter", secs: wait } } satisfies AppError;
   // Not one digit fewer or more: it can't be this PIN, and it is not counted.
   if (isPinCredential(world.passphrase) && pin.length !== pinOf(world.passphrase).length) throw fail("app.pin_rejected", "fixture: this wallet's PIN has another length");
+  if (everyPhraseBackedUp(world)) savePhraseBackups(world);
   if (pinCredential(pin) === world.passphrase) {
     phone.pinFailed = 0;
     phone.pinWaitUntil = null;

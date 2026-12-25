@@ -3849,35 +3849,6 @@ impl Vault {
         bip39_passphrase: &[u8],
         new_passphrase_bytes: &[u8],
     ) -> Result<Vec<WalletId>, VaultError> {
-        self.recover(
-            wallet,
-            phrase,
-            bip39_passphrase,
-            new_passphrase_bytes,
-            false,
-        )
-    }
-
-    /// [`Self::recover_with_mnemonic`] to a passphrase the user types: what
-    /// the replaced vault left follows it ([`Self::old_copies_follow`]).
-    pub fn recover_to_typed_passphrase(
-        &self,
-        wallet: &WalletId,
-        phrase: &[u8],
-        bip39_passphrase: &[u8],
-        new_passphrase_bytes: &[u8],
-    ) -> Result<Vec<WalletId>, VaultError> {
-        self.recover(wallet, phrase, bip39_passphrase, new_passphrase_bytes, true)
-    }
-
-    fn recover(
-        &self,
-        wallet: &WalletId,
-        phrase: &[u8],
-        bip39_passphrase: &[u8],
-        new_passphrase_bytes: &[u8],
-        copies_follow: bool,
-    ) -> Result<Vec<WalletId>, VaultError> {
         let pw = new_passphrase(new_passphrase_bytes)?;
         let secret = [false, true]
             .into_iter()
@@ -3906,14 +3877,7 @@ impl Vault {
             ),
             (record_id(wallet, REC_SEED), &seed[..]),
         ];
-        let mut lost = self.replace(
-            writer,
-            old,
-            &pw,
-            &payloads,
-            spend_limit_duffs,
-            copies_follow,
-        )?;
+        let mut lost = self.replace(writer, old, &pw, &payloads, spend_limit_duffs)?;
         lost.retain(|w| w != wallet);
         Ok(lost)
     }
@@ -3938,8 +3902,7 @@ impl Vault {
         if Self::state_of(&self.inner()) == LockState::Unlocked {
             return Err(VaultError::InvalidArgument("the vault is open".into()));
         }
-        // A secret nobody types: the copies made under earlier passphrases stay.
-        self.replace(writer, old, &pw, &[], 0, false)
+        self.replace(writer, old, &pw, &[], 0)
     }
 
     /// Replaces `old`, kept aside, with a vault that holds only `payloads`
@@ -3951,7 +3914,6 @@ impl Vault {
         pw: &Zeroizing<Vec<u8>>,
         payloads: &[(String, &[u8])],
         spend_limit_duffs: u64,
-        copies_follow: bool,
     ) -> Result<Vec<WalletId>, VaultError> {
         let held: Vec<WalletId> = old
             .records
@@ -3973,7 +3935,7 @@ impl Vault {
             )?,
             kdf,
             salt: salt.to_vec(),
-            copies_follow: Some(copies_follow),
+            copies_follow: Some(false),
         };
         let backup_kek = BackupKek::of(kdf, &salt, &kek);
         let mut records = BTreeMap::new();

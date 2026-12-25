@@ -79,7 +79,7 @@ mod payments;
 #[cfg(test)]
 mod payments_tests;
 mod platform_addresses;
-mod platform_fund;
+pub(crate) mod platform_fund;
 #[cfg(test)]
 mod platform_fund_tests;
 pub(crate) mod platform_moves;
@@ -100,6 +100,7 @@ mod recovery_tests;
 mod registration;
 pub(crate) mod registration_flow;
 pub(crate) mod registration_ledger;
+mod registration_look;
 pub(crate) mod registration_platform;
 mod registration_rows;
 mod registration_shielded;

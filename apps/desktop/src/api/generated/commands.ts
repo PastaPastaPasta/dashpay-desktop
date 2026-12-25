@@ -122,7 +122,6 @@ import type {
   GiftCardProduct,
   GiftOrder,
   GiftOrderDetails,
-  GiftSignup,
   GiftStoredAccount,
   GovernanceClock,
   GovernanceInfo,
@@ -303,6 +302,7 @@ import type {
   StashedLinkInfo,
   StuckShieldFunding,
   StuckTopUpFunding,
+  SummaryRecipient,
   SuperblockDate,
   SyncLoopStatus,
   SyncPassReport,
@@ -2166,11 +2166,12 @@ export function feePolicy(): Promise<FeePolicy> {
 
 /**
  * dash-qt's coin-control panel values for `outpoints` paying
- * `payAmounts` at `fee` (QT-072/074). `allChangeToFee` is the CoinJoin
- * page rule. Signs and reserves nothing.
+ * `recipients` at `fee`, with change to `changeAddress` or the wallet's
+ * own (QT-072/074). `allChangeToFee` is the CoinJoin page rule. Signs
+ * and reserves nothing.
  */
-export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, payAmounts: Array<number>, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
-  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, payAmounts, fee, allChangeToFee });
+export function coinSelectionSummary(walletId: string, outpoints: Array<OutPoint>, recipients: Array<SummaryRecipient>, changeAddress: string | null, fee: FeeMode, allChangeToFee: boolean): Promise<CoinSelectionSummary> {
+  return invoke<CoinSelectionSummary>("coin_selection_summary", { walletId, outpoints, recipients, changeAddress, fee, allChangeToFee });
 }
 
 /**
@@ -2699,8 +2700,8 @@ export function creditsResumeTopUp(walletId: string, txid: string, grant: string
 }
 
 /**
- * Resolves the pending top-up `txid` whose consumption is unknown (the
- * user saw its credits arrive): it no longer blocks the identity's
+ * Settles the pending top-up `txid`, whose credits the user saw arrive,
+ * once Platform proves it used: it no longer blocks the identity's
  * top-ups.
  */
 export function creditsResolveTopUp(walletId: string, txid: string): Promise<null> {
@@ -3153,8 +3154,9 @@ export function shieldMixedQuote(walletId: string): Promise<MixedShieldQuote> {
 }
 
 /**
- * The wallet's moves into Shielded whose payment may have been sent,
- * each with what Tools ▸ Repair would spend to settle it.
+ * The wallet's moves into Shielded and to its Platform address whose
+ * payment may have been sent, each with what Tools ▸ Repair would spend
+ * to settle it.
  */
 export function stuckShieldFundings(walletId: string): Promise<Array<StuckShieldFunding>> {
   return invoke<Array<StuckShieldFunding>>("stuck_shield_fundings", { walletId });
@@ -3849,6 +3851,16 @@ export function saveFileAs(purpose: FilePurpose, suggestedName: string, data: st
  */
 export function chooseFilePath(purpose: FilePurpose, save: boolean, suggestedName: string | null): Promise<string | null> {
   return invoke<string | null>("choose_file_path", { purpose, save, suggestedName });
+}
+
+/**
+ * Deletes a phone's copy of a file it picked (`choose_file_path`'s
+ * answer), once its import ended or was given up. One that cannot be
+ * deleted is an error and is tried again while the app runs, and at the
+ * next start. Nothing on a computer, which made no copy.
+ */
+export function forgetPickedFile(path: string): Promise<null> {
+  return invoke<null>("forget_picked_file", { path });
 }
 
 /**
@@ -4802,8 +4814,8 @@ export function giftCardAccounts(walletId: string): Promise<Array<GiftStoredAcco
  * Creates a PiggyCards account and starts email verification if
  * required, once the buyer accepted PiggyCards' terms and conditions.
  */
-export function giftCardSignup(walletId: string, info: GiftSignup, termsAccepted: boolean): Promise<GiftAccount> {
-  return invoke<GiftAccount>("gift_card_signup", { walletId, info, termsAccepted });
+export function giftCardSignup(walletId: string, email: string, termsAccepted: boolean): Promise<GiftAccount> {
+  return invoke<GiftAccount>("gift_card_signup", { walletId, email, termsAccepted });
 }
 
 /**
@@ -5342,10 +5354,11 @@ export function exploreTerritories(): Promise<Array<string>> {
 }
 
 /**
- * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads.
+ * A merchant's logo as a PNG `data:` URL; `null` when it has none that loads. One on a gift
+ * card seller's host is fetched only with `ctx` or `piggy`: that seller is on and agreed to.
  */
-export function exploreLogo(merchantId: string): Promise<string | null> {
-  return invoke<string | null>("explore_logo", { merchantId });
+export function exploreLogo(merchantId: string, ctx: boolean, piggy: boolean): Promise<string | null> {
+  return invoke<string | null>("explore_logo", { merchantId, ctx, piggy });
 }
 
 /**
@@ -5560,17 +5573,17 @@ export function updateStatus(): Promise<UpdateStatus> {
 }
 
 /**
- * Asks the feed of the user's track for a newer release, for at most
+ * Asks the feeds of the user's track for a newer release, for at most
  * 30 s: the user's "Check for updates", or the automatic check they
  * turned on. The stable track reads the stable feed with the stable
- * key; the candidate track, which the user opted in to, the candidate
- * feed with the candidate key. The request carries no wallet data and
- * no identifier.
+ * keys; the candidate track, which the user opted in to, also the
+ * candidate feed with the candidate key, and offers the newer release.
+ * The requests carry no wallet data and no identifier.
  * `app.updates_unavailable` when this copy cannot update itself from
  * that track,
  * `app.update_not_published` when the Latest release has no feed,
- * `app.update_check` when the feed cannot be reached or read (the
- * status stays as it was). While an install is under way it fetches
+ * `app.update_check` when a feed cannot be reached or read and none
+ * offers a release (the status stays as it was). While an install is under way it fetches
  * nothing.
  */
 export function checkForUpdate(): Promise<UpdateStatus> {
@@ -5875,7 +5888,7 @@ export type CommandArgs = {
   dust_protection: {  };
   set_dust_protection: { threshold: number | null };
   fee_policy: {  };
-  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; payAmounts: Array<number>; fee: FeeMode; allChangeToFee: boolean };
+  coin_selection_summary: { walletId: string; outpoints: Array<OutPoint>; recipients: Array<SummaryRecipient>; changeAddress: string | null; fee: FeeMode; allChangeToFee: boolean };
   parse_payment_uri: { network: string; text: string };
   build_payment_uri: { address: string; amount: number | null; label: string | null; message: string | null; user: string | null };
   classify_address: { network: string; text: string };
@@ -6087,6 +6100,7 @@ export type CommandArgs = {
   open_file: { purpose: FilePurpose };
   save_file_as: { purpose: FilePurpose; suggestedName: string; data: string };
   choose_file_path: { purpose: FilePurpose; save: boolean; suggestedName: string | null };
+  forget_picked_file: { path: string };
   screen_scan_mode: {  };
   scan_qr_file: {  };
   scan_qr_image: { data: string };
@@ -6201,7 +6215,7 @@ export type CommandArgs = {
   refresh_rates: {  };
   gift_card_account: { walletId: string };
   gift_card_accounts: { walletId: string };
-  gift_card_signup: { walletId: string; info: GiftSignup; termsAccepted: boolean };
+  gift_card_signup: { walletId: string; email: string; termsAccepted: boolean };
   gift_card_open_terms: {  };
   gift_card_verify_email: { walletId: string; code: string };
   gift_card_sign_in: { walletId: string; account: string | null };
@@ -6274,7 +6288,7 @@ export type CommandArgs = {
   explore_atms: { query: AtmQuery };
   explore_places: { text: string };
   explore_territories: {  };
-  explore_logo: { merchantId: string };
+  explore_logo: { merchantId: string; ctx: boolean; piggy: boolean };
   explore_open: { kind: RowKind; id: number; action: ExploreAction };
   explore_open_buy: { provider: BuyProvider };
   dex_assets: { walletId: string };
@@ -6728,6 +6742,7 @@ export type CommandResults = {
   open_file: OpenedFile | null;
   save_file_as: string | null;
   choose_file_path: string | null;
+  forget_picked_file: null;
   screen_scan_mode: ScreenScanMode;
   scan_qr_file: Array<string> | null;
   scan_qr_image: Array<string>;
@@ -7371,6 +7386,7 @@ export const COMMANDS: Record<CommandName, string> = {
   open_file: "files",
   save_file_as: "files",
   choose_file_path: "files",
+  forget_picked_file: "files",
   screen_scan_mode: "scan",
   scan_qr_file: "scan",
   scan_qr_image: "scan",
@@ -7779,6 +7795,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.too_many_plain_keys",
   "compat.wallet_too_large",
   "compat.extra_hd_account",
+  "compat.not_flushed",
   "backup.vault_locked",
   "backup.passphrase_required",
   "backup.wrong_passphrase",
@@ -7857,6 +7874,9 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "registration.islock_timeout",
   "registration.recoverable",
   "registration.already_has_username",
+  "registration.identity_found",
+  "registration.identity_out_of_reach",
+  "registration.identity_unchecked",
   "registration.unsupported",
   "registration.funded_elsewhere",
   "registration.funding_cancelled",
@@ -8057,6 +8077,8 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "recover_with_pin",
   "start_over_with_pin",
   "recover_with_device",
+  "forget_picked_file",
+  "drop_phrase_check",
   "last_lock_report",
   "leases",
   "dispatch_status",

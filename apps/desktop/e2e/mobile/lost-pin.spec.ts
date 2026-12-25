@@ -60,8 +60,9 @@ test("a new PIN that could not be saved says so, sends nobody to a restart, and 
   await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = true));
   await setNewPin(page);
   const error = sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" });
-  await expect(error).toHaveText("The new PIN wasn't saved. Try again. If it fails again, free up space on this phone.");
-  await expect(sheet(page)).not.toContainText(/reopen|restart/i);
+  await expect(error).toHaveText("The new PIN wasn't saved. Stay in the app and try again, or write down your recovery phrase before the wallet locks.");
+  // Nothing sends the user away: the wallet could lock meanwhile, and nothing would open it.
+  await expect(sheet(page)).not.toContainText(/reopen|restart|space|storage/i);
   expect(await seriousAxeViolations(page)).toEqual([]);
   // The pad starts over on the same sheet, with nothing of it off the screen.
   await expect(page.getByRole("heading", { name: "New PIN", exact: true })).toBeVisible();
@@ -189,6 +190,9 @@ test("after a new PIN that could not be saved the phrase is in the same sheet, a
   await page.getByTestId("recovery-done").tap();
   await expect(phraseSheet(page)).toHaveCount(0);
   await expect(sheet(page)).toBeVisible();
+  await expect(sheet(page).getByRole("alert").filter({ hasText: "wasn't saved" })).toHaveText(
+    "The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one.",
+  );
   await page.evaluate(() => (window.__dwFixture!.world.phone!.vaultFull = false));
   await setNewPin(page);
   await expect(sheet(page)).toHaveCount(0);
@@ -321,6 +325,89 @@ test("a wallet without a recovery phrase is told to keep its file or keys, and i
   await expect(page.getByTestId("lost-pin-new-phrase")).toHaveCount(0);
   await setNewPin(page);
   await expect(sheet(page)).toHaveCount(0);
+});
+
+test("the phrase of a wallet that is not the one shown carries that wallet's name", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&unlock=pin-nobio");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, hasMnemonic: false };
+    world.phraseBackups = Object.fromEntries(world.lock.walletsWithSecrets.map((id) => [id, "pending" as const]));
+    world.phone!.pinInvalidated = true;
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  const other = await page.evaluate(() => window.__dwFixture!.world.wallets[1].summary.customName ?? window.__dwFixture!.world.wallets[1].summary.name);
+  // What is said is of the wallet shown; the phrase is the other one's, and says so.
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+  const show = page.getByTestId("lost-pin-new-phrase");
+  await expect(show).toHaveText(`Show recovery phrase ${other}`);
+  // Its name takes no height: the link is as tall as one without it.
+  expect(Math.round((await show.boundingBox())!.height)).toBe(44);
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await show.tap();
+  await expect(page.getByTestId("recovery-of").first()).toHaveText(other);
+  await page.getByTestId("recovery-reveal").tap();
+  await expect(page.getByTestId("recovery-words")).toBeVisible();
+  await expect(page.getByTestId("recovery-of")).toHaveText(other);
+  const words = await page.getByTestId("recovery-words").locator(".phrase-word").allInnerTexts();
+  expect(words.join(" ")).toBe(SECOND_PHRASE);
+  await answerCheck(page, words);
+  // Written down, nothing of it is offered any more; the wallet shown keeps its own sentence.
+  await expect(sheet(page)).toBeVisible();
+  await expect(show).toHaveCount(0);
+  await expect(page.getByTestId("lost-pin-why")).toHaveText("This wallet won't open again without one. Keep the file or keys you added it with.");
+});
+
+test("a wallet its phrase brings back only in part keeps its file or keys too, before and after the phrase", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=pin-nobio");
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const wallet = world.wallets[0];
+    wallet.summary = { ...wallet.summary, legacyIssued: true };
+    world.phraseBackups = { [wallet.summary.walletId]: "pending" };
+    world.phone!.pinInvalidated = true;
+    world.phone!.vaultFull = true;
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: wallet.summary.walletId, loaded: true });
+    document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+  });
+  const why = page.getByTestId("lost-pin-why");
+  const keep = "Keep the file or keys you added this wallet with, too.";
+  await expect(why).toHaveText(`This wallet won't open again without one, so set it now and write down your recovery phrase. ${keep}`);
+  await setNewPin(page);
+  await expect(why).toHaveText(`The new PIN wasn't saved. Stay in the app and try again, or write down your recovery phrase before the wallet locks. ${keep}`);
+  await answerCheck(page, await showPhrase(page));
+  await expect(sheet(page)).toBeVisible();
+  await expect(why).toHaveText(`The new PIN wasn't saved. Stay in the app and try again. Once the wallet locks, it won't open without one. ${keep}`);
+});
+
+test("the words of a wallet they bring back only in part say to keep its file or keys, whichever wallet is shown", async ({ page }) => {
+  const keep = "Keep the file or keys you added this wallet with, too.";
+  for (const partial of [1, 0]) {
+    await openPhone(page, "two-wallets", "light", "&unlock=pin-nobio");
+    await expect(page.getByTestId("compact-topbar")).toBeVisible();
+    await page.evaluate((n) => {
+      const { world, emit } = window.__dwFixture!;
+      const [own, other] = world.wallets;
+      world.wallets[n].summary = { ...world.wallets[n].summary, legacyIssued: true };
+      world.phraseBackups = { [own.summary.walletId]: "verified", [other.summary.walletId]: "pending" };
+      world.phone!.pinInvalidated = true;
+      emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: own.summary.walletId, loaded: true });
+      document.dispatchEvent(new Event("visibilitychange", { bubbles: true }));
+    }, partial);
+    // The sheet speaks of the wallet shown, the phrase's view of its own.
+    await expect(page.getByTestId("lost-pin-why")).toHaveText(
+      partial === 1 ? "This wallet won't open again without one, so set it now and write down your recovery phrase." : "This wallet won't open again without one. Keep the file or keys you added it with.",
+    );
+    const words = await showPhrase(page);
+    await expect(page.getByTestId("recovery-of")).toHaveCount(1);
+    if (partial === 1) await expect(page.getByTestId("recovery-keys")).toHaveText(keep);
+    else await expect(page.getByTestId("recovery-keys")).toHaveCount(0);
+    expect(words.join(" ")).toBe(SECOND_PHRASE);
+  }
 });
 
 test("a wallet whose phrase misses its old addresses is told to keep its file once the phrase is written down", async ({ page }) => {

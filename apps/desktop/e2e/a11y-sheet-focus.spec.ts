@@ -101,26 +101,41 @@ test("keyboard only: Tab and Shift+Tab stay on Close while a payment is sending"
 });
 
 for (const [scenario, wallet] of [["watch-only", "a watch-only wallet"], ["funded", "a wallet that asks for its passphrase"]])
-  test(`keyboard only: a failed Create Unsigned gives the focus back to Create Unsigned (${wallet})`, async ({ page }) => {
+  test(`keyboard only: a failed Create Unsigned gives the focus back to what opened it (${wallet})`, async ({ page }) => {
     const errors = await open(page, scenario);
     await review(page);
     const sheet = page.getByTestId("pay-confirm");
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(scenario === "watch-only" ? 0 : 1);
+    const watchOnly = scenario === "watch-only";
     const create = page.getByTestId("pay-confirm-unsigned");
-    await tabTo(page, create);
+    const from = watchOnly ? create : page.getByTestId("pay-confirm-details");
+    const toCreate = async () => {
+      if (!watchOnly) {
+        await tabTo(page, from);
+        await page.keyboard.press("Enter");
+      }
+      await tabTo(page, create);
+    };
+    await toCreate();
     const release = await page.evaluateHandle(() => {
       window.__dwFixture!.fail("draft_create_unsigned", "rpc");
       return window.__dwFixture!.hold("draft_create_unsigned");
     });
     await page.keyboard.press("Enter");
-    await expect(create).toBeDisabled();
-    await expect.poll(() => focusIn(sheet)).toBe("dialog");
+    if (watchOnly) {
+      await expect(create).toBeDisabled();
+      await expect.poll(() => focusIn(sheet)).toBe("dialog");
+    } else {
+      await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
+      await expect(from).toBeFocused();
+    }
     await release.evaluate((r) => r());
     await expect(page.getByTestId("pay-confirm-error")).not.toBeEmpty();
-    await expect(create).toBeEnabled();
-    await expect(create).toBeFocused();
-    // Enter tries again from there.
+    await expect(from).toBeEnabled();
+    await expect(from).toBeFocused();
+    // The keyboard tries again from there.
     await page.evaluate(() => window.__dwFixture!.fail("draft_create_unsigned", null));
+    await toCreate();
     await page.keyboard.press("Enter");
     await expect(page.getByTestId("tools-tabs-psbt")).toHaveAttribute("aria-selected", "true");
     expect(errors).toEqual([]);

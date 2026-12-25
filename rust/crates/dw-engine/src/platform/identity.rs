@@ -244,9 +244,9 @@ impl DashPay {
     /// Same-seed discovery past the highest identity index on file (DP1-05,
     /// DP6-01's "find"); the number of identities found, whose DashPay state
     /// and names follow in the background. `grant` is an `IdentityScan` grant
-    /// id only; a lease id is `platform.grant_invalid`. Also clears
-    /// Platform's earlier proof that the seed owns none, so the next start's
-    /// bring-up looks again.
+    /// id only; a lease id is `platform.grant_invalid`. The next
+    /// start's bring-up looks again, in spite of Platform's earlier proof
+    /// that the seed owns none.
     pub async fn discover_identities(&self, grant: String) -> Result<u32, PlatformError> {
         let (session, id) = (Arc::clone(&self.session), self.wallet_id());
         self.session

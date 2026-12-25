@@ -84,6 +84,25 @@ fn a_quit_locks_the_wallet_while_its_close_hangs_and_gives_up_at_its_limit() {
     }
 }
 
+/// The Windows updater and the phones wait no longer than the limit for a lock held up by a vault write;
+/// it still locks once that ends.
+#[test]
+fn a_lock_held_up_by_a_vault_write_does_not_outlast_the_limit() {
+    let demo = Demo::new();
+    unlocked(&demo, HUNG);
+    let state = demo.handle().state::<AppState>();
+    let held = Duration::from_secs(6);
+    *state.quit_lock_waits.lock().unwrap() = held;
+    let took = shut_down(&demo);
+    *state.quit_lock_waits.lock().unwrap() = Duration::ZERO;
+    assert!(took >= LIMIT && took < held, "{took:?}");
+    let until = Instant::now() + Duration::from_secs(60);
+    while vault_state(&demo) != dw_vault::LockState::Locked {
+        assert!(Instant::now() < until, "never locked");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+}
+
 /// A command that never lets go of the session does not hold up the lock.
 #[test]
 fn a_quit_locks_the_wallet_while_a_command_holds_the_session() {

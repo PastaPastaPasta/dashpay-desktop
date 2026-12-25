@@ -167,6 +167,30 @@ test("iPhone: a link typed in Open URI and a passphrase shown on the lock screen
   await expect(page.getByTestId("lock-screen")).toHaveCount(0);
 });
 
+/** Join's "Open an invitation": its link carries the invitation's key. */
+async function openInvitation(page: Page, os: "ios" | "android") {
+  await openPhone(page, "dashpay-no-identity", "light", "", os);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await page.getByTestId("join-invitation").tap();
+  await page.getByTestId("claim-paste-field").waitFor();
+}
+
+test("Android: Open an invitation keeps captures out while it is open", async ({ page }) => {
+  await openInvitation(page, "android");
+  await expectSecure(page, true);
+  await page.getByTestId("claim-paste").getByRole("button", { name: "Cancel" }).tap();
+  await expectSecure(page, false);
+});
+
+test("iPhone: a link in Open an invitation is hidden while the screen is captured, and the window is not covered", async ({ page }) => {
+  await openInvitation(page, "ios");
+  await page.getByTestId("claim-paste-field").fill("dashpay://invite?du=bob&pk=cMadeUpKey");
+  expect(await masked(page, "claim-paste-field")).toBe(false);
+  await capture(page, true);
+  expect(await masked(page, "claim-paste-field")).toBe(true);
+  await expectSecure(page, false);
+});
+
 test("Android: a crash of the whole screen lets go of it", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio", "android");
   await fromMore(page, "settings-security");

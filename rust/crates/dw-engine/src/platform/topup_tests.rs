@@ -13,6 +13,7 @@ use std::time::{Duration, Instant};
 use dashcore::{OutPoint, Txid};
 use dpp::platform_value::string_encoding::Encoding;
 use dpp::prelude::Identifier;
+use dw_appdb::dispatch::TopUpSettled;
 use dw_vault::{
     Credential, GrantPurpose, KdfParams, KdfPolicy, MemoryOsStore, VaultConfig, VaultSigner,
 };
@@ -197,6 +198,15 @@ impl Fixture {
             &b58(identity()),
             duffs,
         ))
+    }
+
+    /// The user's resolution of `txid` as an earlier build recorded it, with
+    /// no proved read.
+    fn resolved_unproved(&self, txid: &str) {
+        let (table, how) = (&self.session.leases, TopUpSettled::Resolved);
+        (self.engine)
+            .block_on(table.settle_top_up(self.wallet, txid.parse().unwrap(), how))
+            .unwrap();
     }
 
     /// A top-up of `duffs` under a grant of its quote's total.
@@ -422,6 +432,9 @@ enum FundScript {
     Ok,
     /// Broadcast; no InstantSend lock in the window.
     IsTimeout,
+    /// Tracked, then refused by the library for want of a peer
+    /// (`TransactionBroadcast`), its row gone.
+    Rejected,
     /// Failed before any signature (coin selection).
     NotSent,
     /// Signed, then lost untracked with an unknown outcome.
@@ -437,6 +450,7 @@ enum FundScript {
 struct World {
     locks: Vec<LockInfo>,
     identities: Vec<(u32, String)>,
+    no_peers: bool,
     /// The wallet left the manager: the identities read fails.
     identities_gone: bool,
     spendable: Spendable,
@@ -662,6 +676,7 @@ fn row_of(lock: &LockInfo) -> TrackedRow {
         LockStatus::ChainLocked => TrackedStatus::ChainLocked,
         LockStatus::Consumed => TrackedStatus::Consumed,
         LockStatus::RecoveredFromChain => TrackedStatus::RecoveredFromChain,
+        LockStatus::Unfit { .. } => unreachable!("a registration's"),
     };
     let txid = lock.outpoint.txid;
     TrackedRow {
@@ -682,6 +697,7 @@ fn asset_lock_status(status: LockStatus) -> AssetLockStatus {
         LockStatus::ChainLocked => AssetLockStatus::ChainLocked,
         LockStatus::Consumed => AssetLockStatus::Consumed,
         LockStatus::RecoveredFromChain => AssetLockStatus::RecoveredFromChain,
+        LockStatus::Unfit { .. } => unreachable!("a registration's"),
     }
 }
 
@@ -732,6 +748,10 @@ impl TopUpLib for Fake {
 
     fn funding_hold(&self) -> Option<RegistrationWait> {
         self.w().unsynced.then_some(RegistrationWait::Sync)
+    }
+
+    fn no_peers(&self) -> bool {
+        self.w().no_peers
     }
 
     async fn funding_permit(
@@ -870,6 +890,13 @@ impl TopUpLib for Fake {
             FundScript::IsTimeout => {
                 self.set_status(outpoint, LockStatus::Broadcast).await;
                 Err(FundError::IsTimeout)
+            }
+            FundScript::Rejected => {
+                self.w().locks.retain(|l| l.outpoint != outpoint);
+                self.sync_rows();
+                Err(fund_error(PlatformWalletError::TransactionBroadcast(
+                    "no peers".into(),
+                )))
             }
             FundScript::NotSent
             | FundScript::LostUntracked
@@ -1306,6 +1333,29 @@ fn refused_after_the_signature(script: FundScript) {
     assert_eq!(lib.counts(), (1, 0));
 }
 
+/// A top-up whose signed lock the library refused to send ends as not
+/// sent: its coins are free, and the next one funds on the same step.
+#[test]
+fn a_top_up_refused_for_want_of_a_peer_frees_its_coins() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::Rejected);
+    let first = top_up_step(0, 0);
+    let refused = f.top_up(&lib, DUFFS).unwrap_err();
+    assert_eq!(refused.code(), "platform.context_unavailable");
+    assert!((f.session.leases.unresolved_lock_inputs(f.wallet)).is_empty());
+    assert_ne!(f.status(&first), Some(DispatchState::MaybeSent));
+    // No peer yet: nothing is signed.
+    lib.w().no_peers = true;
+    let refused = f.top_up(&lib, DUFFS).unwrap_err();
+    assert_eq!(refused.code(), "platform.context_unavailable");
+    assert_eq!(lib.counts(), (1, 0));
+    lib.w().no_peers = false;
+    f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(f.status(&first), Some(DispatchState::Sent));
+    assert_eq!(lib.counts(), (2, 1));
+}
+
 /// DP1-10 D3: the steps that refuse a top-up are listed with their
 /// identity, a relaunch included; a funded step, or one not sent, is not;
 /// before the journal is read the list is `platform.unavailable`. (A step
@@ -1395,6 +1445,7 @@ fn an_unproved_already_consumed_keeps_the_lock_pending_until_resolved() {
     ));
     assert_eq!(counted(f.finish(&lib)), (1, 0, 1));
 
+    lib.w().proves_spent = true;
     f.resolve(&lib, &out.txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     // Settled for the gates, and Finish counts Platform's answer as nothing.
@@ -1433,8 +1484,8 @@ fn a_funded_lock_recovered_from_the_chain_stays_pending_and_blocks() {
 /// Only a pending lock with its proof is resolved: one without a proof
 /// (never applied), a settled one and an unknown txid are refused, and a
 /// resolution keeps across a restart and whatever status the lock moves
-/// to (review F6). A resolved lock Platform had not taken is still
-/// applied by "Finish transfers".
+/// to (review F6). One resolved before Platform's proved state was asked,
+/// and which Platform had not taken, is still applied by "Finish transfers".
 #[test]
 fn only_a_pending_proved_lock_is_resolved_and_finish_still_applies_it() {
     let mut f = fixture(false);
@@ -1445,7 +1496,7 @@ fn only_a_pending_proved_lock_is_resolved_and_finish_still_applies_it() {
     assert_eq!(refused(f.resolve(&lib, &out.txid)), "invalid_argument");
     assert_eq!(refused(f.resolve(&lib, "00")), "invalid_argument");
     lib.mark(&out.txid, LockStatus::RecoveredFromChain);
-    f.resolve(&lib, &out.txid).unwrap();
+    f.resolved_unproved(&out.txid);
     assert!(f.pending(&lib).is_empty());
     assert_eq!(refused(f.resolve(&lib, &out.txid)), "invalid_argument");
     // The library's live advance may overwrite the final mark.
@@ -1523,7 +1574,7 @@ impl Fixture {
         self.engine.block_on(async {
             let mut reads = Vec::new();
             loop {
-                let locks = topup::restored(s, w, lib).await;
+                let locks = topup::to_check(s, w, lib).await;
                 match restored_locks::check_next(s, w, lib, &locks.proved).await {
                     Some(changed) => reads.push(changed),
                     None => return reads,
@@ -1888,9 +1939,155 @@ fn a_crash_after_platform_took_the_lock_adds_the_credits_once() {
     assert_eq!(resumed.state, consumption_unknown(balance));
     assert_eq!(lib.balance(), balance);
     assert!(f.pending(&lib)[0].consumption_unknown);
+    lib.w().proves_spent = true;
     f.resolve(&lib, &pending[0].txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     assert_eq!(lib.balance(), balance);
+}
+
+/// A top-up killed after Platform took it, before anything recorded it,
+/// settles itself: Platform's proved state shows its lock used, so it
+/// leaves the list with no word from the user, across a restart, and the
+/// next top-up goes through.
+#[test]
+fn a_top_up_killed_after_it_worked_settles_itself() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Apply, When::After));
+    lib.w().proves_spent = true;
+    assert_eq!(f.pending(&lib).len(), 1);
+    assert_eq!(f.check(&lib), [true]);
+    assert!(f.pending(&lib).is_empty());
+    let applies = lib.counts().1;
+    f.reopen(None);
+    let lib = f.fake_over(Arc::clone(&lib.w));
+    assert!(f.pending(&lib).is_empty());
+    assert_eq!(counted(f.finish(&lib)), (0, 0, 0));
+    assert_eq!(lib.counts().1, applies, "not submitted again");
+    f.top_up(&lib, DUFFS).unwrap();
+    assert_eq!(lib.balance(), START_BALANCE + 2 * credited(DUFFS));
+}
+
+/// One Platform has not taken, or does not answer for, stays pending:
+/// "Funds arrived" is refused until its proved state shows the lock used.
+#[test]
+fn funds_that_did_not_arrive_cannot_be_said_to_have() {
+    let f = fixture(false);
+    let lib = f.fake();
+    let unapplied = || {
+        lib.w().fund_script = Some(FundScript::IsTimeout);
+        let out = f.top_up(&lib, DUFFS).unwrap();
+        lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+        out.txid
+    };
+    let txid = unapplied();
+    // Without a proved answer it still reads as possibly used, no longer
+    // once Platform shows it unused.
+    for (proves, code) in [
+        (false, "platform.unavailable"),
+        (true, "credits.top_up_pending"),
+    ] {
+        lib.w().proves_spent = proves;
+        assert_eq!(f.resolve(&lib, &txid).unwrap_err().code(), code);
+        let pending = f.pending(&lib);
+        assert_eq!(pending.len(), 1);
+        assert_eq!(pending[0].consumption_unknown, !proves);
+    }
+    f.check(&lib);
+    assert_eq!(f.pending(&lib).len(), 1);
+    let resumed = f.resume(&lib, &txid).unwrap();
+    assert!(matches!(resumed.state, TopUpState::Applied { .. }));
+    assert!(f.pending(&lib).is_empty());
+
+    // One that did arrive is settled at the user's word.
+    let txid = unapplied();
+    let lock = lib.lock(&txid).outpoint;
+    lib.w().consumed.insert(lock);
+    f.resolve(&lib, &txid).unwrap();
+    assert!(f.pending(&lib).is_empty());
+}
+
+/// The background check says which an own lock read back from the chain is:
+/// one proved unused is ready to add, not possibly used.
+#[test]
+fn an_own_top_up_proved_unused_reads_ready_to_add() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    assert!(f.pending(&lib)[0].consumption_unknown);
+    assert!(!f.pending(&lib)[0].proved_unused);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let pending = f.pending(&lib);
+    assert_eq!(pending.len(), 1);
+    assert!(pending[0].proved && !pending[0].consumption_unknown);
+    assert!(pending[0].proved_unused);
+    assert!(matches!(
+        f.top_up(&lib, DUFFS),
+        Err(CreditsError::TopUpPending { txid }) if txid == out.txid
+    ));
+}
+
+/// Platform reports it taken after that, without a proof: it may be used
+/// again, until a new proof says that it is not.
+#[test]
+fn a_top_up_proved_unused_and_then_reported_taken_may_be_used() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let read = || {
+        let pending = f.pending(&lib);
+        (pending[0].consumption_unknown, pending[0].proved_unused)
+    };
+    assert_eq!(read(), (false, true));
+    {
+        let mut w = lib.w();
+        (w.proves_spent, w.false_taken) = (false, true);
+    }
+    let resumed = f.resume(&lib, &out.txid).unwrap();
+    assert!(matches!(
+        resumed.state,
+        TopUpState::ConsumptionUnknown { .. }
+    ));
+    assert_eq!(read(), (true, false));
+    lib.w().proves_spent = true;
+    assert!(f.resolve(&lib, &out.txid).is_err());
+    assert_eq!(read(), (false, true));
+}
+
+/// An own lock with no proof yet was never applied: the check neither asks
+/// about it nor looks again for its sake.
+#[test]
+fn an_own_top_up_without_its_proof_is_not_checked() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    f.top_up(&lib, DUFFS).unwrap();
+    let due = (f.engine).block_on(topup::to_check(&f.session, f.wallet, &*lib));
+    assert_eq!(due, restored_locks::Restored::default());
+}
+
+/// The check settles an own lock in the journal, which outlives the wallet,
+/// not only in the wallet's own settings.
+#[test]
+fn an_own_top_up_the_check_settled_is_recorded_in_the_journal() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::IsTimeout);
+    let out = f.top_up(&lib, DUFFS).unwrap();
+    lib.mark(&out.txid, LockStatus::RecoveredFromChain);
+    let at = lib.lock(&out.txid).outpoint;
+    lib.w().consumed.insert(at);
+    lib.w().proves_spent = true;
+    assert_eq!(f.check(&lib), [true]);
+    let settled = (f.engine).block_on(f.session.leases.top_ups_settled(f.wallet));
+    assert!(settled.unwrap().contains(&at.txid));
 }
 
 /// A crash once the library marked the lock `Consumed`, before the
@@ -1949,6 +2146,7 @@ fn a_lock_taken_without_a_chainlock_stays_pending_across_a_restart() {
     lib.w().taken_unproved = false;
     assert_eq!(counted(f.finish(&lib)), (1, 0, 1));
     assert!(f.pending(&lib)[0].consumption_unknown);
+    lib.w().proves_spent = true;
     f.resolve(&lib, &txid).unwrap();
     assert!(f.pending(&lib).is_empty());
     assert_eq!(lib.balance(), balance);
@@ -2363,7 +2561,7 @@ fn a_wallet_imported_again_reads_its_top_ups_settled() {
         resolved.state,
         consumption_unknown(START_BALANCE + credited(DUFFS))
     );
-    f.resolve(&lib, &resolved.txid).unwrap();
+    f.resolved_unproved(&resolved.txid);
     lib.w().false_taken = false;
     let locks = [lib.tracked(&applied.txid), lib.tracked(&resolved.txid)];
 
@@ -2709,6 +2907,93 @@ fn a_top_up_lock_of_51_needed_coins_is_refused_before_its_first_signature() {
     assert_eq!(reserved(), 0, "no coin stays reserved");
     assert!(next.is_ok(), "the next top-up is not held: {next:?}");
     assert!(detail.contains("would use 51 coins"), "{detail}");
+}
+
+/// A confirmed coin of the wallet, scanned to height 1000.
+fn credit(f: &Fixture, coin: OutPoint) {
+    let (s, id) = (Arc::clone(&f.session), f.wallet);
+    (f.engine)
+        .block_on(f.session.on_runtime(async move {
+            let wallet = s.wallet(&id).await?;
+            let address = wallet.core().next_receive_address_for_account(0).await?;
+            let txout = dashcore::TxOut {
+                value: COIN,
+                script_pubkey: address.script_pubkey(),
+            };
+            let mut utxo = key_wallet::Utxo::new(coin, txout, address, 1, false);
+            utxo.is_confirmed = true;
+            let mut state = wallet.state_mut().await;
+            let accounts = &mut state.core_wallet.accounts.standard_bip44_accounts;
+            (accounts.get_mut(&0).expect("BIP44 account 0").utxos).insert(coin, utxo);
+            crate::events::set_checkpoint(&mut state.core_wallet, 1000);
+            Ok(())
+        }))
+        .unwrap();
+}
+
+/// A top-up left possibly sent is Repair's to settle, however long ago: its
+/// lock, confirmed after all, is listed and Finish applies it.
+#[test]
+fn an_old_top_up_of_unknown_outcome_stays_listed_when_its_lock_confirms() {
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Fund, When::Tracked));
+    let mut late = lib.w().locks.pop().expect("the lock");
+    lib.sync_rows();
+    let step = top_up_step(0, 0);
+    let now = crate::events::unix_now();
+    (f.session.leases).set_release_at(f.wallet, &step, now - 2 * 86_400);
+    credit(&f, input_of(late.outpoint.txid));
+    {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(1000);
+        tracker.set_tip_time(1000, Some(now));
+    }
+    (f.session.hub).update_wallet_state(f.wallet, |s| {
+        (s.synced_height, s.scan_target) = (1000, 1000);
+    });
+    f.engine
+        .block_on(f.session.settle_unsent_fundings(f.wallet));
+    assert_eq!(f.status(&step), Some(DispatchState::MaybeSent));
+    late.status = LockStatus::RecoveredFromChain;
+    lib.w().locks.push(late);
+    lib.sync_rows();
+    assert_eq!(f.pending(&lib).len(), 1);
+    assert_eq!(f.finish(&lib).completed, 1);
+}
+
+/// One whose coin another ChainLocked payment took can never confirm, and
+/// leaves Repair no coin to settle it with: the chain settles it, and the
+/// next top-up goes through.
+#[test]
+fn a_top_up_whose_coin_another_payment_took_lets_the_next_one_through() {
+    use super::platform_fund_tests::unsent::paid_elsewhere;
+    let mut f = fixture(false);
+    let lib = f.fake();
+    let lib = f.crash_at(lib, (Call::Fund, When::Tracked));
+    let lock = lib.w().locks.pop().expect("the lock");
+    lib.sync_rows();
+    let (step, coin) = (top_up_step(0, 0), input_of(lock.outpoint.txid));
+    credit(&f, coin);
+    {
+        let mut tracker = f.session.hub.tracker();
+        tracker.set_tip_height(1000);
+        tracker.set_tip_time(1000, Some(crate::events::unix_now()));
+    }
+    (f.session.hub).update_wallet_state(f.wallet, |s| {
+        (s.synced_height, s.scan_target) = (1000, 1000);
+    });
+    for chain_locked in [false, true] {
+        paid_elsewhere(&f.engine, &f.session, f.wallet, coin, chain_locked);
+        f.engine
+            .block_on(f.session.settle_unsent_fundings(f.wallet));
+        let want = match chain_locked {
+            true => DispatchState::NotSent,
+            false => DispatchState::MaybeSent,
+        };
+        assert_eq!(f.status(&step), Some(want), "ChainLocked {chain_locked}");
+    }
+    f.top_up(&lib, DUFFS).unwrap();
 }
 
 #[cfg(unix)]

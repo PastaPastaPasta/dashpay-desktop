@@ -42,7 +42,7 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, PoisonError};
 use std::time::Duration;
 
-use dashcore::OutPoint;
+use dashcore::{OutPoint, Txid};
 use dpp::identity::accessors::IdentityGettersV0;
 use dpp::identity::identity_public_key::accessors::v0::IdentityPublicKeyGettersV0;
 use dpp::identity::state_transition::asset_lock_proof::chain::ChainAssetLockProof;
@@ -58,6 +58,7 @@ use dw_vault::LockState;
 use tokio::time::Instant;
 
 use super::contacts::Eligibility;
+use super::credit_costs;
 use super::errors::{
     ContactError, CreditsError, InvitationError, NameError, PlatformError, RegistrationError,
 };
@@ -73,6 +74,7 @@ use super::registration::{RegistrationWait, ShieldedFacts};
 use super::registration_ledger::{
     IndexOwner, Ledger, NoIndex, Owner, Reconcile, Standing, StepClaim, Taker, index_after,
 };
+use super::registration_look::{self, Look};
 use super::registration_platform::{self, RegisterPlan};
 use super::registration_rows::{Decoded, Funding, Phase, PlatformPlan, ProfileRecord};
 use super::registration_shielded::{ShieldedAsk, ShieldedOutcome};
@@ -171,6 +173,11 @@ pub(crate) enum LockStatus {
     ChainLocked,
     Consumed,
     RecoveredFromChain,
+    /// A registration lock this app can make no identity from
+    /// ([`credit_costs::makes_no_identity`]), and whether it has its proof.
+    Unfit {
+        proved: bool,
+    },
 }
 
 impl LockStatus {
@@ -179,8 +186,21 @@ impl LockStatus {
     pub(crate) fn has_proof(self) -> bool {
         matches!(
             self,
-            Self::InstantSendLocked | Self::ChainLocked | Self::RecoveredFromChain
+            Self::InstantSendLocked
+                | Self::ChainLocked
+                | Self::RecoveredFromChain
+                | Self::Unfit { proved: true }
         )
+    }
+
+    /// The status of a lock no identity can be made from; a used one's stands.
+    pub(crate) fn unfit(self) -> Self {
+        match self {
+            Self::Consumed => self,
+            _ => Self::Unfit {
+                proved: self.has_proof(),
+            },
+        }
     }
 }
 
@@ -254,10 +274,14 @@ pub(crate) enum FundError {
     /// The proof wait ended without a proof (the 300 s InstantSend wait,
     /// or one bounded ChainLock wait); the lock is still tracked.
     IsTimeout,
-    /// The library failed before anything reached the wire: a definite
-    /// broadcast rejection, or no lock built at all (coin selection, the
-    /// build, a key). Positive evidence of `NotSent` (H12).
+    /// The library failed before anything reached the wire: no lock built
+    /// at all (coin selection, the build, a key). Positive evidence of
+    /// `NotSent` (H12).
     NotSent(PlatformError),
+    /// The library refused to send the signed lock (no peer connected), and
+    /// dropped it with its row: `NotSent` once the wallet is seen to track
+    /// no such lock (`lease/unsent.rs`).
+    Rejected(PlatformError),
     /// The funding signer's input cap refused the build (a shield's lock
     /// needing more than `max` coins): nothing tracked or sent, the inputs
     /// free, the call `Cancelled` (`CountingFundingSigner::with_input_cap`).
@@ -286,6 +310,12 @@ pub(crate) trait RegistrationLib: Send + Sync {
     /// `RescanInterrupted` while a rescan the user stopped must run again.
     fn replay_refusal(&self) -> impl Future<Output = Option<PlatformError>> + Send {
         async { None }
+    }
+    /// No peer is connected, so a lock signed now could not be sent. Read
+    /// again right before the signature: a phone that left the app has lost
+    /// its peers since the first check.
+    fn no_peers(&self) -> bool {
+        false
     }
     /// What holds a funding (§3.4 Restore rule 1, §2.2 rule 5's hold):
     /// `None` once SPV has synced and the wallet's DashPay bring-up (DP1-05's
@@ -338,6 +368,12 @@ pub(crate) trait RegistrationLib: Send + Sync {
         &self,
         outpoint: OutPoint,
     ) -> impl Future<Output = Result<Option<String>, PlatformError>> + Send;
+    /// Searches Platform for the seed's identities from index 0, until `gap`
+    /// indexes in a row are empty, and stores what it finds. `Err` when the
+    /// search could not be done: the vault needs the user, or Platform left a
+    /// read unanswered.
+    fn search_identities(&self, gap: u32)
+    -> impl Future<Output = Result<(), PlatformError>> + Send;
     /// Tracks the registration lock at `outpoint`, which a row holds, at that
     /// row's `index`: the library refuses to register from a lock tracked at
     /// another (`asset_lock/orchestration.rs`
@@ -2089,6 +2125,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     fee_reserve_credits,
                     plan,
                 } => {
+                    if plan.is_none()
+                        && let Some(step) = self.look_first(row).await?
+                    {
+                        return Ok(step);
+                    }
                     let numbers = (funding_credits, fee_reserve_credits);
                     self.platform_fund(row, numbers, plan).await
                 }
@@ -2097,6 +2138,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     fallback,
                     identity,
                 } => {
+                    if identity.is_none()
+                        && let Some(step) = self.look_first(row).await?
+                    {
+                        return Ok(step);
+                    }
                     self.shielded_fund(row, (denomination, fallback), identity)
                         .await
                 }
@@ -2144,6 +2190,34 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             | PlatformError::ContextUnavailable => Step::Wait(RegistrationWait::Network),
             other => Step::Fail(other.code(), true),
         }
+    }
+
+    /// Whether an identity of the seed that the wallet did not know stops the
+    /// flow before it pays for another ([`registration_look`]): the step that
+    /// does.
+    async fn look_first(&self, row: &RegistrationRow) -> Result<Option<Step>, PlatformError> {
+        let (session, wallet) = (self.session, self.wallet);
+        let look = match registration_look::overtaken(session, wallet, self.lib, row.id).await? {
+            true => Ok(Look::Found),
+            false => registration_look::unknown_identity(session, wallet, self.lib).await,
+        };
+        Ok(match look {
+            Ok(Look::Clear) => None,
+            Ok(Look::OutOfReach) => Some(Step::Fail(
+                RegistrationError::IdentityOutOfReach.code(),
+                true,
+            )),
+            Ok(Look::Found) => {
+                let claim = matches!(interpret(row), Ok((_, Funding::Invitation { .. })));
+                let code = match claim {
+                    true => InvitationError::AlreadyHasIdentity.code(),
+                    false => RegistrationError::IdentityFound.code(),
+                };
+                Some(Step::Fail(code, false))
+            }
+            Err(e @ PlatformError::Storage { .. }) => return Err(e),
+            Err(e) => Some(self.failed(&e)),
+        })
     }
 
     /// The funding hold as a step ([`hold_step`]).
@@ -2216,6 +2290,9 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 InvitationError::AlreadyHasIdentity.code(),
                 false,
             ));
+        }
+        if let Some(step) = self.look_first(row).await? {
+            return Ok(step);
         }
         self.assign_index(row).await
     }
@@ -2414,8 +2491,14 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
             // takes a new index rather than a second lock for it.
             IndexOwner::Taken => return self.assign_index(row).await,
             // What is at the index cannot be attributed yet: it waits for
-            // "Finish transfers".
-            IndexOwner::Unknown => return Ok(Step::Wait(ledger.unattributed_wait(row))),
+            // "Finish transfers", unless its identity exists.
+            IndexOwner::Unknown => {
+                let stop = self.look_first(row).await?;
+                return Ok(stop.unwrap_or(Step::Wait(ledger.unattributed_wait(row))));
+            }
+        }
+        if let Some(step) = self.look_first(row).await? {
+            return Ok(step);
         }
         // P2b's permit refuses a step its marker says may be out: the
         // backstop of the standing above.
@@ -2465,6 +2548,9 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 true,
             ));
         }
+        if self.lib.no_peers() {
+            return Ok(Step::Wait(RegistrationWait::Sync));
+        }
         // Held until the outcome is written: a discard deciding meanwhile
         // would read an unfunded row whose lock may be out.
         let _in_call = match self.enter_funding(row).await? {
@@ -2488,6 +2574,13 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                     .funding_permit(&lease, step.clone(), key, lock_duffs)
                     .await?;
                 let funded = self.lib.fund(lock_duffs, index, &permit).await;
+                // The row forgets the lock before the step reads unsent, so
+                // a stop in between leaves no row naming a lock that is gone.
+                if let Some(locks) = permit.refused_locks(&funded).await
+                    && self.forget_lock(&locks).await
+                {
+                    permit.abort_unsent();
+                }
                 permit.finish(funded.is_ok());
                 funded
             })
@@ -2575,6 +2668,11 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 tracing::info!(draft = row.id, "the funding never reached the wire: {e}");
                 self.unfund(e.code()).await
             }
+            // The same, for want of the network: it funds once that is back.
+            Err(FundError::Rejected(PlatformError::ContextUnavailable)) => {
+                Ok(Step::Wait(RegistrationWait::Sync))
+            }
+            Err(FundError::Rejected(e)) => self.unfund(e.code()).await,
             // An `Ok` the step cannot back, or another failure: fail closed.
             other => {
                 tracing::warn!(
@@ -2584,6 +2682,33 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 self.maybe_sent().await
             }
         }
+    }
+
+    /// Clears one of `locks` from the row, which the tap wrote there while
+    /// the library tracked it; `false` when the row may still name one.
+    async fn forget_lock(&self, locks: &[Txid]) -> bool {
+        let forgotten = async {
+            let Some(row) = self.row().await? else {
+                return Ok(true);
+            };
+            if !outpoint_of(&row).is_some_and(|o| locks.contains(&o.txid)) {
+                return Ok(true);
+            }
+            let change = RegistrationChange {
+                phase: Some(Phase::KeysPrepared.as_str().into()),
+                clear_outpoint: true,
+                ..Default::default()
+            };
+            let cleared = self.write(&row, change).await? == Written::Applied;
+            if cleared {
+                self.flows().with_held(self.claim, |s| s.backed_up = false);
+            }
+            Ok::<_, PlatformError>(cleared)
+        };
+        forgotten.await.unwrap_or_else(|e| {
+            tracing::warn!("a refused lock stays on its registration: {e}");
+            false
+        })
     }
 
     /// Moves a flow whose lock never reached the wire back to
@@ -3304,9 +3429,12 @@ impl<'a, L: RegistrationLib> Driver<'a, L> {
                 }
                 Step::Rewait
             }
-            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Failed(e)) => {
-                self.failed(&e)
-            }
+            Err(
+                FundError::Refused(e)
+                | FundError::NotSent(e)
+                | FundError::Rejected(e)
+                | FundError::Failed(e),
+            ) => self.failed(&e),
             Err(FundError::CoinsLocked) => Step::Fail(RegistrationError::CoinsLocked.code(), true),
             // A shield's funding only; no proof wait returns it.
             Err(
@@ -3818,15 +3946,31 @@ pub(crate) fn lock_status(
     }
 }
 
+/// [`fund_error`] of a call signed by `signer`: a build the vault locked
+/// under asks to unlock.
+fn call_error(
+    e: platform_wallet::PlatformWalletError,
+    signer: &super::signers::CountingFundingSigner,
+) -> FundError {
+    match signer.locked_midway() {
+        true => FundError::NotSent(PlatformError::SignerUnavailable),
+        false => fund_error(e),
+    }
+}
+
 pub(super) fn fund_error(e: platform_wallet::PlatformWalletError) -> FundError {
     use platform_wallet::PlatformWalletError as E;
     match e {
         E::FinalityTimeout(_) => FundError::IsTimeout,
         // The definite-rejection contract (`build.rs`: the row is gone, the
-        // inputs are free), and the failures before the lock is built and
-        // tracked.
-        e @ (E::TransactionBroadcast(_)
-        | E::AssetLockTransaction(_)
+        // inputs are free). The wallet's broadcaster refuses only while SPV
+        // is not started or has no peer: a wait for the network.
+        E::TransactionBroadcast(reason) => {
+            tracing::info!(reason, "a signed lock was not sent");
+            FundError::Rejected(PlatformError::ContextUnavailable)
+        }
+        // The failures before the lock is built and tracked.
+        e @ (E::AssetLockTransaction(_)
         | E::AssetLockInsufficientFunds { .. }
         | E::InputMidBroadcast { .. }
         | E::TransactionBuild(_)) => FundError::NotSent(e.into()),
@@ -3967,7 +4111,7 @@ impl PwLib {
                 permit.abort_unsent();
                 Err(FundError::NotSent(signer.refusal()))
             }
-            Err(e) => Err(fund_error(e)),
+            Err(e) => Err(call_error(e, signer.inner())),
         }
     }
 
@@ -3997,7 +4141,7 @@ impl PwLib {
             )
             .await
             .map(|(_, _, outpoint)| outpoint)
-            .map_err(fund_error)
+            .map_err(|e| call_error(e, signer))
     }
 
     /// The build of [`Self::fund_lock`] with `signer`, a funding signer of
@@ -4026,7 +4170,7 @@ impl PwLib {
             .map(|(_, _, outpoint)| outpoint)
             .map_err(|e| match signer.coins_changed() {
                 true => FundError::CoinsLocked,
-                false => fund_error(e),
+                false => call_error(e, signer),
             })
     }
 }
@@ -4044,24 +4188,31 @@ impl RegistrationLib for PwLib {
             l.funding_type == AssetLockFundingType::IdentityRegistration
                 && lock_status(&l.status).has_proof()
         };
+        let least = credit_costs::registration_least(&self.session);
         let used = match locks.iter().any(restored) {
             true => super::restored_locks::used(&self.session, self.wallet_id).await,
             false => HashSet::new(),
         };
         (locks.into_iter())
-            .map(|l| LockInfo {
-                outpoint: l.out_point,
-                registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
-                identity_index: l.identity_index,
-                account: l.account_index,
-                amount: l.amount,
-                status: match lock_status(&l.status) {
+            .map(|l| {
+                let status = match lock_status(&l.status) {
                     _ if restored(&l) && used.contains(&l.out_point) => LockStatus::Consumed,
                     LockStatus::InstantSendLocked if restored(&l) && l.proof.is_none() => {
                         LockStatus::Broadcast
                     }
                     status => status,
-                },
+                };
+                LockInfo {
+                    outpoint: l.out_point,
+                    registration: l.funding_type == AssetLockFundingType::IdentityRegistration,
+                    identity_index: l.identity_index,
+                    account: l.account_index,
+                    amount: l.amount,
+                    status: match credit_costs::makes_no_identity(&l, least) {
+                        true => status.unfit(),
+                        false => status,
+                    },
+                }
             })
             .collect()
     }
@@ -4095,6 +4246,10 @@ impl RegistrationLib for PwLib {
             return Some(RegistrationWait::Sync);
         }
         self.claim_hold()
+    }
+
+    fn no_peers(&self) -> bool {
+        self.session.hub.tracker().snapshot().connected_peers == 0
     }
 
     fn network(&self) -> DashNetwork {
@@ -4346,6 +4501,11 @@ impl RegistrationLib for PwLib {
         let id = identity_for(outpoint);
         let fetched = dpp::identity::Identity::fetch(&self.sdk, id).await?;
         Ok(fetched.map(|i| b58(&i.id())))
+    }
+
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        let searched = self.session.search_identities_of(self.wallet_id, gap);
+        searched.await.map(|_| ())
     }
 
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {

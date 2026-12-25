@@ -102,7 +102,7 @@ pub(crate) struct PassphraseSlot {
     #[serde(with = "hex_bytes")]
     pub salt: Vec<u8>,
     pub wrapped_dek: Sealed,
-    /// A change or a reset set a passphrase the user types: the copies the
+    /// A change set a passphrase the user types: the copies the
     /// app made under earlier ones are to follow it. Part of the write that
     /// sets the passphrase, so a change that never happened leaves none.
     /// `None`: an earlier version wrote the slot, which did not say.
@@ -277,7 +277,8 @@ pub(crate) const REPLACED_PREFIX: &str = "vault.dwv.replaced-";
 
 /// Copies the current vault file to `vault.dwv.replaced-<now>` (mode 0600;
 /// `-<now>-<n>` when that name is taken, so no earlier copy is replaced)
-/// and returns the copy's path.
+/// and returns the copy's path. Durable, its name too, before the vault it is
+/// a copy of may go: it can be the only one with the keys.
 pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultError> {
     #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
     if crate::fault::take(dir, crate::fault::Fault::KeepCopy) {
@@ -309,23 +310,12 @@ pub(crate) fn keep_replaced_copy(dir: &Path, now: u64) -> Result<PathBuf, VaultE
             Err(e) => return Err(e.into()),
         }
     };
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::KeepCopySync) {
+        return Err(std::io::Error::other("injected sync failure").into());
+    }
+    sync_dir(dir)?;
     Ok(copy)
-}
-
-/// The replaced copies in `dir`, each with its contents when it reads as a
-/// vault file of this build.
-pub(crate) fn replaced_files(dir: &Path) -> Vec<(PathBuf, Option<VaultFile>)> {
-    let Ok(entries) = std::fs::read_dir(dir) else {
-        return Vec::new();
-    };
-    entries
-        .filter_map(Result::ok)
-        .filter(|e| e.file_name().to_string_lossy().starts_with(REPLACED_PREFIX))
-        .map(|e| {
-            let file = read_at(&e.path()).ok().flatten();
-            (e.path(), file)
-        })
-        .collect()
 }
 
 /// Makes a name added to or removed from `dir` durable. A folder that is not

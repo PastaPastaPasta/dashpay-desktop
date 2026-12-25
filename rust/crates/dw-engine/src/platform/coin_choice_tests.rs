@@ -349,13 +349,13 @@ fn the_read_takes_only_coins_an_asset_lock_may_spend() {
 /// runs it: the read under the fence (holding the other coins when `hold`),
 /// the plan, the permit of its fee bound and the lock. The call's result,
 /// the signatures released, its outcome and the lease's Funding budget
-/// before and after.
+/// before, while it was charged and after.
 fn fund(
     w: &Wallet,
     coins: &[OutPoint],
     duffs: u64,
     hold: bool,
-) -> (Result<OutPoint, FundError>, u64, FlowOutcome, (u64, u64)) {
+) -> (Result<OutPoint, FundError>, u64, FlowOutcome, [u64; 3]) {
     let fee = crate::fees::asset_lock_fee_bound(coin_choice::distinct(coins).len());
     let grant = (w.session.vault())
         .authorize(
@@ -392,9 +392,10 @@ fn fund(
             .unwrap();
         let result = lib.fund_chosen(&plan.coins, duffs, &permit).await;
         let signatures = permit.signatures().released();
-        let outcome = permit.finish(result.is_ok());
+        let charged = lease.available(BudgetPurpose::Funding).unwrap();
+        let outcome = permit.finish_funded(&result).await;
         let after = lease.available(BudgetPurpose::Funding).unwrap();
-        (result, signatures, outcome, (before, after))
+        (result, signatures, outcome, [before, charged, after])
     })
 }
 
@@ -418,14 +419,15 @@ fn wallet_with_a_larger_coin() -> (Wallet, [OutPoint; 3]) {
 fn the_library_locks_from_the_chosen_coins_alone() {
     let (w, [a, b, _]) = wallet_with_a_larger_coin();
     let duffs = COIN + COIN / 4;
-    let (result, signatures, outcome, (before, after)) = fund(&w, &[a, b], duffs, true);
-    let Err(FundError::NotSent(e)) = &result else {
-        panic!("{result:?}");
-    };
-    assert!(e.to_string().contains("client not started"), "{e}");
+    let (result, signatures, outcome, [before, charged, after]) = fund(&w, &[a, b], duffs, true);
+    assert!(matches!(result, Err(FundError::Rejected(_))), "{result:?}");
+    assert_eq!(
+        before - charged,
+        duffs + crate::fees::asset_lock_fee_bound(2)
+    );
     assert_eq!(signatures, 2, "one signature per chosen coin");
-    assert_eq!(outcome, FlowOutcome::MaybeSent);
-    assert_eq!(before - after, duffs + crate::fees::asset_lock_fee_bound(2));
+    assert_eq!(outcome, FlowOutcome::Cancelled, "not sent: no peer");
+    assert_eq!(before, after, "the charge refunded");
 }
 
 /// The same lock with the other coins left in the library's sight: it
@@ -435,14 +437,15 @@ fn the_library_locks_from_the_chosen_coins_alone() {
 #[test]
 fn without_the_hold_a_build_outside_the_choice_is_refused_unsigned() {
     let (w, [a, b, _]) = wallet_with_a_larger_coin();
-    let (result, signatures, outcome, (before, after)) = fund(&w, &[a, b], COIN + COIN / 4, false);
+    let (result, signatures, outcome, [before, _, after]) =
+        fund(&w, &[a, b], COIN + COIN / 4, false);
     match result {
         Err(FundError::CoinsChanged) => {
             assert_eq!(signatures, 0);
             assert_eq!(outcome, FlowOutcome::Cancelled);
             assert_eq!(before, after, "the charge refunded");
         }
-        Err(FundError::NotSent(_)) => assert_eq!(signatures, 2),
+        Err(FundError::Rejected(_)) => assert_eq!(signatures, 2),
         other => panic!("{other:?}"),
     }
 }

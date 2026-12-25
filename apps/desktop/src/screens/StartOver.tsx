@@ -1,7 +1,7 @@
 // Start over (docs/design/MOBILE-UNLOCK.md, "No recovery phrase"): a sheet over the lock screen of a
 // phone that lost a wallet's key. An empty vault under a new PIN takes the old one's place, which
 // opens the app, so the sheet stays over the shell to say what to add. dw-app decides whether it may
-// be, and asks the phone's own lock.
+// be, and asks the phone's own lock. Where it may not, the sheet only says what brings the wallet back.
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
@@ -24,8 +24,9 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const phoneLock = unlock?.available === true;
-  // Only what never changes on this phone may send its owner to do it by hand: any other reason may pass.
-  const cannot = unlock?.available === false && unlock.reason === "osTooOld";
+  // Only what never changes on this phone may send its owner to do it by hand: any other reason may pass,
+  // and so may a status not read yet.
+  const byHand = step === "what" && unlock != null && (unlock.startOverDue !== true || (unlock.available === false && unlock.reason === "osTooOld"));
   // The wallet may lock again before the last step is answered: adding one waits for the PIN.
   const open = useLockStatus().data?.state === "unlocked";
   const start = async (pin: string) => {
@@ -45,13 +46,21 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
     }
   };
   return (
-    <Sheet title={t("onboarding.startOver.title")} width="medium" testId="start-over" focusKey={`${step} ${busy}`} closable={!busy} onClose={onClose}>
-      {step === "what" && cannot && (
-        <p className="sheet-text" data-testid="start-over-cannot">
-          {t("onboarding.startOver.cannot")}
-        </p>
+    <Sheet title={t(byHand ? "onboarding.startOver.open" : "onboarding.startOver.title")} width="medium" testId="start-over" focusKey={`${step} ${busy}`} closable={!busy} onClose={onClose}>
+      {byHand && (
+        <>
+          <p className="sheet-text">{t("onboarding.startOver.needs")}</p>
+          <p className="sheet-text">{t("onboarding.startOver.byPhrase")}</p>
+          <p className="sheet-text">{t("onboarding.startOver.how")}</p>
+          <p className="sheet-warning" role="note">
+            {t("onboarding.startOver.removes")}
+          </p>
+          <DashButton variant="filledBlue" size="large" fill data-testid="start-over-close" onClick={onClose}>
+            {t("components.sheet.close")}
+          </DashButton>
+        </>
       )}
-      {step === "what" && !cannot && (
+      {step === "what" && !byHand && (
         <>
           <p className="sheet-text">{t("onboarding.startOver.lead")}</p>
           <ul className="sheet-text start-over-facts" data-testid="start-over-facts">

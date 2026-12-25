@@ -862,11 +862,19 @@ fn guarded<T>(write: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
 const SIGNED_WRITE_ATTEMPTS: u32 = 5;
 const SIGNED_WRITE_BACKOFF: Duration = Duration::from_millis(50);
 
+/// The oldest a synced chain tip is taken to be, in seconds: past it, the
+/// device clock is taken to be wrong. Longer than any wait measured from a
+/// release (`unsent.rs`), so a chain view that is behind does not shorten one.
+const MAX_TIP_AGE: u64 = 7 * 24 * 60 * 60;
+
+/// How far a block's time may lie before its parent's, with room to spare.
+const BLOCK_TIME_SLACK: u64 = 3 * 60 * 60;
+
 /// The fail-closed end of a signed lock's record (§2a.7, PA-2): the lock
 /// could otherwise reach the wire with no durable record of its step. The
 /// process stops inside the library's store call, before its send; after
-/// a restart the step reads `NotSent`, its marker flagged and no lock of
-/// it recorded or sent. Tests panic instead.
+/// a restart the step has a release and no lock recorded or sent, which
+/// `unsent.rs` settles. Tests panic instead.
 fn fail_closed(wallet: WalletId, why: &str) -> ! {
     tracing::error!(wallet_id = %wallet, why, "stopping: a signed asset lock could be sent without its durable record");
     // The log's writer may not flush before the abort.
@@ -1513,8 +1521,8 @@ impl FenceState {
     }
 
     /// The txids of every lock `wallet`'s funding steps whose name
-    /// `step_of` admits signed. A step with a signed lock keeps it (it is
-    /// never superseded), so this is every such lock the journal holds.
+    /// `step_of` admits signed and may have sent: a lock that was never sent
+    /// goes with its step's marker (`unsent.rs`).
     pub(super) fn signed_lock_txids_where(
         &self,
         wallet: &WalletId,
@@ -1551,6 +1559,28 @@ impl FenceState {
         self.call_steps.get(key).is_some_and(|r| {
             r.running == 0 && !r.possibly_out && (r.after_write || r.resolving || r.owed)
         })
+    }
+
+    /// The `NotSent` row of a funding step no call runs under is about to be
+    /// written ([`super::unsent`]); `false` while another journal write
+    /// runs, which may be Repair's self-spend of the step.
+    pub(super) fn begin_unsent(&mut self, wallet: WalletId, step: &str) -> bool {
+        if self.writes > 0 {
+            return false;
+        }
+        let run = (self.call_steps.entry((wallet, step.to_owned()))).or_default();
+        run.owed = false;
+        run.resolving = true;
+        true
+    }
+
+    /// A journal write runs (tests).
+    #[cfg(test)]
+    pub(super) fn hold_write(&mut self, on: bool) {
+        match on {
+            true => self.writes += 1,
+            false => self.writes -= 1,
+        }
     }
 
     /// Whether a `NotSent` row of the call step is being written.
@@ -1622,17 +1652,12 @@ impl FenceState {
         for (s, _) in &gone {
             if id == ArtifactId::of_step(&wallet, s) {
                 let key = (wallet, s.clone());
-                // Only a call that released no signature, or whose build
-                // its signer abandoned (no complete transaction, no stored
-                // lock: `SignatureCount::abandon`), writes a step's
-                // `NotSent` row (`call.rs`), and a signed lock or a
-                // self-spend needs one: none is ever dropped here (review
-                // Opus O-9).
+                // A signed lock goes with it only on evidence that it was
+                // never sent (`unsent.rs`); a self-spend is Repair's, whose
+                // step gets a tombstone, never this row.
                 debug_assert!(
-                    !self.signed_locks.contains_key(&key)
-                        && !self.self_spends.contains_key(&key)
-                        && !self.tombstones.contains_key(&key),
-                    "superseding funding step {s}, which has a signed lock or a self-spend"
+                    !self.self_spends.contains_key(&key) && !self.tombstones.contains_key(&key),
+                    "superseding funding step {s}, which has a self-spend"
                 );
                 self.funding.remove(&key);
                 self.durable_record.remove(&key);
@@ -3860,7 +3885,7 @@ impl LeaseTable {
         };
         // One time for every attempt, so a retry that finds an earlier
         // attempt's row (idempotent per marker) leaves J's time the row's.
-        let at = crate::events::unix_now();
+        let at = self.release_time();
         // The write and the J step that ends it run on the blocking task,
         // so `writes` comes down even if this future is dropped.
         let table = Arc::clone(self);
@@ -3925,11 +3950,47 @@ impl LeaseTable {
             .unwrap_or_else(|_| Err("the funding release write was cancelled".to_owned()))
     }
 
+    /// Now, by the device's clock, but no earlier than the latest block whose
+    /// time is known and no more than [`MAX_TIP_AGE`] after the tip's:
+    /// `unsent.rs` compares it with later blocks, so a device clock that is
+    /// days off must not make the wait shorter, or endless.
+    pub(crate) fn release_time(&self) -> u64 {
+        let now = crate::events::unix_now();
+        match self.tip_time.get().and_then(|tip| tip()) {
+            Some((tip, true)) => now.clamp(tip, tip.saturating_add(MAX_TIP_AGE)),
+            Some((earlier, false)) => now.max(earlier),
+            None => now,
+        }
+    }
+
+    /// How long, in seconds, until `wait` has passed since a release written
+    /// at `at` ([`Self::release_time`]): by the device's clock, held as close to the
+    /// latest block whose time is known, so one far ahead ends no wait.
+    /// `None` before any block's time is known. A release later than that
+    /// bound is an older build's, by the device's clock alone, which then
+    /// counts here too.
+    pub(crate) fn left_since_release(&self, at: u64, wait: u64) -> Option<u64> {
+        let (tip, _) = self.tip_time.get().and_then(|tip| tip())?;
+        let (now, latest) = (crate::events::unix_now(), tip.saturating_add(MAX_TIP_AGE));
+        let now = if at > latest.saturating_add(BLOCK_TIME_SLACK) {
+            now
+        } else {
+            now.clamp(tip, latest)
+        };
+        Some(at.saturating_add(wait).saturating_sub(now))
+    }
+
     /// [`Self::record_release`] inline (tests): what a funding signer's
     /// first signature writes, for a test that releases one without it.
     #[cfg(test)]
     pub(crate) fn record_release_now(&self, wallet: WalletId, step: &str) -> Result<(), String> {
         self.record_release_at(wallet, step, crate::events::unix_now())
+    }
+
+    /// Holds a journal write open, or lets it end (tests).
+    #[cfg(test)]
+    pub(crate) fn hold_write(&self, on: bool) {
+        self.with_j(|i, _| i.fence.hold_write(on));
     }
 
     /// Sets J's time of `step`'s release to `at`, in memory only, as a

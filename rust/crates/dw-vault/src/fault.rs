@@ -11,6 +11,8 @@ use std::sync::Mutex;
 pub enum Fault {
     /// The copy kept of a replaced vault, before anything is written.
     KeepCopy,
+    /// The directory's fsync after that copy, before anything else is written.
+    KeepCopySync,
     /// The directory's fsync after the rename (the file is on disk, the
     /// vault's memory still has the old one).
     DirSync,

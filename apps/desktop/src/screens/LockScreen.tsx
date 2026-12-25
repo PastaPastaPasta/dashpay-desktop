@@ -422,9 +422,12 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
   const line = hidden ? faded : message;
   // The phone's own prompt covers the screen while it asks: the button keeps its words and look.
   const unlockLabel = t("lock.device.unlockWith", { method });
-  const startOver = deviceUnlock?.startOverDue ? onStartOver : undefined;
+  // Only its recovery phrase, file or keys bring back a wallet this phone lost the key to. The sheet starts
+  // over where that is allowed, and says what else helps where it is not.
+  const startOverDue = deviceUnlock?.startOverDue === true;
+  const startOver = device.info.mobile && (startOverDue || ((deviceLock || pinWallet) && deviceUnlock?.keyLost === true)) ? onStartOver : undefined;
   // A vault left empty by a start over: there is no phrase to restore it with.
-  const emptyVault = !!startOver && model.empty;
+  const emptyVault = startOverDue && model.empty;
   if (compact && device.info.mobile) {
     const gone = pinWallet && (disabled || deviceUnlock?.keyLost === true);
     return (
@@ -735,6 +738,11 @@ export function LockScreen({ network, walletId: walletRead, covered = false, ope
             {(model.canRecover || keyLost) && (
               <DashButton variant="tintedWhite" data-testid="lock-forgot" onClick={onForgot}>
                 {deviceLock ? t("lock.device.restore") : t("lock.forgot")}
+              </DashButton>
+            )}
+            {startOver && (
+              <DashButton variant="tintedWhite" data-testid="lock-start-over" onClick={startOver}>
+                {t("onboarding.startOver.open")}
               </DashButton>
             )}
             {!compact && walletId && <QuickReceiveButton walletId={walletId} />}
