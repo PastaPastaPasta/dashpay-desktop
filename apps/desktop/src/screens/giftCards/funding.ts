@@ -320,7 +320,7 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   // A Dash wallet with nothing to spend has no mixed coin to spend; one whose coins can't be read is not funded.
   const mixed = short.available === 0n ? false : await api.coinjoinStatus(walletId).then((cj) => cj.balances.fullyMixed > 0, () => null);
   if (mixed === null) return null;
-  const onWay = made ? coming(made) : arriving(walletId, short.available);
+  const onWay = made ? coming(made) : arriving(walletId, named.available);
   const ofOrder = made && { made: brings(made), counts: Number(named.available) + onWay };
   const rest = () => lacks(short) - BigInt(onWay);
   // The room was moved with the order's own move: what is left of it need not be whole, only pay the fee. A part

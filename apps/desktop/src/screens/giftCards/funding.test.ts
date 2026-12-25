@@ -265,6 +265,18 @@ describe("a Dash wallet of many coins", () => {
     expect((await of(300, 250, 3_500_000))!.fundedBy!.arrives).toBe((await of(300, 210, 105_000))!.fundedBy!.arrives);
   });
 
+  it("counts none of what they hold as Dash still on its way once an earlier move landed", async () => {
+    const [useful, dust] = [coins(300, 20_000_000), coins(250, 2_500_000)];
+    const refusal = (available: number) => appError("send.amount_exceeds_balance", { kind: "duffs", needed: null, available });
+    const second = (landed: Utxo[], available: number) => estimateFunded(api({ utxos: vi.fn(async () => [...useful, ...dust, ...landed] as Utxo[]) }), WALLET_A, spec({ amount: 60_000_000 }), refusal(available));
+    const landed = coins(1, 10_000_000) as Utxo[];
+    const alone = (await second(landed, 32_500_000))!.fundedBy!.arrives;
+    // The same wallet after a payment that moved those 10,000,000 duffs and was never made.
+    const plan = { credits: "10000000000", arrives: 10_000_000, cost: 1, grant: { maxDuffs: 0, maxCredits: "1" } };
+    await runFunding(api(), WALLET_A, () => Promise.reject(refusal(22_500_000)), spec({ amount: 60_000_000 }), plan, "g", 0, String, async () => undefined).catch(() => undefined);
+    expect((await second(landed, 32_500_000))!.fundedBy!.arrives).toBe(alone);
+  });
+
   it("counts the fee the refusal names once", async () => {
     const of = (n: number) => estimateFunded(api({ utxos: vi.fn(async () => coins(n)) }), WALLET_A, spec(), feeShort(5_000_000));
     expect((await of(50))?.fundedBy?.arrives).toBe((await of(1))?.fundedBy?.arrives);
