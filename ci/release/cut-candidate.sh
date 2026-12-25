@@ -10,6 +10,7 @@
 #   - a candidate was tagged since the day began (DAY_START, 02:30 UTC: the hosted runners are quietest then, and
 #     release.yml's scheduled build at 02:47 then leaves the runners to the tag);
 #   - the Release run of the last candidate has not finished;
+#   - an open issue is labelled release-hold, which stops stable signing too: the way to pause candidates from GitHub;
 #   - no newer commit has a green full CI run yet, or only documentation changed. The next hour tries again.
 # Nightly does not hold a candidate back; a stable release still needs it (ci/release/stable-gate.sh).
 #
@@ -76,6 +77,12 @@ if ((tagged >= day)); then
   say "$last is today's candidate"
   # Only here: on any other path the issue may be about today, and closing it would open a new one every hour.
   [[ -n $dry || $conclusion != success ]] || "$here/../github/nightly-issue.sh" green "$source" "$last was built: $url"
+  exit 0
+fi
+
+hold=$(gh api "repos/$GH_REPO/issues?labels=release-hold&state=open&per_page=100" --jq 'map("#\(.number)") | join(", ")')
+if [[ -n $hold ]]; then
+  say "no candidate while an open issue is labelled release-hold: $hold"
   exit 0
 fi
 

@@ -19,6 +19,7 @@ case "$*" in
     since=${all#*created=%3E%3D}
     jq --arg since "${since%%&*}" '.workflow_runs |= map(select(.created_at >= $since))' "$FAKE/ci" | jq -r "$filter" ;;
   *actions/runs/*/jobs*) id=${all#*actions/runs/}; jq -r "$filter" "$FAKE/jobs-${id%%/*}" ;;
+  *labels=release-hold*) jq -r "$filter" "$FAKE/hold" ;;
   "issue list"*) if [[ -n $filter ]]; then jq -r "$filter" "$FAKE/issues"; else cat "$FAKE/issues"; fi ;;
   "issue create"* | "issue comment"* | "issue close"*)
     echo "$*" >> "$FAKE/wrote"
@@ -75,12 +76,14 @@ check() { if eval "$2"; then echo "ok: $1"; else echo "FAIL: $1"; sed 's/^/  /' 
 says() { grep -qF -- "$1" "$work/out"; }
 wrote() { grep -qF -- "$1" "$work/wrote"; }
 
-no_issue; release completed success; ci "$d:small" "$c:full" "$b:full"
+no_issue; echo '[]' > "$work/hold"; release completed success; ci "$d:small" "$c:full" "$b:full"
 cut_at "02 02:00"
 check "before the day begins the last candidate still counts" 'says "v1.0.1-rc.9 is today" && ! has v1.0.1-rc.10'
 cut_at "02 02:35" --dry-run
 check "a dry run names the tag and pushes nothing" 'says "would tag v1.0.1-rc.10 at $c" && ! has v1.0.1-rc.10'
-release in_progress ""; cut_at "02 02:35"
+echo '[{"number":5},{"number":6}]' > "$work/hold"; cut_at "02 20:35"
+check "an open release-hold issue pauses candidates, and the log names it" 'says "release-hold: #5, #6" && ! has v1.0.1-rc.10 && [[ ! -s $work/wrote ]]'
+echo '[]' > "$work/hold"; release in_progress ""; cut_at "02 02:35"
 check "an unfinished Release run of the last candidate is waited for" 'says "has not finished" && ! has v1.0.1-rc.10'
 cut_at "02 03:05"
 check "one that hangs for a day is reported" 'wrote "The Release run of v1.0.1-rc.9 has not finished after a day" && ! has v1.0.1-rc.10'

@@ -513,7 +513,7 @@ changes_since() {
   n=$(($(grep -c . <<<"$subjects" || true) - $(grep -c . <<<"$shown" || true)))
   printf '## Changes since %s\n\n' "$prev"
   # A pull request's title is its author's text: it makes no link, image, tag or mention here.
-  [[ -z "$shown" ]] || sed -E 's/[][<>`!\]/\\&/g; s/@/@<!-- -->/g; s/^/- /' <<<"$shown"
+  [[ -z "$shown" ]] || sed -E 's/&/\&amp;/g; s/[][<>`!\]/\\&/g; s/@/@\&#8203;/g; s/^/- /' <<<"$shown"
   ((n == 0)) || printf -- '- and %s more\n' "$n"
   printf '\n[Every commit](https://github.com/%s/compare/%s...%s)\n' "$repo" "$prev" "$tag"
 }
