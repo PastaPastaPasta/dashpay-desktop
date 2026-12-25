@@ -1619,6 +1619,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+.contacts-group-note {
+  margin: 0;
+  padding: var(--dw-space-xxs) var(--dw-space-l) var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 .contacts-disclosure {
   display: inline-flex;
   align-items: center;

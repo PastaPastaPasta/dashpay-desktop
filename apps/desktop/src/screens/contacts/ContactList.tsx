@@ -65,12 +65,15 @@ export function ContactGroups({
   onSelect,
   onToggleHidden,
   rowActions,
+  requestsNote,
 }: {
   groups: Group[];
   selected: string | null;
   onSelect: (id: string) => void;
   onToggleHidden: () => void;
   rowActions?: RowActions;
+  /** Said once under the requests. */
+  requestsNote?: ReactNode;
 }) {
   const list = useRef<HTMLDivElement>(null);
   const groups = useWithPinned(listed);
@@ -90,7 +93,7 @@ export function ContactGroups({
     <div className="tx-groups" ref={list} onKeyDown={onKeyDown} data-testid="contacts-groups">
       {leaving.shown.map(({ row: g, key, leaving: going }) => (
         <Leaving key={key} leaving={going} onGone={() => leaving.done(key)}>
-          {(leave) => <ContactGroup group={g} selected={selected} onSelect={onSelect} onToggle={onToggleHidden} rowActions={rowActions} leave={leave} />}
+          {(leave) => <ContactGroup group={g} selected={selected} onSelect={onSelect} onToggle={onToggleHidden} rowActions={rowActions} note={g.section === "requests" && requestsNote} leave={leave} />}
         </Leaving>
       ))}
     </div>
@@ -103,6 +106,7 @@ function ContactGroup({
   onSelect,
   onToggle,
   rowActions,
+  note: groupNote,
   leave,
 }: {
   leave: LeavingProps;
@@ -111,6 +115,7 @@ function ContactGroup({
   onSelect: (id: string) => void;
   onToggle: () => void;
   rowActions?: RowActions;
+  note?: ReactNode;
 }) {
   const titleId = useId();
   const rowsId = useId();
@@ -158,6 +163,7 @@ function ContactGroup({
           })}
         </ul>
       )}
+      {groupNote}
     </section>
   );
 }

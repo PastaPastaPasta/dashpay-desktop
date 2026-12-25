@@ -378,7 +378,7 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
     let mut moved = Vec::new();
     if let Err(e) = set_aside(dir, &mut moved) {
         for (from, to) in moved.iter().rev() {
-            if let Err(back) = std::fs::rename(to, from) {
+            if let Err(back) = move_file(to, from) {
                 tracing::warn!(error = %back, "a file did not go back after a wipe that failed");
             }
         }
@@ -387,10 +387,20 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
         }
         return Err(e.into());
     }
-    if let Err(e) = finish_wipe(dir) {
+    // A file a vault never finished being written to: at a start it is no sign of a wipe.
+    if let Err(e) = finish_wipe(dir).and_then(|()| Ok(remove_if_there(&dir.join(TMP_NAME))?)) {
         tracing::warn!(error = %e, "a wipe is finished at the next start");
     }
     Ok(())
+}
+
+/// Renames a file, over one that is there. Windows has no fsync of a directory ([`sync_dir`]): there the move
+/// itself is written through.
+fn move_file(from: &Path, to: &Path) -> std::io::Result<()> {
+    #[cfg(windows)]
+    return dw_fs::rename_write_through(from, to, true);
+    #[cfg(not(windows))]
+    std::fs::rename(from, to)
 }
 
 /// The wipe's moves, each noted in `moved` as (from, to), and their fsync.
@@ -400,7 +410,7 @@ fn set_aside(dir: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result
         moves.push((copy, dir.join(format!("{WIPING_PREFIX}{rest}"))));
     }
     for (from, to) in moves {
-        match std::fs::rename(&from, &to) {
+        match move_file(&from, &to) {
             Ok(()) => moved.push((from, to)),
             Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
             Err(e) => return Err(e),

@@ -2,7 +2,7 @@
 // candidate a hit, a scan or a `dashpay://user` link shows. The card's Send is DP2-09's
 // `ContactActions.send` (D5); its other next steps select the contact, where DP2-09's pane acts.
 
-import { useEffect, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
+import { useEffect, useId, useMemo, useRef, useState, useSyncExternalStore, type ClipboardEvent, type DragEvent, type ReactNode, type RefObject } from "react";
 import { hasCode } from "../../api/backend";
 import type { ContactSummaryInfo } from "../../api/generated/types";
 import { useBackend, useDashPayShell, useQrMatrix } from "../../api/queries";
@@ -10,6 +10,7 @@ import { Sheet } from "../../components/sheet";
 import { MyCode } from "../dashpay/MyCode";
 import { navigate, ui, type AddContactIntent, type ContactPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton, Icon } from "../../components/basics";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
@@ -260,6 +261,8 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
   const line: CardLine | undefined =
     ctx.owner.kind !== "identity" ? ownerLine(ctx.owner) : claimLine(cardLine(relation, { data: eligibility.data, failed: eligibility.isError && !eligibility.isFetching }), c.claim, now);
   const actions = useOptionalModel(ctx.actions);
+  const keysFirst = useKeysFirst(ctx.walletId);
+  const lineId = useId();
   const user = publicly(c);
   const name = shownName(user);
   const sub = subtitle(user);
@@ -275,7 +278,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
   let button = null;
   switch (line?.next) {
     case "send":
-      button = <SendRequestButton key="send" actions={actions} contact={c.identity} name={name} scan={c.claim?.scan ?? null} username={c.username} testId="add-contact-send" onDone={(o) => done("send", o)} />;
+      button = <SendRequestButton key="send" actions={actions} contact={c.identity} name={name} scan={c.claim?.scan ?? null} username={c.username} testId="add-contact-send" whyId={lineId} onDone={(o) => done("send", o)} />;
       break;
     case "showContact":
     case "showRequest":
@@ -287,7 +290,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       );
       break;
     case "enable":
-      button = <EnableButton key="enable" actions={actions} testId="add-contact-enable" onDone={(o) => done("enable", o)} />;
+      button = <EnableButton key="enable" actions={actions} testId="add-contact-enable" whyId={lineId} onDone={(o) => done("enable", o)} />;
       break;
     case "join":
       button = (
@@ -305,6 +308,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
       break;
   }
   const note = claimNote(c.claim, now);
+  const text = keysFirst && (line?.next === "send" || line?.next === "enable") ? keysFirst : line?.text;
   return (
     <div className="add-contact-candidate" data-testid="add-contact-candidate">
       <header className="contact-detail-header">
@@ -340,7 +344,7 @@ function CandidateCard({ ctx, candidate: c, heading }: { ctx: AddContext; candid
               </div>
             ) : button}
           </div>
-          {line?.text && <p className="placeholder-note add-contact-action-note" data-testid="add-contact-line">{line.text}</p>}
+          {text && <p className="placeholder-note add-contact-action-note" id={lineId} data-testid="add-contact-line">{text}</p>}
         </div>
       </div>
     </div>
