@@ -1175,7 +1175,7 @@ export function ConfirmSheet({
           </p>
         )}
         <PinnedFoot>
-        {syncHold !== null && syncHold !== error && !busy && !padHeld && (
+        {syncHold !== null && !busy && !padHeld && (
           <p id={`${fieldId}-sync`} className="placeholder-note" role="status" data-testid="pay-sync-hold">
             {syncHold}
           </p>
@@ -1317,7 +1317,7 @@ export function ConfirmSheet({
           )}
           {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
           {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} whyId={syncHold !== null && !busy ? `${fieldId}-${syncHold === error ? "error" : "sync"}` : undefined} why={busy || promptAhead ? null : syncHold !== null ? syncHold : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} whyId={syncHold !== null && !busy ? `${fieldId}-sync` : undefined} why={busy || promptAhead ? null : syncHold !== null ? syncHold : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
                 : hardware

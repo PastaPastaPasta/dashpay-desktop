@@ -366,7 +366,7 @@ describe("funding a payment", () => {
   });
 
   it("stops waiting once the sync is off, whether it moved the Dash or an earlier payment did", async () => {
-    const after = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.";
+    const after = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet. To start the sync again, restart the app.";
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
     const a = api({ paymentSync });
     const estimate = vi.fn().mockRejectedValue(noCoins);
@@ -379,7 +379,7 @@ describe("funding a payment", () => {
   });
 
   it("says that the Dash may be on its way where the move's outcome is not known, also for the payment after it", async () => {
-    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. It shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
+    const may = "Nothing was paid. The Dash for this payment may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay again. To start the sync again, restart the app.";
     const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValue("stopped");
     const estimate = vi.fn().mockRejectedValue(noCoins);
     for (const shieldedMove of [vi.fn(async () => moved("pending")), vi.fn().mockRejectedValue(appError("platform.broadcast_unknown"))]) {
@@ -388,6 +388,12 @@ describe("funding a payment", () => {
       await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
       await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: may, moved: true });
     }
+  });
+
+  it("says how much went where a move stopped part way, with the sync off too", async () => {
+    const a = api({ paymentSync: vi.fn(async () => "stopped" as const), shieldedMove: vi.fn(async () => moved("stopped", "5000000000")) });
+    const cut = runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), plan, "g", Date.now() + 600_000, () => "0.05 moved. 0.1 is still in Shielded.", noWait);
+    await expect(cut).rejects.toMatchObject({ text: "0.05 moved. 0.1 is still in Shielded. To start the sync again, restart the app.", moved: true });
   });
 
   it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {

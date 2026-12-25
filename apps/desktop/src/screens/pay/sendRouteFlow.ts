@@ -110,7 +110,7 @@ export function routeText(v: SendRouteView, amount: (duffs: number) => string, e
   const source = sourceName(v.source);
   switch (v.state.kind) {
     case "moving":
-      if (syncOff) return withRestart(t(v.step1Known ? "pay.route.card.movingSyncOff" : "pay.route.card.movingSyncOffUnknown", { resume: t("pay.route.card.finish") }));
+      if (syncOff) return withRestart(t("pay.route.card.movingSyncOff", { resume: t("pay.route.card.finish") }));
       return v.auto.kind === "armed" ? t("pay.route.card.movingAuto") : t("pay.route.card.moving");
     case "ready":
       // Ready stays ready once the funds arrived: they may have been spent since, or arrived short.

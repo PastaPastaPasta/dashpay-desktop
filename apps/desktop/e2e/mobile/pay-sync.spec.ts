@@ -64,7 +64,7 @@ test("a sync that stops after the move shows on a phone, in Send's sheet and on 
   await page.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
   await authorize(page, page.getByTestId("pay-route-go"));
   await sync(page, "stopped");
-  const said = "Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose Resume. To start the sync again, restart the app.";
+  const said = "Not paid yet. The Dash for this payment may be on its way to your Dash wallet. Once the sync runs, the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.";
   const sheet = page.getByTestId("pay-route-sheet");
   await expect(sheet).toContainText(said);
   await settle(page);

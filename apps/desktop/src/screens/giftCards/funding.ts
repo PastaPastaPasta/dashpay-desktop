@@ -22,7 +22,7 @@ import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, paysGiftOrder, type PayFunding } from "../pay/model";
-import { stoppedAfterMove, syncStopped } from "../pay/paymentSync";
+import { stoppedAfterMove, syncStopped, withRestart } from "../pay/paymentSync";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -288,7 +288,9 @@ export async function runFunding(
       if (went === 0) throw new PayFundingRefused(said(e));
       const lost = !(e instanceof ShieldedMoveStopped);
       sent(walletId, went, first.short.available, lost);
-      throw new PayFundingRefused((await syncStopped(api)) ? stoppedAfterMove(lost) : `${said(e)} ${moved}`, true);
+      if (!(await syncStopped(api))) throw new PayFundingRefused(`${said(e)} ${moved}`, true);
+      // A part went: the refusal says how much, and what is still in Shielded.
+      throw new PayFundingRefused(lost ? stoppedAfterMove(true) : withRestart(said(e)), true);
     } finally {
       shieldedSettled();
     }

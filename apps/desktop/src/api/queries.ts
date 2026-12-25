@@ -84,8 +84,8 @@ export const keys = {
   platformFundQuote: (walletId: string, amount: FundAmount) => ["platformFundQuote", walletId, amount] as const,
   // Under "dashpay" so the settle invalidation (events.ts) re-reads the unfinished locks.
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
-  // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   paymentSync: ["paymentSync"] as const,
+  // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
   sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number, coins: readonly string[] | null = null) => ["sendRouteQuote", walletId, source, recipient, duffs, coins] as const,

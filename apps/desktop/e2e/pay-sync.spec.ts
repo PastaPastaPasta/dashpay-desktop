@@ -12,7 +12,7 @@ const STARTING = "The wallet is still starting. You can send this payment in a m
 const LATE = "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.";
 const CHECKING = "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.";
 const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. To start the sync again, restart the app.";
-const MOVED = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.";
+const MOVED = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again from your Dash wallet. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
 type State = "ready" | "starting" | "checking" | "stopped";
@@ -113,7 +113,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     const sheet = page.getByTestId("pay-route-sheet");
     await expect(sheet.getByRole("heading", { name: "Sending payment" })).toBeVisible();
     await sync(page, "stopped");
-    await expect(sheet).toContainText("Not paid yet. The Dash for this payment is on its way to your Dash wallet. It shows once the sync runs. Then choose Resume. To start the sync again, restart the app.");
+    await expect(sheet).toContainText("Not paid yet. The Dash for this payment may be on its way to your Dash wallet. Once the sync runs, the payment goes on by itself or when you choose Resume. To start the sync again, restart the app.");
     await expect(sheet.getByRole("heading", { name: "Payment pending" })).toBeVisible();
   });
 }
@@ -151,12 +151,19 @@ test("a sync that stops as Send is pressed refuses the move, and nothing was pai
   // The review has read "ready" and does not learn better before the engine's refusal.
   await page.evaluate(() => {
     const f = window.__dwFixture!;
-    f.hold("payment_sync", undefined, true);
+    (window as unknown as { answer: () => void }).answer = f.hold("payment_sync", undefined, true);
     f.world.paymentSync = "stopped";
   });
   await authorize(page, page.getByTestId("pay-route-go"));
   await expect(page.getByTestId("pay-route-refused")).toHaveText(STOPPED);
   expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity.filter((a) => a.kind === "withdrawal" && a.status === "pending").length)).toBe(0);
+  // The review learns of it: one sentence, and none once the sync runs again.
+  await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+  await expect(hold(page)).toHaveText(STOPPED);
+  await expect(page.getByText(STOPPED)).toHaveCount(1);
+  await sync(page, "ready");
+  await expect(page.getByTestId("pay-route-go")).toBeEnabled();
+  await expect(page.getByText(STOPPED)).toHaveCount(0);
 });
 
 test("a payment from the Dash wallet does not ask", async ({ page }) => {

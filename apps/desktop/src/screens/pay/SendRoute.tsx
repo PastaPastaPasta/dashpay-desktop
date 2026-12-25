@@ -177,8 +177,18 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   // Step 1 pays the Dash wallet: with the sync off, nothing sees it land and step 2 never runs.
   const syncHold = usePaymentSyncHold(quote.source !== "core" && result === null && !launching && route === null);
+  // The engine's refusal for the sync is the hold's to say while there is one, and over once the hold went.
+  const held = useRef(false);
+  useEffect(() => {
+    if (held.current && syncHold === null && isCode(flow.error?.error, "platform.sync_not_ready")) flow.clearError();
+    held.current = syncHold !== null;
+  }, [flow, syncHold]);
   const holdId = useId();
   const syncOff = usePaymentSync(route?.state.kind === "moving").data === "stopped";
+  const { refetch: rereadRoutes } = routes;
+  useEffect(() => {
+    if (syncOff) void rereadRoutes();
+  }, [syncOff, rereadRoutes]);
   const progress: RouteProgress | null = route ? routeProgress(route, format, syncOff) : starting ? { kind: "sending" } : null;
   const onItsWay = progress?.kind === "sending";
   const paidNow = progress?.kind === "sent";
@@ -316,7 +326,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
         {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pendingNote")}</p>}
         {result === "unknown" && <p role="status" className="sheet-text">{t("pay.route.unknown")}</p>}
         {warning && !result && <p className="sheet-text" role="alert" data-testid="pay-route-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
-        {refused && refused !== syncHold && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
+        {refused && !(syncHold !== null && isCode(flow.error?.error, "platform.sync_not_ready")) && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
           </p>

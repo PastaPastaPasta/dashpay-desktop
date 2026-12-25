@@ -52,7 +52,7 @@ describe("a pre-check refusal of a held top-up's exit", () => {
 
 describe("Move to Dash wallet", () => {
   it("moves everything under the quote's platformOp grant, and keeps the result while the sheet is closed", async () => {
-    const { flow, vault, calls, answer } = setup();
+    const { flow, api, vault, calls, answer } = setup();
     const settled = vi.fn();
     const stop = onMoveSettled(settled);
     flow.begin();
@@ -60,6 +60,8 @@ describe("Move to Dash wallet", () => {
     const going = flow.move(QUOTE);
     await vi.waitFor(() => expect(flow.step).toBe("running"));
     expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "platformOp", maxDuffs: 0, maxCredits: "40000000000" }, walletId: WALLET_A });
+    // The user's own: it goes with the sync off too.
+    expect(api.platformMoveToCore.mock.calls[0].at(-1)).toBe("own");
     // One call at a time.
     await flow.move(QUOTE);
     expect(calls).toEqual([`move all ${TO} grant-1`]);
