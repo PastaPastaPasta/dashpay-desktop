@@ -597,9 +597,8 @@ check "phone builds, candidate: the notes are the notes file plus an install sec
   'log_has "--notes-file $OUT/release-notes.md" && head -n "$(wc -l < "$here/../../docs/release/0.1.0-notes.md")" "$OUT/release-notes.md" | cmp -s - "$here/../../docs/release/0.1.0-notes.md" && grep -qF "## Phone test builds" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$APK)" "$OUT/release-notes.md" && grep -qF "/releases/download/v0.1.0-rc.1/$IPA)" "$OUT/release-notes.md" && grep -qF "unsigned" "$OUT/release-notes.md" && [[ $(notes_sum) == "$notes_before" ]]'
 check "phone builds, candidate: the notes say these are test builds that open mainnet, and never that the IPA ran on a device" \
   'grep -qF "for testers only" "$OUT/release-notes.md" && grep -qF "opens mainnet" "$OUT/release-notes.md" && grep -qF "Not yet run on a device" "$OUT/release-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
-sed -n '/^## Phone test builds$/,$p' "$OUT/release-notes.md" > "$work/phone-section.md"
-check "phone builds, candidate: the phone section has one line per paragraph and item (GitHub shows every line break)" \
-  '[[ $(grep -c . "$work/phone-section.md") -eq 4 ]]'
+phone_lines() { [[ $(sed -n '/^## Phone test builds$/,$p' "$OUT/release-notes.md" | grep -c .) -eq $1 ]]; }
+check "phone builds, candidate: the phone section has one line per paragraph and item (GitHub shows every line break)" 'phone_lines 4'
 DIST=$work/ph DW_ANDROID_CERT_SHA256=$APK_CERT FAKE_RELEASES=v0.1.0-rc.1 FAKE_ASSET_COUNT=11 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "phone builds, candidate, rerun: the complete 11-asset release is left as it is" '[[ $status -eq 0 ]] && ! log_has "release create"'
 fs_reset
@@ -614,23 +613,23 @@ refused "an IPA that DW_IOS_MISSING says is missing: refused"
 phone_dist "$work/tagdist" "$work/ph-ipa" 0.1.0-rc.1 ipa; fs_reset
 DIST=$work/ph-ipa DW_ANDROID_MISSING=unconfigured run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "no candidate Android key: the IPA alone (9 assets), a ::warning::, and the notes say the key is not configured" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 && ! -e "$OUT/attest/$APK" ]] && ! log_has "$APK" && grep -qF "::warning::v0.1.0-rc.1 publishes no Android APK: the candidate signing key is not configured" "$work/prep.out" && grep -qF "no APK in this candidate. The candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "/$IPA)" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 && ! -e "$OUT/attest/$APK" ]] && ! log_has "$APK" && grep -qF "::warning::v0.1.0-rc.1 publishes no Android APK: the candidate signing key is not configured" "$work/prep.out" && grep -qF "no APK in this candidate. The candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "/$IPA)" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/ph-ipa DW_ANDROID_MISSING=failed run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a failed Android build or signing: the IPA alone, and the notes say the job failed" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && grep -qF "no APK in this candidate: its build or signing job failed" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && grep -qF "no APK in this candidate: its build or signing job failed" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/ph-ipa run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "the IPA without an Android verdict: published, the notes name only what is there" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && ! grep -qF "**Android**" "$OUT/release-notes.md" && grep -qF "**iOS**" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 9 ]] && ! grep -qF "**Android**" "$OUT/release-notes.md" && grep -qF "**iOS**" "$OUT/release-notes.md" && phone_lines 3'
 phone_dist "$work/tagdist" "$work/ph-apk" 0.1.0-rc.1 apk; fs_reset
 DIST=$work/ph-apk DW_ANDROID_CERT_SHA256=$APK_CERT DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a failed iOS build: the APK and its SBOM (10 assets), a ::warning::, and the notes say the iOS job failed" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && ! -e "$OUT/attest/$IPA" ]] && grep -qF "::warning::v0.1.0-rc.1 publishes no iOS IPA" "$work/prep.out" && grep -qF "no IPA in this candidate: its build job failed" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 10 && ! -e "$OUT/attest/$IPA" ]] && grep -qF "::warning::v0.1.0-rc.1 publishes no iOS IPA" "$work/prep.out" && grep -qF "no IPA in this candidate: its build job failed" "$OUT/release-notes.md" && grep -qF "$APK_CERT" "$OUT/release-notes.md" && phone_lines 4'
 fs_reset
 DIST=$work/tagdist DW_ANDROID_MISSING=unconfigured DW_IOS_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "neither phone file: the eight desktop assets, and the notes name both missing files" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && grep -qF "candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "no IPA in this candidate" "$OUT/release-notes.md"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 ]] && grep -qF "candidate signing key is not configured" "$OUT/release-notes.md" && grep -qF "no IPA in this candidate" "$OUT/release-notes.md" && phone_lines 4'
 no_flatpak "$work/tagdist" "$work/nofp"; phone_dist "$work/nofp" "$work/ph-nofp" 0.1.0-rc.1 apk ipa; fs_reset
 DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "no Flatpak, both phone files: 6 + 3 files and SHA256SUMS (10 assets); the notes have the Flatpak line and the phone section" \
@@ -1334,7 +1333,7 @@ own_line = re.compile(r"\s*([-*+] |\d+[.)] |#{1,6} |\||<|```|~~~)")
 source = open(sys.argv[1], encoding="utf-8").read().split("\n") + [""]
 bad, fence, before = [], False, ""
 for n, line in enumerate(lines[:-1], 1):
-    if line.lstrip("> ").startswith(("```", "~~~")):
+    if line.lstrip("> \t").startswith(("```", "~~~")):
         fence, before = not fence, ""
         continue
     if fence:
@@ -1358,6 +1357,8 @@ for notes_file in "$here/../../docs/release/"[0-9]*-notes.md; do
     'layout "$notes_file" >&2 && layout "$work/sn.out" >&2'
 done
 check "layout: the generated list of a candidate's changes keeps to it" 'layout "$work/changes-rc2" >&2 && layout "$work/changes.out" >&2'
+printf '%s\n' '1) one' '2) two' '' '~~~' 'a' 'b' '~~~' '' '> ```' '> a' '> b' '> ```' '' $'\t```' $'\ta' $'\tb' $'\t```' > "$work/fences.md"
+check "layout: takes numbered lists and fenced code, also quoted or indented" 'layout "$work/fences.md" >&2'
 printf '%s\n' '- one' '  two' > "$work/wrapped.md"
 printf '%s\n' '> [!NOTE]' '> one' '> two' > "$work/quoted.md"
 printf '%s\n' '<details>' '<summary>a</summary>' '- one' '' '</details>' > "$work/tight.md"
