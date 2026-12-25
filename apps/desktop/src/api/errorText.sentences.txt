@@ -343,6 +343,8 @@ This draft belongs to a different payment flow.
 # dw-app/src/api/gift_cards/cardsrelay.rs
 CardsRelay refused access. Sign in again.
     Sign in to CardsRelay again.
+This merchant doesn't sell that amount. Choose another amount.
+    The shop doesn't sell that amount. Choose another amount.
 Could not reach CardsRelay. Try again.
     Could not reach CardsRelay. Check your connection and try again.
 CardsRelay is unavailable right now. Try again in a moment.
@@ -377,8 +379,6 @@ The amount is above this card's maximum.
     The amount is above this card's maximum.
 This card is sold out. Choose another amount.
     This card is sold out.
-This merchant doesn't sell that amount. Choose another amount.
-    The shop doesn't sell that amount. Choose another amount.
 The daily CardsRelay spending limit is reached. Try again tomorrow.
     The daily spending limit is reached. Try again tomorrow.
 CardsRelay can't take Dash payments right now. Try again later.
@@ -407,6 +407,8 @@ Unlock the wallet to use CardsRelay gift cards.
     Unlock the wallet to use gift cards.
 CardsRelay changed this order's price.
     The order's price changed.
+CardsRelay changed this card's price. Check the new one and try again.
+    The price changed. Check the new price before you buy.
 Sign in to CardsRelay first.
     Sign in to CardsRelay first.
 This order belongs to the CardsRelay account {}. Sign in with it to see the order.

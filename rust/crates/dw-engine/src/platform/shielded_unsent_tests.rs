@@ -277,6 +277,7 @@ fn a_kill_between_the_hold_and_the_artifact_shows_a_held_row_after_restart() {
         Some((ShieldedActivityStatus::Failed, None))
     );
     assert!(!o.started(hash) && o.staged(hash).is_none());
+    drop(c);
     o.close();
 }
 

@@ -245,10 +245,12 @@ function HeroSyncPill({ walletId, line: now, running, percent, network }: { wall
   const line = useLateSyncing(now, now === HERO_SYNC.syncing || now === HERO_SYNC.unknownSyncing, useBackend(), walletId);
   if (!line) return null;
   const progress = running && line === HERO_SYNC.syncing && percent !== null;
+  // The line stays for a second once the sync runs, whose percentage this then is.
+  const bar = progress || (now === HERO_SYNC.checking && line === now && percent !== null);
   return (
     <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} data-network={network?.toLocaleUpperCase()} onClick={() => ui.set({ dialog: "sync" })}>
-      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line}</span>
-      {progress && (
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line === HERO_SYNC.checking ? tr("home.sync.checkingShort") : line}</span>
+      {bar && (
         <span className="hero-sync-track" aria-hidden="true">
           <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />
         </span>
@@ -1342,7 +1344,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             coinjoin={coinjoin}
             network={network}
             hero={hero}
-            percent={syncing ? percent : null}
+            percent={syncing ? percent : hero.checking ? (sync.raw?.checking?.percent ?? null) : null}
           />
           {!compact && shortcuts}
         </div>

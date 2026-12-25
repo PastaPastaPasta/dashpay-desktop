@@ -31,6 +31,8 @@ const STATES: Record<string, State> = {
   ...SWEPT,
   ...JOIN_STATES,
   "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  "sync-scan": { scenario: "sync-long-scan", go: (page) => page.getByTestId("status-sync-trigger").locator("progress").waitFor() },
+  "sync-checking": { scenario: "sync-checking-blocks", go: (page) => page.getByTestId("hero-sync-line").waitFor() },
   "import-refused": {
     scenario: "funded",
     go: async (page) => {
@@ -57,6 +59,8 @@ const STATES: Record<string, State> = {
   "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
   "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
+  // A tablet with a PIN: this layout names no backups folder there.
+  "sheet-wipe-tablet-backups-unread": { scenario: "funded", extra: "&device=ios&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-security").click(), await page.getByTestId("settings-wipe").click(), await page.getByTestId("settings-wipe-keeps").getByText("Backup files may stay behind.").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,

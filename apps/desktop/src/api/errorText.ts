@@ -177,6 +177,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/This swap was already sent\. Its deposit address must not be paid again/, "pay.error.swapSent"],
   [/\S+ asks for far more DASH than this card is worth/, "pay.error.farOver"],
   [/This payment has to arrive within minutes\. Choose coins that are not waiting/, "pay.error.waitsForIncoming"],
+  [/CardsRelay changed this card's price/, "errors.platform.price_changed"],
   [/this payment would use (more than )?\d+ coins and at most \d+ can be used: send Dash to your own wallet first to combine them/, "errors.detail.combineFirst"],
   [/the words do not match the phrase/, "errors.detail.phraseMismatch"],
   [/looks like a secret key, not a public key/, "errors.detail.secretKey"],
