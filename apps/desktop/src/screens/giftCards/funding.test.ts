@@ -541,7 +541,7 @@ describe("funding a payment", () => {
     const a = api();
     // Reviewed during a rescan: 0.09 of it had been spent already.
     const reviewed = (await estimateFunded(a, WALLET_A, spec(), feeShort(9_000_000)))!.fundedBy!;
-    await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), reviewed, "g", Date.now() + 600_000, said, noWait)).rejects.toMatchObject({ text: "The payment changed. Review it again.", moved: false });
+    await expect(runFunding(a, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), reviewed, "g", Date.now(), said, noWait)).rejects.toMatchObject({ text: "The payment changed. Review it again.", moved: false });
     expect(a.shieldedMove).not.toHaveBeenCalled();
     const again = (await estimateFunded(a, WALLET_A, spec(), noCoins))!.fundedBy!;
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
