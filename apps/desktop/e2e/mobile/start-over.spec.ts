@@ -95,6 +95,40 @@ test("Add wallet opens the ways to add one", async ({ page }) => {
   await expect(page.getByTestId("onboarding")).toBeVisible();
 });
 
+test("the wallet's own phrase gives it its keys back", async ({ page }) => {
+  await lockLost(page);
+  await startOver(page);
+  await page.getByTestId("start-over-add").tap();
+  await page.getByTestId("onboarding-restore").tap();
+  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
+  await page.getByTestId("restore-finish").tap();
+  await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 20_000 });
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  expect(await world<number>(page, "wallets.length")).toBe(1);
+  expect(await world<boolean>(page, "wallets[0].summary.watchOnly")).toBe(false);
+});
+
+test("until its keys are back the wallet says what waits for them, and offers nothing that can only fail", async ({ page }) => {
+  await lockLost(page, "&network=mainnet");
+  await startOver(page);
+  await page.getByTestId("start-over-later").tap();
+  await expect(page.getByTestId("compact-topbar")).toBeVisible();
+  // What the old keys sealed: the app answers so only where there is something.
+  await page.evaluate(() => {
+    for (const c of ["dex_orders", "gift_card_account", "ctx_gift_card_account", "bitrefill_gift_card_account", "bitrefill_gift_card_orders", "cardsrelay_gift_card_account"] as const) window.__dwFixture!.fail(c, "rpc");
+  });
+  await page.getByTestId("shortcut-transfer").tap();
+  await expect(page.getByTestId("transfer-continue")).toBeDisabled();
+  await expect(page.getByTestId("transfer-sheet")).toContainText("Add this wallet's keys first.");
+  await page.getByTestId("transfer-sheet").getByRole("button", { name: "Close" }).tap();
+  await page.getByTestId("tab-money").tap();
+  await page.getByTestId("money-swap").tap();
+  await expect(page.getByTestId("dex-orders-sealed")).toHaveText("Add this wallet's keys to see its swaps.");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "receive" }));
+  await expect(page.getByTestId("receive-address").first()).toBeVisible();
+  await expect(page.getByTestId("receive-verify")).toHaveCount(0);
+});
+
 test("it is offered only where the phone lost a key; with a phrase backed up it says what else helps, and starts nothing", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
@@ -189,6 +223,11 @@ test("a phone whose lock can't be asked for now is never told to delete the app"
   await entry(page).tap();
   await leaveAndReturn(page);
   await expect(page.getByTestId("start-over-lock-first")).toHaveText("This phone's lock can't be checked right now. Close this and try again later.");
+  await expect(page.getByTestId("start-over-continue")).toBeDisabled();
+  await expect(sheet(page)).not.toContainText(/delete the app/i);
+  // Nor while the store can't say now whether the key is lost.
+  await page.evaluate(() => void Object.assign(window.__dwFixture!.world.phone!, { noHardware: false, pinInvalidated: false }));
+  await leaveAndReturn(page);
   await expect(page.getByTestId("start-over-continue")).toBeDisabled();
   await expect(sheet(page)).not.toContainText(/delete the app/i);
 });

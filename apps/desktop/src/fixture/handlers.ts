@@ -778,7 +778,7 @@ function importWallet(ctx: Ctx, phrase: string, name: string | null): string {
     throw fail("invalid_argument", "a wallet name is 1 to 64 characters");
   }
   const normalized = normalizePhrase(phrase);
-  const known = Object.entries(world.phrases).find(([, p]) => p === normalized)?.[0];
+  const known = Object.entries({ ...world.sealedPhrases, ...world.phrases }).find(([, p]) => p === normalized)?.[0];
   const walletId = known ?? walletIdOf(normalized);
   const existing = world.wallets.find((x) => x.summary.walletId === walletId);
   if (existing && !existing.summary.watchOnly) throw fail("wallet_already_exists", "wallet already exists");
@@ -1247,6 +1247,7 @@ export const HANDLERS: Handlers = {
     const walletsWithoutSecrets = world.lock.walletsWithSecrets;
     for (const w of world.wallets)
       if (walletsWithoutSecrets.includes(w.summary.walletId)) w.summary = { ...w.summary, watchOnly: true, hasMnemonic: false };
+    world.sealedPhrases = { ...world.sealedPhrases, ...world.phrases };
     world.phrases = Object.fromEntries(Object.entries(world.phrases).filter(([id]) => !walletsWithoutSecrets.includes(id)));
     world.passphrase = pinCredential(pin);
     Object.assign(phone, { pinInvalidated: false, pinFailed: 0, pinWaitUntil: null });
