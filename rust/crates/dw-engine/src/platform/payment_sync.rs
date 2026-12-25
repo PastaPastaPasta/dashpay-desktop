@@ -72,7 +72,7 @@ impl NetworkSession {
         let _op = self.try_enter()?;
         Ok(match self.platform.lifecycle.try_lock() {
             Ok(_held) => self.payment_sync_held()?,
-            Err(_) => PaymentSync::Starting,
+            Err(_) => self.starting(),
         })
     }
 
@@ -89,7 +89,7 @@ impl NetworkSession {
         }
         let Ok(held) = self.platform.lifecycle.try_lock() else {
             return Err(PlatformError::SyncNotReady {
-                state: PaymentSync::Starting,
+                state: self.starting(),
             });
         };
         match self.payment_sync_held().map_err(PlatformError::from)? {
@@ -103,10 +103,16 @@ impl NetworkSession {
         Ok(match self.platform_spv_state(&manager) {
             SpvState::Running => PaymentSync::Ready,
             SpvState::Stopped => PaymentSync::Stopped,
-            SpvState::Starting if self.hub.tracker().snapshot().checking.is_some() => {
-                PaymentSync::Checking
-            }
-            SpvState::Starting => PaymentSync::Starting,
+            SpvState::Starting => self.starting(),
         })
+    }
+
+    /// What a start says, or a restart, which holds the guard while it looks
+    /// through the stored blocks.
+    fn starting(&self) -> PaymentSync {
+        match self.hub.tracker().snapshot().checking {
+            Some(_) => PaymentSync::Checking,
+            None => PaymentSync::Starting,
+        }
     }
 }

@@ -4069,6 +4069,32 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
     }
 }
 
+/// A start looks through the stored blocks, and so does a restart, which holds
+/// the lifecycle meanwhile: both say so once it takes a while.
+#[test]
+fn a_payments_move_is_told_that_the_stored_blocks_are_checked() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let grant = fx.grant(DASH);
+    let says = |said| {
+        assert_eq!(fx.s.payment_sync().unwrap(), said);
+        let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
+        not_ready(refused, said);
+    };
+    let checking = fx.s.hub.checking_data(&fx.s.rt);
+    sync_is(&fx, crate::SpvState::Starting);
+    says(PaymentSync::Starting);
+    std::thread::sleep(crate::sync::CHECK_QUIET);
+    says(PaymentSync::Checking);
+    sync_is(&fx, crate::SpvState::Running);
+    let held = fx.s.platform.lifecycle.try_lock().unwrap();
+    says(PaymentSync::Checking);
+    drop(checking);
+    says(PaymentSync::Starting);
+    drop(held);
+    start_payment(&fx, &lib, To::Core, DASH / 2, &grant).unwrap();
+}
+
 /// The sync stops after the call's first look, while it waits for a pass: it is
 /// asked again as the grant is redeemed, and refused with the grant kept.
 #[test]
