@@ -471,7 +471,7 @@ test.describe("Pay", () => {
 
   // The coins change before the approval is asked for, or between it and the signature: the call before that step
   // is held (a held call has read the world already).
-  for (const [when, held, grants] of [["approved", "draft_set_change", 0], ["signed", "authorize", 1]] as const)
+  for (const [when, held, grants, asked] of [["approved", "draft_set_change", 0, []], ["signed", "authorize", 1, ["draft_prepare"]]] as const)
     test(`a payment less its fee is not ${when} once its payee would get another amount (#2870)`, async ({ page }) => {
       await open(page);
       await fillPayment(page, PAYEE, "0.5");
@@ -488,7 +488,8 @@ test.describe("Pay", () => {
       await release.evaluate((go) => go());
       await expect(page.getByTestId("pay-result-failed")).toBeVisible();
       await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
-      expect(await world(page, (w) => [w.send.handles, Object.keys(w.send.prepared).length])).toEqual([0, 0]);
+      // Refused, not signed and then abandoned.
+      expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_prepare" || c === "draft_abandon"))).toEqual(asked);
       await page.getByTestId("pay-result-review").click();
       await expect(page.getByTestId("pay-confirm")).toBeVisible();
       await sendWithPassphrase(page);
