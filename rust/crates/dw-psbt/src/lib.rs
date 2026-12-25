@@ -24,6 +24,7 @@ use std::collections::BTreeMap;
 use base64::Engine as _;
 use dashcore::blockdata::script::{Builder, PushBytesBuf, ScriptBuf};
 use dashcore::blockdata::transaction::Transaction;
+use dashcore::consensus::{deserialize, serialize};
 use dashcore::crypto::ecdsa::{self, EcdsaPublicKey};
 use dashcore::sighash::{EcdsaSighashType, SighashCache};
 use dashcore::{Address, Network, PubkeyHash, Txid};
@@ -84,7 +85,8 @@ pub fn parse(data: &[u8]) -> Result<PartiallySignedTransaction, PsbtError> {
 }
 
 /// Dash Core refuses a PSBT whose `non_witness_utxo` is not the transaction
-/// the input spends.
+/// the input spends. One that does not read back the same from its own bytes is
+/// refused too: the PSBT saved here would not be the one opened.
 fn check_utxos(psbt: &PartiallySignedTransaction) -> Result<(), PsbtError> {
     for (index, (txin, input)) in psbt.unsigned_tx.input.iter().zip(&psbt.inputs).enumerate() {
         if let Some(prev) = &input.non_witness_utxo {
@@ -93,6 +95,11 @@ fn check_utxos(psbt: &PartiallySignedTransaction) -> Result<(), PsbtError> {
                 || prev.output.len() <= txin.previous_output.vout as usize
             {
                 return Err(PsbtError::UtxoMismatch { index, txid });
+            }
+            if deserialize::<Transaction>(&serialize(prev)).ok().as_ref() != Some(prev) {
+                return Err(PsbtError::Invalid(format!(
+                    "input {index}: previous transaction {txid} does not read back the same from its bytes"
+                )));
             }
         }
     }

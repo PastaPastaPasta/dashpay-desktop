@@ -33,8 +33,8 @@ test("stopped mixing: From, Available and Max agree, and a payment above the pla
   const available = digits(await page.getByTestId("pay-available").innerText());
   const shown = digits(await from.innerText());
   expect(shown).toBe(available);
-  expect(max).toBeLessThanOrEqual(available);
-  expect(available - max).toBeLessThan(10_000);
+  // Both read cut down to two decimals.
+  expect(Math.floor(max / 1_000_000) * 1_000_000).toBe(available);
   const plain = await plainCoins(page);
   expect(max).toBeGreaterThan(plain);
   await expect(page.getByTestId("pay-continue")).toBeEnabled();

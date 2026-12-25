@@ -39,6 +39,15 @@ const SHEETS: Case[] = [
   { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
+  {
+    name: "shielded-paid",
+    open: async (p) => {
+      await p.waitForFunction(() => !!window.__dwFixture?.world);
+      await p.evaluate(() => void window.__dwFixture!.world.pending.shielded!.activity.unshift({ id: "sh-paid", kind: "spend", direction: "out", credits: "123456789012345", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: Math.floor(Date.now() / 1000) }));
+      await p.getByTestId("tab-activity").tap();
+      await p.getByText("Paid from Shielded").first().waitFor();
+    },
+  },
   { name: "invitation", scenario: "dashpay-no-identity", open: async (p) => void (await navigate(p, "joinDashPay"), await p.getByTestId("join-invitation").tap(), await p.getByTestId("claim-paste-field").waitFor()) },
   { name: "wipe", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-wipe").tap(), await p.getByTestId("settings-wipe-keeps").waitFor()) },
   { name: "remove-wallet", scenario: "two-wallets", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },

@@ -2,7 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { t } from "../i18n";
 import type { Balances, CoinJoinStatus } from "../api/generated/types";
 import type { ListArrival } from "../components/emptyStates";
-import { compact, masked } from "./amount";
+import { exact, masked } from "./amount";
 import {
   bandLayout,
   breakdownRows,
@@ -257,8 +257,8 @@ describe("Home's breakdown rows", () => {
 
 describe("the hero's digits", () => {
   it("keeps two decimals at full size and the rest smaller, without rounding", () => {
-    expect(heroDigits(compact(3_204_698_287, false))).toEqual({ major: "32.04", minor: "698287" });
-    expect(heroDigits(compact(125_000_000, false))).toEqual({ major: "1.25", minor: "" });
+    expect(heroDigits(exact(3_204_698_287, false))).toEqual({ major: "32.04", minor: "698287" });
+    expect(heroDigits(exact(125_000_000, false))).toEqual({ major: "1.25", minor: "" });
     // Significant digits only past the second decimal: one size whole, never a large "−0.00".
     expect(heroDigits("-0.00100226")).toEqual({ major: "-0.00100226", minor: "" });
     expect(heroDigits("−0.00100226")).toEqual({ major: "−0.00100226", minor: "" });
@@ -272,17 +272,17 @@ describe("the hero's digits", () => {
     expect(phoneDigits("1.25000000")).toEqual({ major: "1.25", minor: "" });
     expect(phoneDigits("32.04698287")).toEqual({ major: "32.04", minor: "698287" });
     expect(phoneDigits("-0.00000226")).toEqual({ major: "-0.00000226", minor: "" });
-    expect(heroDigits(compact(100_000_001, false))).toEqual({ major: "1.00", minor: "000001" });
-    expect(heroDigits(compact(0, false))).toEqual({ major: "0.00", minor: "" });
+    expect(heroDigits(exact(100_000_001, false))).toEqual({ major: "1.00", minor: "000001" });
+    expect(heroDigits(exact(0, false))).toEqual({ major: "0.00", minor: "" });
   });
 
   it("joins back into the exact amount in every unit, and leaves discreet and duffs alone", () => {
     for (const unit of ["DASH", "mDASH", "uDASH", "duffs"] as const) {
-      const text = compact(123_456_789_012, false, unit);
+      const text = exact(123_456_789_012, false, unit);
       const { major, minor } = heroDigits(text);
       expect(major + minor).toBe(text);
     }
-    expect(heroDigits(compact(123_456_789_012, false, "duffs")).minor).toBe("");
+    expect(heroDigits(exact(123_456_789_012, false, "duffs")).minor).toBe("");
     expect(heroDigits(masked())).toEqual({ major: masked(), minor: "" });
   });
 });
@@ -302,6 +302,12 @@ describe("the line above Home's balance", () => {
     expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: null }, null, now)).toBe(now);
     expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: null }, now - 5_000, now)).toBe(now - 5_000);
     expect(noPeersSince({ running: true, connectedPeers: 0, secondsSinceProgress: 90 }, null, now)! + NO_PEERS_MS).toBeLessThan(now);
+  });
+
+  it("says the stored blocks are checked while the start reads through them, not that the sync stopped", () => {
+    for (const b of [core, null]) for (const arrival of ["starting", "stopped"] as const) expect(line(b, arrival, false, { checking: true })).toBe(HERO_SYNC.checking);
+    expect(line(core, "stopped", false, { checking: true, offline: true })).toBe(HERO_SYNC.offline);
+    expect(line(core, "stopped", false)).toBe(HERO_SYNC.stopped);
   });
 
   it("is empty only when this wallet is scanned to the tip", () => {

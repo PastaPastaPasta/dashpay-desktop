@@ -10,6 +10,7 @@ import { percentText } from "./sync";
 const caughtUp: SyncStatus = {
   running: true,
   phases: [{ phase: "headers", currentHeight: 100, targetHeight: 100, done: true }],
+  checking: null,
   scan: null,
   activePhase: null,
   tipHeight: 100,
@@ -336,5 +337,17 @@ describe("the network's row", () => {
     expect(row(coreItem({ ...caughtUp, caughtUp: false }))).toBe("Syncing…");
     expect(row(coreItem({ ...caughtUp, running: false }))).toBe("Not syncing");
     expect(row(coreItem(undefined))).toBe("Waiting");
+  });
+});
+
+describe("a start that reads through the stored blocks first", () => {
+  const checking = (percent: number | null): SyncStatus => ({ ...caughtUp, running: false, caughtUp: false, checking: { percent } });
+  it("says so with how far it is, not that nothing syncs", () => {
+    expect(bar(null, null, checking(43))).toEqual({ text: "Checking stored blocks…", percent: 43, button: "syncing" });
+    expect(coreItem(checking(43)).state).toBe("syncing");
+    expect(bar(null, null, checking(null))).toEqual({ text: "Checking stored blocks…", percent: null, button: "syncing" });
+  });
+  it("is over once the sync runs or is stopped", () => {
+    expect(bar(null, null, { ...caughtUp, running: false, caughtUp: false })).toEqual({ text: "Not syncing", percent: null, button: "offline" });
   });
 });

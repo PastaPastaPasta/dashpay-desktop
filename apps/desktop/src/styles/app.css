@@ -981,7 +981,7 @@ select.verbatim,
   min-width: 0;
 }
 
-.status-text {
+.status-state {
   overflow: hidden;
   text-overflow: ellipsis;
 }
