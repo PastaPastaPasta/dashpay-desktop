@@ -9,7 +9,7 @@ import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
-import { bulkSelectable, notPayable, notSelectable, outpointKey } from "../screens/pay/model";
+import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, coinStatus, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
 import { AmountText, drawsGlyph } from "./basics";
 
@@ -31,8 +31,8 @@ interface Props {
   onToggle: (key: string, on: boolean) => void;
   sort?: { column: CoinSortColumn; ascending: boolean; onSort: (column: CoinSortColumn) => void };
   detail?: CoinTableDetail;
-  /** A payment chooses from the list: a coin it would refuse can't be ticked. */
-  paying?: boolean;
+  /** Why the list can't take a coin, which then can't be ticked: what the payment that chooses from it refuses. */
+  why?: (u: Utxo) => string | null;
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(formatLocale(undefined), { dateStyle: "short", timeStyle: "short" }));
@@ -157,20 +157,20 @@ const coinPhoneDate = (u: Utxo): ReactNode => {
   );
 };
 
-function CoinCheck({ u, shown, selected, onToggle, paying }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void; paying: boolean }) {
+function CoinCheck({ u, shown, selected, onToggle, why }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void; why: (u: Utxo) => string | null }) {
   const t = useT();
   const heldId = useId();
   const key = outpointKey(u.outpoint);
-  const why = paying ? notPayable(u) : notSelectable(u);
+  const reason = why(u);
   const on = selected.has(key);
-  const held = u.pendingUnproven && !(paying && u.coinjoinAccount) ? t("components.coins.pendingUnproven.text") : null;
+  const held = u.pendingUnproven && reason === notSelectable(u) ? t("components.coins.pendingUnproven.text") : null;
   return (
     <>
       <input
         type="checkbox"
         aria-label={t("components.coins.use", { amount: shown.exact(u.amount), unit: shown.name, party: u.label || shortAddress(u.address) })}
         checked={on}
-        disabled={why !== null && !on}
+        disabled={reason !== null && !on}
         aria-describedby={held ? heldId : undefined}
         onChange={(e) => onToggle(key, e.target.checked)}
       />
@@ -235,7 +235,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
   );
 }
 
-export function CoinTable({ coins, shown, selected, onToggle, sort, detail, paying = false }: Props) {
+export function CoinTable({ coins, shown, selected, onToggle, sort, detail, why = notSelectable }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.exact(u.amount)}</bdi>;
@@ -251,16 +251,16 @@ export function CoinTable({ coins, shown, selected, onToggle, sort, detail, payi
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
     </span>
   );
-  const heldText = (u: Utxo) => (paying && u.coinjoinAccount ? undefined : u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
+  const heldText = (u: Utxo) => (why(u) !== notSelectable(u) ? undefined : u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && why(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
     header: t("components.coins.select"),
     headerHidden: true,
-    cell: (u) => <CoinCheck u={u} shown={shown} selected={selected} onToggle={onToggle} paying={paying} />,
+    cell: (u) => <CoinCheck u={u} shown={shown} selected={selected} onToggle={onToggle} why={why} />,
     phone: "lead",
   };
   const conf: DataColumn<Utxo> = { id: "confirmations", header: t("tools.coins.columns.confirmations"), numeric: true, cell: (u) => u.confirmations, sortable: true };
-  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: (u) => coinStatus(u, paying), cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
+  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: (u) => coinStatus(u, why), cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,

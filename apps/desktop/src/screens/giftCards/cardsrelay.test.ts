@@ -27,6 +27,7 @@ const listing = (over: Partial<CardsRelayMerchant>): CardsRelayMerchant => ({
   hasLogo: false,
   delayed: false,
   range: false,
+  shielded: true,
   countries: ["US"],
   terms: null,
   instructions: null,
@@ -42,6 +43,7 @@ const order = (over: Partial<CardsRelayOrder>): CardsRelayOrder => ({
   discountBps: 70,
   status: "unpaid",
   reason: null,
+  network: "core",
   invoice: null,
   txid: null,
   paymentUnknown: false,
@@ -115,7 +117,7 @@ describe("CardsRelay in the merchant list", () => {
     const premium = listing({ id: "cr-2-fixed", values: [2500], discountBps: -150 });
     const offers = pickOffersForAmount(2500, [], null, null, { ctx: false, piggy: false, cardsrelay: true }, null, [premium, fixed]);
     expect(offers).toEqual([
-      { provider: "cardsrelay", merchantId: "cr-1-fixed", discountBps: 70, paymentCents: 2483, instantDelivery: true, signedIn: true },
+      { provider: "cardsrelay", merchantId: "cr-1-fixed", shielded: true, discountBps: 70, paymentCents: 2483, instantDelivery: true, signedIn: true },
     ]);
     const only = pickOffersForAmount(2500, [], null, null, { ctx: false, piggy: false }, null, [premium]);
     expect(only[0]).toMatchObject({ discountBps: -150, paymentCents: 2538, signedIn: false });

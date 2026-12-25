@@ -18,7 +18,7 @@ export interface TransferState {
 const SYNCING = "Shielded is still syncing. Try again when it finishes.";
 /** Dash wallet → Platform reads its quote only on Continue (and Max): its fee line while typing. */
 export const FEE_ON_NEXT_STEP = "Fee shown on the next step";
-const FEE = /^Fee about .* · You receive about /;
+const FEE = /^Fee (?:about|up to) .* · You receive about /;
 
 /** The fixture's calls of `command` so far. */
 export const callsOf = (page: Page, command: string) => page.evaluate((c) => window.__dwFixture!.calls.filter((x) => x === c).length, command);
@@ -871,7 +871,7 @@ export const TRANSFER_STATES: TransferState[] = [
       // Shielded's own balance until an amount is typed.
       await expect(received).toHaveText(/^1\.25\d* tDASH$/);
       await page.getByTestId("transfer-amount").fill("0.1");
-      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee about \S*<0\.0001\S* tDASH\S* · You receive about 0\.1/);
+      await expect(page.getByTestId("transfer-fee")).toHaveText(/^Fee up to \S*<0\.0001\S* tDASH\S* · You receive about 0\.1/);
       await expect(received).toHaveText("+0.10 tDASH");
       await expect(page.getByTestId("transfer-continue")).toBeEnabled();
     },
@@ -898,8 +898,8 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-continue").click();
       await view(page, "platformToShielded", "steps");
       // Taken less the fees is what arrives, exactly.
-      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10002 tDASH");
-      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00002 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10006 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00006 tDASH");
       await expect(page.getByTestId("platform-shield-quote-receive")).toHaveText("0.10 tDASH");
       await expect(page.getByTestId("platform-shield-go")).toBeEnabled();
     },

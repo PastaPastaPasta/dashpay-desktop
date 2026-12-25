@@ -244,16 +244,14 @@ it("shows a send's outside address in full, never cut, and copies it", async () 
   expect(writeText).toHaveBeenCalledExactlyOnceWith(to);
 });
 
-it("labels a Platform to Shielded fee and total as estimates, the Total unmarked: Platform may take more", () => {
+it("labels a Platform to Shielded fee and total as approval limits", () => {
   const flow = new PlatformShieldFlow(b as never, walletId);
   flow.step = "confirm";
   flow.quote = { credits: "100000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "106000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000000" } };
   const html = renderWith(b, createElement(PlatformShieldBody, { flow, walletId, network }));
   addsUp(html, "platform-shield-quote", shownDuffs);
-  expect(rows(html, "platform-shield-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Total, about"]);
-  // Platform meters its fee with no cap: the Total is no figure a confirmation may repeat as what it binds.
-  expect(html).not.toContain("review-summary-total");
-  expect(html).toContain('class="detail-row review-summary-sum"');
+  expect(rows(html, "platform-shield-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, up to", "Total, up to"]);
+  expect(html).toContain('class="detail-row review-summary-total"');
 });
 
 it("reads a Dash wallet to Platform Max review, with both fees taken from the amount", () => {
@@ -404,7 +402,7 @@ it("takes a whole balance's Total as the balance shown, on each review that take
   // Platform → Shielded at Max: the same Platform balance.
   const shield = new PlatformShieldFlow(b as never, walletId);
   shield.step = "confirm";
-  shield.quote = { credits: "100000000", poolFeeCredits: "2000500", feeReserveCredits: "4000000", debitCredits: "106000500", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000500" } };
+  shield.quote = { credits: "96000000", poolFeeCredits: "2000500", feeReserveCredits: "4000000", debitCredits: "102000500", inputs: [], grant: { maxDuffs: 0, maxCredits: "102000500" } };
   const shieldHtml = renderWith(b, createElement(PlatformShieldBody, { flow: shield, walletId, network }), (c) =>
     c.setQueryData(keys.platformAddresses(walletId), { ...platform, credits: "102000500", movableCredits: "102000500", duffs: 102_000 }));
   value(shieldHtml, "platform-shield-quote-taken", duffs(102_000));

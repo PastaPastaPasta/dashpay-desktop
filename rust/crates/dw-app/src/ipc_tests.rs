@@ -2596,7 +2596,7 @@ fn a_refused_close_keeps_the_active_session() {
 /// A launch on mainnet with no network flag (so not pinned) and no SPV. The
 /// windows' sessions open with unreachable local endpoints (a test seam): a
 /// test reaches no public DAPI or quorum service.
-fn launched_on_mainnet() -> Demo {
+pub(crate) fn launched_on_mainnet() -> Demo {
     launched_on_mainnet_with_sync(Some(false))
 }
 

@@ -412,6 +412,25 @@ describe("fixture send engine", () => {
     expect(await cmd.draftPrepare(d, small.id).catch((e) => e)).toMatchObject({ code: "send.grant_invalid" });
   });
 
+  it("the change of a mixed coin on an ordinary account is an ordinary coin, and pays again", async () => {
+    const w = fixture.world.wallets[0];
+    const coin = w.coins.find((u) => u.confirmations > 0 && u.spendable && u.amount > 100_000_000)!;
+    Object.assign(coin, { coinjoinDenominated: true, coinjoinRounds: 4 });
+    fixture.world.coinjoin.restoredOutpoints = [`${coin.outpoint.txid}:${coin.outpoint.vout}`];
+    const send = async (from: OutPoint, amount: number) => {
+      const d = await draftFor(pay(amount));
+      await cmd.draftSetSource(d, { kind: "outpoints", outpoints: [from] });
+      const est = await cmd.draftEstimate(d);
+      const grant = await cmd.authorize({ kind: "payment", maxDuffs: est.totalSent + est.fee, to: { kind: "draft", draft: d } }, W, PASS);
+      return (await cmd.draftBroadcast(d, (await cmd.draftPrepare(d, grant.id)).handle)).txid;
+    };
+    const txid = await send(coin.outpoint, 50_000_000);
+    const listed = await cmd.utxos(W, { includeLocked: true, fullyMixedOnly: false, minConfirmations: null });
+    const change = listed.find((u) => u.outpoint.txid === txid)!;
+    expect(change).toMatchObject({ isChange: true, coinjoinDenominated: false, coinjoinRounds: null });
+    await expect(send(change.outpoint, 1_000_000)).resolves.toBeTruthy();
+  });
+
   it("reserves the inputs, broadcasts, adds the row and moves the balance", async () => {
     const seen: AppEvent[] = [];
     await listen<AppEvent>(cmd.ENGINE_EVENT, (e) => seen.push(e.payload));

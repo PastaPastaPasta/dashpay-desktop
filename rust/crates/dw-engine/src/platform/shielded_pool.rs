@@ -2762,6 +2762,18 @@ pub(crate) async fn send(
     // Before the grant, so a refusal keeps it; `spend` quotes again under
     // the hold.
     send_quote(lib, to, credits).await?;
+    let _paying = match options.invoice {
+        Some(invoice) => {
+            if let Err(why) = super::shielded_invoice::payable(session, invoice).await {
+                tracing::warn!(wallet_id = %wallet, %why, "a shielded invoice payment was not started");
+                return Err(ShieldedError::SpendRefused);
+            }
+            Some(super::shielded_invoice::InvoiceSlot::set(
+                session, wallet, invoice,
+            ))
+        }
+        None => None,
+    };
     let of = (credits, Quoting::Send(to.trim()));
     let to = To::Shielded(address, to.trim().to_owned());
     let payee = (options.tip).map(|payee| PayeeSlot::set(session, wallet, payee));
@@ -5214,6 +5226,7 @@ impl ShieldedDispatch for EngineDispatch {
             )
         {
             clear_dispatch_activity(&session, wallet, st_hash).await;
+            super::shielded_invoice::unbind(&session, wallet, st_hash).await;
             if let Err(e) = super::shielded_unsent::clear_started(&session, wallet, st_hash).await {
                 tracing::warn!(wallet_id = %wallet, error = %e, "a refused shielded spend's start mark was not removed");
             }
@@ -5529,6 +5542,12 @@ impl EngineDispatch {
                 .map_err(refused)?;
             (keep_row(&session, wallet, activity).await)
                 .map_err(|e| refused(format!("the spend's Activity row was not kept: {e}")))?;
+        }
+        // Before the artifact, so no payment of an invoice leaves without its
+        // binding.
+        if kind == ArtifactKind::Transfer {
+            (super::shielded_invoice::bind(&session, wallet, payload.st_hash).await)
+                .map_err(refused)?;
         }
         if matches!(payload.kind, ShieldedDispatchKind::Transfer) {
             keep_payee(&session, wallet, payload.activity_id).await;
@@ -7541,7 +7560,7 @@ fn freed_unknown(artifact: &dw_appdb::dispatch::ShieldedArtifact) -> bool {
 
 /// [`spend_outcome`] of a spend the engine dispatched, which reads its row
 /// and writes nothing.
-fn read_outcome<S: ShieldedStore>(
+pub(super) fn read_outcome<S: ShieldedStore>(
     store: &S,
     subwallet: SubwalletId,
     artifact: &dw_appdb::dispatch::ShieldedArtifact,

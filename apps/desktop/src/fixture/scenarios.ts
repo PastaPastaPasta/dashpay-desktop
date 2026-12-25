@@ -273,6 +273,8 @@ export interface World {
   swapOrders?: Record<string, DexOrder[]>;
   /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
   cardsrelayPriceChanged?: boolean;
+  /** A CardsRelay order asks for another amount from this read on: the page's, or the engine's at Send. */
+  cardsrelayRepriceAt?: "details" | "pay";
   /** CardsRelay's listings now save this much less, in basis points, than when Stores read them (giftCards.ts). */
   cardsrelayDearerBps?: number;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */

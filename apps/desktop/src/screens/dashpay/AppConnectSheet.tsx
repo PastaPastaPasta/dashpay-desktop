@@ -11,6 +11,7 @@ import { hasCode } from "../../api/backend";
 import { useBackend } from "../../api/queries";
 import { resetAppConnectQueries } from "../../app/retryQueries";
 import { useVaultLockGuard } from "../../app/vaultLockGuard";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { CopyIconButton } from "../../components/copy";
 import { CopyValue } from "../../components/detail";
@@ -207,6 +208,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
   const shown = useDisplay(network);
   const amount = (duffs: number) => `${shown.exact(duffs)} ${shown.name}`;
   const id = useId();
+  const keysFirst = useKeysFirst(flow.walletId);
   const sheet = flow.sheet!;
   const limitProblem = flow.limitValid() ? null : t("dashpay.connect.limitInvalid", { max: limitText(sheet.maxFundingLimit) });
   const expiryProblem = flow.expiryProblem(backend.locale);
@@ -371,7 +373,7 @@ function SheetStep({ flow, network }: { flow: ConnectFlow; network: NetworkInfo 
         <DashButton variant="tintedGray" size="large" type="button" data-testid="connect-deny" disabled={flow.busy} onClick={() => void flow.deny()}>
           {t("dashpay.connect.deny")}
         </DashButton>
-        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" arm disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null}>
+        <DashButton variant="filledBlue" size="large" type="submit" data-testid="connect-approve" arm disabled={flow.busy || flow.quoting || flow.quote === null || limitProblem !== null || expiryProblem !== null || keysFirst !== null} why={keysFirst}>
           {t("dashpay.connect.approve")}
         </DashButton>
       </div>
