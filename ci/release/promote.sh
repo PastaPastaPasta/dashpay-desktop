@@ -131,6 +131,17 @@ versions_before() {
   echo "newest ${newest:-nothing}, taken back ${back:-nothing}" | tr '\n' ' ' | sed 's/ $//'
 }
 
+# versions_after: the same, after the write. One answer that did not change can be from before the change, so it takes three.
+versions_after() {
+  local n now
+  for n in 1 2 3; do
+    [[ $n == 1 ]] || sleep "${DW_RETRY_SECONDS:-3}"
+    now=$(versions_before) || return 1
+    [[ "$now" == "$before" ]] || break
+  done
+  echo "$now"
+}
+
 is_taken_back() { # reads the release again
   release "$tag" > "$work/release.json" || die "cannot read the published release $tag"
   [[ "$(page_of < "$work/release.json")" == taken-back && "$(jq .prerelease "$work/release.json")" == true ]] && has_title_mark < "$work/release.json"
@@ -196,12 +207,12 @@ if [[ "$(jq .prerelease "$work/release.json")" == false ]]; then
   exit 0
 fi
 baseline=$(baseline_of "$tag")
+before=$(versions_before)
 "$here/promotion-gate.sh" --tag "$tag" --repo "$repo" --record "$work/record.md" || die "$tag stays a pre-release"
 # The gate takes a while. What can change by a click is asked once more, right before the write, and the page last of all.
 require_no_hold
 require_newer "$tag"
 # The gate compared the wallet's formats with those versions. Another one can need the day's wait.
-before=$(versions_before)
 now=$(baseline_of "$tag")
 [[ "$now" == "$baseline" ]] || die "the versions to compare with changed from '$baseline' to '$now' while the gate ran; run this again"
 release "$tag" > "$work/release.json" || die "cannot read the release $tag"
@@ -213,11 +224,11 @@ failed=0
 edit "$(jq .id "$work/release.json")" --rawfile body "$work/page.md" '{prerelease: false, make_latest: "true", body: $body}' || failed=1
 # A write can be done although it was answered with an error.
 ((!failed)) || release "$tag" > "$work/edited.json" || die "the promotion failed, and $tag cannot be read; run this again"
-# Another version can come out or be taken back between those checks and the write, and GitHub cannot make a write depend on
-# that. So this looks again, and when the formats were compared with other versions, or nobody can tell, the page is again that
-# of a version under test.
+# Another version can come out or be taken back right before the write, and GitHub cannot make a write depend on that. So this
+# looks again, and when the formats were compared with other versions, or nobody can tell, the page is again that of a version
+# under test.
 if ! has_title_mark < "$work/edited.json" && [[ "$(jq .prerelease "$work/edited.json")" == false ]]; then
-  after=$(versions_before) || after=unknown
+  after=$(versions_after) || after=unknown
   if [[ "$after" != "$before" ]]; then
     jq -j '.body // ""' "$work/release.json" > "$work/tested.md"
     insist edit "$(jq .id "$work/release.json")" --rawfile old "$work/tested.md" '{prerelease: true, make_latest: "false", body: $old}' ||

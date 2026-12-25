@@ -351,6 +351,13 @@ two_at_once() {
   good; MEANWHILE_CALL=9999 FAIL_READ="releases --paginate" FAIL_FROM=$((at + 1)) promote v1.0.1
   check "two at once: when nobody can tell whether another version changed, it is under test again" \
     '[[ $rc -ne 0 && $(latest) == v1.0.0 && $(rel v1.0.1 .prerelease) == true ]] && rel v1.0.1 .body | grep -q "Pre-release under test"'
+  two; MEANWHILE_CALL=0 promote v1.1.0; at=$(cat "$FAKE/write-call")
+  for old in 1 2 5; do # v1.0.1 came out, and GitHub still answers from before that
+    two; echo "cp '$FAKE/state.json' '$FAKE/before.json'; echo $old > '$FAKE/stale-reads'; jq '(.releases[] | select(.tag_name == \"v1.0.1\")) |= (.prerelease = false | .body = \"\")' '$FAKE/before.json' > '$FAKE/state.json'" > "$FAKE/meanwhile"
+    MEANWHILE_CALL=$((at + 1)) STALE=0 promote v1.1.0
+    check "two at once: $old old answers do not hide a version that came out right before the write" \
+      '[[ -e "$FAKE/meanwhile-done" && $rc -ne 0 && $(latest) == v1.0.1 && $(rel v1.1.0 .prerelease) == true ]] && refused "to '"'newest v1.0.1"'"'
+  done
   two; promote v1.0.1; promote v1.1.0; set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id)'; promote v1.1.0
   check "repair: a released version is made Latest again when an older one is" '[[ $rc -eq 0 && $(latest) == v1.1.0 ]]'
   set_state '.latest = (.releases[] | select(.tag_name == "v1.0.1") | .id) | .issues["release-hold"] = [{number: 5}]'; promote v1.1.0
