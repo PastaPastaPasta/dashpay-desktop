@@ -872,8 +872,8 @@ PIN limit's lock. All of it must hold, and whatever can't be read means the reco
   do it by hand, as where a phrase is backed up: first the way that deletes nothing, the phrase of
   another wallet, then deleting the app and what that removes.
 
-**Order.** The phone's prompt; the new secret sealed under the PIN, its slot pending and read back; the old
-file copied to `vault.dwv.replaced-<time>` (a name in use is never written over), the copy and its name
+**Order.** The phone's prompt; the new secret sealed under the PIN, its slot pending and read back; a full lock
+of a vault that goes on mixing, and every wallet's mixing stopped; the old file copied to `vault.dwv.replaced-<time>` (a name in use is never written over), the copy and its name
 synced to disk; the new file renamed
 into place; the slot committed. The vault file changes only at that rename. What stops before it leaves
 the file and the old slot as they were; a write in doubt is settled at the next start, as a restore's is.
@@ -891,8 +891,8 @@ and fails when one is added without a decision.
 masternode key added by hand is one). A forgotten PIN on it has no phrase to restore with: the app says
 to install it again.
 
-**Wipe** on a phone deletes the kept copies too, last and only once its credential is right: whatever
-else fails leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. The app has no way to open a copy on a phone. A
+**Wipe** on a phone deletes the kept copies too, last and only once its credential is right: what fails
+before that leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. The app has no way to open a copy on a phone. A
 computer keeps its copies, which open with their old passphrase.
 
 ### Flows

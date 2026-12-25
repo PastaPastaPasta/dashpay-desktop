@@ -3899,7 +3899,11 @@ impl Vault {
         if old.slot_p.is_none() {
             return Err(VaultError::NotEncrypted);
         }
-        if Self::state_of(&self.inner()) != LockState::Locked {
+        let open = {
+            let inner = self.inner();
+            Self::state_of(&inner) != LockState::Locked || inner.mixing_dek.is_some()
+        };
+        if open {
             return Err(VaultError::InvalidArgument("the vault is open".into()));
         }
         self.replace(writer, old, &pw, &[], 0)

@@ -1012,7 +1012,14 @@ fn a_start_over_leaves_an_empty_vault_and_keeps_every_old_file() {
     assert_eq!(v.status().state, LockState::UnlockedMixingOnly);
     assert!(
         matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
-        "one that still mixes"
+        "one opened for mixing"
+    );
+    v.unlock(PASS, UnlockScope::Full).unwrap();
+    v.lock_for_mixing();
+    assert_eq!(v.status().state, LockState::Locked);
+    assert!(
+        matches!(v.start_over(OTHER), Err(VaultError::InvalidArgument(_))),
+        "one that locked and goes on mixing"
     );
     v.lock();
     let first = fx.raw();

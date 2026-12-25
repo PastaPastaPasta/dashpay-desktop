@@ -794,12 +794,21 @@ impl NetworkSession {
 
     /// Start over (`Vault::start_over`): [`Self::recover_vault`] with no
     /// wallet carried over. The caller has made sure who may ask, and that
-    /// nothing opens the vault any more.
+    /// nothing opens the vault any more. A vault that locked but goes on mixing
+    /// locks first, and every wallet's mixing stops: its keys go.
     pub async fn start_over(
         self: &Arc<Self>,
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let start = self.replace_vault(move |v| v.start_over(&new_passphrase));
+        let start = async {
+            // An open vault is refused below.
+            if self.vault().lock_state() != dw_vault::LockState::Unlocked {
+                self.lock_vault().await?;
+                self.stop_all_mixing().await?;
+            }
+            self.replace_vault(move |v| v.start_over(&new_passphrase))
+                .await
+        };
         self.changing_passphrase(start).await
     }
 

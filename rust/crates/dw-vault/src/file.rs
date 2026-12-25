@@ -357,7 +357,7 @@ pub(crate) fn replaced_copies(dir: &Path) -> u32 {
 
 /// Deletes every replaced copy, then fsyncs the directory. It stops at one that
 /// can't be deleted.
-pub(crate) fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
+fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
     let entries = match std::fs::read_dir(dir) {
         Ok(entries) => entries,
         Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
@@ -387,7 +387,7 @@ pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
         Err(e) => return Err(e.into()),
     };
     if let Err(e) = remove_replaced_copies(dir) {
-        if moved && let Err(back) = std::fs::rename(&aside, &vault) {
+        if moved && let Err(back) = std::fs::rename(&aside, &vault).and_then(|()| sync_dir(dir)) {
             tracing::warn!(error = %back, "the vault file did not go back after a wipe that failed");
         }
         return Err(e);
