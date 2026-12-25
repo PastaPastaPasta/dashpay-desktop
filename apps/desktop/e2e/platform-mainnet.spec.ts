@@ -183,8 +183,8 @@ for (const theme of ["light", "dark"] as const) {
     test("a held move with more on the addresses names the rest", async ({ page }) => {
       const errors = await open(page, "platform-move-held-and-rest", theme, true);
       await openTransfer(page, "platformToCore");
-      await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can only move it on test networks.");
-      await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10000000 DASH, is still yours. This version can only move it on test networks.`);
+      await expect(page.getByTestId("transfer-mainnet-rest")).toHaveText("The rest of your Platform balance, 0.10 DASH, is still yours. This version can only move it on test networks.");
+      await expect(page.getByTestId("transfer-mainnet-exit")).toHaveText(`${EXIT} The rest of your Platform balance, 0.10 DASH, is still yours. This version can only move it on test networks.`);
       // The exit takes the held move's inputs only (0.4, its fee included): the rest stays.
       await expect(page.getByTestId("transfer-amount")).toHaveValue("0.40");
       await shot(page, `${theme}-transfer-held-exit-rest`);

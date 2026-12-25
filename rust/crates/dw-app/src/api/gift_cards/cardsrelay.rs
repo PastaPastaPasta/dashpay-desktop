@@ -17,6 +17,8 @@ use crate::error::AppError;
 
 pub(super) const STAGING: &str = "https://api-staging1.cardsrelay.com/";
 pub(super) const PRODUCTION: &str = "https://api.cardsrelay.com/";
+/// The country of a card that works anywhere.
+pub(super) const GLOBAL: &str = "GLOBAL";
 const CLIENT_ID: &str = "dcg_desktop";
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const MAX_ERROR_RESPONSE: usize = 64 * 1024;
@@ -24,6 +26,7 @@ const MAX_ERROR_RESPONSE: usize = 64 * 1024;
 pub(super) const MAX_CENTS: u32 = 250_000;
 
 pub(super) const ACCESS_REFUSED: &str = "CardsRelay refused access. Sign in again.";
+pub(super) const NOT_OFFERED: &str = "This merchant doesn't sell that amount. Choose another amount.";
 
 /// Why a CardsRelay call failed.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -99,7 +102,7 @@ fn declined(code: &str, fields: &Value, attempts_left: Option<u64>) -> AppError 
             None => fail("The amount is above this card's maximum."),
         },
         "OUT_OF_STOCK" => fail("This card is sold out. Choose another amount."),
-        "DENOMINATION_NOT_OFFERED" => fail("This merchant doesn't sell that amount. Choose another amount."),
+        "DENOMINATION_NOT_OFFERED" => fail(NOT_OFFERED),
         "QUANTITY_ABOVE_LIMIT" | "MIXED_CART_NOT_SUPPORTED" => fail("CardsRelay refused the order details."),
         "DAILY_LIMIT_REACHED" => fail("The daily CardsRelay spending limit is reached. Try again tomorrow."),
         "CRYPTO_UNAVAILABLE" => fail("CardsRelay can't take Dash payments right now. Try again later."),
@@ -135,6 +138,26 @@ fn decimal_units(text: &str, max_whole: usize, decimals: usize) -> Option<u64> {
     }
     let units = whole.parse::<u64>().ok()?.checked_mul(10u64.pow(decimals as u32))?;
     units.checked_add(format!("{fraction:0<decimals$}").parse::<u64>().ok()?)
+}
+
+/// The most characters of a card's terms or instructions the app shows.
+const MAX_LONG_TEXT: usize = 20_000;
+
+/// A long text of the catalogue, its line breaks kept and other control
+/// characters, and those that reorder text, dropped; `None` when it says
+/// nothing.
+fn long_text(value: &Value) -> Option<String> {
+    let reorders = |c: char| matches!(c, '\u{202A}'..='\u{202E}' | '\u{2066}'..='\u{2069}');
+    let raw = value.as_str()?.trim().replace("\r\n", "\n").replace('\r', "\n").replace('\t', " ");
+    let mut kept = raw.chars().filter(|&c| c == '\n' || !(c.is_control() || reorders(c)));
+    let mut text: String = kept.by_ref().take(MAX_LONG_TEXT).collect();
+    if text.trim().is_empty() {
+        return None;
+    }
+    if kept.next().is_some() {
+        text.push('…');
+    }
+    Some(text)
 }
 
 /// A field CardsRelay may send as `null`: read as its default.
@@ -173,6 +196,14 @@ pub(super) struct CatalogEntry {
     pub logo_url: Option<String>,
     #[serde(default)]
     pub currency: Option<String>,
+    #[serde(default)]
+    pub countries: Value,
+    #[serde(default)]
+    pub terms: Value,
+    #[serde(default)]
+    pub terms_url: Value,
+    #[serde(default)]
+    pub redeem_instructions: Value,
     #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
@@ -181,10 +212,48 @@ pub(super) struct CatalogEntry {
     pub delivery: Option<Delivery>,
 }
 
+impl Band {
+    /// The amounts it covers in cents, both included, when they can be read.
+    pub fn cents(&self) -> Option<(u32, u32)> {
+        let cents = |v: &Value| match v {
+            Value::String(text) => fiat_cents(text),
+            Value::Number(n) => fiat_cents(&n.to_string()),
+            _ => None,
+        };
+        Some((cents(&self.min)?, cents(&self.max)?))
+    }
+}
+
 impl CatalogEntry {
     pub fn logo_url(&self) -> Option<Url> {
         self.logo_url.as_deref().and_then(|raw| {
             logo::CARDSRELAY.parse(raw)
+        })
+    }
+
+    /// The countries the card works in: two-letter codes, or `GLOBAL`.
+    pub fn countries(&self) -> Vec<String> {
+        let mut countries: Vec<String> = (self.countries.as_array().into_iter().flatten())
+            .filter_map(Value::as_str)
+            .map(|c| c.trim().to_ascii_uppercase())
+            .filter(|c| c == GLOBAL || (c.len() == 2 && c.bytes().all(|b| b.is_ascii_uppercase())))
+            .collect();
+        countries.sort_unstable();
+        countries.dedup();
+        countries
+    }
+
+    /// The card's terms, else the address of a page with them.
+    pub fn terms(&self) -> Option<String> {
+        let page = || long_text(&self.terms_url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace));
+        long_text(&self.terms).or_else(page)
+    }
+
+    /// How to redeem the card; `None` for the sentence CardsRelay gives a card
+    /// it has no steps for, which only points to the merchant.
+    pub fn instructions(&self) -> Option<String> {
+        long_text(&self.redeem_instructions).filter(|text| {
+            !(text.starts_with("To redeem, follow ") && text.ends_with(" redemption instructions and terms and conditions."))
         })
     }
 
@@ -201,6 +270,10 @@ impl CatalogEntry {
 
 #[derive(Deserialize)]
 pub(super) struct Band {
+    #[serde(default)]
+    pub min: Value,
+    #[serde(default)]
+    pub max: Value,
     pub bps: i64,
 }
 
@@ -297,6 +370,10 @@ pub(super) struct OrderResponse {
 impl OrderResponse {
     pub fn dash_payment_uri(&self) -> Option<&str> {
         self.payment_urls.get("DASH.DASH").map(String::as_str)
+    }
+
+    pub fn states_price(&self) -> bool {
+        self.payment_fiat_amount.as_deref().is_some_and(|raw| !raw.trim().is_empty())
     }
 
     /// The order costs no more than `limit_cents`. An amount CardsRelay leaves
@@ -539,6 +616,31 @@ mod tests {
     }
 
     #[test]
+    fn a_catalogue_entry_gives_its_terms_and_real_instructions() {
+        let entry = |over: Value| -> CatalogEntry {
+            let mut entry = json!({ "id": "x-fixed", "name": "X" });
+            entry.as_object_mut().unwrap().extend(over.as_object().unwrap().clone());
+            serde_json::from_value(entry).unwrap()
+        };
+        let said = entry(json!({ "terms": " One.\r\nTwo.\u{7}\u{202e} ", "redeemInstructions": "1.\tOpen the app.\r2. Enter the code." }));
+        assert_eq!(said.terms().as_deref(), Some("One.\nTwo."));
+        assert_eq!(said.instructions().as_deref(), Some("1. Open the app.\n2. Enter the code."));
+        let pointed = entry(json!({
+            "terms": "", "termsUrl": "https://example.com/terms",
+            "redeemInstructions": "To redeem, follow Adam & Eve's redemption instructions and terms and conditions.",
+        }));
+        assert_eq!(pointed.terms().as_deref(), Some("https://example.com/terms"));
+        assert_eq!(pointed.instructions(), None, "a sentence that gives no steps");
+        let blank = entry(json!({ "terms": "\u{0}  \u{0}", "termsUrl": "https://example.com/terms" }));
+        assert_eq!(blank.terms().as_deref(), Some("https://example.com/terms"), "a blank text gives way to the address");
+        let long = entry(json!({ "terms": "a".repeat(MAX_LONG_TEXT + 1) })).terms().unwrap();
+        assert!(long.ends_with("a…") && long.chars().count() == MAX_LONG_TEXT + 1, "a cut is marked");
+        for odd in [json!({}), json!({ "terms": null, "termsUrl": "javascript:x", "redeemInstructions": 7 })] {
+            assert_eq!((entry(odd.clone()).terms(), entry(odd).instructions()), (None, None));
+        }
+    }
+
+    #[test]
     fn catalog_logos_come_only_from_cardsrelay_hosts() {
         let entry = |url: &str| CatalogEntry {
             id: "x-fixed".into(),
@@ -546,6 +648,10 @@ mod tests {
             mode: None,
             logo_url: Some(url.into()),
             currency: Some("USD".into()),
+            countries: Value::Null,
+            terms: Value::Null,
+            terms_url: Value::Null,
+            redeem_instructions: Value::Null,
             enabled: true,
             savings_percentage: None,
             delivery: None,

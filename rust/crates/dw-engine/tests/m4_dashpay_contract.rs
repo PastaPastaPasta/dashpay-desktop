@@ -456,6 +456,7 @@ const NOT_FACADE: &[&str] = &[
     "users.rs",
     "users_tests.rs",
     "withdrawal.rs",
+    "withdrawal_tests",
     "withdrawal_tests.rs",
 ];
 
@@ -1169,6 +1170,7 @@ fn error_codes_match_the_contract() {
             RegistrationError::QuoteChanged,
             RegistrationError::Refunded,
             RegistrationError::PaymentConsumed,
+            RegistrationError::RegisteredElsewhere,
         ],
         RegistrationError::code,
     );

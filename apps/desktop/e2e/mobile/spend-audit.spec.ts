@@ -46,6 +46,7 @@ test.afterEach(async ({ page }) => {
 });
 
 test("the ResizeObserver loop guard hears a forced loop", async ({ page }) => {
+  test.slow(); // a WebKit just started may draw no frame for many seconds, and no observer runs without one
   await openPhone(page, "funded", "light", "", os());
   await page.evaluate(() => {
     const box = document.createElement("div");
@@ -57,10 +58,9 @@ test("the ResizeObserver loop guard hears a forced loop", async ({ page }) => {
     }).observe(box);
   });
   const seen = resizeLoops.get(page)!;
-  await expect.poll(() => seen.length).toBeGreaterThan(0);
-  await page.waitForTimeout(300);
-  expect(seen.some((m) => m.startsWith("window error: ")), `heard as the window's error event: ${seen.join(" | ")}`).toBe(true);
-  seen.length = 0;
+  await expect.poll(() => seen.join(" | "), { message: "heard as the window's error event", timeout: 60_000 }).toContain("window error: ");
+  // These were forced: the check after the test gets a list of its own, which none that comes late is added to.
+  resizeLoops.set(page, []);
 });
 
 async function phone(page: Page, scenario = "funded", extra = "&network=mainnet") {
@@ -586,6 +586,29 @@ test("B-74: a paid card's copy icons take a phone's tap", async ({ page }) => {
   await page.getByTestId("gift-order-details-sheet").waitFor();
   await settle(page);
   await expectTapRoomOn(page, page.locator(".gift-order-details-body .copy-button"), "Details' copy icons");
+});
+
+test("right to left, a store's Latin name reads in its own order as the sheet's title", async ({ page }) => {
+  // On one line: a wrapped name could hide words that changed places.
+  await storesAll(page, "&network=mainnet&lang=ar");
+  await page.getByTestId("explore-merchant-row").filter({ hasText: "Bean & Barrel Coffee" }).first().tap();
+  const title = page.getByTestId("explore-merchant-sheet").locator(".sheet-title");
+  await expect(title).toHaveText("Bean & Barrel Coffee");
+  const words = await title.evaluate((h) => {
+    const walk = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+    const out: { word: string; left: number; top: number }[] = [];
+    for (let n = walk.nextNode(); n; n = walk.nextNode())
+      for (const m of n.textContent!.matchAll(/\w+/g)) {
+        const range = document.createRange();
+        range.setStart(n, m.index);
+        range.setEnd(n, m.index + m[0].length);
+        const r = range.getBoundingClientRect();
+        out.push({ word: m[0], left: r.left, top: Math.round(r.top / 8) });
+      }
+    return out.sort((a, b) => a.top - b.top || a.left - b.left).map((w) => w.word);
+  });
+  expect(words).toEqual(["Bean", "Barrel", "Coffee"]);
+  expect(new Set(await title.evaluate((h) => { const r = document.createRange(); r.selectNodeContents(h); return [...r.getClientRects()].map((x) => Math.round(x.top / 8)); })).size, "one line").toBe(1);
 });
 
 test("B-75: right to left, Stores' chevrons point to the row's end and a place's address reads in its own order", async ({ page }) => {

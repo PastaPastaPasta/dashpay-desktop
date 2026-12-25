@@ -441,7 +441,12 @@ export type BitrefillOrder = { id: string, merchantId: string, merchantName: str
 /**
  * True when the wallet could not read whether this order already has a recorded payment.
  */
-paymentUnknown: boolean, createdAt: number, expiresAt: number, };
+paymentUnknown: boolean,
+/**
+ * The country the card works in; `None` when Bitrefill didn't say, or
+ * for an order an earlier version kept.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type BitrefillOrderDetails = { order: BitrefillOrder,
 /**
@@ -505,15 +510,34 @@ redeemChallenge: string | null, barcodeValue: string | null,
 barcodeFormat: string | null, };
 
 /**
- * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
- * and `max` come with a merchant's details. `discount_bps` is the lowest
- * saving of its amounts, negative for a card sold above face value.
+ * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+ * `max` and `savings` come with a merchant's details. `discount_bps` is the
+ * lowest saving of its amounts, negative for a card sold above face value.
  */
-export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean,
+export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
+/**
+ * Each amount's own saving, smallest amounts first: every value's, or
+ * the whole range's in parts that don't overlap.
+ */
+savings: Array<CardsRelaySaving>, hasLogo: boolean,
 /**
  * The card is issued a little after payment, not at once.
  */
-delayed: boolean, range: boolean, };
+delayed: boolean, range: boolean,
+/**
+ * The countries the card works in, as two-letter codes; `GLOBAL` for
+ * any. Empty when CardsRelay doesn't say.
+ */
+countries: Array<string>,
+/**
+ * The card's terms, or the address of a page with them; only with a
+ * merchant's details, as `instructions`.
+ */
+terms: string | null,
+/**
+ * How to redeem the card.
+ */
+instructions: string | null, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -527,7 +551,12 @@ paymentCents: number | null, discountBps: number | null, status: CardsRelayOrder
 /**
  * Where CardsRelay sends any refund of this order.
  */
-refundAddress: string | null, createdAt: number, expiresAt: number, };
+refundAddress: string | null,
+/**
+ * The country the card works in, or `GLOBAL` for any; `None` when
+ * CardsRelay didn't say.
+ */
+country: string | null, createdAt: number, expiresAt: number, };
 
 export type CardsRelayOrderDetails = { order: CardsRelayOrder, invoiceVerifiable: boolean,
 /**
@@ -555,6 +584,12 @@ sent: boolean, txid: string | null, duffs: number | null, address: string | null
  * For a partial refund, how many of the cards ordered it covers.
  */
 cards: number | null, };
+
+/**
+ * What a CardsRelay listing saves on the amounts from `min` to `max`, both
+ * included, in US cents; negative above face value.
+ */
+export type CardsRelaySaving = { min: number, max: number, discountBps: number, };
 
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
@@ -845,7 +880,7 @@ export type CollateralStateName = { "kind": "known", outpoint: string, } | { "ki
 /**
  * `CompatFailure`: a Dash Core file or export failed.
  */
-export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
+export type CompatCode = "compat.file_unreadable" | "compat.unsupported_format" | "compat.corrupt" | "compat.passphrase_required" | "compat.wrong_passphrase" | "compat.no_hd_chain" | "compat.network_mismatch" | "compat.invalid_key_material" | "compat.watch_only" | "compat.destination_unwritable" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.not_flushed";
 
 export type ConnectBinding = { index: number, primary: boolean, level: ConnectLevel, scope: ConnectScope, tokenCost: ConnectTokenCost, };
 
@@ -1427,6 +1462,15 @@ platformEnabled: boolean,
  */
 addresses: AddressSync, };
 
+/**
+ * The stored chain data is read through before the sync runs.
+ */
+export type DataCheckStatus = {
+/**
+ * `null` for a check that says nothing of its way.
+ */
+percent: number | null, };
+
 export type DeadReasonName = "inputs_spent" | "delisted" | "abandoned";
 
 /**
@@ -1470,6 +1514,11 @@ maps: boolean,
  * browses (a computer).
  */
 fileManager: boolean,
+/**
+ * `choose_file_path` and `open_file` hand back a file the app can read
+ * (a phone's copy of the document picked). Absent on a computer.
+ */
+filePicker?: boolean,
 /**
  * The app can start with the user's session.
  */
@@ -1537,7 +1586,12 @@ textScale?: number,
  * What the phone's biometric reads (iOS: Face ID or Touch ID), where the
  * shell knows; the renderer names the biometric by it.
  */
-biometricKind?: BiometricKind, };
+biometricKind?: BiometricKind,
+/**
+ * The region set in the system (`DE`), where the web view does not tell
+ * it ([`system_region`]).
+ */
+region?: string, };
 
 /**
  * The OS the app runs on.
@@ -3270,7 +3324,7 @@ export type NotPrivateReason = "groupWritable" | "otherWritable" | "otherOwner";
 /**
  * Non-fatal conditions the UI may surface.
  */
-export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted";
+export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "uncleanShutdown" | "syncStalled" | "backupFailed" | "walletSecretNotDeleted" | "dashPayStartupIncomplete" | "dispatchRecordMissing" | "unscopedDispatch" | "dispatchJournalUnavailable" | "platformTrustMismatch" | "exportStagingDeleted" | "exportStagingNotDeleted" | "blocksMissed";
 
 /**
  * The OS's answer about notifications.
@@ -3529,7 +3583,12 @@ proved: boolean,
  * Platform is unknown: it blocks the identity's top-ups until
  * `resumeTopUp` applies it with proof or `resolveTopUp`.
  */
-consumptionUnknown: boolean, };
+consumptionUnknown: boolean,
+/**
+ * Platform proved it unused since, whatever a call was answered
+ * before: nothing was added yet.
+ */
+provedUnused?: boolean, };
 
 /**
  * A wallet's recovery phrase, as far as backing it up goes.
@@ -4386,7 +4445,7 @@ export type RegistrarCapabilityName = { "kind": "available", signer: RegistrarSi
 
 export type RegistrarSignerName = "keychain" | "attached";
 
-export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed";
+export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed" | "registration.registered_elsewhere";
 
 export type RegistrationFacts = { registeredHeight: number | null, collateral: CollateralStateName, ownerAddress: string | null, votingAddress: string | null, payoutAddress: string | null, payoutScript: string | null,
 /**
@@ -5183,7 +5242,7 @@ export type ShieldRepairBlocked = { reason: ShieldRepairBlockedReason,
  */
 retryLater: boolean, };
 
-export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
+export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
 
 /**
  * Repair's payment of every coin of a stuck move back to the wallet.
@@ -5740,13 +5799,14 @@ hint: StoreHint | null, };
 export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
- * A move into Shielded (a shield or a move of mixed coins) whose payment
- * may have been sent: it refuses every later one until it settles or
- * Tools ▸ Repair resolves it (`resolveStuckFunding` with `step`).
+ * A move into Shielded (a shield or a move of mixed coins) or an "Add
+ * from Dash wallet" whose payment may have been sent: it refuses every
+ * later one of its kind until it settles or Tools ▸ Repair resolves it
+ * (`resolveStuckFunding` with `step`).
  */
 export type StuckShieldFunding = {
 /**
- * `shield/<k>/funding`.
+ * `shield/<k>/funding` or `paddr/<k>/funding`.
  */
 step: string,
 /**
@@ -5786,6 +5846,15 @@ state: DispatchStateName, };
  * Why a proposal whose fee confirmed is not submitted (yet).
  */
 export type SubmitWaitName = "noPeerAccepted" | "syncDisabled" | "notSynced";
+
+/**
+ * A recipient of the payment coin control sums up, as far as it is entered.
+ */
+export type SummaryRecipient = {
+/**
+ * `null`, or no Dash address yet: counted as an ordinary (P2PKH) one.
+ */
+address: string | null, amount: number, subtractFee: boolean, };
 
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
@@ -5828,6 +5897,10 @@ export type SyncPhaseStatus = { phase: SyncPhaseName, currentHeight: number | nu
  * Raw sync state; the renderer derives the percentage (damping is the host's job).
  */
 export type SyncStatus = { running: boolean,
+/**
+ * Set while the start takes a while and `running` is not yet.
+ */
+checking: DataCheckStatus | null,
 /**
  * One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
  */

@@ -267,6 +267,8 @@ export interface World {
   swapOrders?: Record<string, DexOrder[]>;
   /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
   cardsrelayPriceChanged?: boolean;
+  /** CardsRelay's listings now save this much less, in basis points, than when Stores read them (giftCards.ts). */
+  cardsrelayDearerBps?: number;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
@@ -1768,6 +1770,8 @@ const SCENARIOS = {
     w.dashpay.addresses = "failed";
     return w;
   },
+  /** Platform's start stopped short while the Dash network, which it needs, still syncs. */
+  "platform-waits-for-network": (t) => ({ ...withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }), sync: syncing() }),
   /** Shielded's sync status cannot be read: the bar says so, never Synced. */
   "shielded-sync-unread": (t) => {
     const w = base(t);
@@ -2257,6 +2261,7 @@ const SCENARIOS = {
   },
   /** A long look through past blocks, and one that began again further back (sync.rs `ScanProgress`). */
   "sync-long-scan": (t) => ({ ...base(t), sync: scanning() }),
+  "sync-checking-blocks": (t) => ({ ...base(t), sync: { ...caughtUp(), running: false, caughtUp: false, checking: { percent: 43 }, phases: caughtUp().phases.map((p) => ({ ...p, currentHeight: null, targetHeight: null, done: false })), tipHeight: null, tipTime: null, chainlockHeight: null, connectedPeers: 0 } }),
   "sync-scan-went-back": (t) => ({ ...base(t), sync: scanning(true) }),
   /** Contact accounts the session goes on building after the bring-up, and a try that got nowhere. */
   "platform-contacts-building": (t) => withPendingContacts(t, false),
@@ -2364,7 +2369,7 @@ const SCENARIOS = {
   /** Hostile labels and names (U6): they must render as text. */
   xss: (t) => base(t, "xss"),
   "dashpay-no-identity": (t) => base(t),
-  /** The same on mainnet: a username paid from the Shielded balance is off there (flag `shielded_registration`). */
+  /** The same on mainnet, where the Platform balance cannot pay for a username (flag `platform_registration`). */
   "dashpay-no-identity-mainnet": (t) => {
     const w = base(t);
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };
@@ -2552,6 +2557,7 @@ const SCENARIOS = {
   },
   /** The bring-up could not finish its discovery. */
   "dashpay-look-failed": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "discoveryFailed" }),
+  "dashpay-seed-unverified": (t) => withStatus(base(t), { kind: "startupIncomplete", startup: "seedBindingUnverified" }),
   // DP6-03: Tools ▸ Information's DashPay card. `dashpay-registered` has the default quorum source
   // (SPV, strict mode); the states without an identity are the scenarios above.
   /** Quorum keys from SPV, a pass that found two requests and a contact, two contact accounts
@@ -2945,6 +2951,8 @@ const SCENARIOS = {
   "dashpay-top-up-pending": (t) => withCredits(base(t), { pending: [topUpLock({ proved: false })] }),
   /** A top-up lock Platform answered "already consumed" for, proved (C6). */
   "dashpay-top-up-unknown": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })] }),
+  /** The same, which Platform's proved state shows unused. */
+  "dashpay-top-up-unused": (t) => withCredits(base(t), { pending: [topUpLock({ proved: true, consumptionUnknown: true })], proves: "unused" }),
   /** A top-up funding whose outcome is unknown: Repair resolves it (C7, D16). */
   "dashpay-top-up-stuck": (t) =>
     withCredits(base(t), { stuck: [{ step: topUpStep(0, 1), identityIndex: 0, identity: IDENTITY.alice, state: "maybeSent" }] }),

@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -310,7 +310,7 @@ export interface Backend {
   cardsrelayGiftCardMerchants(): Promise<CardsRelayMerchant[]>;
   cardsrelayGiftCardLogo(merchantId: string): Promise<string | null>;
   cardsrelayGiftCardMerchant(merchantId: string, name: string): Promise<CardsRelayMerchant>;
-  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number): Promise<CardsRelayOrder>;
+  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number): Promise<CardsRelayOrder>;
   cardsrelayGiftCardOrders(walletId: string): Promise<CardsRelayOrder[]>;
   cardsrelayGiftCardDetails(walletId: string, orderId: string): Promise<CardsRelayOrderDetails>;
   cardsrelayGiftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
@@ -338,7 +338,7 @@ export interface Backend {
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
   feePolicy(): Promise<FeePolicy>;
   utxos(walletId: string, filter: UtxoFilter): Promise<Utxo[]>;
-  coinSelectionSummary(walletId: string, outpoints: OutPoint[], payAmounts: number[], fee: FeeMode): Promise<CoinSelectionSummary>;
+  coinSelectionSummary(walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode): Promise<CoinSelectionSummary>;
   /** Whether this phone can protect a wallet with its lock, and whether the open wallet is so
    * protected (docs/design/MOBILE-UNLOCK.md); `null` where the engine has no such command. */
   deviceUnlockStatus?(): Promise<DeviceUnlockStatus | null>;
@@ -743,6 +743,8 @@ export interface Backend {
   openFile(purpose: FilePurpose): Promise<OpenedFile | null>;
   saveFileAs(purpose: FilePurpose, suggestedName: string, data: string): Promise<string | null>;
   chooseFilePath(purpose: FilePurpose, save: boolean, suggestedName: string | null): Promise<string | null>;
+  /** Deletes a phone's copy of a picked file: its import ended or was given up. */
+  forgetPickedFile(path: string): Promise<null>;
   // Governance (MG-09 over BL-232's binding; mg-engine §2). Reads answer `governance.not_synced`
   // until a run reached `synced`; the clock, the info and the sync state need only the tip.
   governanceSyncEnabled(): Promise<boolean>;

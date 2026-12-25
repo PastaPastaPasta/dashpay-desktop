@@ -64,6 +64,11 @@ pub struct DeviceCapabilities {
     /// A file manager the app can show a folder in, and paths the user
     /// browses (a computer).
     pub file_manager: bool,
+    /// `choose_file_path` and `open_file` hand back a file the app can read
+    /// (a phone's copy of the document picked). Absent on a computer.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub file_picker: Option<bool>,
     /// The app can start with the user's session.
     pub launch_at_login: bool,
     /// A screen region to read a QR code from (a computer's).
@@ -110,7 +115,7 @@ pub struct DeviceCapabilities {
 }
 
 /// What `device_info` answers.
-#[derive(Debug, Clone, Copy, PartialEq, Serialize, Deserialize, TS)]
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct DeviceInfo {
     pub os: DeviceOs,
@@ -126,6 +131,81 @@ pub struct DeviceInfo {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub biometric_kind: Option<BiometricKind>,
+    /// The region set in the system (`DE`), where the web view does not tell
+    /// it ([`system_region`]).
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub region: Option<String>,
+}
+
+/// The region set in the system's settings, as an ISO 3166 country code.
+/// WebKit tells the page only the locales it ships (`en-GB` for English in
+/// Germany, `de-DE` for German in Switzerland), so macOS and iOS are asked;
+/// `None` elsewhere, and where the system names no country.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+pub fn system_region() -> Option<String> {
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        fn CFLocaleCopyCurrent() -> *const std::ffi::c_void;
+    }
+
+    // SAFETY: takes nothing, and hands over a locale that is the callee's to release.
+    unsafe { region_of(CFLocaleCopyCurrent()) }
+}
+
+/// The country a `CFLocale` names; releases it.
+///
+/// # Safety
+/// `locale` is null or a `CFLocale` this call owns.
+#[cfg(any(target_os = "macos", target_os = "ios"))]
+unsafe fn region_of(locale: *const std::ffi::c_void) -> Option<String> {
+    use std::ffi::{CStr, c_char, c_void};
+
+    const UTF8: u32 = 0x0800_0100;
+
+    #[link(name = "CoreFoundation", kind = "framework")]
+    unsafe extern "C" {
+        static kCFLocaleCountryCode: *const c_void;
+        fn CFLocaleGetValue(locale: *const c_void, key: *const c_void) -> *const c_void;
+        fn CFStringGetCString(
+            string: *const c_void,
+            to: *mut c_char,
+            size: isize,
+            encoding: u32,
+        ) -> u8;
+        fn CFRelease(object: *const c_void);
+    }
+
+    if locale.is_null() {
+        return None;
+    }
+    let mut code: [c_char; 16] = [0; 16];
+    // SAFETY: the locale is ours until its release, the string it lends is read before that, and
+    // the buffer's own length bounds the write, which ends it with a NUL when it succeeds.
+    let read = unsafe {
+        let region = CFLocaleGetValue(locale, kCFLocaleCountryCode);
+        let read = !region.is_null()
+            && CFStringGetCString(region, code.as_mut_ptr(), code.len() as isize, UTF8) != 0;
+        CFRelease(locale);
+        read
+    };
+    if !read {
+        return None;
+    }
+    // SAFETY: written above, with its NUL.
+    let code = unsafe { CStr::from_ptr(code.as_ptr()) };
+    country(code.to_str().ok()?)
+}
+
+#[cfg(not(any(target_os = "macos", target_os = "ios")))]
+pub fn system_region() -> Option<String> {
+    None
+}
+
+/// A country's code; not an area of several (`001`, `419`).
+#[cfg(any(test, target_os = "macos", target_os = "ios"))]
+fn country(code: &str) -> Option<String> {
+    (code.len() == 2 && code.bytes().all(|b| b.is_ascii_uppercase())).then(|| code.to_owned())
 }
 
 /// A biometric by what it reads.
@@ -145,6 +225,7 @@ impl DeviceInfo {
             mobile: cfg!(mobile),
             text_scale: None,
             biometric_kind: None,
+            region: system_region(),
             capabilities: DeviceCapabilities {
                 screen_protection: matches!(os, DeviceOs::Macos | DeviceOs::Windows),
                 file_manager: cfg!(desktop),
@@ -402,6 +483,11 @@ pub trait NativeDevice: Send + Sync {
     /// The renderer's first frame worth showing is up: a launch screen the
     /// shell keeps over the window goes (iOS).
     fn launch_done(&self) {}
+    /// The document the user picked, open for reading, and its name. The
+    /// OS's own copy of it, where it made one, is gone once this returns.
+    fn open_document(&self, _document: &str) -> DeviceResult<(std::fs::File, String)> {
+        unsupported()
+    }
     fn paste_text(&self) -> DeviceResult<Option<String>> {
         unsupported()
     }
@@ -527,6 +613,74 @@ mod tests {
         );
     }
 
+    /// The settings that WebKit folds into another country, and an area that is none.
+    #[cfg(any(target_os = "macos", target_os = "ios"))]
+    #[test]
+    fn the_system_names_the_country_of_its_locale() {
+        use std::ffi::{CString, c_char, c_void};
+
+        #[link(name = "CoreFoundation", kind = "framework")]
+        unsafe extern "C" {
+            fn CFStringCreateWithCString(
+                alloc: *const c_void,
+                text: *const c_char,
+                encoding: u32,
+            ) -> *const c_void;
+            fn CFLocaleCreate(alloc: *const c_void, id: *const c_void) -> *const c_void;
+            fn CFRelease(object: *const c_void);
+        }
+
+        let of = |id: &str| {
+            let text = CString::new(id).unwrap();
+            // SAFETY: the text outlives the call, the locale keeps what it needs of the string,
+            // and each object made here is released once.
+            unsafe {
+                let string =
+                    CFStringCreateWithCString(std::ptr::null(), text.as_ptr(), 0x0800_0100);
+                let locale = CFLocaleCreate(std::ptr::null(), string);
+                CFRelease(string);
+                region_of(locale)
+            }
+        };
+        for (id, region) in [
+            ("en_DE", Some("DE")),
+            ("en_US@rg=dezzzz", Some("DE")),
+            ("de_CH", Some("CH")),
+            ("zh_Hans_CN", Some("CN")),
+            ("en_001", None),
+            ("es_419", None),
+            ("en", None),
+        ] {
+            assert_eq!(of(id).as_deref(), region, "{id}");
+        }
+    }
+
+    #[test]
+    fn a_region_is_a_country_or_nothing() {
+        assert_eq!(country("DE").as_deref(), Some("DE"));
+        for area in ["001", "419", "", "de", "DEU"] {
+            assert_eq!(country(area), None, "{area}");
+        }
+        // A Mac whose settings name a country answers with one.
+        #[cfg(target_os = "macos")]
+        {
+            let set = std::process::Command::new("defaults")
+                .args(["read", "-g", "AppleLocale"])
+                .output()
+                .map(|out| String::from_utf8_lossy(&out.stdout).trim().to_owned())
+                .unwrap_or_default();
+            let named = set.rsplit_once('_').and_then(|(_, area)| country(area));
+            if named.is_some() {
+                assert_eq!(system_region(), named, "{set}");
+            }
+            assert_eq!(DeviceInfo::desktop().region, system_region());
+        }
+        if cfg!(not(any(target_os = "macos", target_os = "ios"))) {
+            let json = serde_json::to_value(DeviceInfo::desktop()).unwrap();
+            assert!(json.get("region").is_none(), "{json}");
+        }
+    }
+
     #[test]
     fn info_serialises_for_the_renderer() {
         let json = serde_json::to_value(DeviceInfo {
@@ -534,6 +688,7 @@ mod tests {
             mobile: true,
             text_scale: Some(1.3),
             biometric_kind: Some(BiometricKind::Fingerprint),
+            region: Some("DE".into()),
             capabilities: DeviceCapabilities {
                 native_scan: true,
                 ..Default::default()
@@ -542,6 +697,7 @@ mod tests {
         .unwrap();
         assert_eq!(json["os"], "android");
         assert_eq!(json["biometricKind"], "fingerprint");
+        assert_eq!(json["region"], "DE");
         assert_eq!(json["capabilities"]["nativeScan"], true);
         assert_eq!(json["capabilities"]["fileManager"], false);
     }

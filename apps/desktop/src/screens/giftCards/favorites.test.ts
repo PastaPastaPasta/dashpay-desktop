@@ -35,7 +35,7 @@ describe("pinned gift card merchants", () => {
     const orders = combineOrders([], [], [{
       id: "purchase", merchantId: appleTunes.id, merchantName: appleTunes.name, currency: "USD",
       faceMinor: 2500, paymentMinor: 2500, status: "complete", invoice: null, txid: "abc",
-      paymentUnknown: false, createdAt: 1, expiresAt: 0,
+      paymentUnknown: false, country: null, createdAt: 1, expiresAt: 0,
     }]);
     expect(merchantSections(apples, orders, new Set()).pinned).toEqual([apples[1]]);
     expect(merchantSections(refreshed, orders, new Set()).pinned).toEqual(refreshed);
@@ -48,7 +48,7 @@ describe("pinned gift card merchants", () => {
       txid: "abc", paymentUnknown: false, createdAt: 2, expiresAt: 0,
     }], [], [{
       id: "cr", merchantId: "cr-6", merchantName: "Shop 6", cents: 2500, paymentCents: 2500, discountBps: 0,
-      status: "rejected", reason: "underpaid", invoice: null, txid: "def", paymentUnknown: false,
+      status: "rejected", reason: "underpaid", invoice: null, txid: "def", paymentUnknown: false, country: null,
       refundAddress: null, createdAt: 1, expiresAt: 0,
     }]);
     expect(orders.map((o) => o.statusHint)).toEqual(["paymentSubmitted", "paymentSubmitted"]);
@@ -117,7 +117,7 @@ describe("a wallet's favorite stores", () => {
   const amazon = { id: "ctx-amz", name: "Amazon", values: [1000], min: null, max: null, wholeDollarsOnly: false, discountBps: 0, hasLogo: false };
   const piggy = { id: "pg-amz", name: "Amazon" };
   const bitrefill = { ...appleStore, id: "amazon-usa", name: "Amazon USA" };
-  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false };
+  const relay = { ...amazon, id: "relay-amz", range: false, delayed: false, countries: ["US"], savings: [], terms: null, instructions: null };
   const ctxOnly = mergeMerchants([amazon], [], []);
 
   describe.each(["CTX", "CardsRelay"])("%s with same-name Bitrefill products", (provider) => {

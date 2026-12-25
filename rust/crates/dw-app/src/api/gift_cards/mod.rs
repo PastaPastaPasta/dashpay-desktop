@@ -92,6 +92,9 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
+    /// What a network's last CardsRelay catalogue says of each listing; its
+    /// details don't repeat it.
+    cardsrelay_notes: Mutex<HashMap<DashNetwork, HashMap<String, cardsrelay_commands::CatalogNotes>>>,
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
@@ -146,6 +149,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
+            cardsrelay_notes: Mutex::default(),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
             #[cfg(test)]
@@ -993,6 +997,10 @@ pub struct BitrefillOrder {
     /// True when the wallet could not read whether this order already has a recorded payment.
     #[serde(default)]
     pub payment_unknown: bool,
+    /// The country the card works in; `None` when Bitrefill didn't say, or
+    /// for an order an earlier version kept.
+    #[serde(default)]
+    pub country: Option<String>,
     pub created_at: u64,
     #[serde(default)]
     pub expires_at: u64,
@@ -1060,9 +1068,19 @@ pub enum CardsRelayAccount {
     SignedIn { email: String },
 }
 
-/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
-/// and `max` come with a merchant's details. `discount_bps` is the lowest
-/// saving of its amounts, negative for a card sold above face value.
+/// What a CardsRelay listing saves on the amounts from `min` to `max`, both
+/// included, in US cents; negative above face value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelaySaving {
+    pub min: u32,
+    pub max: u32,
+    pub discount_bps: i32,
+}
+
+/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+/// `max` and `savings` come with a merchant's details. `discount_bps` is the
+/// lowest saving of its amounts, negative for a card sold above face value.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CardsRelayMerchant {
@@ -1073,10 +1091,21 @@ pub struct CardsRelayMerchant {
     pub max: Option<u32>,
     pub whole_dollars_only: bool,
     pub discount_bps: i32,
+    /// Each amount's own saving, smallest amounts first: every value's, or
+    /// the whole range's in parts that don't overlap.
+    pub savings: Vec<CardsRelaySaving>,
     pub has_logo: bool,
     /// The card is issued a little after payment, not at once.
     pub delayed: bool,
     pub range: bool,
+    /// The countries the card works in, as two-letter codes; `GLOBAL` for
+    /// any. Empty when CardsRelay doesn't say.
+    pub countries: Vec<String>,
+    /// The card's terms, or the address of a page with them; only with a
+    /// merchant's details, as `instructions`.
+    pub terms: Option<String>,
+    /// How to redeem the card.
+    pub instructions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1119,6 +1148,10 @@ pub struct CardsRelayOrder {
     pub(crate) payment_unknown: bool,
     /// Where CardsRelay sends any refund of this order.
     pub(crate) refund_address: Option<String>,
+    /// The country the card works in, or `GLOBAL` for any; `None` when
+    /// CardsRelay didn't say.
+    #[serde(default)]
+    pub(crate) country: Option<String>,
     pub(crate) created_at: u64,
     #[serde(default)]
     pub(crate) expires_at: u64,
@@ -2183,8 +2216,8 @@ commands! {
 
     /// Orders one CardsRelay gift card, refunds to this wallet.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "Engine::rates", "Rates::currencies")]
-    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
-        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
+    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32, discount_bps: i32) -> CardsRelayOrder {
+        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents, discount_bps).await
     }
 
     /// The wallet's CardsRelay orders, newest first.

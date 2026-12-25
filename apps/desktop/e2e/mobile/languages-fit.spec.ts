@@ -1,26 +1,58 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
-import type { Page } from "@playwright/test";
+import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
 import { OLD_IDENTITY_STEPS } from "../oldIdentity";
-import { expect, test } from "./base";
+import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
+import { askToSign, SIGN_STATES } from "../signSheets";
 
 // Every route and core screen of the phone holds its text in every shipped language, on a narrow one at a large text
 // size too. DW_LANG_SHOTS=<dir> also writes <dir>/{phone,narrow}/<state>/<project>-<lang>.png.
 
+/** Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) => Promise<void>): Case => ({
+  name,
+  scenario: "coinjoin-move",
+  open: async (p) => {
+    await p.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await fromMore(p, "tools-repair");
+    await p.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(p);
+  },
+});
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
+  stuckAdd("repair-own-payment", "recorded"),
+  stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
+  stuckAdd("repair-payment-stopped", "stopped"),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-next-start", scenario: "dashpay-seed-unverified", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "sync-waits-for-network", scenario: "platform-waits-for-network", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
+  { name: "more-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").waitFor()) },
+  { name: "home-platform-not-synced", scenario: "dashpay-look-failed", open: async (p) => void (await p.getByTestId("dashpay-card").waitFor()) },
   { name: "swap-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByTestId("swap-services").waitFor()) },
   { name: "gift-services", extra: "&network=mainnet&services=ask", open: async (p) => void (await p.getByTestId("tab-money").tap(), await p.getByTestId("money-stores").tap(), await p.getByTestId("gift-services").waitFor()) },
+  {
+    name: "shielded-paid",
+    open: async (p) => {
+      await p.waitForFunction(() => !!window.__dwFixture?.world);
+      await p.evaluate(() => void window.__dwFixture!.world.pending.shielded!.activity.unshift({ id: "sh-paid", kind: "spend", direction: "out", credits: "123456789012345", feeCredits: null, counterparty: null, memo: null, blockHeight: null, status: "confirmed", createdAt: Math.floor(Date.now() / 1000) }));
+      await p.getByTestId("tab-activity").tap();
+      await p.getByText("Paid from Shielded").first().waitFor();
+    },
+  },
   { name: "invitation", scenario: "dashpay-no-identity", open: async (p) => void (await navigate(p, "joinDashPay"), await p.getByTestId("join-invitation").tap(), await p.getByTestId("claim-paste-field").waitFor()) },
   { name: "wipe", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-wipe").tap(), await p.getByTestId("settings-wipe-keeps").waitFor()) },
   { name: "remove-wallet", scenario: "two-wallets", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },
+  { name: "wipe-backups-unread", extra: "&fail=automatic_backups:rpc", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-wipe").tap(), await p.getByTestId("settings-wipe-keeps").waitFor()) },
+  { name: "remove-wallet-backups-unread", scenario: "two-wallets", extra: "&unlock=passphrase&fail=automatic_backups:rpc", open: async (p) => void (await fromMore(p, "settings-wallets"), await p.locator(".settings-wallet").first().getByText("Remove wallet").tap(), await p.getByTestId("settings-remove-keeps").waitFor()) },
   { name: "reset-keeps-old-vault", scenario: "two-wallets", extra: "&prompt=cancel&unlock=passphrase", open: async (p) => void (await fromMore(p, "lock"), await p.getByTestId("lock-forgot").tap(), await p.getByTestId("forgot-wallet").first().tap(), await p.getByTestId("forgot-keeps-old").waitFor()) },
   { name: "set-pin", extra: "&unlock=passphrase", open: async (p) => void (await fromMore(p, "settings-security"), await p.getByTestId("settings-protection-advanced").tap(), await p.getByTestId("settings-use-pin").tap(), await p.getByTestId("settings-pin-keeps").waitFor()) },
   {
@@ -38,15 +70,16 @@ const SHEETS: Case[] = [
   ...Object.entries(OLD_IDENTITY_STEPS).map(([step, open]) => ({
     name: `old-identity-${step}`,
     scenario: "dashpay-one-username",
-    open: async (p: Page) => {
-      await fromMore(p, "profile");
-      await p.getByTestId("profile-usernames-row").tap();
-      await open(p);
+    open: async (page: Page) => {
+      await fromMore(page, "profile");
+      await page.getByTestId("profile-usernames-row").tap();
+      await open(page);
     },
   })),
+  ...Object.entries(SIGN_STATES).map(([name, sheet]) => ({ name, scenario: "dashpay-registered", open: (page: Page) => askToSign(page, sheet) })),
 ];
 
-const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" }))];
+const STATES = [...SHOTS.map((s) => ({ name: s.name.replace(/^\d+-/, ""), scenario: s.scenario, extra: "", open: s.go })), ...ROUTES.map((r) => ({ ...r, name: `route-${r.name}`, extra: r.extra ?? "" })), ...SHEETS.map((r) => ({ ...r, name: `sheet-${r.name}`, extra: r.extra ?? "" })), ...Object.entries(JOIN_STATES).map(([name, s]) => ({ name, scenario: s.scenario, extra: s.extra ?? "", open: s.go }))];
 
 for (const state of STATES)
   for (const narrow of [false, true])
@@ -58,8 +91,7 @@ for (const state of STATES)
       await settle(page);
       const dir = process.env.DW_LANG_SHOTS ? join(process.env.DW_LANG_SHOTS, narrow ? "narrow" : "phone", state.name) : null;
       if (dir) mkdirSync(dir, { recursive: true });
-      // There a history row's title beside a wide amount may break inside a word, or stop after its last line.
-      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined, narrow ? /^(broken word|cut lines): tx-.* span\.tx-row-title/ : undefined);
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${info.project.name}-${lang}.png`), animations: "disabled" }) : undefined);
     });
 
 // What text alone doesn't show: Swap's coin keeps its arrow beside it, on the row it takes, and the names of Buy's first two

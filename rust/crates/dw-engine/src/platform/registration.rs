@@ -1373,10 +1373,11 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         };
         match found {
             Look::Clear => {}
-            Look::Found if matches!(plan.funding, Funding::Invitation { .. }) => {
+            Look::Found | Look::Elsewhere if matches!(plan.funding, Funding::Invitation { .. }) => {
                 return Err(InvitationError::AlreadyHasIdentity.into());
             }
             Look::Found => return Err(RegistrationError::IdentityFound),
+            Look::Elsewhere => return Err(RegistrationError::RegisteredElsewhere),
             Look::OutOfReach => return Err(RegistrationError::IdentityOutOfReach),
         }
     }
@@ -1397,7 +1398,7 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
     if found && matches!(plan.funding, Funding::Invitation { .. }) {
         return Err(InvitationError::AlreadyHasIdentity.into());
     }
-    may_pass(&*lib, &passed).await?;
+    may_pass(session, &*lib, &passed).await?;
     if let Funding::CoreBalance { lock_duffs } = plan.funding {
         // The same checks the funding step makes, before a row exists.
         let needed = lock_duffs.saturating_add(plan.fee_duffs);
@@ -1533,6 +1534,7 @@ fn passed_releases(ledger: &Ledger, past: &[i64]) -> Vec<(i64, Option<u64>)> {
 /// Whether a start may pass the unknown fundings of `passed` (DEC-197): SPV
 /// caught up, and each one's funding released an hour ago or more.
 async fn may_pass<L: RegistrationLib>(
+    session: &NetworkSession,
     lib: &L,
     passed: &[(i64, Option<u64>)],
 ) -> Result<(), RegistrationError> {
@@ -1542,9 +1544,9 @@ async fn may_pass<L: RegistrationLib>(
     if !lib.spv_synced().await {
         return Err(RegistrationError::NotSynced);
     }
-    let now = crate::events::unix_now();
     for &(draft, at) in passed {
-        let wait = at.map(|at| (at + PAST_UNKNOWN_FUNDING_AFTER).saturating_sub(now));
+        let wait =
+            at.and_then(|at| (session.leases).left_since_release(at, PAST_UNKNOWN_FUNDING_AFTER));
         if wait != Some(0) {
             return Err(RegistrationError::FundingUnknownRecent {
                 draft: draft.to_string(),
@@ -1839,9 +1841,10 @@ pub(crate) async fn resume<L: RegistrationLib + 'static>(
         return Ok(());
     }
     // D8 on every grant a claim is given, not only the start's; F5 on a
-    // Platform- or Shielded-funded row's. A Platform-funded row, and a
-    // Shielded-funded one not yet funded nor named, are off on mainnet
-    // before any grant is redeemed; a named one still settles by evidence.
+    // Platform- or Shielded-funded row's. Where its funding is off, a
+    // Platform-funded row, and a Shielded-funded one not yet funded nor
+    // named, are refused before any grant is redeemed; a named one still
+    // settles by evidence.
     let paid = PaidFrom::of(&funding);
     if paid == PaidFrom::Platform {
         registration_platform::require_enabled_lib(lib.as_ref())?;
@@ -1959,6 +1962,8 @@ pub(crate) async fn discard<L: RegistrationLib + 'static>(
                 return Ok(Err(why));
             }
             let outpoint = row.asset_lock_outpoint.as_deref();
+            super::registration_shielded::keep_published(db, &w, &row.funding)
+                .map_err(flow::db_error)?;
             if !db
                 .delete_registration(&w, id, owner, &row.phase, outpoint)
                 .map_err(flow::db_error)?

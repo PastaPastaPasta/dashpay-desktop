@@ -6,6 +6,7 @@ export declare const MESSAGE_KEYS: string;
 export declare const TEST_DATA: Record<string, string>;
 export declare const NO_SENTINEL: Record<string, string>;
 export declare const GENERIC: { literal: string; reason: string }[];
+export declare const ENGINE_WORDS: string[];
 export declare const IGNORED: RegExp;
 export declare function fixtureModules(app: string): Generator<string>;
 export declare function fixtureTestData(app: string): Generator<string>;

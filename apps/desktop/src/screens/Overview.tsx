@@ -20,6 +20,7 @@ import { useStatusBarOver } from "../app/statusBar";
 import { useBackend, useBalance, useDexOrders, useHeroSync, useHistory, useIncomingTransfers, usePendingPlatformFunds, usePlatformActivity, usePoolBalances, useShieldedHistory, useShieldedStatus, useShieldedSyncInfo, useSyncStatus, useWalletCatchUp, useWallets, type HistoryFilter, type ShieldedHold } from "../api/queries";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { AmountText, DashButton, EyeIcon, NetworkCapsule, VisuallyHidden } from "../components/basics";
+import { useStripFit } from "../components/adaptive";
 import { VectorBadge, VectorIcon, type VectorName } from "../components/icons/vector";
 import { HideSwap } from "../components/HideSwap";
 import { POOL_ICON } from "../components/poolIcon";
@@ -244,10 +245,12 @@ function HeroSyncPill({ walletId, line: now, running, percent, network }: { wall
   const line = useLateSyncing(now, now === HERO_SYNC.syncing || now === HERO_SYNC.unknownSyncing, useBackend(), walletId);
   if (!line) return null;
   const progress = running && line === HERO_SYNC.syncing && percent !== null;
+  // The line stays for a second once the sync runs, whose percentage this then is.
+  const bar = progress || (now === HERO_SYNC.checking && line === now && percent !== null);
   return (
     <button type="button" className="compact-only hero-sync" data-testid="hero-sync" data-running={running || undefined} data-network={network?.toLocaleUpperCase()} onClick={() => ui.set({ dialog: "sync" })}>
-      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line}</span>
-      {progress && (
+      <span className="hero-sync-text">{progress ? tr("home.history.syncing", { percent: wholePercent(percent) }) : line === HERO_SYNC.syncing ? tr("home.sync.syncingShort") : line === HERO_SYNC.checking ? tr("home.sync.checkingShort") : line}</span>
+      {bar && (
         <span className="hero-sync-track" aria-hidden="true">
           <span className="hero-sync-fill" style={{ inlineSize: `${Math.max(2, Math.min(100, percent))}%` }} />
         </span>
@@ -307,6 +310,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const shieldedReadable = account !== "locked" && account !== "mixingOnly" && account !== "watchOnly";
   const pools = useShownPools(network.dirName, walletId, { shielded, platform }, { shielded: shieldedFresh, platform }, shieldedReadable);
   useLayoutEffect(() => onKeptPending(pools.pending), [onKeptPending, pools.pending]);
+  const strip = useRef<HTMLDivElement>(null);
+  useStripFit(strip, shown.phone);
   const home = balances && homeBalance(balances, pools.shielded, pools.platform, coinjoin, hero, inFlight + arriving.core + arriving.shielded + arriving.platform, shown.phone);
   const captionedFor = (masked: boolean) => markAmounts(shown.phone, fmtFor(masked));
   const captioned = captionedFor(discreet);
@@ -352,8 +357,8 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   // come, so one arriving moves nothing (`bandLayout`).
   const withFigures = home && shown.phone ? rowsWithFigures(listed, home.pools) : listed;
   // A phone's rows hold the whole total, each with what is on its way to it (its caption names it),
-  // shown rounded half up so that they add up to the total shown. A window's rows show each balance
-  // whole, as its sheet does.
+  // shown rounded half up so that they add up to the total shown. A window's rows are each
+  // balance alone, shortened; its sheet has it whole.
   const extra = { core: arriving.core, shielded: inFlightTo.shielded + arriving.shielded, platform: inFlightTo.platform + arriving.platform };
   const resume = useResumeMixing(walletId, network, !!balances?.catchingUp || (hero.running && !hero.atTip));
   // One balance on a phone: its row would repeat the total, so there is none; what it has pending sits
@@ -372,9 +377,12 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
   const figured = home ? rows.filter((row) => (placed ? placed.figures[row.pool] !== undefined : known(home.pools[row.pool]))) : [];
   const split = home && placed && figured.length > 0 ? shown.briefParts(home.total, figured.map((row) => placed.figures[row.pool]!)) : null;
   const parts = split ? split.parts : home ? figured.map((row) => ({ text: fmt(home.pools[row.pool] as number), duffs: shown.shownDuffs(home.pools[row.pool] as number) })) : [];
-  // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be.
+  // A phone's total is its rows as shown, added up; with no rows, the total cut down as they would be. A window's is
+  // the whole total cut down, so it holds still while money is on its way between rows.
   const heroFigures = home ? (split ? split.total : { text: shown.brief(home.total), duffs: shown.shownDuffs(home.total) }) : null;
   const heroShown = heroFigures && discreet ? { text: shown.masked(), duffs: heroFigures.duffs } : heroFigures;
+  // A window's cut-down total is whole on hover; a screen reader gets it as the description.
+  const exactTotal = home && !shown.phone && !discreet && !settling && shown.brief(home.total) !== shown.exact(home.total) ? shown.withUnit(home.total) : null;
   const digits = heroShown ? heroDigits(heroShown.text) : null;
   const figureDigits = heroFigures ? heroDigits(heroFigures.text) : null;
   const maskDigits = heroDigits(shown.masked());
@@ -484,6 +492,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
           data-settling={settling ? "" : undefined}
           data-provisional={provisional || undefined}
           title={toggleLabel}
+          aria-description={exactTotal === null ? undefined : `${exactTotal}. ${toggleLabel}`}
           onPointerDown={(e) => {
             if (!shown.shortens || e.pointerType === "mouse") return;
             const state = { fired: false, timer: setTimeout(() => {
@@ -528,7 +537,7 @@ function BalanceHero({ walletId, balances, balancesPending, onKeptPending, shiel
         {fades ? <HideSwap hidden={discreet} layer="hero-sub-layer" shown={heroSub(false)} masked={heroSub(true)} /> : heroSub(discreet)}
       </div>
       {home && balances && slots.length > 0 && (
-        <div className="hero-breakdown" data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
+        <div className="hero-breakdown" ref={strip} data-testid="hero-breakdown" data-action-row={(!!coinjoin && (home.pools.mixing !== "absent" || coinjoin.state !== "idle" || !!coinjoin.stopReason)) || undefined}>
           {slots.map((slot, i) => {
             const row = POOL_ROWS.find((r) => r.pool === slot.pool)!;
             if (slot.kind === "room")
@@ -1335,7 +1344,7 @@ export function Overview({ walletId, network, onOpen }: { walletId: string; netw
             coinjoin={coinjoin}
             network={network}
             hero={hero}
-            percent={syncing ? percent : null}
+            percent={syncing ? percent : hero.checking ? (sync.raw?.checking?.percent ?? null) : null}
           />
           {!compact && shortcuts}
         </div>

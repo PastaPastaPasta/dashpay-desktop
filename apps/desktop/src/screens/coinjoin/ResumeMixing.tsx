@@ -8,7 +8,7 @@ import { device } from "../../app/device";
 import { navigate, ui } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { CoinJoinText, resumeView, type CoinJoinView, type ResumeView } from "../../coinjoin/model";
-import { useCoinJoinAmount, useCoinJoinView, useMaskedAmount, useMixingAction, useOneMixButton } from "../../coinjoin/queries";
+import { useCoinJoinAmount, useCoinJoinExact, useCoinJoinView, useMaskedAmount, useMixingAction, useOneMixButton } from "../../coinjoin/queries";
 import { useT } from "../../i18n";
 
 export interface ResumeMixing {
@@ -27,11 +27,12 @@ export function useResumeMixing(walletId: string, network: NetworkInfo, syncing:
   const { view, status } = useCoinJoinView(walletId, network);
   const lock = useLockStatus();
   const amount = useCoinJoinAmount(network);
+  const exact = useCoinJoinExact(network);
   const masked = useMaskedAmount(network);
   const mixing = useMixingAction(walletId, network);
   const tr = useT();
   const compact = useOneMixButton();
-  const read = resumeView(status, { lock: lock.data?.state, syncing, amount, masked });
+  const read = resumeView(status, { lock: lock.data?.state, syncing, amount, exact, masked });
   // A phone has no Settings switch and no resume: CoinJoin turns on with Mix on its page, for the amount it names.
   const phoneOff = compact && (read?.kind === "settings" || (device.info.mobile && read?.kind === "resume"));
   const resume = phoneOff && read ? { kind: "settings" as const, short: CoinJoinText.disabledTitle, reason: tr("coinjoin.resume.offPhone") } : read;

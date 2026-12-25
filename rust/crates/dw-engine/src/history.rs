@@ -603,6 +603,21 @@ impl TxEntry {
             && !self.instant_locked
             && !matches!(self.context, TransactionContext::InstantSend(_))
     }
+
+    /// How far it is from its ChainLock, for Repair
+    /// ([`crate::coins::unsettled_spends`]); `None` once it has it, or
+    /// abandoned.
+    pub(crate) fn unsettled_spend(&self) -> Option<crate::coins::UnsettledSpend> {
+        use crate::coins::UnsettledSpend as S;
+        match self.context {
+            TransactionContext::InChainLockedBlock(_) => None,
+            _ if self.is_abandoned() => None,
+            TransactionContext::InBlock(_) => Some(S::Mined),
+            TransactionContext::InstantSend(_) => Some(S::InstantSend),
+            TransactionContext::Mempool if self.instant_locked => Some(S::InstantSend),
+            TransactionContext::Mempool => Some(S::Mempool),
+        }
+    }
 }
 
 fn context_rank(c: &TransactionContext) -> u8 {

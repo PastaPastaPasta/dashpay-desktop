@@ -92,7 +92,7 @@ describe("discreet mode in Activity and details sheets (#720)", () => {
     expect(maskedList).toContain("#.##");
 
     const clearTable = wrap(createElement(TxTable, { rows: [SAMPLE_ROW], ctx: makeCtx(false), onOpen: () => {}, sort: "newestFirst", onSort: () => {} }));
-    expect(clearTable).toContain("+1.25000000");
+    expect(clearTable).toContain("+1.25");
 
     const maskedTable = wrap(createElement(TxTable, { rows: [SAMPLE_ROW], ctx: makeCtx(true), onOpen: () => {}, sort: "newestFirst", onSort: () => {} }));
     expect(maskedTable).not.toContain("1.25");
@@ -106,13 +106,13 @@ describe("discreet mode in Activity and details sheets (#720)", () => {
 
     ui.set({ discreet: false });
     const clear = wrap(createElement(SourceDetailSheet, { walletId: "w1", txid: "shielded:received:sh1", network: TESTNET }), client);
-    expect(clear).toContain("+0.50000000");
-    expect(clear).toContain("0.00010000");
+    expect(clear).toContain("+0.50");
+    expect(clear).toContain("0.0001");
 
     ui.set({ discreet: true });
     const masked = wrap(createElement(SourceDetailSheet, { walletId: "w1", txid: "shielded:received:sh1", network: TESTNET }), client);
-    expect(masked).not.toContain("0.50000000");
-    expect(masked).not.toContain("0.00010000");
+    expect(masked).not.toContain("0.50");
+    expect(masked).not.toContain("0.0001");
     expect(masked).toContain("#.##");
   });
 

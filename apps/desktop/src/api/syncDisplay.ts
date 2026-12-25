@@ -76,6 +76,16 @@ export function resetSyncProgress(owner: object) {
   }
 }
 
+/** The session closed or SPV stopped: no check of the stored blocks goes on, though no reading says so. */
+export function endSync(owner: object) {
+  const e = entry(owner);
+  if (e.raw?.checking) {
+    e.raw = { ...e.raw, checking: null };
+    recompute(e, Date.now());
+  }
+  resetSyncProgress(owner);
+}
+
 export function showSyncForWallet(owner: object, walletId: string) {
   const e = entry(owner);
   if (e.walletId !== undefined && e.walletId !== walletId) {

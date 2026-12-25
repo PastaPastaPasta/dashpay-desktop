@@ -592,6 +592,10 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn fee_bound(&self) -> impl Future<Output = Result<u64, PlatformError>> + Send;
     /// What holds a funding back (SPV behind, the bring-up not answered).
     fn funding_hold(&self) -> Option<RegistrationWait>;
+    /// No peer is connected (`RegistrationLib::no_peers`).
+    fn no_peers(&self) -> bool {
+        false
+    }
     /// Whether the wallet's DashPay bring-up is running (not run yet, or
     /// starting): a `Startup` hold that clears on its own.
     fn startup_running(&self) -> bool {
@@ -3130,6 +3134,31 @@ pub(super) fn held(lib: &impl ShieldedLib, wait: RegistrationWait) -> ShieldedEr
     }
 }
 
+/// `refused`, or, where it says that the coins do not do, [`next_step`]'s
+/// refusal: an earlier shield that may have been sent holds the coins
+/// missing here, and the user can settle it.
+pub(super) async fn or_stuck(
+    session: &NetworkSession,
+    wallet: WalletId,
+    refused: ShieldedError,
+) -> ShieldedError {
+    let coins = matches!(
+        refused,
+        ShieldedError::FundingInsufficient { .. }
+            | ShieldedError::CoinsLocked
+            | ShieldedError::BelowMinimum { max: Some(_), .. }
+    );
+    if !coins || !session.leases.refresh_funding(wallet).await {
+        return refused;
+    }
+    match next_step(session, wallet) {
+        Err(
+            stuck @ (PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. }),
+        ) => stuck.into(),
+        _ => refused,
+    }
+}
+
 /// The wallet's shield step `k`.
 pub(super) fn shield_step(k: u32) -> String {
     format!("shield/{k}/funding")
@@ -3137,7 +3166,7 @@ pub(super) fn shield_step(k: u32) -> String {
 
 /// The step the next shield funds under: the first the funding gate
 /// admits (`topup.rs`'s `next_step`).
-pub(super) fn next_step(
+pub(crate) fn next_step(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<String, PlatformError> {
@@ -3566,6 +3595,9 @@ pub(crate) async fn shield_from(
     move_progress::advance(MoveStage::CoreAssetLock);
     let funded = lease
         .scope_step(Some(step.clone()), async {
+            if lib.no_peers() {
+                return Err(FundError::Refused(PlatformError::ContextUnavailable));
+            }
             let (permit, funded) = match held {
                 Held::Nothing => {
                     let permit =
@@ -3604,7 +3636,7 @@ pub(crate) async fn shield_from(
                     (permit, funded)
                 }
             };
-            permit.finish(funded.is_ok());
+            permit.finish_funded(&funded).await;
             funded
         })
         .await;
@@ -3640,6 +3672,7 @@ pub(super) async fn open_for_funding(
     if !lib.bind().await?.is_bound() {
         return Err(ShieldedError::not_synced(Wait::Account));
     }
+    session.settle_unsent_fundings(wallet).await;
     Ok(())
 }
 
@@ -3667,7 +3700,7 @@ pub(super) async fn finish_lock(
             return Err(PlatformError::BroadcastUnknown { artifact: step }.into());
         }
         return Err(match funded {
-            Err(FundError::Refused(e) | FundError::NotSent(e)) => e.into(),
+            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Rejected(e)) => e.into(),
             Err(FundError::CoinsLocked) => ShieldedError::CoinsLocked,
             Err(FundError::CoinsChanged) => ShieldedError::CoinsChanged,
             Err(FundError::BelowMinimum { min }) => ShieldedError::BelowMinimum { min, max: None },
@@ -6718,6 +6751,10 @@ impl ShieldedLib for PwShielded {
         Reg::funding_hold(&self.pw)
     }
 
+    fn no_peers(&self) -> bool {
+        Reg::no_peers(&self.pw)
+    }
+
     fn startup_running(&self) -> bool {
         use super::startup::StartupStatus as S;
         let startup = self.pw.session.dashpay_startup(&self.pw.wallet_id);
@@ -7174,6 +7211,34 @@ pub(crate) async fn settle_outcomes(
         } else {
             (status, disposition)
         };
+        // The journal keeps no reason of the library's for a failed create,
+        // and its registration pays again only on a proof.
+        if artifact.kind == Some(ArtifactKind::IdentityCreate)
+            && status == ArtifactStatus::NotExecuted
+        {
+            let taken = {
+                let store = coordinator.store().read().await;
+                store.get_all_notes(subwallet).map(|notes| {
+                    (notes.iter()).any(|note| {
+                        note.is_spent
+                            && (artifact.selected.iter()).any(|(n, _)| *n == note.nullifier)
+                    })
+                })
+            };
+            let recorded = match taken {
+                Ok(taken) => {
+                    super::registration_shielded::record_failed(session, wallet, st_hash, taken)
+                        .await
+                }
+                Err(e) => {
+                    tracing::warn!(wallet_id = %wallet, error = %e, "a failed create's notes could not be read");
+                    false
+                }
+            };
+            if !recorded {
+                continue;
+            }
+        }
         // The library's row goes with the process: what it proved is kept
         // before the journal has nothing open to rebuild it from.
         if dispatched(&artifact) && status != ArtifactStatus::NotExecuted {

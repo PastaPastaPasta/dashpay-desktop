@@ -267,8 +267,8 @@ export function creditsModel(main: IdentitySummary, i: CreditsInputs): CreditsMo
   const pending = i.pending
     .filter(ofIdentity(main))
     .map((p): PendingRow => {
-      // Platform said the lock was used: the row's flag, or a call's answer this session (D15).
-      const unknown = p.proved && (p.consumptionUnknown || i.answeredUnknown.has(p.txid));
+      // Platform said the lock was used: the row's flag, or a call's answer this session (D15), until it proves otherwise.
+      const unknown = p.proved && (p.consumptionUnknown || (!p.provedUnused && i.answeredUnknown.has(p.txid)));
       return {
         txid: p.txid,
         title: PROFILE_COPY.pending.title(i.amount(p.duffs)),

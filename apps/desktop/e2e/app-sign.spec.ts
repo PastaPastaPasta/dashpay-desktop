@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
 import { SIGN_APP_ID, SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type EngineSignSheet, type SignOutcome } from "../src/fixture/sign";
-import { KEY_LIMITS_SHEET, OWN_SHEETS, SIGN_SHEETS } from "./signSheets";
+import { askToSign, KEY_LIMITS_SHEET, OWN_SHEETS, SIGN_SHEETS, TOKEN_NOTE_SHEET } from "./signSheets";
 
 // `dashpay://sign` ("Review signing request") on the fixture backend:
 // review sheet, MASTER/fee/moves-funds/partial warnings, decoded fields, passphrase approval,
@@ -29,11 +29,7 @@ async function openSign(page: Page, outcome: SignOutcome, theme: Theme = "light"
 async function openEngineSheet(page: Page, sheet: EngineSignSheet, theme: Theme) {
   await page.goto(fixtureUrl("dashpay-registered", theme));
   await page.getByTestId("hero").waitFor();
-  await page.evaluate((s) => {
-    window.__dwFixture!.world.signSheet = s;
-  }, sheet);
-  await deliverSign(page, "engine");
-  await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+  await askToSign(page, sheet);
 }
 
 async function maybeShot(page: Page, name: string) {
@@ -96,15 +92,16 @@ for (const theme of ["light", "dark"] as const) {
     expect(errors).toEqual([]);
   });
 
-  test(`shows a document create's contest deposit and its fields (${theme})`, async ({ page }) => {
+  test(`shows a document create's voting fee and its fields (${theme})`, async ({ page }) => {
     const errors = trackPageErrors(page);
     await openEngineSheet(page, SIGN_SHEETS.charterElected, theme);
-    const deposit = "0.5 DASH (50000000000 credits)";
-    await expect(page.getByTestId("sign-summary")).toContainText(`contest deposit`);
+    const fee = "0.5 DASH";
+    await expect(page.getByTestId("sign-summary")).toContainText(`${fee} voting fee`);
     await expect(page.getByTestId("sign-warning-movesFunds")).toBeVisible();
-    await expect(page.getByTestId("sign-item-warning")).toContainText(`${deposit} contest deposit`);
+    await expect(page.getByTestId("sign-item-warning")).toContainText(`${fee} voting fee from your DashPay balance`);
     const fields = page.getByTestId("sign-item-fields-0");
-    await expect(fields.locator(".detail-row", { hasText: "Contest deposit" })).toContainText(deposit);
+    await expect(fields.locator(".detail-row", { hasText: "Voting fee" })).toContainText(fee);
+    await expect(page.getByTestId("sign-sheet")).not.toContainText("credits");
     await expect(fields.locator(".detail-row", { hasText: "members" })).toContainText("[CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh]");
     await maybeShot(page, `charter-deposit-${theme}`);
     await fontsReady(page);
@@ -115,7 +112,8 @@ for (const theme of ["light", "dark"] as const) {
   for (const [name, own] of Object.entries(OWN_SHEETS)) {
     test(`says what a request does to the user's own username, profile or tokens: ${name} (${theme})`, async ({ page }) => {
       await openEngineSheet(page, own, theme);
-      await expect(page.getByTestId("sign-summary")).toHaveText(own.summary);
+      // The engine's words, but for the amount in Platform's own unit.
+      await expect(page.getByTestId("sign-summary")).toHaveText(own.summary.replace(/ \(\d+ credits\)/, ""));
       await expect(page.getByTestId("sign-warning-movesFunds")).toHaveText(
         "This request spends, sells or gives away something of value, or changes where you get paid.",
       );
@@ -127,6 +125,20 @@ for (const theme of ["light", "dark"] as const) {
       expect(await seriousAxeViolations(page)).toEqual([]);
     });
   }
+
+  test(`says how much of a long note it shows, and opens the raw fields for the rest (${theme})`, async ({ page }) => {
+    await openEngineSheet(page, TOKEN_NOTE_SHEET, theme);
+    const rows = page.getByTestId("sign-item-fields-0").locator(".detail-row");
+    await expect(rows.last()).toHaveText("Characters shown256 of 412");
+    await expect(rows.filter({ hasText: "Token position" })).toHaveText("Token position0");
+    await expect(page.getByTestId("sign-warning-partialDescription")).toBeVisible();
+    await expect(page.getByTestId("sign-raw")).toHaveAttribute("open", "");
+    await page.evaluate(() => window.__dwFixture!.setLanguage("de"));
+    await expect(rows.last()).toHaveText("Angezeigte Zeichen256 von 412");
+    await maybeShot(page, `token-note-${theme}`);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+  });
 
   test(`says what a key that gets new limits can do (${theme})`, async ({ page }) => {
     await openEngineSheet(page, KEY_LIMITS_SHEET, theme);

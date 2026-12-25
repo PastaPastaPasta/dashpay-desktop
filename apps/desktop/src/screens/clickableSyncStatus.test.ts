@@ -57,7 +57,8 @@ vi.mock("../onboarding/model", async (original) => ({
   useModel: (model: unknown) => model,
 }));
 
-vi.mock("../payments/coreGap", () => ({ useCoreGapText: () => null }));
+vi.mock("../transfer/shieldArriving", () => ({ useShieldArriving: () => 0 }));
+vi.mock("../payments/coreGap", () => ({ useCoreGapText: () => null, useDashElsewhere: () => undefined }));
 vi.mock("../dashpay/queries", async (original) => ({
   ...(await original<typeof import("../dashpay/queries")>()),
   useNameChecks: () => ({ check: mockState.check, availability: mockState.availability, pending: mockState.pending }),
@@ -114,6 +115,7 @@ function findByType(node: ReactNode, type: string): ReactElement<Record<string, 
 const SYNCING: SyncStatus = {
   running: true,
   caughtUp: false,
+  checking: null,
   scan: null,
   activePhase: "filters",
   phases: [
@@ -146,6 +148,7 @@ function waitingInputs(reason: "waitingForSync" | null = "waitingForSync"): Stat
     registration: undefined,
     lock: "unlocked",
     syncPercent: reason === "waitingForSync" ? 65.0 : null,
+    awaitsNetwork: false,
     date: String,
     amount: (duffs) => `${duffs / 1e8} tDASH`,
     discreet: false,

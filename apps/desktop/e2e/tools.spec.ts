@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { CommandName } from "../src/api/generated/commands";
 import { seriousAxeViolations } from "./axe";
-import { authorize as answerGrant, fixtureUrl, fontsReady, openToolsTab as tools, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize as answerGrant, createUnsignedFromDetails, fixtureUrl, fontsReady, openToolsTab as tools, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { PAYEE } from "./wallet";
 
 // U-05: Tools ▸ Information, Console, Peers, Repair, Address Book, Sign/Verify, PSBT and Coin
@@ -213,6 +213,23 @@ test.describe("Repair", () => {
     await authorize(page);
     await expect(page.getByTestId("repair-outcome")).toBeVisible();
     await expect(page.getByTestId("repair-asset-locks-not-yet")).toHaveCount(0);
+  });
+
+  test("a move to Platform whose own payment is in no block can be stopped, and nothing is paid", async ({ page }) => {
+    await open(page, "coinjoin-move");
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.fundUnknown = "recorded"));
+    await tools(page, "repair");
+    const row = page.getByTestId("repair-stuck-paddr/0/funding");
+    await expect(row).toContainText("Its payment isn't confirmed yet and may still go through. If it doesn't, stop it to get the coins back.");
+    await row.getByRole("button", { name: "Stop payment…" }).click();
+    await expect(page.getByRole("dialog")).toContainText("Nothing is paid now.");
+    await page.getByTestId("repair-confirm-ok").click();
+    await expect(page.getByText("Enter your passphrase to continue.")).toBeVisible();
+    await expect(page.getByText("authorize this payment")).toHaveCount(0);
+    await authorize(page);
+    await expect(page.getByTestId("repair-outcome")).toContainText("Its coins come back once");
+    await expect(row).toContainText("Its payment was stopped, and DashPay Desktop is checking whether its coins can be used again.");
+    await expect(row.getByRole("button")).toBeDisabled();
   });
 
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
@@ -505,10 +522,10 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
-    await page.getByTestId("pay-confirm-unsigned").click();
+    await createUnsignedFromDetails(page);
     await expect(page.getByTestId("tools-tabs-psbt")).toHaveAttribute("aria-selected", "true");
     await expect(page.getByTestId("psbt-message")).toHaveText("The PSBT has been copied to the clipboard. You can also save it.");
-    await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50000000 tDASH to ${PAYEE}`);
+    await expect(page.getByTestId("psbt-lines")).toContainText(`Sends 0.50 tDASH to ${PAYEE}`);
     expect(await copied(page)).toMatch(/^[A-Za-z0-9+/]+=*$/);
     // Nothing was signed or sent.
     expect(await world(page, (w) => w.tools.broadcasts.length)).toBe(0);
@@ -522,19 +539,19 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-amount").fill("0.5");
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("pay-confirm-unsigned")).toBeEnabled();
+    await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
     // The coin the estimate planned with goes (spent elsewhere): create_unsigned plans with others.
     await world(page, (w) => {
       const coins = w.wallets[0].coins.filter((u) => u.spendable).toSorted((a, b) => b.amount - a.amount);
       coins[0].spendable = false;
     });
-    await page.getByTestId("pay-confirm-unsigned").click();
+    await createUnsignedFromDetails(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
     await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
     expect(await copied(page)).toBeUndefined();
     await expect(page.getByTestId("tools-tabs")).toHaveCount(0);
     await page.getByTestId("pay-result-review").click();
-    await page.getByTestId("pay-confirm-unsigned").click();
+    await createUnsignedFromDetails(page);
     await expect(page.getByTestId("tools-tabs")).toBeVisible();
     expect(await copied(page)).toBeDefined();
   });
@@ -546,9 +563,9 @@ test.describe("PSBT", () => {
     await page.getByTestId("pay-address").fill(PAYEE);
     await page.getByTestId("pay-amount").fill("0.5");
     await page.getByTestId("pay-continue").click();
-    await expect(page.getByTestId("pay-confirm-unsigned")).toBeEnabled();
+    await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
     await page.evaluate(() => window.__dwFixture!.fail("analyze_psbt", "call"));
-    await page.getByTestId("pay-confirm-unsigned").click();
+    await createUnsignedFromDetails(page);
     await expect(page.getByTestId("pay-result-failed")).toBeVisible();
     await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed. Review it again.");
     await expect(page.getByTestId("pay-result-review")).toHaveCount(0);
@@ -564,7 +581,6 @@ test.describe("PSBT", () => {
     await expect(page.getByTestId("pay-continue")).toBeEnabled();
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-confirm")).toContainText("this creates a PSBT to sign in the wallet that holds the keys.");
-    await expect(page.getByTestId("pay-confirm")).not.toContainText("Do you want to send this payment?");
     await expect(page.getByTestId("pay-confirm-unsigned")).toBeVisible();
     await expect(page.getByTestId("pay-confirm-send")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-passphrase")).toHaveCount(0);

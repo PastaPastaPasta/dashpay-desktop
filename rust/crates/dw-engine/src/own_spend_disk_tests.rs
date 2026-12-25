@@ -435,14 +435,14 @@ pub(super) fn wallet_story(
     )
 }
 
-/// Starts SPV and waits up to 300 s for it to run: `Running` waits for the
-/// wallets' DashPay bring-up and then dash-spv's own start, which take
-/// minutes on a loaded machine. A start that failed takes its supervisor
-/// back, so the state reads `Stopped` again: that fails at once. The
-/// shielded store opens after `Running`, as a wallet load (#399), which
-/// [`super::reopen`]'s close waits out.
+/// Starts SPV with Platform unreachable and waits up to 300 s for it to run:
+/// `Running` waits for the wallets' DashPay bring-up and then dash-spv's own
+/// start, which take minutes on a loaded machine. A start that failed takes
+/// its supervisor back, so the state reads `Stopped` again: that fails at
+/// once. The shielded store opens after `Running`, as a wallet load (#399),
+/// which [`super::reopen`]'s close waits out.
 pub(super) fn start_offline_spv(engine: &Engine, session: &Arc<NetworkSession>) {
-    engine.block_on(session.start_spv()).unwrap();
+    engine.block_on(session.start_spv_unreachable()).unwrap();
     eventually_within(
         "SPV runs",
         std::time::Duration::from_secs(300),
@@ -8752,7 +8752,7 @@ fn closing_a_wallet_during_a_coin_read_does_not_panic() {
         let s = Arc::clone(&session);
         let held = crate::coins::HOLD_APPDB_JOB.scope(Arc::clone(&pause), async move {
             let fee = crate::send::FeeMode::PerKb(1_000);
-            (s.coin_selection_summary(id, Vec::new(), Vec::new(), fee, false)).await
+            (s.coin_selection_summary(id, Vec::new(), Vec::new(), None, fee, false)).await
         });
         session.rt.spawn(held)
     };

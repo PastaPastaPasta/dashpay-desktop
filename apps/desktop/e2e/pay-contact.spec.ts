@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
-import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
+import { artifactPath, authorize, expectNoCreateUnsigned, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, makeWalletWatchOnly, trackPageErrors, type Theme, openPaySection } from "./helpers";
 
 // DP3-06: Pay ▸ To a contact on the fixture backend, whose contact payments follow DP3-01's
 // engine rules (src/fixture/payContact.test.ts): the frequent strip and the picker, U-03's confirm
@@ -59,18 +59,18 @@ test("PAY-MIX Available and the over-balance refusal follow the coin source here
   });
   await page.evaluate(`(() => { const f = window.__dwFixture; f.emit({ kind: "coinJoin", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId }); })()`);
   await page.getByTestId("pay-frequent-chip").first().click();
-  await expect(page.getByText("Available: 0.50000000 tDASH")).toBeVisible();
+  await expect(page.getByText("Available: 0.50 tDASH")).toBeVisible();
   await page.getByTestId("pay-amount").fill("0.8");
   const reason =
-    "The amount exceeds the 0.50000000 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
+    "The amount exceeds the 0.50 tDASH a normal payment can spend. To spend fully mixed coins, choose Advanced ▸ Fully mixed funds only (CoinJoin).";
   await expect(page.locator(".field-error")).toHaveText(reason);
   await expect(page.getByTestId("pay-problem")).toHaveText(reason);
   await expect(page.getByTestId("pay-continue")).toBeDisabled();
   expect(await seriousAxeViolations(page)).toEqual([]);
-  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10000100 tDASH");
+  await expect(page.getByTestId("pay-from-mixed-balance")).toHaveText("0.10 tDASH");
   await page.getByTestId("pay-from-mixed").getByRole("radio").check();
   await page.getByTestId("pay-amount").fill("0.05");
-  await expect(page.getByText("Available (fully mixed): 0.10000100 tDASH")).toBeVisible();
+  await expect(page.getByText("Available (fully mixed): 0.10 tDASH")).toBeVisible();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
   expect(errors).toEqual([]);
 });
@@ -125,7 +125,7 @@ test("IOS-050 pays a frequent contact; the confirm sheet names them and Activity
   await expect(sheet.locator(".contact-avatar")).toHaveText("BB");
   await expect(sheet).toContainText("Lunch");
   // The contact's address exists only once prepared: no unsigned contact payment.
-  await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   await expect(sheet.getByTestId("pay-confirm-send")).toHaveText("Send");
   await send(page);
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
@@ -145,8 +145,8 @@ for (const theme of FUNCTIONAL_THEMES) {
       await fillAmount(page, "0.01");
       const sheet = page.getByTestId("pay-confirm");
       await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
-      const question = payee === GRACE ? `Accept ${GRACE}'s contact request and send this payment?` : "Do you want to send this payment?";
-      await expect(sheet).toContainText(question);
+      const question = sheet.locator(".confirm-question");
+      await (payee === GRACE ? expect(question).toHaveText(`Accept ${GRACE}'s contact request and send this payment?`) : expect(question).toHaveCount(0));
       await expect(sheet.getByTestId("pay-confirm-accept")).toHaveCount(payee === GRACE ? 1 : 0);
       // The status region is there, empty, before the wallet changes, so the reason is announced when it fills.
       const status = sheet.getByTestId("pay-confirm-watch-only-status");
@@ -164,7 +164,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect(sheet).not.toContainText("PSBT");
       await expect(status).toHaveText("A watch-only wallet cannot pay contacts.");
       await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText("A watch-only wallet cannot pay contacts.");
-      await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+      await expectNoCreateUnsigned(page);
       await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
       await expect(sheet.getByTestId("pay-confirm-cancel")).toBeVisible();
       expect(await seriousAxeViolations(page)).toEqual([]);

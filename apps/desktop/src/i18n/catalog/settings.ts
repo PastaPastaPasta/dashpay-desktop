@@ -178,7 +178,7 @@ export const settings = {
     noAutomaticYet: "No automatic backup yet.",
     /** A wallet this phone's PIN, biometric or lock protects, in the place of its backup files. */
     phraseOnly: "Your recovery phrase is this wallet's backup.",
-    keysOnly: "Its backup is the file or keys you added it with, or an export for Dash Core (Settings ▸ Advanced).",
+    keysOnly: "Its backup is the file or keys you added it with. Keep them.",
     sheetTitle: "Back up {wallet}",
     exportSheetTitle: "Export {wallet} for Dash Core",
     done: "Done",
@@ -229,6 +229,8 @@ export const settings = {
       },
       summaryDumpWallet: "A Dash Core dumpwallet file.",
       summaryWalletDatEncrypted: "An encrypted Dash Core wallet.dat.",
+      /** A phone gets only a copy of the file: Dash Core's unwritten changes beside it, which stop a computer's import, can't be seen. */
+      walletDatCopy: "Close Dash Core before you copy its wallet.dat. A copy made while it runs can miss the last changes.",
       summaryWalletDat: "A Dash Core wallet.dat.",
       summaryPsbt: "A partially signed transaction.",
       summaryUnknown: "An unknown file.",
@@ -376,6 +378,8 @@ export const settings = {
     "removeKeepsBackups@mobile": "Its automatic backups stay on this device.",
     /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
     removeKeepsEarlier: "Its earlier backup files stay on this device.",
+    /** Remove and Wipe, in place of the line on backups that stay, while their list is still read or could not be. */
+    backupsMayStay: "Backup files may stay behind.",
     removed: "{name} was removed.",
     removeHeldTitle: "This wallet can't be removed yet",
     removeHeldInFlight: "A Shielded payment from this wallet is still going through, so nothing was removed. Try again once it's confirmed.",
@@ -762,7 +766,6 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
       coinjoinConversions: "Known privacy risk: CoinJoin promotion checks denomination cover from counts rather than foreign prevout values, so a coordinator can link your mixed inputs on mainnet.",
       identityToPlatformAddresses: "Known defect (issue 1068): after an unconfirmed App Connect approval, an identity transfer can reuse its nonce and be falsely reported as landed.",
       platformRegistration: "Not yet reviewed for mainnet: funding DashPay registration from Platform balance has not completed a mainnet funds review.",
-      shieldedRegistration: "Known safety limit: if a Shielded registration payment stays unknown, there is no recovery path yet and funds can remain unresolved.",
       platformContactPayment: "Not yet reviewed for mainnet: paying contacts from Platform balance has not completed a mainnet funds review.",
       shieldedRemainderRecover: "Not yet reviewed for mainnet: recovering remaining funds from refused Shielded transfers has not completed a mainnet funds review.",
       ctxRequestPay: "Not yet reviewed for mainnet: CTX payment requests have not completed a mainnet funds review.",

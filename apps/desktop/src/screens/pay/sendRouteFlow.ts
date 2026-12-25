@@ -26,7 +26,7 @@ export type SendRouteApi = Partial<Pick<Backend, "dashpayTipAddresses" | "shield
  * coins, and the Dash wallet may sign more. */
 const FINISH_FEE_ROOM = 10_000;
 
-/** The `spend` cap of step 2: the amount and room for its network fee. */
+/** The approval's cap of step 2: the amount and room for its network fee. */
 export const finishCap = (v: Pick<SendRouteView, "amountDuffs" | "step2FeeDuffs">): number => v.amountDuffs + Math.max(v.step2FeeDuffs * 10, FINISH_FEE_ROOM);
 
 export type PaymentQuote = SendRouteQuote | {

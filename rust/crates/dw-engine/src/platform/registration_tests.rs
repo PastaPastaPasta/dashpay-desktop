@@ -77,7 +77,9 @@ struct Fixture {
     wallet: WalletId,
 }
 
-fn fixture(encrypted: bool) -> Fixture {
+/// An engine over a new data folder, its regtest session open and its vault
+/// made, with no wallet.
+fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -107,6 +109,11 @@ fn fixture(encrypted: bool) -> Fixture {
     engine
         .block_on(session.vault_op(move |v| v.create(pass)))
         .unwrap();
+    (dir, engine, session)
+}
+
+fn fixture(encrypted: bool) -> Fixture {
+    let (dir, engine, session) = new_folder(encrypted);
     let wallet = engine
         .block_on(session.import_wallet(
             Zeroizing::new(PHRASE.as_bytes().to_vec()),
@@ -118,15 +125,43 @@ fn fixture(encrypted: bool) -> Fixture {
             },
         ))
         .unwrap();
-    Fixture {
+    let f = Fixture {
         _dir: dir,
         engine,
         session,
         wallet,
-    }
+    };
+    // What the fake library's `fallback_address` gives.
+    f.gave(FALLBACK);
+    f
 }
 
 impl Fixture {
+    /// The wallet backed up now and restored into another data folder.
+    fn restored_elsewhere(&self) -> Self {
+        let (dir, engine, session) = new_folder(false);
+        let path = dir.path().join("wallet.dwbackup");
+        let pass = || Some(Zeroizing::new(b"bk".to_vec()));
+        self.engine
+            .block_on(
+                self.session
+                    .backup_wallet(self.wallet, path.clone(), pass()),
+            )
+            .unwrap();
+        let restored = engine
+            .block_on(session.restore_backup(path, pass()))
+            .unwrap();
+        assert_eq!(restored, [self.wallet]);
+        let f = Self {
+            _dir: dir,
+            engine,
+            session,
+            wallet: self.wallet,
+        };
+        f.gave(FALLBACK);
+        f
+    }
+
     fn appdb(&self) -> Arc<AppDb> {
         self.session.live().unwrap().appdb
     }
@@ -229,6 +264,23 @@ impl Fixture {
     }
 
     fn insert(&self, row: NewRegistration) -> i64 {
+        if let super::registration_rows::Decoded::Known(Funding::Shielded { fallback, .. }) =
+            Funding::decode(&row.funding)
+        {
+            self.gave(&fallback);
+        }
+        self.insert_restored(row)
+    }
+
+    /// This install gave `fallback`, as `fallback_address` records it.
+    fn gave(&self, fallback: &str) {
+        let scope = dw_appdb::local_scope(&self.wallet.to_string());
+        let key = dw_appdb::dp_registration_fallback(fallback);
+        self.appdb().set_setting(&scope, &key, Some("1")).unwrap();
+    }
+
+    /// `row` as a backup brings it back: with none of this install's records.
+    fn insert_restored(&self, row: NewRegistration) -> i64 {
         self.appdb()
             .insert_registration(&self.wallet.to_string(), &row, 1)
             .unwrap()
@@ -520,6 +572,8 @@ struct World {
     shielded_identity_key_index: Option<u32>,
     /// The session's network reads as mainnet.
     mainnet: bool,
+    /// Settings turned the registration from the Shielded balance off.
+    shielded_registration_off: bool,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
     /// Each write charges the run's lease what it costs, as the library's
@@ -647,6 +701,7 @@ struct Fake {
     /// For the tap's `on_funded`, as the session wires it.
     session: std::sync::Weak<NetworkSession>,
     ready: AtomicBool,
+    no_peers: AtomicBool,
     /// The hold is the session's real bring-up outcome's, SPV counted as
     /// synced ([`flow::startup_hold`]).
     startup_hold: AtomicBool,
@@ -693,6 +748,7 @@ impl Fake {
             session,
             ready: AtomicBool::new(true),
             startup_hold: AtomicBool::new(false),
+            no_peers: AtomicBool::new(false),
             hung: AtomicBool::new(false),
             permit_hold: AtomicBool::new(false),
             spendable_hold: AtomicBool::new(false),
@@ -859,6 +915,10 @@ impl RegistrationLib for Fake {
         self.w().replay.clone()
     }
 
+    fn no_peers(&self) -> bool {
+        self.no_peers.load(Ordering::SeqCst)
+    }
+
     fn funding_hold(&self) -> Option<RegistrationWait> {
         if self.startup_hold.load(Ordering::SeqCst) {
             let session = self.session.upgrade().expect("the fixture's session");
@@ -985,9 +1045,9 @@ impl RegistrationLib for Fake {
             }
             FundScript::Rejected => {
                 self.w().locks.retain(|l| l.outpoint != outpoint);
-                Err(FundError::NotSent(PlatformError::Internal {
-                    detail: "rejected".into(),
-                }))
+                Err(super::registration_flow::fund_error(
+                    platform_wallet::PlatformWalletError::TransactionBroadcast("no peers".into()),
+                ))
             }
             FundScript::Swept => {
                 self.w().locks.retain(|l| l.outpoint != outpoint);
@@ -1273,6 +1333,12 @@ impl RegistrationLib for Fake {
 
     async fn credit_balance(&self, _: &str) -> Result<Option<u64>, PlatformError> {
         Ok(Some(self.w().identity_balance))
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        let off = feature == crate::ExperimentalFeature::ShieldedRegistration
+            && self.w().shielded_registration_off;
+        !off && feature.default_for(&self.network())
     }
 
     fn network(&self) -> DashNetwork {
@@ -2430,9 +2496,22 @@ fn funding_failures_follow_the_tracked_row() {
                 f.drive(&lib, draft, Some(f.lease()), true);
                 assert_eq!(phase(&f.row(draft)), Phase::Done);
             }
-            // A lock signed, then untracked as swept or rejected: the pin
-            // cannot tell a rejection a peer may yet relay (P2b review M-2).
-            FundScript::Swept | FundScript::Rejected => {
+            // The library refused to send the lock and dropped it: the row
+            // is unfunded, and waits for the network to fund again.
+            FundScript::Rejected => {
+                assert_eq!(
+                    (phase(&row), row.error.as_deref()),
+                    (Phase::KeysPrepared, None),
+                    "{script:?}"
+                );
+                assert_eq!(row.asset_lock_outpoint, None, "{script:?}");
+                assert_eq!(funding_state(&f, draft), None, "{script:?}");
+                assert!(!status.funds_committed, "{script:?}");
+                assert!(f.session.leases.unresolved_lock_inputs(f.wallet).is_empty());
+                f.discard(&lib, draft).unwrap();
+            }
+            // A lock signed, then untracked with no refusal.
+            FundScript::Swept => {
                 // The outpoint reached the row; no tracked row is evidence
                 // of nothing: MaybeSent, waiting for the chain.
                 assert_eq!(
@@ -4824,16 +4903,39 @@ fn only_a_signed_lock_whose_index_is_lost_is_the_rows() {
     );
 }
 
-/// MN-2 on P2b: a lock rejected after the call signed it may still be out
-/// (P2b review M-2), so the row keeps it, waiting for the chain, and the
-/// backup taken for it still holds the funding: nothing re-arms it, and no
-/// retry funds again. (A funding P2b reads `NotSent` re-arms the backup when
-/// it unfunds the row; at the pin only a call that signed nothing is.)
+/// MN-2: a lock the library refused to send leaves the row unfunded, and
+/// re-arms the backup taken for it. The next run funds a new lock, and
+/// schedules that one's backup.
 #[test]
-fn a_rejection_after_signing_keeps_the_row_and_its_backup() {
+fn a_refused_lock_funds_again_with_a_new_backup() {
     let f = fixture(false);
     let lib = f.fake();
     lib.w().fund_script = Some(FundScript::Rejected);
+    let draft = f.insert(core_row(PLAIN));
+    f.drive(&lib, draft, Some(f.lease()), false);
+    let flows = &f.session.platform.registrations;
+    let state = flows.get((f.wallet, draft));
+    assert_eq!((state.backups, state.backed_up), (1, false));
+    lib.w().fund_script = Some(FundScript::Ok);
+    // No peer yet: nothing is signed.
+    lib.no_peers.store(true, Ordering::SeqCst);
+    f.drive(&lib, draft, Some(f.lease()), false);
+    assert_eq!(lib.counts(), (1, 0));
+    lib.no_peers.store(false, Ordering::SeqCst);
+    f.drive(&lib, draft, Some(f.lease()), true);
+    assert_eq!(phase(&f.row(draft)), Phase::Done);
+    assert_eq!(lib.counts(), (2, 1));
+    assert_eq!(flows.get((f.wallet, draft)).backups, 2);
+}
+
+/// MN-2 on P2b: a lock lost after the call signed it may be out, so the row
+/// keeps it, waiting for the chain, and the backup taken for it still holds
+/// the funding: nothing re-arms it, and no retry funds again.
+#[test]
+fn a_lock_lost_after_signing_keeps_the_row_and_its_backup() {
+    let f = fixture(false);
+    let lib = f.fake();
+    lib.w().fund_script = Some(FundScript::Swept);
     lib.w().proof_arrives = false;
     let draft = f.insert(core_row(PLAIN));
     f.drive(&lib, draft, Some(f.lease()), false);

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import type { Bip70Failure } from "../src/api/generated/types";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
-import { expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
+import { expectNoCreateUnsigned, expectWatchOnlyPayment, expectWhole, fixtureUrl, FUNCTIONAL_THEMES, pauseSoon, SHELL_WIDTHS, selectWallet, THEMES, type Theme } from "./helpers";
 
 const piggyToggle = (page: Page) => page.getByRole("checkbox", { name: "PiggyCards", exact: true });
 const ctxToggle = (page: Page) => page.getByRole("checkbox", { name: "CTX", exact: true });
@@ -242,7 +242,7 @@ async function openConfirmation(page: Page) {
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm")).toBeVisible();
   await expect(page.getByTestId("pay-confirm-amount")).toContainText("0.12345678");
-  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   const calls = await page.evaluate(() => window.__dwFixture!.calls);
   expect(calls).not.toContain("draft_prepare");
   expect(calls).not.toContain("gift_card_broadcast");
@@ -353,7 +353,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     // confirming is someone else's payment, which no payment spends until it is locked or mined:
     // the estimate says what the quote's refusal says.
     await expect(short).toContainText("About 3.21666667 DASH needed");
-    await expect(short).toContainText("your Dash wallet has 0.05000000 DASH");
+    await expect(short).toContainText("your Dash wallet has 0.05 DASH");
     await expect(short).toContainText("Add about 3.16666667 DASH");
     await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
     await page.getByTestId("gift-quote-submit").click({ force: true });
@@ -377,7 +377,7 @@ test("without a price, a quote the Dash wallet can't pay with its fee is not kep
   await page.getByTestId("gift-quote-submit").click();
   const short = page.getByTestId("gift-insufficient");
   // The fixture quote, 0.12345678 DASH, and its 22,600-duff network fee.
-  await expect(short).toContainText("0.12368278 DASH needed with the network fee; you have 0.05000000 DASH");
+  await expect(short).toContainText("0.12368278 DASH needed with the network fee; you have 0.05 DASH");
   await expect(short).toContainText("Nothing was paid");
   await expect(short).toContainText("Add 0.07368278 DASH");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
@@ -848,6 +848,7 @@ test("a CTX order this wallet can't pay says so, with no new price to buy", asyn
 });
 
 test("post-send shows exponential fulfillment progress for 30s before delayed fallback", async ({ page }) => {
+  test.slow(); // the whole purchase comes first: up to 30 s in a busy WebKit
   await page.clock.install();
   await signIn(page, "dark");
   await page.getByTestId("sidebar-settings").click();
@@ -871,9 +872,12 @@ test("post-send shows exponential fulfillment progress for 30s before delayed fa
   await expect(page.getByTestId("gift-fulfilling")).toBeVisible();
   await expect(page.getByTestId("gift-fulfilling")).toContainText("Payment sent — issuing your gift card");
 
-  // At 7 seconds, progress bar reaches ~90%.
+  // At 7 seconds, progress bar reaches ~90%. The page's clock stands still meanwhile: running on, it left the 90 after 0.2 s.
+  await pauseSoon(page);
   await page.clock.fastForward(7_000);
-  await expect(page.getByTestId("gift-fulfilling-bar")).toHaveAttribute("aria-valuenow", "90");
+  const bar = async () => Number(await page.getByTestId("gift-fulfilling-bar").getAttribute("aria-valuenow"));
+  await expect.poll(bar).toBeGreaterThanOrEqual(90);
+  expect(await bar(), "not done yet").toBeLessThanOrEqual(98);
 
   // Past 30 seconds, the grace window finishes and shows the delayed processing follow-up.
   await page.clock.fastForward(24_000);
@@ -916,6 +920,11 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await pickCountry(page, "DE");
   await expect(giftRow(page, "amazon de")).toBeVisible();
   await openGift(page, "amazon de");
+
+  // How to use the card can be read before it is paid.
+  await page.getByTestId("gift-buy-how").click();
+  await expect(page.getByTestId("gift-buy-how-sheet")).toContainText("amazon.de/einloesen");
+  await page.keyboard.press("Escape");
 
   // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
   await page.getByTestId("gift-amount-2500").click();

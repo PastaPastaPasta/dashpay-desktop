@@ -391,7 +391,7 @@ export function RegisterSheet({
             d.collateral === "fund_new",
             () => set({ collateral: "fund_new" }),
             t(`${R}.collateral.fundNew`),
-            wallet.balances && t.rich(`${R}.collateral.available`, { amount: <AmountText text={shown.phone ? shown.brief(wallet.balances.confirmed) : shown.full(wallet.balances.confirmed)} unitName={shown.name} /> }),
+            wallet.balances && t.rich(`${R}.collateral.available`, { amount: <AmountText text={shown.brief(wallet.balances.confirmed)} unitName={shown.name} /> }),
             "reg-collateral-fund-new",
             false,
             d.collateral === "fund_new" ? "fundNew" : undefined,

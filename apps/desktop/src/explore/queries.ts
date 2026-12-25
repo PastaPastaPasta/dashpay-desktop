@@ -5,11 +5,11 @@ import { useInfiniteQuery, useMutation, useQueries, useQuery, useQueryClient, ty
 import * as cmd from "../api/generated/commands";
 import { useUi } from "../app/ui";
 import { useServiceAgreed } from "../services/agreed";
-import type { AtmQuery, Coord, ExploreStatus, MerchantQuery } from "../api/generated/types";
+import type { AtmQuery, Coord, ExploreStatus, MerchantPage, MerchantQuery } from "../api/generated/types";
 
 const exploreKeys = {
   status: (net: string) => ["explore", net, "status"] as const,
-  merchants: (net: string, q: Omit<MerchantQuery, "offset">) => ["explore", net, "merchants", q] as const,
+  merchants: (net: string, q: Omit<MerchantQuery, "offset"> | null) => ["explore", net, "merchants", q] as const,
   merchant: (net: string, id: string, at: Coord | null) => ["explore", net, "merchant", id, at] as const,
   giftNames: (net: string, q: Omit<MerchantQuery, "offset" | "limit">) => ["explore", net, "giftNames", q] as const,
   atms: (net: string, q: Omit<AtmQuery, "offset">) => ["explore", net, "atms", q] as const,
@@ -59,12 +59,13 @@ export function useExploreConsent(net: string) {
   });
 }
 
-export function useMerchants(net: string, q: MerchantQuery, enabled: boolean) {
-  const { offset: _offset, ...key } = q;
+/** The directory's merchants for `q`; a `null` query has none. */
+export function useMerchants(net: string, q: MerchantQuery | null, enabled: boolean) {
+  const { offset: _offset, ...key } = q ?? {};
   return useInfiniteQuery({
     ...PAGED,
-    queryKey: exploreKeys.merchants(net, key),
-    queryFn: ({ pageParam }) => cmd.exploreMerchants({ ...q, offset: pageParam }),
+    queryKey: exploreKeys.merchants(net, q && (key as Omit<MerchantQuery, "offset">)),
+    queryFn: async ({ pageParam }): Promise<MerchantPage> => (q ? cmd.exploreMerchants({ ...q, offset: pageParam }) : { items: [], total: 0, offset: 0 }),
     enabled,
     placeholderData: (prev) => prev,
   });
