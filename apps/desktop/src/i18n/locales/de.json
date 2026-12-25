@@ -608,6 +608,7 @@
   "components.coins.bytes": "Bytes",
   "components.coins.caption": "Coins dieser Wallet",
   "components.coins.change": "Wechselgeld",
+  "components.coins.coinjoin": "CoinJoin-Coin",
   "components.coins.count": {"one":"{count} Coin","other":"{count} Coins"},
   "components.coins.fee": "Gebühr",
   "components.coins.mixingRounds": {"one":"{count} Mischrunde","other":"{count} Mischrunden"},

@@ -608,6 +608,7 @@
   "components.coins.bytes": "Bayt",
   "components.coins.caption": "Bu cüzdanın coinleri",
   "components.coins.change": "Para üstü",
+  "components.coins.coinjoin": "CoinJoin coini",
   "components.coins.count": {"one":"{count} adet coin","other":"{count} adet coin"},
   "components.coins.fee": "Ücret",
   "components.coins.mixingRounds": {"one":"{count} karıştırma turu","other":"{count} karıştırma turu"},

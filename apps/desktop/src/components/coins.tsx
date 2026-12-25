@@ -9,7 +9,7 @@ import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import type { Display } from "../format/display";
 import { shortAddress } from "../format/tx";
 import { formatLocale, t as tNow, useT } from "../i18n";
-import { bulkSelectable, notSelectable, outpointKey } from "../screens/pay/model";
+import { bulkSelectable, notPayable, notSelectable, outpointKey } from "../screens/pay/model";
 import { coinLabel, coinStatus, columnTitle, type CoinColumn, type CoinGroup, type CoinSort, type CoinSortColumn } from "../tools/coins";
 import { AmountText, drawsGlyph } from "./basics";
 
@@ -31,6 +31,8 @@ interface Props {
   onToggle: (key: string, on: boolean) => void;
   sort?: { column: CoinSortColumn; ascending: boolean; onSort: (column: CoinSortColumn) => void };
   detail?: CoinTableDetail;
+  /** A payment chooses from the list: a coin it would refuse can't be ticked. */
+  paying?: boolean;
 }
 
 const coinDate = (u: Utxo) => (u.timestamp === null ? "—" : new Date(u.timestamp * 1000).toLocaleString(formatLocale(undefined), { dateStyle: "short", timeStyle: "short" }));
@@ -155,13 +157,13 @@ const coinPhoneDate = (u: Utxo): ReactNode => {
   );
 };
 
-function CoinCheck({ u, shown, selected, onToggle }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void }) {
+function CoinCheck({ u, shown, selected, onToggle, paying }: { u: Utxo; shown: Display; selected: ReadonlySet<string>; onToggle: (key: string, on: boolean) => void; paying: boolean }) {
   const t = useT();
   const heldId = useId();
   const key = outpointKey(u.outpoint);
-  const why = notSelectable(u);
+  const why = paying ? notPayable(u) : notSelectable(u);
   const on = selected.has(key);
-  const held = u.pendingUnproven ? t("components.coins.pendingUnproven.text") : null;
+  const held = u.pendingUnproven && !(paying && u.coinjoinAccount) ? t("components.coins.pendingUnproven.text") : null;
   return (
     <>
       <input
@@ -233,7 +235,7 @@ function GroupHeader({ g, shown, selected, detail }: { g: CoinGroup; shown: Disp
   );
 }
 
-export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Props) {
+export function CoinTable({ coins, shown, selected, onToggle, sort, detail, paying = false }: Props) {
   const t = useT();
   const unit = shown.name;
   const amount = (u: Utxo) => <bdi dir="ltr">{shown.exact(u.amount)}</bdi>;
@@ -249,16 +251,16 @@ export function CoinTable({ coins, shown, selected, onToggle, sort, detail }: Pr
       <AmountText className="coin-amount-exact" text={shown.full(u.amount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />
     </span>
   );
-  const heldText = (u: Utxo) => (u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
+  const heldText = (u: Utxo) => (paying && u.coinjoinAccount ? undefined : u.pendingUnproven ? t("components.coins.pendingUnproven.text") : u.receivedUnconfirmed && notSelectable(u) === null ? t("components.coins.notLocked.text") : undefined);
   const check: DataColumn<Utxo> = {
     id: "select",
     header: t("components.coins.select"),
     headerHidden: true,
-    cell: (u) => <CoinCheck u={u} shown={shown} selected={selected} onToggle={onToggle} />,
+    cell: (u) => <CoinCheck u={u} shown={shown} selected={selected} onToggle={onToggle} paying={paying} />,
     phone: "lead",
   };
   const conf: DataColumn<Utxo> = { id: "confirmations", header: t("tools.coins.columns.confirmations"), numeric: true, cell: (u) => u.confirmations, sortable: true };
-  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: coinStatus, cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
+  const statusColumn: DataColumn<Utxo> = { id: "status", header: t("components.coins.status"), cell: (u) => coinStatus(u, paying), cellProps: (u) => ({ title: heldText(u) }), phone: "subtitle" };
   const columns: DataColumn<Utxo>[] = detail
     ? [
         check,

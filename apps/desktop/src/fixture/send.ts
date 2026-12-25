@@ -215,6 +215,7 @@ export function buildCoins(variant: HistoryVariant, pendingTxid?: string, pendin
     isCoinbase: false,
     coinjoinDenominated: false,
     coinjoinRounds: null,
+    coinjoinAccount: false,
     spendable: confirmations > 0,
     assetLockSpendable: confirmations > 0,
     excluded: null,
@@ -424,6 +425,8 @@ const mixerIdle = (world: World, wallet: FixtureWallet) => {
 };
 
 const isRestoredDenom = (world: World, u: Utxo) => !!world.coinjoin.restoredOutpoints?.includes(`${u.outpoint.txid}:${u.outpoint.vout}`);
+
+export const onCoinJoinAccount = (world: World, u: Utxo) => !isSendAccount(u) && !isRestoredDenom(world, u);
 
 const isFree = (u: Utxo) => u.spendable && !u.reserved && !u.userLocked;
 /** dw-engine `payment_may_choose`: chosen coins are send-account coins only, never the CoinJoin account's. */
@@ -821,6 +824,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
         isChange: false,
         coinjoinDenominated: false,
         coinjoinRounds: null,
+        coinjoinAccount: false,
         userLocked: false,
         reserved: false,
         label: null,
@@ -884,6 +888,7 @@ export function sendHandlers({ wallet, paymentGrant, useGrant, checkContact, cha
           ...coin,
           spendable: coin.spendable || isFreeUnconfirmed(coin),
           assetLockSpendable: isAssetLockSpendable(coin),
+          coinjoinAccount: onCoinJoinAccount(world, coin),
           receivedUnconfirmed: isReceivedUnconfirmed(wallet(world, walletId), coin),
         })),
     coin_selection_summary: ({ walletId, outpoints, payment, recipients, changeAddress, fee, allChangeToFee }, { world }) => {

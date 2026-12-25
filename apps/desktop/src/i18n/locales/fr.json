@@ -608,6 +608,7 @@
   "components.coins.bytes": "Octets",
   "components.coins.caption": "Pièces de ce portefeuille",
   "components.coins.change": "Monnaie",
+  "components.coins.coinjoin": "Pièce CoinJoin",
   "components.coins.count": {"one":"{count} pièce","other":"{count} pièces"},
   "components.coins.fee": "Frais",
   "components.coins.mixingRounds": {"one":"{count} tour de mélange","other":"{count} tours de mélange"},
