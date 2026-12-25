@@ -27,6 +27,7 @@ use crate::error::AppError;
 use crate::shell::ShellEvent;
 use crate::state::AppState;
 use answers::Answers;
+use dw_engine::EngineError;
 pub(crate) use rules::Choice;
 use rules::{Act, Answer, Connection, Facts, Progress};
 use session::Session;
@@ -97,7 +98,11 @@ struct Wanted {
     charged_looks: Option<u8>,
     /// No wallet was stored when that was last seen.
     empty: bool,
+    /// The chain data is being reset.
     resets: u32,
+    /// What an answer was given for is under way ([`SyncOwner::downloading`]):
+    /// it has not done its work before that has.
+    holds: u32,
     /// The change the sync was last started for.
     started: u64,
     tried: Option<Tried>,
@@ -141,6 +146,9 @@ impl Wanted {
     /// What `seen` makes of the answer, if that changes it.
     fn answer_after(&mut self, seen: &Seen) -> Option<Option<Answer>> {
         if self.network.as_ref() != Some(&seen.network) {
+            return None;
+        }
+        if self.holds > 0 {
             return None;
         }
         let answer = self.answer.as_ref()?;
@@ -236,16 +244,34 @@ pub(crate) fn of<R: Runtime>(app: &AppHandle<R>, root: &Path) -> Arc<SyncOwner> 
     owner
 }
 
-/// The chain data is being reset until this is let go, whatever way that is;
-/// then the sync goes on as it was asked to.
-struct Reset<'a>(&'a SyncOwner);
+/// Something is under way that has the chain, or a part of it, downloaded
+/// again, until this is let go, whatever way that is; the sync is off meanwhile
+/// if that `stops` it, and goes on then as it was asked to.
+struct Hold<'a> {
+    owner: &'a SyncOwner,
+    stops: bool,
+}
 
-impl Drop for Reset<'_> {
-    fn drop(&mut self) {
-        self.0.change(|w| {
-            w.resets -= 1;
-            w.asked_at = w.number + 1;
+impl<'a> Hold<'a> {
+    fn new(owner: &'a SyncOwner, stops: bool) -> Self {
+        owner.change(|w| {
+            w.holds += 1;
+            w.resets += u32::from(stops);
             w.tried = None;
+        });
+        Self { owner, stops }
+    }
+}
+
+impl Drop for Hold<'_> {
+    fn drop(&mut self) {
+        self.owner.change(|w| {
+            w.holds -= 1;
+            if self.stops {
+                w.resets -= 1;
+                w.asked_at = w.number + 1;
+                w.tried = None;
+            }
         });
     }
 }
@@ -444,21 +470,64 @@ impl SyncOwner {
 
     /// Stops the sync, resets the chain data and lets the sync go on, on every
     /// way out: an error, a page that dies.
-    pub(crate) async fn reset(&self) -> Result<(), AppError> {
-        let Some(chain) = (self.current)() else {
-            return Ok(());
+    pub(crate) async fn reset(&self, answer: Option<Choice>) -> Result<(), AppError> {
+        match (self.current)() {
+            Some(chain) => self.downloading(answer, true, chain.reset()).await,
+            None => Ok(()),
+        }
+    }
+
+    /// Runs `work`, which has the chain, or a part of it, downloaded again for
+    /// the wallets there are, with the sync off if it `stops` it. `answer`: the
+    /// one given for it, stored before it begins and put back if it fails. What
+    /// counts then speaks for every wallet, from here on.
+    pub(crate) async fn downloading(
+        &self,
+        answer: Option<Choice>,
+        stops: bool,
+        work: impl Future<Output = Result<(), AppError>>,
+    ) -> Result<(), AppError> {
+        let Some(network) = (self.current)().and_then(|c| Some(c.see()?.network)) else {
+            return work.await;
         };
-        let number = self.change(|w| {
-            w.resets += 1;
-            w.tried = None;
-        });
-        let pause = Reset(self);
-        self.settled(number).await?;
-        chain.reset().await?;
-        drop(pause);
+        let hold = Hold::new(self, stops);
+        let before = self.answer_for(&network);
+        let given = (answer.map(|choice| self.answer(&network, choice, None)))
+            .transpose()
+            .map_err(EngineError::from)?;
+        let done = async {
+            if stops {
+                self.settled(self.number()).await?;
+            }
+            work.await
+        }
+        .await;
+        let settled = match (&done, given) {
+            (Ok(()), _) => self.settle(&network, |w| {
+                w.answered = w.number + 1;
+                w.at_work = false;
+                w.answer.clone().map(|answer| Some(answer.for_all()))
+            }),
+            // A newer answer stays.
+            (Err(_), Some(given)) => {
+                self.settle(&network, |w| (w.answered == given).then_some(before))
+            }
+            (Err(_), None) => Ok(()),
+        };
+        if let Err(e) = settled {
+            tracing::warn!(error = %e, "an answer about Wi-Fi was not changed");
+        }
+        drop(hold);
+        done?;
         // The page reads next whether the sync waits.
-        let number = lock(&self.wanted).number;
-        self.settled(number).await
+        if stops {
+            self.settled(self.number()).await?;
+        }
+        Ok(())
+    }
+
+    fn number(&self) -> u64 {
+        lock(&self.wanted).number
     }
 
     /// Waits until the worker has done what `number` asked for.
@@ -474,8 +543,8 @@ impl SyncOwner {
     /// [`Self::settled`] for an open, whose session is in its slot by now: the
     /// sync is starting when it returns, unless that takes long.
     pub(crate) async fn settled_soon(&self) {
-        let number = lock(&self.wanted).number;
-        let _ = tokio::time::timeout(Duration::from_secs(1), self.settled(number)).await;
+        let settled = self.settled(self.number());
+        let _ = tokio::time::timeout(Duration::from_secs(1), settled).await;
     }
 
     /// The engine's events that may change what is wanted. Called on its event
@@ -527,18 +596,23 @@ impl SyncOwner {
     async fn compare(&self) -> Option<Duration> {
         loop {
             // Before the session: one that comes in between is a change of its own.
-            let number = lock(&self.wanted).number;
+            let number = self.number();
             let chain = (self.current)();
             let seen = chain.as_deref().and_then(Chain::see);
             if let Some(seen) = &seen {
                 self.look_at_the_answer(seen);
             }
-            let act = self.next(seen.as_ref());
-            let (Some(chain), Some(act)) = (chain, act) else {
-                self.finish(number, None);
-                return None;
+            let act = self.next(number, seen.as_ref());
+            let (chain, act) = match (chain, act) {
+                (_, Some(Next::Again)) => continue,
+                (Some(chain), Some(act)) => (chain, act),
+                _ => {
+                    self.finish(number, None);
+                    return None;
+                }
             };
             let result = match act {
+                Next::Again => continue,
                 Next::Later(pause) => {
                     self.finish(number, None);
                     return Some(pause);
@@ -554,9 +628,11 @@ impl SyncOwner {
     }
 
     /// What to do next, and what is shown meanwhile.
-    fn next(&self, seen: Option<&Seen>) -> Option<Next> {
+    fn next(&self, number: u64, seen: Option<&Seen>) -> Option<Next> {
         let mut w = lock(&self.wanted);
-        let number = w.number;
+        if w.number != number {
+            return Some(Next::Again);
+        }
         let facts = seen.and_then(|s| w.facts(s, self.phone));
         w.empty = facts.is_none_or(|f| !f.has_wallet);
         let act = facts.and_then(|f| f.act());
@@ -606,6 +682,8 @@ impl SyncOwner {
 }
 
 enum Next {
+    /// Something changed since `seen` was read.
+    Again,
     Start,
     Stop,
     /// Look again after this long.

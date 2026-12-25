@@ -478,12 +478,14 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       syncChanged(ctx);
       return null;
     },
-    reset_chain_data: (_, { world }) => {
+    reset_chain_data: ({ answer }, ctx) => {
+      const { world } = ctx;
       if (world.wallets.some((w) => mixerBusy(world, w.summary.walletId)))
         throw fail("app.network_busy", "mixing", { kind: "networkBusy", flows: [], stalled: false, mixing: true, broadcast: false, draining: false });
       if (world.tools.inputsHeld) throw fail("coinjoin.inputs_held", "a signed mixing round still holds its inputs");
       world.tools.resets += 1;
       world.tools.historyGap = null;
+      if (answer) setWait(ctx, answer === "wait");
       return null;
     },
     history_gap: (_, { world }) => world.tools.historyGap,
@@ -509,13 +511,15 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       world.tools.rescan = null;
       return running;
     },
-    set_birth_height: ({ walletId, height }, { world }) => {
+    set_birth_height: ({ walletId, height, answer }, ctx) => {
+      const { world } = ctx;
       const w = wallet(world, walletId);
       if (height > (world.sync.tipHeight ?? TIP)) throw fail("height_out_of_range", "height above the tip");
       const lower = height < (w.summary.birthHeight ?? Infinity);
       w.summary = { ...w.summary, birthHeight: height };
       // IOS-113: a lower height schedules a rescan from it.
       if (lower && world.sync.running && !world.tools.rescan) startRescan(world, height);
+      if (answer) setWait(ctx, answer === "wait");
       return null;
     },
     // Counts the unconfirmed coins that are not InstantSend-locked; they stay listed (not modelled).

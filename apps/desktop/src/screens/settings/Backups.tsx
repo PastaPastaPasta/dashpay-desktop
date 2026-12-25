@@ -8,7 +8,7 @@ import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { noteKeepFileRead } from "../../app/keepFile";
 import { keptAcrossLock, useAcrossLock } from "../../app/acrossLock";
-import { downloadFailureText, withDownloadAnswer } from "../../app/downloadAnswer";
+import { downloadFailureText, importAfterQuestion } from "../../app/downloadAnswer";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { CaptureGuard, ui, useSecretScreen, useUi } from "../../app/ui";
 import { useKeysAreItsBackup, usePhraseOnly } from "../../app/useDeviceUnlock";
@@ -537,7 +537,7 @@ function ImportFileSheet({ onClose }: { onClose: () => void }) {
               setPassphrase("");
               return model.refuse(problem);
             }
-            void withDownloadAnswer(backend, true, async () => {
+            void importAfterQuestion(backend, async () => {
               setPassphrase("");
               await model.run(p, name);
               return !!model.done?.walletIds.length;
@@ -637,7 +637,7 @@ function ImportKeysSheet({ onClose }: { onClose: () => void }) {
               setText("");
               return model.refuse(problem);
             }
-            void withDownloadAnswer(backend, true, async () => {
+            void importAfterQuestion(backend, async () => {
               setText("");
               await model.run(kind, raw, name);
               return model.done !== null;

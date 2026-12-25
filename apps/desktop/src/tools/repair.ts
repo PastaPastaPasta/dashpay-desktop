@@ -11,7 +11,7 @@ import { resetSyncProgress } from "../api/syncDisplay";
 import type { NetworkInfo, RegistrationStatus, RescanStart, RescanStatus, ShieldRepairBlocked, StuckFundingRefusalName, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 import { birthHeightFor, checkpointTime, SAFETY_MARGIN_SECS } from "../onboarding/birthHeight";
-import { downloadFailureText, withDownloadAnswer, type DownloadApi } from "../app/downloadAnswer";
+import { askDownload, type DownloadApi } from "../app/downloadAnswer";
 import { failureText, Model } from "../onboarding/model";
 import { REG_COPY } from "../dashpay/registration";
 import { forgetTopUp } from "../dashpay/topup";
@@ -141,7 +141,7 @@ export function shieldBlockedText(b: ShieldRepairBlocked, spendsOff = false): st
 /** Copy for the engine's Repair refusals (the Swift `L10n.M2Errors`); `what` is the action refused,
  * when it changes the copy. */
 export function repairErrorText(e: unknown, what?: Confirmation): string {
-  if (!isAppError(e)) return downloadFailureText(e);
+  if (!isAppError(e)) return failureText(e);
   if (what === "dropUnconfirmed" && e.code === "rescan_in_progress") return t("tools.repair.removeUnconfirmed.catchingUp");
   switch (e.code) {
     case "spv_running":
@@ -273,8 +273,7 @@ export type ResyncApi = Pick<Backend, "resetChainData"> & DownloadApi;
 export function resetChainAndResync(api: ResyncApi): Promise<boolean> {
   let reset = resets.get(api);
   if (!reset) {
-    const go = () => api.resetChainData().then(() => true);
-    reset = withDownloadAnswer(api, false, go).finally(() => resets.delete(api));
+    reset = runReset(api).finally(() => resets.delete(api));
     resets.set(api, reset);
   }
   return reset;
@@ -282,6 +281,13 @@ export function resetChainAndResync(api: ResyncApi): Promise<boolean> {
 
 /** The reset under way per backend: Home and Repair asking at once share it. */
 const resets = new WeakMap<object, Promise<boolean>>();
+
+async function runReset(api: ResyncApi): Promise<boolean> {
+  const answer = await askDownload(api);
+  if (answer === "closed") return false;
+  await api.resetChainData(answer);
+  return true;
+}
 
 /** A reset of `api`'s chain data runs: its own stop of sync is not a stopped sync to read for. */
 export const resetUnderway = (api: object): boolean => resets.has(api);
@@ -451,7 +457,11 @@ export class RepairModel extends Model {
     if (height === null) return this.#set({ kind: "failed", text: RepairText.birthHeightInvalid });
     const previous = this.progress?.startedAt;
     await this.#run(async () => {
-      await this.api.setBirthHeight(this.walletId, height);
+      // Only an earlier start has blocks downloaded that were left out.
+      const now = (await this.api.listWallets().catch(() => [])).find((w) => w.walletId === this.walletId)?.birthHeight;
+      const answer = now == null || height < now ? await askDownload(this.api, height) : null;
+      if (answer === "closed") return { kind: "idle" };
+      await this.api.setBirthHeight(this.walletId, height, answer);
       return { kind: "done", text: RepairText.birthHeightSaved(height) };
     });
     if (this.progress && this.progress.startedAt !== previous) resetSyncProgress(this.api);

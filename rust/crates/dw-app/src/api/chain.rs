@@ -549,18 +549,21 @@ commands! {
     /// `app.network_busy` while mixing, as a network switch is, and with
     /// `coinjoin.inputs_held` while a signed round's inputs are held.
     #[facade("NetworkSession::reset_chain_data")]
-    fn reset_chain_data(state) -> () {
+    fn reset_chain_data(state, answer: Option<WifiAnswer>) -> () {
         state.session().await?;
-        state.sync.reset().await
+        state.sync.reset(answer.map(Into::into)).await
     }
 
     /// Edits a wallet's birth height. Lower than its filter checkpoint: a
     /// rescan of the wallet from `height` is scheduled. Above the known
-    /// tip: `height_out_of_range`.
+    /// tip: `height_out_of_range`. `answer`: to "Wait for Wi-Fi?", if a phone
+    /// asked, as in `resetChainData`.
     #[facade("NetworkSession::set_birth_height")]
-    fn set_birth_height(state, wallet_id: String, height: u32) -> () {
+    fn set_birth_height(state, wallet_id: String, height: u32, answer: Option<WifiAnswer>) -> () {
         let id = parse_wallet_id(&wallet_id)?;
-        Ok(state.session().await?.set_birth_height(id, height).await?)
+        let session = state.session().await?;
+        let set = async { Ok(session.set_birth_height(id, height).await?) };
+        state.sync.downloading(answer.map(Into::into), false, set).await
     }
 
     /// Starts SPV. Returns once the start is scheduled: the wallets'

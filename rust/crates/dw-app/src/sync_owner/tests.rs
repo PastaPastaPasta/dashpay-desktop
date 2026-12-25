@@ -10,6 +10,8 @@ struct Fake {
     /// Starts that fail, and starts that end at once by themselves.
     refused: AtomicU32,
     dies: AtomicU32,
+    /// Resets that fail.
+    kept: AtomicU32,
     /// A stop waits until this has a permit.
     stops: tokio::sync::Semaphore,
 }
@@ -67,7 +69,11 @@ impl Chain for Fake {
         Box::pin(async {
             lock(&self.calls).push("reset");
             tokio::task::yield_now().await;
-            if self.on() { Err(err()) } else { Ok(()) }
+            if self.on() || spend(&self.kept) {
+                Err(err())
+            } else {
+                Ok(())
+            }
         })
     }
 }
@@ -94,6 +100,7 @@ fn fake(network: &str, wallets: &[&str]) -> Arc<Fake> {
         calls: Mutex::default(),
         refused: AtomicU32::new(0),
         dies: AtomicU32::new(0),
+        kept: AtomicU32::new(0),
         stops: tokio::sync::Semaphore::new(1),
     })
 }
@@ -225,7 +232,7 @@ async fn wifi_that_goes_during_the_download_pauses_it_and_brings_it_back() {
     let (rig, chain) = syncing(true).await;
     rig.owner.answer(NET, Choice::Wait, None).unwrap();
     // A run of its own, so that the answer is older than the download.
-    rig.owner.reset().await.unwrap();
+    rig.owner.reset(None).await.unwrap();
     rig.rest().await;
     assert_eq!(chain.calls(), ["stop", "reset", "start"]);
     for _ in 0..2 {
@@ -264,7 +271,7 @@ async fn a_reset_during_a_wait_leaves_it_waiting() {
     rig.owner.answer(NET, Choice::Wait, None).unwrap();
     rig.rest().await;
     assert_eq!(chain.calls(), ["stop"]);
-    rig.owner.reset().await.unwrap();
+    rig.owner.reset(None).await.unwrap();
     rig.rest().await;
     assert_eq!(chain.calls(), ["reset"]);
     assert!(rig.owner.shown().waits);
@@ -275,7 +282,7 @@ async fn a_page_that_dies_in_a_reset_leaves_the_sync_running() {
     let (rig, chain) = syncing(true).await;
     let hang = chain.stops.acquire().await.unwrap();
     let owner = Arc::clone(&rig.owner);
-    let page = tokio::spawn(async move { owner.reset().await });
+    let page = tokio::spawn(async move { owner.reset(None).await });
     rig.rest().await;
     page.abort();
     let _ = page.await;
@@ -438,7 +445,7 @@ async fn a_computer_starts_it_once_for_each_time_it_was_asked_and_never_waits() 
     tokio::time::sleep(RETRY_MOST).await;
     assert!(chain.calls().is_empty(), "it ended by itself and stays off");
     assert!(!rig.owner.shown().waits && !rig.owner.asks_connection());
-    rig.owner.reset().await.unwrap();
+    rig.owner.reset(None).await.unwrap();
     rig.rest().await;
     assert_eq!(chain.calls(), ["reset", "start"]);
     let number = rig.owner.stop();
@@ -490,4 +497,33 @@ async fn what_is_shown_is_sent_only_when_it_changes_and_the_newest_has_the_highe
     assert!(shown.is_sorted_by_key(|s| s.number));
     let waits: Vec<bool> = shown.iter().map(|s| s.waits).collect();
     assert_eq!(waits, [false, true, false]);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_given_for_a_reset_counts_from_the_reset_on() {
+    let (rig, chain) = syncing(false).await;
+    // Nearly caught up: little is left of the download before it.
+    Fake::see(&chain, |s| s.left = Some(1));
+    let kept = || rig.owner.answers.read(NET);
+    rig.owner.reset(Some(Choice::Wait)).await.unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop", "reset"], "and no start");
+    assert!(rig.owner.shown().waits);
+    assert_eq!(kept(), Some(Answer::settled(Choice::Wait, None)));
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_given_for_a_reset_that_fails_is_taken_back() {
+    let (rig, chain) = syncing(false).await;
+    for before in [None, Some(Choice::Now)] {
+        if let Some(before) = before {
+            rig.owner.answer(NET, before, None).unwrap();
+        }
+        chain.kept.store(1, SeqCst);
+        rig.owner.reset(Some(Choice::Wait)).await.unwrap_err();
+        rig.rest().await;
+        assert!(chain.on() && !rig.owner.shown().waits);
+        let kept = rig.owner.answers.read(NET).map(|answer| answer.choice);
+        assert_eq!(kept, before);
+    }
 }

@@ -113,19 +113,22 @@ impl Answer {
         }
     }
 
-    /// While the app runs: a new wallet shows that the import succeeded, also
-    /// when nobody is left to say so.
+    /// While the app runs. An import under way says itself how it ended, as a
+    /// file may hold several wallets; one that can't any more is settled at the
+    /// next launch.
     pub(crate) fn at_work(self, stored: Option<&[String]>) -> Option<Self> {
-        let Some(wallets) = stored else {
-            return Some(self);
-        };
-        match &self.import {
-            Some(open) if wallets.iter().any(|w| !open.wallets.contains(w)) => {
-                self.after_import(false)
-            }
-            Some(_) => Some(self),
-            None => self.still_needed(wallets),
+        match stored {
+            Some(wallets) if self.import.is_none() => self.still_needed(wallets),
+            _ => Some(self),
         }
+    }
+
+    /// The chain is downloaded again: it speaks for every wallet.
+    pub(crate) fn for_all(mut self) -> Self {
+        if self.import.is_none() {
+            self.not_for.clear();
+        }
+        self
     }
 
     /// Nothing is left to download for without any of its wallets.
@@ -442,7 +445,11 @@ mod tests {
     fn an_answer_goes_with_the_wallets_it_was_given_for() {
         let open = Answer::for_import(Choice::Wait, wallets(&["a"]), None);
         // A file with two wallets, whose first one is seen before the second.
-        let given = open.at_work(Some(&wallets(&["a", "b"]))).unwrap();
+        assert_eq!(
+            open.clone().at_work(Some(&wallets(&["a", "b"]))),
+            Some(open.clone())
+        );
+        let given = open.after_import(false).unwrap();
         for stored in [&["a", "b", "c"][..], &["a", "c"], &["b"]] {
             let same = given.clone().at_work(Some(&wallets(stored)));
             assert_eq!(same, Some(given.clone()), "{stored:?}");

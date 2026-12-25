@@ -1578,8 +1578,8 @@ export function historyGap(): Promise<WalletHistoryGap | null> {
  * `app.network_busy` while mixing, as a network switch is, and with
  * `coinjoin.inputs_held` while a signed round's inputs are held.
  */
-export function resetChainData(): Promise<null> {
-  return invoke<null>("reset_chain_data");
+export function resetChainData(answer: WifiAnswer | null): Promise<null> {
+  return invoke<null>("reset_chain_data", { answer });
 }
 
 /**
@@ -1587,8 +1587,8 @@ export function resetChainData(): Promise<null> {
  * rescan of the wallet from `height` is scheduled. Above the known
  * tip: `height_out_of_range`.
  */
-export function setBirthHeight(walletId: string, height: number): Promise<null> {
-  return invoke<null>("set_birth_height", { walletId, height });
+export function setBirthHeight(walletId: string, height: number, answer: WifiAnswer | null): Promise<null> {
+  return invoke<null>("set_birth_height", { walletId, height, answer });
 }
 
 /**
@@ -5847,8 +5847,8 @@ export type CommandArgs = {
   node_info: {  };
   warnings: {  };
   history_gap: {  };
-  reset_chain_data: {  };
-  set_birth_height: { walletId: string; height: number };
+  reset_chain_data: { answer: WifiAnswer | null };
+  set_birth_height: { walletId: string; height: number; answer: WifiAnswer | null };
   start_spv: {  };
   sync_wait: {  };
   answer_wifi: { answer: WifiAnswer; forImport: boolean };

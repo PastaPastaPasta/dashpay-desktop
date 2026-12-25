@@ -573,7 +573,7 @@ export class IpcBackend implements Backend {
   syncWait = () => cmd.syncWait();
   answerWifi = cmd.answerWifi;
   wifiImportEnded = cmd.wifiImportEnded;
-  resetChainData = () => cmd.resetChainData();
+  resetChainData = cmd.resetChainData;
   historyGap = () => cmd.historyGap();
   setBirthHeight = cmd.setBirthHeight;
   dropUnconfirmed = cmd.dropUnconfirmed;

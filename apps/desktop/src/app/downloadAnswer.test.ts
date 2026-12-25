@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetworkInfo } from "../api/generated/types";
-import { answerPending, downloadFailureText, pendingDownload, withDownloadAnswer, type DownloadApi } from "./downloadAnswer";
+import { answerPending, askDownload, downloadFailureText, importAfterQuestion, pendingDownload, type DownloadApi } from "./downloadAnswer";
 import { device } from "./device";
 
 const NOW = new Date("2026-12-21T00:00:00Z");
@@ -30,7 +30,7 @@ afterEach(() => {
 describe("a large download outside the first screens", () => {
   it("stores the answer before it begins, and says how an import ended", async () => {
     const { api, go, order } = setup(true);
-    const run = withDownloadAnswer(api, true, go);
+    const run = importAfterQuestion(api, go);
     await asked();
     expect(go).not.toHaveBeenCalled();
     answerPending("wait");
@@ -39,7 +39,7 @@ describe("a large download outside the first screens", () => {
     expect(api.wifiImportEnded).toHaveBeenCalledExactlyOnceWith(7, false);
 
     go.mockRejectedValueOnce(new Error("no"));
-    const failing = withDownloadAnswer(api, true, go);
+    const failing = importAfterQuestion(api, go);
     await asked();
     answerPending("now");
     await expect(failing).rejects.toThrow("no");
@@ -48,7 +48,7 @@ describe("a large download outside the first screens", () => {
 
   it("does nothing when the question is closed or a lock takes it away", async () => {
     const { api, go } = setup(true);
-    const run = withDownloadAnswer(api, false, go);
+    const run = importAfterQuestion(api, go);
     await asked();
     answerPending(null);
     expect(await run).toBe(false);
@@ -58,23 +58,27 @@ describe("a large download outside the first screens", () => {
 
   it("does not begin with an answer that could not be stored, and says so", async () => {
     const { api, go } = setup(null, { answerWifi: vi.fn(async () => Promise.reject(new Error("full"))) });
-    const failed = await withDownloadAnswer(api, false, go).catch((e: unknown) => downloadFailureText(e));
+    const failed = await importAfterQuestion(api, go).catch((e: unknown) => downloadFailureText(e));
     expect(failed).toBe("Your choice couldn't be saved, so nothing was done. Try again.");
     expect(go).not.toHaveBeenCalled();
   });
 
+  it("counts only the blocks from the height on", async () => {
+    const { api } = setup(null);
+    expect([await askDownload(api, 900_000), await askDownload(api, 2_490_000)]).toEqual(["wait", null]);
+  });
+
   it("waits unasked without a connection", async () => {
     const { api, go, order } = setup(null);
-    await withDownloadAnswer(api, false, go);
+    await importAfterQuestion(api, go);
     expect(order).toEqual(["wait", "go"]);
-    expect(api.wifiImportEnded).not.toHaveBeenCalled();
   });
 
   it("asks nothing on a free connection, while the sync waits already, or on a network of little data", async () => {
     const waits = { syncWait: async () => ({ number: 1, waits: true, paused: false, waitsLater: false }) };
     for (const args of [[false], [true, waits], [true, {}, "regtest"]] as const) {
       const { api, go, order } = setup(args[0], args[1], args[2]);
-      expect(await withDownloadAnswer(api, false, go)).toBe(true);
+      expect(await importAfterQuestion(api, go)).toBe(true);
       expect(order).toEqual(["go"]);
     }
   });

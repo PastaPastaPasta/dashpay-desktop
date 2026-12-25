@@ -651,11 +651,12 @@ export interface Backend {
   answerWifi(answer: WifiAnswer, forImport: boolean): Promise<number>;
   /** `failed`: the import added no wallet, so its answer goes and the one before it holds again. */
   wifiImportEnded(answer: number, failed: boolean): Promise<null>;
-  /** Stops the sync, deletes the headers and filters, and lets the sync go on, whatever the reset did. */
-  resetChainData(): Promise<null>;
+  /** Stops the sync, deletes the headers and filters, and lets the sync go on, whatever the reset did. `answer`: to
+   * "Wait for Wi-Fi?", if it was asked; it counts only once the reset has succeeded. */
+  resetChainData(answer: WifiAnswer | null): Promise<null>;
   /** Open wallets whose history starts before the stored block data; `null`: none, or no data yet. */
   historyGap(): Promise<WalletHistoryGap | null>;
-  setBirthHeight(walletId: string, height: number): Promise<null>;
+  setBirthHeight(walletId: string, height: number, answer: WifiAnswer | null): Promise<null>;
   /** Abandons the unconfirmed transactions that aren't InstantSend-locked (`null`: every wallet) and
    * schedules a rescan; returns how many. */
   dropUnconfirmed(walletId: string | null): Promise<number>;

@@ -3,6 +3,7 @@
 // (`sync_owner`).
 
 import type { Backend } from "../api/backend";
+import type { WifiAnswer } from "../api/generated/types";
 import { t } from "../i18n";
 import { scanDownload } from "../onboarding/birthHeight";
 import { failureText } from "../onboarding/model";
@@ -16,7 +17,7 @@ export type Download = "now" | "wait";
 /** The answer could not be stored, so what it was given for did not begin. */
 export class AnswerNotKept extends Error {}
 
-/** Why `withDownloadAnswer` ended in an error. */
+/** Why `importAfterQuestion` ended in an error. */
 export const downloadFailureText = (e: unknown, other: (e: unknown) => string = failureText): string => (e instanceof AnswerNotKept ? t("onboarding.download.notKept") : other(e));
 
 let pending: { bytes: number; done: (answer: Download | null) => void } | null = null;
@@ -48,32 +49,34 @@ function ask(bytes: number): Promise<Download | null> {
 
 export type DownloadApi = Partial<Pick<Backend, "activeNetwork" | "answerWifi" | "wifiImportEnded" | "syncWait" | "now">>;
 
-/** Runs `go`, on a phone after the question where it downloads much over a connection that may charge for it, with
- * the answer stored before. `forImport`: `go` adds wallets and says whether it did; the answer goes if not. Without
- * a connection it waits unasked, as the next one may charge. `false`: the question was closed and nothing ran. */
-export async function withDownloadAnswer(api: DownloadApi, forImport: boolean, go: () => Promise<boolean>): Promise<boolean> {
-  const answer = device.info.mobile ? await answerFor(api) : null;
+/** Asks a phone before a download from block `height` on that is large, over a connection that may charge for it.
+ * `null`: nothing to ask. Without a connection it waits unasked, as the next one may charge. */
+export async function askDownload(api: DownloadApi, height = 0): Promise<WifiAnswer | "closed" | null> {
+  if (!device.info.mobile || !api.answerWifi) return null;
+  const [network, wait, metered] = await Promise.all([api.activeNetwork?.().catch(() => null), api.syncWait?.().catch(() => null), device.metered()]);
+  // It waits already, for this download too.
+  if (!network || wait?.waits || metered === false) return null;
+  const bytes = scanDownload(height, network.kind, api.now?.() ?? new Date());
+  if (bytes < LARGE_DOWNLOAD) return null;
+  const answer = metered === null ? "wait" : await ask(bytes);
+  return answer === null ? "closed" : answer === "wait" ? "wait" : "downloadNow";
+}
+
+/** Runs an import, after the question where a phone asks one, with the answer stored before it. `go` says whether it
+ * added a wallet; the answer goes if not. `false`: the question was closed and nothing ran. */
+export async function importAfterQuestion(api: DownloadApi, go: () => Promise<boolean>): Promise<boolean> {
+  const answer = await askDownload(api);
   if (answer === "closed") return false;
   let number: number | null = null;
   if (answer !== null)
-    number = await api.answerWifi!(answer === "wait" ? "wait" : "downloadNow", forImport).catch(() => {
+    number = await api.answerWifi!(answer, true).catch(() => {
       throw new AnswerNotKept();
     });
   let added = false;
   try {
     added = await go();
   } finally {
-    if (forImport && number !== null) void api.wifiImportEnded?.(number, !added).catch(() => null);
+    if (number !== null) void api.wifiImportEnded?.(number, !added).catch(() => null);
   }
   return true;
-}
-
-async function answerFor(api: DownloadApi): Promise<Download | "closed" | null> {
-  if (!api.answerWifi) return null;
-  const [network, wait, metered] = await Promise.all([api.activeNetwork?.().catch(() => null), api.syncWait?.().catch(() => null), device.metered()]);
-  // It waits already, for this download too.
-  if (!network || wait?.waits || metered === false) return null;
-  const bytes = scanDownload(0, network.kind, api.now?.() ?? new Date());
-  if (bytes < LARGE_DOWNLOAD) return null;
-  return metered === null ? "wait" : ((await ask(bytes)) ?? "closed");
 }

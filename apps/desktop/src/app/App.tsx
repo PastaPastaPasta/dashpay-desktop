@@ -808,7 +808,7 @@ function Shell() {
           <UnlockSheet onClose={closeDialog} />
         </SheetErrorBoundary>
       )}
-      <DownloadQuestion />
+      {!locked && <DownloadQuestion />}
       {drawnDialog === "sync" && (
         <SheetErrorBoundary scope="sheet:sync" resetKeys={[wallet?.walletId ?? null]} onReload={() => resetSyncSheetQueries(client)} onClose={closeDialog}>
           <SyncSheet walletId={wallet?.walletId ?? null} onClose={closeDialog} />

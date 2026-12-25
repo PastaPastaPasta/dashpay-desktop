@@ -790,8 +790,8 @@ A phone that sleeps suspends the app, and a scan of the whole chain (about
 
 ### Waiting for Wi-Fi
 
-Before a restore, an import in Settings or a reset of the chain data that would
-download 100 MB or more on a connection that may charge for it, a phone asks once:
+Before a restore, an import in Settings, a reset of the chain data or an earlier
+start date of a wallet that would download 100 MB or more on a connection that may charge for it, a phone asks once:
 "Wait for Wi-Fi" or "Download now" (`app/downloadAnswer.ts`; the first screens ask
 in `onboarding.ts`). Closing the question does nothing. Without a connection it waits
 unasked, as the next one may charge.
@@ -808,7 +808,9 @@ unasked, as the next one may charge.
   before it, for another wallet, holds again; one cut off by the end of the app is
   settled at the next start by whether it added a wallet. It goes with the wallet
   it was given for. An answer that can't be stored stops the import; "Download now"
-  on Home then counts until the app ends.
+  on Home then counts until the app ends. One given for a
+  reset or an earlier start goes with that command: it counts only from its success
+  on, for every wallet, and a failure puts the answer before it back.
 - **While it waits** the sync is off on a connection that may charge and runs on a
   free one. Wi-Fi that goes away during the download stops it after three looks in
   a row, 15 s, or at once when the app comes back to the front; never during a

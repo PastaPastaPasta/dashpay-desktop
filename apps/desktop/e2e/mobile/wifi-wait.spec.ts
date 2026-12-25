@@ -1,5 +1,6 @@
 import { mkdirSync } from "node:fs";
 import { join } from "node:path";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { expectLanguagesFit } from "../languageFit";
 import { expect, test, type Page } from "./base";
@@ -132,4 +133,22 @@ test("an import in Settings on mobile data asks before it begins", async ({ page
   await page.getByTestId("restore-download-now").tap();
   await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
   expect(await imported()).toEqual(["answer_wifi", "import_key_material", "wifi_import_ended"]);
+});
+
+test("a lock takes the question away unanswered, and what it was asked for does not run", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&metered=1&unlock=passphrase");
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-advanced").tap();
+  await page.getByTestId("repair-reset-chain").tap();
+  await page.getByTestId("repair-confirm-ok").tap();
+  await page.getByTestId("restore-download").waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));
+  await page.getByTestId("lock-screen").waitFor();
+  await expect(page.getByTestId("restore-download")).toHaveCount(0);
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-submit").tap();
+  await page.getByTestId("lock-screen").waitFor({ state: "detached" });
+  await settle(page);
+  await expect(page.getByTestId("restore-download")).toHaveCount(0);
+  expect(await page.evaluate(() => [window.__dwFixture!.world.tools.resets, window.__dwFixture!.world.tools.wait ?? null])).toEqual([0, null]);
 });

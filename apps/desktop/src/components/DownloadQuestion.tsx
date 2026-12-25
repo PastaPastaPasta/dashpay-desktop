@@ -27,7 +27,8 @@ export function DownloadSheet({ bytes, onAnswer, onClose }: { bytes: number; onA
   );
 }
 
-/** Shows what `withDownloadAnswer` asks, over the sheet it was asked from. A lock takes it away unanswered. */
+/** Shows what `askDownload` asks, over the sheet it was asked from. A lock takes it away unanswered:
+ * it is not mounted then. */
 export function DownloadQuestion() {
   const bytes = useSyncExternalStore(watchDownload, pendingDownload, () => null);
   useEffect(() => () => answerPending(null), []);

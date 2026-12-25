@@ -1,7 +1,10 @@
 // Tools ▸ Repair, by parity ID (the Swift `ToolsViewModelTests`, ported), and the stuck funding
 // Repair (E0-04 C9).
 
-import { describe, expect, it, vi } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
+import type { NetworkInfo } from "../api/generated/types";
+import { answerPending, pendingDownload } from "../app/downloadAnswer";
+import { device } from "../app/device";
 import type { FeePolicy, IdentitySummary, RegistrationQuote, RegistrationStatus, RescanStart, RescanStatus, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { feedSync, shownSync } from "../api/syncDisplay";
 import { syncPercent } from "../format/sync";
@@ -88,6 +91,8 @@ function setup(lock = {}) {
   const grants = new GrantModel(vault.api);
   return { model: new RepairModel(api, grants, WALLET_A), api, calls, vault, grants };
 }
+
+afterEach(() => void vi.restoreAllMocks());
 
 describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
   it("QT117_rescanWithProgressAndCancel", async () => {
@@ -182,6 +187,29 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
       kind: "failed",
       text: "A mixing round is still settling. Try again in up to an hour.",
     });
+  });
+
+  it("a phone's answer goes with the reset and with an earlier start; a closed question changes nothing", async () => {
+    const { api, grants } = setup();
+    vi.spyOn(device, "info", "get").mockReturnValue({ ...device.info, mobile: true });
+    vi.spyOn(device, "metered").mockResolvedValue(true);
+    const asks = { ...api, activeNetwork: async () => ({ kind: "mainnet" }) as NetworkInfo, answerWifi: vi.fn(), listWallets: async () => [{ walletId: WALLET_A, birthHeight: 2_000_000 }], now: () => new Date("2026-12-21T00:00:00Z") };
+    const model = new RepairModel(asks as never, grants, WALLET_A);
+    const answered = async (run: Promise<void>, answer: "now" | "wait" | null) => {
+      await vi.waitFor(() => expect(pendingDownload()).not.toBeNull());
+      answerPending(answer);
+      await run;
+    };
+    model.ask("resetChainData");
+    await answered(model.confirm(), null);
+    expect([model.state, api.resetChainData.mock.calls]).toEqual([{ kind: "idle" }, []]);
+    model.ask("resetChainData");
+    await answered(model.confirm(), "wait");
+    expect(api.resetChainData).toHaveBeenLastCalledWith("wait");
+    await answered(model.setBirthHeight("1000"), "now");
+    expect(api.setBirthHeight).toHaveBeenLastCalledWith(WALLET_A, 1000, "downloadNow");
+    await model.setBirthHeight("2000001");
+    expect(api.setBirthHeight, "a later start downloads nothing").toHaveBeenLastCalledWith(WALLET_A, 2_000_001, null);
   });
 
   it("a reset says the sync waits where a phone's download waits for Wi-Fi", async () => {
