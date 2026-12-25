@@ -568,7 +568,11 @@ impl World {
                 &s,
                 &w,
                 id,
-                (amount, to.as_str(), exit_of.as_deref()),
+                (
+                    amount,
+                    (to.as_str(), crate::platform::MovePurpose::Own),
+                    exit_of.as_deref(),
+                ),
                 &grant,
             )
             .await

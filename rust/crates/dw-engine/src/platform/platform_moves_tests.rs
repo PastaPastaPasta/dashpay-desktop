@@ -1240,7 +1240,15 @@ impl World {
     ) -> Result<MoveToCoreOutcome, CreditsError> {
         let (to, grant) = (to.to_owned(), grant.to_owned());
         self.call(move |net, s, w, id| async move {
-            move_to_core(&*net, &s, &w, id, (amount, &to, None), &grant).await
+            move_to_core(
+                &*net,
+                &s,
+                &w,
+                id,
+                (amount, (&to, crate::platform::MovePurpose::Own), None),
+                &grant,
+            )
+            .await
         })
     }
 
@@ -6018,4 +6026,58 @@ fn a_request_asks_for_no_more_addresses_than_drive_answers() {
         let query = &PlatformVersion::get(version).unwrap().drive_abci.query;
         assert!(MAX_READ_ADDRESSES <= usize::from(query.max_returned_elements));
     }
+}
+
+/// A payment's move from the Platform balance to the Dash wallet is refused while
+/// the sync is not running, also where it stops during the call, before its grant
+/// is redeemed or anything is signed: the same grant pays once the sync runs. The
+/// user's own move goes with the sync off.
+#[test]
+fn a_payments_move_to_the_dash_wallet_waits_for_the_sync_and_keeps_its_grant() {
+    use crate::SpvState::{Running, Starting, Stopped};
+    use crate::platform::{MovePurpose, PaymentSync};
+    let w = World::new();
+    w.net.fund(w.address(0), 3 * DASH);
+    let sync = |state| *w.f.s.platform.spv_state_in_tests.lock().unwrap() = Some(state);
+    let pay = |grant: &str| {
+        let (to, grant) = (w.to.clone(), grant.to_owned());
+        w.call(move |net, s, wallet, id| async move {
+            let ask = (
+                WithdrawAmount::All,
+                (to.as_str(), MovePurpose::Payment),
+                None,
+            );
+            move_to_core(&*net, &s, &wallet, id, ask, &grant).await
+        })
+    };
+    let refused = |r: Result<MoveToCoreOutcome, CreditsError>, state: PaymentSync| {
+        assert!(
+            matches!(
+                r,
+                Err(CreditsError::Platform(PlatformError::SyncNotReady { state: s })) if s == state
+            ),
+            "{r:?}"
+        );
+        assert!(w.moves().is_empty(), "nothing was recorded");
+    };
+    let grant = w.f.grant(3 * DASH);
+    sync(Stopped);
+    refused(pay(&grant), PaymentSync::Stopped);
+    sync(Starting);
+    refused(pay(&grant), PaymentSync::Starting);
+    sync(Running);
+    let s = Arc::clone(&w.f.s);
+    let stops: AfterRead = Box::new(move |_| {
+        *s.platform.spv_state_in_tests.lock().unwrap() = Some(Stopped);
+    });
+    w.net.after_reads.lock().unwrap().push_back(stops);
+    refused(pay(&grant), PaymentSync::Stopped);
+    sync(Running);
+    assert_eq!(pay(&grant).unwrap().state, PlatformActivityState::Done);
+
+    let own = World::new();
+    own.net.fund(own.address(0), 3 * DASH);
+    *own.f.s.platform.spv_state_in_tests.lock().unwrap() = Some(Stopped);
+    let done = own.move_all(&own.f.grant(3 * DASH)).unwrap();
+    assert_eq!(done.state, PlatformActivityState::Done);
 }

@@ -1017,12 +1017,22 @@ impl DashPay {
         to: Option<String>,
         grant: String,
         confirm_unrecorded: bool,
+        purpose: super::MovePurpose,
         progress_id: Option<u32>,
     ) -> Result<ShieldedSpendOutcome, ShieldedError> {
         let wallet = self.wallet_id;
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             let (to, confirmed) = (to.as_deref(), confirm_unrecorded);
-            pool::unshield(&session, wallet, &lib, credits, to, &grant, confirmed).await
+            pool::unshield(
+                &session,
+                wallet,
+                &lib,
+                credits,
+                to,
+                &grant,
+                (confirmed, purpose),
+            )
+            .await
         });
         move_progress::report(&self.session, wallet, progress_id, call, |outcome| {
             move_progress::spend_outcome(outcome.state)
@@ -1124,6 +1134,7 @@ impl DashPay {
         credits: u64,
         grant: String,
         confirm_unrecorded: bool,
+        purpose: super::MovePurpose,
         progress_id: Option<u32>,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
@@ -1135,7 +1146,7 @@ impl DashPay {
                 to,
                 credits,
                 &grant,
-                confirm_unrecorded,
+                (confirm_unrecorded, purpose),
             )
             .await
         });

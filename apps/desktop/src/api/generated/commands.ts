@@ -186,6 +186,7 @@ import type {
   MnWithdrawalReview,
   MnemonicCheck,
   MnemonicLanguageName,
+  MovePurposeName,
   MoveToCoreOutcome,
   MoveToCoreQuote,
   MyProposal,
@@ -207,6 +208,7 @@ import type {
   PastePlace,
   PaymentLockInfo,
   PaymentSourceName,
+  PaymentSyncName,
   PeerSummary,
   PendingPlatformFund,
   PendingTopUp,
@@ -1607,6 +1609,14 @@ export function stopSpv(): Promise<null> {
 }
 
 /**
+ * Whether a payment that waits for Dash on its way to the Dash wallet can
+ * start now.
+ */
+export function paymentSync(): Promise<PaymentSyncName> {
+  return invoke<PaymentSyncName>("payment_sync");
+}
+
+/**
  * Whether SPV is starting or running (`spvState` tells which).
  */
 export function spvRunning(): Promise<boolean> {
@@ -2804,9 +2814,11 @@ export function platformShield(walletId: string, amount: WithdrawAmount, grant: 
  * Moves `amount` of the Platform addresses' credits to `to` (the
  * quote's: one of the wallet's Core receiving addresses) under `grant`.
  * `exit_of`: the quote's, the held record this move is the exit of.
+ * `purpose`: what is not said is a payment, refused while the sync is not
+ * running (`platform.sync_not_ready`) before `grant` is used.
  */
-export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null): Promise<MoveToCoreOutcome> {
-  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId });
+export function platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId: number | null, purpose: MovePurposeName | null): Promise<MoveToCoreOutcome> {
+  return invoke<MoveToCoreOutcome>("platform_move_to_core", { walletId, amount, to, exitOf, grant, progressId, purpose });
 }
 
 /**
@@ -3190,9 +3202,11 @@ export function unshieldQuote(walletId: string, credits: string, to: string | nu
 
 /**
  * Shielded → Core: withdraws `credits` to `to` under `grant`.
+ * `purpose`: what is not said is a payment, refused while the sync is not
+ * running (`platform.sync_not_ready`) before `grant` is used.
  */
-export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedSpendOutcome> {
-  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId });
+export function unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId: number | null, purpose: MovePurposeName | null): Promise<ShieldedSpendOutcome> {
+  return invoke<ShieldedSpendOutcome>("unshield_to_core", { walletId, credits, to, grant, confirmUnrecorded, progressId, purpose });
 }
 
 /**
@@ -3231,9 +3245,11 @@ export function shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise
 /**
  * Shielded → the wallet's own Dash wallet or Platform address: moves
  * `credits` as quoted, in one or more transitions, under `grant`.
+ * `purpose`: what is not said is a payment, refused while the sync is not
+ * running (`platform.sync_not_ready`) before `grant` is used.
  */
-export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null): Promise<ShieldedMoveOutcome> {
-  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId });
+export function shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId: number | null, purpose: MovePurposeName | null): Promise<ShieldedMoveOutcome> {
+  return invoke<ShieldedMoveOutcome>("shielded_move", { walletId, to, credits, grant, confirmUnrecorded, progressId, purpose });
 }
 
 /**
@@ -5810,6 +5826,7 @@ export type CommandArgs = {
   set_birth_height: { walletId: string; height: number };
   start_spv: {  };
   stop_spv: {  };
+  payment_sync: {  };
   spv_running: {  };
   spv_state: {  };
   dashpay_startup: { walletId: string };
@@ -5957,7 +5974,7 @@ export type CommandArgs = {
   platform_move_to_core_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield_quote: { walletId: string; amount: WithdrawAmount };
   platform_shield: { walletId: string; amount: WithdrawAmount; grant: string };
-  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null };
+  platform_move_to_core: { walletId: string; amount: WithdrawAmount; to: string; exitOf: string | null; grant: string; progressId: number | null; purpose: MovePurposeName | null };
   send_route_quote: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number };
   send_route_start: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean };
   send_routes: { walletId: string };
@@ -6005,12 +6022,12 @@ export type CommandArgs = {
   shielded_send_quote: { walletId: string; to: string; credits: string };
   shielded_send: { walletId: string; to: string; credits: string; memo: string | null; grant: string; confirmUnrecorded: boolean; tip: ShieldPayee | null };
   unshield_quote: { walletId: string; credits: string; to: string | null };
-  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  unshield_to_core: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; purpose: MovePurposeName | null };
   unshield_to_platform_quote: { walletId: string; credits: string; to: string | null };
   unshield_to_platform: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; progressId: number | null; topUp: TopUpIntent | null };
   shielded_move_quote: { walletId: string; to: ShieldedMoveTo; credits: string };
   shielded_most: { walletId: string; kind: ShieldedSpendKind };
-  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null };
+  shielded_move: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purpose: MovePurposeName | null };
   shielded_move_finish: { walletId: string; id: string; grant: string; progressId: number | null };
   shielded_move_dismiss: { walletId: string; id: string };
   shielded_moves: { walletId: string };
@@ -6451,6 +6468,7 @@ export type CommandResults = {
   set_birth_height: null;
   start_spv: null;
   stop_spv: null;
+  payment_sync: PaymentSyncName;
   spv_running: boolean;
   spv_state: SpvStateName;
   dashpay_startup: DashPayStartupInfo;
@@ -7094,6 +7112,7 @@ export const COMMANDS: Record<CommandName, string> = {
   set_birth_height: "chain",
   start_spv: "chain",
   stop_spv: "chain",
+  payment_sync: "chain",
   spv_running: "chain",
   spv_state: "chain",
   dashpay_startup: "chain",
@@ -7842,6 +7861,7 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "platform.lease_revoked",
   "platform.lease_expired",
   "platform.feature_off",
+  "platform.sync_not_ready",
   "platform.not_implemented",
   "platform.price_changed",
   "platform.not_for_sale",

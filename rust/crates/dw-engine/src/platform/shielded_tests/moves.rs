@@ -10,6 +10,7 @@ use std::time::Instant;
 use dpp::shielded::compute_shielded_unshield_fee;
 use dpp::shielded::compute_shielded_withdrawal_fee;
 
+use super::super::PaymentSync;
 use super::super::shielded::ShieldedSpendQuote;
 use super::super::shielded_move::plan_tests::{
     account_0, lay_out_of, plan_of, plan_of_sources, prune_now, read_all, read_raw,
@@ -55,7 +56,16 @@ fn start(
 ) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
     let (wallet, grant) = (fx.wallet, grant.to_owned());
     run(fx, lib, move |s, lib| async move {
-        moves::start(&s, wallet, &*lib, to, credits, &grant, false).await
+        moves::start(
+            &s,
+            wallet,
+            &*lib,
+            to,
+            credits,
+            &grant,
+            (false, crate::platform::MovePurpose::Own),
+        )
+        .await
     })
 }
 
@@ -1480,7 +1490,16 @@ fn another_spend_of_a_released_steps_notes_never_counts_as_moved() {
         let (wallet, credits) = (fx.wallet, record.steps[1].credits);
         let grant = fx.grant(2 * DASH);
         let paid = run(&fx, &lib, move |s, lib| async move {
-            pool::unshield(&s, wallet, &*lib, credits, None, &grant, false).await
+            pool::unshield(
+                &s,
+                wallet,
+                &*lib,
+                credits,
+                None,
+                &grant,
+                (false, crate::platform::MovePurpose::Own),
+            )
+            .await
         });
         assert!(paid.is_ok(), "{noted:?}: {paid:?}");
         assert_eq!(lib.spent().len(), 1);
@@ -1508,7 +1527,16 @@ fn a_held_step_confirming_beside_another_spend_is_moved() {
     let wallet = fx.wallet;
     let grant = fx.grant(3 * DASH);
     let paid = run(&fx, &lib, move |s, lib| async move {
-        pool::unshield(&s, wallet, &*lib, DASH, None, &grant, false).await
+        pool::unshield(
+            &s,
+            wallet,
+            &*lib,
+            DASH,
+            None,
+            &grant,
+            (false, crate::platform::MovePurpose::Own),
+        )
+        .await
     });
     assert!(paid.is_ok(), "{paid:?}");
     assert_eq!(records(&fx)[0].steps[1].noted, StepNote::Pending);
@@ -3894,4 +3922,99 @@ fn a_move_tagged_under_a_leases_own_key_finishes_under_the_vaults() {
     let done = finish(&fx, &lib, &id, &vaults).unwrap();
     assert_eq!(done.view.state, State::Done);
     assert_eq!(done.view.moved_credits, all);
+}
+
+/// `start` for a payment.
+fn start_payment(
+    fx: &Fixture,
+    lib: &Arc<FakeShielded>,
+    to: To,
+    credits: u64,
+    grant: &str,
+) -> Result<moves::ShieldedMoveOutcome, ShieldedError> {
+    let (wallet, grant) = (fx.wallet, grant.to_owned());
+    let purpose = crate::platform::MovePurpose::Payment;
+    run(fx, lib, move |s, lib| async move {
+        moves::start(&s, wallet, &*lib, to, credits, &grant, (false, purpose)).await
+    })
+}
+
+fn sync_is(fx: &Fixture, state: crate::SpvState) {
+    *fx.s.platform.spv_state_in_tests.lock().unwrap() = Some(state);
+}
+
+fn not_ready<T: std::fmt::Debug>(r: Result<T, ShieldedError>, state: PaymentSync) {
+    assert!(
+        matches!(
+            r,
+            Err(ShieldedError::Platform(PlatformError::SyncNotReady { state: s })) if s == state
+        ),
+        "{r:?}"
+    );
+}
+
+/// A payment's move to the Dash wallet, in one transition and in several, is
+/// refused while the sync is not running, before its grant is redeemed or
+/// anything is signed: the same grant pays once the sync runs. The user's own
+/// move goes in every state, and so does one to the Platform balance, which
+/// needs no sync to show.
+#[test]
+fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
+    use crate::SpvState::{Running, Starting, Stopped};
+    for credits in [DASH / 2, 7 * DASH] {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        let grant = fx.grant(8 * DASH);
+        for (state, said) in [
+            (Stopped, PaymentSync::Stopped),
+            (Starting, PaymentSync::Starting),
+        ] {
+            sync_is(&fx, state);
+            assert_eq!(fx.s.payment_sync().unwrap(), said);
+            not_ready(start_payment(&fx, &lib, To::Core, credits, &grant), said);
+        }
+        assert!(records(&fx).is_empty(), "nothing was planned");
+        // A start, a stop or a restart is under way.
+        sync_is(&fx, Running);
+        let held = fx.s.platform.lifecycle.try_lock().unwrap();
+        assert_eq!(fx.s.payment_sync().unwrap(), PaymentSync::Starting);
+        let busy = start_payment(&fx, &lib, To::Core, credits, &grant);
+        not_ready(busy, PaymentSync::Starting);
+        drop(held);
+        let out = start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
+        assert_eq!(out.view.moved_credits, credits);
+        assert!(fx.s.platform.lifecycle.try_lock().is_ok(), "let go again");
+
+        for (to, own) in [(To::Core, true), (To::Platform, false)] {
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            sync_is(&fx, Stopped);
+            let grant = fx.grant(8 * DASH);
+            let out = match own {
+                true => start(&fx, &lib, to, credits, &grant),
+                false => start_payment(&fx, &lib, to, credits, &grant),
+            };
+            assert_eq!(out.unwrap().view.moved_credits, credits, "{to:?} {own}");
+        }
+    }
+}
+
+/// The sync stops after the call's first look, while it waits for a pass: it is
+/// asked again as the grant is redeemed, and refused with the grant kept.
+#[test]
+fn a_sync_that_stops_while_a_payments_move_waits_refuses_it() {
+    for credits in [DASH / 2, 7 * DASH] {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        sync_is(&fx, crate::SpvState::Running);
+        let grant = fx.grant(8 * DASH);
+        let s = Arc::clone(&fx.s);
+        *lib.on_sources.lock().unwrap() = Some(Box::new(move || {
+            *s.platform.spv_state_in_tests.lock().unwrap() = Some(crate::SpvState::Stopped);
+        }));
+        let refused = start_payment(&fx, &lib, To::Core, credits, &grant);
+        not_ready(refused, PaymentSync::Stopped);
+        sync_is(&fx, crate::SpvState::Running);
+        start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
+    }
 }

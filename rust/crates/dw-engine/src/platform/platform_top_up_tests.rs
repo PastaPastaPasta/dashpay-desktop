@@ -79,7 +79,8 @@ impl World {
             None => WithdrawAmount::All,
         };
         self.call(move |net, s, w, id| async move {
-            let ask = (amount, to.as_str(), exit_of.as_deref());
+            let to = (to.as_str(), crate::platform::MovePurpose::Own);
+            let ask = (amount, to, exit_of.as_deref());
             move_to_core(&*net, &s, &w, id, ask, &grant).await
         })
     }
@@ -1558,7 +1559,11 @@ fn lock_order_top_up_from_platform_vs_withdraw_vs_move() {
                     &s,
                     &wallet,
                     id,
-                    (credits(DASH), to.as_str(), None),
+                    (
+                        credits(DASH),
+                        (to.as_str(), crate::platform::MovePurpose::Own),
+                        None,
+                    ),
                     &move_grant,
                 ),
             )

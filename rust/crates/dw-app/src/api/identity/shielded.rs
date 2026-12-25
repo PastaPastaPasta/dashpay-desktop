@@ -1216,6 +1216,26 @@ impl From<ShieldedMoveTo> for engine::ShieldedMoveTo {
 }
 mirror_enum!(engine::ShieldedMoveTo => ShieldedMoveTo { Core, Platform });
 
+/// What a move to the wallet's own Dash wallet is for.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum MovePurposeName {
+    /// A payment waits for this Dash.
+    Payment,
+    /// The user's own move, or a payment that is done with it.
+    Own,
+}
+
+impl MovePurposeName {
+    /// `said`, or a payment: the purpose that is checked.
+    pub(super) fn of(said: Option<Self>) -> engine::MovePurpose {
+        match said {
+            Some(Self::Own) => engine::MovePurpose::Own,
+            Some(Self::Payment) | None => engine::MovePurpose::Payment,
+        }
+    }
+}
+
 /// Which spend `shieldedMost` reads.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]

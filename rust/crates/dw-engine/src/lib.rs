@@ -154,8 +154,8 @@ pub use masternode_keys::{
 pub use multiwallet::{AccountXpub, NetworkDataInfo, WalletLoadState, WatchOnlyOptions};
 pub use network::DashNetwork;
 pub use platform::{
-    CREATED_HERE_BUDGET, DashPayStartup, PlatformCadence, PlatformStatus, ProtocolCompatibility,
-    SpvState, StartupStatus, SyncLoop, SyncLoopStatus,
+    CREATED_HERE_BUDGET, DashPayStartup, PaymentSync, PlatformCadence, PlatformStatus,
+    ProtocolCompatibility, SpvState, StartupStatus, SyncLoop, SyncLoopStatus,
 };
 pub use receive::{AddressFilter, AddressInfo, ReceivePool, ReceiveRequest};
 pub use restore_gate::{RestoreStatus, RestoreWait};

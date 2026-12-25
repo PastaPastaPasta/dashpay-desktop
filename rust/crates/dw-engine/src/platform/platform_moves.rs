@@ -2763,7 +2763,7 @@ async fn pre_check(
     let probe = withdrawal::p2pkh_probe();
     let spend = match target {
         Target::Platform(to, _) | Target::Cancel(to) => Spend::Transfer(to, credits),
-        Target::Core(_) | Target::Contact => Spend::Withdrawal(script.unwrap_or(&probe)),
+        Target::Core(..) | Target::Contact => Spend::Withdrawal(script.unwrap_or(&probe)),
         Target::Identity(identity) => Spend::TopUp(identity),
         Target::Shielded(_) => {
             return Err(PlatformError::Internal {
@@ -3969,8 +3969,9 @@ pub(crate) async fn activity(
 /// Where a move pays.
 #[derive(Debug, Clone, Copy)]
 pub(crate) enum Target<'a> {
-    /// One of the wallet's Core receiving addresses (a withdrawal).
-    Core(&'a str),
+    /// One of the wallet's Core receiving addresses (a withdrawal), and what
+    /// the Dash is for.
+    Core(&'a str, super::MovePurpose),
     /// A Platform address, checked by [`recipient`] (a transfer).
     Platform(PlatformAddress, Option<&'a super::TipBinding>),
     /// A DashPay contact's Core address, reserved by the contact leg
@@ -3990,7 +3991,7 @@ pub(crate) enum Target<'a> {
 impl Target<'_> {
     fn kind(&self) -> MoveKind {
         match self {
-            Target::Core(_) => MoveKind::ToCore,
+            Target::Core(..) => MoveKind::ToCore,
             Target::Platform(..) | Target::Cancel(_) => MoveKind::Transfer,
             Target::Contact => MoveKind::ToContact,
             Target::Identity(_) => MoveKind::ToIdentity,
@@ -4000,7 +4001,7 @@ impl Target<'_> {
 
     pub(crate) fn limits(&self, version: &PlatformVersion) -> Result<Limits, PlatformError> {
         match self {
-            Target::Core(_) => Limits::at(version),
+            Target::Core(..) => Limits::at(version),
             Target::Platform(..) | Target::Cancel(_) => Ok(Limits::transfer_at(version)),
             Target::Contact => Limits::to_contact_at(version),
             Target::Identity(_) => Ok(Limits::top_up_at(version)),
@@ -4015,7 +4016,7 @@ impl Target<'_> {
         limits: &Limits,
     ) -> Result<Plan, CreditsError> {
         match self {
-            Target::Core(_) | Target::Contact => plan(balances, amount, limits),
+            Target::Core(..) | Target::Contact => plan(balances, amount, limits),
             Target::Platform(..) | Target::Cancel(_) => transfer_plan(balances, amount, limits),
             Target::Identity(_) => return top_up_plan(balances, amount, limits),
             Target::Shielded(_) => return shield_plan(balances, amount, limits),
@@ -4252,7 +4253,7 @@ pub(crate) async fn quote(
         return Err(CreditsError::MovePending { id: c.id.clone() });
     }
     let version = net.version();
-    let target = Target::Core("");
+    let target = Target::Core("", super::MovePurpose::Own);
     let limits = target.limits(version)?;
     let balances = proved_balances(&pool, &seen, network);
     let planned = plan_beside(&target, balances, amount, &limits, held, network)?;
@@ -4894,9 +4895,10 @@ pub(crate) async fn move_to_core(
     session: &Arc<NetworkSession>,
     wallet: &PlatformWallet,
     wallet_id: WalletId,
-    (amount, to, exit_of): (WithdrawAmount, &str, Option<&str>),
+    (amount, (to, purpose), exit_of): (WithdrawAmount, (&str, super::MovePurpose), Option<&str>),
     grant: &str,
 ) -> Result<MoveToCoreOutcome, CreditsError> {
+    drop(session.admit_move(purpose)?);
     held_exit_open_for(
         session,
         session.vault.network(),
@@ -4908,7 +4910,7 @@ pub(crate) async fn move_to_core(
         session,
         wallet,
         wallet_id,
-        (amount, Target::Core(to), exit_of, None),
+        (amount, Target::Core(to, purpose), exit_of, None),
         grant,
         None,
     )
@@ -5065,7 +5067,7 @@ pub(crate) async fn run(
     // retry signs: anything else is the flag's refusal, never a new plan.
     let off = matches!(
         target,
-        Target::Core(_) | Target::Platform(..) | Target::Cancel(_)
+        Target::Core(..) | Target::Platform(..) | Target::Cancel(_)
     ) && address_sends_open_for(session, network).is_err();
     let flag = || {
         CreditsError::from(PlatformError::FeatureOff {
@@ -5089,7 +5091,7 @@ pub(crate) async fn run(
     // so it signs at the same nonces (checked below); a send beside it is
     // only its exact retry.
     let retry_of = named.filter(|_| matches!(target, Target::Platform(..)));
-    let exit_of = named.filter(|_| matches!(target, Target::Core(_)));
+    let exit_of = named.filter(|_| matches!(target, Target::Core(..)));
     let cancel_of = named.filter(|_| matches!(target, Target::Cancel(_)));
     // The exit's quote was planned beside that record: once it no longer
     // holds, or its quote would no longer name it, this is not the move
@@ -5145,7 +5147,7 @@ pub(crate) async fn run(
                 m.cancel_of.is_some()
                     && m.holds()
                     && match target {
-                        Target::Core(_) => {
+                        Target::Core(..) => {
                             !exited.is_some_and(|e| resends(e, m)) && !m.reached(&seen)
                         }
                         Target::Cancel(to) => {
@@ -5160,12 +5162,12 @@ pub(crate) async fn run(
             // A withdrawal or payout with no cancel is exited only by a move
             // named its exit, as its quote names it (#1006): unnamed, this
             // is not the move Confirm showed.
-            if let (Target::Core(_), None) = (target, exit_of)
+            if let (Target::Core(..), None) = (target, exit_of)
                 && beside(&moves, &seen).is_some_and(|h| uncancellable(h, version))
             {
                 return Err(CreditsError::QuoteChanged);
             }
-            if let (Target::Core(to), Some(c)) = (target, exited)
+            if let (Target::Core(to, _), Some(c)) = (target, exited)
                 && c.cancel_of.is_some()
                 && let Ok(script) = withdrawal::destination(network, to)
                 && paid_at(&moves, c).any(|paid| {
@@ -5266,7 +5268,7 @@ pub(crate) async fn run(
         inputs.insert(*address, (next, *credits));
     }
     let (to, expected_duffs) = match target {
-        Target::Core(to) => (
+        Target::Core(to, _) => (
             to.to_owned(),
             withdrawal::expected_duffs(planned.credits(), version)?,
         ),
@@ -5392,7 +5394,7 @@ pub(crate) async fn run(
         });
     }
     let mut others = moves.iter().filter(|m| {
-        m.holds() && (matches!(target, Target::Core(_)) || cancel_of.is_some_and(|id| m.id != id))
+        m.holds() && (matches!(target, Target::Core(..)) || cancel_of.is_some_and(|id| m.id != id))
     });
     if let Some(held) = held.filter(blocks).or_else(|| others.find(blocks)) {
         // A held send has no exit but its retry: it holds as before.
@@ -5404,7 +5406,7 @@ pub(crate) async fn run(
         });
     }
     let mut script = match target {
-        Target::Core(to) => match own_core_destination(session, wallet_id, network, to).await {
+        Target::Core(to, _) => match own_core_destination(session, wallet_id, network, to).await {
             Err(PlatformError::InvalidArgument { .. }) if off => return Err(flag()),
             script => Some(script?),
         },
@@ -5418,7 +5420,7 @@ pub(crate) async fn run(
     let proved_version = (session.platform.enabled())
         .then(|| session.platform.protocol.observed())
         .flatten();
-    if matches!(target, Target::Core(_)) {
+    if matches!(target, Target::Core(..)) {
         super::shielded::move_progress::advance(crate::MoveStage::BuildPlatformWithdrawal);
     }
     // A shield's bundle is proved once, here, and that bundle is what the
@@ -5448,7 +5450,7 @@ pub(crate) async fn run(
     // A send pays someone else: only a fresh grant, redeemed into a lease
     // for this send alone, never a lease another action holds.
     let flow = match target {
-        Target::Core(_) | Target::Identity(_) | Target::Cancel(_) | Target::Shielded(_) => {
+        Target::Core(..) | Target::Identity(_) | Target::Cancel(_) | Target::Shielded(_) => {
             FlowKind::PlatformAddressMove
         }
         Target::Platform(..) => FlowKind::PlatformAddressSend,
@@ -5475,6 +5477,11 @@ pub(crate) async fn run(
             _ => Err(PlatformError::Unavailable),
         })
         .collect::<Result<_, _>>()?;
+    // Held until the grant is redeemed: no stop of the sync comes between.
+    let admitted = match target {
+        Target::Core(_, purpose) => session.admit_move(purpose)?,
+        _ => None,
+    };
     let lease = match authority {
         NameAuthority::Lease(lease) => lease,
         NameAuthority::Grant(grant) => session
@@ -5482,8 +5489,9 @@ pub(crate) async fn run(
             .await
             .map_err(PlatformError::from)?,
     };
+    drop(admitted);
     let label = match target {
-        Target::Core(_) => "move_to_core",
+        Target::Core(..) => "move_to_core",
         Target::Platform(..) => "platform_send",
         Target::Contact => "contact_pay",
         Target::Identity(_) => "top_up_from_platform",
@@ -5538,14 +5546,14 @@ pub(crate) async fn run(
             )
             .await
         }
-        (Target::Core(_) | Target::Contact, Some(script)) => {
+        (Target::Core(..) | Target::Contact, Some(script)) => {
             leased(
                 &lease,
                 net.withdraw(inputs, script, strategy, (&signer, version)),
             )
             .await
         }
-        (Target::Core(_) | Target::Contact, None) => {
+        (Target::Core(..) | Target::Contact, None) => {
             unreachable!("a withdrawal has its destination")
         }
         (Target::Identity(identity), _) => {
@@ -5586,7 +5594,7 @@ pub(crate) async fn run(
         moves[at].state = PlatformActivityState::Failed;
         moves[at].can_land = false;
     } else {
-        if matches!(target, Target::Core(_)) {
+        if matches!(target, Target::Core(..)) {
             super::shielded::move_progress::advance(crate::MoveStage::ConfirmPlatformWithdrawal);
         }
         // Done only on its proved nonces, whatever the call answered.

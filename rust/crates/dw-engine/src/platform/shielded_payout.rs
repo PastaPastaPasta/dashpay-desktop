@@ -120,7 +120,7 @@ pub(crate) async fn pay_gated(
     session.check_payment_lock(wallet, &pair, None)?;
     pool::confirm_unrecorded(session, wallet, call.confirm_unrecorded).await?;
     pool::unshield_plan(lib, call.credits).await?;
-    let quoting = (call.credits, Quoting::Withdraw);
+    let quoting = (call.credits, Quoting::Withdraw(None));
     let flow = FlowKind::ContactPayFromBalance;
     // A `begin_flow` lease pays one payout: it ends once that one may
     // have been sent, so a repeated call cannot pay the contact again.

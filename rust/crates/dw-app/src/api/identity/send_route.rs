@@ -458,6 +458,11 @@ pub(crate) async fn start(
     confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
     session.route_refuse_off(wallet)?;
+    // Before anything of the payment is recorded; the move asks again.
+    match session.payment_sync()? {
+        engine::PaymentSync::Ready => {}
+        state => return Err(engine::PlatformError::SyncNotReady { state }.into()),
+    }
     let evidence = evidence(session, dashpay, wallet).await?;
     if (session.route_views(wallet, &evidence).await?.iter()).any(|v| v.state.open()) {
         return Err(refused("open"));
@@ -489,6 +494,7 @@ pub(crate) async fn start(
                 q.exit_of,
                 grant,
                 None,
+                engine::MovePurpose::Payment,
             )
             .await
             .map(|o| {
@@ -497,7 +503,14 @@ pub(crate) async fn start(
             })
             .map_err(AppError::from),
         SendRouteSource::Shielded => dashpay
-            .unshield_to_core(q.input, Some(own), grant, confirm_unrecorded, None)
+            .unshield_to_core(
+                q.input,
+                Some(own),
+                grant,
+                confirm_unrecorded,
+                engine::MovePurpose::Payment,
+                None,
+            )
             .await
             .map(|o| Some(o.unresolved.map(|u| u.activity_id).unwrap_or_default()))
             .map_err(AppError::from),
