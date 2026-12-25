@@ -7,7 +7,7 @@ mode=${1:?mode}
 shard=${2:?shard}
 shards=${3:?shards}
 (( shard >= 1 && shard <= shards )) || { echo "invalid shard $shard/$shards" >&2; exit 2; }
-repo=$(git rev-parse --show-toplevel)
+repo=${GITHUB_WORKSPACE:-$(git -c safe.directory='*' rev-parse --show-toplevel)}
 cd "$repo/apps/desktop"
 
 if [[ $mode == smoke ]]; then
@@ -16,7 +16,7 @@ if [[ $mode == smoke ]]; then
 fi
 
 if [[ $mode == targeted ]]; then
-  mapfile -t specs < <(git -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
+  mapfile -t specs < <(git -c safe.directory="$repo" -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
     sed -n 's#^apps/desktop/##p' |
     grep -vE '^(e2e/mobile/|e2e/layout-sweep\.spec\.ts$)' || true)
   if (( shard == 1 )); then
