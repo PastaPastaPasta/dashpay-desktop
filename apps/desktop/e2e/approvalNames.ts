@@ -33,8 +33,11 @@ export async function reviewLink(page: Page, name = LINK_NAME) {
 }
 
 /** The label field with a link's name in it: in the open note on a window, in the note's sheet on a phone. */
-async function linkNote(page: Page) {
+export async function linkNote(page: Page) {
   await openUri(page, `dash:${LINK_PAYEE}?amount=0.25&label=${encodeURIComponent(LINK_NAME)}`);
+  const options = page.getByTestId("pay-options-fold");
+  await page.getByTestId("pay-add-note-toggle").or(options).first().waitFor();
+  if (await options.isVisible()) await options.click();
   await page.getByTestId("pay-add-note-toggle").waitFor();
   const label = page.getByTestId("pay-label");
   if (!(await label.isVisible())) await page.getByTestId("pay-add-note-toggle").click();

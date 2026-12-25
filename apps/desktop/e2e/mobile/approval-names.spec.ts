@@ -1,5 +1,5 @@
 import { expect, test } from "./base";
-import { LINK_NAME, askNameless, openUri, reviewLink } from "../approvalNames";
+import { LINK_NAME, NOT_SAVED, SAVED, askNameless, linkNote, openUri, reviewLink } from "../approvalNames";
 import { sheetOverruns } from "../sheetFits";
 import { confirmSend, openPhone, settle } from "./phone";
 
@@ -18,6 +18,19 @@ test("the review of a link's payment says the name is the link's", async ({ page
   await expect(row).toContainText(LINK_NAME);
   await expect(row.getByTestId("pay-confirm-label-source")).toHaveText("Name from the link, not verified");
   expect(await sheetOverruns(page)).toEqual([]);
+});
+
+test("the note's sheet says that a link's name isn't saved, until the user writes one", async ({ page }, info) => {
+  await page.setViewportSize(SMALL);
+  await openPhone(page, "funded", "light", "&textScale=1.35", os(info.project.name));
+  await linkNote(page);
+  await settle(page);
+  const sheet = page.getByTestId("pay-add-note");
+  await expect(sheet).toContainText(NOT_SAVED);
+  expect(await sheetOverruns(page)).toEqual([]);
+  await page.getByTestId("pay-label").fill("Zoé");
+  await expect(sheet).toContainText(SAVED);
+  await expect(sheet).not.toContainText(NOT_SAVED);
 });
 
 test("a merchant's long message scrolls inside its box, the wallet's words and Done on the screen", async ({ page }, info) => {
