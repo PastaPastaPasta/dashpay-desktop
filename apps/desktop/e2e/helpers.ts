@@ -427,6 +427,15 @@ export async function finishFromBalance(page: Page, pool: "shielded" | "platform
   await page.getByTestId("balance-info-sheet").getByTestId("pending-finish").click();
 }
 
+/** In the page: the Dash a payment moved first is in, and the payment itself is still to be sent. */
+export function dashArrived() {
+  const { world, emit } = window.__dwFixture!;
+  const { walletId } = world.wallets[0].summary;
+  const routes = world.sendRoutes![walletId];
+  routes[0] = { ...routes[0], state: { kind: "ready" }, arrivedDuffs: routes[0].step1ExpectedDuffs };
+  emit({ kind: "historyChanged", network: world.launch.network.dirName, walletId, txids: [] });
+}
+
 /** The map's tile host, stubbed: a style with only a land-coloured background, so a run never
  * depends on live tiles. `DW_LIVE_TILES=1` lets screenshot runs load the real ones. */
 export async function stubMapTiles(page: Page) {
@@ -521,13 +530,4 @@ export async function network(page: Page, online: boolean) {
     Object.defineProperty(navigator, "onLine", { configurable: true, get: () => on });
     window.dispatchEvent(new Event(on ? "online" : "offline"));
   }, online);
-}
-
-/** In the page: the Dash a payment moved first is in, and the payment itself is still to be sent. */
-export function dashArrived() {
-  const { world, emit } = window.__dwFixture!;
-  const { walletId } = world.wallets[0].summary;
-  const routes = world.sendRoutes![walletId];
-  routes[0] = { ...routes[0], state: { kind: "ready" }, arrivedDuffs: routes[0].step1ExpectedDuffs };
-  emit({ kind: "historyChanged", network: world.launch.network.dirName, walletId, txids: [] });
 }
