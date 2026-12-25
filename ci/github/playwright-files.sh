@@ -7,7 +7,8 @@ mode=${1:?mode}
 shard=${2:?shard}
 shards=${3:?shards}
 (( shard >= 1 && shard <= shards )) || { echo "invalid shard $shard/$shards" >&2; exit 2; }
-repo=${GITHUB_WORKSPACE:-$(git -c safe.directory='*' rev-parse --show-toplevel)}
+repo=$(git -c safe.directory='*' rev-parse --show-toplevel 2>/dev/null) || repo=${GITHUB_WORKSPACE:-}
+[[ -n $repo ]] || { echo "::error::cannot locate the Playwright repository" >&2; exit 2; }
 cd "$repo/apps/desktop"
 
 if [[ $mode == smoke ]]; then
