@@ -78,8 +78,11 @@ struct Fixture {
 }
 
 /// An engine over a new data folder, its regtest session open and its vault
-/// made, with no wallet.
-fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
+/// made, with no wallet; `before_sync`: before masternode sync.
+fn new_folder(
+    encrypted: bool,
+    before_sync: bool,
+) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -101,6 +104,7 @@ fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession
                 dapi_addresses: vec!["http://127.0.0.1:1".into()],
                 quorum_url: Some("http://127.0.0.1:1".into()),
                 spv_peers: vec!["127.0.0.1:1".into()],
+                before_masternode_sync: before_sync,
                 ..Default::default()
             },
         ))
@@ -113,7 +117,12 @@ fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession
 }
 
 fn fixture(encrypted: bool) -> Fixture {
-    let (dir, engine, session) = new_folder(encrypted);
+    fixture_at(encrypted, false)
+}
+
+/// [`fixture`]; `before_sync`: before masternode sync.
+fn fixture_at(encrypted: bool, before_sync: bool) -> Fixture {
+    let (dir, engine, session) = new_folder(encrypted, before_sync);
     let wallet = engine
         .block_on(session.import_wallet(
             Zeroizing::new(PHRASE.as_bytes().to_vec()),
@@ -139,7 +148,7 @@ fn fixture(encrypted: bool) -> Fixture {
 impl Fixture {
     /// The wallet backed up now and restored into another data folder.
     fn restored_elsewhere(&self) -> Self {
-        let (dir, engine, session) = new_folder(false);
+        let (dir, engine, session) = new_folder(false, false);
         let path = dir.path().join("wallet.dwbackup");
         let pass = || Some(Zeroizing::new(b"bk".to_vec()));
         self.engine

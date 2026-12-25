@@ -440,6 +440,74 @@ fn a_row_waits_unpaid_while_the_vote_cannot_be_read() {
     }
 }
 
+/// A row held while DashPay waits for the network asks once that wait is over,
+/// right before it pays, whatever the vote was when the wait began: one that
+/// closed meanwhile stops the row with nothing paid. Held before its keys are
+/// chosen, or at its funding.
+#[test]
+fn a_row_held_for_the_network_asks_about_the_vote_after_the_wait() {
+    let held = |way: Way, prepared: bool, closes: bool| {
+        let what = format!("{way:?}, prepared {prepared}, closes {closes}");
+        let f = fixture_at(false, true);
+        let lib = f.fake();
+        let (draft, lease) = unpaid(&f, &lib, way);
+        if prepared {
+            says(&lib, Err(PlatformError::Unavailable));
+            f.drive(&lib, draft, Some(lease.clone()), false);
+            assert_eq!(phase(&f.row(draft)), Phase::KeysPrepared, "{what}");
+        }
+        says(&lib, Ok(joinable_for(&lib, margin(&lib) + TICK)));
+        let platform = Arc::new(PartialBringUp::default());
+        *guard(&f.session.platform.recovery.mock) = Some(Arc::clone(&platform) as _);
+        f.engine.block_on(f.session.start_spv()).unwrap();
+        eventually("the wait for the network", || {
+            f.session.dashpay_startup(&f.wallet).unwrap().startup
+                == StartupStatus::WaitingForNetwork
+        });
+        lib.startup_hold.store(true, Ordering::SeqCst);
+        let asked = lib.w().lookups;
+        f.spawn(&lib, draft, Some(lease));
+        eventually("the rerun the row asked for", || {
+            platform.calls.load(Ordering::SeqCst) == 2
+        });
+        assert_eq!(
+            f.status(&lib, draft).waiting,
+            Some(RegistrationWait::Startup),
+            "{what}"
+        );
+        assert_eq!((payments(&lib), lib.w().lookups), (0, asked), "{what}");
+        if closes {
+            says(&lib, Ok(joinable_for(&lib, margin(&lib) - TICK)));
+        }
+        platform.rerun.notify_one();
+        f.settle(draft);
+        let row = f.row(draft);
+        assert!(lib.w().lookups > asked, "{what}");
+        if closes {
+            assert_eq!(
+                (phase(&row), row.error.as_deref(), row.retryable),
+                (Phase::KeysPrepared, Some(CLOSED), false),
+                "{what}"
+            );
+            assert_eq!(payments(&lib), 0, "{what}");
+            assert!(!f.status(&lib, draft).funds_committed, "{what}");
+        } else {
+            assert_eq!((phase(&row), row.error), (Phase::Done, None), "{what}");
+            assert_eq!(payments(&lib), 1, "{what}");
+        }
+        f.engine.block_on(f.engine.shutdown()).unwrap();
+    };
+    for closes in [true, false] {
+        std::thread::scope(|s| {
+            for way in PAYING {
+                for prepared in [false, true] {
+                    s.spawn(move || held(way, prepared, closes));
+                }
+            }
+        });
+    }
+}
+
 /// A payment that provably never happened is not made again for a closed
 /// vote: a lock that never reached the wire or whose build the vault locked
 /// under, a Platform create whose plan was cleared, a Shielded one whose name
