@@ -17,6 +17,9 @@ pub(crate) const CHARGED_LOOKS: u8 = 3;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Answer {
     pub choice: Choice,
+    /// The wallets it was given for, once known: it goes with the last of them.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub wallets: Vec<String>,
     /// Given for an import that has not succeeded yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<OpenImport>,
@@ -35,7 +38,7 @@ pub(crate) struct OpenImport {
     wallets: Vec<String>,
     /// The answer this one took the place of: another wallet may still wait.
     #[serde(default, skip_serializing_if = "Option::is_none")]
-    replaced: Option<Choice>,
+    replaced: Option<Box<Answer>>,
 }
 
 /// How far the sync is, as far as an answer cares.
@@ -54,60 +57,82 @@ impl Answer {
     pub(crate) fn for_import(choice: Choice, wallets: Vec<String>, before: Option<&Self>) -> Self {
         // An import that never ended leaves what it had replaced.
         let replaced = before.and_then(|b| match &b.import {
-            Some(open) => open.replaced,
-            None => Some(b.choice),
+            Some(open) => open.replaced.clone(),
+            None => Some(Box::new(b.clone())),
         });
         Self {
             choice,
+            wallets: Vec::new(),
             import: Some(OpenImport { wallets, replaced }),
         }
     }
 
-    pub(crate) fn settled(choice: Choice) -> Self {
+    /// An answer without an import, for the wallets of the one `before` it.
+    pub(crate) fn settled(choice: Choice, before: Option<Self>) -> Self {
         Self {
             choice,
+            wallets: before.map(|b| b.wallets).unwrap_or_default(),
             import: None,
         }
     }
 
-    /// The import succeeded, or, `failed`, ended without a wallet.
-    pub(crate) fn after_import(self, failed: bool) -> Option<Self> {
-        match (self.import, failed) {
-            (Some(open), true) => open.replaced.map(Self::settled),
-            _ => Some(Self::settled(self.choice)),
-        }
-    }
-
-    /// At a launch, with `wallets` stored (`None`: they could not be read). An
-    /// import that was open when the app ended has failed if it added none.
-    pub(crate) fn at_launch(self, wallets: Option<&[String]>) -> Option<Self> {
-        let Some(wallets) = wallets else {
+    /// The import succeeded, or, `failed`, ended without a wallet. `stored`:
+    /// the wallets there are now.
+    pub(crate) fn after_import(self, failed: bool, stored: Option<&[String]>) -> Option<Self> {
+        let Some(open) = self.import else {
             return Some(self);
         };
-        if wallets.is_empty() {
-            return None;
+        if failed {
+            return open.replaced.map(|replaced| *replaced);
         }
-        let Some(open) = &self.import else {
-            return Some(self);
-        };
-        let added = wallets.iter().any(|w| !open.wallets.contains(w));
-        self.after_import(!added)
+        let new = stored.unwrap_or_default().iter();
+        Some(Self {
+            choice: self.choice,
+            wallets: new.filter(|w| !open.wallets.contains(w)).cloned().collect(),
+            import: None,
+        })
     }
 
-    /// While the app runs, with `wallets` stored: a new one shows that the
-    /// import succeeded, also when nobody is left to say so. Without any
-    /// wallet and any import nothing is left to download for.
-    pub(crate) fn at_work(self, wallets: Option<&[String]>) -> Option<Self> {
-        let Some(wallets) = wallets else {
+    /// At the first look at the wallets after a launch (`None`: they could not
+    /// be read). An import that was open when the app ended has failed if it
+    /// added none.
+    pub(crate) fn at_launch(self, stored: Option<&[String]>) -> Option<Self> {
+        let Some(wallets) = stored else {
             return Some(self);
         };
         match &self.import {
-            None if wallets.is_empty() => None,
-            Some(open) if wallets.iter().any(|w| !open.wallets.contains(w)) => {
-                self.after_import(false)
+            Some(open) => {
+                let added = wallets.iter().any(|w| !open.wallets.contains(w));
+                self.after_import(!added, stored)?.still_needed(wallets)
             }
-            _ => Some(self),
+            None => self.still_needed(wallets),
         }
+    }
+
+    /// While the app runs: a new wallet shows that the import succeeded, also
+    /// when nobody is left to say so.
+    pub(crate) fn at_work(self, stored: Option<&[String]>) -> Option<Self> {
+        let Some(wallets) = stored else {
+            return Some(self);
+        };
+        match &self.import {
+            Some(open) if wallets.iter().any(|w| !open.wallets.contains(w)) => {
+                self.after_import(false, stored)
+            }
+            Some(_) => Some(self),
+            None => self.still_needed(wallets),
+        }
+    }
+
+    /// Nothing is left to download for without any of its wallets.
+    fn still_needed(self, stored: &[String]) -> Option<Self> {
+        let there = |w: &String| stored.contains(w);
+        let needed = if self.wallets.is_empty() {
+            !stored.is_empty()
+        } else {
+            self.wallets.iter().any(there)
+        };
+        needed.then_some(self)
     }
 
     /// Its download is through, or so little is left that nobody would be
@@ -360,7 +385,7 @@ mod tests {
             scanned: true,
             left: Some(0),
         };
-        let answer = Answer::settled(Choice::Wait);
+        let answer = Answer::settled(Choice::Wait, None);
         assert!(answer.done(through));
         // An earlier wallet is caught up, the import has not even begun.
         let open = Answer::for_import(Choice::Wait, wallets(&["a"]), None);
@@ -382,38 +407,49 @@ mod tests {
 
     #[test]
     fn a_failed_import_gives_back_the_answer_before_it() {
-        let earlier = Answer::settled(Choice::Wait);
+        let earlier = Answer::settled(Choice::Wait, None);
         let now = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
-        assert_eq!(now.clone().after_import(true), Some(earlier.clone()));
+        assert_eq!(now.clone().after_import(true, None), Some(earlier.clone()));
         assert_eq!(
-            now.clone().after_import(false),
-            Some(Answer::settled(Choice::Now))
+            now.clone().after_import(false, None),
+            Some(Answer::settled(Choice::Now, None))
         );
         // Tried again after one that never ended.
         let again = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&now));
-        assert_eq!(again.after_import(true), Some(earlier));
+        assert_eq!(again.after_import(true, None), Some(earlier));
         let first = Answer::for_import(Choice::Wait, wallets(&[]), None);
-        assert_eq!(first.after_import(true), None);
+        assert_eq!(first.after_import(true, None), None);
     }
 
     #[test]
     fn a_launch_settles_an_import_that_was_cut() {
-        let earlier = Answer::settled(Choice::Now);
+        let earlier = Answer::settled(Choice::Now, None);
         let cut = Answer::for_import(Choice::Wait, wallets(&["a"]), Some(&earlier));
         let at = |ids: &[&str]| cut.clone().at_launch(Some(&wallets(ids)));
         assert_eq!(at(&["a"]), Some(earlier));
-        assert_eq!(at(&["a", "b"]), Some(Answer::settled(Choice::Wait)));
+        let of_b = Answer {
+            wallets: wallets(&["b"]),
+            ..Answer::settled(Choice::Wait, None)
+        };
+        assert_eq!(at(&["a", "b"]), Some(of_b.clone()));
+        // It goes with the wallet it was given for, not with another one.
+        assert_eq!(
+            of_b.clone().at_work(Some(&wallets(&["b"]))),
+            Some(of_b.clone())
+        );
+        assert_eq!(of_b.clone().at_work(Some(&wallets(&["a"]))), None);
+        assert_eq!(of_b.at_launch(Some(&wallets(&["a"]))), None);
         assert_eq!(at(&[]), None, "nothing to download for");
         assert_eq!(cut.clone().at_launch(None), Some(cut.clone()), "not known");
         // One given for a reset, or whose import succeeded, stays.
-        let settled = Answer::settled(Choice::Wait);
+        let settled = Answer::settled(Choice::Wait, None);
         let same = settled.clone().at_launch(Some(&wallets(&["a"])));
         assert_eq!(same, Some(settled));
     }
 
     #[test]
     fn an_answer_survives_its_file() {
-        let earlier = Answer::settled(Choice::Wait);
+        let earlier = Answer::settled(Choice::Wait, None);
         let open = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
         for answer in [earlier, open] {
             let text = serde_json::to_string(&answer).unwrap();

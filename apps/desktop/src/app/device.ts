@@ -578,11 +578,11 @@ export const device = {
     );
   },
   /** Whether the connection may charge for data: `null` without a connection; `false` on a computer,
-   * and where the shell cannot say. */
+   * where nothing charges. A phone that can't say may charge. */
   async metered(): Promise<boolean | null> {
     if (!bridge.metered) return false;
     if (nav?.onLine === false) return null;
-    return bridge.metered().catch(() => false);
+    return bridge.metered().catch(() => true);
   },
   /** Feedback after a copy to the clipboard: a light tap (Android 13+ also shows its own notice). */
   copied() {

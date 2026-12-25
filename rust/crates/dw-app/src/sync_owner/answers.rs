@@ -29,7 +29,7 @@ impl Answers {
             Err(e) if e.kind() == io::ErrorKind::NotFound => None,
             Err(e) => {
                 tracing::warn!(error = %e, "the answer about Wi-Fi was not read");
-                Some(Answer::settled(Choice::Wait))
+                Some(Answer::settled(Choice::Wait, None))
             }
         }
     }

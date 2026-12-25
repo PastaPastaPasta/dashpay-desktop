@@ -790,8 +790,9 @@ connection it waits unasked, as the next one may charge.
   in the data root, and holds over restarts until the wallet's own scan is through
   or less than 100 MB is left. An import that fails takes it back, and the answer
   before it, for another wallet, holds again; one cut off by the end of the app is
-  settled at the next start by whether it added a wallet. An answer that can't be
-  stored stops the import.
+  settled at the next start by whether it added a wallet. It goes with the wallet
+  it was given for. An answer that can't be stored stops the import; "Download now"
+  on Home then counts until the app ends.
 - **While it waits** the sync is off on a connection that may charge and runs on a
   free one. Wi-Fi that goes away during the download stops it after three looks in
   a row, 15 s, or at once when the app comes back to the front; never during a
@@ -800,8 +801,9 @@ connection it waits unasked, as the next one may charge.
 - **Before there is a wallet** the sync runs only on a free connection: the chain
   is hundreds of megabytes, and nobody was asked.
 - **The page** reads `sync_wait` again on `ShellEvent::SyncWait`. "Waits" means that
-  the sync is off until Wi-Fi is there, not that there is an answer. A computer
-  never waits.
+  the sync is off until Wi-Fi is there, not that there is an answer. Meanwhile no
+  open move out of Shielded is finished by itself, as the Dash wallet would not see
+  the Dash come in. A computer never waits.
 - **A start that fails** is tried again by a phone after 5 s, then with a pause that
   doubles up to 5 minutes; a computer starts the sync once each time it is asked to.
 

@@ -617,8 +617,17 @@ impl Drop for SessionSlot<'_> {
     fn drop(&mut self) {
         // Before the slot itself is let go: no command sees a session the
         // locks cannot.
-        *self.seen.lock().unwrap_or_else(|p| p.into_inner()) = self.slot.clone();
-        self.sync.wake();
+        let mut seen = self.seen.lock().unwrap_or_else(|p| p.into_inner());
+        let same = match (&*seen, &*self.slot) {
+            (Some(was), Some(now)) => Arc::ptr_eq(was, now),
+            (None, None) => true,
+            _ => false,
+        };
+        *seen = self.slot.clone();
+        drop(seen);
+        if !same {
+            self.sync.session_changed();
+        }
     }
 }
 

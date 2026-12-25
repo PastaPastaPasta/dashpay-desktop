@@ -85,6 +85,11 @@ struct Wanted {
     answer: Option<Answer>,
     /// The change that brought `answer`; 0: an earlier run of the app.
     answered: u64,
+    /// `answer` is from an earlier run, and the wallets were not read since.
+    earlier: bool,
+    /// The sync has not followed `answer` yet: it is meant, whatever the looks
+    /// at the connection say.
+    meant: bool,
     /// The sync was seen at work on what `answer` was given for.
     at_work: bool,
     /// The change that asked for the sync last.
@@ -125,7 +130,7 @@ impl Wanted {
             asked: self.asked,
             has_wallet: seen.wallets.as_ref().is_none_or(|w| !w.is_empty()),
             answer: self.answer.as_ref().map(|a| a.choice),
-            answered: self.answered > self.started,
+            answered: self.meant,
             connection,
             resetting: self.resets > 0,
             on: seen.on,
@@ -139,7 +144,8 @@ impl Wanted {
             return None;
         }
         let answer = self.answer.as_ref()?;
-        let next = if self.answered == 0 && self.started == 0 {
+        let next = if self.earlier {
+            self.earlier = seen.wallets.is_none();
             answer.clone().at_launch(seen.wallets.as_deref())
         } else {
             answer.clone().at_work(seen.wallets.as_deref())
@@ -244,6 +250,13 @@ impl Drop for Reset<'_> {
     }
 }
 
+/// Has a phone look at its connection now: what is shown of an answer, and
+/// whether a start uses mobile data, hangs on it.
+fn look_soon() {
+    #[cfg(mobile)]
+    crate::shell::mobile::look_soon();
+}
+
 impl SyncOwner {
     pub(crate) fn new(
         phone: bool,
@@ -277,10 +290,16 @@ impl SyncOwner {
         number
     }
 
-    /// Something outside may have changed: a session is in its slot, the sync
-    /// ended by itself, a wallet was added.
+    /// Something outside may have changed: the sync ended by itself, a wallet
+    /// was added.
     pub(crate) fn wake(&self) {
         self.wake.notify_one();
+    }
+
+    /// Another session is in its slot, or none: what was asked for before that
+    /// is done only from here on.
+    pub(crate) fn session_changed(&self) {
+        self.change(|w| w.tried = None);
     }
 
     /// `network` is being opened, or its sync was asked for.
@@ -288,9 +307,12 @@ impl SyncOwner {
         let _one = lock(&self.writing);
         let known = lock(&self.wanted).network.as_deref() == Some(network);
         let answer = (!known).then(|| self.answers.read(network)).flatten();
+        look_soon();
         self.change(|w| {
             if !known {
                 w.answer = answer;
+                w.earlier = true;
+                w.meant = false;
                 w.answered = 0;
                 w.started = 0;
                 w.at_work = false;
@@ -308,7 +330,9 @@ impl SyncOwner {
     }
 
     /// Stores the answer to "Wait for Wi-Fi?" before anything follows it;
-    /// `wallets` are the stored ones, for an import about to begin.
+    /// `wallets` are the stored ones, for an import about to begin. "Download
+    /// now" counts for this run of the app even where it can't be stored: a
+    /// phone whose storage is full must not be left waiting.
     pub(crate) fn answer(
         &self,
         network: &str,
@@ -319,12 +343,20 @@ impl SyncOwner {
         let before = self.answer_for(network);
         let answer = match wallets {
             Some(wallets) => Answer::for_import(choice, wallets, before.as_ref()),
-            None => Answer::settled(choice),
+            None => Answer::settled(choice, before),
         };
-        self.answers.write(network, Some(&answer))?;
+        if let Err(e) = self.answers.write(network, Some(&answer)) {
+            if answer.import.is_some() || choice == Choice::Wait {
+                return Err(e);
+            }
+            tracing::warn!(error = %e, "the answer about Wi-Fi counts until the app ends");
+        }
+        look_soon();
         Ok(self.change(|w| {
             if w.network.as_deref() == Some(network) {
                 w.answer = Some(answer);
+                w.earlier = false;
+                w.meant = true;
                 w.answered = w.number + 1;
                 w.at_work = false;
                 w.tried = None;
@@ -349,9 +381,10 @@ impl SyncOwner {
         number: u64,
         failed: bool,
     ) -> std::io::Result<()> {
+        let stored = (self.current)().and_then(|chain| chain.see()?.wallets);
         self.settle(network, |w| {
             let answer = w.answer.clone().filter(|_| w.answered == number)?;
-            Some(answer.after_import(failed))
+            Some(answer.after_import(failed, stored.as_deref()))
         })
     }
 
@@ -370,9 +403,9 @@ impl SyncOwner {
             to(&mut wanted)
         };
         let Some(next) = next else { return Ok(()) };
-        self.answers.write(network, next.as_ref())?;
+        let written = self.answers.write(network, next.as_ref());
         self.change(|w| w.answer = next);
-        Ok(())
+        written
     }
 
     /// Whether a look at the phone's connection could change anything.
@@ -417,9 +450,13 @@ impl SyncOwner {
             w.resets += 1;
             w.tried = None;
         });
-        let _reset = Reset(self);
+        let pause = Reset(self);
         self.settled(number).await?;
-        chain.reset().await
+        chain.reset().await?;
+        drop(pause);
+        // The page reads next whether the sync waits.
+        let number = lock(&self.wanted).number;
+        self.settled(number).await
     }
 
     /// Waits until the worker has done what `number` asked for.
@@ -519,6 +556,7 @@ impl SyncOwner {
         let facts = seen.and_then(|s| w.facts(s, self.phone));
         w.empty = facts.is_none_or(|f| !f.has_wallet);
         let act = facts.and_then(|f| f.act());
+        w.meant &= facts.is_none() || act.is_some();
         let waits = facts.is_some_and(|f| f.waits());
         let shown = Shown {
             number,

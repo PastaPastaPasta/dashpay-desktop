@@ -26,11 +26,11 @@ use crate::state::AppState;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
     (
-        "NetworkSession::wallets_scanned",
+        "NetworkSession::blocks_to_scan",
         "internal: the owner of the sync reads it (sync_owner)",
     ),
     (
-        "NetworkSession::blocks_to_scan",
+        "NetworkSession::shielded_call_runs",
         "internal: the owner of the sync reads it (sync_owner)",
     ),
     ("Engine::new", "internal: the app creates the engine at start-up"),
@@ -919,11 +919,6 @@ fn busy_of(leases: &[LeaseView], mixing: bool, broadcast: bool) -> Option<Busy> 
     busy.mixing = mixing;
     busy.broadcast = broadcast;
     (!busy.flows.is_empty() || busy.mixing || busy.broadcast).then_some(busy)
-}
-
-/// Whether one of `leases` is at work.
-pub(crate) fn flows_run(leases: &[LeaseView]) -> bool {
-    busy_of(leases, false, false).is_some()
 }
 
 /// What runs on `session` that closing the engine for an update would cut

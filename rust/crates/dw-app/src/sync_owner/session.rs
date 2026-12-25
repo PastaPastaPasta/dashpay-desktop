@@ -3,6 +3,7 @@
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 
+use dw_engine::platform::LeaseView;
 use dw_engine::{NetworkSession, SpvState};
 
 use super::{Chain, Doing, Seen};
@@ -18,14 +19,18 @@ pub(crate) struct Session {
 }
 
 impl Session {
-    /// A broadcast, a username's registration, a top-up, a Shielded call: what
-    /// closing the network asks about too, but for mixing, which would never
-    /// end. A read that fails says that something may be on its way.
+    /// A broadcast that has not returned, a Shielded call that signs, or a call
+    /// of a registration, a top-up or a withdrawal. By the calls and not by the
+    /// flows: one that waits for the user has nothing on its way, and one whose
+    /// lease a lock has ended still does until its call returns. A read that
+    /// fails says that something may be.
     fn busy(&self) -> bool {
-        let broadcast = self.broadcasts.load(Ordering::SeqCst) > 0;
-        broadcast
-            || (self.session.leases())
-                .map_or(true, |leases| crate::api::network::flows_run(&leases))
+        let calls = |leases: Vec<LeaseView>| {
+            (leases.iter()).any(|lease| lease.call_running || lease.in_flight > 0)
+        };
+        self.broadcasts.load(Ordering::SeqCst) > 0
+            || self.session.shielded_call_runs()
+            || self.session.leases().map_or(true, calls)
     }
 }
 
@@ -33,13 +38,14 @@ impl Chain for Session {
     fn see(&self) -> Option<Seen> {
         let on = self.session.spv_state().ok()? != SpvState::Stopped;
         let wallets = self.session.wallet_load_states().ok();
+        let blocks = self.session.blocks_to_scan();
         Some(Seen {
             network: self.session.network().dir_name(),
             on,
             busy: self.busy(),
             wallets: wallets.map(|w| w.iter().map(|w| w.wallet_id.to_string()).collect()),
-            scanned: self.session.wallets_scanned(),
-            left: (self.session.blocks_to_scan()).map(|blocks| u64::from(blocks) * BYTES_PER_BLOCK),
+            scanned: blocks == Some(0),
+            left: blocks.map(|blocks| u64::from(blocks) * BYTES_PER_BLOCK),
         })
     }
 

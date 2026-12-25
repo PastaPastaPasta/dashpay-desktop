@@ -129,7 +129,7 @@ impl Rig {
     /// `chain` is in the session's slot from here on.
     fn open(&self, chain: &Arc<Fake>) {
         *lock(&self.slot) = Some(Arc::clone(chain) as Arc<dyn Chain>);
-        self.owner.wake();
+        self.owner.session_changed();
     }
 
     fn charged(&self) {
@@ -332,6 +332,47 @@ async fn an_answer_that_cannot_be_stored_changes_nothing() {
     assert!(owner.answer(NET, Choice::Wait, None).is_err());
     tokio::time::sleep(Duration::from_secs(1)).await;
     assert!(chain.on() && chain.calls().is_empty());
+}
+
+#[tokio::test(start_paused = true)]
+async fn download_now_works_on_a_phone_whose_storage_is_full() {
+    let (rig, chain) = syncing(false).await;
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    assert!(!chain.on());
+    let Rig { owner, dir, .. } = rig;
+    drop(dir);
+    owner.answer(NET, Choice::Now, None).unwrap();
+    tokio::time::sleep(Duration::from_secs(1)).await;
+    assert!(chain.on() && !owner.shown().waits);
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_answer_is_meant_until_the_sync_has_followed_it_once() {
+    let (rig, chain) = syncing(true).await;
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    // It runs on, as the connection is free; a single bad look is no reason now.
+    rig.owner.looked(false, false);
+    rig.rest().await;
+    assert!(chain.calls().is_empty() && chain.on());
+    rig.owner.looked(true, false);
+    rig.owner.looked(false, false);
+    rig.owner.answer(NET, Choice::Wait, None).unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"], "this one the user just gave");
+}
+
+#[tokio::test(start_paused = true)]
+async fn an_open_that_waits_for_its_start_waits_for_the_session_in_its_slot() {
+    let rig = Rig::phone();
+    rig.owner.looked(true, true);
+    rig.owner.ask(NET);
+    rig.rest().await;
+    let chain = fake(NET, &["a"]);
+    rig.open(&chain);
+    rig.owner.settled_soon().await;
+    assert_eq!(chain.calls(), ["start"]);
 }
 
 #[tokio::test(start_paused = true)]

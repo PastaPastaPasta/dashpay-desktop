@@ -537,7 +537,9 @@ commands! {
     /// data, for the notice on Home; `null` when there are none.
     #[facade("NetworkSession::history_gap")]
     fn history_gap(state) -> Option<WalletHistoryGap> {
-        Ok(state.session().await?.history_gap().await?.map(Into::into))
+        // Read before the session: a wait shows before its stop has happened.
+        let waits = state.sync.shown().waits;
+        Ok(state.session().await?.history_gap(waits).await?.map(Into::into))
     }
 
     /// "Rebuild index": stops SPV, deletes its chain data, keeps wallets,
@@ -586,11 +588,14 @@ commands! {
     #[facade("NetworkSession::wallet_load_states")]
     fn answer_wifi(state, answer: WifiAnswer, for_import: bool) -> u32 {
         let network = state.window_network().dir_name();
-        let wallets = for_import.then(|| {
-            let session = state.session_for_lock();
-            let stored = session.and_then(|s| s.wallet_load_states().ok()).unwrap_or_default();
-            stored.iter().map(|w| w.wallet_id.to_string()).collect()
-        });
+        // Wallets that can't be read would each look like the import's.
+        let wallets = match state.session_for_lock().filter(|_| for_import) {
+            Some(session) => {
+                let stored = session.wallet_load_states()?;
+                Some(stored.iter().map(|w| w.wallet_id.to_string()).collect())
+            }
+            None => for_import.then(Vec::new),
+        };
         let number = (state.sync.answer(&network, answer.into(), wallets)).map_err(EngineError::from)?;
         Ok(u32::try_from(number).unwrap_or(u32::MAX))
     }

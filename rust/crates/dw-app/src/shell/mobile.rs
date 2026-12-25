@@ -489,6 +489,11 @@ struct Decided(());
 /// What the connection cost before the app left says nothing any more.
 fn look_again() {
     CAME_BACK.store(true, Ordering::SeqCst);
+    look_soon();
+}
+
+/// Looks at the connection now, if someone wants to know.
+pub(crate) fn look_soon() {
     LOOK.notify_one();
 }
 
@@ -527,6 +532,9 @@ static LOOK: tokio::sync::Notify = tokio::sync::Notify::const_new();
 static CAME_BACK: AtomicBool = AtomicBool::new(true);
 /// How often the connection is looked at, while someone wants to know.
 const LOOK_EVERY: Duration = Duration::from_secs(5);
+/// A phone that wakes has no network for a moment: a first look after the
+/// return that finds none, or a costly one, is made again after this long.
+const WAKES: Duration = Duration::from_secs(2);
 
 /// Changes the keeper, and shows it if that changes the screen.
 fn change_keeper(change: impl FnOnce(&mut super::awake::Keeper)) {
@@ -565,17 +573,11 @@ async fn watch_connection(app: AppHandle<Wry>) {
         let wanted = keeper().wants() || owner.as_ref().is_some_and(|o| o.asks_connection());
         if wanted && !in_background() {
             let back = CAME_BACK.swap(false, Ordering::SeqCst);
-            let asked = app.clone();
-            let look = tauri::async_runtime::spawn_blocking(move || {
-                let free = matches!(asked.dw_device().metered(), Ok(false));
-                let session =
-                    (asked.try_state::<AppState>()).and_then(|state| state.session_for_lock());
-                let locks = session.is_some_and(|session| {
-                    super::awake::locks_itself(&session, auto_lock_secs(&asked))
-                });
-                (free, free && locks)
-            });
-            let (free, stays_on) = look.await.unwrap_or((false, false));
+            let (mut free, mut stays_on) = look(app.clone()).await;
+            if back && !free {
+                tokio::time::sleep(WAKES).await;
+                (free, stays_on) = look(app.clone()).await;
+            }
             if let Some(owner) = owner {
                 owner.looked(free, back);
             }
@@ -583,6 +585,19 @@ async fn watch_connection(app: AppHandle<Wry>) {
         }
         let _ = tokio::time::timeout(LOOK_EVERY, LOOK.notified()).await;
     }
+}
+
+/// Whether the connection charges for nothing, and whether the screen may be
+/// kept on then.
+async fn look(app: AppHandle<Wry>) -> (bool, bool) {
+    let look = tauri::async_runtime::spawn_blocking(move || {
+        let free = matches!(app.dw_device().metered(), Ok(false));
+        let session = (app.try_state::<AppState>()).and_then(|state| state.session_for_lock());
+        let locks = session
+            .is_some_and(|session| super::awake::locks_itself(&session, auto_lock_secs(&app)));
+        (free, free && locks)
+    });
+    look.await.unwrap_or((false, false))
 }
 
 /// Has the plugin do what is wanted of the screen, one call at a time, and asks

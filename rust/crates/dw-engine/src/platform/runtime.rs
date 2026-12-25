@@ -1471,6 +1471,12 @@ impl NetworkSession {
         false
     }
 
+    /// Whether a Shielded call that signs is running, a move into or out of
+    /// the pool too (`close_preflight`).
+    pub fn shielded_call_runs(&self) -> bool {
+        self.platform.close_preflight.try_write().is_err()
+    }
+
     /// Whether SPV is starting or running ([`Self::spv_state`] tells which).
     /// While starting, calls that need a running SPV (`rescan`,
     /// `rotate_peers`, a broadcast) still fail as when it is stopped.
