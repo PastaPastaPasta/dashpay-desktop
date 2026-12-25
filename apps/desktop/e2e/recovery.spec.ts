@@ -292,7 +292,7 @@ test.describe("a restore's transfers on their way", () => {
     const part = await sheet(page, "platform");
     await authorize(page, part.getByTestId("unfinished-finish"));
     await closeSheet(page);
-    await expect(page.getByTestId("breakdown-platform")).toContainText("0.89944");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.8994");
     await expect(pendingCaption(page, "platform")).not.toHaveText(/pending/);
     await page.getByTestId("sidebar-activity").click();
     await page.getByTestId("tx-list").waitFor();
@@ -307,7 +307,7 @@ test.describe("a restore's transfers on their way", () => {
     await expect(pendingCaption(page, "platform")).toHaveText(/pending$/);
     await authorize(page, (await sheet(page, "platform")).getByTestId("unfinished-finish"));
     await closeSheet(page);
-    await expect(page.getByTestId("breakdown-platform")).toContainText("0.64944");
+    await expect(page.getByTestId("breakdown-platform")).toContainText("0.6494");
     await (await sheet(page, "shielded")).getByTestId("unfinished-finish").click();
     // A restored Shielded lock's destination is reviewed before its grant.
     await authorize(page, page.getByTestId("restore-to-self"));

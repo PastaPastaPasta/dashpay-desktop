@@ -1134,11 +1134,16 @@ impl NetworkSession {
         }
         let fee_per_kb = super::RECOMMENDED_FEE_PER_KB;
         let payment = if let Some(grant) = plan.spend_grant {
+            let terms = self.route_terms(wallet, &plan.recipient, plan.amount_duffs)?;
+            // The lease takes the grant: one for another payment is left unused.
+            self.require_named(&wallet, &grant)?;
+            if (self.named_payment(&wallet, &grant)).is_some_and(|named| named != terms.id) {
+                return Err(SendFailure::GrantInvalid.into());
+            }
             let lease = self
                 .begin_lease(wallet, FlowKind::ContactPayment, &[grant])
                 .await
                 .map_err(|error| super::lease_failure(error, 0))?;
-            let terms = self.route_terms(wallet, &plan.recipient, plan.amount_duffs)?;
             if lease.payment() != Some(terms.id)
                 || lease
                     .available(BudgetPurpose::Spend)

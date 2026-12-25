@@ -5,7 +5,8 @@
 // bracketed form, added after the capture. The fixture's `engine` signing request shows the one a test puts
 // in `world.signSheet`.
 
-import type { EngineSignSheet } from "../src/fixture/sign";
+import type { Page } from "@playwright/test";
+import { SIGN_HOST, SIGN_LINKS, type EngineSignSheet } from "../src/fixture/sign";
 
 /** Sheets for actions on the user's own username, profile, tokens and keys, as dw-engine's `app_sign_system.rs`,
  * `app_sign_tokens.rs` and `app_sign_describe.rs` say them. */
@@ -268,4 +269,26 @@ export const SIGN_SHEETS: Record<"charterElected" | "charterProposal", EngineSig
     "descriptionComplete": false,
     "userFeeIncrease": 0
   }
+};
+
+/** Opens the fixture's signing request with `sheet` as the engine's. */
+export async function askToSign(page: Page, sheet: EngineSignSheet) {
+  await page.evaluate((s) => {
+    window.__dwFixture!.world.signSheet = s;
+  }, sheet);
+  await page.evaluate((r) => window.__dwFixture!.deliverLinks([r]), { kind: "appSign", linkId: SIGN_LINKS.engine, returnsTo: SIGN_HOST } as const);
+  await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+}
+
+/** The sheets with the longest sentences, and one of every kind of row, for the languages' fit. */
+export const SIGN_STATES: Record<string, EngineSignSheet> = {
+  "sign-address": {
+    ...OWN_SHEETS.paymentAddress,
+    ...(({ heading }) => ({ summary: heading, items: [{ ...OWN_SHEETS.paymentAddress.items[0], heading }] }))({
+      heading: `#1: Changes the address people pay you at to ${NEW_ADDRESS}. Removes the Shielded address people pay you at. Edits your DashPay profile`,
+    }),
+  },
+  "sign-token-sale": OWN_SHEETS.tokenSale,
+  "sign-key-limits": KEY_LIMITS_SHEET,
+  "sign-voting-fee": SIGN_SHEETS.charterElected,
 };

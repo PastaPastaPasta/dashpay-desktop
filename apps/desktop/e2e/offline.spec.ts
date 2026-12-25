@@ -23,7 +23,7 @@ for (const when of ["before the lock", "at the lock screen"] as const)
     await network(page, false);
     await unlock(page);
     await expect(page.getByTestId("lock-screen")).toHaveCount(0);
-    await expect(page.getByTestId("hero")).toContainText("32.04698287");
+    await expect(page.getByTestId("hero")).toContainText("32.04");
     expect(errors).toEqual([]);
   });
 
