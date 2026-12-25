@@ -53,6 +53,8 @@ const MAX_BACKOFF: Duration = Duration::from_secs(5 * 60);
 /// How often the follower looks for a new tip or list, and the sync task
 /// for a list to start from.
 const POLL: Duration = Duration::from_secs(2);
+/// A session just opened looks for kept votes: the last one may have left some.
+const LOOK_AT_OPEN: bool = true;
 /// Pause before reconnecting after every peer of a synced run was lost.
 const RECONNECT: Duration = Duration::from_secs(5);
 /// The `Governance` event's rate (mg-engine §5).
@@ -224,7 +226,7 @@ impl GovernanceRuntime {
             proposal_tick: Default::default(),
             in_flight: Default::default(),
             creating: Default::default(),
-            votes_kept: AtomicBool::new(true),
+            votes_kept: AtomicBool::new(LOOK_AT_OPEN),
             own_votes: Mutex::default(),
             kept_turn: Default::default(),
             #[cfg(test)]
@@ -279,7 +281,7 @@ impl GovernanceRuntime {
     pub(super) async fn only_manual_ticks(&self) {
         self.manual_ticks.store(true, Ordering::SeqCst);
         drop(self.looking.lock().await);
-        self.votes_kept.store(true, Ordering::SeqCst);
+        self.votes_kept.store(LOOK_AT_OPEN, Ordering::SeqCst);
     }
 
     pub fn list(&self) -> Arc<ListSnapshot> {
