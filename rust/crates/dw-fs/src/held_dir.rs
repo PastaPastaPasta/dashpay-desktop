@@ -5,6 +5,8 @@ use std::fs::File;
 use std::io;
 use std::path::Path;
 
+use crate::cache_dir::check_leaf;
+
 /// What an entry of a [`HeldDir`] is; a link is `Other`.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum EntryKind {
@@ -17,6 +19,8 @@ pub enum EntryKind {
 /// none in it are. Unix works through its descriptor. Windows has only paths:
 /// each use fails once another folder is at this one's. It moves no folder
 /// that is held open: drop it first.
+///
+/// A `name` is one of an entry; a path is refused (`InvalidInput`).
 #[derive(Debug)]
 pub struct HeldDir(imp::Dir);
 
@@ -32,16 +36,19 @@ impl HeldDir {
 
     /// What `name` is, and its size.
     pub fn entry(&self, name: &str) -> io::Result<(EntryKind, u64)> {
+        check_leaf(name)?;
         imp::entry(&self.0, name)
     }
 
     /// As [`crate::open_regular_read`], the file `name` in it.
     pub fn open_regular(&self, name: &str) -> io::Result<File> {
+        check_leaf(name)?;
         imp::open_regular(&self.0, name)
     }
 
     /// Removes the entry `name`, which is no folder: of a link, the link.
     pub fn remove(&self, name: &str) -> io::Result<()> {
+        check_leaf(name)?;
         imp::remove(&self.0, name)
     }
 
@@ -129,8 +136,8 @@ mod imp {
     use std::path::{Path, PathBuf};
 
     use windows_sys::Win32::Storage::FileSystem::{
-        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_SHARE_READ, FILE_SHARE_WRITE,
-        GetFileInformationByHandle,
+        BY_HANDLE_FILE_INFORMATION, FILE_FLAG_BACKUP_SEMANTICS, FILE_ID_INFO, FILE_SHARE_READ,
+        FILE_SHARE_WRITE, FileIdInfo, GetFileInformationByHandle, GetFileInformationByHandleEx,
     };
 
     use super::EntryKind;
@@ -149,7 +156,7 @@ mod imp {
         Ok(Dir { path, held })
     }
 
-    fn open_folder(path: &Path) -> io::Result<File> {
+    pub(super) fn open_folder(path: &Path) -> io::Result<File> {
         let held = std::fs::OpenOptions::new()
             .read(true)
             .share_mode(FILE_SHARE_READ | FILE_SHARE_WRITE)
@@ -195,18 +202,51 @@ mod imp {
         std::fs::remove_file(path(dir)?.join(name))
     }
 
-    pub(super) fn id(dir: &Dir) -> io::Result<(u32, u32, u32)> {
+    /// A folder's volume and its number there. The short number is not
+    /// unique on ReFS.
+    #[derive(Debug, PartialEq, Eq)]
+    pub(super) enum Id {
+        Long(u64, [u8; 16]),
+        Short(u32, u32, u32),
+    }
+
+    pub(super) fn id(dir: &Dir) -> io::Result<Id> {
         id_of(&dir.held)
     }
 
-    fn id_of(folder: &File) -> io::Result<(u32, u32, u32)> {
+    /// The short number where the drive does not give the long one; the two
+    /// are never the same.
+    fn id_of(folder: &File) -> io::Result<Id> {
+        long_id(folder).or_else(|_| short_id(folder))
+    }
+
+    pub(super) fn long_id(folder: &File) -> io::Result<Id> {
+        // SAFETY: a struct of integers.
+        let mut info: FILE_ID_INFO = unsafe { std::mem::zeroed() };
+        // SAFETY: the handle is open, and `info` is a valid place to write of
+        // the size given.
+        let done = unsafe {
+            GetFileInformationByHandleEx(
+                folder.as_raw_handle(),
+                FileIdInfo,
+                (&raw mut info).cast(),
+                size_of::<FILE_ID_INFO>() as u32,
+            )
+        };
+        if done == 0 {
+            return Err(io::Error::last_os_error());
+        }
+        Ok(Id::Long(info.VolumeSerialNumber, info.FileId.Identifier))
+    }
+
+    pub(super) fn short_id(folder: &File) -> io::Result<Id> {
         // SAFETY: a struct of integers.
         let mut info: BY_HANDLE_FILE_INFORMATION = unsafe { std::mem::zeroed() };
         // SAFETY: the handle is open, and `info` is a valid place to write.
         if unsafe { GetFileInformationByHandle(folder.as_raw_handle(), &mut info) } == 0 {
             return Err(io::Error::last_os_error());
         }
-        Ok((
+        Ok(Id::Short(
             info.dwVolumeSerialNumber,
             info.nFileIndexHigh,
             info.nFileIndexLow,
@@ -251,6 +291,56 @@ mod tests {
         assert_eq!(gone.kind(), io::ErrorKind::NotFound);
         let missing = HeldDir::open(&dir.path().join("c")).unwrap_err();
         assert_eq!(missing.kind(), io::ErrorKind::NotFound);
+    }
+
+    /// A name that leads out of the folder, or anywhere but to an entry.
+    #[test]
+    fn a_path_is_no_name() {
+        let dir = private_tempdir();
+        std::fs::create_dir_all(dir.path().join("a/b")).unwrap();
+        for file in ["file", "a/file", "a/b/file"] {
+            std::fs::write(dir.path().join(file), b"x").unwrap();
+        }
+        let held = HeldDir::open(&dir.path().join("a")).unwrap();
+        let absolute = dir.path().join("file");
+        let absolute = absolute.to_str().unwrap();
+        for name in [
+            "",
+            ".",
+            "..",
+            "../file",
+            "b/file",
+            "./file",
+            "b/../file",
+            absolute,
+        ] {
+            let refused = [
+                held.entry(name).unwrap_err(),
+                held.open_regular(name).unwrap_err(),
+                held.remove(name).unwrap_err(),
+            ];
+            for e in refused {
+                assert_eq!(e.kind(), io::ErrorKind::InvalidInput, "{name:?}");
+            }
+        }
+        for file in ["file", "a/file", "a/b/file"] {
+            assert!(dir.path().join(file).exists(), "{file}");
+        }
+    }
+
+    /// Both numbers tell folders apart, on the drives tests run on.
+    #[cfg(windows)]
+    #[test]
+    fn a_folder_has_a_long_and_a_short_number() {
+        let dir = private_tempdir();
+        std::fs::create_dir(dir.path().join("a")).unwrap();
+        let open = |path: &Path| imp::open_folder(path).unwrap();
+        let (one, again) = (open(dir.path()), open(dir.path()));
+        let other = open(&dir.path().join("a"));
+        for id in [imp::long_id, imp::short_id] {
+            assert_eq!(id(&one).unwrap(), id(&again).unwrap());
+            assert_ne!(id(&one).unwrap(), id(&other).unwrap());
+        }
     }
 
     /// Another folder at its path loses nothing: the system keeps the held
