@@ -37,6 +37,8 @@ export interface DashPayWorld {
   searchOffline: boolean;
   /** Voted names (`homographSafe`) whose vote has closed since: nobody new gets in. */
   closedVotes?: string[];
+  /** Voted names (`homographSafe`) the network blocked since. */
+  blockedNames?: string[];
   /** Voted names (`homographSafe`) another identity asked for, and when (UNIX s) the wallet stops taking them on: their
    * vote ends as much later as the engine's margin and Platform's rule put it (`voteClosesAt`). */
   openVotes?: Record<string, number>;

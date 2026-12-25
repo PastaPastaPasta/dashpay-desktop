@@ -30,12 +30,13 @@ import { useInstantChecks, useLabelQuote, useNameChecks, useNameCredits, usePlat
 import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { homographSafe, INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
-import type { NetworkKind, NetworkInfo } from "../../api/generated/types";
+import type { NetworkInfo } from "../../api/generated/types";
 import { identityShortfall, TOPUP_COPY } from "../../dashpay/topup";
 import {
   availabilityLine,
   canChoose,
   confirmModel,
+  goneCode,
   MAX_LABEL,
   phoneOffer,
   type PhoneOffer,
@@ -45,6 +46,7 @@ import {
   startErrorText,
   voteEntry,
   voteFeeText,
+  type GoneCode,
   type ScreenActionKind,
   type ScreenModel,
 } from "../../dashpay/registration";
@@ -104,11 +106,11 @@ export function ErrorLine({ wiz, inputs, error = wiz.error, claim = false, fromP
 
 /** The instant username's offer (D4 reversed; iOS `CreateInstantUsernameSheet`), over step 1 once
  * a contested name is chosen: Create instant username is the default, focused, so Enter takes it. */
-export function InstantOfferSheet({ wiz, voteFor }: { wiz: RegistrationWizard; voteFor: string | null }) {
+export function InstantOfferSheet({ wiz, voteFor, returnFocus }: { wiz: RegistrationWizard; voteFor: string | null; returnFocus?: () => HTMLElement | null }) {
   useT();
   const create = () => wiz.createInstant(suggest(wiz.label));
   return (
-    <Sheet title={INSTANT_COPY.title} width="small" testId="instant-offer" onClose={() => wiz.dismissOffer()}>
+    <Sheet title={INSTANT_COPY.title} width="small" testId="instant-offer" returnFocus={returnFocus} onClose={() => wiz.dismissOffer()}>
       <form
         className="form-stack"
         onSubmit={(e) => {
@@ -146,7 +148,7 @@ function useNameField() {
 
 /** The instant username's form (D4 reversed): iOS's explainer, the suggestion, and one line for
  * the checks in iOS's order (`instantCheck`). */
-function InstantStep({ wiz, walletId, network }: { wiz: RegistrationWizard; walletId: string; network: NetworkKind }) {
+function InstantStep({ wiz, walletId, network }: { wiz: RegistrationWizard; walletId: string; network: NetworkInfo }) {
   useT();
   // Confirm and Back have the answer about the requested name from it.
   useVote(walletId, wiz.label, network);
@@ -222,7 +224,7 @@ function Recheck({ busy, field, onPress }: { busy: boolean; field: RefObject<HTM
 const FEE_ROOM = { platform: 22_481_500, credits: 22_000_000, other: 25_000_000 };
 
 /** Step 1 (IOS-066, F4): the checklist as the user types, then the network's answer. */
-function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
+function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   useT();
   const id = useId();
   const field = useNameField();
@@ -253,7 +255,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   const mayGo = goesOn(availability, pending);
   const voted = ok && check?.contested === true;
   const unchecked = !pending && !refused && check?.valid === true && voteEntry(availability, check.contested) === "unchecked";
-  const voteFor = voteLeft(network, availability);
+  const voteFor = voteLeft(network.kind, availability);
   const price = useVotePrice(wiz, label, voted && ownVote === null);
   // The button that asks about the name once more now, "Try again" or Continue; typing forgets it.
   const [asking, setAsking] = useState<"retry" | "next" | null>(null);
@@ -275,10 +277,11 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
     setVotingInfo(true);
   };
   const next = useRef<HTMLButtonElement>(null);
+  const title = useRef<HTMLHeadingElement>(null);
   useLayoutEffect(() => {
     if (next.current?.disabled && next.current === document.activeElement) placePageFocus(field.current);
   });
-  const voteClosed = voteEntry(availability, check?.contested === true) === "closed";
+  const voteClosed = check?.contested === true && goneCode(availability) !== null;
   useEffect(() => {
     if (wiz.offer && voteClosed) wiz.dismissOffer();
   }, [wiz, wiz.offer, voteClosed]);
@@ -293,7 +296,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
   };
   return (
     <section className="registration card-l1" data-testid="registration-name" aria-labelledby={`${id}-title`}>
-      <StepHeader n={1} title={stepTitle} id={`${id}-title`} />
+      <StepHeader n={1} title={stepTitle} id={`${id}-title`} titleRef={title} />
       <form
         className="registration-form"
         onSubmit={(e) => {
@@ -388,7 +391,7 @@ function NameStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard;
         </ActionBar>
       </form>
       {votingInfo && <VotingInfoSheet onClose={() => setVotingInfo(false)} />}
-      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} voteFor={voteFor} />}
+      {wiz.offer && !waitingForSync && <InstantOfferSheet wiz={wiz} voteFor={voteFor} returnFocus={() => (next.current?.disabled ? title.current : null)} />}
     </section>
   );
 }
@@ -682,19 +685,19 @@ function CostParts({ parts, inputs }: { parts: PhoneOffer; inputs: StatusInputs 
   );
 }
 
-const VOTE_CLOSED = { code: "name.contest_open", message: "", data: null } satisfies AppError;
+const GONE: readonly GoneCode[] = ["name.contest_open", "name.taken", "name.locked"];
 
-/** The vote on the wizard's name for a step after the name's: how long it runs, and whether it takes nobody new any more,
+/** The vote on the wizard's name for a step after the name's: how long it runs, and why nobody new gets the name any more,
  * as the network says or a refused start did. A start under way decides itself. */
-export function useStepVote(wiz: RegistrationWizard, walletId: string, network: NetworkKind, label = wiz.label): { voteFor: string | null; closed: boolean } {
-  const refused = hasCode(wiz.error, VOTE_CLOSED.code);
-  const vote = useVote(walletId, label, network, refused);
-  return { voteFor: vote.left, closed: refused || (vote.closed && wiz.running === null) };
+export function useStepVote(wiz: RegistrationWizard, walletId: string, network: NetworkInfo, label = wiz.label): { voteFor: string | null; closed: GoneCode | null } {
+  const refused = GONE.find((code) => hasCode(wiz.error, code)) ?? null;
+  const vote = useVote(walletId, label, network, wiz.mode.kind === "credits" ? wiz.mode.identity : null, refused);
+  return { voteFor: vote.left, closed: refused ?? (wiz.running === null ? vote.closed : null) };
 }
 
 /** Why nobody pays for this name any more. */
-export function VoteClosedLine({ wiz, inputs }: { wiz: RegistrationWizard; inputs: StatusInputs }) {
-  return <ErrorLine wiz={wiz} inputs={inputs} error={VOTE_CLOSED} />;
+export function VoteClosedLine({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
+  return <ErrorLine wiz={wiz} inputs={inputs} error={{ code: closed, message: "", data: null } satisfies AppError} />;
 }
 
 /** The actions then, in place of paying: both lead to the name, never to the instant username beside it, whose Continue
@@ -738,7 +741,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
   const shortfall = identity === null ? null : requestedTopUp ?? identityShortfall(wiz.error);
   const check = useUsernameCheck(wiz.label);
   const contested = !wiz.identityOnly && ((identity === null ? quote.data?.contested : undefined) ?? check.data?.contested ?? false);
-  const { voteFor, closed } = useStepVote(wiz, walletId, network.kind);
+  const { voteFor, closed } = useStepVote(wiz, walletId, network);
   const block = useShieldedBlock(wiz, quote.data, inputs);
   const waitingForSync = isWaitingForSync(inputs.status);
   // A refetch that fails keeps the last quote: Pay waits for one that stands, and a Shielded one
@@ -775,7 +778,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
       {!closed && <InstantConfirmation label={wiz.temporaryLabel} />}
       {/* In place of the cost, of what pays and of anything short: nobody pays for this name any more. */}
       {closed ? (
-        <VoteClosedLine wiz={wiz} inputs={inputs} />
+        <VoteClosedLine wiz={wiz} inputs={inputs} closed={closed} />
       ) : (
         <div className="registration-cost" data-testid="registration-cost">
           <CostLines wiz={wiz} walletId={walletId} identity={identity} contested={contested} voteFor={voteFor} inputs={inputs} />
@@ -952,7 +955,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const [advanced, setAdvanced] = useState(false);
   const { step, rows, coreState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
   // Only a source step after the name is about one.
-  const { closed } = useStepVote(wiz, walletId, network.kind, wiz.sourceDeferred ? wiz.label : "");
+  const { closed } = useStepVote(wiz, walletId, network, wiz.sourceDeferred ? wiz.label : "");
   const shown = useDisplay(network);
   const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
   const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
@@ -984,15 +987,7 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
         </ActionBar>
       </section>
     );
-  if (closed)
-    return (
-      <section className="registration card-l1" data-testid="registration-pay-with" data-kind="closed" aria-labelledby={`${id}-title`}>
-        <h2 className="registration-title" id={`${id}-title`}>{REG_COPY.name.title}</h2>
-        <ChosenName label={wiz.label} />
-        <VoteClosedLine wiz={wiz} inputs={inputs} />
-        <VoteClosedActions wiz={wiz} />
-      </section>
-    );
+  if (closed) return <ClosedSource wiz={wiz} inputs={inputs} closed={closed} />;
   const offered = step.kind === "sources" ? [...step.rows, ...(advanced && step.platform ? [step.platform] : [])] : advanced && step.platform ? [step.platform] : [];
   const chosen = offered.find((r) => r.source === (wiz.source ?? (step.kind === "sources" ? step.preselect : null)));
   // The only way to pay says its price before it is picked, so the pick moves nothing.
@@ -1132,6 +1127,22 @@ function FromRow({ value }: { value: string }) {
   );
 }
 
+/** The source step once nobody new gets the name: nothing to pick, and the focus a source had goes to the title. */
+function ClosedSource({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
+  useT();
+  const id = useId();
+  const title = useRef<HTMLHeadingElement>(null);
+  useFocusFallback(wiz, () => title.current);
+  return (
+    <section className="registration card-l1" data-testid="registration-pay-with" data-kind="closed" aria-labelledby={`${id}-title`}>
+      <h2 className="registration-title" id={`${id}-title`} ref={title} tabIndex={-1}>{REG_COPY.name.title}</h2>
+      <ChosenName label={wiz.label} />
+      <VoteClosedLine wiz={wiz} inputs={inputs} closed={closed} />
+      <VoteClosedActions wiz={wiz} />
+    </section>
+  );
+}
+
 /** The fee screen's "Pay with" on a phone, which skipped the source step: the source chosen, and a
  * sheet to change it. Platform is offered only when it can pay; a source this network lacks is not shown. */
 function PayWithRow({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
@@ -1179,8 +1190,8 @@ export function WizardSteps({ wiz, walletId, inputs, network, onCore }: { wiz: R
   return (
     <>
       {wiz.step === "source" && <PrivacyStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={onCore} />}
-      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />}
-      {wiz.step === "instant" && <InstantStep wiz={wiz} walletId={walletId} network={network.kind} />}
+      {wiz.step === "name" && <NameStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
+      {wiz.step === "instant" && <InstantStep wiz={wiz} walletId={walletId} network={network} />}
       {wiz.step === "confirm" && <ConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />}
       <GrantSheet grants={wiz.grants} />
     </>

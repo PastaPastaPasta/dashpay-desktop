@@ -9,7 +9,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
 import { hasCode } from "../../api/backend";
 import { errorMessage } from "../../api/errorText";
-import type { NetworkKind } from "../../api/generated/types";
+import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
 import { navigate, ui, useClearTextGuard } from "../../app/ui";
@@ -157,7 +157,7 @@ export function ClaimScreen({
 
 /** C11: step 2 of a claim: the name, what pays (the invitation), who the request goes to and
  * what it carries (D6), its opt-out (D7), then Claim under the claim quote's grant (D9). */
-export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkKind }) {
+export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWizard; walletId: string; inputs: StatusInputs; network: NetworkInfo }) {
   const tr = useT();
   useModel(wiz);
   const id = useId();
@@ -182,7 +182,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
       <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
       {!closed && <InstantConfirmation label={wiz.temporaryLabel} />}
       {/* In place of what pays and of whom a request goes to: nothing is claimed for this name any more. */}
-      {closed && <VoteClosedLine wiz={wiz} inputs={inputs} />}
+      {closed && <VoteClosedLine wiz={wiz} inputs={inputs} closed={closed} />}
       {compact && vote}
       {!closed && (
         <p className="registration-line" data-testid="claim-paid">

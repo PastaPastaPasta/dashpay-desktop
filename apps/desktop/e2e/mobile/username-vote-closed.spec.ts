@@ -1,7 +1,8 @@
+import { setDash, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -128,6 +129,32 @@ for (const [way, { scenario, name }] of Object.entries(WAYS))
     await closesByItselfAtConfirm(page, press(page));
     await closedOutlivesTheNetwork(page, press(page));
   });
+
+for (const [way, { scenario, name, paid }] of Object.entries(WAYS))
+  test(`a name nobody new gets stays so when Confirm or the name step is left and come back to ${way}`, async ({ page }, info) => {
+    test.slow();
+    if (paid === null) info.annotations.push(UNNAMED);
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await closedOutlivesTheNameStep(page);
+    await goneAtConfirm(page, press(page), pay(page));
+  });
+
+test("a name nobody new gets stays so on the payment step, and the focus goes to its title", async ({ page }, info) => {
+  test.slow();
+  await openPhone(page, "empty-activity", "light", "", osOf(info.project.name));
+  await setSyncing(page, true);
+  await WAYS["of a new identity"].name(page);
+  await page.getByTestId("registration-sync-wait").waitFor();
+  await closesIn(page, "wilma", 3600);
+  await page.getByTestId("registration-name-field").fill("wilma");
+  await setDash(page, 150_000_000);
+  await setSyncing(page, false);
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-pay-with")).toBeVisible();
+  await goneAtThePaymentStep(page, press(page));
+});
 
 test("Home keeps why there is no username while a failed read is tried again", async ({ page }, info) => {
   await openPhone(page, "dashpay-no-username", "light", "&fail=registrations:none", osOf(info.project.name));

@@ -363,7 +363,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     return (
       <Page route="joinDashPay" title={pageTitle}>
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
-          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
         ) : (
           <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
         )}

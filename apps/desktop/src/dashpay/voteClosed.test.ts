@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppError, NameAvailability, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { claimErrorText } from "./claim";
 import { rereadAtClose, voteLeft } from "./instantOffer";
-import { availabilityLine, canChoose, closedVoteLine, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
+import { availabilityLine, canChoose, closedVoteLine, goneCode, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
 
 const CLOSED = "The vote on this username is closed. Choose another one.";
 const UNCHECKED = "The vote on this username couldn't be checked. Try again.";
@@ -79,6 +79,24 @@ describe("the name step", () => {
   });
 });
 
+describe("a name nobody new gets, after the name step", () => {
+  it("is one whose vote is closed, another's or a blocked one; never one that can be had, or could not be read", () => {
+    expect(goneCode(contest(false))).toBe("name.contest_open");
+    expect(goneCode({ kind: "taken", owner: "A" })).toBe("name.taken");
+    expect(goneCode({ kind: "taken", owner: null }, "A")).toBe("name.taken");
+    expect(goneCode({ kind: "taken", owner: "B" }, "A")).toBe("name.taken");
+    expect(goneCode({ kind: "locked" })).toBe("name.locked");
+    // The identity's own by now: asked for again, it is only answered.
+    expect(goneCode({ kind: "taken", owner: "A" }, "A")).toBeNull();
+    for (const a of [undefined, contest(true), contest(null), { kind: "unknown" }, { kind: "available", contested: true, votePollMs: 1 }] as const) expect(goneCode(a)).toBeNull();
+  });
+
+  it("says why, in the words of a refused start", () => {
+    expect(startErrorText(error("name.taken"), amount)).toBe("Username taken. Choose another one.");
+    expect(startErrorText(error("name.locked"), amount)).toBe("This username is blocked. Choose another one.");
+  });
+});
+
 describe("when an open vote is read again", () => {
   beforeEach(() => {
     vi.useFakeTimers();
@@ -130,6 +148,15 @@ describe("a refusal before anything is paid", () => {
         expect(m).toMatchObject({ kind: "failed", lines: [text] });
         expect(m.actions).toEqual([{ kind: "another", label: "Choose another username" }]);
       }
+  });
+});
+
+describe("a registration whose answer did not verify", () => {
+  it("says so in words, not with a code, and can go on", () => {
+    for (const code of ["platform.proof_invalid", "platform.trust_mismatch"]) {
+      const m = screenModel(row({ phase: "keysPrepared", failure: { phase: "keysPrepared", code, retryable: true, needed: null, available: null } }), I);
+      expect(m).toMatchObject({ kind: "retry", lines: ["Registration paused", "This could not be verified with the network."] });
+    }
   });
 });
 

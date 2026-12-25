@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, NOTHING_PAID, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -125,6 +125,14 @@ for (const [who, way] of Object.entries(WAYS)) {
     expect(errors).toEqual([]);
   });
 
+  test(`a name nobody new gets stays so when Confirm or the name step is left and come back to ${who}`, async ({ page }) => {
+    test.slow();
+    const errors = await open(page, way);
+    await closedOutlivesTheNameStep(page);
+    await goneAtConfirm(page, press(page), pay(page));
+    expect(errors).toEqual([]);
+  });
+
   if (way.paid !== null) {
     test(`a registration that waited for a closed vote stops unpaid ${who}`, async ({ page }) => {
       const errors = await open(page, way);
@@ -177,7 +185,8 @@ test("a closed vote comes before a balance that is short, whatever pays", async 
   });
 });
 
-test("a name typed mid-sync whose vote closes on the source step: no Dash is asked for", async ({ page }) => {
+/** The payment step that follows a name typed mid-sync, with `duffs` in the Dash wallet. */
+async function toPaymentStep(page: Page, duffs: number) {
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("empty-activity", "light"));
   await page.getByTestId("toolbar").waitFor();
@@ -185,21 +194,34 @@ test("a name typed mid-sync whose vote closes on the source step: no Dash is ask
   await go(page, "joinDashPay");
   await page.getByTestId("join-create").click();
   await page.getByTestId("registration-sync-wait").waitFor();
-  await closesIn(page, "wilma", 8);
+  await closesIn(page, "wilma", 3600);
   await page.getByTestId("registration-name-field").fill("wilma");
-  await setDash(page, 1_500_000);
+  await setDash(page, duffs);
   await setSyncing(page, false);
   await expect(page.getByTestId("registration-next")).toBeEnabled();
   await page.getByTestId("registration-next").click();
-  const step = page.getByTestId("registration-pay-with");
-  await expect(step).toHaveAttribute("data-kind", "short");
+  await expect(page.getByTestId("registration-pay-with")).toBeVisible();
+  return errors;
+}
+
+test("a name typed mid-sync whose vote closes on the source step: no Dash is asked for", async ({ page }) => {
+  const errors = await toPaymentStep(page, 1_500_000);
+  await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "short");
   await expect(page.getByTestId("registration-no-funds")).toContainText("Add");
+  await closesSoon(page, "wilma");
   await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
   for (const gone of ["registration-no-funds", "registration-receive", "registration-source-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
   await page.getByTestId("registration-choose-another").click();
   await expect(page.getByTestId("registration-availability")).toHaveText(CLOSED);
   await page.getByTestId("registration-name-field").fill("wilma-77");
   await expect(page.getByTestId("registration-next")).toBeEnabled();
+  expect(errors).toEqual([]);
+});
+
+test("a name nobody new gets stays so on the payment step, and the focus goes to its title", async ({ page }) => {
+  test.slow();
+  const errors = await toPaymentStep(page, 150_000_000);
+  await goneAtThePaymentStep(page, press(page));
   expect(errors).toEqual([]);
 });
 

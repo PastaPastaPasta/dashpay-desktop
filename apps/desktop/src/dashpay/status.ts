@@ -316,6 +316,9 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
     case "platform.unavailable":
     case "platform.timeout":
       return t("dashpay.failure.unavailable");
+    case "platform.proof_invalid":
+    case "platform.trust_mismatch":
+      return t("errors.platform.unverified");
     // Asked for just before the row pays: a name refused here is not paid for.
     case "name.contest_open":
       return t("dashpay.registration.startError.contestOpen");

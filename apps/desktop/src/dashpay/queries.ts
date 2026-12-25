@@ -3,9 +3,9 @@
 // (`useDashPayShell`).
 
 import { useEffect, useMemo } from "react";
-import { notifyManager, useQuery, useQueryClient, type QueryClient } from "@tanstack/react-query";
+import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
-import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
+import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
@@ -17,7 +17,7 @@ import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import { awaitsMasternodes } from "../format/syncItems";
 import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
-import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, isRunning, voteEntry } from "./registration";
+import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, goneCode, isRunning, voteEntry, type GoneCode } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { namesState, QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
@@ -74,37 +74,55 @@ export function useRegistrations(walletId: string, enabled = true) {
   });
 }
 
-/** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
- * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
- * the start decides (D3). A vote known to be closed stays so until the network says otherwise. */
-const availabilityRead = (b: Pick<Backend, "nameAvailability">, client: QueryClient, walletId: string, label: string) => {
-  const queryKey = dashpayKeys.availability(walletId, label);
-  return {
-    queryKey,
-    queryFn: async (): Promise<NameAvailability> => {
-      const answer = await b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" }));
-      const last = client.getQueryData<NameAvailability>(queryKey);
-      return last !== undefined && voteEntry(last, true) === "closed" && voteEntry(answer, true) === "unchecked" ? last : answer;
-    },
-    staleTime: 0,
-    gcTime: 0,
-  };
+/** What the network last said of each name, where that is that nobody new gets it, and when it was asked: by network,
+ * wallet and name, kept while the app runs. It outlives the step that asked, and a lock. */
+const goneNames = new Map<string, { asked: number; answer: NameAvailability | null }>();
+let lastAsked = 0;
+
+/** `answer`, as the steps show it: one that could not be read leaves what is known of the name, and an older question's
+ * changes nothing. */
+function heard(key: string, asked: number, answer: NameAvailability): NameAvailability {
+  const known = goneNames.get(key);
+  if (voteEntry(answer, true) === "unchecked" || (known !== undefined && asked < known.asked)) return known?.answer ?? answer;
+  goneNames.set(key, { asked, answer: goneCode(answer) === null ? null : answer });
+  return answer;
+}
+
+const REFUSED: Record<GoneCode, NameAvailability> = {
+  "name.contest_open": { kind: "contestOpen", endsAt: null, contenders: 0, joinable: false },
+  "name.taken": { kind: "taken", owner: null },
+  "name.locked": { kind: "locked" },
 };
 
+const goneKey = (walletId: string, label: string, network: NetworkInfo) => JSON.stringify([network.dirName, walletId, label]);
+
+/** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
+ * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
+ * the start decides (D3). A name nobody new gets stays so until the network says otherwise (`heard`). */
+const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string, label: string, network: NetworkInfo) => ({
+  queryKey: dashpayKeys.availability(walletId, label),
+  queryFn: async (): Promise<NameAvailability> => {
+    const asked = ++lastAsked;
+    const answer = await b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" }));
+    return heard(goneKey(walletId, label, network), asked, answer);
+  },
+  staleTime: 0,
+  gcTime: 0,
+});
+
 /** `availabilityRead` while `enabled`, read once more when the vote it tells of closes. The last answer stays while the
- * same name is read again. */
-function useAvailability(walletId: string, label: string, network: NetworkKind, enabled: boolean): NameAvailability | undefined {
+ * same name is read again, and one that nobody new gets it while the first is awaited. */
+function useAvailability(walletId: string, label: string, network: NetworkInfo, enabled: boolean): NameAvailability | undefined {
   const b = useBackend();
-  const client = useQueryClient();
-  const { data, refetch } = useQuery({ ...availabilityRead(b, client, walletId, label), enabled });
-  useEffect(() => (enabled ? rereadAtClose(network, data, () => void refetch()) : undefined), [enabled, network, data, refetch]);
-  return data;
+  const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
+  useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch()) : undefined), [enabled, network.kind, data, refetch]);
+  return data ?? goneNames.get(goneKey(walletId, label, network))?.answer ?? undefined;
 }
 
 /** Step 1's reads (F4): the offline checklist at once, the network's availability once the
  * typing settled and the label is valid. `pending` until the availability answers for the label
  * as typed now. `ask` reads it once more and answers when the step shows what it said. */
-export function useNameChecks(walletId: string, label: string, network: NetworkKind) {
+export function useNameChecks(walletId: string, label: string, network: NetworkInfo) {
   const b = useBackend();
   const client = useQueryClient();
   const settled = useDebounced(label, AVAILABILITY_DEBOUNCE_MS);
@@ -112,7 +130,7 @@ export function useNameChecks(walletId: string, label: string, network: NetworkK
   const asks = settled === label && check.data?.valid === true;
   const availability = useAvailability(walletId, settled, network, asks);
   const ask = async (): Promise<NameAvailability> => {
-    const read = availabilityRead(b, client, walletId, label);
+    const read = availabilityRead(b, walletId, label, network);
     await client.cancelQueries({ queryKey: read.queryKey, exact: true });
     const answer = await read.queryFn();
     client.setQueryData(read.queryKey, answer);
@@ -123,16 +141,19 @@ export function useNameChecks(walletId: string, label: string, network: NetworkK
 }
 
 /** The vote on `label`, for the steps after the name's, as the network says now: how long it still runs, as the name step
- * says it (`voteLeft`), and whether it takes nobody new any more. A name without a vote is not asked about. `refused`: a
- * start was refused for it, so the last answer is old. */
-export function useVote(walletId: string, label: string, network: NetworkKind, refused = false): { left: string | null; closed: boolean } {
+ * says it (`voteLeft`), and why nobody new gets the name any more (`goneCode`; `identity`: whose it may be). A name without
+ * a vote is not asked about. `refused`: a start was refused for it, so the last answer is old. */
+export function useVote(walletId: string, label: string, network: NetworkInfo, identity: string | null = null, refused: GoneCode | null = null): { left: string | null; closed: GoneCode | null } {
   const client = useQueryClient();
   const contested = useUsernameCheck(label).data?.contested === true;
   const availability = useAvailability(walletId, label, network, contested);
+  const key = goneKey(walletId, label, network);
   useEffect(() => {
-    if (refused) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
-  }, [client, refused, walletId, label]);
-  return { left: voteLeft(network, availability), closed: contested && voteEntry(availability, true) === "closed" };
+    if (refused === null) return;
+    heard(key, ++lastAsked, REFUSED[refused]);
+    void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
+  }, [client, refused, walletId, label, key]);
+  return { left: voteLeft(network.kind, availability), closed: goneCode(availability, identity) };
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its

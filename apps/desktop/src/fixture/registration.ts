@@ -193,6 +193,7 @@ function availability(dp: DashPayWorld, label: string, network: NetworkKind = "t
   if (!check.valid) return { kind: "invalid", rules: check.rules.filter((r) => !r.passed).map((r) => r.rule) };
   const own = dp.status;
   if (own.kind === "contestPending" && homographSafe(own.label) === check.normalized) return { kind: "contestOpen", endsAt: own.endsAt, contenders: 1, joinable: true };
+  if (dp.blockedNames?.includes(check.normalized)) return { kind: "locked" };
   if (dp.closedVotes?.includes(check.normalized)) return { kind: "contestOpen", endsAt: null, contenders: 1, joinable: false };
   const closes = dp.openVotes?.[check.normalized];
   if (closes !== undefined) return { kind: "contestOpen", endsAt: closes + (network === "mainnet" ? 7 * 86_400 + 3_600 : 45 * 60 + 600), contenders: 1, joinable: Date.now() / 1000 < closes };

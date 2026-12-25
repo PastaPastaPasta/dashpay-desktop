@@ -9,6 +9,9 @@ export const CLOSED = "The vote on this username is closed. Choose another one."
 export const UNCHECKED = "The vote on this username couldn't be checked. Try again.";
 export const NOTHING_PAID = "The vote on this username is closed. Nothing was paid. Choose another one.";
 
+export const TAKEN = "Username taken. Choose another one.";
+export const BLOCKED = "This username is blocked. Choose another one.";
+
 const line = (page: Page) => page.getByTestId("registration-availability");
 const type = (page: Page, name: string) => page.getByTestId("registration-name-field").fill(name);
 
@@ -30,6 +33,32 @@ export const closesIn = (page: Page, name: string, secs: number) =>
     dashpay.closedVotes = dashpay.closedVotes?.filter((name) => name !== n);
     dashpay.openVotes = { ...dashpay.openVotes, [n]: Date.now() / 1000 + s };
   }, [plain(name), secs] as const);
+
+/** The vote on `name`, read again now, stops taking contenders in `secs`: one step, so a slow machine loses none of them. */
+export const closesSoon = (page: Page, name: string, secs = 3) =>
+  page.evaluate(([n, s]) => {
+    const f = window.__dwFixture!;
+    f.world.dashpay.openVotes = { ...f.world.dashpay.openVotes, [n]: Date.now() / 1000 + s };
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "names" } });
+  }, [plain(name), secs] as const);
+
+/** What became of the vote on `name`, for the network's next answer: open again, closed, won by another, or blocked. */
+export const voteIs = (page: Page, name: string, now: "open" | "closed" | "taken" | "blocked") =>
+  page.evaluate(([label, n, how]) => {
+    const { dashpay } = window.__dwFixture!.world;
+    dashpay.openVotes = how === "open" ? { [n]: Date.now() / 1000 + 3600 } : {};
+    dashpay.closedVotes = how === "closed" ? [n] : [];
+    dashpay.blockedNames = how === "blocked" ? [n] : [];
+    dashpay.directory = dashpay.directory.filter((u) => u.username !== label);
+    if (how === "taken") dashpay.directory.push({ identity: "x".repeat(43), username: label, displayName: null, avatarUrl: null, relation: "stranger", unverified: false });
+  }, [name, plain(name), now] as const);
+
+const offline = (page: Page, on: boolean) => page.evaluate((off) => void (window.__dwFixture!.world.dashpay.searchOffline = off), on);
+const go = async (page: Page, route: "home" | "joinDashPay") => {
+  await page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+  // A phone's own step back in the history lands after the page: the next one waits for it, as a person does.
+  await page.waitForTimeout(200);
+};
 
 /** The wallet hears of a change to its names, and every screen reads them again. */
 export const namesChanged = (page: Page) =>
@@ -112,16 +141,21 @@ export async function askedAgainAtContinue(page: Page, press: Press, another = "
 
 /** A name step left open learns by itself that the vote closed, under the instant username's offer too. */
 export async function closesWhileOpen(page: Page, press: Press) {
+  await closesIn(page, "wilma", 3600);
   await type(page, "wilma-77");
   await expect(line(page)).toHaveText("Username available");
-  await closesIn(page, "wilma", 6);
   await type(page, "wilma");
   await expect(line(page)).toContainText("Needs a vote");
   await press("registration-next");
   await expect(page.getByTestId("instant-offer")).toBeVisible();
+  const asked = await lookups(page);
+  await closesSoon(page, "wilma");
   await expect(line(page)).toHaveText(CLOSED, { timeout: 15_000 });
+  // Once as the wallet heard of a change, and once more by itself.
+  expect(await lookups(page)).toBeGreaterThanOrEqual(asked + 2);
   await expect(page.getByTestId("instant-offer")).toHaveCount(0);
   await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await expect(page.getByTestId("registration-name").getByRole("heading", { level: 2 })).toBeFocused();
 }
 
 /** From the name step to Confirm for "wilma", whose vote then closes with nothing pressed: Confirm says so in place of the
@@ -138,10 +172,10 @@ export async function closesByItselfAtConfirm(page: Page, press: Press, opts: { 
   }
   await expect(page.getByTestId("registration-confirm")).toBeVisible();
   await opts.then?.();
-  await closesIn(page, "wilma", 3);
-  await namesChanged(page);
-  await expect(page.getByTestId("registration-pay")).toHaveCount(1);
+  const asked = await lookups(page);
+  await closesSoon(page, "wilma");
   await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID, { timeout: 15_000 });
+  expect(await lookups(page)).toBeGreaterThanOrEqual(asked + 2);
   for (const gone of ["registration-pay", "registration-top-up", "registration-cost", "registration-shortfall", "registration-quote-failed", "registration-from", "registration-confirm-contested", "registration-confirm-instant", "claim-paid", "claim-recipient", "topup-sheet"])
     await expect(page.getByTestId(gone), gone).toHaveCount(0);
   await expect(page.getByTestId("registration-choose-another")).toBeEnabled();
@@ -185,7 +219,6 @@ export async function rereadMovesNothing(page: Page, press: Press) {
 /** On a Confirm closed by `closesByItselfAtConfirm`: the network goes and a wallet event reads the vote again. What is
  * known stays, there and on the name step after, until the network says otherwise. */
 export async function closedOutlivesTheNetwork(page: Page, press: Press) {
-  const offline = (on: boolean) => page.evaluate((off) => void (window.__dwFixture!.world.dashpay.searchOffline = off), on);
   const readAgain = async () => {
     const asked = await lookups(page);
     await namesChanged(page);
@@ -194,7 +227,7 @@ export async function closedOutlivesTheNetwork(page: Page, press: Press) {
   };
   const another = page.getByTestId("registration-choose-another");
   await another.focus();
-  await offline(true);
+  await offline(page, true);
   await readAgain();
   await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
   for (const gone of ["registration-pay", "registration-cost"]) await expect(page.getByTestId(gone)).toHaveCount(0);
@@ -205,11 +238,130 @@ export async function closedOutlivesTheNetwork(page: Page, press: Press) {
   await expect(line(page)).toHaveText(CLOSED);
   await expect(page.getByTestId("registration-recheck")).toHaveCount(0);
   await expect(page.getByTestId("registration-next")).toBeDisabled();
-  await offline(false);
+  await offline(page, false);
   await closesIn(page, "wilma", 3600);
   await readAgain();
   await expect(line(page)).toContainText("Needs a vote");
   await expect(page.getByTestId("registration-next")).toBeEnabled();
+}
+
+/** What a step says of a name nobody new gets, however it is left and come back to: with no network, and while the network
+ * takes its time. `shown` is what it must show throughout. */
+async function outlivesTheStep(page: Page, shown: () => Promise<void>) {
+  await offline(page, true);
+  await go(page, "home");
+  await expect(page.locator("section.registration")).toHaveCount(0);
+  let asked = await lookups(page);
+  await go(page, "joinDashPay");
+  await shown();
+  await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
+  await page.waitForTimeout(300);
+  await shown();
+  await offline(page, false);
+  await go(page, "home");
+  await expect(page.locator("section.registration")).toHaveCount(0);
+  asked = await lookups(page);
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await go(page, "joinDashPay");
+  await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
+  await page.waitForTimeout(300);
+  await shown();
+  await held.evaluate((f) => f());
+  await page.waitForTimeout(300);
+  await shown();
+}
+
+/** On Confirm: a name nobody new gets, for each reason, is never offered to pay for again until the network says it can be
+ * had; and a start refused for one offers nothing to pay either. From the name step. */
+export async function goneAtConfirm(page: Page, press: Press, pay: () => Promise<void>) {
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await press("instant-offer-decline");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  const says = (text: string) => async () => {
+    await expect(page.getByTestId("registration-confirm")).toBeVisible();
+    await expect(page.getByTestId("registration-error")).toHaveText(text);
+    for (const gone of ["registration-pay", "registration-cost", "claim-paid"]) await expect(page.getByTestId(gone), gone).toHaveCount(0);
+    await expect(page.getByTestId("registration-choose-another")).toBeEnabled();
+  };
+  // An answer from before the vote closed that comes after the one that says so changes nothing.
+  const asked = await lookups(page);
+  const late = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await namesChanged(page);
+  await expect.poll(() => lookups(page)).toBeGreaterThan(asked);
+  await voteIs(page, "wilma", "closed");
+  await namesChanged(page);
+  await says(NOTHING_PAID)();
+  await late.evaluate((f) => f());
+  await page.waitForTimeout(300);
+  await outlivesTheStep(page, says(NOTHING_PAID));
+  for (const [now, text] of [["closed", NOTHING_PAID], ["taken", TAKEN], ["closed", NOTHING_PAID], ["blocked", BLOCKED]] as const) {
+    await voteIs(page, "wilma", now);
+    await namesChanged(page);
+    await says(text)();
+    await outlivesTheStep(page, says(text));
+  }
+  // The network says it can be had: Confirm is as it was.
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-error")).toHaveCount(0);
+  await go(page, "home");
+  await go(page, "joinDashPay");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-error")).toHaveCount(0);
+
+  await voteIs(page, "wilma", "taken");
+  await pay();
+  await says(TAKEN)();
+  await outlivesTheStep(page, says(TAKEN));
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText("Username taken");
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+}
+
+/** The name step says a closed vote again when it is come back to, and goes on once the network says it can be had. */
+export async function closedOutlivesTheNameStep(page: Page) {
+  await voteIs(page, "wilma", "closed");
+  await type(page, "wilma");
+  await expect(line(page)).toHaveText(CLOSED);
+  await outlivesTheStep(page, async () => {
+    await expect(line(page)).toHaveText(CLOSED);
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    await expect(page.getByTestId("registration-recheck")).toHaveCount(0);
+  });
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  await expect(line(page)).toContainText("Needs a vote");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+}
+
+/** The payment step after a name typed mid-sync, a source of it focused: once nobody new gets the name there is nothing to
+ * pick, the focus is on its title, and it stays so. */
+export async function goneAtThePaymentStep(page: Page, press: Press) {
+  const step = page.getByTestId("registration-pay-with");
+  const pick = step.locator("input[type=radio]:enabled, .dash-button:enabled").first();
+  for (const [now, text] of [["closed", NOTHING_PAID], ["taken", TAKEN], ["blocked", BLOCKED]] as const) {
+    await voteIs(page, "wilma", "open");
+    await namesChanged(page);
+    await expect(step).not.toHaveAttribute("data-kind", "closed");
+    await pick.focus();
+    await expect(pick).toBeFocused();
+    await voteIs(page, "wilma", now);
+    await namesChanged(page);
+    const says = async () => {
+      await expect(step).toHaveAttribute("data-kind", "closed");
+      await expect(page.getByTestId("registration-error")).toHaveText(text);
+      await expect(page.getByTestId("registration-choose-another")).toBeEnabled();
+    };
+    await says();
+    await expect(step.getByRole("heading", { level: 2 })).toBeFocused();
+    await outlivesTheStep(page, says);
+  }
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText("This username is blocked");
 }
 
 /** Continue waits for the network, and the vote's explanation is opened meanwhile: nothing opens over it, and Continue

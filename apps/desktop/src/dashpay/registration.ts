@@ -151,6 +151,16 @@ export function voteEntry(availability: NameAvailability | undefined, contested:
   return availability?.kind === "unknown" && contested ? "unchecked" : "open";
 }
 
+export type GoneCode = "name.contest_open" | "name.taken" | "name.locked";
+
+/** Why nobody new gets a name that needs a vote, as a start refuses it: its vote takes no one new, it is another's than
+ * `identity`'s, or it is blocked. `null` while it can be had, and while that is not known. */
+export function goneCode(availability: NameAvailability | undefined, identity: string | null = null): GoneCode | null {
+  if (availability?.kind === "taken") return identity !== null && availability.owner === identity ? null : "name.taken";
+  if (availability?.kind === "locked") return "name.locked";
+  return voteEntry(availability, true) === "closed" ? "name.contest_open" : null;
+}
+
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
  * never that it is simply available. `ownVote`: the name as this wallet asked for it, while the
