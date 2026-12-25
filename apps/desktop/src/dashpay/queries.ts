@@ -2,7 +2,7 @@
 // `Platform` signal re-reads them (events.ts); the status and the main identity are the shell's
 // (`useDashPayShell`).
 
-import { useEffect, useMemo } from "react";
+import { useEffect, useMemo, useSyncExternalStore } from "react";
 import { notifyManager, useQuery, useQueryClient } from "@tanstack/react-query";
 import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
@@ -97,7 +97,10 @@ function useAvailability(walletId: string, label: string, network: NetworkInfo, 
   const b = useBackend();
   const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
   useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch()) : undefined), [enabled, network.kind, data, refetch]);
-  return nameAnswers.shown(nameKey(walletId, label, network), data);
+  const name = nameKey(walletId, label, network);
+  const newest = () => nameAnswers.newest(name);
+  useSyncExternalStore(nameAnswers.subscribe, newest, newest);
+  return nameAnswers.shown(name, data);
 }
 
 /** Step 1's reads (F4): the offline checklist at once, the network's availability once the

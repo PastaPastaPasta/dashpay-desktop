@@ -2,7 +2,7 @@ import { setDash, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, mayBeSentStays, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -149,6 +149,24 @@ for (const [way, { scenario, name, paid }] of Object.entries(WAYS))
     await lateClosedChangesNothing(page, press(page));
     await refusedThenAnother(page, press(page), pay(page));
   });
+
+for (const [way, { scenario, name, paid }] of Object.entries(WAYS)) {
+  test(`what may have been sent ${way} stays said whatever becomes of the vote, in every language on the smallest phone`, async ({ page }, info) => {
+    test.slow();
+    if (paid === null) info.annotations.push(UNNAMED);
+    await page.setViewportSize({ width: 320, height: 568 });
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await mayBeSentStays(page, press(page), pay(page), paid === null ? "register_name" : "start_registration", true);
+  });
+
+  test(`an answer after a refusal ${way} decides even if it is the one from before`, async ({ page }, info) => {
+    if (paid === null) info.annotations.push(UNNAMED);
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await theSameAnswerDecidesToo(page, press(page), pay(page));
+  });
+}
 
 test("a name nobody new gets stays so on the payment step, and the focus goes to its title", async ({ page }, info) => {
   test.slow();

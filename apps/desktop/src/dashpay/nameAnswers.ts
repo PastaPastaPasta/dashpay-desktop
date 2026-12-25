@@ -19,7 +19,18 @@ const readable = (answer: NameAvailability) => voteEntry(answer, true) !== "unch
 export class NameAnswers {
   readonly #newest = new Map<string, { asked: number; answer: NameAvailability }>();
   readonly #refusals = new WeakSet<object>();
+  readonly #readers = new Set<() => void>();
   #asked = 0;
+
+  /** For `useSyncExternalStore`, with `newest`: an answer decides even where it reads as the one a step has. */
+  readonly subscribe = (reader: () => void): (() => void) => {
+    this.#readers.add(reader);
+    return () => void this.#readers.delete(reader);
+  };
+
+  newest(name: string): NameAvailability | undefined {
+    return this.#newest.get(name)?.answer;
+  }
 
   /** The question put now: its place among all of them. */
   ask(): number {
@@ -28,14 +39,17 @@ export class NameAnswers {
 
   /** The answer to the question `asked` came in: what a step shows of the name now. */
   heard(name: string, asked: number, answer: NameAvailability): NameAvailability {
-    if (readable(answer) && asked >= (this.#newest.get(name)?.asked ?? 0)) this.#newest.set(name, { asked, answer });
+    if (readable(answer) && asked >= (this.#newest.get(name)?.asked ?? 0)) {
+      this.#newest.set(name, { asked, answer });
+      for (const reader of this.#readers) reader();
+    }
     return this.shown(name, answer) ?? answer;
   }
 
   /** What a step shows that has `answer` (`undefined`: none yet). That nobody new gets the name stands until a newer answer
    * says otherwise; that it could be had stands for no answer, nor for one that could not be read. */
   shown(name: string, answer: NameAvailability | undefined): NameAvailability | undefined {
-    const newest = this.#newest.get(name)?.answer;
+    const newest = this.newest(name);
     return newest !== undefined && (goneCode(newest) !== null || (answer !== undefined && readable(answer))) ? newest : answer;
   }
 

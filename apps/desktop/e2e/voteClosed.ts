@@ -373,6 +373,79 @@ export async function refusedThenAnother(page: Page, press: Press, pay: () => Pr
   await asBefore();
 }
 
+const MAY_BE_SENT = "It may have been sent. Check Activity before you try again.";
+
+/** What was sent from Confirm may have been paid for: that stays on screen, as the one alert, whatever becomes of the vote,
+ * and nothing there says that nothing was paid. It goes where it always did, as Confirm is left for the name. `fit`: in
+ * every language, too. From the name step. */
+export async function mayBeSentStays(page: Page, press: Press, pay: () => Promise<void>, command: "register_name" | "start_registration", fit = false) {
+  const confirm = page.getByTestId("registration-confirm");
+  const error = page.getByTestId("registration-error");
+  const closed = page.getByTestId("registration-vote-closed");
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await press("instant-offer-decline");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await page.evaluate((c) => window.__dwFixture!.fail(c, "artifact"), command);
+  await pay();
+  await expect(error).toHaveText(MAY_BE_SENT);
+  await page.evaluate((c) => window.__dwFixture!.fail(c, null), command);
+  await expect(page.getByTestId("registration-pay")).toHaveCount(1);
+  const becomes = async (now: "open" | "closed" | "taken" | "blocked") => {
+    await voteIs(page, "wilma", now);
+    await namesChanged(page);
+  };
+  for (const [now, text] of [["closed", CLOSED], ["taken", TAKEN], ["blocked", BLOCKED]] as const) {
+    await becomes(now);
+    await expect(closed).toHaveText(text);
+    await expect(error).toHaveText(MAY_BE_SENT);
+    await expect(confirm).not.toContainText("Nothing was paid");
+    await expect(confirm.getByRole("alert")).toHaveCount(1);
+    await expect(page.getByTestId("registration-pay")).toHaveCount(0);
+    if (fit) {
+      await fitsEach(page, "registration-vote-closed");
+      await fitsEach(page, "registration-error");
+    }
+    await becomes("open");
+    await expect(closed).toHaveCount(0);
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await expect(error).toHaveText(MAY_BE_SENT);
+  }
+  await becomes("closed");
+  await expect(closed).toHaveText(CLOSED);
+  await go(page, "home");
+  await go(page, "joinDashPay");
+  await expect(closed).toHaveText(CLOSED);
+  await expect(error).toHaveText(MAY_BE_SENT);
+  await press("registration-choose-another");
+  await expect(line(page)).toHaveText(CLOSED);
+}
+
+/** The network's next answer after a refusal is word for word the one from before it: Confirm is as it was, with nothing
+ * else pressed or heard. From the name step. */
+export async function theSameAnswerDecidesToo(page: Page, press: Press, pay: () => Promise<void>) {
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await press("registration-next");
+  await press("instant-offer-decline");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  // Closed for the start alone: a lookup hears what it heard before.
+  await page.evaluate((n) => {
+    const f = window.__dwFixture!;
+    Object.defineProperty(f.world.dashpay, "closedVotes", { configurable: true, get: () => (f.calls.at(-1) === "name_availability" ? [] : [n]) });
+  }, plain("wilma"));
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability", undefined, true));
+  await pay();
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await expect(page.getByTestId("registration-pay")).toHaveCount(0);
+  await held.evaluate((f) => f());
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-error")).toHaveCount(0);
+}
+
 /** Continue asks while the vote is closed, and is answered only after a newer question that heard it is open: the name can
  * be had, and Continue goes on. From the name step. */
 export async function lateClosedChangesNothing(page: Page, press: Press) {
@@ -385,10 +458,12 @@ export async function lateClosedChangesNothing(page: Page, press: Press) {
   const older = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
   await press("registration-next");
   await expect.poll(() => lookups(page)).toBe(asked + 1);
-  await voteIs(page, "wilma", "open");
+  // Open for longer than before, so the line shows when this answer is in.
+  const said = (await line(page).textContent())!;
+  await closesIn(page, "wilma", 3 * 86_400);
   await namesChanged(page);
-  await expect.poll(() => lookups(page)).toBeGreaterThan(asked + 1);
-  await page.waitForTimeout(300);
+  await expect(line(page)).not.toHaveText(said);
+  await expect(line(page)).toContainText("Needs a vote");
   await older.evaluate((f) => f());
   await expect(page.getByTestId("instant-offer")).toBeVisible();
   await expect(line(page)).toContainText("Needs a vote");

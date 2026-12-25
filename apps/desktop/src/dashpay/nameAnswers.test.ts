@@ -52,6 +52,26 @@ describe("two questions about a name", () => {
   });
 });
 
+it("tells its readers of every answer that decides, one that reads as the one before included", () => {
+  const names = new NameAnswers();
+  let told = 0;
+  const stop = names.subscribe(() => void told++);
+  const again = () => names.heard("n", names.ask(), { ...OPEN.available });
+  again();
+  const before = names.newest("n");
+  names.refused("n", refusal("name.taken"));
+  again();
+  expect(told).toBe(3);
+  expect(names.newest("n")).toEqual(before);
+  expect(names.newest("n")).not.toBe(before);
+  names.heard("n", 0, GONE.closed);
+  names.heard("n", names.ask(), UNREAD.unknown);
+  expect(told).toBe(3);
+  stop();
+  again();
+  expect(told).toBe(3);
+});
+
 describe("a refused start", () => {
   const CODES = ["name.contest_open", "name.taken", "name.locked"] as const;
 

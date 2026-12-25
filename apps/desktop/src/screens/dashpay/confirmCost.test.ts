@@ -165,6 +165,25 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     }
   });
 
+  const SENT = "It may have been sent. Check Activity before you try again.";
+  it("an error that may mean a payment stays beside a closed vote, which then says nothing of money and is no second alert", () => {
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])
+      for (const [closed, text] of [["name.contest_open", "The vote on this username is closed. Choose another one."], ["name.taken", "Username taken. Choose another one."], ["name.locked", "This username is blocked. Choose another one."]] as const) {
+        Object.assign(mock, { quote, voteClosed: closed });
+        const sent = confirm(mode, source, { code: "platform.broadcast_unknown", message: "", data: null });
+        expect(sent).toContain(`>${text}<`);
+        expect(sent).toContain(`>${SENT}<`);
+        expect(sent).not.toContain("Nothing was paid");
+        expect(sent.match(/role="alert"/g)).toHaveLength(1);
+        expect(sent).not.toContain('data-testid="registration-pay"');
+        expect(sent).toContain('data-testid="registration-choose-another"');
+        // One known to come before a payment says no more than the closed vote does.
+        const unpaid = confirm(mode, source, { code: "vault.locked", message: "", data: null });
+        expect(unpaid.match(/data-testid="registration-(error|vote-closed)"/g)).toEqual(['data-testid="registration-error"']);
+        expect(unpaid.includes("Nothing was paid")).toBe(closed === "name.contest_open");
+      }
+  });
+
   const SHORT = { denomination: "25000000000", readyAt: null, poolNotes: null, poolRequired: 250, change: null };
   it.each([
     { who: "Dash wallet short", mode: { kind: "core" }, source: "core", quote: { ...QUOTE, availableDuffs: 0 }, says: "registration-shortfall" },

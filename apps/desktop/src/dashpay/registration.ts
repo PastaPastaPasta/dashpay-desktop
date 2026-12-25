@@ -6,7 +6,7 @@
 // Copy follows Android `strings-dashpay.xml` (v11.9.1), adapted where the desktop differs.
 
 import { errorMessage } from "../api/errorText";
-import { hasCode } from "../api/backend";
+import { hasCode, isAppError } from "../api/backend";
 import { FLOW_NAME } from "../api/lockReport";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import type { NameAvailability, FinishReport, LockKind, NameOutcome, RegistrationQuote, RegistrationStatus, UsernameCheck, UsernameRuleName } from "../api/generated/types";
@@ -625,6 +625,25 @@ export function platformRefusalText(e: unknown, amount: (duffs: number) => strin
   if (hasCode(e, "platform.feature_off")) return PAY_WITH_COPY.notOffered;
   if (hasCode(e, "registration.quote_changed")) return t("dashpay.registration.startError.quoteChanged");
   return null;
+}
+
+/** Refusals that come before anything is signed and speak of no earlier payment, beside those of a name, an invitation or a
+ * locked wallet. */
+const UNPAID: readonly string[] = [
+  "platform.insufficient_credits", "platform.grant_exceeded", "platform.feature_off", "platform.restored",
+  "registration.funding_insufficient", "registration.coins_locked", "registration.not_synced", "registration.quote_changed", "registration.shielded_not_ready",
+  "registration.already_has_username", "registration.identity_found", "registration.identity_out_of_reach", "registration.identity_unchecked",
+];
+/** Questions the network did not answer: a start asks them before it pays, but a name paid from the DashPay balance also ends
+ * so when nobody can say what became of it. */
+const UNANSWERED: readonly string[] = ["platform.unavailable", "platform.timeout", "platform.context_unavailable"];
+
+/** Whether something may have been paid where a start (`registersName`: a name paid from the DashPay balance) ended with
+ * `e`: true for every error not known to say otherwise. */
+export function mayHavePaid(e: unknown, registersName: boolean): boolean {
+  if (e === null) return false;
+  if (!isAppError(e)) return true;
+  return !(/^(name|invitation|vault)\./.test(e.code) || UNPAID.includes(e.code) || (!registersName && UNANSWERED.includes(e.code)));
 }
 
 /** Why a start, resume or name registration was refused, as the wizard says it; `fromPlatform`: it

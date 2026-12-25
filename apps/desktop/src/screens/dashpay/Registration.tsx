@@ -39,6 +39,7 @@ import {
   confirmModel,
   goneCode,
   MAX_LABEL,
+  mayHavePaid,
   phoneOffer,
   type PhoneOffer,
   platformRefusalText,
@@ -700,9 +701,19 @@ export function useStepVote(wiz: RegistrationWizard, walletId: string, network: 
   return { voteFor: vote.left, closed };
 }
 
-/** Why nobody pays for this name any more. */
+/** Whether the last thing pressed on Confirm may have paid: its error stays on screen whatever becomes of the vote. */
+export const lastMayHavePaid = (wiz: RegistrationWizard) => mayHavePaid(wiz.error, wiz.mode.kind === "credits" && wiz.temporaryLabel === null);
+
+/** Why nobody pays for this name any more. Beside an error that may mean a payment it says nothing of money, and that error
+ * stays the one alert. */
 export function VoteClosedLine({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
-  return <ErrorLine wiz={wiz} inputs={inputs} error={{ code: closed, message: "", data: null } satisfies AppError} />;
+  const refusal = { code: closed, message: "", data: null } satisfies AppError;
+  if (!lastMayHavePaid(wiz)) return <ErrorLine wiz={wiz} inputs={inputs} error={refusal} />;
+  return (
+    <p className="registration-error" role="status" data-testid="registration-vote-closed">
+      {closed === "name.contest_open" ? t("dashpay.registration.availability.voteClosed") : startErrorText(refusal, inputs.amount)}
+    </p>
+  );
 }
 
 /** The actions then, in place of paying: both lead to the name, never to the instant username beside it, whose Continue
@@ -795,7 +806,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
         </p>
       )}
-      {shortfall === null && !closed && <ErrorLine wiz={wiz} inputs={inputs} />}
+      {shortfall === null && (!closed || lastMayHavePaid(wiz)) && <ErrorLine wiz={wiz} inputs={inputs} />}
       {closed ? (
         <VoteClosedActions wiz={wiz} />
       ) : (

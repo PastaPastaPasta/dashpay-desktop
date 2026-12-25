@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { payFrom, payFromDashWallet, setDash, setShielded, setSyncing } from "./dashpay";
 import { authorize, fixtureUrl, trackPageErrors } from "./helpers";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, NOTHING_PAID, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "./voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesSoon, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, mayBeSentStays, NOTHING_PAID, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, theSameAnswerDecidesToo, uncheckedOnTheNameStep } from "./voteClosed";
 
 // A username vote takes new contenders only at its start: a name whose vote is closed, or could not be read, is never
 // offered nor paid for, whatever pays; and what a registration says when its vote closed on the way.
@@ -138,6 +138,18 @@ for (const [who, way] of Object.entries(WAYS)) {
     const errors = await open(page, way);
     await lateClosedChangesNothing(page, press(page));
     await refusedThenAnother(page, press(page), pay(page));
+    expect(errors).toEqual([]);
+  });
+
+  test(`what may have been sent stays said whatever becomes of the vote ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await mayBeSentStays(page, press(page), pay(page), way.paid === null ? "register_name" : "start_registration");
+    expect(errors).toEqual([]);
+  });
+
+  test(`an answer after a refusal decides even if it is the one from before ${who}`, async ({ page }) => {
+    const errors = await open(page, way);
+    await theSameAnswerDecidesToo(page, press(page), pay(page));
     expect(errors).toEqual([]);
   });
 

@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { AppError, NameAvailability, RegistrationStatus, UsernameCheck } from "../api/generated/types";
 import { claimErrorText } from "./claim";
 import { rereadAtClose, voteLeft } from "./instantOffer";
-import { availabilityLine, canChoose, closedVoteLine, goneCode, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
+import { availabilityLine, canChoose, closedVoteLine, goneCode, mayHavePaid, nameFailureText, screenModel, startErrorText, type ScreenInputs } from "./registration";
 
 const CLOSED = "The vote on this username is closed. Choose another one.";
 const UNCHECKED = "The vote on this username couldn't be checked. Try again.";
@@ -148,6 +148,26 @@ describe("a refusal before anything is paid", () => {
         expect(m).toMatchObject({ kind: "failed", lines: [text] });
         expect(m.actions).toEqual([{ kind: "another", label: "Choose another username" }]);
       }
+  });
+});
+
+describe("whether the last thing pressed may have paid", () => {
+  const of = (code: AppError["code"], registersName: boolean) => mayHavePaid(error(code), registersName);
+  it("is ruled out only by an error known to come before a payment", () => {
+    for (const registersName of [false, true]) {
+      expect(mayHavePaid(null, registersName)).toBe(false);
+      for (const code of ["name.contest_open", "name.taken", "name.locked", "platform.insufficient_credits", "platform.grant_exceeded", "registration.quote_changed", "registration.not_synced", "vault.locked", "invitation.expired"] as const) expect(of(code, registersName), code).toBe(false);
+      // The outcome is unknown, or an earlier payment is.
+      for (const code of ["platform.broadcast_unknown", "platform.will_be_sent", "platform.proof_invalid", "internal", "sdk", "registration.in_progress", "registration.funding_unknown_recent", "registration.payment_consumed"] as const) expect(of(code, registersName), code).toBe(true);
+      for (const e of [new Error("lost"), "lost", undefined]) expect(mayHavePaid(e, registersName)).toBe(true);
+    }
+  });
+
+  it("a network that did not answer: before a start pays, but maybe after a name was sent", () => {
+    for (const code of ["platform.unavailable", "platform.timeout", "platform.context_unavailable"] as const) {
+      expect(of(code, false), code).toBe(false);
+      expect(of(code, true), code).toBe(true);
+    }
   });
 });
 
