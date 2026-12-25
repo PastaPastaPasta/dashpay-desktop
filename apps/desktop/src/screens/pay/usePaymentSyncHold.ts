@@ -5,10 +5,10 @@ import { paymentSyncText } from "./paymentSync";
 /** How long a start may take before the review says that it takes longer than usual. */
 export const STARTING_LIMIT_MS = 60_000;
 
-/** What a review says while a payment that waits for Dash (`waits`) can't be sent yet, `null` when it can. Nothing is
+/** What a review says while a payment of `walletId` that waits for Dash (`waits`) can't be sent yet, `null` when it can. Nothing is
  * approved or moved meanwhile, and the review closes as ever. */
-export function usePaymentSyncHold(waits: boolean): string | null {
-  const state = usePaymentSync(waits).data;
+export function usePaymentSyncHold(walletId: string, waits: boolean): string | null {
+  const state = usePaymentSync(walletId, waits).data;
   const starting = waits && state === "starting";
   const [late, setLate] = useState(false);
   useEffect(() => {

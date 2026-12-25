@@ -458,7 +458,7 @@ pub(crate) async fn start(
     confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
     // Before anything of the payment is recorded; the move asks again.
-    match session.payment_sync()? {
+    match session.payment_sync(wallet).await? {
         engine::PaymentSync::Ready => {}
         state => return Err(engine::PlatformError::SyncNotReady { state }.into()),
     }

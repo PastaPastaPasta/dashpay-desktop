@@ -1,15 +1,16 @@
 //! A payment that first moves Dash from the Shielded or the Platform balance
 //! to the Dash wallet needs the sync for its second step: with SPV off the
 //! wallet never sees that Dash come in, and no Platform proof confirms the
-//! move. Each such move is refused before its grant is redeemed, unless it is
-//! the user's own.
+//! move. During a rescan the wallet's spends are refused
+//! ([`NetworkSession::replay_guard`]), so the second step is too. Each such
+//! move is refused before its grant is redeemed, unless it is the user's own.
 
 use tokio::sync::MutexGuard;
 
 use super::errors::PlatformError;
 use super::incoming::PurchaseIntent;
 use super::startup_status::SpvState;
-use crate::{EngineError, NetworkSession};
+use crate::{EngineError, NetworkSession, WalletId};
 
 /// What a move to the wallet's own Dash wallet is for. Every caller says it.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -53,6 +54,13 @@ pub enum PaymentSync {
     Checking,
     /// It is off, and nothing starts it: its start failed, or it was stopped.
     Stopped,
+    /// It runs, and the wallet is scanned again: until that is done nothing of
+    /// it is spent. It ends by itself, which can take hours.
+    Rescanning,
+    /// The user stopped a rescan part way: it has to run again first.
+    RescanInterrupted,
+    /// Coins a chain reorganization gave back are held until a rescan.
+    RescanFirst,
 }
 
 impl PaymentSync {
@@ -62,38 +70,70 @@ impl PaymentSync {
             Self::Starting => "starting",
             Self::Checking => "checking",
             Self::Stopped => "stopped",
+            Self::Rescanning => "rescanning",
+            Self::RescanInterrupted => "rescanInterrupted",
+            Self::RescanFirst => "rescanFirst",
         }
     }
 }
 
 impl NetworkSession {
-    /// [`PaymentSync`] now. In-memory read.
-    pub fn payment_sync(&self) -> Result<PaymentSync, EngineError> {
-        let _op = self.try_enter()?;
-        Ok(match self.platform.lifecycle.try_lock() {
+    /// [`PaymentSync`] of `wallet` now.
+    pub async fn payment_sync(&self, wallet: WalletId) -> Result<PaymentSync, EngineError> {
+        let _op = self.enter().await?;
+        let sync = match self.platform.lifecycle.try_lock() {
             Ok(_held) => self.payment_sync_held()?,
             Err(_) => self.starting(),
-        })
+        };
+        if sync != PaymentSync::Ready {
+            return Ok(sync);
+        }
+        match self.rescan_of(wallet).await {
+            // The move says so itself (`platform.restored`).
+            Err(EngineError::Restored) => Ok(PaymentSync::Ready),
+            rescan => Ok(rescan?.unwrap_or(PaymentSync::Ready)),
+        }
     }
 
-    /// Lets a move for `purpose` go: with the guard under which SPV neither
+    /// What of `wallet`'s rescan refuses a spend, by the spends' own rule.
+    async fn rescan_of(&self, wallet: WalletId) -> Result<Option<PaymentSync>, EngineError> {
+        Ok(Some(match self.replay_guard(wallet, 0).await {
+            Ok(_) => return Ok(None),
+            Err(EngineError::RescanInProgress) => PaymentSync::Rescanning,
+            Err(EngineError::RescanInterrupted) => PaymentSync::RescanInterrupted,
+            Err(EngineError::RescanFirst(_)) => PaymentSync::RescanFirst,
+            Err(e) => return Err(e),
+        }))
+    }
+
+    /// Lets a move of `wallet` for `purpose` go: with the guard under which SPV neither
     /// stops nor restarts, for its caller to hold until the grant is redeemed.
     /// Never waits for that guard: a stop holds it while it waits for the pass
     /// that the caller's own hold keeps out.
-    pub(super) fn admit_move(
+    pub(super) async fn admit_move(
         &self,
+        wallet: WalletId,
         purpose: MovePurpose,
     ) -> Result<Option<MutexGuard<'_, ()>>, PlatformError> {
         if purpose == MovePurpose::Own {
             return Ok(None);
         }
+        drop(self.admit_sync()?);
+        // Not under that guard: this waits for the wallet.
+        if let Some(state) = self.rescan_of(wallet).await? {
+            return Err(PlatformError::SyncNotReady { state });
+        }
+        self.admit_sync().map(Some)
+    }
+
+    fn admit_sync(&self) -> Result<MutexGuard<'_, ()>, PlatformError> {
         let Ok(held) = self.platform.lifecycle.try_lock() else {
             return Err(PlatformError::SyncNotReady {
                 state: self.starting(),
             });
         };
         match self.payment_sync_held().map_err(PlatformError::from)? {
-            PaymentSync::Ready => Ok(Some(held)),
+            PaymentSync::Ready => Ok(held),
             state => Err(PlatformError::SyncNotReady { state }),
         }
     }
@@ -114,5 +154,41 @@ impl NetworkSession {
             Some(_) => PaymentSync::Checking,
             None => PaymentSync::Starting,
         }
+    }
+}
+
+#[cfg(test)]
+impl NetworkSession {
+    /// Tests: the height `wallet` is scanned to by the engine's copy, and
+    /// in the library but for a rewind a test makes.
+    pub(super) const SCANNED: u32 = 1_000;
+
+    /// Tests: a rescan of `wallet` stands as `state` says; `Ready`: it is
+    /// done, or none was needed.
+    pub(super) fn rescan_in_tests(&self, wallet: WalletId, state: PaymentSync) {
+        self.scan_height_in_tests(wallet, Self::SCANNED);
+        let held = (state == PaymentSync::RescanFirst).then_some(Self::SCANNED);
+        (self.hub.history).with_wallet(wallet, |h| h.fork_restores.hold_unknown(held));
+        self.hub.update_wallet_state(wallet, |s| {
+            s.synced_height = Self::SCANNED;
+            s.scan_target = Self::SCANNED + u32::from(state == PaymentSync::Rescanning);
+            s.replay_cancelled =
+                (state == PaymentSync::RescanInterrupted).then_some(Self::SCANNED - 1);
+        });
+    }
+
+    /// Tests: the library's own checkpoint of `wallet` is at `height`, and
+    /// nothing tells the engine.
+    pub(super) fn scan_height_in_tests(&self, wallet: WalletId, height: u32) {
+        let wm = self.manager().unwrap().wallet_manager_arc();
+        // Also called from a call's own hook, where nothing can be awaited.
+        let mut wm = loop {
+            match wm.try_write() {
+                Ok(wm) => break wm,
+                Err(_) => std::thread::yield_now(),
+            }
+        };
+        let info = wm.get_wallet_info_mut(&wallet.0).unwrap();
+        crate::events::set_checkpoint(&mut info.core_wallet, height);
     }
 }

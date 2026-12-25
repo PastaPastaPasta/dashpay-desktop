@@ -1684,7 +1684,10 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
         );
         assert!(session.protocol_compatibility().unwrap().supported_version >= 13);
         // A sync nobody started is off.
-        assert_eq!(session.payment_sync().unwrap(), PaymentSync::Stopped);
+        assert_eq!(
+            session.payment_sync(wallet).await.unwrap(),
+            PaymentSync::Stopped
+        );
         c.stub(dp.sync_now().await);
         // DP6-01's calls are implemented: an unknown wallet is refused.
         for refused in [

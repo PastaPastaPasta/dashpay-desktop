@@ -2407,7 +2407,7 @@ pub(super) async fn arm_checked<'s>(
     }
     // Held until the grant is redeemed: no stop of the sync comes between.
     let admitted = match quoting {
-        Quoting::Withdraw(Some(purpose)) => session.admit_move(purpose)?,
+        Quoting::Withdraw(Some(purpose)) => session.admit_move(wallet, purpose).await?,
         _ => None,
     };
     let lease = authority(session, wallet, grant, flow).await?;
@@ -2815,7 +2815,7 @@ pub(crate) async fn unshield_fee(
     grant: &str,
     (confirmed, purpose): (bool, super::MovePurpose),
 ) -> Result<(ShieldedSpendOutcome, u64), ShieldedError> {
-    drop(session.admit_move(purpose)?);
+    drop(session.admit_move(wallet, purpose).await?);
     unhooked(lib).await?;
     let lock = wallet_lock(session, wallet);
     let _spending = lock.lock().await;

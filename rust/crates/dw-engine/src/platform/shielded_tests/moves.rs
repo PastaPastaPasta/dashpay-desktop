@@ -3983,12 +3983,26 @@ fn start_payment(
     start_for(fx, lib, (to, None), credits, grant)
 }
 
+const RESCANS: [PaymentSync; 3] = [
+    PaymentSync::Rescanning,
+    PaymentSync::RescanInterrupted,
+    PaymentSync::RescanFirst,
+];
+
 fn an_order() -> PurchaseIntent {
     PurchaseIntent {
         provider: "piggy".into(),
         order: "7".into(),
         duffs: 12_345_678,
     }
+}
+
+fn payment_sync(fx: &Fixture) -> PaymentSync {
+    (fx.engine.block_on(fx.s.payment_sync(fx.wallet))).unwrap()
+}
+
+fn rescan_is(fx: &Fixture, state: PaymentSync) {
+    fx.s.rescan_in_tests(fx.wallet, state);
 }
 
 fn sync_is(fx: &Fixture, state: crate::SpvState) {
@@ -4027,7 +4041,7 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
             (Starting, PaymentSync::Starting),
         ] {
             sync_is(&fx, state);
-            assert_eq!(fx.s.payment_sync().unwrap(), said);
+            assert_eq!(payment_sync(&fx), said);
             let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
             let reads = Arc::clone(&read);
             *lib.on_sources.lock().unwrap() = Some(Box::new(move || {
@@ -4047,7 +4061,7 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
         // A start, a stop or a restart is under way.
         sync_is(&fx, Running);
         let held = fx.s.platform.lifecycle.try_lock().unwrap();
-        assert_eq!(fx.s.payment_sync().unwrap(), PaymentSync::Starting);
+        assert_eq!(payment_sync(&fx), PaymentSync::Starting);
         let busy = start_payment(&fx, &lib, To::Core, credits, &grant);
         not_ready(busy, PaymentSync::Starting);
         drop(held);
@@ -4097,7 +4111,7 @@ fn a_payments_move_is_told_that_the_stored_blocks_are_checked() {
     let lib = wallet_of(nine());
     let grant = fx.grant(DASH);
     let says = |said| {
-        assert_eq!(fx.s.payment_sync().unwrap(), said);
+        assert_eq!(payment_sync(&fx), said);
         let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
         not_ready(refused, said);
     };
@@ -4113,6 +4127,94 @@ fn a_payments_move_is_told_that_the_stored_blocks_are_checked() {
     says(PaymentSync::Starting);
     drop(held);
     start_payment(&fx, &lib, To::Core, DASH / 2, &grant).unwrap();
+}
+
+/// While the wallet is scanned again it signs no payment, so none moves Dash
+/// first: refused before anything is planned, linked or signed, with the grant
+/// kept, and gone on with once the rescan is over. The user's own move goes.
+#[test]
+fn a_payments_move_waits_for_a_rescan_and_keeps_its_grant() {
+    for state in RESCANS {
+        for (credits, order) in [(DASH / 2, None), (7 * DASH, Some(an_order()))] {
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            sync_is(&fx, crate::SpvState::Running);
+            let grant = fx.grant(8 * DASH);
+            let pay = || start_for(&fx, &lib, (To::Core, order.clone()), credits, &grant);
+            rescan_is(&fx, state);
+            assert_eq!(payment_sync(&fx), state);
+            not_ready(pay(), state);
+            assert!(records(&fx).is_empty(), "nothing was planned");
+            assert!(lib.spent().is_empty(), "nothing was signed");
+            rescan_is(&fx, PaymentSync::Ready);
+            assert_eq!(payment_sync(&fx), PaymentSync::Ready);
+            assert_eq!(pay().unwrap().view.moved_credits, credits);
+
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            sync_is(&fx, crate::SpvState::Running);
+            rescan_is(&fx, state);
+            let grant = fx.grant(8 * DASH);
+            let own = start(&fx, &lib, To::Core, credits, &grant).unwrap();
+            assert_eq!(own.view.moved_credits, credits);
+        }
+    }
+}
+
+/// The library goes back over the blocks for a contact's earlier payments and
+/// tells nobody: the engine's own copy says that all is scanned. The move asks
+/// the library itself, at once and again as the grant is redeemed.
+#[test]
+fn a_rescan_nobody_told_of_refuses_a_payments_move() {
+    for credits in [DASH / 2, 7 * DASH] {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        sync_is(&fx, crate::SpvState::Running);
+        rescan_is(&fx, PaymentSync::Ready);
+        assert_eq!(payment_sync(&fx), PaymentSync::Ready);
+        let grant = fx.grant(8 * DASH);
+        let back = crate::NetworkSession::SCANNED - 600;
+        fx.s.scan_height_in_tests(fx.wallet, back);
+        let copy = fx.s.hub.wallet_state(&fx.wallet).unwrap();
+        assert!(!copy.replaying_at(copy.synced_height), "it has not heard");
+        assert_eq!(payment_sync(&fx), PaymentSync::Rescanning);
+        let refused = start_payment(&fx, &lib, To::Core, credits, &grant);
+        not_ready(refused, PaymentSync::Rescanning);
+
+        rescan_is(&fx, PaymentSync::Ready);
+        assert_eq!(payment_sync(&fx), PaymentSync::Ready);
+        let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+        *lib.on_sources.lock().unwrap() = Some(Box::new(move || {
+            s.scan_height_in_tests(wallet, back);
+        }));
+        let refused = start_payment(&fx, &lib, To::Core, credits, &grant);
+        not_ready(refused, PaymentSync::Rescanning);
+        assert!(lib.spent().is_empty(), "nothing was signed");
+        rescan_is(&fx, PaymentSync::Ready);
+        start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
+    }
+}
+
+/// A rescan starts after the call's first look: it is asked again as the grant
+/// is redeemed, and refused with the grant kept.
+#[test]
+fn a_rescan_that_starts_while_a_payments_move_waits_refuses_it() {
+    for state in RESCANS {
+        for credits in [DASH / 2, 7 * DASH] {
+            let fx = Fixture::new(0);
+            let lib = wallet_of(nine());
+            sync_is(&fx, crate::SpvState::Running);
+            let grant = fx.grant(8 * DASH);
+            let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
+            *lib.on_sources.lock().unwrap() = Some(Box::new(move || {
+                s.rescan_in_tests(wallet, state);
+            }));
+            not_ready(start_payment(&fx, &lib, To::Core, credits, &grant), state);
+            assert!(lib.spent().is_empty(), "nothing was signed");
+            rescan_is(&fx, PaymentSync::Ready);
+            start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
+        }
+    }
 }
 
 /// The sync stops after the call's first look, while it waits for a pass: it is
@@ -4149,7 +4251,7 @@ fn a_payments_move_under_way_is_not_cut_by_a_sync_that_stops() {
         true
     }));
     let out = start_payment(&fx, &lib, To::Core, 7 * DASH, &grant).unwrap();
-    assert_eq!(fx.s.payment_sync().unwrap(), PaymentSync::Stopped);
+    assert_eq!(payment_sync(&fx), PaymentSync::Stopped);
     assert!(out.view.transitions > 1);
     assert_eq!(out.view.moved_credits, 7 * DASH);
     assert_eq!(out.stopped, None);

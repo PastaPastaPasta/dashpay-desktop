@@ -4898,7 +4898,7 @@ pub(crate) async fn move_to_core(
     (amount, (to, purpose), exit_of): (WithdrawAmount, (&str, super::MovePurpose), Option<&str>),
     grant: &str,
 ) -> Result<MoveToCoreOutcome, CreditsError> {
-    drop(session.admit_move(purpose)?);
+    drop(session.admit_move(wallet_id, purpose).await?);
     held_exit_open_for(
         session,
         session.vault.network(),
@@ -5479,7 +5479,7 @@ pub(crate) async fn run(
         .collect::<Result<_, _>>()?;
     // Held until the grant is redeemed: no stop of the sync comes between.
     let admitted = match target {
-        Target::Core(_, purpose) => session.admit_move(purpose)?,
+        Target::Core(_, purpose) => session.admit_move(wallet_id, purpose).await?,
         _ => None,
     };
     let lease = match authority {

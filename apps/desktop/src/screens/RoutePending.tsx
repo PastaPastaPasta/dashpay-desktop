@@ -182,7 +182,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const attention = routeAttention(v, useBackend().now().getTime(), flow.error?.call === "finish" && flow.error.id === v.id && isAppError(flow.error.error) ? flow.error.error.code : null);
   const own = flow.error?.id === v.id && (routeOpen(v) || attention !== null) ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const refusal = own ?? (v.state.kind === "sent" && attention !== null && v.auto.kind === "refused" ? routeErrorText(v.auto.error, "finish", format) : autoRefusalText(v, format));
-  const syncOff = usePaymentSync(v.state.kind === "moving").data === "stopped";
+  const syncOff = usePaymentSync(walletId, v.state.kind === "moving").data === "stopped";
   // It may have been paid since the last read, and "Not paid yet" is not said of that.
   useEffect(() => {
     if (syncOff) void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });

@@ -15,7 +15,13 @@ const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was
 const MOVED = "Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
-type State = "ready" | "starting" | "checking" | "stopped";
+type State = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst";
+const RESCANNING = "The wallet is catching up. You can send once it's done.";
+const RESCANS = [
+  ["rescanning", RESCANNING],
+  ["rescanInterrupted", "The last check was interrupted. Finish it in Repair ▸ Rescan before sending."],
+  ["rescanFirst", "Your Dash is held until a check finishes. Run Rescan from the wallet's birth in Repair."],
+] as const;
 const sync = (page: Page, state: State) => page.evaluate((state) => void (window.__dwFixture!.world.paymentSync = state), state);
 const moves = (page: Page) => page.evaluate((of) => window.__dwFixture!.calls.filter((c) => of.includes(c)), MOVES);
 
@@ -164,6 +170,80 @@ test("a sync that stops as Send is pressed refuses the move, and nothing was pai
   await sync(page, "ready");
   await expect(page.getByTestId("pay-route-go")).toBeEnabled();
   await expect(page.getByText(STOPPED)).toHaveCount(0);
+});
+
+for (const source of ["shielded", "platform"] as const)
+  test(`Send from ${source} waits for a rescan, and goes by itself once it is over`, async ({ page }) => {
+    await reviewSend(page, "light", source, "rescanning");
+    const go = page.getByTestId("pay-route-go");
+    for (const [state, text] of RESCANS) {
+      await sync(page, state);
+      await expect(hold(page)).toHaveText(text);
+      await expect(go).toBeDisabled();
+      await expect(go).toHaveAccessibleDescription(text);
+      await expect(page.getByTestId("pay-route-back")).toBeEnabled();
+    }
+    expect(await moves(page)).toEqual([]);
+    await sync(page, "ready");
+    await expect(hold(page)).toHaveCount(0);
+    await authorize(page, go);
+    await expect(page.getByTestId("pay-route-sheet").getByRole("heading", { name: "Payment sent" })).toBeVisible({ timeout: 15_000 });
+  });
+
+test("a gift card paid from Shielded waits for a rescan, and is paid once it is over", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0);
+  await sync(page, "rescanning");
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(hold(page)).toHaveText(RESCANNING);
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeDisabled();
+  expect(await moves(page)).toEqual([]);
+  await sync(page, "ready");
+  await expect(hold(page)).toHaveCount(0);
+  await page.getByTestId("pay-confirm-send").click();
+  await reaches(page, 12_545_678);
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+});
+
+for (const [state, text] of RESCANS)
+  test(`a rescan that starts between the review and Send refuses the move: ${state}`, async ({ page }) => {
+    await reviewSend(page, "light", "shielded", "ready");
+    await expect(page.getByTestId("pay-route-go")).toBeEnabled();
+    // The review has read "ready" and learns no better before the engine's refusal.
+    await page.evaluate((state) => {
+      const f = window.__dwFixture!;
+      (window as unknown as { answer: () => void }).answer = f.hold("payment_sync", undefined, true);
+      f.world.paymentSync = state;
+    }, state);
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await expect(page.getByTestId("pay-route-refused")).toHaveText(text);
+    expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity.filter((a) => a.kind === "withdrawal" && a.status === "pending").length)).toBe(0);
+    await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+    await expect(hold(page)).toHaveText(text);
+    await expect(page.getByText(text)).toHaveCount(1);
+    await sync(page, "ready");
+    await expect(page.getByTestId("pay-route-go")).toBeEnabled();
+    await expect(page.getByText(text)).toHaveCount(0);
+  });
+
+test("a rescan that starts after the Dash moved says where it is, and the next payment moves nothing again", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect.poll(() => moves(page)).toEqual(["authorize_set", "unshield_to_core"]);
+  await sync(page, "rescanning");
+  await reaches(page, 12_545_678);
+  const refused = page.getByRole("dialog", { name: "Payment not sent" });
+  await expect(refused.getByRole("alert")).toContainText(RESCANNING, { timeout: 15_000 });
+  await expect(refused.getByRole("alert")).toContainText("The DASH for this card is in your Dash wallet now, or on its way there.");
+  await sync(page, "ready");
+  await refused.getByRole("button", { name: "Back to payment" }).click();
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await page.getByTestId("pay-confirm-send").click();
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  expect((await moves(page)).filter((c) => c === "unshield_to_core")).toHaveLength(1);
 });
 
 test("a payment from the Dash wallet does not ask", async ({ page }) => {

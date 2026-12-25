@@ -573,7 +573,7 @@ export class IpcBackend implements Backend {
   rescanProgress = () => cmd.rescanProgress();
   cancelRescan = () => cmd.cancelRescan();
   stopSpv = () => cmd.stopSpv();
-  paymentSync = () => cmd.paymentSync();
+  paymentSync = (walletId: string) => cmd.paymentSync(walletId);
   startSpv = () => cmd.startSpv();
   resetChainData = () => cmd.resetChainData();
   historyGap = () => cmd.historyGap();

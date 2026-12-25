@@ -1612,11 +1612,11 @@ export function stopSpv(): Promise<null> {
 }
 
 /**
- * Whether a payment that waits for Dash on its way to the Dash wallet can
- * start now.
+ * Whether a payment of the wallet that waits for Dash on its way to the
+ * Dash wallet can start now.
  */
-export function paymentSync(): Promise<PaymentSyncName> {
-  return invoke<PaymentSyncName>("payment_sync");
+export function paymentSync(walletId: string): Promise<PaymentSyncName> {
+  return invoke<PaymentSyncName>("payment_sync", { walletId });
 }
 
 /**
@@ -5866,7 +5866,7 @@ export type CommandArgs = {
   set_birth_height: { walletId: string; height: number };
   start_spv: {  };
   stop_spv: {  };
-  payment_sync: {  };
+  payment_sync: { walletId: string };
   spv_running: {  };
   spv_state: {  };
   dashpay_startup: { walletId: string };

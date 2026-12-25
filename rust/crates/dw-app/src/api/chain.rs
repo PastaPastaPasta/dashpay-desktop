@@ -316,8 +316,17 @@ pub enum PaymentSyncName {
     /// It looks through the stored blocks first, which can take minutes.
     Checking,
     Stopped,
+    /// The wallet is scanned again, which can take hours: nothing of it is
+    /// spent until then.
+    Rescanning,
+    /// The user stopped a rescan part way: it has to run again first.
+    RescanInterrupted,
+    /// Coins a chain reorganization gave back are held until a rescan.
+    RescanFirst,
 }
-mirror_enum!(PaymentSync => PaymentSyncName { Ready, Starting, Checking, Stopped });
+mirror_enum!(PaymentSync => PaymentSyncName {
+    Ready, Starting, Checking, Stopped, Rescanning, RescanInterrupted, RescanFirst,
+});
 
 /// SPV as a command sees it. The engine's build has not finished: `starting`,
 /// without waiting. A failed build is that error. Otherwise the session's state.
@@ -538,11 +547,12 @@ commands! {
         Ok(state.session().await?.stop_spv().await?)
     }
 
-    /// Whether a payment that waits for Dash on its way to the Dash wallet can
-    /// start now.
+    /// Whether a payment of the wallet that waits for Dash on its way to the
+    /// Dash wallet can start now.
     #[facade("NetworkSession::payment_sync")]
-    fn payment_sync(state) -> PaymentSyncName {
-        Ok(state.session().await?.payment_sync()?.into())
+    fn payment_sync(state, wallet_id: String) -> PaymentSyncName {
+        let wallet = parse_wallet_id(&wallet_id)?;
+        Ok(state.session().await?.payment_sync(wallet).await?.into())
     }
 
     /// Whether SPV is starting or running (`spvState` tells which).

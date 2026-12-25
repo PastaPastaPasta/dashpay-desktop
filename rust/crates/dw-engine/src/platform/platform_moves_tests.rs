@@ -6082,11 +6082,30 @@ fn a_payments_move_to_the_dash_wallet_waits_for_the_sync_and_keeps_its_grant() {
     w.net.after_reads.lock().unwrap().push_back(stops);
     refused(pay(&grant), PaymentSync::Stopped);
     sync(Running);
+    // No payment is signed while the wallet is scanned again either.
+    let rescan = |state| w.f.s.rescan_in_tests(w.f.wallet, state);
+    for state in [
+        PaymentSync::Rescanning,
+        PaymentSync::RescanInterrupted,
+        PaymentSync::RescanFirst,
+    ] {
+        rescan(state);
+        refused(pay(&grant), state);
+        rescan(PaymentSync::Ready);
+        let (s, wallet) = (Arc::clone(&w.f.s), w.f.wallet);
+        let starts: AfterRead = Box::new(move |_| {
+            s.rescan_in_tests(wallet, state);
+        });
+        w.net.after_reads.lock().unwrap().push_back(starts);
+        refused(pay(&grant), state);
+        rescan(PaymentSync::Ready);
+    }
     assert_eq!(pay(&grant).unwrap().state, PlatformActivityState::Done);
 
     let own = World::new();
     own.net.fund(own.address(0), 3 * DASH);
     *own.f.s.platform.spv_state_in_tests.lock().unwrap() = Some(Stopped);
+    (own.f.s).rescan_in_tests(own.f.wallet, PaymentSync::Rescanning);
     let done = own.move_all(&own.f.grant(3 * DASH)).unwrap();
     assert_eq!(done.state, PlatformActivityState::Done);
 }
