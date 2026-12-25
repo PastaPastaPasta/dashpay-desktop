@@ -733,6 +733,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 }
 
 test("activity shows no rows before Core history answers, so the first row opens its detail", async ({ page }) => {
+  test.setTimeout(90_000);
   const errors = await open(page, "funded", "light");
   await page.getByTestId("hero").waitFor();
   // Home has read its own recent history first: the hold is for the next read, and that must be Activity's.

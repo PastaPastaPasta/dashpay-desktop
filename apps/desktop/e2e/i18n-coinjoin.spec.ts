@@ -190,7 +190,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-added": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["added"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");
@@ -206,7 +205,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-checking": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["checking"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");
@@ -214,7 +212,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-not-applied": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["not-applied"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");

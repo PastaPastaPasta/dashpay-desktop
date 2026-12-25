@@ -3,6 +3,7 @@ export declare const MIN_LENGTH: number;
 export declare const EXTENSIONS: Record<string, "ts" | "tsx" | "js" | "jsx">;
 export declare const GENERATED: string;
 export declare const MESSAGE_KEYS: string;
+export declare const ERROR_TEXTS: string[];
 export declare const TEST_DATA: Record<string, string>;
 export declare const NO_SENTINEL: Record<string, string>;
 export declare const GENERIC: { literal: string; reason: string }[];

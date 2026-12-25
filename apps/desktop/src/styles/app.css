@@ -1026,6 +1026,7 @@ select.verbatim,
 
 .form-problem {
   color: var(--dw-role-danger);
+  overflow-wrap: anywhere;
 }
 
 .tabs {

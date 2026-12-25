@@ -187,7 +187,7 @@ describe("copy (D6, D7, D9, D12)", () => {
     expect(myQr({ data: undefined, error: null, isError: false })).toEqual({ kind: "loading" });
     expect(myQr({ data: undefined, error: appError("contact.no_username"), isError: true })).toEqual({ kind: "noUsername" });
     expect(myQr({ data: undefined, error: appError("platform.unavailable"), isError: true })).toEqual({ kind: "updating" });
-    expect(myQr({ data: undefined, error: appError("internal", null, "boom"), isError: true })).toEqual({ kind: "failed", text: "boom" });
+    expect(myQr({ data: undefined, error: appError("internal", null, "boom"), isError: true })).toEqual({ kind: "failed", text: "Something went wrong (internal)." });
   });
 
   it("D12 My QR shows no link read for another name than the one it says it shares", () => {
@@ -197,7 +197,7 @@ describe("copy (D6, D7, D9, D12)", () => {
     expect(myQr({ data: link, error: null, isError: false, isFetching: true }, "grace2")).toEqual({ kind: "loading" });
     expect(myQr({ data: link, error: null, isError: false, isFetching: false }, "grace2")).toEqual({ kind: "updating" });
     expect(myQr({ data: link, error: appError("platform.unavailable"), isError: true }, "grace2")).toEqual({ kind: "updating" });
-    expect(myQr({ data: link, error: appError("internal", null, "boom"), isError: true }, "grace2")).toEqual({ kind: "failed", text: "boom" });
+    expect(myQr({ data: link, error: appError("internal", null, "boom"), isError: true }, "grace2")).toEqual({ kind: "failed", text: "Something went wrong (internal)." });
   });
 
   it("D12 My QR drops a cached link once the engine refuses one, and keeps it through other failures", () => {

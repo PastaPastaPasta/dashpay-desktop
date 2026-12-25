@@ -5,6 +5,7 @@
 // mobile parts, dash-qt and Core verbatim for the rest (research 02 §9, the Swift app's
 // `L10n+CoinJoin.swift`).
 
+import { errorMessage } from "../api/errorText";
 import { hasCode } from "../api/backend";
 import type { CoinJoinBalances, CoinJoinLimits, CoinJoinPoolMessage, CoinJoinPoolState, CoinJoinSettings, CoinJoinStatus, CoinJoinStatusCode, LockStateName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
@@ -479,9 +480,9 @@ export function announcement(view: CoinJoinView): string {
   return running || !view.line ? view.title : t("coinjoin.announcement", { title: view.title, line: view.line });
 }
 
-/** What a refused settings write says (D11): the engine's `invalid_argument` names the field. */
+/** What a refused settings write says (D11): why, where the app has words for it. */
 export function settingsFailureText(e: unknown): string {
-  if (hasCode(e, "invalid_argument")) return CoinJoinText.notSaved(e.message);
+  if (hasCode(e, "invalid_argument")) return CoinJoinText.notSaved(errorMessage(e));
   return failureText(e);
 }
 

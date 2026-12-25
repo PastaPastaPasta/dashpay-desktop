@@ -17,7 +17,6 @@ const DATA = [
   /^[1-9A-HJ-NP-Za-km-z]{4}…[1-9A-HJ-NP-Za-km-z]{4}$/,
   /^⁨?[A-Z][a-z]{2} \d{1,2}(, \d{4})?⁩?$/,
   /^—$/,
-  /^fixture: [a-z ]+$/,
 ];
 
 const open = async (page: Page, scenario: string, theme: Theme, lang: string, extra = "") => {

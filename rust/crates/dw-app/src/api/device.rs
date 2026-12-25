@@ -253,11 +253,19 @@ commands! {
     }
 
     /// The renderer's words, in the user's language, for what the shell
-    /// shows outside the web view: the background notifications and the
-    /// launcher shortcuts. Sent at start and when the language changes.
+    /// shows outside the web view: a phone's background notifications and
+    /// launcher shortcuts, a computer's menus and dialogs. Sent at start and
+    /// when the language changes.
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
-        native(state.shell.device(), move |d| d.set_texts(texts)).await
+        #[cfg(desktop)]
+        let root = state.data_root.clone();
+        native(state.shell.device(), move |d| {
+            #[cfg(desktop)]
+            crate::shell::texts::set(&root, texts.native.clone());
+            d.set_texts(texts)
+        })
+        .await
     }
 
     /// Starts the phone's native live QR scanner preview behind the transparent

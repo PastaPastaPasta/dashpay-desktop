@@ -168,6 +168,6 @@ describe("MarketplaceTrade", () => {
     expect(tradeError(appError("platform.broadcast_unknown"))).toBe("This may have gone through. Check the username again before trying again.");
     expect(tradeError(appError("vault.locked"))).toBe("Unlock the wallet and try again.");
     expect(tradeError(appError("invalid_argument"))).toBe("Platform refused this. Check the username and try again.");
-    expect(tradeError(new Error("boom"))).toBe("boom");
+    expect(tradeError(new Error("boom"))).toBe("Something went wrong.");
   });
 });

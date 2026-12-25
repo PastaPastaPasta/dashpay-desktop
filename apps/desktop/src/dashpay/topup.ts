@@ -3,6 +3,7 @@
 // "Credits arrived" (D15). One per wallet, kept while the app runs, so the sheet can close while
 // the call runs and reopen to its result (D14). Every grant goes through U-05's GrantModel.
 
+import { errorMessage } from "../api/errorText";
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import { RESCAN_TEXT } from "../app/rescan";
@@ -205,11 +206,8 @@ export function topUpErrorText(e: unknown, amount: (duffs: number) => string, di
     case "platform.grant_exceeded":
       return t("dashpay.topUp.error.grantExceeded");
     case "invalid_argument": {
-      // The engine's detail, when there is one, is the advice (the 50-coin bound of a payment).
-      const detail = e.message.replace(/^invalid argument:\s*/, "").trim();
-      if (detail === "" || detail === e.code) return t("dashpay.topUp.error.stoppedWith", { code: e.code });
-      const text = detail[0].toUpperCase() + detail.slice(1);
-      return /[.!?]$/.test(text) ? text : `${text}.`;
+      // The advice, where there is some: a payment takes at most 50 coins.
+      return errorMessage(e, t("dashpay.topUp.error.stoppedWith", { code: e.code }));
     }
     default:
       return t("dashpay.topUp.error.stoppedWith", { code: e.code });
