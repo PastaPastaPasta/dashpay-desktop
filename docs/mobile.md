@@ -500,16 +500,19 @@ A Dash Core export (plaintext private keys) is written straight into that
 publishes it there (its staging file is recorded and deleted at the next start
 if left), dw-app reads it into memory and deletes it, and the plugin writes the
 sheet's copy into the same directory, which goes as above. Its report and a
-backup's carry what the sheet can tell (`shared`): on iOS whether an activity
-completed (`true`/`false`); on Android nothing certain (`null`: the chooser
-reports only a picked target, may hear of one late, and never whether the
-target kept the file); `false` on both when the sheet could not be shown. An
+backup's carry what the sheet can tell (`shared`): `true` only for iOS's Save
+to Files, `false` when iOS's sheet was closed, and `null` for the rest: a
+completed Copy, Print, AirDrop or message on iOS, and everything on Android,
+whose chooser reports only a picked target, may hear of one late, and never
+whether the target kept the file. `false` on both when the sheet could not be
+shown. iOS names the activity (`ShareReply` in the plugin); UIKit has no
+constant for Save to Files, and under another name it counts as `null`. An
 export the sheet surely did not send goes back to its choice and leaves no
 copy; one it may have sent shows the line to keep any copy safe. A backup it
-surely did not send says so and can be tried again. Only a backup
-surely sent (`true`) completes the backup reminder on a phone (the file stays
-in the app's backups either way); on Android, where the sheet can't tell, the
-backup's last screen asks whether it was saved: "I saved it" completes the
+surely did not send says so and can be tried again. Only a backup surely saved
+(`true`) completes the backup reminder on a phone (the file stays in the app's
+backups either way); where the sheet can't tell, the backup's last screen asks
+whether it was saved: "I saved it" completes the
 reminder, "Try again" and its × leave it open.
 
 A plaintext key export is shared without copy actions where the platform

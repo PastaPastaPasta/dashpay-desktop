@@ -1,5 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { cameWithoutPhrase, forgetKeepFileRead, noteKeepFileRead, resetKeepFileCache } from "./keepFile";
+import { needsItsKeys } from "./needsItsKeys";
+import { forgetKeepFileRead, noteKeepFileRead, resetKeepFileCache } from "./keepFile";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const A = "a1".repeat(32);
@@ -42,9 +43,9 @@ describe("the wallets whose keep-the-file line was read", () => {
 
   it("only a wallet its phrase does not bring back whole needs its file", () => {
     const wallet = { watchOnly: false, hasMnemonic: true, legacyIssued: false };
-    expect(cameWithoutPhrase(wallet)).toBe(false);
-    expect(cameWithoutPhrase({ ...wallet, hasMnemonic: false })).toBe(true);
-    expect(cameWithoutPhrase({ ...wallet, legacyIssued: true })).toBe(true);
-    expect(cameWithoutPhrase({ watchOnly: true, hasMnemonic: false, legacyIssued: false })).toBe(false);
+    expect(needsItsKeys(wallet)).toBe(false);
+    expect(needsItsKeys({ ...wallet, hasMnemonic: false })).toBe(true);
+    expect(needsItsKeys({ ...wallet, legacyIssued: true })).toBe(true);
+    expect(needsItsKeys({ watchOnly: true, hasMnemonic: false, legacyIssued: false })).toBe(false);
   });
 });

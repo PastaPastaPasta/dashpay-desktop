@@ -138,12 +138,19 @@ export class BackupModel extends Model {
     super();
   }
 
+  #named = 0;
+  /** The time in the next file's name, which tells seconds only: another try within one gets the next. */
+  #nameTime(): Date {
+    this.#named = Math.max(this.now().getTime(), this.#named + 1000);
+    return new Date(this.#named);
+  }
+
   edited() {
     this.error = null;
     this.changed();
   }
 
-  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  /** A phone's share sheet could not tell whether the backup was saved: every way out but iOS's Save to Files. */
   get unsure(): boolean {
     return this.done?.shared === null && device.info.mobile;
   }
@@ -171,7 +178,7 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      const written = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
+      const written = await this.api.backupWallet(walletId, fileName(name, this.#nameTime(), "backup"), passphrase);
       const shared = written.shared;
       // The only copy is the one inside the app, which nobody can take out or restore from.
       if (shared === false) this.error = t("settings.backups.backupNotSaved");

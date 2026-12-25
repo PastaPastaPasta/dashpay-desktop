@@ -13,7 +13,8 @@ import { en } from "../i18n/en";
 import { TRANSLATED } from "../i18n/testing";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
-import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
+import { needsItsKeys } from "../app/needsItsKeys";
+import { RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;

@@ -188,6 +188,34 @@ struct ForegroundReply {
 #[derive(Debug, Deserialize)]
 struct ShareReply {
     outcome: String,
+    /// iOS: the `UIActivity.ActivityType` the user completed.
+    #[serde(default)]
+    activity: Option<String>,
+}
+
+/// iOS's own "Save to Files". UIKit has no constant for it; under another
+/// name a file saved there counts as [`Shared::Sent`].
+const SAVE_TO_FILES: &str = "com.apple.DocumentManagerUICore.SaveToFiles";
+
+impl ShareReply {
+    fn shared(&self) -> Shared {
+        match (self.outcome.as_str(), self.activity.as_deref()) {
+            ("shared", Some(SAVE_TO_FILES)) => Shared::Saved,
+            ("shared", _) => Shared::Sent,
+            _ => Shared::Cancelled,
+        }
+    }
+}
+
+/// How the share sheet closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shared {
+    /// A file is where the user saved it.
+    Saved,
+    /// It went to something the user picked, which may keep it or not: Copy
+    /// and Print count too, and on Android every target.
+    Sent,
+    Cancelled,
 }
 
 /// Whether the user is in the app (the plugin's `presence` event).
@@ -640,10 +668,9 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// The share sheet. `true` when the user picked a target. A file is
-    /// written to the cache's `share/` directory first (the only place the
+    /// The share sheet. A file is written to the cache's `share/` directory first (the only place the
     /// Android file provider serves). The caller deletes that directory.
-    pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<bool> {
+    pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<Shared> {
         let mut path = None;
         let mut mime_type = None;
         let mut holds_keys = false;
@@ -665,7 +692,7 @@ impl<R: Runtime> DwDevice<R> {
                 holds_keys,
             },
         )?;
-        Ok(reply.outcome == "shared")
+        Ok(reply.shared())
     }
 
     /// Runs the native method `method` with `args`.
@@ -748,6 +775,39 @@ mod tests {
             }
         }
         std::fs::remove_dir_all(cache).unwrap();
+    }
+
+    /// Only "Save to Files" says that a file is kept: a completed Copy, Print or message does not.
+    #[test]
+    fn a_completed_share_is_a_saved_file_only_from_save_to_files() {
+        let shared = |reply: &str| {
+            serde_json::from_str::<super::ShareReply>(reply)
+                .unwrap()
+                .shared()
+        };
+        let by = |activity: &str| {
+            shared(&format!(
+                r#"{{"outcome":"shared","activity":"{activity}"}}"#
+            ))
+        };
+        assert_eq!(by(super::SAVE_TO_FILES), super::Shared::Saved);
+        for sent in [
+            "com.apple.UIKit.activity.CopyToPasteboard",
+            "com.apple.UIKit.activity.Print",
+            "com.apple.UIKit.activity.AirDrop",
+            "com.apple.UIKit.activity.Mail",
+            "org.example.notes.share",
+        ] {
+            assert_eq!(by(sent), super::Shared::Sent, "{sent}");
+        }
+        assert_eq!(shared(r#"{"outcome":"shared"}"#), super::Shared::Sent);
+        let closed =
+            r#"{"outcome":"cancelled","activity":"com.apple.DocumentManagerUICore.SaveToFiles"}"#;
+        assert_eq!(shared(closed), super::Shared::Cancelled);
+        assert_eq!(
+            shared(r#"{"outcome":"cancelled"}"#),
+            super::Shared::Cancelled
+        );
     }
 
     #[test]

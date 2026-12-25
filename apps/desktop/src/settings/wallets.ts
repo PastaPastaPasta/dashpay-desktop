@@ -59,9 +59,6 @@ export function removeQuestionKey({ watchOnly, trezor, hasMnemonic, legacyIssued
   return "settings.wallets.removeBackupQuestion" as const;
 }
 
-/** Whether a recovery phrase does not bring all of it back: keys were added, or addresses came from an old Dash Core file. */
-export const needsItsKeys = (w: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">): boolean => !w.watchOnly && (w.hasMnemonic === false || w.legacyIssued === true);
-
 const FUNDED_KEY = {
   "settings.wallets.removeTrezorQuestion": "settings.wallets.removeFundedTrezor",
   "settings.wallets.removeQuestion": "settings.wallets.removeFunded",

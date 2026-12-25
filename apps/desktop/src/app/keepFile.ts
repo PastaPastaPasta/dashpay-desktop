@@ -1,10 +1,9 @@
 // The wallets whose "keep the file" line someone has read and closed. No recovery phrase brings such a wallet
-// back (`cameWithoutPhrase`): on a phone the page that ends its import says so, and Home says it until
+// back (`needsItsKeys`): on a phone the page that ends its import says so, and Home says it until
 // then. What is kept is that it was read, never that it is owed, so an app that ended or locked in the middle
 // of an import owes it too, and a store that loses this says it once more.
 
 import { useSyncExternalStore } from "react";
-import type { WalletSummary } from "../api/generated/types";
 
 const STORAGE_KEY = "dashwallet.keep-file-read";
 
@@ -63,9 +62,6 @@ function subscribe(listener: () => void) {
 
 /** The wallets whose line was read, kept current. */
 export const useKeepFileRead = (): readonly string[] => useSyncExternalStore(subscribe, readIds, () => []);
-
-/** Its recovery phrase does not bring all of this wallet back: it has none, or a file gave it more. */
-export const cameWithoutPhrase = (w: Pick<WalletSummary, "watchOnly" | "hasMnemonic" | "legacyIssued">): boolean => !w.watchOnly && !(w.hasMnemonic && !w.legacyIssued);
 
 /** Tests: drop this page's copy. */
 export function resetKeepFileCache() {

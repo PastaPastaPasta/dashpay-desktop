@@ -1,6 +1,6 @@
 // A phone's share sheet says whether a backup or a Core export went anywhere (`shared`), when it
 // can tell: one that sent nothing neither completes the backup reminder nor shows the export done;
-// one that can't tell (`null` on a phone: Android's chooser) keeps the reminder and shows the
+// one that can't tell (`null` on a phone: anything but iOS's Save to Files) keeps the reminder and shows the
 // export with its cautious line; a computer (`null`) is as before.
 
 import { clearMocks } from "@tauri-apps/api/mocks";
@@ -57,16 +57,15 @@ describe("a backup handed to the share sheet", () => {
 
   it("one that sent it nowhere: nothing is said to be saved, and it can be tried again", async () => {
     fixture.world.settings.shareOutcome = false;
-    let at = AT;
-    const model = new BackupModel(b, () => at);
+    const model = new BackupModel(b, () => AT);
     await model.backup(A, "Main", null, null);
     expect(model.done).toBeNull();
     expect(model.error).toBe("The backup wasn't saved outside the app. Try again and choose where to save it.");
     expect(completed).toEqual([]);
     fixture.world.settings.shareOutcome = true;
-    at = new Date(AT.getTime() + 1000);
+    // Within the same second: its own file.
     await model.backup(A, "Main", null, null);
-    expect([model.error, model.done?.shared]).toEqual([null, true]);
+    expect([model.error, model.done?.shared, model.done?.path.split("/").pop()]).toEqual([null, true, "Main-2026-10-06-09-05-01.dwbackup"]);
     expect(completed).toEqual([A]);
   });
 
