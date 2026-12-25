@@ -192,13 +192,9 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (ctxEnabled && ctxAccount.isPending) ||
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
-    // Only the wallet's keys open the accounts and the orders: without them every read fails, cards or not.
-    ordersSealed:
-      keyless &&
-      ((piggySupported && (piggyAccount.isError || piggyOrders.isError)) ||
-        (ctxEnabled && (ctxAccount.isError || ctxOrders.isError)) ||
-        (bitrefillSupported && (bitrefillAccount.isError || bitrefillOrders.isError)) ||
-        (cardsrelaySupported && (cardsrelayAccount.isError || cardsrelayOrders.isError))),
+    // Only the wallet's keys open the accounts and the orders: without them every read fails, cards or not, and
+    // what was read before can't be opened.
+    ordersSealed: keyless,
     ordersError:
       (piggySignedIn && piggyOrders.isError ? orderMessage(piggyOrders.error, t("giftCards.providerError")) : null) ??
       (ctxSignedIn && ctxOrders.isError ? orderMessage(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
@@ -348,15 +344,15 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
             {t("giftCards.keysFirst")}
           </p>
         )}
-        {c.piggySupported && c.piggyAccount.data && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
+        {c.piggySupported && c.piggyAccount.data && !c.ordersSealed && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
         {c.piggySupported && c.piggyAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.piggyName")} message={companyMessage(c.piggyAccount.error, t("giftCards.providerError"))} fetching={c.piggyAccount.isFetching} retry={() => void c.piggyAccount.refetch()} />
         )}
-        {c.ctxEnabled && c.ctxAccount.data && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
+        {c.ctxEnabled && c.ctxAccount.data && !c.ordersSealed && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
         {c.ctxEnabled && c.ctxAccount.isError && !c.ordersSealed && (
           <AccountReadError name={t("giftCards.ctxName")} message={companyMessage(c.ctxAccount.error, t("giftCards.ctx.providerError"))} fetching={c.ctxAccount.isFetching} retry={() => void c.ctxAccount.refetch()} />
         )}
-        {c.bitrefillSupported && c.bitrefillAccount.data && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
+        {c.bitrefillSupported && c.bitrefillAccount.data && !c.ordersSealed && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
         {c.bitrefillSupported && c.bitrefillAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.bitrefillName")}
@@ -365,7 +361,7 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
             retry={() => void c.bitrefillAccount.refetch()}
           />
         )}
-        {c.cardsrelaySupported && c.cardsrelayAccount.data && <CardsRelayAccountPanel walletId={walletId} status={c.cardsrelayAccount.data} />}
+        {c.cardsrelaySupported && c.cardsrelayAccount.data && !c.ordersSealed && <CardsRelayAccountPanel walletId={walletId} status={c.cardsrelayAccount.data} />}
         {c.cardsrelaySupported && c.cardsrelayAccount.isError && !c.ordersSealed && (
           <AccountReadError
             name={t("giftCards.cardsrelayName")}
@@ -520,7 +516,7 @@ export function MyGiftCards({ wallet, network, onBack, onOtherStore }: { wallet:
       {accounts && <GiftAccountsSheet wallet={wallet} catalog={c} onClose={() => setAccounts(false)} returnFocus={() => accountsButton.current} />}
       <div className={`gift-body${active ? " has-detail" : ""}`}>
         <div className="gift-list-pane">
-          {c.ordersLoading && c.orders.length === 0 && <LoadingState testId="gift-orders-loading" text={t("giftCards.loadingOrder")} />}
+          {c.ordersLoading && !c.ordersSealed && c.orders.length === 0 && <LoadingState testId="gift-orders-loading" text={t("giftCards.loadingOrder")} />}
           {c.ordersSealed ? (
             <p className="field-hint" role="status" data-testid="gift-orders-sealed">
               {t("giftCards.keysFirst")}

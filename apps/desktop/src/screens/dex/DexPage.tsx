@@ -408,7 +408,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
   const keyless = useKeyless(walletId);
-  const sealed = keyless && ordersQuery.isError;
+  const sealed = keyless && (ordersQuery.isError || orders.length > 0);
 
   useEffect(() => {
     if (!dexPrefill) return;
@@ -714,8 +714,8 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         </div>
       )}
 
-      {/* The wallet's keys sealed them: the read fails only where there are some. Those read before it lost them
-          can't be opened either. A swap to Dash is saved under those keys too: Buy waits for them. */}
+      {/* The wallet's keys sealed them: the read fails only where there are some, and those read before it lost them
+          can't be opened. A swap to Dash is saved under those keys too: Buy waits for them. */}
       {keyless && (
         <p className="field-hint" role="status" data-testid="dex-orders-sealed">
           {t(sealed ? "dex.portal.keysFirst" : "home.keysFirst")}

@@ -347,65 +347,96 @@ pub(crate) fn replaced_copies(dir: &Path) -> u32 {
     })
 }
 
-/// Deletes every replaced copy, then fsyncs the directory. It stops at one that
-/// can't be deleted.
-fn remove_replaced_copies(dir: &Path) -> Result<(), VaultError> {
-    let entries = match std::fs::read_dir(dir) {
-        Ok(entries) => entries,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(()),
-        Err(e) => return Err(e.into()),
-    };
-    for entry in entries {
-        let entry = entry?;
-        if entry
-            .file_name()
-            .to_string_lossy()
-            .starts_with(REPLACED_PREFIX)
-        {
-            std::fs::remove_file(entry.path())?;
-        }
-    }
-    Ok(sync_dir(dir)?)
-}
-
-/// The vault file's name while a wipe deletes the replaced copies.
+/// The vault file's name while a wipe is under way.
 const WIPING_NAME: &str = "vault.dwv.wiping";
 
-/// [`remove_all`] and [`remove_replaced_copies`]. The vault file is moved out of
-/// the way first, and back when a copy can't be deleted: no copy goes while the
-/// vault can't, and a wipe that failed has a vault to be tried again on. One that
-/// stops in between is finished at the next start ([`finish_wipe`]).
-pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
-    let (vault, aside) = (file_path(dir), dir.join(WIPING_NAME));
-    let moved = match std::fs::rename(&vault, &aside) {
-        Ok(()) => true,
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => false,
-        Err(e) => return Err(e.into()),
+/// Prefix of a replaced copy's name while a wipe is under way.
+const WIPING_PREFIX: &str = "vault.dwv.wiping-";
+
+/// The files in `dir` whose names start with `prefix`, with the rest of each name.
+fn named(dir: &Path, prefix: &str) -> std::io::Result<Vec<(PathBuf, String)>> {
+    let entries = match std::fs::read_dir(dir) {
+        Ok(entries) => entries,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(Vec::new()),
+        Err(e) => return Err(e),
     };
-    if let Err(e) = sync_dir(dir)
-        .map_err(VaultError::from)
-        .and_then(|()| remove_replaced_copies(dir))
-    {
-        if moved && let Err(back) = std::fs::rename(&aside, &vault).and_then(|()| sync_dir(dir)) {
-            tracing::warn!(error = %back, "the vault file did not go back after a wipe that failed");
+    let mut found = Vec::new();
+    for entry in entries {
+        let entry = entry?;
+        if let Some(rest) = entry.file_name().to_string_lossy().strip_prefix(prefix) {
+            found.push((entry.path(), rest.to_owned()));
         }
-        return Err(e);
     }
-    remove_if_there(&aside)?;
-    remove_all(dir)
+    Ok(found)
 }
 
-/// Finishes a wipe that stopped after its vault was moved out of the way. Where
-/// there is a vault again, the copies may be its own: they stay.
+/// [`remove_all`], and the replaced copies too. Everything is moved out of the way
+/// first: until that is on disk nothing is deleted, and a failure moves it all
+/// back. From then on the wipe holds: what can't be deleted now goes at the next
+/// start ([`finish_wipe`]), as when the app ends in between.
+pub(crate) fn remove_all_and_copies(dir: &Path) -> Result<(), VaultError> {
+    let mut moved = Vec::new();
+    if let Err(e) = set_aside(dir, &mut moved) {
+        for (from, to) in moved.iter().rev() {
+            if let Err(back) = std::fs::rename(to, from) {
+                tracing::warn!(error = %back, "a file did not go back after a wipe that failed");
+            }
+        }
+        if let Err(back) = sync_dir(dir) {
+            tracing::warn!(error = %back, "the vault folder was not synced after a wipe that failed");
+        }
+        return Err(e.into());
+    }
+    if let Err(e) = finish_wipe(dir) {
+        tracing::warn!(error = %e, "a wipe is finished at the next start");
+    }
+    Ok(())
+}
+
+/// The wipe's moves, each noted in `moved` as (from, to), and their fsync.
+fn set_aside(dir: &Path, moved: &mut Vec<(PathBuf, PathBuf)>) -> std::io::Result<()> {
+    let mut moves = vec![(file_path(dir), dir.join(WIPING_NAME))];
+    for (copy, rest) in named(dir, REPLACED_PREFIX)? {
+        moves.push((copy, dir.join(format!("{WIPING_PREFIX}{rest}"))));
+    }
+    for (from, to) in moves {
+        match std::fs::rename(&from, &to) {
+            Ok(()) => moved.push((from, to)),
+            Err(e) if e.kind() == std::io::ErrorKind::NotFound => {}
+            Err(e) => return Err(e),
+        }
+    }
+    #[cfg(all(debug_assertions, any(test, feature = "fault-inject")))]
+    if crate::fault::take(dir, crate::fault::Fault::WipeSync) {
+        return Err(std::io::Error::other("injected sync failure"));
+    }
+    sync_dir(dir)
+}
+
+/// Deletes what a wipe moved out of the way, where one began. Where there is a
+/// vault again, the copies under their own names may be its own: they stay. What
+/// can't be deleted is the error, after the rest was tried.
 pub(crate) fn finish_wipe(dir: &Path) -> Result<(), VaultError> {
     let aside = dir.join(WIPING_NAME);
-    if !aside.try_exists()? {
+    let mut files = named(dir, WIPING_PREFIX)?;
+    if files.is_empty() && !aside.try_exists()? {
         return Ok(());
     }
     if !file_path(dir).try_exists()? {
-        remove_replaced_copies(dir)?;
+        files.extend(named(dir, REPLACED_PREFIX)?);
+        files.push((dir.join(TMP_NAME), String::new()));
     }
-    remove_if_there(&aside)?;
+    let mut failed = None;
+    for (file, _) in files {
+        if let Err(e) = remove_if_there(&file) {
+            failed = Some(e);
+        }
+    }
+    // The mark goes last.
+    match failed {
+        Some(e) => return Err(e.into()),
+        None => remove_if_there(&aside)?,
+    }
     Ok(sync_dir(dir)?)
 }
 
@@ -442,5 +473,28 @@ mod tests {
         assert!(read(dir.path()).unwrap().is_none());
         std::fs::write(file_path(dir.path()), b"{not json").unwrap();
         assert!(matches!(read(dir.path()), Err(VaultError::Corrupt(_))));
+    }
+
+    #[test]
+    fn a_wipe_whose_moves_are_not_on_disk_puts_everything_back() {
+        let dir = tempfile::tempdir().unwrap();
+        let dir = dir.path();
+        let names = || {
+            let mut names: Vec<_> = named(dir, "").unwrap().into_iter().map(|f| f.1).collect();
+            names.sort();
+            names
+        };
+        let before = ["vault.dwv", "vault.dwv.replaced-1", "vault.dwv.replaced-2"];
+        for name in before {
+            std::fs::write(dir.join(name), name).unwrap();
+        }
+        crate::fault::arm(dir, crate::fault::Fault::WipeSync);
+        assert!(remove_all_and_copies(dir).is_err());
+        assert_eq!(names(), before);
+        for name in before {
+            assert_eq!(std::fs::read(dir.join(name)).unwrap(), name.as_bytes());
+        }
+        remove_all_and_copies(dir).unwrap();
+        assert!(names().is_empty());
     }
 }

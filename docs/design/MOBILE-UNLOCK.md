@@ -891,9 +891,10 @@ and fails when one is added without a decision.
 masternode key added by hand is one). A forgotten PIN on it has no phrase to restore with: the app says
 to install it again.
 
-**Wipe** on a phone deletes the kept copies too, last and only once its credential is right: what fails
-before that leaves them, and one that can't be deleted leaves the vault, so the wipe can be tried again. A
-wipe the app ended in the middle of is finished at the next start. The app has no way to open a copy on a phone. A
+**Wipe** on a phone deletes the kept copies too, once its credential is right. It first moves the vault and
+the copies out of the way (`vault.dwv.wiping`, `vault.dwv.wiping-<time>`). A failure up to there puts them all
+back, so the wipe can be tried again and no copy is lost. Only then are they deleted; what can't be, or is left
+when the app ends in between, goes at the next start. Where a vault was made meanwhile, it and its own copies stay. The app has no way to open a copy on a phone. A
 computer keeps its copies, which open with their old passphrase.
 
 ### Flows

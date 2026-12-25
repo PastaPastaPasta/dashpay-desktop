@@ -13,6 +13,9 @@ pub enum Fault {
     KeepCopy,
     /// The directory's fsync after that copy, before anything else is written.
     KeepCopySync,
+    /// The directory's fsync after a wipe moved everything aside, before anything
+    /// is deleted.
+    WipeSync,
     /// The directory's fsync after the rename (the file is on disk, the
     /// vault's memory still has the old one).
     DirSync,

@@ -4059,11 +4059,11 @@ impl Vault {
 
     /// [`Self::destroy`] with the copies kept of replaced vault files
     /// ([`VaultStatus::replaced_vault_copies`]). Each may hold the only copy
-    /// of a wallet's seed: only a wipe on a phone asks for this. They go last,
-    /// once nothing else can fail any more: until then a failure leaves them,
-    /// and a copy that can't be deleted leaves the vault, so the wipe can be
-    /// tried again. One that stopped in between is finished when the vault is
-    /// opened next.
+    /// of a wallet's seed: only a wipe on a phone asks for this. An error means
+    /// that all of them are still there, and the vault too, so the wipe can be
+    /// tried again: they are deleted only once nothing else can fail. What can't
+    /// be deleted then, or is left when the app ends in between, goes when the
+    /// vault is opened next.
     pub fn destroy_with_copies(
         &self,
         credential: Credential<'_>,
