@@ -162,6 +162,46 @@ mod tests {
         assert!(v.old_copies_follow(true).is_some_and(|salt| salt != first));
     }
 
+    /// The vault a start over kept aside is the only copy of the wallets' keys: it stays, also once the
+    /// user sets a passphrase and every wallet is back.
+    #[test]
+    fn a_vault_a_start_over_kept_stays() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, id) = two_wallets(dir.path());
+        let secret = mnemonic::derive_secret(PHRASE, b"", false).unwrap();
+        v.lock();
+        assert_eq!(v.start_over(b"a secret").unwrap().len(), 2);
+        assert_eq!(v.old_copies_follow(true), None);
+        v.apply_passphrase_change(
+            v.check_passphrase_change(b"a secret", NEW)
+                .unwrap()
+                .copies_follow(),
+        )
+        .unwrap();
+        for wallet in [&id, &[2; 32]] {
+            v.store_wallet_secret(wallet, &secret).unwrap();
+        }
+        assert_eq!(file::replaced_copies(&dir.path().join("vault")), 1);
+    }
+
+    /// The kept copy's name could not be made durable: the start over stops, and the old vault still
+    /// opens.
+    #[test]
+    fn a_start_over_whose_copy_is_not_durable_replaces_nothing() {
+        let dir = tempfile::tempdir().unwrap();
+        let (v, _) = two_wallets(dir.path());
+        let vault = dir.path().join("vault");
+        let file = file::file_path(&vault);
+        v.lock();
+        let before = std::fs::read(&file).unwrap();
+        crate::fault::arm(&vault, crate::fault::Fault::KeepCopySync);
+        v.start_over(b"a secret").unwrap_err();
+        assert_eq!(std::fs::read(&file).unwrap(), before);
+        assert_eq!(file::replaced_copies(&vault), 1);
+        assert_eq!(v.start_over(b"a secret").unwrap().len(), 2);
+        assert_eq!(file::replaced_copies(&vault), 2);
+    }
+
     /// A vault file from before the mark does not say whether its passphrase
     /// is one the user types: the caller does. Other writes keep it unsaid;
     /// the next passphrase says.

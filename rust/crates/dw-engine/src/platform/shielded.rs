@@ -246,7 +246,7 @@ pub enum ShieldState {
     /// The apply may have executed, unproved: Platform answered that the
     /// lock is already consumed (any node can say it), or the apply failed
     /// after its transition was signed. The lock stays pending
-    /// (`consumption_unknown`, "Checking") until a proved apply
+    /// (`consumption_unknown`, "Checking") until Platform's proof
     /// (`resume_shield`, "Check again"); it blocks no new shield.
     ConsumptionUnknown,
 }
@@ -314,9 +314,14 @@ pub struct PendingShield {
     /// The lock may already be applied ("Checking"): Platform said so
     /// without proof, an apply failed after signing, or a restore read it
     /// back from the chain. Its amount may already be in the shielded
-    /// balance, unconfirmed. `resume_shield` checks again; only a proved
-    /// apply clears it. It blocks no new shield.
+    /// balance, unconfirmed. `resume_shield` checks again; only
+    /// Platform's proof clears it. It blocks no new shield.
     pub consumption_unknown: bool,
+    /// A payment to `recipient` whose lock Platform proved used, a whole scan
+    /// showing nothing of its arrival (`shield_used.rs`). Not a sign that it
+    /// failed: only the recipient can say.
+    #[serde(default)]
+    pub used: bool,
 }
 
 /// Who a payment to a Shielded address paid, as Send named them: the DashPay
@@ -722,6 +727,9 @@ impl DashPay {
             if status.ready {
                 session.hub.note_shielded_ready(wallet);
             }
+            if status.pending_shields.iter().any(|p| p.proved) {
+                super::shield_used::start(&session, wallet);
+            }
             pool::marked_status(&session, wallet, status).await
         })
         .await
@@ -938,7 +946,8 @@ impl DashPay {
     /// Applies the pending Core → Shielded lock `txid` (`pending_shields`)
     /// again, its consumption known or not ("Check again"): the same
     /// outpoint, with any proof the library derives for it, never a new
-    /// lock, new funding or other coins; only a proved apply settles it.
+    /// lock, new funding or other coins; only Platform's proof settles it
+    /// (`shield_used.rs`).
     pub async fn resume_shield(
         &self,
         txid: String,

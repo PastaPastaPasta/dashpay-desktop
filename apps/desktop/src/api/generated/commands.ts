@@ -200,6 +200,7 @@ import type {
   NodeSummary,
   NodeWarning,
   NotificationPermission,
+  OldIdentityCheck,
   OpenedFile,
   OpenedNetwork,
   OutPoint,
@@ -951,6 +952,8 @@ export function recoverWithMnemonic(walletId: string, mnemonic: string, bip39Pas
  * Deletes the vault once it holds no secrets (`vault.not_empty`): the
  * last step of "Delete All" after every wallet was removed. The
  * credential must be the passphrase on an encrypted vault. Idempotent.
+ * On a phone the kept copies of earlier vaults go too: the app has no way
+ * to open one there.
  */
 export function destroyVault(credential: CredentialSpec): Promise<LockStatus> {
   return invoke<LockStatus>("destroy_vault", { credential });
@@ -1149,6 +1152,21 @@ export function deviceToPin(newPin: string, prompt: DevicePrompt): Promise<Devic
  */
 export function recoverWithPin(walletId: string, mnemonic: string, bip39Passphrase: string, pin: string): Promise<VaultRecovery> {
   return invoke<VaultRecovery>("recover_with_pin", { walletId, mnemonic, bip39Passphrase, pin });
+}
+
+/**
+ * Start over: the phone lost a PIN wallet's key and no phrase in the
+ * vault is backed up (`startOverDue` in the status). The vault gives way
+ * to an empty one under a new secret sealed under `pin`, and the old file
+ * is kept aside; every wallet is listed in the result and watch-only
+ * until its file, keys or phrase is imported. `app.pin_required` while
+ * the wallet still opens, `app.restore_needed` wherever it can't be told
+ * that the phone lost the key. The phone's own lock is asked first (one
+ * system prompt); without one it is `app.device_unlock_unavailable`. The
+ * vault file changes only when the new one is in place.
+ */
+export function startOverWithPin(pin: string, prompt: DevicePrompt): Promise<VaultRecovery> {
+  return invoke<VaultRecovery>("start_over_with_pin", { pin, prompt });
 }
 
 /**
@@ -2642,6 +2660,22 @@ export function marketplacePurchase(walletId: string, identity: string, name: st
  */
 export function marketplaceTransfer(walletId: string, identity: string, name: string, recipient: string, grant: string): Promise<MarketplaceName> {
   return invoke<MarketplaceName>("marketplace_transfer", { walletId, identity, name, recipient, grant });
+}
+
+/**
+ * What a private key of another identity can do for that identity's
+ * usernames. The key is a secret: used for this call, never stored.
+ */
+export function oldIdentityCheck(walletId: string, identity: string, key: string): Promise<OldIdentityCheck> {
+  return invoke<OldIdentityCheck>("old_identity_check", { walletId, identity, key });
+}
+
+/**
+ * Moves a username to this wallet's `identity` from `from`, the identity
+ * the check named, signed with a private key of it.
+ */
+export function oldIdentityTransfer(walletId: string, identity: string, from: string, name: string, key: string): Promise<null> {
+  return invoke<null>("old_identity_transfer", { walletId, identity, from, name, key });
 }
 
 /**
@@ -5770,6 +5804,7 @@ export type CommandArgs = {
   passphrase_to_pin: { passphrase: string; newPin: string };
   device_to_pin: { newPin: string; prompt: DevicePrompt };
   recover_with_pin: { walletId: string; mnemonic: string; bip39Passphrase: string; pin: string };
+  start_over_with_pin: { pin: string; prompt: DevicePrompt };
   set_pin_biometric: { pin: string; on: boolean; prompt: DevicePrompt };
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
@@ -5958,6 +5993,8 @@ export type CommandArgs = {
   marketplace_delist: { walletId: string; identity: string; name: string; grant: string };
   marketplace_purchase: { walletId: string; identity: string; name: string; expectedPrice: string; grant: string };
   marketplace_transfer: { walletId: string; identity: string; name: string; recipient: string; grant: string };
+  old_identity_check: { walletId: string; identity: string; key: string };
+  old_identity_transfer: { walletId: string; identity: string; from: string; name: string; key: string };
   credits_cost_table: { walletId: string };
   credits_top_up_quote: { walletId: string; identity: string; duffs: number };
   credits_top_up: { walletId: string; identity: string; duffs: number; grant: string };
@@ -6413,6 +6450,7 @@ export type CommandResults = {
   passphrase_to_pin: LockStatus;
   device_to_pin: DeviceUnlockStatus | null;
   recover_with_pin: VaultRecovery;
+  start_over_with_pin: VaultRecovery;
   set_pin_biometric: DeviceUnlockStatus;
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
@@ -6601,6 +6639,8 @@ export type CommandResults = {
   marketplace_delist: MarketplaceName;
   marketplace_purchase: MarketplaceName;
   marketplace_transfer: MarketplaceName;
+  old_identity_check: OldIdentityCheck;
+  old_identity_transfer: null;
   credits_cost_table: CostTable;
   credits_top_up_quote: TopUpQuote;
   credits_top_up: TopUpOutcome;
@@ -7058,6 +7098,7 @@ export const COMMANDS: Record<CommandName, string> = {
   passphrase_to_pin: "vault",
   device_to_pin: "vault",
   recover_with_pin: "vault",
+  start_over_with_pin: "vault",
   set_pin_biometric: "vault",
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
@@ -7246,6 +7287,8 @@ export const COMMANDS: Record<CommandName, string> = {
   marketplace_delist: "identity",
   marketplace_purchase: "identity",
   marketplace_transfer: "identity",
+  old_identity_check: "identity",
+  old_identity_transfer: "identity",
   credits_cost_table: "identity",
   credits_top_up_quote: "identity",
   credits_top_up: "identity",
@@ -8087,6 +8130,7 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "check_mnemonic",
   "recover_with_mnemonic",
   "recover_with_pin",
+  "start_over_with_pin",
   "recover_with_device",
   "forget_picked_file",
   "drop_phrase_check",

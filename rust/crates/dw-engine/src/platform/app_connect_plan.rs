@@ -497,8 +497,8 @@ fn token_display_from_config(cfg: &TokenConfiguration) -> TokenDisplayFacts {
         .get("en")
         .or_else(|| localizations.values().next());
     TokenDisplayFacts {
-        singular: loc.and_then(|l| dw_uri::text::clean_untrusted_text(l.singular_form())),
-        plural: loc.and_then(|l| dw_uri::text::clean_untrusted_text(l.plural_form())),
+        singular: loc.and_then(|l| dw_uri::text::quotable_name(l.singular_form())),
+        plural: loc.and_then(|l| dw_uri::text::quotable_name(l.plural_form())),
         decimals: conventions.decimals(),
     }
 }

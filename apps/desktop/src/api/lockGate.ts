@@ -88,6 +88,18 @@ export function subscribeWalletGate(l: () => void): () => void {
   return () => void listeners.delete(l);
 }
 
+/** Settles while the wallet is unlocked: at once, or with the next unlock. */
+export function whenUnlocked(): Promise<void> {
+  return new Promise((settle) => {
+    if (!closed) return settle();
+    const stop = subscribeWalletGate(() => {
+      if (closed) return;
+      stop();
+      settle();
+    });
+  });
+}
+
 export const useWalletGateClosed = (): boolean => useSyncExternalStore(subscribeWalletGate, walletGateClosed);
 
 /** The vault locked: the gate closes at once, before anything is invalidated or read again. A
@@ -250,6 +262,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "dispatchStatus",
   "checkMnemonic",
   "recoverWithMnemonic",
+  // A phone lost the key: an empty vault takes the place of one nothing opens. Returns no secret.
+  "startOver",
   // The wallets' ids and names: Forgot passphrase's choice, and the wallet a tapped notification names.
   "walletNames",
   "takeLinks",

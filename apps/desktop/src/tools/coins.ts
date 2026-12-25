@@ -8,7 +8,7 @@ import type { CoinSelectionSummary, Utxo } from "../api/generated/types";
 import { format, type Unit } from "../format/amount";
 import { t } from "../i18n";
 import { failureText, Model } from "../onboarding/model";
-import { bulkSelectable, DEFAULT_TARGET_BLOCKS, notSelectable, outpointKey, outpointOf } from "../screens/pay/model";
+import { bulkSelectable, DEFAULT_TARGET_BLOCKS, notPayable, notSelectable, outpointKey, outpointOf } from "../screens/pay/model";
 
 export type CoinColumn = "amount" | "label" | "address" | "rounds" | "date" | "confirmations";
 export type CoinSortColumn = CoinColumn | "party" | "status";
@@ -39,8 +39,9 @@ export const CoinText = {
 
 export const coinLabel = (u: Utxo) => (u.isChange ? CoinText.change : (u.label ?? ""));
 
-export function coinStatus(u: Utxo): string {
-  const why = notSelectable(u);
+/** `paying`: in the list a payment chooses from. */
+export function coinStatus(u: Utxo, paying = false): string {
+  const why = paying ? notPayable(u) : notSelectable(u);
   if (why !== null) return why;
   if (u.receivedUnconfirmed) return t("components.coins.notLocked.short");
   return u.coinjoinRounds !== null ? t("components.coins.mixingRounds", { count: u.coinjoinRounds }) : u.isChange ? t("components.coins.change") : "";
@@ -57,7 +58,7 @@ const VALUE: Record<CoinSortColumn, (u: Utxo) => number | string> = {
   date: (u) => u.timestamp ?? Number.MAX_SAFE_INTEGER,
   confirmations: (u) => u.confirmations,
   party: (u) => u.label || u.address,
-  status: coinStatus,
+  status: (u) => coinStatus(u),
 };
 
 export interface CoinSort {
@@ -68,8 +69,8 @@ export interface CoinSort {
 /** dash-qt's default: largest first. */
 export const DEFAULT_SORT: CoinSort = { column: "amount", ascending: false };
 
-export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort): Utxo[] {
-  const v = VALUE[column];
+export function sortCoins(coins: Utxo[], { column, ascending }: CoinSort, paying = false): Utxo[] {
+  const v = paying && column === "status" ? (u: Utxo) => coinStatus(u, true) : VALUE[column];
   return coins.toSorted((a, b) => {
     const x = v(a);
     const y = v(b);

@@ -1699,7 +1699,13 @@ pinUnknown: boolean,
  * recovery phrase was never backed up: a new PIN can be set now
  * (`replaceLostPin`), and after the next lock nothing opens it.
  */
-newPinDue?: boolean, };
+newPinDue?: boolean,
+/**
+ * The wallet is locked, the phone lost its PIN's key, and no recovery
+ * phrase in it is backed up: the vault can give way to an empty one
+ * (`startOverWithPin`).
+ */
+startOverDue?: boolean, };
 
 export type DexAsset = {
 /**
@@ -3340,6 +3346,11 @@ export type NoticeCodeName = "platformContextUnavailable" | "spvError" | "unclea
 export type NotificationPermission = "granted" | "denied" | "prompt";
 
 /**
+ * What a pasted private key of another identity can do for its usernames.
+ */
+export type OldIdentityCheck = { "kind": "notAKey" } | { "kind": "wrongNetwork" } | { "kind": "noIdentity" } | { "kind": "sameIdentity" } | { "kind": "masterKey", identity: string, } | { "kind": "keyCannotSign", identity: string, } | { "kind": "noUsernames", identity: string, } | { "kind": "ready", identity: string, names: Array<string>, };
+
+/**
  * What a tapped OS notification is about (`shell::notices`), as the bell
  * opens it: a wallet's transaction, or a contact's pane.
  */
@@ -3560,10 +3571,15 @@ pendingDispatch?: PendingDispatch,
  * The lock may already be applied ("Checking": Platform said so
  * unproved, an apply failed after signing, or a restore read it back);
  * its amount may already be in the shielded balance. `resumeShield`
- * checks again; only a proved apply clears it. It blocks no new
+ * checks again; only Platform's proof clears it. It blocks no new
  * shield.
  */
-consumptionUnknown: boolean, };
+consumptionUnknown: boolean,
+/**
+ * A payment to `recipient` whose Dash was used on Platform, with nothing
+ * that shows the recipient was paid: only they can say.
+ */
+used?: boolean, };
 
 /**
  * A top-up lock of the wallet that Platform has not taken yet.
@@ -6730,6 +6746,11 @@ coinjoinDenominated: boolean,
  * Completed mixing rounds; `null` when not denominated or unknown.
  */
 coinjoinRounds: number | null,
+/**
+ * On the CoinJoin account: a payment from coins picked by hand refuses
+ * it. It takes a denomination that is on an ordinary account.
+ */
+coinjoinAccount: boolean,
 /**
  * Spendable now: mature, not locked or reserved, keys available.
  */

@@ -9,7 +9,7 @@ import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, Registr
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
-import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
+import { keys, mainIdentityOf, mainSummaryOf, useBackend, useKeyless, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
@@ -401,6 +401,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
   const registration = useStatusRegistration(walletId, effective);
   const instant = useInstantInputs(walletId, effective);
   const lock = useLockStatus().data;
+  const keyless = useKeyless(walletId);
   const display = useDisplay(network);
   const discreet = useUi((s) => s.discreet);
   const summary = mainSummaryOf(identities, main);
@@ -426,6 +427,7 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
       instant,
+      keyless,
     },
     retry: () => void status.refetch(),
   };

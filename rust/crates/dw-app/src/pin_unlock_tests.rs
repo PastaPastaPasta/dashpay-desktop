@@ -14,6 +14,7 @@ use crate::device_unlock::fake::{FakeStore, HELD, Outcome};
 use crate::device_unlock::{
     DeviceKeyState, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, PinMark, PinProbe,
 };
+use crate::device_unlock_tests::promptly;
 use crate::ipc_tests::Demo;
 use crate::pin_unlock::{
     self, AttemptRecord, BootClock, BootInstant, Cap, MARK_LEN, OpenError, PIN_MAX_ATTEMPTS,
@@ -1034,10 +1035,12 @@ fn back_up(demo: &Demo, wallet: &str, mnemonic: &str) {
 }
 
 fn unlock_pin(demo: &Demo, pin: &str) -> Result<Value, Value> {
-    demo.call(
-        "unlock_with_pin",
-        json!({ "pin": pin, "mixingOnly": false }),
-    )
+    demo.call("unlock_with_pin", by_pin(pin))
+}
+
+/// What an unlock with `pin` is asked with.
+fn by_pin(pin: &str) -> Value {
+    json!({ "pin": pin, "mixingOnly": false })
 }
 
 fn code(e: &Value) -> &str {
@@ -3768,11 +3771,9 @@ fn a_probe_of_a_replaced_store_keeps_nothing() {
 fn a_probe_that_never_answers_holds_no_request() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());
     let demo = phone(&store, &clock);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let ask = || {
-        let answer = promptly("the probe", || {
-            demo.ok("device_unlock_pin_probe", json!({}))
-        });
+        let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
         assert_eq!(answer["pinUnknown"], true, "{answer}");
     };
     ask();
@@ -4363,17 +4364,6 @@ fn a_pin_unlock_opens_the_allowance_and_an_approval_over_it_leaves_it_as_it_was(
     demo.ok("authorize", spend(1_000, json!({ "kind": "unencrypted" })));
 }
 
-/// Runs `f`, which must answer in 60 s: a step slowed by load, never one queued behind a held
-/// probe, which holds its worker for [`HELD`].
-fn promptly<T>(what: &str, f: impl FnOnce() -> T) -> T {
-    const BOUND: Duration = Duration::from_secs(60);
-    const { assert!(BOUND.as_secs() * 4 < HELD.as_secs()) };
-    let at = Instant::now();
-    let out = f();
-    assert!(at.elapsed() < BOUND, "{what} took {:?}", at.elapsed());
-    out
-}
-
 /// A launch of a PIN wallet on a phone whose store would hold a probe that never returns (a wedged
 /// secure store, every call on one worker as Android's and iOS's are): the lock screen's status
 /// answers with the pad's data, no call waits on the store's worker, no probe is written, and the
@@ -4386,15 +4376,15 @@ fn a_pin_wallets_launch_never_waits_on_a_probe() {
         .state::<AppState>()
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let probes = store.probe_count();
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["pin"], &status["keyLost"]),
         (&json!(true), &json!(false)),
         "{status}"
     );
-    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    let unlocked = promptly(&demo, &held, "unlock_with_pin", by_pin(PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     assert_eq!(
         store.main_slow_waits(),
@@ -4423,15 +4413,13 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
         .state::<AppState>()
         .device
         .install(Arc::clone(&store) as Arc<dyn crate::device_unlock::DeviceSecretStore>);
-    let _held = store.hold_probes();
+    let held = store.hold_probes();
     let probes = store.probe_count();
-    let answer = promptly("Forgot's probe", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     eventually(|| store.probe_held());
     let still_held = |what: &str| assert!(store.probe_held(), "the probe was released by {what}");
-    let status = promptly("the status", || demo.ok("device_unlock_status", json!({})));
+    let status = promptly(&demo, &held, "device_unlock_status", json!({})).unwrap();
     assert_eq!(
         (&status["pin"], &status["biometricUnlock"]),
         (&json!(true), &json!(true)),
@@ -4439,23 +4427,22 @@ fn a_wedged_probe_from_forgot_holds_up_no_pin_attempt_or_prompt() {
     );
     still_held("the status");
     let wrong = if PIN == "000000" { "111111" } else { "000000" };
-    promptly("a wrong PIN", || unlock_pin(&demo, wrong)).expect_err("a wrong PIN");
+    promptly(&demo, &held, "unlock_with_pin", by_pin(wrong)).expect_err("a wrong PIN");
     still_held("a wrong PIN");
-    let unlocked = promptly("the biometric prompt", || {
-        demo.ok(
-            "unlock_with_biometrics",
-            json!({ "mixingOnly": false, "prompt": prompt() }),
-        )
-    });
+    let unlocked = promptly(
+        &demo,
+        &held,
+        "unlock_with_biometrics",
+        json!({ "mixingOnly": false, "prompt": prompt() }),
+    )
+    .unwrap();
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     still_held("the biometric prompt");
     demo.ok("lock", json!({}));
-    let unlocked = promptly("the PIN", || unlock_pin(&demo, PIN)).expect("unlocked");
+    let unlocked = promptly(&demo, &held, "unlock_with_pin", by_pin(PIN)).expect("unlocked");
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
     still_held("the PIN");
-    let answer = promptly("Forgot's probe again", || {
-        demo.ok("device_unlock_pin_probe", json!({}))
-    });
+    let answer = promptly(&demo, &held, "device_unlock_pin_probe", json!({})).unwrap();
     assert_eq!(answer["pinUnknown"], true, "{answer}");
     still_held("the second request");
     assert_eq!(
@@ -4576,9 +4563,7 @@ fn a_last_wrong_pin_that_waited_keeps_the_key_of_a_wallet_added_meanwhile() {
         let last = s.spawn(|| reveal_grant(call, &wallet, OTHER));
         // Long enough for an attempt that does not wait to read its limit.
         std::thread::sleep(Duration::from_millis(500));
-        promptly("a new wallet", || {
-            demo.ok("create_wallet", json!({ "wordCount": 12 }))
-        });
+        promptly(&demo, &open, "create_wallet", json!({ "wordCount": 12 })).unwrap();
         assert!(!last.is_finished(), "the attempt waits for the prompt");
         drop(open);
         prompted.join().unwrap().unwrap();
@@ -5447,6 +5432,10 @@ fn locked_after_a_failed_way_back_the_key_reads_as_lost() {
         (&json!(true), &json!(true), &Value::Null),
         "{status}"
     );
+    // What became of the key can't be told from here: nothing gives way to an empty vault.
+    assert!(!start_over_due(&demo));
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.restore_needed", "{e}");
 }
 
 /// An index that can't be read leaves the phrase only. A restore that then fails, and can't put that
@@ -6014,4 +6003,454 @@ fn a_wallet_added_during_the_last_wrong_pin_waits_for_it_and_is_refused() {
         demo.ok("list_wallets", json!({})).as_array().unwrap().len(),
         1
     );
+}
+
+fn start_over(
+    call: impl Fn(&str, Value) -> Result<Value, Value>,
+    pin: &str,
+) -> Result<Value, Value> {
+    call(
+        "start_over_with_pin",
+        json!({ "pin": pin, "prompt": prompt() }),
+    )
+}
+
+fn start_over_due(demo: &Demo) -> bool {
+    demo.ok("device_unlock_status", json!({}))["startOverDue"] == json!(true)
+}
+
+fn vault_file(demo: &Demo) -> Vec<u8> {
+    let vault = session_dir(demo).join(dw_vault::VAULT_DIR);
+    std::fs::read(vault.join("vault.dwv")).unwrap()
+}
+
+/// The copies kept of replaced vaults.
+fn kept_vaults(demo: &Demo) -> Vec<Vec<u8>> {
+    let vault = session_dir(demo).join(dw_vault::VAULT_DIR);
+    (std::fs::read_dir(vault).unwrap().map(Result::unwrap))
+        .filter(|e| {
+            let name = e.file_name();
+            name.to_string_lossy().starts_with("vault.dwv.replaced-")
+        })
+        .map(|e| std::fs::read(e.path()).unwrap())
+        .collect()
+}
+
+/// A locked wallet nobody wrote down, whose key the phone lost.
+fn locked_with_a_lost_key(
+    store: &Arc<FakeStore>,
+    clock: &Arc<FakeClock>,
+) -> (Demo, String, String) {
+    let wallet = pin_wallet_backed_up(store, clock, false);
+    lose_pin_key(store);
+    wallet
+}
+
+/// The PIN's seal of the vault in force.
+fn lose_new_pin_key(store: &FakeStore) {
+    let old = store.invalidated.lock().unwrap().clone();
+    let seal = (pin_entries(store).into_iter())
+        .find(|l| l.starts_with("dw-pin-") && !old.contains(l))
+        .unwrap();
+    store.invalidated.lock().unwrap().push(seal);
+}
+
+fn wipe(demo: &Demo, pin: &str) -> Value {
+    let credential = json!({ "kind": "pin", "pin": pin });
+    for wallet in demo.ok("list_wallets", json!({})).as_array().unwrap() {
+        let id = wallet["walletId"].as_str().unwrap();
+        let grant = demo.ok(
+            "authorize",
+            json!({ "purpose": { "kind": "wipe" }, "walletId": id, "credential": credential }),
+        );
+        demo.ok(
+            "remove_wallet",
+            json!({ "walletId": id, "grantId": grant["id"] }),
+        );
+    }
+    demo.ok("destroy_vault", json!({ "credential": credential }))
+}
+
+/// Locked while mixing goes on, the old key is still in memory: a start over locks fully before the vault
+/// gives way.
+#[test]
+fn a_start_over_ends_mixing_that_goes_on_while_locked() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = pin_wallet_backed_up(&store, &clock, false);
+    demo.ok("lock", json!({}));
+    let mixing = demo.ok("unlock_with_pin", json!({ "pin": PIN, "mixingOnly": true }));
+    assert_eq!(mixing["state"], "unlockedMixingOnly", "{mixing}");
+    let old = vault_file(&demo);
+    lose_pin_key(&store);
+    assert!(start_over_due(&demo));
+    let done = start_over(demo.caller(), SHORT).unwrap();
+    assert_eq!(done["walletsWithoutSecrets"], json!([wallet]));
+    assert_eq!(done["status"]["state"], "unlocked", "{done}");
+    assert_eq!(kept_vaults(&demo), vec![old]);
+}
+
+/// The phone lost the key of a wallet nobody wrote down: an empty vault under a new PIN takes the old
+/// one's place, the wallet stays, and its phrase brings the keys back. A second start over keeps both
+/// old files, and Wipe deletes them.
+#[test]
+fn a_start_over_keeps_the_wallet_and_the_old_vault_until_a_wipe() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, false);
+    assert!(!start_over_due(&demo), "the PIN works");
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.pin_required", "{e}");
+    lose_pin_key(&store);
+    assert!(start_over_due(&demo));
+    let (first, prompts) = (vault_file(&demo), store.prompt_count());
+
+    let done = start_over(demo.caller(), SHORT).unwrap();
+    assert_eq!(store.prompt_count(), prompts + 1);
+    assert_eq!(done["walletsWithoutSecrets"], json!([wallet]));
+    assert_eq!(done["status"]["state"], "unlocked", "{done}");
+    assert_eq!(done["status"]["walletsWithSecrets"], json!([]));
+    assert_eq!(done["status"]["replacedVaultCopies"], 1);
+    assert_eq!(kept_vaults(&demo), vec![first.clone()]);
+    assert_eq!(pin_entries(&store).len(), 2, "a seal and its record");
+
+    // The new PIN opens it after a restart. The wallet is there with no phrase to show or back up.
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, SHORT).unwrap()["state"], "unlocked");
+    let wallets = demo.ok("list_wallets", json!({}));
+    assert_eq!(wallets[0]["walletId"], json!(wallet));
+    let grant = demo.ok(
+        "authorize",
+        json!({ "purpose": { "kind": "revealSecret" }, "walletId": wallet, "credential": { "kind": "pin", "pin": SHORT } }),
+    );
+    demo.err(
+        "reveal_mnemonic",
+        json!({ "walletId": wallet, "grantId": grant["id"] }),
+        "vault.no_secret",
+    );
+    assert_ne!(backup_state(&demo), json!("verified"));
+
+    // The key goes again before the wallet is back: the empty vault gives way too.
+    demo.ok("lock", json!({}));
+    let second = vault_file(&demo);
+    lose_new_pin_key(&store);
+    assert!(start_over_due(&demo));
+    start_over(demo.caller(), OTHER).unwrap();
+    let mut kept = kept_vaults(&demo);
+    let mut old = vec![first, second];
+    kept.sort();
+    old.sort();
+    assert_eq!(kept, old);
+
+    // Another phrase is another wallet; the wallet's own brings its keys back.
+    let another = import(&demo, TYPED).unwrap();
+    assert_ne!(another, json!(wallet));
+    assert_eq!(import(&demo, &mnemonic).unwrap(), json!(wallet));
+    let status = demo.ok("lock_status", json!({}));
+    assert_eq!(status["walletsWithSecrets"].as_array().unwrap().len(), 2);
+    assert_eq!(wipe(&demo, OTHER)["replacedVaultCopies"], Value::Null);
+    assert!(kept_vaults(&demo).is_empty());
+}
+
+/// Wherever it can't be told that the phone lost the key, only the recovery phrase is taken, and
+/// nothing changes.
+#[test]
+fn a_start_over_is_refused_unless_the_phone_surely_lost_the_key() {
+    type Change = fn(&Demo, &FakeStore, &FakeClock, &str, &str);
+    let cases: [(&str, bool, Change); 8] = [
+        ("backed up", true, |_, store, _, _, _| lose_pin_key(store)),
+        ("wrong PINs", true, |demo, _, clock, _, _| {
+            for _ in 0..PIN_MAX_ATTEMPTS {
+                clock.advance_secs(10 * 86_400 * 40);
+                unlock_pin(demo, OTHER).unwrap_err();
+            }
+        }),
+        ("no record", false, |demo, store, _, _, _| {
+            std::fs::remove_file(backup_record(demo)).unwrap();
+            demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+            lose_pin_key(store);
+        }),
+        ("a damaged record", false, |demo, store, _, _, _| {
+            std::fs::write(backup_record(demo), "{").unwrap();
+            lose_pin_key(store);
+        }),
+        (
+            "wrong PINs, and a record that says otherwise since",
+            true,
+            |demo, _, clock, wallet, _| {
+                for _ in 0..PIN_MAX_ATTEMPTS {
+                    clock.advance_secs(10 * 86_400 * 40);
+                    unlock_pin(demo, OTHER).unwrap_err();
+                }
+                let state = demo.handle().state::<AppState>();
+                let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+                let pending = crate::phrase_backup::PhraseBackup::Pending;
+                crate::phrase_backup::record(&session_dir(demo), wallet, pending, &limit).unwrap();
+            },
+        ),
+        (
+            "a restored backup, and a restore with a wrong phrase",
+            false,
+            |demo, store, _, wallet, _| {
+                std::fs::remove_file(session_dir(demo).join("pin-install-mark")).unwrap();
+                lose_pin_key(store);
+                let restore = json!({ "walletId": wallet, "mnemonic": TYPED, "bip39Passphrase": "", "pin": SHORT });
+                demo.err("recover_with_pin", restore, "vault.recovery_mismatch");
+                assert!(session_dir(demo).join("pin-install-mark").exists());
+            },
+        ),
+        ("a restored backup", false, |demo, store, _, _, _| {
+            std::fs::remove_file(session_dir(demo).join("pin-install-mark")).unwrap();
+            lose_pin_key(store);
+        }),
+        (
+            "a phrase of two backed up",
+            false,
+            |demo, store, _, _, _| {
+                unlock_pin(demo, PIN).unwrap();
+                let made = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+                let text = |key: &str| made[key].as_str().unwrap().to_owned();
+                back_up(demo, &text("walletId"), &text("mnemonic"));
+                demo.ok("lock", json!({}));
+                lose_pin_key(store);
+            },
+        ),
+    ];
+    for (why, backed_up, change) in cases {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, mnemonic) = pin_wallet_backed_up(&store, &clock, backed_up);
+        demo.behind_lock_gate();
+        change(&demo, &store, &clock, &wallet, &mnemonic);
+        let (before, prompts) = (vault_file(&demo), store.prompt_count());
+        assert!(!start_over_due(&demo), "{why}");
+        let e = start_over(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), "app.restore_needed", "{why}: {e}");
+        // Also from a new session.
+        demo.ok("close_network", json!({}));
+        demo.open();
+        let e = start_over(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), "app.restore_needed", "{why}: {e}");
+        assert_eq!(vault_file(&demo), before, "{why}");
+        assert_eq!(store.prompt_count(), prompts, "{why}");
+        assert!(kept_vaults(&demo).is_empty(), "{why}");
+    }
+}
+
+/// The phone has no lock to ask, or its store can't say what became of the key: nothing changes.
+#[test]
+fn a_start_over_needs_the_phones_lock_and_a_store_that_answers() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = locked_with_a_lost_key(&store, &clock);
+    let before = vault_file(&demo);
+    for (reason, refusal) in [
+        (
+            DeviceUnavailableReason::NoSecureLockScreen,
+            "app.device_unlock_unavailable",
+        ),
+        (
+            DeviceUnavailableReason::OsTooOld,
+            "app.device_unlock_unsupported",
+        ),
+    ] {
+        store.set_unavailable(Some(reason));
+        let e = start_over(demo.caller(), SHORT).unwrap_err();
+        assert_eq!(code(&e), refusal, "{reason:?}: {e}");
+    }
+    store.set_unavailable(None);
+    *store.state_error.lock().unwrap() = Some(DeviceStoreError::Failed("busy".into()));
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.device_unlock_failed", "{e}");
+    *store.state_error.lock().unwrap() = None;
+    assert_eq!(vault_file(&demo), before);
+    assert!(start_over_due(&demo));
+    start_over(demo.caller(), SHORT).unwrap();
+}
+
+/// Each step that stops short leaves the vault file and the lost PIN's slot as they were, and the
+/// next try goes through. The one step that may have replaced the vault leaves a wallet the new PIN
+/// opens after a restart.
+#[test]
+fn a_start_over_that_stops_leaves_the_vault_as_it_was() {
+    type Break = fn(&Demo, &FakeStore);
+    type Mend = fn(&Demo);
+    let tmp = |demo: &Demo| {
+        session_dir(demo)
+            .join(dw_vault::VAULT_DIR)
+            .join("vault.dwv.tmp")
+    };
+    let cases: [(&str, Break, Mend, bool); 8] = [
+        (
+            "cancelled",
+            |_, s| s.script.lock().unwrap().push_back(Outcome::Cancel),
+            |_| (),
+            false,
+        ),
+        (
+            "the seal is not kept",
+            |_, s| {
+                let full = DeviceStoreError::Failed("no space left".into());
+                (s.bound_write_failures.lock().unwrap()).push_back(("dw-pin-".into(), full));
+            },
+            |_| (),
+            false,
+        ),
+        (
+            "the seal does not read back",
+            |_, s| {
+                let failed = DeviceStoreError::Failed("read".into());
+                s.bound_failures
+                    .lock()
+                    .unwrap()
+                    .push_back(("dw-pin-".into(), failed));
+            },
+            |_| (),
+            false,
+        ),
+        (
+            "the record of the phrases",
+            |demo, _| std::fs::create_dir(backup_record(demo).with_extension("json.tmp")).unwrap(),
+            |demo| std::fs::remove_dir(backup_record(demo).with_extension("json.tmp")).unwrap(),
+            false,
+        ),
+        (
+            "the old file is not copied",
+            |demo, _| {
+                let vault = session_dir(demo).join(dw_vault::VAULT_DIR);
+                dw_vault::fault::arm(&vault, dw_vault::fault::Fault::KeepCopy);
+            },
+            |demo| {
+                assert!(kept_vaults(demo).is_empty());
+                demo.ok("close_network", json!({}));
+                demo.open();
+            },
+            false,
+        ),
+        (
+            "the app ends before the seal",
+            |_, s| *s.stop_at_bound_write.lock().unwrap() = Some(2),
+            |demo| {
+                demo.ok("close_network", json!({}));
+                demo.open();
+            },
+            false,
+        ),
+        ("the vault is not written", |_, _| (), |_| (), true),
+        (
+            "the vault is written and says it is not",
+            |_, _| (),
+            |_| (),
+            true,
+        ),
+    ];
+    for (at, (why, stop, mend, writes)) in cases.into_iter().enumerate() {
+        let (store, clock) = (FakeStore::new(), FakeClock::new());
+        let (demo, wallet, _) = locked_with_a_lost_key(&store, &clock);
+        demo.behind_lock_gate();
+        let landed = at == 7;
+        // From the copy on, a vault write may have gone through: the next start tells.
+        let kept_no_slot = at < 4;
+        let before = (vault_file(&demo), pin_entries(&store).len());
+        stop(&demo, &store);
+        if landed {
+            let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+            dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+        } else if writes {
+            std::fs::create_dir(tmp(&demo)).unwrap();
+        }
+        start_over(demo.caller(), SHORT).expect_err(why);
+        mend(&demo);
+        if landed {
+            assert_ne!(vault_file(&demo), before.0, "{why}");
+        } else {
+            assert_eq!(vault_file(&demo), before.0, "{why}");
+        }
+        if writes {
+            let _ = std::fs::remove_dir(tmp(&demo));
+            demo.ok("close_network", json!({}));
+            demo.open();
+        } else if kept_no_slot {
+            assert_eq!(pin_entries(&store).len(), before.1, "{why}");
+        }
+        if landed {
+            assert_eq!(unlock_pin(&demo, SHORT).expect(why)["state"], "unlocked");
+        } else {
+            assert!(start_over_due(&demo), "{why}");
+            start_over(demo.caller(), SHORT).expect(why);
+        }
+        let status = demo.ok("lock_status", json!({}));
+        assert_eq!(status["walletsWithSecrets"], json!([]), "{why}");
+        // The dead entry of a vault that did land is left: its key is gone.
+        if !landed {
+            let entries = pin_entries(&store);
+            assert_eq!(
+                entries.len(),
+                2,
+                "{why}: a seal and its record, {entries:?}"
+            );
+        }
+        let wallets = demo.ok("list_wallets", json!({}));
+        assert_eq!(wallets[0]["walletId"], json!(wallet), "{why}");
+    }
+}
+
+/// While the phone's prompt is up a phrase counts as backed up, or the vault opens: what was read
+/// before it no longer holds.
+#[test]
+fn a_start_over_reads_everything_again_after_the_prompt() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, wallet, _) = locked_with_a_lost_key(&store, &clock);
+    let (before, prompts) = (vault_file(&demo), store.prompt_count());
+    let open = store.hold_prompt();
+    let call = demo.caller();
+    let state = demo.handle().state::<AppState>();
+    std::thread::scope(|s| {
+        let started = s.spawn(|| start_over(call, SHORT));
+        eventually(|| store.prompt_count() > prompts);
+        let limit = tauri::async_runtime::block_on(state.device.pin_limit());
+        crate::phrase_backup::record(
+            &session_dir(&demo),
+            &wallet,
+            crate::phrase_backup::PhraseBackup::Verified,
+            &limit,
+        )
+        .unwrap();
+        drop(limit);
+        drop(open);
+        let e = started.join().unwrap().unwrap_err();
+        assert_eq!(code(&e), "app.restore_needed", "{e}");
+    });
+    assert_eq!(vault_file(&demo), before);
+}
+
+/// An open vault that holds nothing takes a new PIN when the phone loses its key: nothing in it needs
+/// a phrase, and a wallet can be added again after it.
+#[test]
+fn an_empty_open_vault_takes_a_new_pin() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, mnemonic) = locked_with_a_lost_key(&store, &clock);
+    start_over(demo.caller(), SHORT).unwrap();
+    lose_new_pin_key(&store);
+    assert!(new_pin_due(&demo));
+    let e = import(&demo, &mnemonic).unwrap_err();
+    assert_eq!(code(&e), "app.new_pin_needed", "{e}");
+    replace_pin(demo.caller(), OTHER).unwrap();
+    import(&demo, &mnemonic).unwrap();
+}
+
+/// While the biometric item still opens the wallet, nothing is lost.
+#[test]
+fn a_start_over_is_refused_while_the_biometric_opens_the_wallet() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet_backed_up(&store, &clock, false);
+    unlock_pin(&demo, PIN).unwrap();
+    demo.ok(
+        "set_pin_biometric",
+        json!({ "pin": PIN, "on": true, "prompt": prompt() }),
+    );
+    demo.ok("lock", json!({}));
+    lose_pin_key(&store);
+    let before = vault_file(&demo);
+    assert!(!start_over_due(&demo));
+    let e = start_over(demo.caller(), SHORT).unwrap_err();
+    assert_eq!(code(&e), "app.pin_required", "{e}");
+    assert_eq!(vault_file(&demo), before);
 }

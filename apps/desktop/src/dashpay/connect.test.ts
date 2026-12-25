@@ -16,6 +16,7 @@ import { installFixture } from "../fixture/index";
 import { FIXTURE_WALLET_ID } from "../fixture/scenarios";
 import { t } from "../i18n";
 import { ConnectSteps } from "../screens/dashpay/AppConnectSheet";
+import { shortId } from "../contacts/model";
 import { needsPassphrase } from "../tools/grant";
 import {
   bindingText,
@@ -41,6 +42,8 @@ import {
   quotedLimit,
   tokenAmountText,
   tokenCostText,
+  appClaim,
+  appName,
   validLimit,
 } from "./connect";
 import type { ConnectBinding } from "../api/generated/types";
@@ -194,7 +197,7 @@ describe("helpers", () => {
     ];
     const line = (level: ConnectBinding["level"], tokenCost: ConnectBinding["tokenCost"]) =>
       scopes.map((scope) => tokenCostText({ index: 0, primary: true, level, scope, tokenCost }));
-    const unknown = "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.";
+    const unknown = { text: "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.", charges: [] };
     const known: ConnectBinding["tokenCost"] = { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: false };
     const knownMutable: ConnectBinding["tokenCost"] = { kind: "known", charges: [{ tokenName: "Yappr Points", maxAmount: "5000", decimals: 2 }], mutable: true };
     const multi: ConnectBinding["tokenCost"] = {
@@ -205,9 +208,13 @@ describe("helpers", () => {
       ],
       mutable: false,
     };
-    const namedText = "This key can spend up to 50 Yappr Points per action. The funding limit doesn't apply to tokens.";
-    const mutableText = "This key can spend up to 50 Yappr Points per action, and the contract can add more. The funding limit doesn't apply to tokens.";
-    const multiText = "This key can spend up to 12.5 Yappr Points, 3 Badges per action. The funding limit doesn't apply to tokens.";
+    const intro = "This key can spend tokens. The funding limit doesn't apply to them. At most, per action:";
+    const namedText = { text: intro, charges: ["50 “Yappr Points”"] };
+    const mutableText = {
+      text: "This key can spend tokens, and the contract can add more. The funding limit doesn't apply to them. At most now, per action:",
+      charges: ["50 “Yappr Points”"],
+    };
+    const multiText = { text: intro, charges: ["12.5 “Yappr Points”", "3 “Badges”"] };
 
     // No token costs -> no warning anywhere.
     expect(line("high", { kind: "none" })).toEqual([null, null, null, null, null]);
@@ -220,8 +227,8 @@ describe("helpers", () => {
     // Known token cost -> names token and max per-action amount, unless profile or critical already warns about tokens.
     expect(line("high", known)).toEqual([namedText, namedText, namedText, namedText, null]);
     expect(line("critical", known)).toEqual([null, null, namedText, namedText, null]);
-    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[1], tokenCost: knownMutable })).toBe(mutableText);
-    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[2], tokenCost: multi })).toBe(multiText);
+    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[1], tokenCost: knownMutable })).toEqual(mutableText);
+    expect(tokenCostText({ index: 0, primary: true, level: "high", scope: scopes[2], tokenCost: multi })).toEqual(multiText);
 
     // Token amount decimal formatting.
     expect([
@@ -232,6 +239,12 @@ describe("helpers", () => {
       tokenAmountText("100000000", 8),
       tokenAmountText("25000000", 8),
     ]).toEqual(["50", "50", "12.5", "0.05", "1", "0.25"]);
+  });
+
+  it("names an app by what it calls itself, or by its ID where it gives no readable name", () => {
+    const appId = "3xYmQ7bN2vKfWc5LrT8pHdZs6JgUa9EeRt4BnMkVwXyD";
+    expect([appClaim("Zoé's 店"), appName({ label: "Zoé's 店", appId })]).toEqual(["“Zoé's 店” (name given by the app, not verified)", "Zoé's 店"]);
+    expect([appClaim(""), appName({ label: "", appId })]).toEqual(["This app gives no readable name", `App ${shortId(appId)}`]);
   });
 
   it("pins the ruled group sentence, {admins, select}, as its two keys", () => {
@@ -828,15 +841,14 @@ describe("the flow over the fixture", () => {
     clearMocks();
 
     const named = (await open("tokenCost")).flow;
-    expect(tokenCostText(named.sheet!.bindings[0]!)).toBe(
-      "This key can spend up to 50 Yappr Points per action. The funding limit doesn't apply to tokens.",
-    );
+    expect(tokenCostText(named.sheet!.bindings[0]!)?.charges).toEqual(["50 “Yappr Points”"]);
     clearMocks();
 
     const unknown = (await open("tokenCostUnknown")).flow;
-    expect(tokenCostText(unknown.sheet!.bindings[0]!)).toBe(
-      "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.",
-    );
+    expect(tokenCostText(unknown.sheet!.bindings[0]!)).toEqual({
+      text: "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.",
+      charges: [],
+    });
   });
 
   it("moves each progress step from pending to active to done as appConnectProgress events arrive", async () => {
@@ -1043,3 +1055,8 @@ describe("the flow over the fixture", () => {
   });
 });
 
+describe("a wallet without its keys", () => {
+  it("is told what it needs, not to try again", () => {
+    expect(connectErrorText({ code: "signer.no_secret", message: "", data: null }, "testnet")).toBe("Add this wallet's keys first.");
+  });
+});

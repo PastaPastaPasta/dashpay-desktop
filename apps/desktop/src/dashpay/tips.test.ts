@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vitest";
-import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
+import { earlierPayment, earlierUsed, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, TipChanged, TipPending, verifyNoEarlier, type Published } from "./tips";
 
 const all: Published = { core: "yCore", platform: "tdash1platform", shielded: "tdash1zshielded" };
 const none: Published = { core: null, platform: null, shielded: null };
@@ -135,5 +135,22 @@ describe("an earlier payment that may still go through", () => {
     await expect(verifyNoEarlier(read({ ...none, active: false }), "wallet", to)).rejects.toBeInstanceOf(TipChanged);
     await expect(verifyNoEarlier({ shieldedStatus: async () => Promise.reject(new Error("offline")) }, "wallet", to)).rejects.toBeInstanceOf(TipChanged);
     await expect(verifyNoEarlier({}, "wallet", to)).rejects.toBeInstanceOf(TipChanged);
+  });
+
+  it("says a payment can no longer go through only when that holds for each one that waits", async () => {
+    const used = { ...lock, recipient: to, used: true };
+    const other = { ...lock, recipient: "tdash1zbob" };
+    const thrown = (status: unknown) => verifyNoEarlier({ shieldedStatus: async () => status as never }, "wallet", to).then(() => null, (e: unknown) => (e as TipPending).used);
+    for (const pendingShields of [[used], [used, used], [used, other, lock]]) {
+      expect(earlierPayment({ ...none, pendingShields }, to)).toBe(true);
+      expect(earlierUsed({ ...none, pendingShields }, to)).toBe(true);
+      expect(await thrown({ ...none, pendingShields })).toBe(true);
+    }
+    for (const [name, status] of Object.entries(cases)) {
+      const both = { ...status, pendingShields: [used, ...status.pendingShields] };
+      expect(earlierUsed(both, to), name).toBe(false);
+      expect(await thrown(both), name).toBe(false);
+    }
+    expect(earlierUsed(none, to)).toBe(false);
   });
 });

@@ -3792,6 +3792,7 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .tx-detail-explorer {
@@ -5452,6 +5453,47 @@ select.verbatim,
 .confirm-label {
   display: block;
   font-weight: var(--dw-type-subhead-medium-weight);
+}
+
+.confirm-label-source {
+  display: block;
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
+.merchant-memo {
+  display: grid;
+  gap: var(--dw-space-xs);
+  min-width: 0;
+  max-width: 100%;
+  text-align: start;
+}
+
+.merchant-memo-text {
+  margin: 0;
+  /* Four lines, fewer on a low screen: the sheet's own words and its button keep their place. */
+  max-height: min(4 * var(--dw-type-subhead-line) + 2 * var(--dw-space-s), 13vh);
+  padding: var(--dw-space-s);
+  overflow-y: auto;
+  overflow-wrap: anywhere;
+  white-space: pre-line;
+  border: 1px solid var(--dw-role-separator);
+  border-radius: var(--dw-radius-small);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-subhead-size);
+  line-height: var(--dw-type-subhead-line);
+}
+
+.connect-key-note > p,
+.connect-token-lines {
+  margin: 0;
+}
+
+.connect-token-lines {
+  padding: 0;
+  list-style: none;
+  overflow-wrap: anywhere;
 }
 
 .confirm .form-problem {
@@ -8508,6 +8550,33 @@ button.bell-row-open:focus-visible {
   max-width: 60ch;
 }
 
+.old-identity-offer {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--dw-space-m);
+  margin-block: var(--dw-space-m);
+  padding-block-start: var(--dw-space-m);
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.old-identity-offer-text {
+  display: flex;
+  flex: 1 1 16rem;
+  flex-direction: column;
+  gap: var(--dw-space-xxs);
+}
+
+.old-identity-note {
+  margin: 0;
+}
+
+/* Takes no room, and no gap of its stack, until it says something. */
+.form-stack > [data-testid="old-identity-problem"]:empty {
+  position: absolute;
+}
+
 .identity-transfer {
   display: flex;
   flex-direction: column;
@@ -9014,8 +9083,10 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
 }
 
+/* A username it names may run 63 characters with nowhere to break. */
 .transfer-attention-text {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .transfer-attention-line > .dash-button {
@@ -9120,10 +9191,36 @@ button.bell-row-open:focus-visible {
   margin: 0;
 }
 
+/* Why the row's button is off: under both, the text still beside the button. */
+.pending-transfer-row:has(> .dash-button-why) {
+  flex-wrap: wrap;
+}
+
+.pending-transfer-row:has(> .dash-button-why) > :first-child {
+  flex: 1 1 0;
+  min-width: 0;
+}
+
 /* A payment's username may run 63 characters with nowhere to break: it wraps inside the row, each line filled. */
 .pending-transfer-name {
   overflow-wrap: anywhere;
   word-break: break-all;
+}
+
+/* What to do about a payment nothing confirms: a line of its own under who it pays. */
+.pending-transfer-row[data-state="unconfirmed"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+}
+
+.pending-transfer-row[data-state="unconfirmed"] > .pending-transfer-amount {
+  min-width: 0;
+}
+
+.pending-transfer-unconfirmed {
+  color: var(--dw-role-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .pending-transfer-row > .dash-button,

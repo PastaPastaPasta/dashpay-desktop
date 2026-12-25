@@ -18,7 +18,7 @@ import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { publicly } from "../../contacts/model";
-import { earlierPayment, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
+import { earlierPayment, earlierText, earlierUsed, kindFrom, openPaymentTo, publishedKinds, startKind, tipName, type Published, type TipRecipient } from "../../dashpay/tips";
 import type { PoolReading } from "../../format/homeBalance";
 import { fieldAmount, useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
@@ -189,12 +189,17 @@ export function Pay({
     },
   };
   const [label, setLabel] = useState(prefill?.label ?? "");
-  const labelOrigin = useRef<"none" | "user" | "link">(prefill?.label ? "link" : "none");
-  const setLabelFrom = (origin: "none" | "user" | "link", value: string) => {
+  const labelOrigin = useRef<"none" | "user" | "link" | "saved">(prefill?.label ? "link" : "none");
+  /** The name a link or a scanned code gave, until the user writes in the field: the review says whose word it is, and
+   * the payment goes without it, so that it is not saved to the address book as a name of the user's. */
+  const [linkLabel, setLinkLabel] = useState(prefill?.label ?? "");
+  const [reviewedLinkLabel, setReviewedLinkLabel] = useState("");
+  const setLabelFrom = (origin: "none" | "user" | "link" | "saved", value: string) => {
     labelOrigin.current = value === "" ? "none" : origin;
     setLabel(value);
+    setLinkLabel(origin === "link" ? value : "");
     // A label or message a link or a scan filled is shown, even after the note was folded away.
-    if (origin === "link" && value !== "") setNoteOpen(null);
+    if (origin !== "user" && value !== "") setNoteOpen(null);
   };
   const [message, setMessage] = useState(prefill?.message ?? "");
   const messageOrigin = useRef<"none" | "user" | "link">(prefill?.message ? "link" : "none");
@@ -275,7 +280,7 @@ export function Pay({
     focusAmountFirst.current = false;
     setLinkUsername(null);
     if (amountOrigin.current === "link") setAmountFrom("none", "");
-    if (labelOrigin.current === "link") setLabelFrom("none", "");
+    if (labelOrigin.current === "link" || labelOrigin.current === "saved") setLabelFrom("none", "");
     if (messageOrigin.current === "link") setMessageFrom("none", "");
     setFound(null);
     setExternal(null);
@@ -322,7 +327,7 @@ export function Pay({
   const focusRecipient = () => requestAnimationFrame(() => recipientField.current?.focus());
   const chooseSaved = (address: string, name: string) => {
     changeRecipient(address);
-    if (labelOrigin.current === "none" && name) setLabelFrom("link", name);
+    if (labelOrigin.current === "none" && name) setLabelFrom("saved", name);
     focusRecipient();
   };
   const pickContact = (picked: PickedPayee) => {
@@ -655,7 +660,7 @@ export function Pay({
   const shielded = useShieldedPay({
     walletId, network, tip, active: shieldedActive, to: shieldedPayTo, coreRecipient: shieldedActive && address?.route === "core" ? address.address : null, text: amount.text, duffs, memo, setAmount: (text) => setAmountFrom("user", text),
     settled: amount.settled && !amount.fiat.error && !scanner.busy,
-    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : tip && shieldedRoute && openPaymentTo(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending") : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
+    blocked: spendsOff ? SHIELDED_SPENDS_COPY.unavailable : tip && shieldedRoute && openPaymentTo(shieldedRoute, tip.address) ? earlierText(earlierUsed(shieldedRoute, tip.address)) : multi && more.length > 0 ? t("pay.shielded.oneRecipient") : chosenReason(rows, "shielded"),
   });
   const shieldedFlow = shielded.flow;
   const pair = !trezor && contact === null && !card && !external && address ? pairRoute(source, address.route) : null;
@@ -676,7 +681,7 @@ export function Pay({
   }, [coinsChosen, routeSource]);
   const routeRowWhy = !routed ? null
     // A payment to a username waits while an earlier one, from Shielded or to that address, may still go through.
-    : tip && shieldedRoute && earlierPayment(shieldedRoute, tip.address) ? t("dashpay.tips.spendPending")
+    : tip && shieldedRoute && earlierPayment(shieldedRoute, tip.address) ? earlierText(earlierUsed(shieldedRoute, tip.address))
     : watchOnly ? t("pay.error.watchOnly")
     : multi && more.length > 0 ? t("pay.route.oneRecipient", { source: sourceLabel(routeSource) })
     : routeSource === "core" && spendsOff ? SHIELDED_SPENDS_COPY.unavailable
@@ -685,12 +690,12 @@ export function Pay({
     : routeSource === "shielded" ? shielded.problem : chosenReason(rows, routeSource);
   const routeDuffs = routed && amount.settled && !amount.fiat.error && typeof duffs === "number" && duffs > 0 ? duffs : null;
   const routeBlocked = scanner.busy || locked || sheets.held || (routeSource === "core" && rescanHeld);
-  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins);
+  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
+  const routeQuote = useSendRouteQuote(walletId, !routeBlocked && !routeRowWhy ? routeSource : null, address?.address ?? null, routeDuffs, routeCoins, routeConfirm !== null);
   const routeProblem = routeRowWhy ?? (routeDuffs !== null && routeQuote.isError ? routeErrorText(routeQuote.error, "start", { credits: (credits) => shown.withUnit(Number(BigInt(credits) / 1000n)), duffs: shown.withUnit, chain: shown.chain, unit: shown.amountUnit }, routeSource, coinsChosen) : null);
   const quote = !routeProblem && !routeBlocked && routed && routeDuffs !== null ? routeQuote.data : undefined;
   const routeBalance = useRouteSourceBalance(walletId, quote?.source);
   const routeTotal = quote ? paymentTotal(quote, routeBalance) : null;
-  const [routeConfirm, setRouteConfirm] = useState<{ quote: PaymentQuote; wallet?: WalletPayee; tip?: TipRecipient } | null>(null);
   // The move into the address's own balance opens Transfer here, as Myself does.
   const openNext = (move: "coreToShielded" | "coreToPlatform" | "shieldedToPlatform" | "platformToShielded" | "shieldedToCore" | "platformToCore" | "coreToMixing" | "mixedToShielded") => {
     if (move === "mixedToShielded") transferFor(b, walletId).startAt("mixed", "shielded");
@@ -779,7 +784,7 @@ export function Pay({
       ? { identity, contact, amount: duffs, subtractFee, note: note.trim() || null }
       : targetWalletId !== null
         ? (targetAddress !== null ? recipientOf({ address: targetAddress, amount: duffs, subtractFee, label: "", message: note }) : null)
-        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label, message }) : null;
+        : address?.route === "core" ? recipientOf({ address: address.address, amount: duffs, subtractFee, label: linkLabel === "" ? label : "", message }) : null;
   const summed = typeof duffs === "number" && more.every((r) => r.amount !== null)
     ? [{ address: contact === null && address?.route === "core" ? address.address : null, amount: duffs, subtractFee }, ...more.map((r) => ({ address: r.recipient?.address ?? null, amount: r.amount!, subtractFee: r.subtractFee }))]
     : [];
@@ -863,6 +868,7 @@ export function Pay({
     setReviewedWallet(walletReviewed);
     reviewedUser.current = tip ? found : null;
     setReviewedTip(tip);
+    setReviewedLinkLabel(linkLabel.trim());
     // An address payment is named by its address: a label may be a link's own text.
     paidTo.current = isContact(spec.recipient)
       ? null // Named as the review does, below.
@@ -1167,7 +1173,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
@@ -1198,7 +1204,7 @@ export function Pay({
                     <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
                   </div>
                 ) : (
-                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 )}
               </section>
             )}
@@ -1274,7 +1280,7 @@ export function Pay({
                             return phoneLabel ? <FormField label={t("pay.options.note")}>{(p) => field(p)}</FormField> : field();
                           })()}
                           {phoneLabel && (
-                            <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                            <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                               {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" enterKeyHint="done" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                             </FormField>
                           )}
@@ -1334,7 +1340,7 @@ export function Pay({
                     <>
                       {/* A username's published address is never saved to the address book under a label. */}
                       {!tip && (
-                        <FormField label={t("pay.toAddress.label")} hint={t("pay.toAddress.labelHint")}>
+                        <FormField label={t("pay.toAddress.label")} hint={t(linkLabel === "" ? "pay.toAddress.labelHint" : "pay.toAddress.linkLabelHint")}>
                           {(p) => <input {...p} data-testid="pay-label" value={label} autoComplete="off" onChange={(e) => setLabelFrom("user", e.target.value)} />}
                         </FormField>
                       )}
@@ -1455,6 +1461,7 @@ export function Pay({
       {phase.kind === "confirm" && (
         <ConfirmSheet
           tip={reviewedTip}
+          linkLabel={reviewedLinkLabel}
           confirmed={phase.confirmed}
           spec={phase.spec}
           coins={advanced}

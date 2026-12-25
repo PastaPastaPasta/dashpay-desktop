@@ -8,7 +8,7 @@ import { useEffect, useState } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../api/generated/types";
 import { isAppError } from "../api/backend";
-import { keys, useBackend, useLockStatus, useSendRoutes } from "../api/queries";
+import { keys, useBackend, useKeyless, useLockStatus, useSendRoutes } from "../api/queries";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { AddressLine } from "../components/AddressLine";
@@ -104,6 +104,7 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
   const client = useQueryClient();
   const { flow, routes, now, refused } = useRoutes(walletId);
   const fmt = useFormats(network);
+  const keyless = useKeyless(walletId);
   const waiting = (routes ?? []).filter((v) => routeNeedsUser(v, now, refused(v)));
   if (waiting.length === 0) return null;
   return (
@@ -120,7 +121,8 @@ export function RouteFinishPart({ walletId, network, onFinishing }: { walletId: 
             variant="tintedBlue"
             size="small"
             data-testid="route-finish"
-            disabled={flow.busy !== null}
+            disabled={flow.busy !== null || keyless}
+            why={keyless ? tr("home.keysFirst") : null}
             onClick={() => {
               onFinishing();
               // This row is not the flow's review: its PIN step says what the row does.
@@ -174,6 +176,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const client = useQueryClient();
   const fmt = useFormats(network);
   const [asking, setAsking] = useState(false);
+  const keyless = useKeyless(walletId);
   const encrypted = useLockStatus().data?.encrypted !== false;
   const format = { credits: fmt.credits, duffs: fmt.duffs, chain: fmt.shown.chain, unit: fmt.shown.amountUnit };
   // A refusal of this payment's last call, or of the engine's own step 2; a stale one beside a sent
@@ -246,7 +249,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
           </DashButton>
         )}
         {v.state.kind === "ready" && v.auto.kind !== "armed" && (
-          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null} onClick={() => void flow.finish(v).then(after)}>
+          <DashButton variant="filledBlue" size="large" data-testid="route-sheet-finish" arm disabled={flow.busy !== null || keyless} why={keyless ? tr("home.keysFirst") : null} onClick={() => void flow.finish(v).then(after)}>
             {flow.busy === "finish" ? tr("pay.route.card.finishing") : tr("pay.route.card.finish")}
           </DashButton>
         )}

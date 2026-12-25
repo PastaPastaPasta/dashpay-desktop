@@ -71,6 +71,8 @@ export class LockModel extends Model {
   working = false;
   /** The vault holds secrets of at least one wallet, so Forgot passphrase can recover it. */
   canRecover = false;
+  /** The vault was read and holds no wallet's secrets. */
+  empty = false;
   /** Bumped by every read and by each attempt's start and end: a read answered after a later
    * one started, or across an attempt, is stale. */
   #seq = 0;
@@ -109,6 +111,7 @@ export class LockModel extends Model {
         // holds, which no attempt reports (D29).
         this.lockState ??= status.state;
         this.canRecover = status.encrypted && status.walletsWithSecrets.length > 0;
+        this.empty = status.encrypted && !this.canRecover;
         // The attempt judged its count without `canRecover`: with it, eight failures may be the
         // cut-off rather than a wait (review r2-Sol minor 1).
         if (!this.disabled && this.#verdict(this.failedAttempts).kind === "disabled") {
@@ -232,6 +235,7 @@ export class LockModel extends Model {
     this.lockState = status.state;
     this.failedAttempts = status.failedAttempts;
     this.canRecover = status.encrypted && status.walletsWithSecrets.length > 0;
+    this.empty = status.encrypted && !this.canRecover;
     this.disabled = this.#pinGone || this.#verdict(this.failedAttempts).kind === "disabled";
     // The vault's wait counts from its last failure, so it is the one to trust here.
     const waited = this.retryAt !== null;

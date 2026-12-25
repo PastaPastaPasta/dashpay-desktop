@@ -11,7 +11,7 @@ import { useBackend } from "../api/queries";
 import { t } from "../i18n";
 import { Model } from "../onboarding/model";
 import { GrantModel } from "../tools/grant";
-import { bindingText, criticalText } from "./connect";
+import { appName, bindingText, criticalText } from "./connect";
 import { platformAmount } from "./profile";
 
 export type ConnectedAppsApi = Pick<
@@ -79,6 +79,7 @@ function connectFailureName(data: unknown): ConnectFailureName | null {
 /** Plain-language error for a Disconnect quote or action refusal. */
 export function disconnectErrorText(e: unknown, amount: (duffs: number) => string = (duffs) => String(duffs)): string {
   if (!isAppError(e)) return t("dashpay.connect.connected.err.generic");
+  if (e.code === "signer.no_secret") return t("home.keysFirst");
   if (e.code === "platform.restored") return t("dashpay.connect.err.platformRestored");
   if (e.code === "platform.unavailable") return t("dashpay.connect.err.platformUnavailable");
   if (e.code === "platform.grant_exceeded") return t("dashpay.connect.connected.err.grantExceeded");
@@ -213,7 +214,7 @@ export class ConnectedAppsModel extends Model {
       this.quote = null;
       this.quoteError = null;
       this.disconnectError = null;
-      this.disconnectedLabel = app.label;
+      this.disconnectedLabel = appName(app);
       this.lastDone = done;
       this.changed();
       this.onDisconnected();

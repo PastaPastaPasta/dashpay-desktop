@@ -18,6 +18,8 @@ export const dashpay = {
     /** Send to a username: `balance` is the balance that pays them ("Shielded balance", "Dash wallet"). */
     payFrom: "This username is paid from your {balance}. Move funds there first.",
     spendPending: "An earlier Shielded payment may still go through. Wait for it to settle before paying this username again.",
+    /** The same, once the earlier payment's Dash was used and nothing shows that it arrived. */
+    paymentUnconfirmed: "Your earlier payment to this username isn't confirmed, so this one can't be sent. Ask them if it arrived.",
     changed: "Could not confirm where this username receives payments. Choose the recipient again.",
     /** Under Send to, once a username is the recipient: where they receive it. */
     receives: {
@@ -222,6 +224,56 @@ export const dashpay = {
     profile: "My profile",
     done: "Done",
   },
+  /** Moving a username from an identity the wallet doesn't hold, with one of that identity's private keys: a row on My profile
+   * and the "identity is ready" screen (`offer`), then a sheet. */
+  oldIdentity: {
+    offer: {
+      title: "Have a private key for an old identity?",
+      text: "Use it to move that identity’s username here. You don’t need the old wallet.",
+      action: "Use a private key",
+    },
+    title: "Move a username here",
+    only: "Only the username moves. The old identity keeps its balance, contacts and profile.",
+    key: {
+      text: "Paste a private key of the identity that owns the username. You’ll see its usernames before anything moves.",
+      field: "Private key",
+      hint: "Use a High or Critical authentication key, not the Master key. It’s used only for this and never saved.",
+      find: "Find usernames",
+      finding: "Finding usernames…",
+    },
+    /** `title` stands over a list of usernames. `from` and `to` are narrow row labels beside an identity's ID. */
+    choose: {
+      title: "Username to move",
+      name: "Username",
+      from: "From old identity",
+      to: "To this wallet",
+      fee: "The old identity pays a small network fee. The move is public, so anyone can link the two identities.",
+      confirm: "Move username",
+      moving: "Moving…",
+    },
+    /** `{username}` is a name with its "@". */
+    done: {
+      title: "Username moved",
+      text: "{username} now belongs to your identity in this wallet.",
+      contacts: "Contacts from the old identity didn’t move. Add them again here.",
+      another: "Move another",
+      done: "Done",
+    },
+    /** Under the key's field, or over Move. After `unsure` the move may have happened: never say that it failed. `credits` may follow it, so it says only why this try was refused, not that nothing moved. */
+    problem: {
+      notAKey: "That isn’t a private key. Check that you copied all of it.",
+      wrongNetwork: "This key is for a different network than this wallet.",
+      noIdentity: "No identity uses this key. Check that it’s an identity key, not the key of a Dash address.",
+      sameIdentity: "This key belongs to the identity you already use here. Paste a key of the old identity.",
+      masterKey: "This is the old identity’s Master key, which can’t move usernames. Use its High or Critical key.",
+      keyCannotSign: "This key belongs to the old identity but can’t move usernames. Use its High or Critical authentication key.",
+      noUsernames: "The old identity doesn’t own a username.",
+      credits: "The old identity’s balance is too low for the network fee.",
+      unsure: "The move isn’t confirmed yet and may still go through. Wait a minute, then try again. It won’t move twice.",
+      unavailable: "Couldn’t reach Dash Platform. Try again.",
+      failed: "The username didn’t move. Go back and enter the key again.",
+    },
+  },
   /** The Join page. `amount` is an amount with its unit. */
   join: {
     headline: "Pay friends by name",
@@ -251,7 +303,8 @@ export const dashpay = {
     },
     watchOnly: "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
     trezor: "Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this computer.",
-    "watchOnly@mobile": "A watch-only wallet cannot join DashPay. Use a separate software wallet to join. Never enter your hardware wallet’s recovery words on this device.",
+    /** Also for a wallet whose keys this phone lost, with a username under way. */
+    "watchOnly@mobile": "Add this wallet's keys to join DashPay or to finish joining. Never enter a hardware wallet's recovery words on this device.",
     joinedAs: "You have joined DashPay as {username}.",
     joined: "You have joined DashPay.",
     shieldedReadiness: {
@@ -1018,7 +1071,12 @@ export const dashpay = {
     title: "Sign in to an app",
     loading: "Checking this request with Platform…",
     app: {
+      // In every language the marks around {label} and {token} are “ and ”, here and below, as around a token's name in `signing.tokens`.
       claim: "“{label}” (name given by the app, not verified)",
+      /** Instead of `claim`, where the app's name can't be shown. The App ID stands below. */
+      nameless: "This app gives no readable name",
+      /** Such an app inside another sentence, by its shortened ID. */
+      byId: "App {id}",
       unverified: "DashPay Desktop can't tell which app sent this. Approve only if you just started signing in on that app's own website.",
       id: "App ID",
       copyId: "Copy App ID",
@@ -1061,12 +1119,13 @@ export const dashpay = {
     /** Under a binding when document writes may spend tokens, but the token name or cap isn't known
      * (contract fetch/parse failed, external token, mutable whole-contract, or group). */
     tokenCost: "This key can also spend tokens you hold. The funding limit doesn't apply to tokens.",
-    /** Under a binding whose document types declare fixed token costs. `charges` lists each token and
-     * its maximum per-action amount, e.g. "50 Yappr Points". */
-    tokenCostKnown: "This key can spend up to {charges} per action. The funding limit doesn't apply to tokens.",
-    /** Under a non-read-only whole-contract binding whose document types declare token costs now, and
-     * where a future contract update could add more. */
-    tokenCostKnownMutable: "This key can spend up to {charges} per action, and the contract can add more. The funding limit doesn't apply to tokens.",
+    /** Under a binding whose document types declare fixed token costs: a line of its own for each token follows
+     * (`tokenCostLine`), with the most of it that one action can spend. */
+    tokenCostKnown: "This key can spend tokens. The funding limit doesn't apply to them. At most, per action:",
+    /** The same, where a future update of the contract could add more. */
+    tokenCostKnownMutable: "This key can spend tokens, and the contract can add more. The funding limit doesn't apply to them. At most now, per action:",
+    /** One token under `tokenCostKnown`: "50 “Yappr Points”". The same marks as in `app.claim`. */
+    tokenCostLine: "{amount} “{token}”",
     /** Under the DashPay profile key's row, which is off until the user turns it on. */
     profileNote: "With this key, the app can change the addresses people pay you at.",
     /** As `cannot`, when the app asks for the DashPay profile key. */
