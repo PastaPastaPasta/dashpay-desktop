@@ -32,7 +32,9 @@ for ((i = 1; i <= shards; i++)); do weights[i]=0; done
 sizes=$(
   find e2e -type f -name '*.spec.ts' \
     ! -path 'e2e/mobile/*' ! -name 'layout-sweep.spec.ts' -print0 |
-    while IFS= read -r -d '' file; do wc -c < "$file" | awk -v f="$file" '{ print $1, f }'; done |
+    while IFS= read -r -d '' file; do
+      wc -c < "$file" | awk -v f="$file" '{ print $1, f }' || exit 2
+    done |
     sort -nr -k1,1 -k2,2
 ) || { echo "::error::Playwright file listing failed" >&2; exit 2; }
 [[ -n $sizes ]] || { echo "::error::Playwright file listing is empty" >&2; exit 2; }

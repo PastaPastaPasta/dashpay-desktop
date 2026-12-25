@@ -45,3 +45,16 @@ affected=$(cd apps/desktop && ../../ci/github/playwright-files.sh affected 1 1)
   exit 1
 }
 echo "ok: affected specs from apps/desktop"
+
+mkdir -p "$work/fail/apps/desktop/e2e" "$work/fail/ci/github"
+cp "$selector" "$work/fail/ci/github/playwright-files.sh"
+printf 'unreadable\n' > "$work/fail/apps/desktop/e2e/a-bad.spec.ts"
+printf 'readable\n' > "$work/fail/apps/desktop/e2e/z-good.spec.ts"
+chmod 000 "$work/fail/apps/desktop/e2e/a-bad.spec.ts"
+cd "$work/fail"
+git init -q
+if (cd apps/desktop && ../../ci/github/playwright-files.sh full 1 1) > "$work/fail-output" 2> /dev/null; then
+  echo "FAIL: unreadable Playwright spec did not fail selection" >&2
+  exit 1
+fi
+echo "ok: unreadable spec fails full selection"
