@@ -1524,6 +1524,55 @@ fn a_set_a_pin_that_went_through_is_not_reported_failed_when_its_status_cannot_b
     assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
 }
 
+/// No write of the change holds: the vault keeps the PIN's secret, whose slot stays, also after a restart.
+#[test]
+fn pin_to_passphrase_that_fails_leaves_the_pin_in_force() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, ..) = pin_wallet(&store, &clock);
+    unlock_pin(&demo, PIN).unwrap();
+    let entries = pin_entries(&store);
+    let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+    for _ in 0..3 {
+        dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+    }
+    demo.err(
+        "pin_to_passphrase",
+        json!({ "pin": PIN, "newPassphrase": "correct horse battery" }),
+        "storage",
+    );
+    assert_eq!(pin_entries(&store), entries);
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_pin(&demo, PIN).unwrap()["state"], "unlocked");
+}
+
+/// The other way round: nobody knows the new PIN's secret, so the typed passphrase must stay.
+#[test]
+fn passphrase_to_pin_that_fails_leaves_the_passphrase() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok(
+        "create_vault",
+        json!({ "passphrase": "correct horse battery" }),
+    );
+    let vault = session_dir(&demo).join(dw_vault::VAULT_DIR);
+    for _ in 0..3 {
+        dw_vault::fault::arm(&vault, dw_vault::fault::Fault::DirSync);
+    }
+    demo.call(
+        "passphrase_to_pin",
+        json!({ "passphrase": "correct horse battery", "newPin": PIN }),
+    )
+    .expect_err("no write held");
+    demo.ok("close_network", json!({}));
+    demo.open();
+    unlock_pin(&demo, PIN).expect_err("the PIN was never set");
+    assert_eq!(
+        demo.ok("unlock", json!({ "passphrase": "correct horse battery" }))["state"],
+        "unlocked"
+    );
+}
+
 #[test]
 fn pin_to_passphrase_and_back() {
     let (store, clock) = (FakeStore::new(), FakeClock::new());

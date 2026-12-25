@@ -22,6 +22,9 @@ pub enum Fault {
     /// The directory's fsync after the rename (the file is on disk, the
     /// vault's memory still has the old one).
     DirSync,
+    /// The old file's way back after a change of the passphrase that failed though it
+    /// landed: the changed file stays.
+    PutBack,
     /// The read-back check after the write (the file is on disk and in
     /// memory).
     ReadBack,

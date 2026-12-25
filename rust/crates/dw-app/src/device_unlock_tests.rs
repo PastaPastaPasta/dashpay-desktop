@@ -474,14 +474,51 @@ fn a_device_secret_the_vault_refuses_unmarked_is_kept() {
     assert_eq!(*store.entries.lock().unwrap(), kept_entries);
 }
 
+/// Every write of the next passphrase change lands and says that it failed.
+fn change_lands_but_fails(demo: &Demo) {
+    for _ in 0..3 {
+        dw_vault::fault::arm(
+            &data_dir(demo).join(dw_vault::VAULT_DIR),
+            dw_vault::fault::Fault::DirSync,
+        );
+    }
+}
+
+/// No write holds: the vault keeps its device secret, whose slot stays, and a restart shows it.
+#[test]
+fn add_passphrase_that_fails_leaves_the_device_lock_in_force() {
+    let store = FakeStore::new();
+    let (demo, _, _) = protected(&store);
+    unlock_device(&demo).unwrap();
+    let entries = store.entries.lock().unwrap().clone();
+    change_lands_but_fails(&demo);
+    demo.err(
+        "add_passphrase",
+        json!({ "newPassphrase": "stronger", "prompt": prompt() }),
+        "storage",
+    );
+    assert_eq!(*store.entries.lock().unwrap(), entries);
+    demo.ok("close_network", json!({}));
+    demo.open();
+    assert_eq!(unlock_device(&demo).unwrap()["state"], "unlocked");
+    assert!(index(&demo).unwrap().get("superseding").is_none());
+    demo.ok("lock", json!({}));
+    demo.err(
+        "unlock",
+        json!({ "passphrase": "stronger" }),
+        "app.device_unlock_required",
+    );
+}
+
 #[test]
 fn add_passphrase_marks_its_slot_before_the_vault_changes() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
     unlock_device(&demo).unwrap();
+    change_lands_but_fails(&demo);
     dw_vault::fault::arm(
         &data_dir(&demo).join(dw_vault::VAULT_DIR),
-        dw_vault::fault::Fault::DirSync,
+        dw_vault::fault::Fault::PutBack,
     );
     demo.err(
         "add_passphrase",
