@@ -151,6 +151,20 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
     },
   );
 
+  it.each([
+    ["name.contest_open", "The vote on this username is closed. Nothing was paid. Choose another one."],
+    ["name.taken", "Username taken. Choose another one."],
+    ["name.locked", "This username is blocked. Choose another one."],
+  ])("a start refused with %s leaves nothing to pay with, whatever pays", (code, text) => {
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const]) {
+      mock.quote = quote;
+      const html = confirm(mode, source, { code, message: "", data: null });
+      expect(html).toContain(`>${text}<`);
+      expect(html).toContain('data-testid="registration-choose-another"');
+      for (const gone of ["registration-pay", "registration-cost", "claim-paid"]) expect(html, gone).not.toContain(`data-testid="${gone}"`);
+    }
+  });
+
   const SHORT = { denomination: "25000000000", readyAt: null, poolNotes: null, poolRequired: 250, change: null };
   it.each([
     { who: "Dash wallet short", mode: { kind: "core" }, source: "core", quote: { ...QUOTE, availableDuffs: 0 }, says: "registration-shortfall" },

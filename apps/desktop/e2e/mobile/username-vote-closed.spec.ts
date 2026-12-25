@@ -2,7 +2,7 @@ import { setDash, setSyncing } from "../dashpay";
 import { authorize } from "../helpers";
 import { hiddenLines } from "../usernameVoteFit";
 import { expectLanguagesFit } from "../languageFit";
-import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, ownVoteIsAnswered, PAID, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
+import { anotherAfterPaying, askedAgainAtContinue, askedAgainWhenShown, CLOSED, closedOnTheNameStep, closedOutlivesTheNameStep, closedOutlivesTheNetwork, closesAfterPaying, closesAtConfirm, closesByItselfAtConfirm, closesIn, closesUnderTheWedge, closesWhileOpen, explainedWhileAsking, goneAtConfirm, goneAtThePaymentStep, homeKeepsItsCard, homeSaysWhyAtOnce, INVITED, lateClosedChangesNothing, ownVoteIsAnswered, PAID, refusedThenAnother, rereadMovesNothing, stopsBeforePaying, stuckFunding, uncheckedOnTheNameStep } from "../voteClosed";
 import { expect, test, type Page } from "./base";
 import { openPhone, tab } from "./phone";
 import { UNNAMED_EXPECTED } from "./unnamed";
@@ -138,6 +138,16 @@ for (const [way, { scenario, name, paid }] of Object.entries(WAYS))
     await name(page);
     await closedOutlivesTheNameStep(page);
     await goneAtConfirm(page, press(page), pay(page));
+  });
+
+for (const [way, { scenario, name, paid }] of Object.entries(WAYS))
+  test(`the newest answer about a name decides, a refused start among them ${way}`, async ({ page }, info) => {
+    test.slow();
+    if (paid === null) info.annotations.push(UNNAMED);
+    await openPhone(page, scenario, "light", "", osOf(info.project.name));
+    await name(page);
+    await lateClosedChangesNothing(page, press(page));
+    await refusedThenAnother(page, press(page), pay(page));
   });
 
 test("a name nobody new gets stays so on the payment step, and the focus goes to its title", async ({ page }, info) => {

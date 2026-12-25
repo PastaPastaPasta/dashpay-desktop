@@ -91,7 +91,8 @@ steps); the progress and result screens have none. Width `formMaxWidth` (640).
    Continue is pressed for a name that needs a vote: Continue waits for that answer, and nothing moves meanwhile. A name
    read again keeps its last answer on screen until the new one is in. A name nobody new gets (its vote closed, taken
    or blocked) stays so through a read that fails, and when the page or the wallet's lock is left and come back to
-   (kept in memory by network, wallet and name): only a readable answer from the network changes it.
+   (kept in memory by network, wallet and name): the newest question that got a readable answer decides, and a refused
+   start counts as one, once.
 2. **Confirm** (`registration-confirm`): the username, the total from `registration_quote` for that label (D2), "From"
    and the balance that pays, and for a contested label one highlighted line, never behind the ⓘ: "Goes to a vote for
    {duration}. If someone else gets it or it's blocked, the payment isn't returned." (on a phone it comes before the

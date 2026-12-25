@@ -31,6 +31,7 @@ import { useDisplay } from "../../format/display";
 import { instantCheck, suggest } from "../../dashpay/instantName";
 import { homographSafe, INSTANT_COPY, voteLeft } from "../../dashpay/instantOffer";
 import type { NetworkInfo } from "../../api/generated/types";
+import { nameAnswers, nameRefusal } from "../../dashpay/nameAnswers";
 import { identityShortfall, TOPUP_COPY } from "../../dashpay/topup";
 import {
   availabilityLine,
@@ -685,14 +686,18 @@ function CostParts({ parts, inputs }: { parts: PhoneOffer; inputs: StatusInputs 
   );
 }
 
-const GONE: readonly GoneCode[] = ["name.contest_open", "name.taken", "name.locked"];
-
 /** The vote on the wizard's name for a step after the name's: how long it runs, and why nobody new gets the name any more,
  * as the network says or a refused start did. A start under way decides itself. */
 export function useStepVote(wiz: RegistrationWizard, walletId: string, network: NetworkInfo, label = wiz.label): { voteFor: string | null; closed: GoneCode | null } {
-  const refused = GONE.find((code) => hasCode(wiz.error, code)) ?? null;
-  const vote = useVote(walletId, label, network, wiz.mode.kind === "credits" ? wiz.mode.identity : null, refused);
-  return { voteFor: vote.left, closed: refused ?? (wiz.running === null ? vote.closed : null) };
+  const refusal = nameRefusal(wiz.error);
+  const vote = useVote(walletId, label, network, wiz.mode.kind === "credits" ? wiz.mode.identity : null, refusal);
+  const closed = refusal !== null && !nameAnswers.counted(refusal) ? refusal.code : wiz.running === null ? vote.closed : null;
+  // The network has said since that the name can be had: the refusal is over, before it is drawn beside the cost.
+  const over = refusal !== null && closed === null;
+  useLayoutEffect(() => {
+    if (over) wiz.clearError();
+  }, [wiz, over]);
+  return { voteFor: vote.left, closed };
 }
 
 /** Why nobody pays for this name any more. */

@@ -322,6 +322,82 @@ export async function goneAtConfirm(page: Page, press: Press, pay: () => Promise
   await expect(page.getByTestId("registration-next")).toBeDisabled();
 }
 
+/** A start is refused because nobody new gets the name, and "Choose another username" is pressed before the network has
+ * answered again: the name step knows it too. Then the network says the name can be had: Confirm is as it was, and stays so.
+ * From the name step. */
+export async function refusedThenAnother(page: Page, press: Press, pay: () => Promise<void>) {
+  const next = page.getByTestId("registration-next");
+  const toConfirm = async () => {
+    await expect(next).toBeEnabled();
+    await press("registration-next");
+    await press("instant-offer-decline");
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  };
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma");
+  for (const [now, text, said] of [["taken", TAKEN, "Username taken"], ["closed", NOTHING_PAID, CLOSED], ["blocked", BLOCKED, "This username is blocked"]] as const) {
+    await toConfirm();
+    await voteIs(page, "wilma", now);
+    const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability", undefined, true));
+    await pay();
+    await expect(page.getByTestId("registration-error")).toHaveText(text);
+    await press("registration-choose-another");
+    await expect(line(page)).toHaveText(said);
+    await expect(next).toBeDisabled();
+    await page.waitForTimeout(300);
+    await expect(line(page)).toHaveText(said);
+    await expect(next).toBeDisabled();
+    await held.evaluate((f) => f());
+    await voteIs(page, "wilma", "open");
+    await namesChanged(page);
+    await expect(line(page)).toContainText("Needs a vote");
+  }
+
+  await toConfirm();
+  await voteIs(page, "wilma", "closed");
+  await pay();
+  await expect(page.getByTestId("registration-error")).toHaveText(NOTHING_PAID);
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  const asBefore = async () => {
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await expect(page.getByTestId("registration-error")).toHaveCount(0);
+  };
+  await asBefore();
+  await go(page, "home");
+  const held = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability", undefined, true));
+  await go(page, "joinDashPay");
+  await asBefore();
+  await held.evaluate((f) => f());
+  await page.waitForTimeout(300);
+  await asBefore();
+}
+
+/** Continue asks while the vote is closed, and is answered only after a newer question that heard it is open: the name can
+ * be had, and Continue goes on. From the name step. */
+export async function lateClosedChangesNothing(page: Page, press: Press) {
+  await voteIs(page, "wilma", "open");
+  await type(page, "wilma");
+  await expect(line(page)).toContainText("Needs a vote");
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+  await voteIs(page, "wilma", "closed");
+  const asked = await lookups(page);
+  const older = await page.evaluateHandle(() => window.__dwFixture!.hold("name_availability"));
+  await press("registration-next");
+  await expect.poll(() => lookups(page)).toBe(asked + 1);
+  await voteIs(page, "wilma", "open");
+  await namesChanged(page);
+  await expect.poll(() => lookups(page)).toBeGreaterThan(asked + 1);
+  await page.waitForTimeout(300);
+  await older.evaluate((f) => f());
+  await expect(page.getByTestId("instant-offer")).toBeVisible();
+  await expect(line(page)).toContainText("Needs a vote");
+  await press("instant-offer-decline");
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-error")).toHaveCount(0);
+  await press("registration-back");
+}
+
 /** The name step says a closed vote again when it is come back to, and goes on once the network says it can be had. */
 export async function closedOutlivesTheNameStep(page: Page) {
   await voteIs(page, "wilma", "closed");

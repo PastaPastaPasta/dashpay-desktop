@@ -17,7 +17,8 @@ import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
 import { awaitsMasternodes } from "../format/syncItems";
 import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
-import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, goneCode, isRunning, voteEntry, type GoneCode } from "./registration";
+import { nameAnswers, type nameRefusal } from "./nameAnswers";
+import { AVAILABILITY_DEBOUNCE_MS, closedVoteLine, goneCode, isRunning, type GoneCode } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rereadAtClose, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
 import { namesState, QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
@@ -74,49 +75,29 @@ export function useRegistrations(walletId: string, enabled = true) {
   });
 }
 
-/** What the network last said of each name, where that is that nobody new gets it, and when it was asked: by network,
- * wallet and name, kept while the app runs. It outlives the step that asked, and a lock. */
-const goneNames = new Map<string, { asked: number; answer: NameAvailability | null }>();
-let lastAsked = 0;
-
-/** `answer`, as the steps show it: one that could not be read leaves what is known of the name, and an older question's
- * changes nothing. */
-function heard(key: string, asked: number, answer: NameAvailability): NameAvailability {
-  const known = goneNames.get(key);
-  if (voteEntry(answer, true) === "unchecked" || (known !== undefined && asked < known.asked)) return known?.answer ?? answer;
-  goneNames.set(key, { asked, answer: goneCode(answer) === null ? null : answer });
-  return answer;
-}
-
-const REFUSED: Record<GoneCode, NameAvailability> = {
-  "name.contest_open": { kind: "contestOpen", endsAt: null, contenders: 0, joinable: false },
-  "name.taken": { kind: "taken", owner: null },
-  "name.locked": { kind: "locked" },
-};
-
-const goneKey = (walletId: string, label: string, network: NetworkInfo) => JSON.stringify([network.dirName, walletId, label]);
+const nameKey = (walletId: string, label: string, network: NetworkInfo) => JSON.stringify([network.dirName, walletId, label]);
 
 /** The network's answer about a name, which says whether its vote takes anyone new: that depends on the time, so every
  * step that shows it reads it again, and it is kept only as long as a step has it. A failed lookup is "could not check":
- * the start decides (D3). A name nobody new gets stays so until the network says otherwise (`heard`). */
+ * the start decides (D3). Which answer counts is `NameAnswers`' to say. */
 const availabilityRead = (b: Pick<Backend, "nameAvailability">, walletId: string, label: string, network: NetworkInfo) => ({
   queryKey: dashpayKeys.availability(walletId, label),
   queryFn: async (): Promise<NameAvailability> => {
-    const asked = ++lastAsked;
+    const asked = nameAnswers.ask();
     const answer = await b.nameAvailability(walletId, label).catch((): NameAvailability => ({ kind: "unknown" }));
-    return heard(goneKey(walletId, label, network), asked, answer);
+    return nameAnswers.heard(nameKey(walletId, label, network), asked, answer);
   },
   staleTime: 0,
   gcTime: 0,
 });
 
 /** `availabilityRead` while `enabled`, read once more when the vote it tells of closes. The last answer stays while the
- * same name is read again, and one that nobody new gets it while the first is awaited. */
+ * same name is read again. */
 function useAvailability(walletId: string, label: string, network: NetworkInfo, enabled: boolean): NameAvailability | undefined {
   const b = useBackend();
   const { data, refetch } = useQuery({ ...availabilityRead(b, walletId, label, network), enabled });
   useEffect(() => (enabled ? rereadAtClose(network.kind, data, () => void refetch()) : undefined), [enabled, network.kind, data, refetch]);
-  return data ?? goneNames.get(goneKey(walletId, label, network))?.answer ?? undefined;
+  return nameAnswers.shown(nameKey(walletId, label, network), data);
 }
 
 /** Step 1's reads (F4): the offline checklist at once, the network's availability once the
@@ -142,17 +123,15 @@ export function useNameChecks(walletId: string, label: string, network: NetworkI
 
 /** The vote on `label`, for the steps after the name's, as the network says now: how long it still runs, as the name step
  * says it (`voteLeft`), and why nobody new gets the name any more (`goneCode`; `identity`: whose it may be). A name without
- * a vote is not asked about. `refused`: a start was refused for it, so the last answer is old. */
-export function useVote(walletId: string, label: string, network: NetworkInfo, identity: string | null = null, refused: GoneCode | null = null): { left: string | null; closed: GoneCode | null } {
+ * a vote is not asked about. `refusal`: a start was refused for it, so the last answer is old. */
+export function useVote(walletId: string, label: string, network: NetworkInfo, identity: string | null = null, refusal: ReturnType<typeof nameRefusal> = null): { left: string | null; closed: GoneCode | null } {
   const client = useQueryClient();
   const contested = useUsernameCheck(label).data?.contested === true;
   const availability = useAvailability(walletId, label, network, contested);
-  const key = goneKey(walletId, label, network);
+  const key = nameKey(walletId, label, network);
   useEffect(() => {
-    if (refused === null) return;
-    heard(key, ++lastAsked, REFUSED[refused]);
-    void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
-  }, [client, refused, walletId, label, key]);
+    if (refusal !== null && nameAnswers.refused(key, refusal)) void client.invalidateQueries({ queryKey: dashpayKeys.availability(walletId, label) });
+  }, [client, refusal, walletId, label, key]);
   return { left: voteLeft(network.kind, availability), closed: goneCode(availability, identity) };
 }
 
