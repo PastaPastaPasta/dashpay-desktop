@@ -250,7 +250,7 @@ it("labels a Platform to Shielded fee and total as estimates, the Total unmarked
   flow.quote = { credits: "100000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "106000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "106000000" } };
   const html = renderWith(b, createElement(PlatformShieldBody, { flow, walletId, network }));
   addsUp(html, "platform-shield-quote", shownDuffs);
-  expect(rows(html, "platform-shield-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, about", "Total, about"]);
+  expect(rows(html, "platform-shield-quote").map(([label]) => label)).toEqual(["From", "To", "Platform fee, up to", "Total, up to"]);
   // Platform meters its fee with no cap: the Total is no figure a confirmation may repeat as what it binds.
   expect(html).not.toContain("review-summary-total");
   expect(html).toContain('class="detail-row review-summary-sum"');
