@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "교환 코드",
   "giftCards.cardsrelay.refundSent": "환불 전송됨: {address} 주소로 {amount}.",
   "giftCards.cardsrelay.refundTo": "환불은 이 지갑의 {address} 주소로 입금됩니다.",
+  "giftCards.cardsrelay.refundToLessFee": "환불은 네트워크 수수료를 뺀 금액이 이 지갑의 {address} 주소로 입금됩니다.",
   "giftCards.cardsrelay.refundTxLabel": "환불 거래",
   "giftCards.cardsrelay.sendCode": "로그인 코드 보내기",
   "giftCards.cardsrelay.sentPending": "결제가 전송되었을 수 있으며 CardsRelay에 아직 도착할 수 있습니다. 활동을 확인하고 이 주문을 보관하세요. CardsRelay가 카드를 발급하거나 이 지갑으로 환불합니다.",

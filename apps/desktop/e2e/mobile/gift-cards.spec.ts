@@ -371,3 +371,42 @@ test("a Shielded-only wallet buys a CTX card on a phone through the ordinary rev
   expect((await calls()).filter((c) => c === "ctx_gift_card_request_broadcast")).toHaveLength(1);
   expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
 });
+
+test("a CardsRelay card Shielded can pay whole is paid on a phone by one Shielded send, through the ordinary review", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=testnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CardsRelay", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, spendable: false }));
+    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
+    f.world.rates.cached = [{ code: "USD", price: "200", rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
+    f.emit({ kind: "rates" });
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
+  });
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "fixture barcode");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("cardsrelay-account-panel").getByLabel("Email", { exact: true }).fill("buyer@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("cardsrelay-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByRole("button", { name: "Continue to Pay" }).tap();
+  await expect(page.getByTestId("pay-confirm-address")).toContainText("tdash1z");
+  // Details holds the fee target and the coins, and this payment has neither.
+  await expect(page.getByTestId("pay-confirm-details")).toHaveCount(0);
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").tap();
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  const calls = await page.evaluate(() => window.__dwFixture!.calls);
+  expect(calls.filter((c) => c === "cardsrelay_gift_card_pay_shielded")).toHaveLength(1);
+  expect(calls).not.toContain("unshield_to_core");
+  expect(calls).not.toContain("cardsrelay_gift_card_broadcast");
+});

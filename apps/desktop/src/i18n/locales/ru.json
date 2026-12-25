@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Код активации",
   "giftCards.cardsrelay.refundSent": "Возврат отправлен: {amount} на адрес {address}.",
   "giftCards.cardsrelay.refundTo": "Возвраты поступают на адрес {address} в этом кошельке.",
+  "giftCards.cardsrelay.refundToLessFee": "Возвраты поступают на адрес {address} в этом кошельке за вычетом комиссии сети.",
   "giftCards.cardsrelay.refundTxLabel": "Транзакция возврата",
   "giftCards.cardsrelay.sendCode": "Отправить код входа",
   "giftCards.cardsrelay.sentPending": "Платёж мог быть отправлен и ещё может дойти до CardsRelay. Проверьте раздел «Активность» и сохраните этот заказ: CardsRelay выпустит карту или вернёт деньги в этот кошелёк.",

@@ -1,6 +1,6 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useRef, useState } from "react";
-import type { GiftInvoice, NetworkInfo } from "../../api/generated/types";
+import type { CardsRelayNetwork, GiftInvoice, NetworkInfo } from "../../api/generated/types";
 import { useLockStatus } from "../../api/queries";
 import { AmountText, DashButton, drawsGlyph } from "../../components/basics";
 import { useDisplay } from "../../format/display";
@@ -15,6 +15,7 @@ import { CardMarketPrice } from "./CardMarketPrice";
 import { ProviderIdentity, useProviderName } from "./ProviderIdentity";
 import { NotKept } from "../../app/KeptPage";
 import { useShieldedFunding } from "./funding";
+import { useShieldedInvoice } from "./shieldedInvoice";
 
 function formatRemaining(ms: number): string {
   const secs = Math.max(0, Math.ceil(ms / 1000));
@@ -24,7 +25,7 @@ function formatRemaining(ms: number): string {
 }
 
 /** The order fields a checkout reads, shared by CTX and CardsRelay orders. */
-type CheckoutOrder = { id: string; expiresAt: number; status: string; txid: string | null; cents: number | null };
+type CheckoutOrder = { id: string; expiresAt: number; status: string; txid: string | null; cents: number | null; network?: CardsRelayNetwork };
 
 /** Pays a CTX or CardsRelay order's invoice through the ordinary Pay sheets. */
 export function CtxCheckout({
@@ -50,7 +51,10 @@ export function CtxCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const draft = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt, { purchase: { provider, order: order.id, duffs: invoice.duffs } });
+  const funded = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt, { purchase: { provider, order: order.id, duffs: invoice.duffs } });
+  const shielded = order.network === "shielded";
+  const direct = useShieldedInvoice(walletId, order.id, invoice, network, shielded);
+  const draft = shielded ? direct : funded;
   const root = QUERY_ROOT[provider];
   const [paidHere, setPaidHere] = useState(false);
   const [now, setNow] = useState(Date.now);

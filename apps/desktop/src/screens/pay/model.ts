@@ -587,6 +587,16 @@ export interface PayFunding {
   run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
 }
 
+/** A payment another balance sends whole, with no transaction of the Dash wallet's to sign (a gift card's
+ * Shielded invoice). `grant`: its `platformOp` caps, which name no payee, so `send` takes the payment the review
+ * showed (`reviewed`) and sends that or nothing. It sends under that grant and rejects when nothing
+ * left the wallet, which `said` puts in words, or with `platform.broadcast_unknown` when it may have. */
+export interface DirectPayment {
+  grant: { maxDuffs: number; maxCredits: string };
+  send(grantId: string, reviewed: Recipient): Promise<{ txid: string }>;
+  said(e: unknown): string;
+}
+
 /** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is.
  * `moved`: Dash moved for the payment, or may have. */
 export class PayFundingRefused extends Said {
@@ -745,7 +755,7 @@ export type Outcome =
    * coin someone else sent that is not confirmed yet, so it confirms only after that payment. `memo`: the
    * merchant's own words, shown as theirs. */
   | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; memo?: string; waits?: boolean }
-  /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
+  /** The transaction `txid` (empty where it is not known) may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
@@ -834,10 +844,10 @@ export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string
 
 /** `notSentOutcome` of a payment for a gift card order (`paysGiftOrder`). The order's own refusals can come after it
  * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). What the
- * wallet itself has against the payment (`ownRefusal`) is said before that. */
-export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
+ * wallet itself has against the payment (`ownRefusal`) is said before that. `said`: any other refusal in words. */
+export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH", said: () => string | null = () => failureText(e, chain, unit)): Extract<Outcome, { kind: "failed" }> {
   const code = orderRefusal(e);
-  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, said, orderNotSent());
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */

@@ -1881,6 +1881,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
                 dw_engine::platform::ShieldedSendOptions {
                     confirm_unrecorded,
                     tip: None,
+                    invoice: None,
                 },
             ))?;
             Ok(json!({"quote": quote, "outcome": outcome}))

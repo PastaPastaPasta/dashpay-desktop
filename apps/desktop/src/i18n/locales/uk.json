@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Код для отримання",
   "giftCards.cardsrelay.refundSent": "Повернення відправлено: {amount} на {address}.",
   "giftCards.cardsrelay.refundTo": "Повернення коштів надійдуть на {address} в цьому гаманці.",
+  "giftCards.cardsrelay.refundToLessFee": "Повернення коштів надійдуть на {address} в цьому гаманці за вирахуванням комісії мережі.",
   "giftCards.cardsrelay.refundTxLabel": "Транзакція повернення",
   "giftCards.cardsrelay.sendCode": "Відправити код входу",
   "giftCards.cardsrelay.sentPending": "Платіж, можливо, відправлено, і він ще може дійти до CardsRelay. Перевірте «Активність» і збережіть це замовлення: CardsRelay випустить картку або поверне кошти в цей гаманець.",

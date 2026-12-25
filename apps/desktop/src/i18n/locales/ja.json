@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "利用コード",
   "giftCards.cardsrelay.refundSent": "返金を送金しました：{address}へ{amount}。",
   "giftCards.cardsrelay.refundTo": "返金はこのウォレットの{address}に送られます。",
+  "giftCards.cardsrelay.refundToLessFee": "返金はネットワーク手数料を差し引いて、このウォレットの{address}に送られます。",
   "giftCards.cardsrelay.refundTxLabel": "返金取引",
   "giftCards.cardsrelay.sendCode": "ログインコードを送信",
   "giftCards.cardsrelay.sentPending": "支払いは送金された可能性があり、これからCardsRelayに届くこともあります。履歴を確認し、この注文は残しておいてください。CardsRelayがカードを発行するか、このウォレットに返金します。",

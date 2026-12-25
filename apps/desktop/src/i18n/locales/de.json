@@ -2739,6 +2739,7 @@
   "giftCards.cardsrelay.redeemCode": "Einlösecode",
   "giftCards.cardsrelay.refundSent": "Rückerstattung gesendet: {amount} an {address}.",
   "giftCards.cardsrelay.refundTo": "Rückerstattungen gehen an {address} in dieser Wallet.",
+  "giftCards.cardsrelay.refundToLessFee": "Rückerstattungen gehen abzüglich der Netzwerkgebühr an {address} in dieser Wallet.",
   "giftCards.cardsrelay.refundTxLabel": "Rückerstattungs-Transaktion",
   "giftCards.cardsrelay.sendCode": "Anmeldecode senden",
   "giftCards.cardsrelay.sentPending": "Deine Zahlung wurde vielleicht gesendet und kann CardsRelay noch erreichen. Prüfe die Aktivität und behalte diese Bestellung: CardsRelay stellt die Karte aus oder erstattet an diese Wallet zurück.",
