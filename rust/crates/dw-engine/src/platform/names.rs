@@ -747,8 +747,10 @@ pub(crate) fn join_until(
 /// [`JOIN_MARGIN_MAINNET`] (or the test networks' margin) earlier. `now` is
 /// this machine's clock: the later of it and the network's time counts, so a
 /// slow clock lets nothing late through and a node that lags does not either;
-/// a fast one only refuses. For a payment that has not begun only: a name
-/// already paid for has until the deadline itself, by the network's time alone
+/// a fast one only refuses. For a payment that has not begun only: the name of
+/// a registration already paid for has until the deadline itself, by the
+/// network's time alone ([`DashPay::register_name_for_flow`]), and a press that
+/// pays for a name from the DashPay balance until then too, by both
 /// ([`DashPay::register_name`]).
 pub(crate) fn contest_entry(
     found: &Lookup,
@@ -922,6 +924,19 @@ impl OwnNames {
 pub(crate) enum NameAuthority {
     Grant(String),
     Lease(Lease),
+}
+
+/// Who asks [`DashPay::register`] for a name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+enum NameCall {
+    /// The user, whose press spends now: a contest is past its join deadline
+    /// by the later of this machine's clock and the network's time, as before
+    /// any payment ([`contest_entry`]).
+    Press,
+    /// A registration's own step, its identity already paid for: by the
+    /// network's time alone, so a clock that is ahead loses it no name. All
+    /// that a node that lags can cost here is the preorder's fee.
+    Step,
 }
 
 impl NameAuthority {
@@ -1146,8 +1161,9 @@ impl DashPay {
     /// Refused before the grant is redeemed or anything is sent: a bad label
     /// (`name.invalid`), an identity with no key that may sign a DPNS
     /// document (`identity.keys_missing`), another owner (`name.taken`), a
-    /// locked label (`name.locked`), a contest past its join deadline or too
-    /// large to price (`name.contest_open`), an unknown contest state or,
+    /// locked label (`name.locked`), a contest past its join deadline by the
+    /// later of this machine's clock and the network's time, or too large to
+    /// price (`name.contest_open`), an unknown contest state or,
     /// for a new contender, an unknown join deadline (`platform.unavailable`),
     /// a credit balance below [`name_cost`] (`platform.insufficient_credits`),
     /// and a grant that is not this wallet's `PlatformOp` or whose
@@ -1196,7 +1212,8 @@ impl DashPay {
             };
             let authority = NameAuthority::of(&session, wallet_id, grant)?;
             let label = ask.label.clone();
-            let outcome = Self::register(&net, &session, &wallet, ask, authority).await?;
+            let outcome =
+                Self::register(&net, &session, &wallet, ask, authority, NameCall::Press).await?;
             if outcome == NameOutcome::Registered {
                 record_temporary_name_registered(&session, wallet_id, &identity, &label).await?;
             }
@@ -1206,7 +1223,9 @@ impl DashPay {
     }
 
     /// `register_name` under a lease the caller holds (DP1-02's
-    /// registration flow), on the runtime the caller already runs on.
+    /// registration flow), on the runtime the caller already runs on. The
+    /// identity is paid for, so a contest's join deadline is judged by the
+    /// network's time alone.
     pub(crate) async fn register_name_for_flow(
         session: &Arc<NetworkSession>,
         wallet_id: WalletId,
@@ -1225,7 +1244,8 @@ impl DashPay {
             check,
             ours: false,
         };
-        Self::register(&net, session, &wallet, ask, NameAuthority::Lease(lease)).await
+        let authority = NameAuthority::Lease(lease);
+        Self::register(&net, session, &wallet, ask, authority, NameCall::Step).await
     }
 
     async fn register(
@@ -1234,6 +1254,7 @@ impl DashPay {
         wallet: &PlatformWallet,
         mut ask: Registration,
         authority: NameAuthority,
+        call: NameCall,
     ) -> Result<NameOutcome, NameError> {
         // Refreshes the spent balance once the write lock is released.
         let _refresh = session.after_spend(ask.wallet_id, ask.identity);
@@ -1260,6 +1281,12 @@ impl DashPay {
             Self::conclude(session, wallet, &locks, &ask, kind, &found, join_until).await?
         {
             return Ok(outcome);
+        }
+        if call == NameCall::Press {
+            // A node that lags lets no press through late. The label stays
+            // pending if it was: this clock proves nothing about who joined.
+            let now = crate::events::unix_now();
+            registration_step(&found, Some(&ask.identity), join_until, now)?;
         }
         let cost = name_cost(&ask.check, found.contenders.len(), net.version());
         let available = net
@@ -1391,7 +1418,9 @@ impl DashPay {
     /// rests on incomplete evidence, such as a vote-state page too full to
     /// show every contender or an unknown deadline, with the label kept
     /// pending). The deadline is judged by the time of the block `found`'s
-    /// contenders are from, so whoever joined before it is among them.
+    /// contenders are from, so whoever joined before it is among them; this
+    /// machine's clock, which proves no such thing, refuses a press only after
+    /// this ([`NameCall::Press`]).
     async fn conclude(
         session: &NetworkSession,
         wallet: &PlatformWallet,

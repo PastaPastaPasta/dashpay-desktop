@@ -1070,6 +1070,16 @@ impl Fixture {
         label: &str,
         grant: &str,
     ) -> Result<NameOutcome, NameError> {
+        self.register_as(NameCall::Press, net, label, grant)
+    }
+
+    fn register_as(
+        &self,
+        call: NameCall,
+        net: &Arc<FakeNet>,
+        label: &str,
+        grant: &str,
+    ) -> Result<NameOutcome, NameError> {
         let ask = Registration {
             wallet_id: self.wallet,
             identity: IDENTITY.into(),
@@ -1081,7 +1091,7 @@ impl Fixture {
         self.engine
             .block_on(self.dp().on_wallet(move |session, _, wallet| async move {
                 let authority = NameAuthority::of(&session, ask.wallet_id, grant)?;
-                DashPay::register(&*net, &session, &wallet, ask, authority).await
+                DashPay::register(&*net, &session, &wallet, ask, authority, call).await
             }))
     }
 
@@ -1640,58 +1650,133 @@ fn a_contest_left_open_for_good_is_closed() {
 }
 
 /// A join whose reply was lost is never settled as closed on contenders read
-/// before the deadline, however late it is by now: it is looked for again.
+/// before the deadline, however late it is by now: a registration's step asks
+/// again, and a press, which spends nothing on a node that lags, keeps the
+/// label for the next one.
 #[test]
 fn a_join_older_contenders_lack_is_not_dropped() {
-    let dir = dw_testutil::private_tempdir();
-    let f = Fixture::signing(dir.path(), &["carol"]);
-    f.cut_short(&["alice"], &["alice"]);
-    let now = crate::events::unix_now();
-    let left = now - join_deadline(now, &f.session.network, PlatformVersion::latest());
-    let deadline = now - 20 * 60;
-    let end = Some(deadline + left);
-    let me = Identifier::from(IDENTITY);
-    let net = Arc::new(
-        FakeNet::new(vec![
-            contest_read_at(deadline - 60, vec![id(2)], end),
-            contest_read_at(now, vec![id(2), me], end),
-        ])
-        .failing(),
-    );
-    let grant = f.grant(u64::MAX);
-    assert!(matches!(
-        f.register(&net, "alice", &grant),
-        Ok(NameOutcome::ContestStarted { .. })
-    ));
-    assert!(f.prefs().pending.is_empty());
-    assert_eq!(f.prefs().contested.as_deref(), Some("alice"));
-}
-
-/// The name step of an identity goes by the network's time alone, whatever
-/// this machine's clock says: nothing is spent after the deadline, and a name
-/// paid for is not refused before it.
-#[test]
-fn a_name_step_goes_by_the_networks_time() {
-    let now = crate::events::unix_now();
-    for (block, open) in [(now + 3600, false), (now - 3600, true)] {
+    for call in [NameCall::Step, NameCall::Press] {
         let dir = dw_testutil::private_tempdir();
         let f = Fixture::signing(dir.path(), &["carol"]);
-        let left = now - join_deadline(now, &f.session.network, PlatformVersion::latest());
-        // The join deadline is half an hour away for a slow clock, or was as
-        // long ago for a fast one.
-        let deadline = if open { now - 1800 } else { now + 1800 };
-        let found = contest_read_at(block, vec![id(2)], Some(deadline + left));
-        let net = Arc::new(FakeNet::new(vec![found]));
-        let grant = f.grant(u64::MAX);
-        let done = f.register(&net, "alice", &grant);
-        match done {
-            Ok(NameOutcome::ContestStarted { .. }) => assert!(open),
-            Err(e) => assert_eq!((e.code(), open), ("name.contest_open", false)),
-            other => panic!("{other:?}"),
+        f.cut_short(&["alice"], &["alice"]);
+        let past = -20 * 60;
+        let me = Identifier::from(IDENTITY);
+        let net = Arc::new(
+            FakeNet::new(vec![
+                closing(&f, vec![id(2)], past, past - 60),
+                closing(&f, vec![id(2), me], past, 0),
+            ])
+            .failing(),
+        );
+        let lease = f.lease(u64::MAX);
+        let ask = || f.register_as(call, &net, "alice", &lease);
+        if call == NameCall::Press {
+            assert_eq!(ask(), Err(NameError::ContestOpen));
+            assert_eq!(f.prefs().pending, ["alice"]);
+            assert_eq!(net.submits(), 0);
         }
-        assert_eq!(net.submits(), u32::from(open));
+        assert!(matches!(ask(), Ok(NameOutcome::ContestStarted { .. })));
+        assert_eq!(net.submits(), u32::from(call == NameCall::Step));
+        assert!(f.prefs().pending.is_empty());
+        assert_eq!(f.prefs().contested.as_deref(), Some("alice"));
+    }
+}
+
+/// `contenders`' contest that stops taking new ones in `left` seconds by this
+/// machine's clock, as a node reads it whose block is `ahead` of that clock.
+fn closing(f: &Fixture, contenders: Vec<Identifier>, left: i64, ahead: i64) -> Lookup {
+    let now = crate::events::unix_now();
+    let rest = now - join_deadline(now, &f.session.network, PlatformVersion::latest());
+    contest_read_at(
+        now.checked_add_signed(ahead).unwrap(),
+        contenders,
+        now.checked_add_signed(left).map(|until| until + rest),
+    )
+}
+
+/// What a name paid for with `spend` comes to: whether it was asked for. A
+/// refusal is for the closed vote, spends nothing and leaves nothing pending.
+fn joins(f: &Fixture, call: NameCall, found: Lookup, spend: &str) -> bool {
+    let net = Arc::new(FakeNet::new(vec![found]));
+    let done = f.register_as(call, &net, "alice", spend);
+    let joined = match done {
+        Ok(NameOutcome::ContestStarted { .. }) => true,
+        Err(NameError::ContestOpen) => false,
+        other => panic!("{other:?}"),
+    };
+    assert_eq!(net.submits(), u32::from(joined));
+    assert!(f.prefs().pending.is_empty());
+    joined
+}
+
+/// The name step of a registration whose identity is paid for goes by the
+/// network's time alone, whatever this machine's clock says: nothing is spent
+/// after the deadline, and a name paid for is not refused before it.
+#[test]
+fn a_name_step_goes_by_the_networks_time() {
+    // The join deadline is half an hour away for a slow clock, or was as long
+    // ago for a fast one.
+    for (left, ahead, open) in [(1800, 3600, false), (-1800, -3600, true)] {
+        let dir = dw_testutil::private_tempdir();
+        let f = Fixture::signing(dir.path(), &["carol"]);
+        let lease = f.lease(u64::MAX);
+        let found = closing(&f, vec![id(2)], left, ahead);
+        assert_eq!(joins(&f, NameCall::Step, found, &lease), open);
+    }
+}
+
+/// A press that pays for a name from the identity's credits spends now: it is
+/// refused past the deadline by the later of the two times, so a node that lags
+/// lets none through late. Under a lease too.
+#[test]
+fn a_press_goes_by_the_later_of_the_two_times() {
+    for (left, ahead, open) in [
+        (900, 0, true),
+        (900, -1800, true),
+        (-900, -1800, false),
+        (900, 1800, false),
+    ] {
+        let dir = dw_testutil::private_tempdir();
+        let f = Fixture::signing(dir.path(), &["carol"]);
+        let found = || closing(&f, vec![id(2)], left, ahead);
+        if !open {
+            let lease = f.lease(u64::MAX);
+            assert!(!joins(&f, NameCall::Press, found(), &lease));
+        }
+        let grant = f.grant(u64::MAX);
+        assert_eq!(joins(&f, NameCall::Press, found(), &grant), open);
         assert_eq!(f.grant_unused(&grant), !open);
     }
+}
+
+/// This machine's clock refuses a press but proves nothing: a label whose write
+/// may be out stays pending until the network's time is past the deadline, and
+/// an identity that is in the vote is still told so.
+#[test]
+fn a_press_refused_by_this_machines_clock_forgets_no_label() {
+    let dir = dw_testutil::private_tempdir();
+    let f = Fixture::signing(dir.path(), &["carol"]);
+    let margin = i64::try_from(CLOSED_MARGIN).unwrap();
+    let past = -2 * margin;
+    f.cut_short(&["alice"], &["alice"]);
+    let ask = |contenders, ahead| {
+        let net = Arc::new(FakeNet::new(vec![closing(&f, contenders, past, ahead)]));
+        let done = f.register(&net, "alice", "no grant");
+        assert_eq!(net.submits(), 0);
+        done
+    };
+    assert_eq!(ask(vec![id(2)], past - 60), Err(NameError::ContestOpen));
+    assert_eq!(f.prefs().pending, ["alice"]);
+    // By the network's time alone it is final.
+    assert_eq!(ask(vec![id(2)], 0), Err(NameError::ContestOpen));
+    assert!(f.prefs().pending.is_empty());
+
+    f.cut_short(&["alice"], &["alice"]);
+    assert!(matches!(
+        ask(vec![id(2), IDENTITY.into()], past - 60),
+        Ok(NameOutcome::ContestStarted { .. })
+    ));
+    assert_eq!(f.prefs().contested.as_deref(), Some("alice"));
 }
 
 /// An identity that owns `carol2` and contends for `alice`.
@@ -2077,6 +2162,7 @@ fn registrations_of_one_identity_are_serial() {
                 &wallet,
                 ask,
                 NameAuthority::Grant("no grant".into()),
+                NameCall::Press,
             )
             .await
         })
@@ -2592,7 +2678,7 @@ fn second_name_concurrent_writes_serialize_identity_nonces() {
                     ours: false,
                 };
                 let auth = NameAuthority::of(&session, wallet_id, grant)?;
-                DashPay::register(&*net, &session, &wallet, ask, auth).await
+                DashPay::register(&*net, &session, &wallet, ask, auth, NameCall::Press).await
             })
             .await
         })
