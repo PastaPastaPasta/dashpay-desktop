@@ -35,6 +35,7 @@
 //! promotion or demotion is tried.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
+use std::hash::{Hash, Hasher};
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex, RwLock, Weak};
 use std::time::Duration;
@@ -614,10 +615,26 @@ impl Drop for ResetClaim<'_> {
     }
 }
 
-struct CachedRoundsHistory {
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct CachedRoundsHistoryKey {
     mark: Option<CoinMark>,
+    history_revision: u64,
+    owned_revision: u64,
+}
+
+struct CachedRoundsHistory {
+    key: CachedRoundsHistoryKey,
     txs: Arc<HashMap<Txid, WalletTx>>,
     used: bool,
+}
+
+fn owned_revision(owned: &HashMap<ScriptBuf, crate::history::Owned>) -> u64 {
+    owned.iter().fold(0, |revision, (script, address)| {
+        let mut hasher = std::collections::hash_map::DefaultHasher::new();
+        script.hash(&mut hasher);
+        address.coinjoin.hash(&mut hasher);
+        revision ^ hasher.finish()
+    })
 }
 
 fn compact_rounds_history(
@@ -684,6 +701,9 @@ pub(crate) struct CoinJoinRuntime {
     /// history is large and immutable between coin marks, so status ticks
     /// share this view instead of cloning the complete `TxEntry` map.
     rounds_history: Mutex<HashMap<WalletId, CachedRoundsHistory>>,
+    /// Eviction generations prevent an in-flight projection from being
+    /// republished after a wallet closes or is removed.
+    rounds_history_epoch: Mutex<HashMap<WalletId, u64>>,
     queues: Mutex<QueueManager>,
     picker: Mutex<PeerPicker>,
     /// Wallets whose status a host asked for recently (UNIX seconds).
@@ -718,6 +738,7 @@ impl CoinJoinRuntime {
             status: RwLock::new(HashMap::new()),
             computed_at: Mutex::new(HashMap::new()),
             rounds_history: Mutex::new(HashMap::new()),
+            rounds_history_epoch: Mutex::new(HashMap::new()),
             queues: Mutex::new(QueueManager::default()),
             picker: Mutex::new(PeerPicker::default()),
             watched: Mutex::new(HashMap::new()),
@@ -1645,6 +1666,15 @@ impl NetworkSession {
     /// Core's balances, read under `fence` (`coins.rs`).
     pub(crate) async fn mix_view(&self, fence: &CoinFence) -> Result<MixView, EngineError> {
         let wallet_id = fence.wallet_id();
+        let history_revision = self.hub.history.revision(&wallet_id);
+        let history_epoch = self
+            .coinjoin
+            .rounds_history_epoch
+            .lock()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(&wallet_id)
+            .copied()
+            .unwrap_or_default();
         let wallet = self.wallet(&wallet_id).await?;
         let snapshot = self.coin_snapshot(fence, &wallet).await?;
         let salt = self.salt_of(wallet_id).await?;
@@ -1664,31 +1694,74 @@ impl NetworkSession {
             (owned, paths)
         };
         let mark = self.hub.coin_mark(&wallet_id);
-        let (txs, history_used) = {
-            let mut cached = self
+        let key = CachedRoundsHistoryKey {
+            mark,
+            history_revision,
+            owned_revision: owned_revision(&owned),
+        };
+        let cache_is_current = self.hub.history.revision(&wallet_id) == history_revision
+            && self
                 .coinjoin
-                .rounds_history
+                .rounds_history_epoch
                 .lock()
-                .unwrap_or_else(|p| p.into_inner());
-            if let Some(history) = cached.get(&wallet_id)
-                && history.mark == mark
-            {
-                (Arc::clone(&history.txs), history.used)
-            } else {
-                let (txs, used) = self.hub.history.read(&wallet_id, |history| {
+                .unwrap_or_else(|p| p.into_inner())
+                .get(&wallet_id)
+                .copied()
+                .unwrap_or_default()
+                == history_epoch;
+        let cached = cache_is_current
+            .then(|| {
+                self.coinjoin
+                    .rounds_history
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(&wallet_id)
+                    .filter(|history| history.key == key)
+                    .map(|history| (Arc::clone(&history.txs), history.used))
+            })
+            .flatten();
+        let (txs, history_used) = if let Some(cached) = cached {
+            cached
+        } else {
+            let ((txs, used), projected_revision) =
+                self.hub.history.read_with_revision(&wallet_id, |history| {
                     compact_rounds_history(history, &owned)
                 });
-                let txs = Arc::new(txs);
-                cached.insert(
-                    wallet_id,
-                    CachedRoundsHistory {
-                        mark,
-                        txs: Arc::clone(&txs),
-                        used,
-                    },
-                );
-                (txs, used)
+            let txs = Arc::new(txs);
+            let still_current = projected_revision == self.hub.history.revision(&wallet_id)
+                && self
+                    .coinjoin
+                    .rounds_history_epoch
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(&wallet_id)
+                    .copied()
+                    .unwrap_or_default()
+                    == history_epoch;
+            if still_current {
+                let mut cached = self
+                    .coinjoin
+                    .rounds_history
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner());
+                let publish = cached
+                    .get(&wallet_id)
+                    .is_none_or(|history| history.key.history_revision <= projected_revision);
+                if publish {
+                    cached.insert(
+                        wallet_id,
+                        CachedRoundsHistory {
+                            key: CachedRoundsHistoryKey {
+                                history_revision: projected_revision,
+                                ..key
+                            },
+                            txs: Arc::clone(&txs),
+                            used,
+                        },
+                    );
+                }
             }
+            (txs, used)
         };
         let mut calc = RoundsCalculator::new(txs.as_ref());
         let mut view_coin = |coin: WalletCoin| {
@@ -2197,7 +2270,23 @@ impl NetworkSession {
         (self.coinjoin.computed_at.lock())
             .unwrap_or_else(|p| p.into_inner())
             .remove(&wallet_id);
-        (self.coinjoin.rounds_history.lock())
+        self.clear_coinjoin_rounds_history(wallet_id);
+    }
+
+    /// Evicts a wallet's compact CoinJoin history projection. The epoch also
+    /// invalidates a build that was already reading the wallet when eviction
+    /// began.
+    pub(crate) fn clear_coinjoin_rounds_history(&self, wallet_id: WalletId) {
+        let mut epochs = self
+            .coinjoin
+            .rounds_history_epoch
+            .lock()
+            .unwrap_or_else(|p| p.into_inner());
+        let epoch = epochs.entry(wallet_id).or_default();
+        *epoch = epoch.wrapping_add(1);
+        self.coinjoin
+            .rounds_history
+            .lock()
             .unwrap_or_else(|p| p.into_inner())
             .remove(&wallet_id);
     }
@@ -5361,6 +5450,20 @@ mod tests {
                 .clone();
 
             assert!(Arc::ptr_eq(&first, &second));
+            let new_txid = Txid::from_byte_array([9; 32]);
+            session.hub.history.hold_funding(f.wallet, new_txid);
+            session.refresh_coinjoin_status(f.wallet).await;
+            let changed = session
+                .coinjoin
+                .rounds_history
+                .lock()
+                .unwrap_or_else(|p| p.into_inner())
+                .get(&f.wallet)
+                .expect("changed history refresh caches a new rounds view")
+                .txs
+                .clone();
+            assert!(!Arc::ptr_eq(&first, &changed));
+            assert!(changed.contains_key(&new_txid));
             tokio::time::timeout(
                 Duration::from_secs(1),
                 session.max_spendable(
@@ -5376,6 +5479,19 @@ mod tests {
                 .await
                 .expect("Stop mixing is not stalled by status refresh")
                 .expect("Stop mixing succeeds");
+            tokio::time::timeout(Duration::from_secs(5), session.unload_wallet(f.wallet))
+                .await
+                .expect("unload is not stalled by status refresh")
+                .expect("wallet unloads");
+            assert!(
+                session
+                    .coinjoin
+                    .rounds_history
+                    .lock()
+                    .unwrap_or_else(|p| p.into_inner())
+                    .get(&f.wallet)
+                    .is_none()
+            );
             tokio::time::timeout(
                 Duration::from_secs(5),
                 f.engine.close_network(crate::DashNetwork::Regtest),

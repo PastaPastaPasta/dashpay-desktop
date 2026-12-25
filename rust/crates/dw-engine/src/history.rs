@@ -1788,6 +1788,10 @@ pub(crate) fn proven_final(
 
 #[derive(Debug, Default)]
 pub(crate) struct WalletHistory {
+    /// Monotonic revision of the wallet's transaction and ownership history.
+    /// CoinJoin's compact rounds projection uses this to avoid stale reuse
+    /// when a change does not move the aggregate balance.
+    pub(crate) revision: u64,
     pub txs: HashMap<Txid, TxEntry>,
     /// The transactions this app dropped as ones that can never confirm,
     /// from their `dropped:` marks and as each drop runs.
@@ -2722,11 +2726,21 @@ impl HistoryStore {
         let h = map.entry(wallet).or_default();
         let pending = h.collateral_pending;
         let r = f(h);
+        h.revision = h.revision.wrapping_add(1);
         h.hold_defeats();
         if !pending && h.collateral_pending {
             self.collateral_wake.notify_one();
         }
         r
+    }
+
+    /// The latest transaction-history revision for `wallet`.
+    pub(crate) fn revision(&self, wallet: &WalletId) -> u64 {
+        self.wallets
+            .read()
+            .unwrap_or_else(|p| p.into_inner())
+            .get(wallet)
+            .map_or(0, |h| h.revision)
     }
 
     /// Hold history and lock evidence in the same order as `note_instant_lock`,
@@ -2754,6 +2768,7 @@ impl HistoryStore {
         let mut wallets = self.wallets.write().unwrap_or_else(|p| p.into_inner());
         let locks = self.early_locks.read().unwrap_or_else(|p| p.into_inner());
         let history = wallets.entry(wallet).or_default();
+        history.revision = history.revision.wrapping_add(1);
         for txid in removed {
             if let Some(inputs) = locks.inputs.get(txid)
                 && (history.txs.contains_key(txid)
@@ -2863,6 +2878,20 @@ impl HistoryStore {
         match map.get(wallet) {
             Some(h) => f(&h.txs),
             None => f(&HashMap::new()),
+        }
+    }
+
+    /// Runs `f` over one wallet's entries under the store's read lock and
+    /// returns the revision that was observed with them.
+    pub fn read_with_revision<R>(
+        &self,
+        wallet: &WalletId,
+        f: impl FnOnce(&HashMap<Txid, TxEntry>) -> R,
+    ) -> (R, u64) {
+        let map = self.wallets.read().unwrap_or_else(|p| p.into_inner());
+        match map.get(wallet) {
+            Some(h) => (f(&h.txs), h.revision),
+            None => (f(&HashMap::new()), 0),
         }
     }
 
