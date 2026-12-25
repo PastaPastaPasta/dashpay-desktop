@@ -6,7 +6,7 @@ import { expect, it } from "vitest";
 import type { Backend } from "../../api/backend";
 import type { NetworkInfo, PlatformAddressBalance, SendRouteQuote, ShieldedStatus } from "../../api/generated/types";
 import { keys } from "../../api/queries";
-import { full } from "../../format/amount";
+import { exact } from "../../format/amount";
 import { renderWith } from "../testMarkup";
 import { RouteConfirmSheet } from "./SendRoute";
 import { paymentTotal } from "./sendRouteFlow";
@@ -14,7 +14,7 @@ import { paymentTotal } from "./sendRouteFlow";
 const WALLET = "w";
 const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as NetworkInfo;
 const backend = new Proxy({}, { get: () => () => new Promise<never>(() => undefined) }) as Backend;
-const duffs = (d: number) => `${full(d, false)} tDASH`;
+const duffs = (d: number) => `${exact(d, false)} tDASH`;
 
 const quote = (source: "shielded" | "platform"): SendRouteQuote =>
   ({ source, recipient: "yRecipient", amountDuffs: 6_999_000, step1Credits: "7000000500", step1FeeCredits: "500", step1ExpectedDuffs: 7_000_000, step2FeeDuffs: 1_000, leftOverDuffs: 0 }) as SendRouteQuote;

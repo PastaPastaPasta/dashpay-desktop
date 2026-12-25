@@ -3018,6 +3018,141 @@ fn a_conflicted_transactions_descendant_frees_its_other_inputs() {
     assert_eq!(prepared.summary().inputs[0].outpoint, q);
 }
 
+/// As [`the_coin_summary_says_what_the_drafts_estimate_does`], for two coins and
+/// two recipients of which one or none pays the fee, at the lowest rate and at
+/// a high one.
+#[test]
+fn the_coin_summary_says_what_the_estimate_of_two_coins_and_two_recipients_does() {
+    let f = fixture(false);
+    let coins = vec![f.credit(1, COIN), f.credit(2, COIN)];
+    let other = f.own_address();
+    for per_kb in [1_000, 1_000_000] {
+        let fee = FeeMode::PerKb(per_kb);
+        for payer in [None, Some(0), Some(1)] {
+            let without = 374 * per_kb / 1_000;
+            let with = 408 * per_kb / 1_000;
+            for left in [
+                0,
+                546,
+                547,
+                without - 1,
+                without,
+                with,
+                with + 546,
+                with + 547,
+            ] {
+                let amounts = [COIN, COIN - left];
+                let mut to = vec![pay(FOREIGN, amounts[0]), pay(&other, amounts[1])];
+                if let Some(i) = payer {
+                    to[i].subtract_fee_from_amount = true;
+                }
+                let draft = f.draft(to.clone());
+                draft
+                    .set_source(CoinSource::Outpoints(coins.clone()))
+                    .unwrap();
+                draft.set_fee(fee).unwrap();
+                let recipients = (to.into_iter())
+                    .map(|r| crate::SummaryRecipient {
+                        address: Some(r.address),
+                        amount: r.amount,
+                        subtract_fee: r.subtract_fee_from_amount,
+                    })
+                    .collect();
+                let said = f.engine.block_on(f.session.coin_selection_summary(
+                    f.wallet,
+                    coins.clone(),
+                    recipients,
+                    None,
+                    fee,
+                    false,
+                ));
+                let said = said.unwrap();
+                let case = format!("{left} left at {per_kb}, the payer {payer:?}");
+                let paid = f.engine.block_on(draft.estimate()).ok();
+                assert_eq!(said.insufficient_funds, paid.is_none(), "{case}");
+                assert_eq!(paid.is_none(), payer.is_none() && left < without, "{case}");
+                if let Some(paid) = paid {
+                    assert_eq!(
+                        (said.bytes, said.fee, said.change),
+                        (paid.size_bytes, paid.fee, paid.change.unwrap_or(0)),
+                        "{case}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+/// Coin control's summary says of the chosen coins what the draft's estimate
+/// does: whether they pay, the size, the fee and the change. At each edge, with
+/// the recipient paying the fee or not, and to ordinary and script addresses.
+#[test]
+fn the_coin_summary_says_what_the_drafts_estimate_does() {
+    use crate::SummaryRecipient;
+    use dashcore::address::Payload;
+    let f = fixture(false);
+    let coin = f.credit(1, COIN);
+    let script = dashcore::Address::new(
+        dashcore::Network::Regtest,
+        Payload::ScriptHash(dashcore::ScriptHash::from_byte_array([7; 20])),
+    )
+    .to_string();
+    let fee = FeeMode::Recommended { target_blocks: 6 };
+    let mut short = 0;
+    for (to, change, subtract_fee) in [FOREIGN, &script].into_iter().flat_map(|to| {
+        [None, Some(script.clone())]
+            .into_iter()
+            .flat_map(move |change| [false, true].map(|subtract| (to, change.clone(), subtract)))
+    }) {
+        for left in [
+            0, 540, 541, 546, 547, 18_999, 19_000, 19_199, 19_200, 22_199, 22_200, 22_400, 22_600,
+            22_740, 22_741, 22_940, 22_941, 23_146, 23_147, 1_000_000,
+        ] {
+            let amount = COIN - left;
+            let mut recipient = pay(to, amount);
+            recipient.subtract_fee_from_amount = subtract_fee;
+            let draft = f.draft(vec![recipient]);
+            draft.set_source(CoinSource::Outpoints(vec![coin])).unwrap();
+            draft.set_fee(fee).unwrap();
+            if let Some(change) = &change {
+                draft
+                    .set_change(ChangePolicy::Address(change.clone()))
+                    .unwrap();
+            }
+            let said = f.engine.block_on(f.session.coin_selection_summary(
+                f.wallet,
+                vec![coin],
+                vec![SummaryRecipient {
+                    address: Some(to.to_owned()),
+                    amount,
+                    subtract_fee,
+                }],
+                change.clone(),
+                fee,
+                false,
+            ));
+            let said = said.unwrap();
+            let case = format!("{left} left, to {to}, change {change:?}, subtract {subtract_fee}");
+            match f.engine.block_on(draft.estimate()) {
+                Ok(paid) => {
+                    assert!(!said.insufficient_funds, "{case}");
+                    assert_eq!(
+                        (said.bytes, said.fee, said.change),
+                        (paid.size_bytes, paid.fee, paid.change.unwrap_or(0)),
+                        "{case}"
+                    );
+                }
+                Err(e) => {
+                    short += 1;
+                    assert!(said.insufficient_funds, "{case}: {e:?}");
+                    assert!(!subtract_fee, "{case}: {e:?}");
+                }
+            }
+        }
+    }
+    assert!(short > 0);
+}
+
 impl Fixture {
     /// The persister commits a store whose checkpoint is `height`, through
     /// the store platform-wallet writes to.

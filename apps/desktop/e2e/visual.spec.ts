@@ -1054,7 +1054,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
     await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
     await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
-    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00 tDASH");
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
     await page.mouse.move(0, 0);
@@ -2085,7 +2085,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("coinjoin-move", theme));
     await page.getByTestId("shortcut-send").click();
     const from = page.getByTestId("pay-from");
-    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
+    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.20 tDASH");
     await from.getByTestId("pay-from-mixed").getByRole("radio").check();
     await fontsReady(page);
     await expect(from).toHaveScreenshot(`${theme}-pay-mixed-sources.png`, SHOT);

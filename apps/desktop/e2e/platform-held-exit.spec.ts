@@ -35,12 +35,12 @@ test.describe("A held payment from Platform: Move to Dash wallet", () => {
       await expect(body).toHaveAttribute("data-route", "platformToCore");
       await page.getByTestId("transfer-continue").click();
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
-        `This payment of 0.01000000 tDASH to tdash1kq7r3m…8p0s2a4d6f8h may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the two can go through. If the move goes through, tdash1kq7r3m…8p0s2a4d6f8h isn't paid, and the amount, less fees, goes to your Dash wallet.`,
+        `This payment of 0.01 tDASH to tdash1kq7r3m…8p0s2a4d6f8h may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the two can go through. If the move goes through, tdash1kq7r3m…8p0s2a4d6f8h isn't paid, and the amount, less fees, goes to your Dash wallet.`,
       );
       // Only the payment's input, 0.3 of the 0.4, leaves; what arrives is that less the move's fees. No line says
       // everything moves.
-      await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30000000 tDASH");
-      await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998000 tDASH");
+      await expect(page.getByTestId("platform-move-quote-total")).toHaveText("0.30 tDASH");
+      await expect(page.getByTestId("platform-move-quote-duffs")).toHaveText("0.29998 tDASH");
       await expect(page.getByText("Everything on Platform moves to your Dash wallet", { exact: false })).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       expect(errors).toEqual([]);
@@ -144,7 +144,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
       await page.getByTestId("source-detail-cancel").click();
       await expect(page.getByTestId("platform-cancel-confirm")).toContainText("Cancel this move?");
       await expect(page.getByTestId("platform-cancel-body")).toHaveText(
-        "DashPay Desktop can't tell yet whether this move of 0.40000000 tDASH to your Dash wallet will go through. Cancelling uses the same Platform funds to send to your own Platform address instead, so only one of the two can go through. If the cancel goes through, the amount stays in your Platform balance, minus a fee of about 0.00006500 tDASH.",
+        "DashPay Desktop can't tell yet whether this move of 0.40 tDASH to your Dash wallet will go through. Cancelling uses the same Platform funds to send to your own Platform address instead, so only one of the two can go through. If the cancel goes through, the amount stays in your Platform balance, minus a fee of about 0.000065 tDASH.",
       );
       expect(await seriousAxeViolations(page)).toEqual([]);
       await page.getByTestId("platform-cancel-dismiss").click();
@@ -191,7 +191,7 @@ test.describe("A held move or contact payment from Platform: Cancel", () => {
     await details(page, "platform-payout-failed-may-land", "platform:contactPayment:cp-held:mayland");
     await page.getByTestId("source-detail-cancel").click();
     await expect(page.getByTestId("platform-cancel-confirm")).toContainText("Cancel this payment?");
-    await expect(page.getByTestId("platform-cancel-body")).toContainText("this payment of 0.04000000 tDASH to Bob Builder (@bob) will go through");
+    await expect(page.getByTestId("platform-cancel-body")).toContainText("this payment of 0.04 tDASH to Bob Builder (@bob) will go through");
     await expect(page.getByTestId("source-detail-to").locator("bdi[title]")).toHaveAttribute("title", "yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
     await authorize(page, page.getByTestId("platform-cancel-go"));
     await expect(page.getByTestId("platform-cancel-outcome")).toContainText("Payment cancelled. Bob Builder (@bob) wasn't paid, and the amount is in your Platform balance, minus the fee.");
@@ -215,7 +215,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
       await moveFromDetails(page);
       await expect(page.getByTestId("platform-move-exit-send")).toHaveAttribute("data-exit", "cancel");
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
-        "This cancel of 0.40000000 tDASH, and the move it cancels, may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the three can go through. If this move goes through, neither of the others does, and the amount, less fees, goes to your Dash wallet.",
+        "This cancel of 0.40 tDASH, and the move it cancels, may still go through. Moving uses the same Platform funds to send to your Dash wallet instead, so only one of the three can go through. If this move goes through, neither of the others does, and the amount, less fees, goes to your Dash wallet.",
       );
       await expect(page.getByTestId("platform-move-quote")).toBeVisible();
       expect(await seriousAxeViolations(page)).toEqual([]);
@@ -226,13 +226,13 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
       const errors = await details(page, "platform-move-too-small-may-land", "platform:moveToCore:pm-small:mayland", theme);
       await page.getByTestId("source-detail-cancel").click();
       await expect(page.getByTestId("platform-cancel-quote-error")).toHaveText(
-        "This move of 0.00015000 tDASH is too small to cancel. You can move the same funds to your Dash wallet instead. Only one of the two can go through, and either way the amount, less fees, reaches your Dash wallet.",
+        "This move of 0.00015 tDASH is too small to cancel. You can move the same funds to your Dash wallet instead. Only one of the two can go through, and either way the amount, less fees, reaches your Dash wallet.",
       );
       await expect(page.getByTestId("platform-cancel-go")).toHaveCount(0);
       expect(await seriousAxeViolations(page)).toEqual([]);
       await moveFromDetails(page);
       await expect(page.getByTestId("platform-move-exit-send")).toHaveText(
-        "This move of 0.00015000 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
+        "This move of 0.00015 tDASH may still go through. Moving again uses the same funds, so only one goes through, and either way the amount, less fees, reaches your Dash wallet.",
       );
       expect(await calls(page, "platform_cancel")).toBe(0);
       expect(errors).toEqual([]);
@@ -265,7 +265,7 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
     await details(page, "platform-payout-cancel-failed-may-land", PAYMENT_CANCEL);
     await page.evaluate(() => (window.__dwFixture!.world.pending.platform!.nextMove = "lost"));
     await moveFromDetails(page);
-    await expect(page.getByTestId("platform-move-exit-send")).toContainText("This cancel of 0.04000000 tDASH, and the payment to Bob Builder (@bob) it cancels, may still go through.");
+    await expect(page.getByTestId("platform-move-exit-send")).toContainText("This cancel of 0.04 tDASH, and the payment to Bob Builder (@bob) it cancels, may still go through.");
     await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-outcome-text")).toHaveText("The payment went through first, so Bob Builder (@bob) was paid. The move wasn't charged.");
   });
@@ -285,9 +285,9 @@ test.describe("A held cancel, or a held item too small to cancel: Move to Dash w
   test("a held payment too small to cancel offers the move, which names Bob", async ({ page }) => {
     await details(page, "platform-payout-too-small-may-land", "platform:contactPayment:cp-small:mayland");
     await page.getByTestId("source-detail-cancel").click();
-    await expect(page.getByTestId("platform-cancel-quote-error")).toContainText("This payment of 0.00015000 tDASH to Bob Builder (@bob) is too small to cancel.");
+    await expect(page.getByTestId("platform-cancel-quote-error")).toContainText("This payment of 0.00015 tDASH to Bob Builder (@bob) is too small to cancel.");
     await moveFromDetails(page);
-    await expect(page.getByTestId("platform-move-exit-send")).toContainText("This payment of 0.00015000 tDASH to Bob Builder (@bob) may still go through.");
+    await expect(page.getByTestId("platform-move-exit-send")).toContainText("This payment of 0.00015 tDASH to Bob Builder (@bob) may still go through.");
     await authorize(page, page.getByTestId("platform-move-go"));
     await expect(page.getByTestId("platform-move-exit-outcome")).toHaveText("Moved to your Dash wallet. Bob Builder (@bob) wasn't paid.");
   });

@@ -453,7 +453,8 @@ string value or key) of at least 8 printable characters that is not a plain word
 surrounding spaces and punctuation are trimmed, needs 20) or an integer of 7 digits or more (the PRNG seed
 `20261006`), less the literals the generated bindings (`src/api/generated/`, which
 `codegen::tests::bindings_are_current` keeps exactly what dw-app writes) also hold in values, literal
-types or field names, the error codes, transaction types and keys, computed rather than listed, and less `GENERIC`, literals a
+types or field names, the error codes, transaction types and keys, computed rather than listed, less the
+engine's sentences the app itself knows (`ENGINE_WORDS`), and less `GENERIC`, literals a
 production dependency holds too. `GENERIC` is empty: an entry needs a reason, a generic shape (a power of
 two, a published PRNG constant, an alphabet; `sentinels.test.ts`) and a real collision, since `--production`
 fails when `dist/` does not hold it. Every fixture module and test-data file must contribute a sentinel (or

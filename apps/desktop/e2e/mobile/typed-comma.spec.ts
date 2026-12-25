@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { armed } from "../helpers";
-import { fromMore, openPhone } from "./phone";
+import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 
 // The amount fields a phone fills with its own keyboard, whose only decimal key is a comma where the region writes one
 // (Germany, France). Send's own keypad has a point; a hardware keyboard or a paste brings a comma there too.
@@ -69,4 +69,19 @@ test("Activity's smallest amount takes the comma of the phone's keyboard", async
   await expect(page.getByTestId("tx-filter-min")).toHaveAttribute("aria-invalid", "true");
   await type(page, "tx-filter-min", "0,5");
   await expect(page.getByTestId("tx-filter-min")).toHaveAttribute("aria-invalid", "false");
+});
+
+test("a gift card's own amount draws one ring in focus, around the currency and the number", async ({ page }, info) => {
+  await openPhone(page, "funded", "light", "&network=mainnet", os(info.project.name));
+  await fromMore(page, "settings-advanced");
+  await page.getByTestId("settings-gift-cards-ctx").check();
+  await page.getByTestId("compact-back").tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  const field = page.getByTestId("gift-custom-input");
+  await field.tap();
+  await expect(field).toBeFocused();
+  await expect(field).toHaveCSS("box-shadow", "none");
+  await expect(page.locator(".gift-amount-input-wrap")).not.toHaveCSS("box-shadow", "none");
 });

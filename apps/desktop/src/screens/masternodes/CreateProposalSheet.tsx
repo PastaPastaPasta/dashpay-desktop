@@ -498,11 +498,11 @@ export function CreateProposalSheet({
                       ? "masternodes.governance.createSheet.reviewPaymentsTo"
                       : "masternodes.governance.createSheet.reviewPayments",
                   {
-                    amount: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount) : shown.compact(draft.paymentAmount)} unitName={shown.name} />,
+                    amount: <AmountText text={shown.exact(draft.paymentAmount)} unitName={shown.name} />,
                     count: String(draft.paymentCount),
                     first: firstSb ? shortDate(firstSb.estimatedTime) : "",
                     last: lastSb ? shortDate(lastSb.estimatedTime) : "",
-                    total: <AmountText text={shown.phone ? shown.exact(draft.paymentAmount * draft.paymentCount) : shown.compact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
+                    total: <AmountText text={shown.exact(draft.paymentAmount * draft.paymentCount)} unitName={shown.name} />,
                   },
                 )}
               </DetailRow>
@@ -570,7 +570,7 @@ export function CreateProposalSheet({
 
   const current = STEPS.find((s) => s.n === step)!;
   const tryAgain = t("masternodes.governance.tryAgain");
-  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.compact(figures?.fee ?? 100_000_000)} ${shown.name}` });
+  const payLabel = busy ? t("masternodes.governance.createSheet.paying") : t("masternodes.governance.createSheet.pay", { fee: `${shown.exact(figures?.fee ?? 100_000_000)} ${shown.name}` });
   return (
     <Sheet title={t("masternodes.governance.createSheet.title")} width="large" stepped testId="create-sheet" closable={!busy || rereading} focusKey={String(step)} onClose={close}>
       <form

@@ -18,7 +18,7 @@ import {
   returnResultText,
   type ReturnToCoreFlow,
 } from "../../coinjoin/move";
-import { useCoinJoinAmount, useMaskedAmount } from "../../coinjoin/queries";
+import { useMaskedAmount } from "../../coinjoin/queries";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
@@ -27,15 +27,13 @@ import { GrantSheet } from "../tools/common";
 export function ReturnToCoreSheet({ flow, network }: { flow: ReturnToCoreFlow; network: NetworkInfo }) {
   const t = useT();
   useModel(flow);
-  const plain = useCoinJoinAmount(network);
   const masked = useMaskedAmount(network);
-  const amount = (duffs: number) => masked ?? plain(duffs);
   const display = useDisplay(network);
   const exact = (duffs: number) => masked ?? display.withUnit(duffs);
   const outcomeId = useId();
   if (!flow.open) return <GrantSheet grants={flow.grants} />;
   const { step, plan, result } = flow;
-  const outcome = step === "done" && result ? returnResultText(result, amount) : null;
+  const outcome = step === "done" && result ? returnResultText(result, exact) : null;
   const close = (
     <DashButton variant="filledBlue" size="large" data-testid="return-to-core-close" data-result-action={outcome?.kind === "unknown" && flow.resent === "resolved" ? "" : undefined} aria-describedby={outcome ? `${outcomeId}-title ${outcomeId}-text` : undefined} onClick={() => flow.close()}>
       {MOVE_COPY.close}

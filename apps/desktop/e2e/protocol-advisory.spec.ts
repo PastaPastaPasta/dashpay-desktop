@@ -254,7 +254,7 @@ test("History stays put when mixing stops with nothing left to mix, so the Mixin
     for (const u of f.world.wallets[0].coins) if (u.coinjoinDenominated) u.coinjoinRounds = rounds;
     f.emit({ kind: "eventsOverflowed" });
   });
-  await expect(page.getByTestId("breakdown-mixed")).toContainText("0.300003");
+  await expect(page.getByTestId("breakdown-mixed")).toContainText("0.30");
   await expect(page.getByTestId("breakdown-mixing")).toBeVisible();
   await fontsReady(page);
   const mixing = await historyBoxes(page);

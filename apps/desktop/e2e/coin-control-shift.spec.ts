@@ -56,7 +56,7 @@ test("Advanced's choices open nothing in place: every control keeps its place", 
   await expect(page.getByText("The fee rate must be at least 0.00001")).toBeVisible();
   expect(await boxes(page)).toEqual(before);
   await page.getByTestId("fee-rate").fill("0.0001");
-  await expect(page.getByTestId("pay-fee-line")).toContainText("0.0000");
+  await expect(page.getByTestId("pay-fee-line")).toContainText("<0.0001");
   expect(await boxes(page)).toEqual(before);
 
   // A custom change address: its field too.

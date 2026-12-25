@@ -369,7 +369,7 @@ export const transfer = {
       tooManyInputs: "That uses too many coins at once. Try a smaller amount.",
       pending: "An earlier move to Platform is still pending.",
       featureOff: "Platform addresses are not active on this network yet.",
-      broadcastUnknown: "The lock may have been sent. Check Activity before trying again.",
+      broadcastUnknown: "The payment may have been sent. Open Tools ▸ Repair to settle it; you can add more once it has.",
       willBeSent: "The payment is still being sent. Try again in a minute.",
       signerUnavailable: "Unlock the wallet fully and try again.",
       contextUnavailable: "Waiting for the network to sync before Platform can be used. Try again shortly.",
