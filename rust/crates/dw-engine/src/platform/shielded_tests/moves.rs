@@ -4026,3 +4026,23 @@ fn a_sync_that_stops_while_a_payments_move_waits_refuses_it() {
         start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
     }
 }
+
+/// A payment's move of several transitions runs to its end when the sync stops
+/// after its first one: a part alone would pay nobody.
+#[test]
+fn a_payments_move_under_way_is_not_cut_by_a_sync_that_stops() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    sync_is(&fx, crate::SpvState::Running);
+    let grant = fx.grant(8 * DASH);
+    let s = Arc::clone(&fx.s);
+    *lib.probe.lock().unwrap() = Some(Box::new(move || {
+        *s.platform.spv_state_in_tests.lock().unwrap() = Some(crate::SpvState::Stopped);
+        true
+    }));
+    let out = start_payment(&fx, &lib, To::Core, 7 * DASH, &grant).unwrap();
+    assert_eq!(fx.s.payment_sync().unwrap(), PaymentSync::Stopped);
+    assert!(out.view.transitions > 1);
+    assert_eq!(out.view.moved_credits, 7 * DASH);
+    assert_eq!(out.stopped, None);
+}

@@ -1802,6 +1802,9 @@ async fn run_steps(
                 _ => Err(ShieldedError::CoinsChanged),
             }
         };
+        // Asked with the first transition alone: a move cut after it would leave
+        // the payment short even once the sync runs again.
+        let purpose = if first { purpose } else { MovePurpose::Own };
         let armed = pool::arm_checked(
             session,
             wallet,
