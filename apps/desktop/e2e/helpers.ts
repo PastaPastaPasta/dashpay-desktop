@@ -528,10 +528,11 @@ export async function network(page: Page, online: boolean) {
  * its timer is dropped, the first of that length from here on. */
 export async function keepToast(page: Page) {
   await page.evaluate((shown) => {
-    const timeout = window.setTimeout;
+    const own = window.setTimeout;
+    const timeout = own.bind(window) as typeof own;
     window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => {
-      if (ms !== shown) return timeout.call(window, f, ms, ...rest);
-      window.setTimeout = timeout;
+      if (ms !== shown) return timeout(f, ms, ...rest);
+      window.setTimeout = own;
       return 0;
     }) as typeof window.setTimeout;
   }, motion.toastDuration * 1000);
