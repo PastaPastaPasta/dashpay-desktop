@@ -82,7 +82,9 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
   expect(rows.length).toBeGreaterThan(0);
 
   await page.getByTestId("toolbar-lock").click();
-  const asked = (await calls(page)).length;
+  // From the lock itself on, which sends its event at once.
+  const asked = (await calls(page)).lastIndexOf("lock") + 1;
+  expect(asked).toBeGreaterThan(0);
   await expectHoldsNothing(page, words, rows);
   // Nothing mounted reads the wallet while locked, whatever the engine signals.
   await page.evaluate(() => window.__dwFixture!.emit({ kind: "balances", network: "testnet", walletId: window.__dwFixture!.world.wallets[0].summary.walletId, balances: null }));
