@@ -608,6 +608,7 @@
   "components.coins.bytes": "Байти",
   "components.coins.caption": "Монети цього гаманця",
   "components.coins.change": "Решта",
+  "components.coins.coinjoin": "Монета CoinJoin",
   "components.coins.count": {"one":"{count} монета","few":"{count} монети","many":"{count} монет","other":"{count} монети"},
   "components.coins.fee": "Комісія",
   "components.coins.mixingRounds": {"one":"{count} раунд змішування","few":"{count} раунди змішування","many":"{count} раундів змішування","other":"{count} раунду змішування"},

@@ -608,6 +608,7 @@
   "components.coins.bytes": "バイト",
   "components.coins.caption": "このウォレットのコイン",
   "components.coins.change": "お釣り",
+  "components.coins.coinjoin": "CoinJoinのコイン",
   "components.coins.count": {"other":"コイン{count}枚"},
   "components.coins.fee": "手数料",
   "components.coins.mixingRounds": {"other":"ミキシング{count}ラウンド"},

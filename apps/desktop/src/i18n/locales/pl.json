@@ -608,6 +608,7 @@
   "components.coins.bytes": "Bajty",
   "components.coins.caption": "Monety tego portfela",
   "components.coins.change": "Reszta",
+  "components.coins.coinjoin": "Moneta CoinJoin",
   "components.coins.count": {"one":"{count} moneta","few":"{count} monety","many":"{count} monet","other":"{count} monety"},
   "components.coins.fee": "Opłata",
   "components.coins.mixingRounds": {"one":"{count} runda miksowania","few":"{count} rundy miksowania","many":"{count} rund miksowania","other":"{count} rundy miksowania"},

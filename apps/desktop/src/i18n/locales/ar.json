@@ -608,6 +608,7 @@
   "components.coins.bytes": "البايتات",
   "components.coins.caption": "عملات هذه المحفظة",
   "components.coins.change": "الباقي",
+  "components.coins.coinjoin": "عملة CoinJoin",
   "components.coins.count": {"zero":"لا عملات","one":"عملة واحدة","two":"عملتان","few":"{count} عملات","many":"{count} عملة","other":"{count} عملة"},
   "components.coins.fee": "الرسوم",
   "components.coins.mixingRounds": {"zero":"لا جولات خلط","one":"جولة خلط واحدة","two":"جولتا خلط","few":"{count} جولات خلط","many":"{count} جولة خلط","other":"{count} جولة خلط"},

@@ -608,6 +608,7 @@
   "components.coins.bytes": "Byte",
   "components.coins.caption": "Monete di questo portafoglio",
   "components.coins.change": "Resto",
+  "components.coins.coinjoin": "Moneta CoinJoin",
   "components.coins.count": {"one":"{count} moneta","other":"{count} monete"},
   "components.coins.fee": "Commissione",
   "components.coins.mixingRounds": {"one":"{count} ciclo di mixing","other":"{count} cicli di mixing"},

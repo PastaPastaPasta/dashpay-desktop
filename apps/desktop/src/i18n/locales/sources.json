@@ -608,6 +608,7 @@
   "components.coins.bytes": "dcbb5660e6",
   "components.coins.caption": "6e5ba0dbd2",
   "components.coins.change": "a6b1ba0f36",
+  "components.coins.coinjoin": "660670e465",
   "components.coins.count": "bcf6d89495",
   "components.coins.fee": "5f74c2dc2e",
   "components.coins.mixingRounds": "14eeded9f9",

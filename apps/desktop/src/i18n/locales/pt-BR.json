@@ -608,6 +608,7 @@
   "components.coins.bytes": "Bytes",
   "components.coins.caption": "Moedas desta carteira",
   "components.coins.change": "Troco",
+  "components.coins.coinjoin": "Moeda CoinJoin",
   "components.coins.count": {"one":"{count} moeda","other":"{count} moedas"},
   "components.coins.fee": "Taxa",
   "components.coins.mixingRounds": {"one":"{count} rodada de mistura","other":"{count} rodadas de mistura"},

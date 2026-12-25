@@ -608,6 +608,7 @@
   "components.coins.bytes": "Байты",
   "components.coins.caption": "Монеты этого кошелька",
   "components.coins.change": "Сдача",
+  "components.coins.coinjoin": "Монета CoinJoin",
   "components.coins.count": {"one":"{count} монета","few":"{count} монеты","many":"{count} монет","other":"{count} монеты"},
   "components.coins.fee": "Комиссия",
   "components.coins.mixingRounds": {"one":"{count} раунд перемешивания","few":"{count} раунда перемешивания","many":"{count} раундов перемешивания","other":"{count} раунда перемешивания"},

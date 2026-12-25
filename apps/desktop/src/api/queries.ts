@@ -87,7 +87,9 @@ export const keys = {
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
-  sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number, coins: readonly string[] | null = null) => ["sendRouteQuote", walletId, source, recipient, duffs, coins] as const,
+  // Not under "coins": a quote is a network read, which a coin event must not repeat unless it changes what can pay.
+  sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number, coins: readonly string[] | null = null, funding: string | null = null) =>
+    ["sendRouteQuote", walletId, source, recipient, duffs, coins, funding] as const,
   platformSendQuote: (walletId: string, to: string, amount: string) => ["platformSendQuote", walletId, to, amount] as const,
   networkChoice: ["networkChoice"] as const,
   sync: ["sync"] as const,
@@ -410,19 +412,29 @@ export function usePendingPlatformFunds(walletId: string) {
 }
 
 /** A two-step payment's quote for `duffs` to `recipient` from `source`; `null` arguments: none yet.
- * `coins`: the Dash wallet pays from these coins alone (coin control), `null` from any. */
-export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null, coins: readonly OutPoint[] | null = null) {
+ * `coins`: the Dash wallet pays from these coins alone (coin control), `null` from any. Its quote is asked
+ * for again when a coin it goes by comes, goes or changes its state, not with each confirmation. `hold`: not now, a review shows its own copy. */
+export function useSendRouteQuote(walletId: string, source: SendRouteSource | "core" | null, recipient: string | null, duffs: number | null, coins: readonly OutPoint[] | null, hold: boolean) {
   const b = useBackend();
   const chosen = source === "core" && coins ? [...coins] : null;
+  const utxos = useUtxos(walletId, source === "core");
+  const funding = useMemo(() => {
+    if (source !== "core" || !utxos.data) return null;
+    const key = (o: OutPoint) => `${o.txid}:${o.vout}`;
+    const among = coins && new Set(coins.map(key));
+    // From any coins one that is held refuses the payment, and each one counts in the fee.
+    const state = (u: Utxo) => (u.assetLockSpendable ? "pays" : (u.userLocked || u.reserved) && u.excluded === null ? "held" : "waits");
+    return utxos.data.filter((u) => (among ? among.has(key(u.outpoint)) : !u.coinjoinAccount)).map((u) => `${key(u.outpoint)} ${state(u)}`).join();
+  }, [source, coins, utxos.data]);
   return useQuery({
-    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0, chosen?.map((o) => `${o.txid}:${o.vout}`).sort() ?? null),
+    queryKey: keys.sendRouteQuote(walletId, source ?? "", recipient ?? "", duffs ?? 0, chosen?.map((o) => `${o.txid}:${o.vout}`).sort() ?? null, funding),
     queryFn: async () => {
       if (source !== "core") return b.sendRouteQuote(walletId, source!, recipient!, duffs!);
       const quote = await b.shieldPaymentQuote(walletId, recipient!, duffs!, chosen);
       if (!quote.paymentPlan) throw new Error("missing Shielded payment plan");
       return { source, recipient: recipient!, amountDuffs: duffs!, totalDuffs: quote.totalDuffs, paymentPlan: quote.paymentPlan, grant: quote.grant, coins: chosen } as const;
     },
-    enabled: source !== null && recipient !== null && duffs !== null && duffs > 0,
+    enabled: !hold && source !== null && recipient !== null && duffs !== null && duffs > 0 && (source !== "core" || !utxos.isPending),
     retry: false,
     gcTime: 0,
   });
