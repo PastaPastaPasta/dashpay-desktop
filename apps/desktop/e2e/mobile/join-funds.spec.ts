@@ -97,6 +97,22 @@ test("a phone that asked keeps asking once Shielded is read again, and after an 
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
 });
 
+test("a new read of Shielded that hangs keeps a phone waiting for seconds alone, and then it asks", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { balance: "0", notes: ["0"] });
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await settle(page);
+  await whileQuotesAreRead(page, async () => {
+    await page.getByTestId("join-create").tap();
+    await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "auto");
+    await expect(page.getByTestId("privacy-without")).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  });
+  await page.getByTestId("privacy-without").tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
 test("with Shielded spends turned off, a phone goes on with the Dash wallet: there is nothing to choose", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity-mainnet");
   await setShielded(page, { spendsAvailable: false });

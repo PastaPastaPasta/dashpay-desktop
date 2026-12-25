@@ -830,6 +830,9 @@ const autoPicked = new WeakSet<object>();
  * later read that answers changes what it offers, and the pick stays the user's. */
 const asked = new WeakSet<object>();
 
+/** How long a phone waits for a new read of a balance read before: one can hang while a Shielded pass runs. */
+const READ_AGAIN_LASTS_MS = 5_000;
+
 /** "Make your username private" (C-funding F19; the iOS and Android wallets' step): Shielded first
  * when it can pay, Dash wallet always, Platform behind Advanced when it can pay.
  * While Shielded cannot pay, a tip card replaces the sources, with "Shield your funds
@@ -841,7 +844,9 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const b = useBackend();
   const compact = useCompact();
   const [advanced, setAdvanced] = useState(false);
-  const { step, rows, coreState, shieldedState, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
+  const { step, rows, coreState, shieldedState: latest, core, platform, readiness } = usePaySources(walletId, inputs, network, wiz.identityOnly);
+  const [slow, setSlow] = useState(false);
+  const shieldedState = slow && latest === "reading" ? "failed" : latest;
   const shown = useDisplay(network);
   const elsewhere = useDashElsewhere(walletId, network, step.kind === "short" ? core?.availableDuffs ?? null : null);
   const shortfall = step.kind === "short" && core !== null && elsewhere ? shortfallOf(inputs, core.totalDuffs, core.availableDuffs, elsewhere) : null;
@@ -852,6 +857,11 @@ function PrivacyStep({ wiz, walletId, inputs, network, onCore }: { wiz: Registra
   const leaving = skips && autoPicked.has(wiz.mode);
   // Only a step arrived at with nothing chosen picks: one the user chose (mid-sync, or a retry's) shows.
   const auto = skips && !leaving && wiz.source === null && !asked.has(wiz.mode) ? autoSource(step, rows[0], coreState, shieldedState) : null;
+  useEffect(() => {
+    if (auto !== "wait") return;
+    const timer = setTimeout(() => setSlow(true), READ_AGAIN_LASTS_MS);
+    return () => clearTimeout(timer);
+  }, [auto]);
   const asks = skips && !leaving && auto === null && shieldedState === "failed";
   useEffect(() => {
     if (asks) asked.add(wiz.mode);
