@@ -5573,7 +5573,7 @@
   "pay.route.restoreConfirm": "Відновити в мій гаманець",
   "pay.route.restoreText": "Початковий отримувач {amount} в екранованих переказах невідомий. Незатребувані кошти, за вирахуванням комісій, надійдуть на ваш екранований баланс. Нікому іншому нічого не буде сплачено.",
   "pay.route.restoreTitle": "Відновити у власний гаманець?",
-  "pay.route.sentToShielded": "Відправлено на екранований баланс",
+  "pay.route.sentToShielded": "Відправ­лено на екрано­ваний баланс",
   "pay.route.sheet.keepsGoing": "Це вікно можна закрити. Платіж виконується далі.",
   "pay.route.sheet.sendingTo": "Відправлення отримувачу {recipient}",
   "pay.route.sheet.sentTo": "Відправлено отримувачу {recipient}",
