@@ -858,50 +858,6 @@ test("restore on a phone asks when the wallet was first used beside the phrase: 
   expect(await places()).toEqual(before);
 });
 
-/** Restores the main phrase to the PIN step, whose download may be asked about. */
-async function restoreToDownload(page: Page, extra: string) {
-  await openPhone(page, "no-wallet-mainnet", "light", extra);
-  await page.getByTestId("onboarding-restore").tap();
-  await page.getByTestId("restore-input").fill(MAIN_PHRASE);
-}
-
-test("a restore over mobile data says once what it may download, and Wait for Wi-Fi holds it until the user starts it", async ({ page }) => {
-  await restoreToDownload(page, "&metered=1");
-  await page.getByTestId("restore-finish").tap();
-  const ask = page.getByTestId("restore-download");
-  await expect(page.getByTestId("restore-download-text")).toHaveText(/up to 1\.\d GB/);
-  // Back to the screen, nothing chosen: it asks again.
-  await ask.locator(".sheet-close").tap();
-  await expect(ask).toHaveCount(0);
-  await page.getByTestId("restore-finish").tap();
-  await page.getByTestId("restore-download-wait").tap();
-  await protectWallet(page);
-  await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.getByTestId("wifi-wait")).toContainText("Waiting for Wi-Fi");
-  expect(await page.evaluate(() => window.__dwFixture!.world.sync.running)).toBe(false);
-  await page.getByTestId("wifi-wait-now").tap();
-  await expect(page.getByTestId("wifi-wait")).toHaveCount(0);
-  expect(await page.evaluate(() => window.__dwFixture!.world.sync.running)).toBe(true);
-});
-
-test("Download now goes on at once, and a recent wallet or a free connection asks nothing", async ({ page }) => {
-  await restoreToDownload(page, "&metered=1");
-  await page.getByTestId("restore-finish").tap();
-  await page.getByTestId("restore-download-now").tap();
-  await protectWallet(page);
-  await expect(page.getByTestId("onboarding")).toHaveCount(0, { timeout: 15_000 });
-  await expect(page.getByTestId("wifi-wait")).toHaveCount(0);
-
-  await restoreToDownload(page, "&metered=1");
-  await pickDate(page, "restore-first-used", "2026-10-01");
-  await page.getByTestId("restore-finish").tap();
-  await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
-
-  await restoreToDownload(page, "");
-  await page.getByTestId("restore-finish").tap();
-  await expect(page.getByRole("heading", { name: "Set a PIN" })).toBeVisible();
-});
-
 test("restore on a phone: one screen with the options under Advanced, then the PIN", async ({ page }) => {
   await openPhone(page, "no-wallet");
   await page.getByTestId("onboarding-restore").tap();

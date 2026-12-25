@@ -513,11 +513,6 @@ pub trait NativeDevice: Send + Sync {
     fn locate(&self, _fresh: bool) -> DeviceResult<Located> {
         unsupported()
     }
-    /// The connection may charge for data (mobile data, a phone's hotspot),
-    /// or there is none.
-    fn metered(&self) -> DeviceResult<bool> {
-        unsupported()
-    }
     /// Opens an https page the shell itself built (a Buy Dash provider) in
     /// the OS's in-app browser over the app (the plugin's `openInApp`:
     /// Android Custom Tabs, iOS `SFSafariViewController` where its plugin has

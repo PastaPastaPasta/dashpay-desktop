@@ -9,7 +9,7 @@ import { creditsToDuffs } from "../../api/pending";
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import {
-  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, refuseWhileSyncWaits, sizeLanding, spendsFrom,
+  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, sizeLanding, spendsFrom,
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
@@ -140,7 +140,7 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
   const aside: Aside = { address: null, known, credits: BigInt(credits), lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
   asides.set(walletId, [...kept(walletId), aside]);
   try {
-    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, true));
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
     aside.address = outcome.view.address;
     moveSpend(outcome);
     aside.until = Date.now() + ON_THE_WAY_MS;
@@ -183,7 +183,6 @@ export async function runAlone(
   const refuse = (e: unknown): never => {
     throw e instanceof PayFundingRefused ? e : new PayFundingRefused(said(e));
   };
-  await refuseWhileSyncWaits(api);
   const left = await leftFor(api, walletId, needs(amount, spec)).catch(refuse);
   // Another payment took it, or it went since the review.
   if (left ? busy(left.aside) : plan.credits === null || grantId === null) throw new PayFundingRefused(t("pay.error.changed"));

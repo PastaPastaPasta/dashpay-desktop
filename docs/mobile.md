@@ -743,27 +743,29 @@ A phone that sleeps suspends the app, and a scan of the whole chain (about
 1.8 GB) stops with it. While one runs, the screen stays on.
 
 - **When.** `shell::awake`: from a catch-up of 5,000 blocks and more to its
-  end, or until it has stalled for five minutes. `shell::mobile::follow_sync` hears
+  end, or until it has stalled for more than five minutes; it comes back when the
+  catch-up goes on, however little is left. `shell::mobile::follow_sync` hears
   every sync event and calls the plugin's `setKeepAwake`, which drops it while the
   app is away and under Battery Saver or Low Power Mode, and shares the switch with
   a gift card's bright screen. A headless sync needs none of this. The look
   through the stored blocks before a sync (`SyncStatus::checking`, once after an
   update) does not keep it on: it reads the phone's own files, and a sleep only
   delays it.
+- **Only on a free connection.** The plugin's `metered` (Android's
+  `isActiveNetworkMetered`, iOS's `isExpensive`; true without a connection) is
+  asked every 5 s while a catch-up wants the screen on. On mobile data the phone
+  sleeps as it did: nobody was asked whether the whole chain may come that way.
+- **Only over an encrypted wallet with Auto-Lock set** (`awake::locks_itself`), asked
+  at the same time. A first start syncs before there is a wallet: the new recovery phrase
+  would stay lit on a phone put down, and nothing would lock. With Auto-Lock at
+  Never the screen goes off during the first sync too: the phone's own sleep is what
+  protects that wallet.
 - **Auto-Lock** counts time away from the app, and a screen that never sleeps
   sends nobody away. The renderer hears `ShellEvent::Awake` and locks the wallet
   after the Auto-Lock time without a touch, 60 s at least
-  (`app/vaultLockGuard.ts`). The sync goes on behind the lock screen.
-- **Data.** Before a restore that would download 100 MB or more, on a
-  connection that may charge for it (`device_metered`: Android's
-  `isActiveNetworkMetered`, iOS's `isExpensive`), the user is asked once. "Wait
-  for Wi-Fi" restores the wallet and leaves a mark in the data root
-  (`dw-app/src/wifi_wait.rs`): SPV stays off for every wallet, over restarts and
-  Repair too, until the connection is free (looked at every 5 s) or the user taps
-  "Download now" on Home. A restore with no connection waits so without a question.
-  A download that began goes on if the phone changes to mobile data later. Before
-  there is a wallet nothing syncs on such a connection: the chain without one is
-  hundreds of megabytes, and nobody has been asked. The first wallet starts it.
+  (`app/vaultLockGuard.ts`). The sync goes on behind the lock screen. The sync
+  sheet says "Keep DashPay open until this finishes." meanwhile
+  (`app/screenAwake.ts`).
 - **The wallet's date.** A phone asks "When did you first use this wallet?" beside
   the recovery phrase; a date spares the blocks before it.
 

@@ -58,7 +58,7 @@ export function invalidationsFor(event: AppEvent): QueryKey[] | "all" {
     // statuses without an identity are re-read (bridgeEvents), `startupIncomplete` too (DP1-09 D28).
     // The Platform loops start and stop with SPV, also without one (DP6-03 D6).
     case "spvStateChanged":
-      return [keys.sync, keys.scanHeightAll, keys.dashpayStatusAll, dashpayKeys.syncInfoAll, keys.unfinishedTransfersAll, keys.protocolCompatibility, mnKeys.listState, keys.wifiWait];
+      return [keys.sync, keys.scanHeightAll, keys.dashpayStatusAll, dashpayKeys.syncInfoAll, keys.unfinishedTransfersAll, keys.protocolCompatibility, mnKeys.listState];
     // The engine clears RESTORED on the first full sync after a restore: read while still set, with what it waits for.
     case "sync":
       return [keys.sync, keys.scanHeightAll, keys.dashpayStatusAll, dashpayKeys.syncInfoAll, keys.unfinishedTransfersAll, mnKeys.listState, keys.restored, keys.restoreStatus];

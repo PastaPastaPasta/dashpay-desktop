@@ -20,8 +20,6 @@
     "allow-set-birth-height",
     "allow-start-spv",
     "allow-stop-spv",
-    "allow-sync-wait-for-wifi",
-    "allow-sync-waits-for-wifi",
     "allow-spv-running",
     "allow-spv-state",
     "allow-dashpay-startup",

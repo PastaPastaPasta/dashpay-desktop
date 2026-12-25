@@ -118,6 +118,9 @@ function lockOutcome(): LockOutcome {
   };
 }
 
+/** The phone's unlock state was read, and asks for no new PIN. */
+const noNewPinDue = (client: QueryClient) => client.setQueryData(deviceUnlockKey(client.getQueryData<LockStatus>(keys.lockStatus)), {});
+
 function setup(
   options: {
     autoLockSecs?: number | null;
@@ -750,9 +753,10 @@ describe("a phone counts the time away from the app", () => {
 
   it("while the shell keeps the screen on, no touch for the Auto-Lock time locks, a minute at least", async () => {
     phone();
-    const { clock, backend, guard, emitShell, target } = setup({ autoLockSecs: 1, page: fakePage(), shellKeepsClock: true });
+    const { clock, backend, client, guard, emitShell, target } = setup({ autoLockSecs: 1, page: fakePage(), shellKeepsClock: true });
     await flushMicrotasks();
     emitShell({ kind: "awake", on: true });
+    noNewPinDue(client);
     clock.advance(50_000);
     target.dispatchEvent(new Event("pointerdown"));
     clock.advance(59_000);
@@ -774,8 +778,9 @@ describe("a phone counts the time away from the app", () => {
   it("once the screen may sleep again, or with Never, nothing locks in front", async () => {
     phone();
     for (const [autoLockSecs, on] of [[60, false], [null, true]] as const) {
-      const { clock, backend, guard, emitShell } = setup({ autoLockSecs, page: fakePage(), shellKeepsClock: true });
+      const { clock, backend, client, guard, emitShell } = setup({ autoLockSecs, page: fakePage(), shellKeepsClock: true });
       await flushMicrotasks();
+      noNewPinDue(client);
       emitShell({ kind: "awake", on: true });
       emitShell({ kind: "awake", on });
       clock.advance(3600_000);
@@ -791,6 +796,10 @@ describe("a phone counts the time away from the app", () => {
     await flushMicrotasks();
     emitShell({ kind: "awake", on: true });
     const key = deviceUnlockKey(client.getQueryData<LockStatus>(keys.lockStatus));
+    expect(client.getQueryDefaults(key).gcTime, "kept while no screen reads it").toBe(Infinity);
+    // Not known yet: it may.
+    clock.advance(3600_000);
+    client.setQueryData(key, {});
     clock.advance(30_000);
     client.setQueryData(key, { newPinDue: true });
     clock.advance(3600_000);

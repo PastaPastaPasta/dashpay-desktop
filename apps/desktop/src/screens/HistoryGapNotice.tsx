@@ -3,7 +3,7 @@ import { useCompact } from "../app/layout";
 import { LeavingNotices, NoticeRow, offerWaits } from "./HomeNotice";
 import { focusHomeOnceGone } from "./ProtocolAdvisoryBanner";
 import { useQueryClient } from "@tanstack/react-query";
-import { keys, useBackend, useHistoryGap, useWaitsForWifi, useWallets } from "../api/queries";
+import { keys, useBackend, useHistoryGap, useWallets } from "../api/queries";
 import { DashButton } from "../components/basics";
 import { markRemoved } from "../components/leavingRows";
 import { Sheet } from "../components/sheet";
@@ -27,9 +27,7 @@ export function HistoryGapNotice() {
   const titleId = useId();
   const { state } = model;
   const compact = useCompact();
-  // A download that waits for Wi-Fi fetches the older blocks itself, once it may.
-  const waits = useWaitsForWifi();
-  const shown = !waits && !!gap.data && gap.data.walletIds.length > 0 && !model.hides(gap.data.walletIds);
+  const shown = !!gap.data && gap.data.walletIds.length > 0 && !model.hides(gap.data.walletIds);
   if (!shown && !compact) return null;
   const working = state.kind === "working";
   const confirm = state.kind === "confirming" && (

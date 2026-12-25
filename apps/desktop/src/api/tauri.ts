@@ -231,7 +231,7 @@ export class IpcBackend implements Backend {
   unshieldToPlatform: Backend["unshieldToPlatform"] = (walletId, credits, to, grant, confirmed, progressId, topUp) => orUnavailable(cmd.unshieldToPlatform(walletId, credits, to, grant, confirmed, progressId ?? null, topUp ?? null));
   shieldedMoveQuote = (...a: Parameters<typeof cmd.shieldedMoveQuote>) => orUnavailable(cmd.shieldedMoveQuote(...a));
   shieldedMost = (...a: Parameters<typeof cmd.shieldedMost>) => orUnavailable(cmd.shieldedMost(...a));
-  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId, forPayment) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null, forPayment ?? null));
+  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null));
   shieldedMoveFinish: Backend["shieldedMoveFinish"] = (walletId, id, grant, progressId) => orUnavailable(cmd.shieldedMoveFinish(walletId, id, grant, progressId ?? null));
   shieldedMoveDismiss = (...a: Parameters<typeof cmd.shieldedMoveDismiss>) => orUnavailable(cmd.shieldedMoveDismiss(...a));
   shieldedMoves = (walletId: string) => orAbsent(cmd.shieldedMoves(walletId));
@@ -570,8 +570,6 @@ export class IpcBackend implements Backend {
   cancelRescan = () => cmd.cancelRescan();
   stopSpv = () => cmd.stopSpv();
   startSpv = () => cmd.startSpv();
-  syncWaitForWifi = cmd.syncWaitForWifi;
-  syncWaitsForWifi = cmd.syncWaitsForWifi;
   resetChainData = () => cmd.resetChainData();
   historyGap = () => cmd.historyGap();
   setBirthHeight = cmd.setBirthHeight;

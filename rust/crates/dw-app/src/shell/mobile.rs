@@ -86,7 +86,7 @@ pub fn run() {
         let loaded = handle.clone();
         shell.on_page_loaded(Box::new(move || {
             page_loaded(&loaded);
-            send_awake(&loaded, awake());
+            show_awake();
         }));
     }
     if let Err(e) = handle
@@ -501,26 +501,42 @@ fn send_awake(app: &AppHandle<Wry>, on: bool) {
     }
 }
 
+/// Changes the keeper, and shows it if that changes the screen.
+fn change_keeper(change: impl FnOnce(&mut super::awake::Keeper)) {
+    let changed = {
+        let mut keeper = keeper();
+        let was = keeper.on();
+        change(&mut keeper);
+        was != keeper.on()
+    };
+    if changed {
+        show_awake();
+    }
+}
+
 /// Keeps the screen on while a long catch-up runs. Called on the engine's
 /// event thread.
 pub(crate) fn follow_sync(event: &crate::bridge::AppEvent) {
-    let (was, quiet, on) = {
-        let mut keeper = keeper();
-        let was = keeper.on();
-        (was, keeper.hear(event), keeper.on())
-    };
+    let (mut quiet, mut asks) = (None, None);
+    change_keeper(|keeper| {
+        quiet = keeper.hear(event);
+        asks = keeper.asks(Instant::now());
+    });
     if let Some(quiet) = quiet {
         tauri::async_runtime::spawn(async move {
             tokio::time::sleep(super::awake::STALL_GRACE).await;
-            let was = awake();
-            keeper().give_up(quiet);
-            if was && !awake() {
-                show_awake();
-            }
+            change_keeper(|keeper| keeper.give_up(quiet));
         });
     }
-    if was != on {
-        show_awake();
+    if let (Some(question), Some(app)) = (asks, APP.get().cloned()) {
+        tauri::async_runtime::spawn_blocking(move || {
+            let session = (app.try_state::<AppState>()).and_then(|state| state.session_for_lock());
+            // A connection that can't be told may charge.
+            let allowed = session
+                .is_some_and(|session| super::awake::locks_itself(&session, auto_lock_secs(&app)))
+                && matches!(app.dw_device().metered(), Ok(false));
+            change_keeper(|keeper| keeper.allow(question, allowed));
+        });
     }
 }
 
@@ -540,43 +556,6 @@ fn show_awake() {
             tracing::warn!(error = %e, "the screen's sleep was not changed");
         }
         send_awake(&app, on);
-    });
-}
-
-/// How often a waiting download looks at the connection.
-const WIFI_CHECK: Duration = Duration::from_secs(5);
-
-/// Starts the download that waits for Wi-Fi ([`crate::wifi_wait`]) once the
-/// connection is free. The OS suspends the app while it is away, and the
-/// timer with it.
-pub(crate) fn watch_for_wifi() {
-    static WATCHING: AtomicBool = AtomicBool::new(false);
-    let Some(app) = APP.get().cloned() else {
-        return;
-    };
-    if WATCHING.swap(true, Ordering::SeqCst) {
-        return;
-    }
-    tauri::async_runtime::spawn(async move {
-        while let Some(state) = app.try_state::<AppState>()
-            && crate::wifi_wait::waits(&state.data_root)
-        {
-            tokio::time::sleep(WIFI_CHECK).await;
-            if crate::wifi_wait::waits(&state.data_root)
-                && crate::wifi_wait::is_free(&state).await
-                && let Err(e) = crate::wifi_wait::start(&state).await
-            {
-                tracing::warn!(code = e.code_str(), "the waiting download did not start");
-            }
-        }
-        WATCHING.store(false, Ordering::SeqCst);
-        // A wait that began since the last look found this watch still up.
-        if app
-            .try_state::<AppState>()
-            .is_some_and(|state| crate::wifi_wait::waits(&state.data_root))
-        {
-            watch_for_wifi();
-        }
     });
 }
 
@@ -1141,10 +1120,6 @@ impl NativeDevice for Phone {
             Native::Off => Located::Off,
             Native::Unavailable => Located::Unavailable,
         })
-    }
-
-    fn metered(&self) -> DeviceResult<bool> {
-        self.app.dw_device().metered().map_err(failed)
     }
 
     fn open_in_app(&self, url: &str) -> DeviceResult<()> {

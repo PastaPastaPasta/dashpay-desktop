@@ -513,38 +513,10 @@ commands! {
     /// Starts SPV. Returns once the start is scheduled: the wallets'
     /// DashPay bring-up runs first, `spvState` is `starting` meanwhile and
     /// `spvStateChanged` reports the start. Idempotent while starting or
-    /// running. A download that waits for Wi-Fi (`sync_wait_for_wifi`) goes
-    /// on waiting.
+    /// running.
     #[facade("NetworkSession::start_spv")]
     fn start_spv(state) -> () {
-        if crate::wifi_wait::holds(&state).await {
-            return Ok(());
-        }
         Ok(state.session().await?.start_spv().await?)
-    }
-
-    /// `wait`: holds the download back until the phone's connection is free
-    /// (`device_metered`), after a restart too. Not `wait`: starts it now.
-    #[facade()]
-    fn sync_wait_for_wifi(state, wait: bool) -> () {
-        if !wait {
-            return crate::wifi_wait::start(&state).await;
-        }
-        crate::wifi_wait::begin(&state.data_root).map_err(EngineError::from)?;
-        if crate::wifi_wait::holds(&state).await {
-            state.session().await?.stop_spv().await?;
-            // The wait may have ended meanwhile, and its start come first.
-            if crate::wifi_wait::waits(&state.data_root) {
-                return Ok(());
-            }
-        }
-        crate::wifi_wait::start(&state).await
-    }
-
-    /// Whether the download waits for Wi-Fi (`sync_wait_for_wifi`).
-    #[facade()]
-    fn sync_waits_for_wifi(state) -> bool {
-        Ok(crate::wifi_wait::waits(&state.data_root))
     }
 
     /// Stops SPV: cancels a bring-up still running, quiesces the Platform

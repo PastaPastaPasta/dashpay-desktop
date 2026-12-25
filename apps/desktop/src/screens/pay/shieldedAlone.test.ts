@@ -79,7 +79,7 @@ describe("paying from Shielded alone", () => {
     const landed = coin(0, AMOUNT + FEE_ROOM);
     const w = world([[], [landed]]);
     await expect(run(w)).resolves.toMatchObject({ estimate: paid, cost: 275_000 });
-    expect(w.api.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", plan.credits, "g", false, undefined, true);
+    expect(w.api.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", plan.credits, "g", false);
     expect(w.draft.spendOnly).toHaveBeenCalledExactlyOnceWith([landed.outpoint]);
     // Held to its coins before it is estimated.
     expect(w.draft.spendOnly.mock.invocationCallOrder[0]).toBeLessThan(w.draft.estimate.mock.invocationCallOrder[0]);
@@ -114,30 +114,6 @@ describe("paying from Shielded alone", () => {
     const refused = world([], { shieldedMove: vi.fn(async () => outcome("stopped")) });
     await expect(run(refused)).rejects.toMatchObject({ text: "refused: shielded.spend_refused" });
     expect(asideCovers(WALLET_A, 1)).toBe(false);
-  });
-
-  it("while the sync waits for Wi-Fi: refused before Dash moves, or is waited for", async () => {
-    const text = "Nothing was paid. The sync waits for Wi-Fi. Connect to Wi-Fi, or choose Download now on Home, then try again.";
-    const waiting = world([], { syncWaitsForWifi: vi.fn(async () => true) });
-    await expect(run(waiting)).rejects.toMatchObject({ text });
-    expect(waiting.api.shieldedMove).not.toHaveBeenCalled();
-    // The engine's own word, where the wait began since.
-    await expect(run(world([], { shieldedMove: vi.fn().mockRejectedValue(appError("app.sync_waits_for_wifi")) }))).rejects.toMatchObject({ text: "refused: app.sync_waits_for_wifi" });
-    expect(asideCovers(WALLET_A, 1)).toBe(false);
-  });
-
-  it("refused while the sync waits for Wi-Fi: the Dash an earlier move left stays, and pays once the sync runs", async () => {
-    const landed = coin(0, AMOUNT + FEE_ROOM);
-    await expect(run(world([[]]), plan, 0)).rejects.toMatchObject({ text: expect.stringContaining("Dash moved.") });
-    let waits = true;
-    const next = world([[landed]], { syncWaitsForWifi: vi.fn(async () => waits) });
-    await expect(run(next)).rejects.toMatchObject({ text: expect.stringMatching(/^Nothing was paid\. The sync waits for Wi-Fi\./) });
-    expect(asideCovers(WALLET_A, AMOUNT)).toBe(true);
-    expect(next.api.utxos).not.toHaveBeenCalled();
-    waits = false;
-    await expect(run(next)).resolves.toMatchObject({ estimate: paid, cost: 0 });
-    expect(next.api.shieldedMove).not.toHaveBeenCalled();
-    expect(next.draft.spendOnly).toHaveBeenCalledExactlyOnceWith([landed.outpoint]);
   });
 
   it("that did not wait its Dash out: the next one spends that Dash and moves nothing", async () => {
@@ -404,24 +380,6 @@ describe("a payment from Shielded that a lock cuts short", () => {
     await expect(runAlone(w.api, WALLET_A, { ...w.draft, cut: () => true }, spec, plan, "g", Date.now() + 600_000, said, "Dash moved.", noWait)).rejects.toMatchObject({ text: "refused: send.cancelled", moved: false });
     expect(w.api.shieldedMove).not.toHaveBeenCalled();
     expect((await estimateAlone(world().api, WALLET_A, spec))?.fundedBy?.credits).not.toBeNull();
-  });
-
-  it("while it asks whether the sync waits for Wi-Fi moves nothing, and leaves an earlier move's Dash to the next one", async () => {
-    let cut = false;
-    const locked = () => ({ syncWaitsForWifi: vi.fn(async () => ((cut = true), Promise.reject(appError("vault.locked")))) });
-    const pay = (w: ReturnType<typeof world>) => runAlone(w.api, WALLET_A, { ...w.draft, cut: () => cut }, spec, plan, "g", Date.now() + 600_000, said, "Dash moved.", noWait);
-    const first = world([], locked());
-    await expect(pay(first)).rejects.toMatchObject({ text: "refused: send.cancelled" });
-    expect(first.api.shieldedMove).not.toHaveBeenCalled();
-    cut = false;
-    await expect(run(world([[]]), plan, 0)).rejects.toMatchObject({ text: expect.stringContaining("Dash moved.") });
-    const landed = coin(0, AMOUNT + FEE_ROOM);
-    const second = world([[landed]], locked());
-    await expect(pay(second)).rejects.toMatchObject({ text: "Dash moved." });
-    expect(second.draft.spendOnly).not.toHaveBeenCalled();
-    const third = world([[landed]]);
-    await expect(run(third)).resolves.toMatchObject({ cost: 0 });
-    expect(third.api.shieldedMove).not.toHaveBeenCalled();
   });
 
   it("whose move was refused holds nothing", async () => {

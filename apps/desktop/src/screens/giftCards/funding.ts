@@ -196,14 +196,7 @@ export function fundableAmount(spec: DraftSpec): number | null {
 
 export const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
 
-export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos" | "spendUnconfirmedChange"> &
-  Partial<Pick<Backend, "syncWaitsForWifi">>;
-
-/** Refuses a payment while the sync waits for Wi-Fi: it would wait in vain for Dash that comes in, also for what an
- * earlier move sent. The engine refuses the move itself. */
-export async function refuseWhileSyncWaits(api: Pick<FundingApi, "syncWaitsForWifi">): Promise<void> {
-  if (await api.syncWaitsForWifi?.().catch(() => false)) throw new PayFundingRefused(t("onboarding.failure.app.sync_waits_for_wifi"));
-}
+export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos" | "spendUnconfirmedChange">;
 
 export const isFinal = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLocked;
 
@@ -278,12 +271,11 @@ export async function runFunding(
   };
   const first = await ask();
   if ("paid" in first) return { estimate: first.paid, cost: 0 };
-  await refuseWhileSyncWaits(api);
   let cost = 0;
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
     try {
-      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, true)));
+      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false)));
     } catch (e) {
       // Part of it went, or all of it may have (a hand-off with no answer): that Dash counts as on its
       // way, and this payment does not wait for what may be less than it needs.

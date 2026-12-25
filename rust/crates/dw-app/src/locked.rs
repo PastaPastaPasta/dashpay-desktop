@@ -96,8 +96,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "sync goes on: a chain reset under way starts it again, and a restore's answer about its download holds or starts it, even if the wallet locked meanwhile",
-        &["start_spv", "sync_wait_for_wifi"],
+        "sync goes on: a chain reset under way starts it again even if the wallet locked meanwhile",
+        &["start_spv"],
     ),
     (
         "links and the menus: a link is held until the unlock",
@@ -114,10 +114,9 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "the device's own functions, Scan to pay's camera and what the connection costs among them, which answer nothing of a wallet: a shared log goes to the phone's share sheet",
+        "the device's own functions, Scan to pay's camera among them, which answer nothing of a wallet: a shared log goes to the phone's share sheet",
         &[
             "device_info",
-            "device_metered",
             "device_haptic",
             "device_share",
             "device_set_status_bar",

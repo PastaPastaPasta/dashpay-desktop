@@ -38,11 +38,6 @@ const call = (cmd: string, args: unknown, ctx: Ctx): unknown => {
   return handler(args, ctx);
 };
 
-/** dw-app `wifi_wait::refuse_payment`. */
-export const refuseWhileSyncWaits = (ctx: Ctx) => {
-  if (ctx.world.tools.wifiWait) throw fail("app.sync_waits_for_wifi", "the sync this payment needs waits for Wi-Fi");
-};
-
 const open = (v: SendRouteView) => v.state.kind === "moving" || v.state.kind === "ready";
 
 /** Step 1's quote for `withdraw` duffs reaching the Dash wallet. */
@@ -90,7 +85,6 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     { walletId, source, recipient, amountDuffs, step1Credits, spendGrant, grant, confirmUnrecorded }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number; step1Credits: string; spendGrant: string; grant: string; confirmUnrecorded: boolean },
     ctx: Ctx,
   ): SendRouteView => {
-    refuseWhileSyncWaits(ctx);
     const routes = routesOf(ctx, walletId);
     if (routes.some(open)) throw refused("open");
     const q = quote(ctx, walletId, source, recipient, amountDuffs);
@@ -165,7 +159,6 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
 /** The engine's automatic step 2 pays route `id`, armed and on its way: its record reads sent, and
  * `historyChanged` names the payment as the engine's does. `false` when there is no such route. */
 export function payRoute(ctx: Ctx, walletId: string, id: string): boolean {
-  if (ctx.world.tools.wifiWait) return false;
   const routes = routesOf(ctx, walletId);
   const i = routes.findIndex((r) => r.id === id && open(r) && r.auto.kind === "armed");
   if (i < 0) return false;
@@ -173,12 +166,6 @@ export function payRoute(ctx: Ctx, walletId: string, id: string): boolean {
   routes[i] = { ...routes[i], state: { kind: "sent", txid: STEP2_TXID }, auto: { kind: "off" } };
   ctx.emit({ kind: "historyChanged", network: ctx.world.launch.network.dirName, walletId, txids: [STEP2_TXID] });
   return true;
-}
-
-/** The sync runs again: the armed payments it held are paid a moment later. */
-export function payHeldRoutes(ctx: Ctx) {
-  for (const [walletId, routes] of Object.entries(ctx.world.sendRoutes ?? {}))
-    for (const { id } of routes.filter(open)) setTimeout(() => payRoute(ctx, walletId, id), PAYS_AFTER_MS);
 }
 
 /** A route in `state` paying the fixture's Dash payee, for scenarios. */

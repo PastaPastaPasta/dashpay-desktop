@@ -14,7 +14,6 @@ import { nextRowAt, type PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
 import { isAssetLockSpendable, moveCoreBalance } from "./send";
 import { arriveLater } from "./incoming";
-import { refuseWhileSyncWaits } from "./sendRoute";
 import { FIXTURE_NOW } from "./wallet";
 
 const CREDITS_PER_DUFF = 1000n;
@@ -1049,8 +1048,7 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const rest = kind === "send" ? 0n : wholeAcross(sources, flat, Number.MAX_SAFE_INTEGER, min, cap).credits - whole.credits;
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, rest: String(rest), spendable: ledgerBalance(s) };
   },
-  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId, forPayment }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; forPayment: boolean | null }, ctx: Ctx): ShieldedMoveOutcome => {
-    if (forPayment) refuseWhileSyncWaits(ctx);
+  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_move");
     const { quote, steps } = moveQuote(ctx, walletId, to, credits, "shielded_move");
     if (!steps) {

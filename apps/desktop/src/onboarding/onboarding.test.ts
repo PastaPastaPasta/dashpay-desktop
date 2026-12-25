@@ -3,8 +3,6 @@
 // passphrase first and adds the wallet at the last correct chip).
 
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import type { Backend } from "../api/backend";
-import { guardWhileLocked, resetWalletGate } from "../api/lockGate";
 import { effectiveDashPayStatus, isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { failureText } from "./model";
 import { birthHeightFor } from "./birthHeight";
@@ -1014,101 +1012,6 @@ describe("failureText: Close Wallet and the network close (DEC-1046)", () => {
     expect(failureText(appError("storage"))).toBe(
       "DashPay Desktop could not read or write its data folder. Check that the disk has free space, then try again or restart DashPay Desktop.",
     );
-  });
-});
-
-describe("a restore's large download", () => {
-  beforeEach(() => resetWalletGate(false));
-  afterEach(() => resetWalletGate(false));
-  const phone = (metered: boolean | null, network: "mainnet" | "regtest" = "mainnet") => {
-    const world = unlockedWorld();
-    const wait = vi.fn(async (_wait: boolean) => null);
-    const api = guardWhileLocked(Object.assign(world, { syncWaitForWifi: wait }) as unknown as Backend) as unknown as typeof world;
-    const model = new OnboardingModel(api, network, { random: seeded(42n), now: () => new Date("2026-12-21T00:00:00Z"), metered: async () => metered });
-    model.phone = true;
-    return { world, wait, model };
-  };
-  const typed = async (model: OnboardingModel) => {
-    await model.startRestore();
-    await model.updateRestoreText(PHRASE);
-  };
-
-  it("is asked about once, before anything is imported, and closing it answers nothing", async () => {
-    const { world, wait, model } = phone(true);
-    await typed(model);
-    await model.finishRestore();
-    expect(model.download).toBeGreaterThan(1.4e9);
-    expect([model.step, world.imports.length]).toEqual(["restorePhrase", 0]);
-    model.dismissDownload();
-    await model.finishRestore();
-    expect(model.download).not.toBeNull();
-    await model.answerDownload("wait");
-    expect(model.step).toBe("done");
-    expect(wait.mock.calls).toEqual([[true]]);
-  });
-
-  it("Download now also ends an earlier wallet's wait", async () => {
-    const { wait, model } = phone(true);
-    await typed(model);
-    await model.finishRestore();
-    await model.answerDownload("now");
-    expect(model.step).toBe("done");
-    expect(wait.mock.calls).toEqual([[false]]);
-  });
-
-  it("keeps the answer when the screen goes while the wallet is added", async () => {
-    const { world, wait, model } = phone(true);
-    await typed(model);
-    await model.finishRestore();
-    const importing = world.importWallet.bind(world);
-    world.importWallet = async (...args) => {
-      model.dispose();
-      resetWalletGate(true);
-      return importing(...args);
-    };
-    await model.answerDownload("wait");
-    expect(wait.mock.calls).toEqual([[true]]);
-  });
-
-  it("forgets the answer once a date makes the download small", async () => {
-    const world = new FakeWorld();
-    const wait = vi.fn(async (_wait: boolean) => null);
-    const model = new OnboardingModel(Object.assign(world, { syncWaitForWifi: wait }), "mainnet", { random: seeded(42n), now: () => new Date("2026-12-21T00:00:00Z"), metered: async () => true });
-    model.phone = true;
-    await typed(model);
-    await model.finishRestore();
-    await model.answerDownload("wait");
-    expect(model.step).toBe("choosePassphrase");
-    model.back();
-    model.setScanDate("2026-12-01");
-    model.setScanStart("date");
-    await model.finishRestore();
-    expect(model.step).toBe("choosePassphrase");
-    expect(await model.submitPassphrase("vault pass", "vault pass")).toBe(true);
-    expect(model.step).toBe("done");
-    expect(wait).not.toHaveBeenCalled();
-  });
-
-  it("waits unasked without a connection, whose next one may charge", async () => {
-    const { wait, model } = phone(null);
-    await typed(model);
-    await model.finishRestore();
-    expect([model.download, model.step]).toEqual([null, "done"]);
-    expect(wait.mock.calls).toEqual([[true]]);
-  });
-
-  it("asks nothing on a free connection, for a recent wallet, or on a network of little data", async () => {
-    for (const [metered, network, day] of [[false, "mainnet", ""], [true, "mainnet", "2026-12-01"], [true, "regtest", ""]] as const) {
-      const { wait, model } = phone(metered, network);
-      await typed(model);
-      if (day) {
-        model.setScanDate(day);
-        model.setScanStart("date");
-      }
-      await model.finishRestore();
-      expect([model.download, model.step]).toEqual([null, "done"]);
-      expect(wait).not.toHaveBeenCalled();
-    }
   });
 });
 

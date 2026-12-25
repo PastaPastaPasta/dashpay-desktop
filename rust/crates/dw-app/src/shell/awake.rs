@@ -4,6 +4,10 @@
 //! ([`STALL_GRACE`]). The plugin drops it while the app is away or the phone
 //! saves battery.
 //!
+//! Only on a connection that charges for nothing: nobody was asked whether the
+//! whole chain may come over mobile data. And only over a wallet that locks by
+//! itself ([`locks_itself`]).
+//!
 //! Not while the stored blocks are looked through before the sync begins
 //! ([`SyncStatus::checking`]): that reads the phone's own files, once after an
 //! update, and downloads nothing. It goes on when the phone wakes, or begins
@@ -13,8 +17,9 @@
 //! screen that stays on to sleep, so the wallet locks after its Auto-Lock
 //! time without a touch meanwhile (settings/autoLock.ts).
 
-use std::time::Duration;
+use std::time::{Duration, Instant};
 
+use dw_engine::NetworkSession;
 use dw_engine::sync::STALL_AFTER;
 
 use crate::bridge::AppEvent;
@@ -40,59 +45,116 @@ fn left(sync: &SyncStatus) -> u32 {
         .unwrap_or(0)
 }
 
-/// Whether the screen is kept on, by the sync's events so far.
+/// How often it is asked whether the screen may stay on, while a catch-up wants it.
+const ASK_EVERY: Duration = Duration::from_secs(5);
+
+/// Whether the screen is kept on, by the sync's events so far and what allows it.
 pub(crate) struct Keeper {
-    on: bool,
+    /// The catch-up under way was long once: so it is to its end, however
+    /// little is left.
+    long: bool,
+    /// It has stalled for longer than [`STALL_GRACE`].
+    given_up: bool,
+    /// The connection charged for nothing, and the wallet locks by itself, when
+    /// that was last asked.
+    allowed: bool,
+    asked: Option<Instant>,
+    /// The last question about that: only its answer counts.
+    question: u64,
     /// Bumped by every event of a sync that is not stalled.
     progress: u64,
+    /// The progress whose stall was answered.
+    answered: Option<u64>,
 }
 
 impl Keeper {
     pub(crate) const fn new() -> Self {
         Self {
-            on: false,
+            long: false,
+            given_up: false,
+            allowed: false,
+            asked: None,
+            question: 0,
             progress: 0,
+            answered: None,
         }
     }
 
     pub(crate) fn on(&self) -> bool {
-        self.on
+        self.wants() && self.allowed
     }
 
-    /// Takes in `event`. A stall is answered with what [`Self::give_up`]
-    /// takes after [`STALL_GRACE`]: the engine says it once, then nothing
-    /// until something comes in.
+    fn wants(&self) -> bool {
+        self.long && !self.given_up
+    }
+
+    /// Takes in `event`. A stall is answered, once, with what [`Self::give_up`]
+    /// takes after [`STALL_GRACE`]: the engine may say no more until something
+    /// comes in.
     pub(crate) fn hear(&mut self, event: &AppEvent) -> Option<u64> {
-        match event {
-            AppEvent::Sync { status, .. } => {
-                let quiet = Duration::from_secs(status.seconds_since_progress.unwrap_or(0));
-                let stalled = quiet >= STALL_AFTER;
-                self.progress += u64::from(!stalled);
-                self.on = status.running
-                    && !status.caught_up
-                    && if stalled {
-                        self.on && quiet < STALL_AFTER + STALL_GRACE
-                    } else {
-                        self.on || left(status) >= LONG
-                    };
-                (stalled && self.on).then_some(self.progress)
+        let status = match event {
+            AppEvent::Sync { status, .. } if status.running && !status.caught_up => status,
+            AppEvent::Sync { .. }
+            | AppEvent::SpvStateChanged { running: false, .. }
+            | AppEvent::SessionClosed { .. } => {
+                *self = Self {
+                    progress: self.progress + 1,
+                    question: self.question + 1,
+                    ..Self::new()
+                };
+                return None;
             }
-            AppEvent::SpvStateChanged { running: false, .. } | AppEvent::SessionClosed { .. } => {
-                self.on = false;
-                None
-            }
-            _ => None,
+            _ => return None,
+        };
+        let quiet = Duration::from_secs(status.seconds_since_progress.unwrap_or(0));
+        if quiet < STALL_AFTER {
+            self.progress += 1;
+            self.given_up = false;
+            self.long |= left(status) >= LONG;
+            return None;
         }
+        self.given_up |= quiet >= STALL_AFTER + STALL_GRACE;
+        let first = self.wants() && self.answered != Some(self.progress);
+        first.then(|| *self.answered.insert(self.progress))
     }
 
     /// Nothing came in since the stall that answered `progress`.
     pub(crate) fn give_up(&mut self, progress: u64) {
-        self.on &= self.progress != progress;
+        self.given_up |= self.progress == progress;
+    }
+
+    /// Whether to ask `now` if the screen may stay on, with what
+    /// [`Self::allow`] takes.
+    pub(crate) fn asks(&mut self, now: Instant) -> Option<u64> {
+        let waited = |at| now.saturating_duration_since(at) >= ASK_EVERY;
+        if !self.wants() || !self.asked.is_none_or(waited) {
+            return None;
+        }
+        self.asked = Some(now);
+        self.question += 1;
+        Some(self.question)
+    }
+
+    /// The answer to `question`; a late one says nothing any more.
+    pub(crate) fn allow(&mut self, question: u64, allowed: bool) {
+        if question == self.question {
+            self.allowed = allowed;
+        }
     }
 }
 
+/// Whether an open wallet of `session` locks without a touch while the screen
+/// is kept on: not with Auto-Lock at Never. Before there is one, a new
+/// recovery phrase would stay lit, or one typed in to restore, on a phone
+/// nobody puts to sleep.
+pub(crate) fn locks_itself(session: &NetworkSession, auto_lock_secs: Option<u64>) -> bool {
+    auto_lock_secs.is_some()
+        && session.vault().status().encrypted
+        && session.wallet_load_states().is_ok_and(|w| !w.is_empty())
+}
+
 #[cfg(test)]
-mod tests {
+pub(crate) mod tests {
     use super::*;
     use crate::dto::{DataCheckStatus, SyncPhaseName, SyncPhaseStatus};
 
@@ -132,7 +194,8 @@ mod tests {
         }
     }
 
-    fn quiet_for(secs: u64) -> AppEvent {
+    /// A catch-up of 2,480,000 blocks that last came further `secs` ago.
+    pub(crate) fn quiet_for(secs: u64) -> AppEvent {
         event(SyncStatus {
             seconds_since_progress: Some(secs),
             ..sync(Some(100_000), 2_580_000)
@@ -141,16 +204,26 @@ mod tests {
 
     /// Kept on by a catch-up of 2,480,000 blocks.
     fn kept() -> Keeper {
-        let mut keeper = Keeper::new();
+        let mut keeper = on_wifi();
         assert_eq!(keeper.hear(&quiet_for(1)), None);
         assert!(keeper.on());
         keeper
     }
 
+    fn on_wifi() -> Keeper {
+        let mut keeper = Keeper::new();
+        wifi(&mut keeper);
+        keeper
+    }
+
+    fn wifi(keeper: &mut Keeper) {
+        keeper.allow(keeper.question, true);
+    }
+
     #[test]
     fn a_long_catch_up_keeps_the_screen_on_to_its_end() {
         let near = event(sync(Some(2_579_990), 2_580_000));
-        let mut keeper = Keeper::new();
+        let mut keeper = on_wifi();
         keeper.hear(&near);
         assert!(!keeper.on(), "a new block is no catch-up");
         keeper.hear(&event(sync(None, 2_580_000)));
@@ -185,9 +258,65 @@ mod tests {
         keeper.hear(&quiet_for(0));
         assert!(keeper.on());
 
-        // Peers that come and go without a block do not hold it on.
+        // Peers that come and go without a block do not hold it on, and
+        // start no second timer.
         keeper.hear(&quiet_for(stall + 60)).unwrap();
+        assert_eq!(keeper.hear(&quiet_for(stall + 61)), None);
         keeper.hear(&quiet_for((STALL_AFTER + STALL_GRACE).as_secs()));
+        assert!(!keeper.on());
+    }
+
+    #[test]
+    fn a_long_catch_up_that_stalls_near_its_end_keeps_the_screen_on_again() {
+        let near = |quiet| {
+            event(SyncStatus {
+                seconds_since_progress: Some(quiet),
+                ..sync(Some(2_579_000), 2_580_000)
+            })
+        };
+        let mut keeper = kept();
+        let quiet = keeper.hear(&near(STALL_AFTER.as_secs())).unwrap();
+        keeper.give_up(quiet);
+        assert!(!keeper.on());
+        keeper.hear(&near(0));
+        assert!(keeper.on());
+        // The next catch-up is judged by itself.
+        keeper.hear(&event(SyncStatus {
+            caught_up: true,
+            ..sync(Some(2_580_000), 2_580_000)
+        }));
+        wifi(&mut keeper);
+        keeper.hear(&near(0));
+        assert!(!keeper.on());
+    }
+
+    #[test]
+    fn mobile_data_does_not_keep_the_screen_on() {
+        let start = Instant::now();
+        let mut keeper = Keeper::new();
+        assert_eq!(keeper.asks(start), None, "nothing to keep it on for");
+        keeper.hear(&quiet_for(1));
+        assert!(!keeper.on(), "not known yet");
+        let first = keeper.asks(start).unwrap();
+        assert_eq!(keeper.asks(start + ASK_EVERY / 2), None);
+        keeper.allow(first, true);
+        assert!(keeper.on());
+        // Wi-Fi goes, and comes back.
+        let gone = keeper.asks(start + ASK_EVERY).unwrap();
+        keeper.allow(gone, false);
+        assert!(!keeper.on());
+        let back = keeper.asks(start + 2 * ASK_EVERY).unwrap();
+        keeper.allow(gone, true);
+        assert!(!keeper.on(), "a late answer");
+        keeper.allow(back, true);
+        assert!(keeper.on());
+        // The sync ended, and the next catch-up has not asked yet.
+        let late = keeper.asks(start + 3 * ASK_EVERY).unwrap();
+        keeper.hear(&AppEvent::SessionClosed {
+            network: "mainnet".into(),
+        });
+        keeper.allow(late, true);
+        keeper.hear(&quiet_for(1));
         assert!(!keeper.on());
     }
 
@@ -202,8 +331,9 @@ mod tests {
         });
         let mut keeper = Keeper::new();
         keeper.hear(&look);
-        assert!(!keeper.on());
+        assert_eq!(keeper.asks(Instant::now()), None);
         keeper.hear(&quiet_for(1));
+        wifi(&mut keeper);
         assert!(keeper.on(), "the catch-up after it does");
         keeper.hear(&look);
         assert!(!keeper.on());

@@ -22,6 +22,7 @@ import { shortcutFor } from "./shellBridge";
 import { ui } from "./ui";
 import { device } from "./device";
 import { watchAppPresence } from "./appPresence";
+import { noteScreenAwake } from "./screenAwake";
 import { deviceUnlockKey } from "./useDeviceUnlock";
 import { lockedBy, promptMayStart } from "./lockPromptWait";
 import { appBack, appLeft } from "../components/sheetExit";
@@ -84,6 +85,8 @@ export function startVaultLockGuard(
   // Keep `keys.lockStatus` alive indefinitely even when App/Shell unmount on a root crash so
   // TanStack Query's 5-minute default `gcTime` cannot evict it and disarm longer Auto-Lock timers.
   client.setQueryDefaults(keys.lockStatus, { gcTime: Infinity });
+  // So does what says that a new PIN is due (`newPinMayBeDue`).
+  client.setQueryDefaults(keys.deviceUnlock, { gcTime: Infinity });
   const lockObserver = new QueryObserver<LockStatus>(client, {
     queryKey: keys.lockStatus,
     enabled: false,
@@ -135,8 +138,12 @@ export function startVaultLockGuard(
     return armedFor(status?.state, status?.encrypted) && !walletGateClosed();
   };
 
-  /** The phone lost this open wallet's key and asks for a new PIN: once locked, only its phrase opens it. */
-  const newPinDue = () => client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(currentStatus()))?.newPinDue === true;
+  /** The phone lost this open wallet's key and asks for a new PIN: once locked, only its phrase opens it.
+   * It may have, until its state was read. */
+  const newPinMayBeDue = () => {
+    const unlock = client.getQueryData<DeviceUnlockStatus | null>(deviceUnlockKey(currentStatus()));
+    return unlock === undefined || unlock?.newPinDue === true;
+  };
 
   const executeLock = (source: "manual" | "auto"): Promise<boolean> => {
     if (disposed) return Promise.resolve(true);
@@ -203,7 +210,7 @@ export function startVaultLockGuard(
       const changed = secs !== armedSecs;
       armedSecs = secs;
       if (away) return;
-      if (!awake || !inFront || secs === null || lockExpired || newPinDue()) timer.disarm();
+      if (!awake || !inFront || secs === null || lockExpired || newPinMayBeDue()) timer.disarm();
       else if (changed || !timer.armed) timer.arm(Math.max(secs, AWAKE_LOCK_MIN_SECS), expire);
       return;
     }
@@ -304,7 +311,7 @@ export function startVaultLockGuard(
 
   const unlistenShell = backend.onShellEvent((event) => {
     if (disposed) return;
-    if (event.kind === "awake") awake = event.on;
+    if (event.kind === "awake") noteScreenAwake((awake = event.on));
     if (event.kind === "presence") inFront = event.state === "front";
     if (event.kind === "awake" || event.kind === "presence") syncAutoLock();
     // A phone app's shell says when the user left it (the page's own `onLeave` never comes there).

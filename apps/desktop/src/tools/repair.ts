@@ -46,9 +46,6 @@ export const RepairText = {
     return t("tools.repair.birthHeightInvalid");
   },
   birthHeightSaved: (h: number) => t("tools.repair.birthHeightSaved", { height: String(h) }),
-  get resetWaits() {
-    return t("tools.repair.resetWaits");
-  },
   get resetDone() {
     return t("tools.repair.resetDone");
   },
@@ -322,8 +319,7 @@ type Api = Pick<
   | "identities"
   | "stuckShieldFundings"
   | "listWallets"
-> &
-  Partial<Pick<Backend, "syncWaitsForWifi">>;
+>;
 
 export class RepairModel extends Model {
   state: RepairState = { kind: "idle" };
@@ -443,8 +439,7 @@ export class RepairModel extends Model {
         return { kind: "done", text: RepairText.dropped(dropped) };
       }
       await resetChainAndResync(this.api);
-      const waits = (await this.api.syncWaitsForWifi?.().catch(() => false)) ?? false;
-      return { kind: "done", text: waits ? RepairText.resetWaits : RepairText.resetDone };
+      return { kind: "done", text: RepairText.resetDone };
     }, what);
   }
 

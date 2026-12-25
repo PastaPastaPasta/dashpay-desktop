@@ -5,6 +5,7 @@
 
 import { useEffect, useState } from "react";
 import { device } from "../app/device";
+import { useScreenAwake } from "../app/screenAwake";
 import { useCompact } from "../app/layout";
 import { ENGINE_STALL_SECS } from "../api/generated/commands";
 import type { ScanStatus, SyncPhaseStatus, SyncStatus } from "../api/generated/types";
@@ -59,13 +60,6 @@ export function processingBlock(s: SyncStatus): boolean {
   return s.running && s.caughtUp && s.phases.some((p) => !p.done && p.targetHeight !== null && p.targetHeight > 0);
 }
 
-/** A catch-up the phone's screen stays on for: dw-app `shell::awake`'s rule. */
-const LONG_CATCH_UP_BLOCKS = 5_000;
-export function longCatchUp(s: SyncStatus): boolean {
-  if (!s.running || s.caughtUp) return false;
-  return s.phases.some((p) => !p.done && p.currentHeight !== null && p.targetHeight !== null && p.targetHeight - p.currentHeight >= LONG_CATCH_UP_BLOCKS);
-}
-
 /** The sheet's first line: while the wallet syncs, the same whole percentage as Home's pill. */
 function stateLine(t: Translate, sync: SyncStatus | undefined, items: Parameters<typeof barSync>[1], locale: string | undefined): string {
   const bar = barSync(sync, items);
@@ -99,6 +93,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
   const compact = useCompact();
   // A phone (not a narrow window): Tools ▸ Information there carries the phases.
   const phone = device.info.mobile;
+  const awake = useScreenAwake();
   return (
     <Sheet title={t("shell.status.syncProgress")} width="small" testId="sync-sheet" slideOut onClose={onClose}>
       <p className="sheet-text" data-testid="sync-sheet-state">
@@ -110,7 +105,7 @@ export function SyncSheet({ walletId, onClose }: { walletId: string | null; onCl
         </p>
       )}
       {/* The long look's own text asks for the same. */}
-      {sync && phone && longCatchUp(sync) && stalled === null && !notes?.long && (
+      {awake && stalled === null && !notes?.long && (
         <p className="sheet-text mg-muted" data-testid="sync-sheet-keep-open">
           {t("shell.sync.keepOpen")}
         </p>

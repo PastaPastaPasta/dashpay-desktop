@@ -302,9 +302,6 @@ codes! {
         /// vault: its write failed. Only the open app still has the wallet's
         /// key, so the PIN is set again now; closing the app loses the wallet.
         NewPinUnsaved = "app.new_pin_unsaved",
-        /// The sync waits for Wi-Fi, and this payment needs it: the Dash
-        /// wallet pays once it sees Dash moved to it first. Nothing moved.
-        SyncWaitsForWifi = "app.sync_waits_for_wifi",
     }
 }
 

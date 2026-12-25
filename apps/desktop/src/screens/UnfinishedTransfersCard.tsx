@@ -8,7 +8,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useState, type ReactNode } from "react";
 import type { NetworkInfo, UnfinishedLock } from "../api/generated/types";
-import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers, useWaitsForWifi } from "../api/queries";
+import { keys, useBackend, usePendingPlatformFunds, usePoolBalances, useShieldedMoves, useShieldedStatus, useUnfinishedTransfers } from "../api/queries";
 import { AddressLine } from "../components/AddressLine";
 import { DashButton } from "../components/basics";
 import { CopyValue } from "../components/detail";
@@ -98,12 +98,9 @@ export function PendingTransfersDriver({ walletId }: { walletId: string }) {
   const shieldReady = s !== null && s.active && s.ready && !shieldedSyncing(s);
   useEffect(() => finisher.update({ shields, funds, shieldReady }), [finisher, shields, funds, shieldReady]);
   // A move out of Shielded left unfinished runs the rest by itself.
-  // Not while a payment of unknown outcome lost its record: the engine refuses the finish then. Nor while the
-  // sync waits for Wi-Fi: the Dash wallet would not see what it brings.
-  const waitsForWifi = useWaitsForWifi();
-  const moverReady = shieldReady && !waitsForWifi;
+  // Not while a payment of unknown outcome lost its record: the engine refuses the finish then.
   const unrecorded = (s?.unrecordedSpends.length ?? 0) > 0;
-  useEffect(() => mover.update(moves.isError ? null : moves.data, moverReady, unrecorded), [mover, moves.data, moves.isError, moverReady, unrecorded]);
+  useEffect(() => mover.update(moves.isError ? null : moves.data, shieldReady, unrecorded), [mover, moves.data, moves.isError, shieldReady, unrecorded]);
   // Only a transfer still on its way changes by itself: one that failed, waits for the user or is
   // Checking waits for an action, and the events of that action read the lists again.
   const waiting = finisher.transfers.some((p) => p.state === "pending");

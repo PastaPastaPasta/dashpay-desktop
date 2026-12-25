@@ -76,12 +76,18 @@ for (const c of CASES)
   });
 
 for (const c of CASES)
-  test(`${c.os}: a long first sync asks to keep the app open`, async ({ page }, info) => {
+  test(`${c.os}: the sync sheet asks to keep the app open for as long as the shell keeps the screen on`, async ({ page }, info) => {
     test.skip(info.project.name !== c.project, `${c.project} only`);
+    const awake = (on: boolean) => page.evaluate((on) => window.__dwFixture!.shellEvent({ kind: "awake", on }), on);
     await openPhone(page, "empty-syncing", "light", c.extra, c.os);
+    // Before the sheet is there to hear it.
+    await awake(true);
     await page.getByTestId("hero-sync").tap();
-    await expect(page.getByTestId("sync-sheet-keep-open")).toHaveText("Keep DashPay open until this finishes.");
+    const line = page.getByTestId("sync-sheet-keep-open");
+    await expect(line).toHaveText("Keep DashPay open until this finishes.");
     await expect(page.getByTestId("sync-sheet-scan")).toHaveCount(0);
+    await awake(false);
+    await expect(line).toHaveCount(0);
   });
 
 // rc.63 field report: a long look through past blocks says so on the phone too, and Information carries
@@ -90,6 +96,7 @@ for (const c of CASES)
   test(`${c.os}: a long look through past blocks is explained in the sheet, its figures in Information, text ×1.3`, async ({ page }, info) => {
     test.skip(info.project.name !== c.project, `${c.project} only`);
     await openPhone(page, "sync-scan-went-back", "light", `${c.extra}&textScale=1.3`, c.os);
+    await page.evaluate(() => window.__dwFixture!.shellEvent({ kind: "awake", on: true }));
     await page.getByTestId("hero-sync").waitFor();
     await expect(page.getByTestId("hero-sync")).toContainText("32");
     await page.getByTestId("hero-sync").tap();

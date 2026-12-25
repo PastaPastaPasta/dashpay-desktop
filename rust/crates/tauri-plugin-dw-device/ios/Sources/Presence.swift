@@ -205,6 +205,8 @@ extension DevicePlugin {
     let monitor = NWPathMonitor()
     monitor.pathUpdateHandler = { path in
       monitor.cancel()
+      // It holds the monitor that holds it.
+      monitor.pathUpdateHandler = nil
       invoke.resolve(["metered": path.status != .satisfied || path.isExpensive])
     }
     monitor.start(queue: DispatchQueue(label: "dw-metered"))

@@ -332,8 +332,6 @@ export function moveErrorText(e: unknown, credits: (c: string) => string, activi
       return t("transfer.move.error.signerUnavailable");
     case "platform.grant_exceeded":
       return t("transfer.move.error.grantExceeded");
-    case "app.sync_waits_for_wifi":
-      return failureText(e);
     case "credits.quote_changed":
       return t("transfer.move.error.quoteChanged");
     case "platform.feature_off":

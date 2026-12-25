@@ -11,7 +11,6 @@ import type { FixtureGrant, FixtureWallet, World } from "./scenarios";
 import { coinJoinAccount, DRAIN_STEP, mixerBusy, selfSpendFee } from "./coinjoin";
 import { classifyAddress, owns, paymentTerms, refused } from "./send";
 import { FUND_STEP } from "./pending";
-import { payHeldRoutes } from "./sendRoute";
 import { SHIELD_STEP } from "./shielded";
 import { FIXTURE_DATA_DIR } from "./settings";
 import { FIXTURE_NOW, makeIds, prng, secs, TIP } from "./wallet";
@@ -61,8 +60,6 @@ export interface ToolsWorld {
   rescanStep: number;
   /** How often `reset_chain_data` ran. */
   resets: number;
-  /** A phone's download waits for Wi-Fi (`sync_wait_for_wifi`). */
-  wifiWait?: boolean;
   /** What `history_gap` answers; a reset clears it. */
   historyGap: WalletHistoryGap | null;
   /** A signed mixing round still holds its inputs: `reset_chain_data` is refused. */
@@ -454,20 +451,7 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       syncChanged(ctx);
       return null;
     },
-    // A phone's wait for Wi-Fi (docs/mobile.md)
-    sync_waits_for_wifi: (_, { world }) => world.tools.wifiWait === true,
-    sync_wait_for_wifi: ({ wait }, ctx) => {
-      const held = ctx.world.tools.wifiWait;
-      ctx.world.tools.wifiWait = wait;
-      if (held && !wait) payHeldRoutes(ctx);
-      ctx.world.sync = { ...ctx.world.sync, running: !wait, connectedPeers: wait ? 0 : ctx.world.tools.peers.length };
-      syncChanged(ctx);
-      ctx.emit({ kind: "spvStateChanged", network: ctx.world.launch.network.dirName, running: !wait });
-      return null;
-    },
     start_spv: (_, ctx) => {
-      // The phone's connection still charges: the wait goes on, as dw-app's does.
-      if (ctx.world.tools.wifiWait) return null;
       ctx.world.sync = { ...ctx.world.sync, running: true, connectedPeers: ctx.world.tools.peers.length };
       syncChanged(ctx);
       return null;

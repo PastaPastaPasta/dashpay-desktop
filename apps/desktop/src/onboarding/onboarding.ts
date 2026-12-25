@@ -13,7 +13,7 @@ import { forgetCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import type { LockStateName, NetworkInfo, PhraseCheck, TrezorAccount } from "../api/generated/types";
 import { t } from "../i18n";
 import { ImportFileModel, type ImportApi } from "../settings/files";
-import { birthHeightFor, scanDownload } from "./birthHeight";
+import { birthHeightFor } from "./birthHeight";
 import { LockModel } from "./lock";
 import { failureText, Model } from "./model";
 import { passphraseProblem } from "./passphrase";
@@ -69,12 +69,9 @@ export const OnboardingText = {
 };
 
 type Api = Pick<Backend, "lockStatus" | "unlock" | "unlockMixingOnly" | "createVault" | "generateMnemonic" | "checkMnemonic" | "importWallet"> &
-  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck" | "setHomePools" | "syncWaitForWifi">>;
+  Partial<Pick<Backend, "setPinBiometric" | "checkNewPhrase" | "confirmPhraseBackup" | "dropPhraseCheck" | "setHomePools">>;
 
 /** A number in [0, 1) from the system's CSPRNG. */
-
-/** A download worth asking about on a connection that may charge for data. */
-const LARGE_DOWNLOAD = 100e6;
 
 /** Vault states that need the passphrase before a wallet can be added. */
 const NEEDS_UNLOCK: ReadonlySet<LockStateName> = new Set(["locked", "unlockedMixingOnly"]);
@@ -120,9 +117,6 @@ export class OnboardingModel extends Model {
   /** The user said a phrase that passes only Dash Core's weak checksum came from Dash Core. */
   coreConfirmed = false;
   #coreCompatChosen = false;
-  /** The restore waits for an answer: its download, in bytes at most, may cost the user on this connection. */
-  download: number | null = null;
-  #downloadAnswer: "now" | "wait" | null = null;
 
   /** A phone: a new wallet's backup can wait ("Later"), and a restore's biometric is the system
    * prompt itself, not a question first (it was just typed in full). */
@@ -177,13 +171,11 @@ export class OnboardingModel extends Model {
   #callEpoch = 0;
   readonly #random: () => number;
   readonly #now: () => Date;
-  /** Whether the connection may charge for data; absent where nobody can say. */
-  readonly #metered: (() => Promise<boolean | null>) | undefined;
 
   constructor(
     private readonly api: Api,
     private readonly network: NetworkInfo["kind"],
-    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string }; device?: DeviceApi; metered?: () => Promise<boolean | null> } = {},
+    opts: { random?: () => number; now?: () => Date; files?: { api: ImportApi; network: string }; device?: DeviceApi } = {},
   ) {
     super();
     this.entry = new PhraseEntry(api.checkMnemonic);
@@ -193,7 +185,6 @@ export class OnboardingModel extends Model {
     this.lock = new LockModel(api);
     this.#random = opts.random ?? systemRandom;
     this.#now = opts.now ?? (() => new Date());
-    this.#metered = opts.metered;
   }
 
   get verifiedCount(): number {
@@ -478,12 +469,6 @@ export class OnboardingModel extends Model {
     const problem = file.problem(passphrase, nameText);
     if (problem) return file.refuse(problem);
     this.#fileInputs = { passphrase, name: nameText };
-    // The file does not say from where its wallets are scanned: at most from the first block.
-    if (await this.#asksDownload(0)) return;
-    await this.#finishRestoreFile();
-  }
-
-  async #finishRestoreFile() {
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
   }
@@ -579,45 +564,8 @@ export class OnboardingModel extends Model {
 
   async finishRestore() {
     if (this.step !== "restorePhrase" || !this.canContinueRestore || this.busy) return;
-    if (await this.#asksDownload(this.options.birthHeight ?? 0)) return;
     if (this.vaultState === "noVault") this.#go("choosePassphrase");
     else await this.#exclusive(() => this.#finish());
-  }
-
-  /** Asks once, before a large download over a connection that may charge for data. Without a
-   * connection it waits for Wi-Fi unasked: the next one may charge, and Home offers the start. */
-  async #asksDownload(fromHeight: number): Promise<boolean> {
-    const bytes = scanDownload(fromHeight, this.network, this.#now());
-    // An answer given for more blocks does not hold a small download back.
-    if (bytes < LARGE_DOWNLOAD) this.#downloadAnswer = null;
-    if (this.#downloadAnswer !== null || bytes < LARGE_DOWNLOAD || !this.#metered) return false;
-    await this.#exclusive(async () => {
-      const metered = await this.#metered!();
-      if (this.#stale) return;
-      if (metered === null) this.#downloadAnswer = "wait";
-      else if (metered) this.download = bytes;
-    });
-    return this.download !== null;
-  }
-
-  /** The answer: download now, or once the phone is on Wi-Fi. The restore goes on either way. */
-  async answerDownload(answer: "now" | "wait") {
-    this.download = null;
-    this.#downloadAnswer = answer;
-    this.changed();
-    if (this.flow === "file") await this.#finishRestoreFile();
-    else await this.finishRestore();
-  }
-
-  /** Back to the restore's screen, nothing answered. */
-  dismissDownload() {
-    this.download = null;
-    this.changed();
-  }
-
-  /** The wallet is in: its download waits for Wi-Fi, or starts though an earlier one waits. */
-  #holdDownload(answer: "now" | "wait" | null) {
-    if (answer !== null) void this.api.syncWaitForWifi?.(answer === "wait").catch(() => null);
   }
 
   /** Returns to the previous screen; from a failure, to where the user can try again. Not while
@@ -742,10 +690,8 @@ export class OnboardingModel extends Model {
         this.#dropVaultChoice();
       }
     }
-    // Kept here: a screen gone meanwhile forgets it, and the wallet is added all the same.
-    const download = this.#downloadAnswer;
     if (this.flow === "file") {
-      await this.#finishFile(download);
+      await this.#finishFile();
       // As below: the PIN's vault is made, whatever the import did.
       if (enrollWith && !this.#stale) void this.#enroll(enrollWith);
       return;
@@ -760,7 +706,6 @@ export class OnboardingModel extends Model {
             coreCompat: this.options.coreCompat,
             lookahead: null,
           });
-      this.#holdDownload(download);
       if (withBip39) noteBip39Restore(id);
       // A phrase typed in to restore is a phrase the user holds: Home asks for no backup of it.
       if (this.flow === "restore") dismissBackupReminder(id, Math.floor(this.#now().getTime() / 1000));
@@ -806,13 +751,12 @@ export class OnboardingModel extends Model {
 
   /** The vault exists and is unlocked: imports the file. A refusal goes back to the file's
    * details with its sentence; a locked vault asks for the unlock and comes back here. */
-  async #finishFile(download: "now" | "wait" | null) {
+  async #finishFile() {
     const file = this.file;
     const inputs = this.#fileInputs;
     if (!file || !inputs) return;
     this.#go("working");
     await file.run(inputs.passphrase, inputs.name);
-    if (file.done && file.done.walletIds.length > 0) this.#holdDownload(download);
     if (this.#stale) return;
     if (file.step === "done" && file.done && file.done.walletIds.length > 0) {
       const { walletIds: ids, report } = file.done;
@@ -965,8 +909,6 @@ export class OnboardingModel extends Model {
     this.#fileInputs = null;
     this.restoredIds = [];
     this.restoredSkipped = null;
-    this.download = null;
-    this.#downloadAnswer = null;
     this.file?.reset();
     this.#phrase = null;
     // The check goes from dw-app's memory too, unanswered.

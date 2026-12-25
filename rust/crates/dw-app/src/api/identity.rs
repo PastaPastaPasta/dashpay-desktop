@@ -876,7 +876,6 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
     ) -> SendRouteView {
-        crate::wifi_wait::refuse_payment(&state)?;
         let wallet = parse_wallet_id(&wallet_id)?;
         let session = state.session().await?;
         let dashpay = state.dashpay(&wallet_id).await?;
@@ -1439,7 +1438,6 @@ commands! {
 
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` as quoted, in one or more transitions, under `grant`.
-    /// `for_payment`: a payment waits for this Dash.
     #[facade("DashPay::shielded_move")]
     fn shielded_move(
         state,
@@ -1449,11 +1447,7 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
-        for_payment: Option<bool>,
     ) -> ShieldedMoveOutcome {
-        if for_payment == Some(true) {
-            crate::wifi_wait::refuse_payment(&state)?;
-        }
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay

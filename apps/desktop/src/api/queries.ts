@@ -24,7 +24,6 @@ import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 import { useServiceAgreed } from "../services/agreed";
-import { device } from "../app/device";
 
 /** A history query without its paging fields. */
 export type HistoryFilter = Omit<HistoryRequest, "cursor" | "limit">;
@@ -94,7 +93,6 @@ export const keys = {
   sync: ["sync"] as const,
   rescanProgress: ["rescanProgress"] as const,
   historyGap: ["historyGap"] as const,
-  wifiWait: ["wifiWait"] as const,
   scanHeightAll: ["scanHeight"] as const,
   scanHeight: (walletId: string) => ["scanHeight", walletId] as const,
   historyAll: (walletId: string) => ["history", walletId] as const,
@@ -766,12 +764,6 @@ export function usePoolBalances(walletId: string) {
 export function useNetworkChoice() {
   const b = useBackend();
   return useQuery({ queryKey: keys.networkChoice, queryFn: () => b.networkChoice(), retry: false });
-}
-
-/** Whether a phone's download waits for Wi-Fi (`syncWaitForWifi`). A start of the sync reads it again. */
-export function useWaitsForWifi() {
-  const b = useBackend();
-  return useQuery({ queryKey: keys.wifiWait, queryFn: () => b.syncWaitsForWifi(), enabled: device.info.mobile }).data === true;
 }
 
 /** The sync as the status bar and the screens show it: the engine's reading, with a new block's

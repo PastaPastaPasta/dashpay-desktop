@@ -660,11 +660,11 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /** Whether the connection may charge for data; Android says yes without one. */
+  /** Whether the connection may charge for data; yes without one. */
   @Command
   fun metered(invoke: Invoke) {
     val network = ContextCompat.getSystemService(activity, ConnectivityManager::class.java)
-    invoke.resolve(JSObject().put("metered", network?.isActiveNetworkMetered ?: false))
+    invoke.resolve(JSObject().put("metered", network?.activeNetwork == null || network.isActiveNetworkMetered))
   }
 
   /**
