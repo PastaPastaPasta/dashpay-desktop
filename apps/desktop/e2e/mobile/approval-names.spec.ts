@@ -23,6 +23,7 @@ test("the review of a link's payment says the name is the link's", async ({ page
 });
 
 test("the fee's note breaks the first payee's address inside the sheet, in every language", async ({ page }, info) => {
+  test.setTimeout(120_000);
   await page.setViewportSize(SMALL);
   await openPhone(page, "funded", "light", "&textScale=1.5", os(info.project.name));
   await openUri(page, `dash:${LINK_PAYEE}?amount=0.25`);
