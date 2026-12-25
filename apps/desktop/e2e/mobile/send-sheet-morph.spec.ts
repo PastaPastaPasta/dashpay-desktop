@@ -593,8 +593,9 @@ for (const [broadcast, size, keyboard] of [["unknown", { width: 360, height: 640
         });
         w.__seen.push({ t: now - w.__drawn, live: live.map((b) => b.dataset.testid ?? b.className) });
       };
+      // It looks for 700 ms and until a button takes a press: a slow machine draws few frames, and the last look can come before.
       const tick = () => {
-        if (w.__drawn !== null && performance.now() - w.__drawn > 700) return;
+        if (w.__drawn !== null && performance.now() - w.__drawn > 700 && w.__seen.some((f) => f.live.length > 0)) return;
         setTimeout(read, 0);
         requestAnimationFrame(tick);
       };
@@ -613,9 +614,10 @@ for (const [broadcast, size, keyboard] of [["unknown", { width: 360, height: 640
     await confirmSend(page);
     await expect(page.getByTestId("pay-result")).not.toHaveAttribute("data-unarmed");
     await page.waitForTimeout(800);
-    const seen = await page.evaluate(() => (window as unknown as { __seen: { t: number; live: string[] }[] }).__seen);
+    const read = () => page.evaluate(() => (window as unknown as { __seen: { t: number; live: string[] }[] }).__seen);
+    await expect.poll(async () => (await read()).some((f) => f.live.length > 0), "buttons taking a press once armed").toBe(true);
+    const seen = await read();
     expect(seen.filter((f) => f.t < 200 && f.live.length > 0), "buttons (the × too) taking a press before 200 ms after the first drawn frame").toEqual([]);
-    expect(seen.some((f) => f.live.length > 0), "buttons taking a press once armed").toBe(true);
   });
 
 for (const press of ["Enter", "a tap"] as const)
