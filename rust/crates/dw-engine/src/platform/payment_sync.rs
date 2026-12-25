@@ -10,6 +10,7 @@ use tokio::sync::MutexGuard;
 use super::errors::PlatformError;
 use super::incoming::PurchaseIntent;
 use super::startup_status::SpvState;
+use crate::session::Manager;
 use crate::{EngineError, NetworkSession, WalletId};
 
 /// What a move to the wallet's own Dash wallet is for. Every caller says it.
@@ -52,7 +53,8 @@ pub enum PaymentSync {
     /// It starts, or starts again, and looks through the stored blocks first:
     /// that can take minutes.
     Checking,
-    /// It is off, and nothing starts it: its start failed, or it was stopped.
+    /// It is off, and nothing starts it: its start or its run failed, or it was
+    /// stopped.
     Stopped,
     /// It runs, and the wallet is scanned again: until that is done nothing of
     /// it is spent. It ends by itself, which can take hours.
@@ -75,6 +77,12 @@ impl PaymentSync {
             Self::RescanFirst => "rescanFirst",
         }
     }
+}
+
+enum SyncLoop {
+    Runs,
+    Failed,
+    Recovers,
 }
 
 impl NetworkSession {
@@ -101,9 +109,23 @@ impl NetworkSession {
             Ok(_) => return Ok(None),
             Err(EngineError::RescanInProgress) => PaymentSync::Rescanning,
             Err(EngineError::RescanInterrupted) => PaymentSync::RescanInterrupted,
-            Err(EngineError::RescanFirst(_)) => PaymentSync::RescanFirst,
+            // Held until a rescan covers the fork: also while it does.
+            Err(EngineError::RescanFirst(_)) => match self.replay_wait(wallet, 0).await {
+                Err(EngineError::RescanInProgress) => PaymentSync::Rescanning,
+                _ => PaymentSync::RescanFirst,
+            },
             Err(e) => return Err(e),
         }))
+    }
+
+    /// Refuses a move of `wallet` for `purpose` that could not go now, before any work is
+    /// done for it. No answer for later: [`Self::admit_move`] asks again.
+    pub(super) async fn check_move(
+        &self,
+        wallet: WalletId,
+        purpose: MovePurpose,
+    ) -> Result<(), PlatformError> {
+        self.admit_move(wallet, purpose).await.map(drop)
     }
 
     /// Lets a move of `wallet` for `purpose` go: with the guard under which SPV neither
@@ -141,10 +163,32 @@ impl NetworkSession {
     fn payment_sync_held(&self) -> Result<PaymentSync, EngineError> {
         let manager = self.manager()?;
         Ok(match self.platform_spv_state(&manager) {
-            SpvState::Running => PaymentSync::Ready,
+            SpvState::Running => match self.sync_loop(&manager) {
+                SyncLoop::Runs => PaymentSync::Ready,
+                SyncLoop::Failed => PaymentSync::Stopped,
+                SyncLoop::Recovers => self.starting(),
+            },
             SpvState::Stopped => PaymentSync::Stopped,
             SpvState::Starting => self.starting(),
         })
+    }
+
+    /// dash-spv's own loop, which ends by itself while its client stays
+    /// started: for good when it fails, which it reports
+    /// (`SessionHub::on_error`), and for a moment to follow a fork or to
+    /// fetch damaged data again. With no peer it runs.
+    fn sync_loop(&self, manager: &Manager) -> SyncLoop {
+        #[cfg(test)]
+        if (self.platform.spv_state_in_tests.lock().unwrap()).is_some() {
+            return SyncLoop::Runs;
+        }
+        if manager.spv().is_running() {
+            SyncLoop::Runs
+        } else if self.hub.tracker().failed() {
+            SyncLoop::Failed
+        } else {
+            SyncLoop::Recovers
+        }
     }
 
     /// What a start says, or a restart, which holds the guard while it looks

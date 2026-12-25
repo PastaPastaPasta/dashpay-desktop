@@ -23,7 +23,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
-import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
+import { paymentTotal, routeErrorText, routeOpen, routeProgress, routeWaitsForSync, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 import { usePaymentSyncHold } from "./usePaymentSyncHold";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee, walletPayeeSub } from "./WalletPayeeView";
@@ -176,15 +176,15 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
   // Step 1 pays the Dash wallet: with the sync off, nothing sees it land and step 2 never runs.
-  const syncHold = usePaymentSyncHold(walletId, quote.source !== "core" && result === null && !launching && route === null);
+  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(walletId, quote.source !== "core" && result === null && !launching && route === null);
   // The engine's refusal for the sync is the hold's to say while there is one, and over once the hold went.
   const held = useRef(false);
   useEffect(() => {
-    if (held.current && syncHold === null && isCode(flow.error?.error, "platform.sync_not_ready")) flow.clearError();
-    held.current = syncHold !== null;
-  }, [flow, syncHold]);
+    if (held.current && !syncHeld && isCode(flow.error?.error, "platform.sync_not_ready")) flow.clearError();
+    held.current = syncHeld;
+  }, [flow, syncHeld]);
   const holdId = useId();
-  const syncOff = usePaymentSync(walletId, route?.state.kind === "moving").data === "stopped";
+  const syncOff = usePaymentSync(walletId, !!route && routeWaitsForSync(route)).data === "stopped";
   const { refetch: rereadRoutes } = routes;
   useEffect(() => {
     if (syncOff) void rereadRoutes();
@@ -236,7 +236,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     after();
   };
   const start = async () => {
-    if (asking.current || syncHold !== null) return;
+    if (asking.current || syncHeld) return;
     // What this press named, taken before the routes are read again.
     const named = flow.grants.pressed();
     asking.current = true;
@@ -360,7 +360,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
                 </DashButton>
               )
             ))}
-          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} why={syncHold} whyId={syncHold !== null ? holdId : undefined} disabled={syncHold !== null || launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} why={syncHold} whyId={syncHold !== null ? holdId : undefined} aria-disabled={syncHeld} disabled={syncHold !== null || launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
           </DashButton>
         </div>

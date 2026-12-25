@@ -20,7 +20,7 @@ import { t, useT } from "../i18n";
 import { usePaymentSync } from "../api/queries";
 import { useModel } from "../onboarding/model";
 import { routeAttention, routeIdOf, routeLateAt, routeNeedsUser, type RouteAttention } from "../transfer/routePending";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeText, routeWaitsForSync, sendRouteFor, type SendRouteFlow } from "./pay/sendRouteFlow";
 import { useFormats } from "./ShieldedSheet";
 import { GrantSheet } from "./tools/common";
 import type { ReactNode } from "react";
@@ -182,7 +182,7 @@ function RouteSheetBody({ view: v, flow, walletId, network }: { view: SendRouteV
   const attention = routeAttention(v, useBackend().now().getTime(), flow.error?.call === "finish" && flow.error.id === v.id && isAppError(flow.error.error) ? flow.error.error.code : null);
   const own = flow.error?.id === v.id && (routeOpen(v) || attention !== null) ? routeErrorText(flow.error.error, flow.error.call, format) : null;
   const refusal = own ?? (v.state.kind === "sent" && attention !== null && v.auto.kind === "refused" ? routeErrorText(v.auto.error, "finish", format) : autoRefusalText(v, format));
-  const syncOff = usePaymentSync(walletId, v.state.kind === "moving").data === "stopped";
+  const syncOff = usePaymentSync(walletId, routeWaitsForSync(v)).data === "stopped";
   // It may have been paid since the last read, and "Not paid yet" is not said of that.
   useEffect(() => {
     if (syncOff) void client.invalidateQueries({ queryKey: keys.sendRoutes(walletId) });

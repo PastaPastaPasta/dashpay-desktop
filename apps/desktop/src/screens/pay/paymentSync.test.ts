@@ -9,7 +9,7 @@ describe("why a payment that moves Dash first can't start", () => {
       starting: "still starting",
       checking: "checking its stored blocks",
       stopped: "Syncing has stopped",
-      rescanning: "The wallet is catching up",
+      rescanning: "The wallet is still syncing. Try again once it has finished.",
       rescanInterrupted: "The last check was interrupted",
       rescanFirst: "held until a check finishes",
     };

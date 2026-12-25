@@ -6,10 +6,11 @@ import type { Backend } from "../../api/backend";
 import { hasCode } from "../../api/backend";
 import type { AppError, OutPoint, TxEstimate, Utxo } from "../../api/generated/types";
 import { creditsToDuffs } from "../../api/pending";
+import { onWalletRemoved } from "../../api/walletRemoved";
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import {
-  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, sizeLanding, spendsFrom,
+  ARRIVAL_LIMIT_MS, ARRIVAL_POLL_MS, FEE_ROOM, feeBeyondRoom, fundableAmount, fundedEstimate, isFinal, ON_THE_WAY_MS, paymentShortfall, refuseUnscanned, sizeLanding, spendsFrom,
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
@@ -47,6 +48,10 @@ export const CUT: AppError = { code: "send.cancelled", message: "The payment end
 const asides = new Map<string, Aside[]>();
 const kept = (walletId: string): readonly Aside[] => asides.get(walletId) ?? [];
 const drop = (walletId: string, aside: Aside) => void asides.set(walletId, kept(walletId).filter((a) => a !== aside));
+
+/** The wallet was removed: one added again with its id scans its history anew. */
+export const forgetAsides = (walletId: string) => void asides.delete(walletId);
+onWalletRemoved(forgetAsides);
 
 /** Tests: nothing was moved (a fresh app). */
 export const resetAsides = () => asides.clear();
@@ -120,7 +125,8 @@ export const asideCovers = (walletId: string, duffs: number): boolean =>
   kept(walletId).some((a) => !busy(a) && (a.landed > 0 || Date.now() < a.until) && a.duffs >= duffs + FEE_ROOM);
 
 /** `spec` as Shielded pays it alone, as the review shows it; `null` where it can't. Throws where Dash an earlier
- * move left can't be read: a review that moved it again would be wrong. */
+ * move left can't be read: a review that moved it again would be wrong; and where Dash would have to move and the
+ * wallet's first scan is not done. */
 export async function estimateAlone(api: AloneApi, walletId: string, spec: DraftSpec): Promise<FundedEstimate | null> {
   const amount = fundableAmount(spec);
   if (amount === null) return null;
@@ -131,12 +137,15 @@ export async function estimateAlone(api: AloneApi, walletId: string, spec: Draft
   if (left) return alone(fundedEstimate(amount, short(left.coins), null, false, left.duffs));
   if (!spendsFrom(await api.shieldedStatus(walletId).catch(() => null))) return null;
   const move = await sizeLanding(api, walletId, (landing) => need(landing) + BigInt(FEE_ROOM));
-  return move && alone(fundedEstimate(amount, short(move.quote.transitions), move, false));
+  if (!move) return null;
+  await refuseUnscanned(api, walletId);
+  return alone(fundedEstimate(amount, short(move.quote.transitions), move, false));
 }
 
 /** Moves `plan`'s Dash and keeps it for the payment that asked: from before the move, so one a lock cut short leaves
  * word that Dash is on its way. */
 async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, credits: string, grantId: string, holder: Holder, said: FundingWords, moved: string): Promise<Aside> {
+  await refuseUnscanned(api, walletId);
   // Unread, nothing moves: a move whose answer is lost could not be found again.
   const known = new Set((await withdrawals(api, walletId)).keys());
   if (holder.cut()) throw CUT;

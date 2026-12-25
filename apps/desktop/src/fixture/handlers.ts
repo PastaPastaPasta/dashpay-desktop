@@ -1489,7 +1489,10 @@ export const HANDLERS: Handlers = {
   },
   import_wallet: ({ mnemonic, options }, ctx) => importWallet(ctx, mnemonic, options.name),
   sync_status: (_, { world }) => world.sync,
-  payment_sync: (_, { world }) => world.paymentSync ?? "ready",
+  payment_sync: (_, { world }) => {
+    if (world.paymentSync === "unread") throw fail("internal", "no answer");
+    return world.paymentSync ?? "ready";
+  },
   history_page: ({ walletId, request }, { world }) => historyPage(wallet(world, walletId).rows, request),
   export_history_csv: ({ walletId, filter, sort, unit, utcOffsetSecs }, { world }) => historyCsv(wallet(world, walletId).rows, filter, sort, unit, utcOffsetSecs),
   // The rows a `newTransactions` event names, in dash-qt's popup shape.

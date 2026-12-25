@@ -50,7 +50,7 @@ test("Send from Shielded on a phone waits for the sync, and goes once it runs", 
   await settle(page);
   await onScreen(page, "pay-sync-hold");
   expect(await horizontalOverflow(page)).toEqual([]);
-  for (const [state, text] of [["rescanning", "The wallet is catching up. You can send once it's done."], ["rescanFirst", "Your Dash is held until a check finishes. Run Rescan from the wallet's birth in Repair."]] as const) {
+  for (const [state, text] of [["rescanning", "The wallet is still syncing. Try again once it has finished."], ["rescanFirst", "Your Dash is held until a check finishes. Run Rescan from the wallet's birth in Repair."]] as const) {
     await sync(page, state);
     await expect(hold(page)).toHaveText(text);
     await expect(go).toBeDisabled();

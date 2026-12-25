@@ -67,6 +67,16 @@ async function sell(page: Page, theme: Theme, duffs: number) {
   await page.getByTestId("dex-start-sell").click();
 }
 
+/** This wallet's scan of the chain is `behind` blocks short of the tip, or done (0). */
+const scanBehind = (page: Page, behind: number) =>
+  page.evaluate((behind) => {
+    const { world, emit } = window.__dwFixture!;
+    world.wallets[0].scanHeight = world.sync.tipHeight! - behind;
+    emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+  }, behind);
+
+const SYNCING = "The wallet is still syncing. Try again once it has finished.";
+
 const pick = (page: Page, source: "auto" | "shielded" | "core") => page.getByTestId(`pay-from-${source}`).click();
 
 /** What the Dash wallet can still spend, coin by coin. */
@@ -251,6 +261,85 @@ test("a payment request neither balance can pay is refused once, not estimated o
   expect(await made(page, ["draft_estimate"])).toHaveLength(settled);
   await expect(page.getByTestId("pay-request").locator(".form-problem")).toBeVisible();
 });
+
+test("a swap takes from Shielded only once a restored wallet's first scan is done", async ({ page }) => {
+  await sell(page, "light", 20_000_000);
+  await scanBehind(page, 2_000);
+  await page.getByTestId("dex-sell-amount").fill("0.5");
+  await expect(page.getByTestId("dex-sell-step1").locator(".field-error")).toHaveText(SYNCING);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await expect(page.getByTestId("pay-from-shielded")).toHaveAttribute("data-blocked");
+  await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText(SYNCING);
+  // Picked, its tile alone says so.
+  await pick(page, "shielded");
+  await expect(page.getByTestId("dex-sell-step1").getByText(SYNCING)).toHaveCount(1);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await expect(page.getByTestId("dex-sell-external-available")).toHaveCount(0);
+  await pick(page, "auto");
+  // The Dash wallet still pays what it holds.
+  await page.getByTestId("dex-sell-amount").fill("0.1");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await expect(page.getByTestId("pay-from-auto-detail")).toHaveText("Comes from your Dash wallet.");
+  await page.getByTestId("dex-sell-amount").fill("0.5");
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+  await scanBehind(page, 0);
+  await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+  await expect(page.getByTestId("dex-sell-step1").locator(".field-error")).toHaveCount(0);
+  await expect(page.getByTestId("pay-from-shielded")).not.toHaveAttribute("data-blocked");
+  await toReview(page);
+});
+
+test("Send says the same of an outside address while a restored wallet's first scan runs", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light", "&network=mainnet"));
+  await expect(page.getByTestId("sidebar-home")).toBeVisible();
+  await dashWalletHolds(page, 20_000_000);
+  await scanBehind(page, 2_000);
+  await page.getByTestId("sidebar-pay").click();
+  await page.getByTestId("pay-address").fill(BTC);
+  await page.getByTestId("pay-amount").fill("0.5");
+  const next = page.getByTestId("pay-continue-dex");
+  await expect(next).toBeDisabled();
+  await expect(page.getByText(SYNCING).first()).toBeVisible();
+  await pick(page, "shielded");
+  await expect(page.getByTestId("pay-from-shielded-reason")).toHaveText(SYNCING);
+  await expect(page.getByText("Amount exceeds your spendable balance.")).toHaveCount(0);
+  await expect(next).toBeDisabled();
+  await scanBehind(page, 0);
+  await expect(next).toBeEnabled();
+  await expect(page.getByText(SYNCING)).toHaveCount(0);
+});
+
+test("a payment request waits for a restored wallet's first scan, then is paid from Shielded", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await scanBehind(page, 2_000);
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toHaveText(SYNCING);
+  await expect(page.getByTestId("pay-request-review")).toBeDisabled();
+  await scanBehind(page, 0);
+  await expect(page.getByTestId("pay-request-review")).toBeEnabled();
+  await expect(page.getByTestId("pay-request").locator(".form-problem")).toHaveCount(0);
+});
+
+for (const source of ["shielded", "auto"] as const) {
+  test(`the form takes what Max fills and refuses more, before Review (${source})`, async ({ page }) => {
+    await sell(page, "light", 20_000_000);
+    await pick(page, source);
+    await page.getByTestId("dex-sell-max").click();
+    await expect(page.getByTestId("dex-sell-amount")).not.toHaveValue("");
+    const max = Math.round(Number(await page.getByTestId("dex-sell-amount").inputValue()) * 1e8);
+    await page.getByTestId("dex-sell-amount").fill(((max + 50_000) / 1e8).toFixed(8));
+    // What is still confirming in the Dash wallet can help a payment it takes part in, never one from Shielded alone.
+    await expect(page.getByTestId("dex-sell-step1").locator(".field-error")).toHaveText(source === "shielded" ? "More than your available balance." : "0.20 DASH is still confirming. Try again in a few minutes.");
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
+    await page.getByTestId("dex-sell-amount").fill((max / 1e8).toFixed(8));
+    await expect(page.getByTestId("dex-sell-next-dest")).toBeEnabled();
+    await toReview(page);
+  });
+}
 
 test("an amount neither balance covers is refused where it is typed", async ({ page }) => {
   await sell(page, "light", 20_000_000);

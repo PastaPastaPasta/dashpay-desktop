@@ -1,5 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { authorize, dashArrived, fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
 import { windowCheckout } from "./giftCheckout";
 import { CHECKOUT_KINDS } from "./giftCheckoutUnit";
 import { cardsrelayOrder, dashWalletHolds, reaches } from "./giftShielded";
@@ -15,18 +15,19 @@ const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was
 const MOVED = "Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
-type State = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst";
-const RESCANNING = "The wallet is catching up. You can send once it's done.";
+type State = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst" | "unread";
+const RESCANNING = "The wallet is still syncing. Try again once it has finished.";
 const RESCANS = [
   ["rescanning", RESCANNING],
   ["rescanInterrupted", "The last check was interrupted. Finish it in Repair ▸ Rescan before sending."],
   ["rescanFirst", "Your Dash is held until a check finishes. Run Rescan from the wallet's birth in Repair."],
 ] as const;
+const UNREAD = "Can't check right now whether the wallet is syncing. Nothing was paid. Try again in a moment.";
 const sync = (page: Page, state: State) => page.evaluate((state) => void (window.__dwFixture!.world.paymentSync = state), state);
 const moves = (page: Page) => page.evaluate((of) => window.__dwFixture!.calls.filter((c) => of.includes(c)), MOVES);
 
 /** Send's review of 0.1 to a Dash address from `source`. */
-async function reviewSend(page: Page, theme: Theme, source: "core" | "shielded" | "platform", state: State) {
+async function reviewSend(page: Page, theme: Theme, source: "core" | "shielded" | "platform", state: State, before?: () => Promise<void>) {
   await page.goto(fixtureUrl("funded", theme, `&paymentSync=${state}`));
   await page.getByTestId("hero-amount").waitFor();
   await page.getByTestId("sidebar-pay").click();
@@ -35,6 +36,7 @@ async function reviewSend(page: Page, theme: Theme, source: "core" | "shielded" 
   await expect(page.getByText("Checking recipient…")).toHaveCount(0);
   await page.getByTestId(`pay-from-${source}`).getByRole("radio").check();
   await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  await before?.();
   await page.getByTestId("pay-continue").click();
 }
 
@@ -235,7 +237,7 @@ test("a rescan that starts after the Dash moved says where it is, and the next p
   await sync(page, "rescanning");
   await reaches(page, 12_545_678);
   const refused = page.getByRole("dialog", { name: "Payment not sent" });
-  await expect(refused.getByRole("alert")).toContainText(RESCANNING, { timeout: 15_000 });
+  await expect(refused.getByRole("alert")).toContainText("The wallet is catching up.", { timeout: 15_000 });
   await expect(refused.getByRole("alert")).toContainText("The DASH for this card is in your Dash wallet now, or on its way there.");
   await sync(page, "ready");
   await refused.getByRole("button", { name: "Back to payment" }).click();
@@ -244,6 +246,61 @@ test("a rescan that starts after the Dash moved says where it is, and the next p
   await page.getByTestId("pay-confirm-send").click();
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect((await moves(page)).filter((c) => c === "unshield_to_core")).toHaveLength(1);
+});
+
+test("Send waits for the wallet's first answer, says why when there is none, and comes back with one", async ({ page }) => {
+  await reviewSend(page, "light", "shielded", "ready", async () => {
+    await page.evaluate(() => {
+      (window as unknown as { answer: () => void }).answer = window.__dwFixture!.hold("payment_sync", undefined, true);
+    });
+  });
+  const go = page.getByTestId("pay-route-go");
+  await expect(go).toHaveAttribute("aria-disabled", "true");
+  await go.dispatchEvent("click");
+  // A second without an answer is told as one that failed is.
+  await expect(hold(page)).toHaveText(UNREAD);
+  await expect(go).toBeDisabled();
+  await sync(page, "unread");
+  await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
+  await page.waitForTimeout(1_300);
+  await expect(hold(page)).toHaveText(UNREAD);
+  await expect(go).toBeDisabled();
+  expect(await moves(page)).toEqual([]);
+  await sync(page, "ready");
+  await expect(hold(page)).toHaveCount(0);
+  await expect(go).toBeEnabled();
+});
+
+test("a gift card's review waits for the wallet's answer too", async ({ page }) => {
+  await cardsrelayOrder(page, "light", 0);
+  await sync(page, "unread");
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await expect(hold(page)).toHaveText(UNREAD);
+  await page.getByTestId("pay-confirm-passphrase").fill("demo");
+  await expect(page.getByTestId("pay-confirm-send")).toBeDisabled();
+  await page.getByTestId("pay-confirm-passphrase").press("Enter");
+  expect(await moves(page)).toEqual([]);
+  await sync(page, "ready");
+  await expect(page.getByTestId("pay-confirm-send")).toBeEnabled();
+});
+
+test("Send whose Dash arrived says that it isn't sent once the sync stops, in its sheet and on the payment", async ({ page }) => {
+  await reviewSend(page, "light", "shielded", "ready");
+  await page.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
+  await authorize(page, page.getByTestId("pay-route-go"));
+  const sheet = page.getByTestId("pay-route-sheet");
+  await expect(sheet.getByRole("heading", { name: "Sending payment" })).toBeVisible();
+  await page.evaluate(dashArrived);
+  await sync(page, "stopped");
+  const said = "Not paid yet. The Dash for this payment is in your Dash wallet. The payment goes on by itself once the sync runs, or when you choose Resume. To start the sync again, restart the app.";
+  await expect(sheet).toContainText(said);
+  await expect(sheet.getByRole("heading", { name: "Payment pending" })).toBeVisible();
+  await sheet.getByRole("button", { name: "Close" }).last().click();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "home" }));
+  await page.locator('[data-txid^="route:"]').first().click();
+  await expect(page.getByTestId("route-sheet")).toContainText(said);
+  await sync(page, "ready");
+  await expect(page.getByTestId("route-sheet")).not.toContainText("Not paid yet.");
 });
 
 test("a payment from the Dash wallet does not ask", async ({ page }) => {

@@ -23,7 +23,7 @@ import { useCompact } from "../../app/layout";
 import { useT } from "../../i18n";
 import { FromStep } from "./PayFromBalance";
 import { sourceLabel, type FromRow } from "./fromBalance";
-import { fundsRows, useChosenFunds, usePayFunds, type FundsChoice } from "./payFunds";
+import { fundsRows, tileSays, useChosenFunds, usePayFunds, type FundsChoice } from "./payFunds";
 import { ConfirmSheet } from "./ConfirmSheet";
 import { draftSpec, useEstimate, usePaySheets } from "./form";
 import { confirmedOf, DEFAULT_ADVANCED, failureText as sendFailureText } from "./model";
@@ -453,7 +453,7 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
         view={view}
         shown={shown}
         nowMs={nowMs}
-        problem={problem}
+        problem={tileSays(funds, problem) ? null : problem}
         canReview={ready && !!estimate.data && !!spec}
         watchOnly={watchOnly}
         from={funds.offered && request ? { rows: fundsRows(funds, { label: sourceLabel("core"), balance: own === undefined ? null : held(own), reason: null }, held, request.total), choice: funds.choice, onChange: setChoice, disabled: phase.kind !== "editing" } : null}

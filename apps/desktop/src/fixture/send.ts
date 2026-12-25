@@ -373,6 +373,7 @@ function rescanHeld(world: World): undefined {
 function refuseRescan({ paymentSync }: World): void {
   if (paymentSync === "rescanning") throw fail("rescan_in_progress", "a rescan is in progress");
   if (paymentSync === "rescanInterrupted") throw fail("rescan_interrupted", "a rescan was interrupted");
+  if (paymentSync === "rescanFirst") throw fail("tx_action_refused", "a rescan has to run first", { kind: "txAction", refusal: "rescanFirst", walletId: null });
 }
 
 /** Confirmed or InstantSend-locked: what the fixture marks `spendable` from the start. */

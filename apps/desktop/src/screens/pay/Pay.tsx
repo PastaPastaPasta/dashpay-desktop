@@ -44,7 +44,7 @@ import { PayBanner } from "./PayBanner";
 import { BalanceAmount, BalancePaySheet, FromStep, useBalancePay } from "./PayFromBalance";
 import { HeldPlatformSend, PayFromPlatform, platformSendMayLand } from "./PayFromPlatform";
 import { ShieldedMemo, useShieldedPay } from "./PayFromShielded";
-import { fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
+import { fundsRefusal, fundsRows, usePayFunds, type FundsChoice } from "./payFunds";
 import { RecipientField } from "./RecipientField";
 import { ResultSheet, SendingSheet } from "./ResultSheet";
 import { UnsignedPsbt } from "./UnsignedPsbt";
@@ -54,7 +54,6 @@ import { useNameStillTheirs, useReviewedPayee } from "./payeeName";
 import { AmountFields, amountLineOf, draftSpec, FormField, PayFooter, payFormKey, useAvailable, useAvailableRead, useEstimate, useMax, usePayAmount, usePaySheets } from "./form";
 import { defaultSource, type SourceChoice } from "./defaultSource";
 import { chosenReason, coreRowDuffs, fromRows, liveSources, plainOffer, shieldedMostKind, sourceLabel, type FromRow, type PaySource } from "./fromBalance";
-import { pendingShortfall } from "../../format/spendable";
 import { useCoreGap } from "../../payments/coreGap";
 import { useCoinJoinFree } from "../../components/CoinJoinFree";
 import { addressProblem, confirmedOf, DEFAULT_ADVANCED, isContact, multiRecipientPay, outpointOf, pendingLine, recipientOf, reviewBlockedReason, type Advanced } from "./model";
@@ -959,6 +958,8 @@ export function Pay({
     available: externalAvailable,
     maxBudget: externalMaxBudget,
     choice: externalFunds.choice,
+    maxFrom: externalFunds.joined ? externalFunds.maxFrom : externalFunds.choice,
+    waits: !!externalFunds.waiting && externalFunds.choice !== "core",
     address: external?.address ?? null,
     pending: pendingCore,
   });
@@ -969,16 +970,18 @@ export function Pay({
     : externalAmount.waitingForPrice ? externalAmount.unit === "asset" ? t("dex.sell.quoting") : t("pay.external.loadingPrice", { unit: externalAmount.activeUnitLabel })
     : null;
   const externalOver = externalAmount.duffs !== null && externalFunds.short(externalAmount.duffs);
-  const externalPending = externalOver ? pendingShortfall(externalAmount.duffs!, externalAvailable!, pendingCore, shown.withUnit) : null;
+  const externalRefusal = externalOver ? fundsRefusal(externalFunds, externalAmount.duffs!, pendingCore, shown.withUnit) : null;
   const externalBlocked = !external ? null
     : externalHold ?? externalAmount.shownError ?? externalAmount.maxError
     ?? (externalAmount.duffs === null || externalAmount.duffs <= 0
       ? t("pay.external.enterAmount", { unit: externalAmount.activeUnitLabel })
-      : externalOver ? externalPending ?? t("pay.external.exceedsBalance") : null);
+      : externalRefusal ? externalRefusal.text ?? t("pay.external.exceedsBalance") : null);
   // A phone's amount row says a refusal of the amount, and an empty one needs no words, as for any other payment:
   // its footer says only the rest (a wallet that cannot swap, a price or a quote not there).
   const externalLine = externalAmount.line
-    ?? (externalPending !== null ? pendingLine(pendingCore, shown.withUnit) : externalOver ? { line: t("pay.amountLine.moreThanCanSend") } : null);
+    ?? (externalRefusal === null ? null
+      : externalRefusal.why === "confirming" ? pendingLine(pendingCore, shown.withUnit)
+      : { line: t("pay.amountLine.moreThanCanSend"), ...(externalRefusal.text !== null && { hint: externalRefusal.text }) });
   const phoneForm = compact && shown.phone;
   const externalQuiet = phoneForm && externalHold === null && (externalLine !== null || externalAmount.shownError === null);
   const externalHeld = (duffs: number) => (discreet ? null : shown.briefWithUnit(duffs));

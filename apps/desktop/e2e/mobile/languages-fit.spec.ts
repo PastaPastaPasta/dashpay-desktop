@@ -5,7 +5,7 @@ import { expectLanguagesFit, LANGS } from "../languageFit";
 import { OLD_IDENTITY_STEPS } from "../oldIdentity";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
-import { authorize } from "../helpers";
+import { authorize, dashArrived } from "../helpers";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
@@ -27,9 +27,9 @@ const stuckAdd = (name: string, state: "recorded" | "stopped" | "uncounted", the
 });
 
 /** Send's review of a payment from Shielded to a Dash address, the sync in `state`; `after`: it stops once the Dash moved. */
-const paySync = (state: "checking" | "stopped" | "rescanInterrupted" | "rescanFirst" | "after"): Case => ({
+const paySync = (state: "checking" | "stopped" | "unread" | "rescanInterrupted" | "rescanFirst" | "after" | "arrived"): Case => ({
   name: `pay-sync-${state}`,
-  extra: state === "after" ? "" : `&paymentSync=${state}`,
+  extra: state === "after" || state === "arrived" ? "" : `&paymentSync=${state}`,
   open: async (p) => {
     await p.getByTestId("tab-money").tap();
     await p.getByTestId("money-send").tap();
@@ -40,11 +40,12 @@ const paySync = (state: "checking" | "stopped" | "rescanInterrupted" | "rescanFi
     for (const k of "0.1") await p.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
     await expect(p.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
     await p.getByTestId("pay-continue").tap();
-    if (state !== "after") return p.getByTestId("pay-sync-hold").waitFor();
+    if (state !== "after" && state !== "arrived") return p.getByTestId("pay-sync-hold").waitFor();
     await p.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
     await authorize(p, p.getByTestId("pay-route-go"));
+    if (state === "arrived") await p.evaluate(dashArrived);
     await p.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
-    await p.getByText("Not paid yet. The Dash for this payment may be on its way").waitFor();
+    await p.getByText(state === "arrived" ? "Not paid yet. The Dash for this payment is in your Dash wallet." : "Not paid yet. The Dash for this payment may be on its way").waitFor();
   },
 });
 
@@ -62,7 +63,9 @@ const SHEETS: Case[] = [
   paySync("stopped"),
   paySync("rescanInterrupted"),
   paySync("rescanFirst"),
+  paySync("unread"),
   paySync("after"),
+  paySync("arrived"),
   unconfirmed("home", (p) => p.getByTestId("pending-unconfirmed").first().waitFor()),
   unconfirmed("list", async (p) => void (await p.getByTestId("breakdown-shielded").tap(), await p.getByTestId("pending-unconfirmed-note").first().waitFor())),
   unconfirmed("details", async (p) => void (await p.locator(UNCONFIRMED_ROW).first().tap(), await p.getByTestId("tx-detail-unconfirmed").waitFor())),

@@ -4898,7 +4898,7 @@ pub(crate) async fn move_to_core(
     (amount, (to, purpose), exit_of): (WithdrawAmount, (&str, super::MovePurpose), Option<&str>),
     grant: &str,
 ) -> Result<MoveToCoreOutcome, CreditsError> {
-    drop(session.admit_move(wallet_id, purpose).await?);
+    session.check_move(wallet_id, purpose).await?;
     held_exit_open_for(
         session,
         session.vault.network(),

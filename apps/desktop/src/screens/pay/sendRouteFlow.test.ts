@@ -5,7 +5,7 @@ import { describe, expect, it, vi } from "vitest";
 import type { SendRouteView } from "../../api/generated/types";
 import { fakeVault } from "../../tools/testApi";
 import { appError } from "../../onboarding/testWorld";
-import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeProgress, routeText, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
+import { autoRefusalText, finishCap, routeErrorText, routeOpen, routeProgress, routeText, routeWaitsForSync, SendRouteFlow, type SendRouteApi } from "./sendRouteFlow";
 
 const view = (state: SendRouteView["state"], source: SendRouteView["source"] = "platform"): SendRouteView => ({
   id: "r1",
@@ -35,7 +35,13 @@ describe("two-step payment words", () => {
     expect(off({ ...moving, auto: { kind: "armed" } })).toBe(shows);
     expect(off({ ...moving, step1Known: false })).toBe(shows);
     expect(routeProgress({ ...moving, auto: { kind: "armed" } }, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: shows, resume: false, ended: false });
-    // Once the Dash is there, or the payment is over, the sync has no say.
+    // The Dash is there, and the payment would go by itself: not without the sync either.
+    const armed = { ...view({ kind: "ready" }, "shielded"), arrivedDuffs: 25_001_000, auto: { kind: "armed" } as const };
+    const there = "Not paid yet. The Dash for this payment is in your Dash wallet. The payment goes on by itself once the sync runs, or when you choose Resume. To start the sync again, restart the app.";
+    expect(off(armed)).toBe(there);
+    expect(routeProgress(armed, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: there, resume: false, ended: false });
+    expect([moving, armed, { ...armed, auto: { kind: "off" } as const }, view({ kind: "sent", txid: "ab" })].map(routeWaitsForSync)).toEqual([true, true, false, false]);
+    // Waiting for the user, or over: the sync has no say.
     for (const state of [{ kind: "ready" }, { kind: "sent", txid: "ab" }, { kind: "notMoved" }] as const)
       expect(off({ ...view(state), arrivedDuffs: 25_001_000 })).toBe(routeText({ ...view(state), arrivedDuffs: 25_001_000 }, amount));
   });

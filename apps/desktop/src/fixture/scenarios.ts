@@ -69,8 +69,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 export interface World {
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
-  /** Whether a payment that waits for Dash on its way can start (`paymentSync=`); ready when unset. */
-  paymentSync?: PaymentSyncName;
+  /** Whether a payment that waits for Dash on its way can start (`paymentSync=`); ready when unset, `unread`: it can't be asked. */
+  paymentSync?: PaymentSyncName | "unread";
   dexSellProvider?: DexProvider;
   /** The share of the value sent that a swap pays out (0.994 when unset). */
   dexPayoutShare?: number;

@@ -29,7 +29,7 @@ export function paymentSyncText(state: PaymentSyncName, late = false): string | 
     case "stopped":
       return withRestart(t("pay.sync.stopped"));
     case "rescanning":
-      return RESCAN_TEXT.running;
+      return t("errors.stillSyncing");
     case "rescanInterrupted":
       return RESCAN_TEXT.interrupted;
     case "rescanFirst":
