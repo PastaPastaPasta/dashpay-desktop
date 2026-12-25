@@ -1226,8 +1226,17 @@ fn a_half_written_vault_leaves_the_kept_copies() {
         fx.vault_dir().join("vault.dwv.tmp"),
     )
     .unwrap();
-    assert_eq!(fx.open().status().replaced_vault_copies, 1);
+    let v = fx.open();
+    assert_eq!(v.status().replaced_vault_copies, 1);
     assert_eq!(replaced_copies(&fx).len(), 1);
+    // A wipe that asks for the copies deletes both, also with nothing but the half-written file there.
+    v.destroy_with_copies(Credential::None).unwrap();
+    assert!(replaced_copies(&fx).is_empty());
+    let half = fx.vault_dir().join("vault.dwv.tmp");
+    assert!(!half.exists());
+    std::fs::write(&half, b"{").unwrap();
+    v.destroy_with_copies(Credential::None).unwrap();
+    assert!(!half.exists());
 }
 
 /// A phrase is no way into a vault that holds no seed for its wallet (one

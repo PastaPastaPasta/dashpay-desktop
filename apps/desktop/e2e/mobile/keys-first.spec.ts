@@ -1,6 +1,6 @@
 import { expect, test, type Page } from "./base";
 import { TOKEN } from "../../src/fixture/tokens";
-import { fromMore, horizontalOverflow, keysGone, openPhone } from "./phone";
+import { fromMore, horizontalOverflow, keysGone, openGiftOnPhone, openPhone } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 // A wallet without its keys (after a start over, docs/design/MOBILE-UNLOCK.md "No recovery phrase"): what they must
@@ -22,6 +22,30 @@ async function marketName(page: Page, label: string) {
   const name = page.getByTestId(`marketplace-name-${label}`);
   if (!(await name.isVisible())) await page.getByTestId("marketplace-view-all").tap();
   await name.tap();
+}
+
+/** A signed-in CTX account and one unpaid order, both read: My gift cards shows them. */
+async function giftCardRead(page: Page) {
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+  await page.evaluate(() => window.__dwFixture!.relaunch());
+  await page.locator('[data-testid="compact-topbar"]').waitFor();
+  await fromMore(page, "explore-spend");
+  await page.getByTestId("explore-my-cards").tap();
+  await expect(page.getByTestId("gift-order-ctx-order-1")).toBeVisible();
 }
 
 // Each place where a wallet without its keys could still ask for a PIN that nothing comes of.
@@ -122,4 +146,20 @@ test("a wallet with its keys never sees it, also right after an unlock", async (
   await page.getByTestId("route-sheet-finish").tap();
   await expect(page.locator("[data-testid$=pin-keys]").first()).toBeVisible();
   expect(await page.evaluate(() => (window as unknown as { __said: number }).__said)).toBe(0);
+});
+
+// The reads answer as before here: what they gave goes by the missing keys, not by a failed read.
+test("a gift card and an account read before the keys went are not shown", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet");
+  await giftCardRead(page);
+  await page.getByTestId("gift-accounts-toggle").tap();
+  const accounts = page.getByTestId("gift-accounts-drawer");
+  await expect(accounts.getByTestId("ctx-account-panel")).toBeVisible();
+  await expect(accounts).toContainText("ctx@example.invalid");
+  await keysGone(page);
+  await expect(accounts.getByTestId("gift-accounts-sealed")).toHaveText("Add this wallet's keys to see its gift cards.");
+  await expect(accounts.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await accounts.getByRole("button", { name: "Close" }).tap();
+  await expect(page.getByTestId("gift-orders-sealed")).toBeVisible();
+  await expect(page.getByTestId("gift-orders-list")).toHaveCount(0);
 });
