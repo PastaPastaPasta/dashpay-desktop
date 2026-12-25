@@ -22,7 +22,7 @@ export interface SupportFacts {
   layout: "compact" | "regular";
   language: string;
   userAgent: string | null;
-  sync: Pick<SyncStatus, "running" | "activePhase" | "tipHeight" | "connectedPeers" | "caughtUp" | "secondsSinceProgress" | "phases" | "scan"> | null;
+  sync: Pick<SyncStatus, "running" | "checking" | "activePhase" | "tipHeight" | "connectedPeers" | "caughtUp" | "secondsSinceProgress" | "phases" | "scan"> | null;
 }
 
 const REDACTED = "[redacted]";
@@ -65,7 +65,7 @@ const roughly = (height: number) => `${Math.floor(height / 10_000) || ""}…`;
 function syncLine(sync: NonNullable<SupportFacts["sync"]>): string {
   const phase = sync.phases.find((p) => p.phase === sync.activePhase);
   const progress = phase && phase.targetHeight ? ` ${Math.floor(((phase.currentHeight ?? 0) / phase.targetHeight) * 100)}%` : "";
-  const state = sync.caughtUp ? "caught up" : sync.running ? `syncing (${sync.activePhase ?? "starting"}${progress})` : "stopped";
+  const state = sync.caughtUp ? "caught up" : sync.running ? `syncing (${sync.activePhase ?? "starting"}${progress})` : sync.checking ? "checking stored data" : "stopped";
   const stalled = sync.secondsSinceProgress !== null && sync.secondsSinceProgress > 60 ? `, no progress for ${sync.secondsSinceProgress} s` : "";
   const scan = sync.scan ? `, scan ${roughly(sync.scan.fromHeight)} to ${roughly(sync.scan.height)} for ${sync.scan.runningSecs} s, ${sync.scan.blocksRead} blocks read` : "";
   return `${state}${scan}, ${sync.connectedPeers} peers, tip ${sync.tipHeight ?? "unknown"}${stalled}`;

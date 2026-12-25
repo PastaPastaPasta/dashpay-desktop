@@ -69,8 +69,13 @@ const CONNECT_MAX_CREDITS: u64 = CONNECT_UPDATE_CREDITS + CONNECT_SENDS * CONNEC
 /// Platform's most keys added, and disabled, in one IdentityUpdate.
 const MAX_ADDED: usize = 6;
 const MAX_DISABLED: usize = 10;
-/// The confirmation reads after the update: three, 2 s then 4 s apart.
-const CONFIRM_WAITS_MS: [u64; 3] = [0, 2_000, 4_000];
+/// The confirmation reads after the update: three, 2 s then 4 s apart. The
+/// tests' Platform changes between reads, not with time.
+const CONFIRM_WAITS_MS: [u64; 3] = if cfg!(test) {
+    [0, 20, 40]
+} else {
+    [0, 2_000, 4_000]
+};
 /// Inactive (`Disconnected`) App Connect records kept per wallet; active
 /// records whose keys may still be enabled are never evicted.
 const MAX_RECORDS: usize = 64;

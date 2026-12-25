@@ -94,6 +94,50 @@ test("a card sold above face value says so before the quote", async ({ page }) =
   await expect(page.getByTestId("gift-summary")).toContainText("$10.15");
 });
 
+test("a card whose saving depends on the amount quotes each amount with its own", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await openGift(page, "fixture groceries");
+  await expect(page.getByTestId("gift-detail-discount")).toHaveText("Save up to 4%");
+  await page.getByTestId("gift-custom-input").fill("50");
+  await expect(page.getByTestId("gift-fee-row")).toContainText("Provider fee (+1.5%)");
+  await expect(page.getByTestId("gift-summary")).toContainText("$50.75");
+  await page.getByTestId("gift-custom-input").fill("100");
+  await expect(page.getByTestId("gift-fee-row")).toHaveCount(0);
+  await expect(page.getByTestId("gift-summary")).toContainText("$96.00");
+});
+
+test("a price that got worse since it was shown places no order, and the new one is read", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await openGift(page, "fixture groceries");
+  await page.getByTestId("gift-custom-input").fill("100");
+  await page.getByTestId("gift-quote-submit").click();
+  await signInInline(page);
+  await expect(page.getByTestId("gift-summary")).toContainText("$96.00");
+  await page.evaluate(() => void (window.__dwFixture!.world.cardsrelayDearerBps = 300));
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByRole("alert")).toContainText("CardsRelay changed this card's price.");
+  await expect(page.getByTestId("gift-summary")).toContainText("$99.00");
+  await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+});
+
+test("a card's instructions and terms can be read before it is paid", async ({ page }) => {
+  await openCardsRelay(page, "light");
+  await openGift(page, "fixture groceries");
+  await page.getByTestId("gift-buy-how").click();
+  await expect(page.getByTestId("gift-buy-how-sheet")).toContainText("Show the card's barcode at the till");
+  await page.keyboard.press("Escape");
+  await page.getByTestId("gift-buy-terms").click();
+  await expect(page.getByTestId("gift-buy-terms-sheet")).toContainText("redeemable in the U.S. only");
+  await page.keyboard.press("Escape");
+  await expect(page.getByTestId("gift-buy-terms-sheet")).toHaveCount(0);
+  // A card without them shows no empty rows.
+  await openGift(page, "fixture barcode");
+  await page.getByTestId("gift-amount-1000").click();
+  await expect(page.getByTestId("gift-card-texts")).toHaveCount(0);
+});
+
 test("a redemption page opens on its own host and shows the code to enter", async ({ page }) => {
   await openCardsRelay(page, "dark");
   await openGift(page, "fixture groceries");

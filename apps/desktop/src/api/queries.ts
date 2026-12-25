@@ -902,6 +902,7 @@ export function useHeroSync(walletId: string): HeroSync {
     walletId,
     arrival,
     running: !!sync.raw?.running,
+    checking: !!sync.raw?.checking,
     networkCaughtUp: !!sync.data?.caughtUp,
     tip: sync.raw?.tipHeight ?? null,
     scanHeight: scan.data,
