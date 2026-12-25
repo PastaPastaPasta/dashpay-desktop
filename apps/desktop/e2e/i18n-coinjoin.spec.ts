@@ -1,6 +1,6 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
 import { seedExplainerDismissed } from "./coinjoin";
-import { authorize, fixtureUrl, keepToasts, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
+import { authorize, fixtureUrl, keepToast, openToolsTab, FUNCTIONAL_THEMES, trackPageErrors, type Theme } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 
 // Localization (MP-14): CoinJoin under the two pseudo-locales (./pseudo.ts): the CoinJoin page
@@ -31,7 +31,7 @@ async function shieldMove(page: Page, theme: Theme, lang: string, prep: string, 
   await page.evaluate(prep);
   await page.getByTestId("coinjoin-move-shield").click();
   await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-step", "confirm");
-  if (toast) await keepToasts(page);
+  if (toast) await keepToast(page);
   await authorize(page, page.getByTestId("move-mixed-confirm"));
 }
 
