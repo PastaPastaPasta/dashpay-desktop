@@ -3156,14 +3156,14 @@ fn start_stop_and_reset_go_through_the_syncs_owner() {
 /// also while the wallet is locked, and a computer syncs on whatever it says.
 #[test]
 fn an_answer_about_wifi_is_kept_and_taken_back_and_a_computer_never_waits() {
-    let demo = launched_on_mainnet();
-    demo.ok("open_network", json!({}));
+    let demo = Demo::new();
+    demo.open();
     demo.ok("create_vault", json!({ "passphrase": "typed" }));
     demo.ok("create_wallet", json!({ "wordCount": 12 }));
     demo.ok("start_spv", json!({}));
     let kept = || {
-        let file = demo.data_root().join("wifi-answer-mainnet.json");
-        std::fs::read_to_string(file).ok()
+        let file = format!("wifi-answer-{}.json", demo.active());
+        std::fs::read_to_string(demo.data_root().join(file)).ok()
     };
     let answer = |answer: &str, for_import: bool| {
         let args = json!({ "answer": answer, "forImport": for_import });
