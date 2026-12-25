@@ -375,6 +375,10 @@ pub(crate) struct PlatformRuntime {
     /// (`shielded_pool::UnshieldIntent`).
     pub(crate) unshield_intents:
         std::sync::Mutex<std::collections::HashMap<WalletId, super::shielded_pool::UnshieldIntent>>,
+    /// The gift card payment each wallet's withdrawal about to sign is for
+    /// (`incoming::PurchaseSlot`).
+    pub(crate) purchase_intents:
+        std::sync::Mutex<std::collections::HashMap<WalletId, super::incoming::PurchaseLink>>,
     /// Each wallet's Shielded-funded registration create about to sign
     /// (`registration_shielded::CreateIntent`).
     pub(crate) registration_intents: std::sync::Mutex<
@@ -797,6 +801,7 @@ impl PlatformRuntime {
             fund_holds: Arc::default(),
             shielded_payees: std::sync::Mutex::default(),
             unshield_intents: std::sync::Mutex::default(),
+            purchase_intents: std::sync::Mutex::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]

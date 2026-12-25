@@ -231,7 +231,7 @@ export class IpcBackend implements Backend {
   unshieldToPlatform: Backend["unshieldToPlatform"] = (walletId, credits, to, grant, confirmed, progressId, topUp) => orUnavailable(cmd.unshieldToPlatform(walletId, credits, to, grant, confirmed, progressId ?? null, topUp ?? null));
   shieldedMoveQuote = (...a: Parameters<typeof cmd.shieldedMoveQuote>) => orUnavailable(cmd.shieldedMoveQuote(...a));
   shieldedMost = (...a: Parameters<typeof cmd.shieldedMost>) => orUnavailable(cmd.shieldedMost(...a));
-  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null));
+  shieldedMove: Backend["shieldedMove"] = (walletId, to, credits, grant, confirmed, progressId, purchase) => orUnavailable(cmd.shieldedMove(walletId, to, credits, grant, confirmed, progressId ?? null, purchase ?? null));
   shieldedMoveFinish: Backend["shieldedMoveFinish"] = (walletId, id, grant, progressId) => orUnavailable(cmd.shieldedMoveFinish(walletId, id, grant, progressId ?? null));
   shieldedMoveDismiss = (...a: Parameters<typeof cmd.shieldedMoveDismiss>) => orUnavailable(cmd.shieldedMoveDismiss(...a));
   shieldedMoves = (walletId: string) => orAbsent(cmd.shieldedMoves(walletId));
@@ -258,6 +258,8 @@ export class IpcBackend implements Backend {
   platformFund: Backend["platformFund"] = (walletId, amount, grant, progressId) => orUnavailable(cmd.platformFund(walletId, amount, grant, progressId ?? null));
   pendingPlatformFunds = (walletId: string) => orAbsent(cmd.pendingPlatformFunds(walletId));
   incomingTransfers = (walletId: string) => cmd.incomingTransfers(walletId);
+  purchaseMoves = cmd.purchaseMoves;
+  stopPurchaseMoves = cmd.stopPurchaseMoves;
   resumePlatformFund: Backend["resumePlatformFund"] = (walletId, txid, grant, progressId) => orUnavailable(cmd.resumePlatformFund(walletId, txid, grant, progressId ?? null));
   txDetail = cmd.txDetail;
   txDetailExtras = cmd.txDetailExtras;

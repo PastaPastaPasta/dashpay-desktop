@@ -6,11 +6,11 @@ import { fileURLToPath } from "node:url";
 import { describe, expect, it } from "vitest";
 import * as fixture from "../../fixture/send";
 import { ROUTE_STEP2_FEE } from "../../fixture/sendRoute";
-import { FEE_PER_BYTE, FEE_ROOM, feeBeyondRoom, SMALL_CHANGE } from "./funding";
+import { FEE_PER_BYTE, FEE_ROOM, feeBeyondRoom, MAX_INPUTS, SMALL_CHANGE } from "./funding";
 
 const rust = (file: string, name: string): number => {
   const source = readFileSync(fileURLToPath(new URL(`../../../../../rust/crates/${file}`, import.meta.url)), "utf8");
-  const found = [...source.matchAll(new RegExp(`^(?:pub(?:\\([a-z]+\\))? )?const ${name}: u64 = ([\\d_]+);`, "gm"))];
+  const found = [...source.matchAll(new RegExp(`^(?:pub(?:\\([a-z]+\\))? )?const ${name}: (?:u64|usize) = ([\\d_]+);`, "gm"))];
   expect(found, `${name} in ${file}`).toHaveLength(1);
   return Number(found[0][1].replaceAll("_", ""));
 };
@@ -23,6 +23,10 @@ describe("the network fee the page counts with", () => {
     expect(FEE_PER_BYTE * 1_000).toBe(rate);
     expect(SMALL_CHANGE).toBe(smallChange);
     expect(rust("dw-app/src/api/gift_cards/mod.rs", "SHIELDED_FEE_ROOM")).toBe(FEE_ROOM);
+  });
+
+  it("is counted for no more coins than the engine spends", () => {
+    expect(MAX_INPUTS).toBe(rust("dw-engine/src/send/plan.rs", "MAX_INPUTS"));
   });
 
   it("is the test backend's too", () => {

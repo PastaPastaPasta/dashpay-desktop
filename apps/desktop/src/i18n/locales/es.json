@@ -2789,6 +2789,8 @@
   "giftCards.favorites": "Favoritos",
   "giftCards.feeRow": "Comisión del proveedor (+{percent})",
   "giftCards.fixedAmount": "Importe fijo",
+  "giftCards.funding.arrived": "El DASH que se movió para esta tarjeta fue a tu billetera de Dash.",
+  "giftCards.funding.coming": "El DASH que se movió para esta tarjeta va de camino a tu billetera de Dash.",
   "giftCards.funding.late": "El pago no se pudo enviar a tiempo.",
   "giftCards.funding.moved": "No se pagó nada. El DASH para esta tarjeta está ahora en tu billetera de Dash o va de camino. Vuelve a pagar para comprar la tarjeta.",
   "giftCards.gettingQuote": "Obteniendo cotización…",

@@ -161,6 +161,7 @@ use super::core_max::{self, CoreCoins, MaxPlan};
 use super::credits::FundAmount;
 use super::errors::{PlatformError, ShieldedError, ShieldedStoreClosed, ShieldedSyncWait as Wait};
 use super::flows::{BudgetPurpose, FlowKind, GrantRequest};
+use super::incoming::{self, MovePurchase, PurchaseSlot};
 use super::lease::{CallPermit, FundingKey, Lease, LeaseError};
 use super::payments::PaymentSource;
 use super::platform_addresses::TopUpIntent;
@@ -1613,7 +1614,8 @@ pub(crate) struct TokenPayment {
 pub(super) enum To {
     Shielded(OrchardAddress, String),
     Token(OrchardAddress, TokenPayment),
-    Core(Address),
+    /// With the gift card payment the move is for, if any.
+    Core(Address, Option<MovePurchase>),
     /// With the identity top-up the move is for, if any.
     Platform(PlatformAddress, Option<TopUpIntent>),
 }
@@ -2268,7 +2270,7 @@ async fn spend(
     let quoting = match to {
         To::Shielded(_, text) => Quoting::Send(text),
         To::Token(_, payment) => Quoting::Token(payment),
-        To::Core(_) => Quoting::Withdraw,
+        To::Core(..) => Quoting::Withdraw,
         To::Platform(..) => Quoting::Unshield,
     };
     let armed = arm(
@@ -2388,7 +2390,7 @@ pub(super) async fn send_armed(
     let operation = match to {
         To::Shielded(..) => "transfer",
         To::Token(..) => "token_transfer",
-        To::Core(_) => "withdraw",
+        To::Core(..) => "withdraw",
         To::Platform(..) => "unshield",
     };
     let Armed {
@@ -2421,6 +2423,13 @@ pub(super) async fn send_armed(
         )),
         _ => None,
     };
+    let purchase = match to {
+        To::Core(address, Some(purchase)) => {
+            let pays = (address, quote.credits);
+            Some(PurchaseSlot::set(session, wallet, purchase, pays)?)
+        }
+        _ => None,
+    };
     let sent = leased(&lease, async {
         move_progress::advance(MoveStage::ShieldedProof);
         match to {
@@ -2429,7 +2438,7 @@ pub(super) async fn send_armed(
                     .await
             }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
-            To::Core(address) => lib.withdraw(&permit, account, address, quote.credits).await,
+            To::Core(address, _) => lib.withdraw(&permit, account, address, quote.credits).await,
             To::Platform(address, _) => {
                 lib.unshield(&permit, account, address, quote.credits).await
             }
@@ -2437,7 +2446,7 @@ pub(super) async fn send_armed(
     })
     .await;
     let record = intent.as_ref().and_then(IntentSlot::record);
-    drop(intent);
+    drop((intent, purchase));
     permit.finish(sent.is_ok());
     session
         .hub
@@ -2739,17 +2748,20 @@ pub(crate) async fn unshield(
     grant: &str,
     confirmed: bool,
 ) -> Result<ShieldedSpendOutcome, ShieldedError> {
+    let to = (to, None);
     let (outcome, _) = unshield_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
     Ok(outcome)
 }
 
-/// [`unshield`], with Platform's fee for the transition as it was armed.
+/// [`unshield`], for the gift card payment `purchase` (its link is kept
+/// before the send), with Platform's fee for the transition as it was
+/// armed.
 pub(crate) async fn unshield_fee(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
     credits: u64,
-    to: Option<&str>,
+    (to, purchase): (Option<&str>, Option<MovePurchase>),
     grant: &str,
     confirmed: bool,
 ) -> Result<(ShieldedSpendOutcome, u64), ShieldedError> {
@@ -2769,7 +2781,7 @@ pub(crate) async fn unshield_fee(
         lib,
         credits,
         grant,
-        &To::Core(address),
+        &To::Core(address, purchase),
         [0; MEMO_BYTES],
     )
     .await?;
@@ -5425,6 +5437,12 @@ impl EngineDispatch {
             }
             None => None,
         };
+        // A move made for a gift card payment names it before the artifact,
+        // so no such move is sent that a restart could not match (#2688).
+        if matches!(payload.kind, ShieldedDispatchKind::Withdraw) {
+            (incoming::note_purchase(&session, wallet, payload.activity_id).await)
+                .map_err(|e| refused(format!("the move's purchase was not written: {e}")))?;
+        }
         // Its Activity row too, which the library saved before it asked:
         // nothing is sent that a restart cannot show.
         if let Some(activity) = activity {

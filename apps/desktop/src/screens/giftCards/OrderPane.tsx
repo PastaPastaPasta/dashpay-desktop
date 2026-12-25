@@ -18,6 +18,7 @@ import { CtxRequestCheckout } from "./CtxRequestCheckout";
 import { GiftBarcode } from "./GiftBarcode";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
+import { MovedNote } from "./MovedNote";
 import {
   bitrefillPlaceholder,
   cardsrelayPlaceholder,
@@ -560,6 +561,7 @@ function PiggyOrderPane({
               {isExpiredUnpaid && <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />}
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="piggy" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -847,6 +849,7 @@ function CtxOrderPane({
               <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="ctx" order={orderId} />}
           {!inGraceWindow && (details.order.invoice !== null || details.order.request !== null) && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -1087,6 +1090,7 @@ function BitrefillOrderPane({
               <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="bitrefill" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
             <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -1414,6 +1418,7 @@ function CardsRelayOrderPane({
               )}
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="cardsrelay" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
             <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
               {t("giftCards.buyAgain")}

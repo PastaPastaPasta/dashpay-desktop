@@ -2789,6 +2789,8 @@
   "giftCards.favorites": "즐겨찾기",
   "giftCards.feeRow": "제공업체 수수료(+{percent})",
   "giftCards.fixedAmount": "고정 금액",
+  "giftCards.funding.arrived": "이 카드용으로 옮긴 DASH가 Dash 지갑으로 들어갔습니다.",
+  "giftCards.funding.coming": "이 카드용으로 옮긴 DASH가 Dash 지갑으로 오는 중입니다.",
   "giftCards.funding.late": "결제를 제시간에 보낼 수 없었습니다.",
   "giftCards.funding.moved": "결제된 금액은 없습니다. 이 카드용 DASH는 이제 Dash 지갑에 있거나 지갑으로 이동 중입니다. 카드를 사려면 다시 결제하세요.",
   "giftCards.gettingQuote": "견적 받는 중…",

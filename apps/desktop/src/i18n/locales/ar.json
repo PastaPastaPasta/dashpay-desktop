@@ -2789,6 +2789,8 @@
   "giftCards.favorites": "المفضلة",
   "giftCards.feeRow": "رسوم المزوّد (+{percent})",
   "giftCards.fixedAmount": "مبلغ محدد",
+  "giftCards.funding.arrived": "مبلغ DASH الذي نُقل من أجل هذه البطاقة انتقل إلى محفظة Dash.",
+  "giftCards.funding.coming": "مبلغ DASH الذي نُقل من أجل هذه البطاقة في طريقه إلى محفظة Dash.",
   "giftCards.funding.late": "تعذّر إرسال الدفعة في الوقت المحدد.",
   "giftCards.funding.moved": "لم يُدفع شيء. مبلغ DASH الخاص بهذه البطاقة موجود الآن في محفظة Dash، أو في طريقه إليها. ادفع مرة أخرى لشراء البطاقة.",
   "giftCards.gettingQuote": "جارٍ جلب عرض السعر…",

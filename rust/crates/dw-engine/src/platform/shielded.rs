@@ -19,6 +19,7 @@ use super::credits::{CoreMax, FundAmount};
 use super::dashpay::DashPay;
 use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
+use super::incoming::PurchaseIntent;
 use super::payments::Counterparty;
 use super::platform_addresses::TopUpIntent;
 use super::shielded_pool::{
@@ -1117,7 +1118,11 @@ impl DashPay {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `purchase` is the
+    /// gift card payment a move to Core is made for: kept before the move is
+    /// sent, so a restart finds it ([`Self::purchase_moves`]). One without a
+    /// seller, an order or an amount, or of a move to Platform, is
+    /// `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
@@ -1125,8 +1130,13 @@ impl DashPay {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purchase: Option<PurchaseIntent>,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        if let Some(purchase) = &purchase {
+            purchase.check(to)?;
+        }
+        let to = (to, purchase.map(Into::into));
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::start(
                 &session,
@@ -1179,6 +1189,22 @@ impl DashPay {
         let wallet = self.wallet_id;
         on_pool(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// Gives up the rest of the moves made for the gift card order `order`
+    /// of `provider` that were cut off part way, as
+    /// [`Self::shielded_move_dismiss`] does for one: before a payment of the
+    /// order moves that rest itself.
+    pub async fn stop_purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, _| async move {
+            super::shielded_move::stop_for_purchase(&session, wallet, &provider, &order).await
         })
         .await
     }

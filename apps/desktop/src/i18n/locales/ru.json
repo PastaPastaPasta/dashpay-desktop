@@ -2789,6 +2789,8 @@
   "giftCards.favorites": "Избранное",
   "giftCards.feeRow": "Комиссия провайдера (+{percent})",
   "giftCards.fixedAmount": "Фиксированная сумма",
+  "giftCards.funding.arrived": "Средства DASH, перемещённые для этой карты, поступили в ваш кошелёк Dash.",
+  "giftCards.funding.coming": "Средства DASH, перемещённые для этой карты, уже на пути в ваш кошелёк Dash.",
   "giftCards.funding.late": "Не удалось отправить платёж вовремя.",
   "giftCards.funding.moved": "Ничего не оплачено. Средства DASH для этой карты уже в кошельке Dash или на пути туда. Чтобы купить карту, оплатите снова.",
   "giftCards.gettingQuote": "Получение котировки…",

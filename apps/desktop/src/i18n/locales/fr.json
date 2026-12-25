@@ -2789,6 +2789,8 @@
   "giftCards.favorites": "Favoris",
   "giftCards.feeRow": "Frais du vendeur (+{percent})",
   "giftCards.fixedAmount": "Montant fixe",
+  "giftCards.funding.arrived": "Les DASH transférés pour cette carte sont allés dans votre portefeuille Dash.",
+  "giftCards.funding.coming": "Les DASH transférés pour cette carte sont en route vers votre portefeuille Dash.",
   "giftCards.funding.late": "Impossible d’envoyer le paiement à temps.",
   "giftCards.funding.moved": "Rien n’a été payé. Les DASH pour cette carte sont maintenant dans votre portefeuille Dash, ou en route. Payez à nouveau pour acheter la carte.",
   "giftCards.gettingQuote": "Obtention du devis…",
