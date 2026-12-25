@@ -3760,6 +3760,7 @@ select.verbatim,
   font-weight: var(--dw-type-footnote-weight);
   line-height: var(--dw-type-footnote-line);
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .tx-detail-explorer {
@@ -8968,8 +8969,10 @@ button.bell-row-open:focus-visible {
   color: var(--dw-role-text-primary);
 }
 
+/* A username it names may run 63 characters with nowhere to break. */
 .transfer-attention-text {
   min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 .transfer-attention-line > .dash-button {
@@ -9078,6 +9081,22 @@ button.bell-row-open:focus-visible {
 .pending-transfer-name {
   overflow-wrap: anywhere;
   word-break: break-all;
+}
+
+/* What to do about a payment nothing confirms: a line of its own under who it pays. */
+.pending-transfer-row[data-state="unconfirmed"] {
+  flex-direction: column;
+  align-items: stretch;
+  gap: var(--dw-space-xs);
+}
+
+.pending-transfer-row[data-state="unconfirmed"] > .pending-transfer-amount {
+  min-width: 0;
+}
+
+.pending-transfer-unconfirmed {
+  color: var(--dw-role-text-secondary);
+  overflow-wrap: anywhere;
 }
 
 .pending-transfer-row > .dash-button,

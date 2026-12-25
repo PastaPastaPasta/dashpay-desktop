@@ -408,6 +408,7 @@ const NOT_FACADE: &[&str] = &[
     "shield_drain_lib_tests.rs",
     "shield_drain_tests.rs",
     "shielded",
+    "shield_used.rs",
     "shielded_bound.rs",
     "shielded_close_tests.rs",
     "shielded_dispatch_tests.rs",

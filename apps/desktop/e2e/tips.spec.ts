@@ -480,6 +480,28 @@ for (const theme of FUNCTIONAL_THEMES) {
     expect(calls).not.toContain("shielded_send");
   });
 
+  test(`an unconfirmed payment to a username holds their Shielded address, not the Dash address they publish · ${theme}`, async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", theme));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate((identity) => {
+      const f = window.__dwFixture!;
+      const recipient = f.world.dashpay.tips![identity].shielded!;
+      f.world.pending.shielded!.pendingShields = [{ txid: "c0ffee05".repeat(8), duffs: 50_000_000, proved: true, consumptionUnknown: true, used: true, recipient, recipientUser: { identity, username: "mallory", displayName: null, avatarUrl: null } }];
+      f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "shielded" } });
+    }, IDENTITY.mallory);
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText(/Your earlier payment to this username isn't confirmed/);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    // From the Dash wallet it goes to their Dash address, as it does without an earlier payment.
+    await payFrom(page, "core");
+    await page.getByTestId("pay-continue").click();
+    await expect(page.getByTestId(reviewButton("core"))).toBeVisible();
+    await expect(page.getByRole("dialog")).toContainText("@mallory");
+  });
+
   test(`an open Dash wallet payment that turns up behind the Shielded review stops that payment · ${theme}`, async ({ page }) => {
     await open(page, "pay", theme);
     const address = (await published(page, "mallory")).shielded!;

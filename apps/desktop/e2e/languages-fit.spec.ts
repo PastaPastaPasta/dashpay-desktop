@@ -41,6 +41,10 @@ const paySync = (state: "checking" | "stopped" | "after"): State => ({
   },
 });
 
+/** Two payments into Shielded whose Dash was used, with no sign that they arrived. */
+const unconfirmed = (go: (page: Page) => Promise<void>): State => ({ scenario: "shielded-payment-unconfirmed", clock: true, go });
+const UNCONFIRMED_ROW = `[data-txid="${"c0ffee05".repeat(8)}"]`;
+
 // Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
 // smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
 
@@ -71,6 +75,9 @@ const STATES: Record<string, State> = {
   "sheet-pay-sync-checking": paySync("checking"),
   "sheet-pay-sync-stopped": paySync("stopped"),
   "sheet-pay-sync-after": paySync("after"),
+  "payment-unconfirmed-home": unconfirmed((page) => page.getByTestId("pending-unconfirmed").first().waitFor()),
+  "payment-unconfirmed-list": unconfirmed(async (page) => (await page.getByTestId("breakdown-shielded").click(), await page.getByTestId("pending-unconfirmed-note").first().waitFor())),
+  "payment-unconfirmed-details": unconfirmed(async (page) => (await page.locator(UNCONFIRMED_ROW).first().click(), await page.getByTestId("tx-detail-unconfirmed").waitFor())),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   // The status bar's title, DashPay's card and each reason in Sync progress.

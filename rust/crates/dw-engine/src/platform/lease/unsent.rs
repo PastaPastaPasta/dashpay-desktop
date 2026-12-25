@@ -380,9 +380,10 @@ impl NetworkSession {
                 }
                 going.extend(more);
             }
-            (going.iter().filter_map(|t| txs.get(t)))
+            let freed = (going.iter().filter_map(|t| txs.get(t)))
                 .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
-                .any(|c| !spent.contains_key(&c) && waits_for_a_start(core, &c))
+                .filter(|c| !spent.contains_key(c));
+            waits_for_a_start(core, freed)
         })
     }
 

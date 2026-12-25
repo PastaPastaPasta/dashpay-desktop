@@ -158,6 +158,20 @@ export const transfer = {
     checking: { shielded: "Can't confirm {amount} reached Shielded", platform: "Can't confirm {amount} reached Platform" },
     late: { shielded: "{amount} to Shielded is taking longer than usual", platform: "{amount} to Platform is taking longer than usual" },
     tryAgain: "Try again",
+    /** A payment to someone's Shielded address: the network used its Dash, and nothing shows yet that they got
+     * it. It may well have arrived, so never say it failed, and never offer to send again. `line` is Home's
+     * (`Hide` puts only that line away); `status` and `advice` are for the transfers and the payment's details.
+     * `Address`: paid to an address, with no name to say. */
+    unconfirmed: {
+      line: "Can't confirm {name} got your {amount}. The Dash was used, so don't pay again before asking {name} if it arrived.",
+      lineAddress: "Can't confirm your payment of {amount} arrived. The Dash was used, so don't pay again before asking the recipient.",
+      hide: "Hide",
+      /** Whom it paid, over `status` in the transfers: nothing is pending any more. */
+      to: "Payment to {recipient}",
+      status: "Not confirmed",
+      advice: "The Dash was used, so don't pay again before asking {name} if it arrived.",
+      adviceAddress: "The Dash was used, so don't pay again before asking the recipient if it arrived.",
+    },
   },
   /** What a build keeps off on mainnet, each in place of its controls; `mainnetOffChip` beside the pool it can't reach. */
   platform: {
