@@ -307,8 +307,7 @@ impl SyncOwner {
         let _one = lock(&self.writing);
         let known = lock(&self.wanted).network.as_deref() == Some(network);
         let answer = (!known).then(|| self.answers.read(network)).flatten();
-        look_soon();
-        self.change(|w| {
+        let number = self.change(|w| {
             if !known {
                 w.answer = answer;
                 w.earlier = true;
@@ -321,7 +320,9 @@ impl SyncOwner {
             w.asked = Some(true);
             w.asked_at = w.number + 1;
             w.tried = None;
-        })
+        });
+        look_soon();
+        number
     }
 
     /// The user stops the sync, until it is asked for again.
@@ -351,8 +352,7 @@ impl SyncOwner {
             }
             tracing::warn!(error = %e, "the answer about Wi-Fi counts until the app ends");
         }
-        look_soon();
-        Ok(self.change(|w| {
+        let number = self.change(|w| {
             if w.network.as_deref() == Some(network) {
                 w.answer = Some(answer);
                 w.earlier = false;
@@ -361,7 +361,9 @@ impl SyncOwner {
                 w.at_work = false;
                 w.tried = None;
             }
-        }))
+        });
+        look_soon();
+        Ok(number)
     }
 
     fn answer_for(&self, network: &str) -> Option<Answer> {
@@ -381,10 +383,9 @@ impl SyncOwner {
         number: u64,
         failed: bool,
     ) -> std::io::Result<()> {
-        let stored = (self.current)().and_then(|chain| chain.see()?.wallets);
         self.settle(network, |w| {
             let answer = w.answer.clone().filter(|_| w.answered == number)?;
-            Some(answer.after_import(failed, stored.as_deref()))
+            Some(answer.after_import(failed))
         })
     }
 
@@ -421,6 +422,7 @@ impl SyncOwner {
     pub(crate) fn looked(&self, free: bool, front: bool) {
         let changed = {
             let mut w = lock(&self.wanted);
+            w.meant &= !free;
             let was = w.charged_looks;
             w.charged_looks = match (free, was) {
                 (true, _) => None,
@@ -524,12 +526,14 @@ impl SyncOwner {
     /// which to look again by itself.
     async fn compare(&self) -> Option<Duration> {
         loop {
+            // Before the session: one that comes in between is a change of its own.
+            let number = lock(&self.wanted).number;
             let chain = (self.current)();
             let seen = chain.as_deref().and_then(Chain::see);
             if let Some(seen) = &seen {
                 self.look_at_the_answer(seen);
             }
-            let (number, act) = self.next(seen.as_ref());
+            let act = self.next(seen.as_ref());
             let (Some(chain), Some(act)) = (chain, act) else {
                 self.finish(number, None);
                 return None;
@@ -550,13 +554,16 @@ impl SyncOwner {
     }
 
     /// What to do next, and what is shown meanwhile.
-    fn next(&self, seen: Option<&Seen>) -> (u64, Option<Next>) {
+    fn next(&self, seen: Option<&Seen>) -> Option<Next> {
         let mut w = lock(&self.wanted);
         let number = w.number;
         let facts = seen.and_then(|s| w.facts(s, self.phone));
         w.empty = facts.is_none_or(|f| !f.has_wallet);
         let act = facts.and_then(|f| f.act());
-        w.meant &= facts.is_none() || act.is_some();
+        // "Wait" is followed once the sync is off; one that runs on may do so on
+        // a look at the connection from before the answer ([`Self::looked`]).
+        let followed = |f: Facts| act.is_none() && f.on == (f.answer == Some(Choice::Now));
+        w.meant &= !facts.is_some_and(followed);
         let waits = facts.is_some_and(|f| f.waits());
         let shown = Shown {
             number,
@@ -585,7 +592,7 @@ impl SyncOwner {
         if new {
             (self.show)(&shown);
         }
-        (number, next)
+        next
     }
 
     /// An import that ended settles its answer, and one whose download is

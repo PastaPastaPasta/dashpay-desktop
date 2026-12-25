@@ -4748,8 +4748,9 @@ impl NetworkSession {
         let filters = of(SyncPhase::Filters)?;
         let states = self.wallet_load_states().ok()?;
         let loaded = states.iter().filter(|w| w.loaded);
+        // One whose state is not read yet has everything before it.
         let scanned =
-            loaded.filter_map(|w| Some(self.hub.wallet_state(&w.wallet_id)?.synced_height));
+            loaded.map(|w| (self.hub.wallet_state(&w.wallet_id)).map_or(0, |s| s.synced_height));
         Some(furthest_behind(
             filters.target_height?,
             filters.current_height?,

@@ -17,9 +17,10 @@ pub(crate) const CHARGED_LOOKS: u8 = 3;
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub(crate) struct Answer {
     pub choice: Choice,
-    /// The wallets it was given for, once known: it goes with the last of them.
+    /// The wallets that were stored before and that nobody was asked about: it
+    /// goes with the last wallet that is not among them.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
-    pub wallets: Vec<String>,
+    pub not_for: Vec<String>,
     /// Given for an import that has not succeeded yet.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub import: Option<OpenImport>,
@@ -62,7 +63,7 @@ impl Answer {
         });
         Self {
             choice,
-            wallets: Vec::new(),
+            not_for: Vec::new(),
             import: Some(OpenImport { wallets, replaced }),
         }
     }
@@ -71,24 +72,27 @@ impl Answer {
     pub(crate) fn settled(choice: Choice, before: Option<Self>) -> Self {
         Self {
             choice,
-            wallets: before.map(|b| b.wallets).unwrap_or_default(),
+            not_for: before.map(|b| b.not_for).unwrap_or_default(),
             import: None,
         }
     }
 
-    /// The import succeeded, or, `failed`, ended without a wallet. `stored`:
-    /// the wallets there are now.
-    pub(crate) fn after_import(self, failed: bool, stored: Option<&[String]>) -> Option<Self> {
+    /// The import succeeded, or, `failed`, ended without a wallet. One that
+    /// succeeded speaks for the wallets of the answer it replaced, too.
+    pub(crate) fn after_import(self, failed: bool) -> Option<Self> {
         let Some(open) = self.import else {
             return Some(self);
         };
         if failed {
             return open.replaced.map(|replaced| *replaced);
         }
-        let new = stored.unwrap_or_default().iter();
+        let not_for = match open.replaced {
+            Some(replaced) => replaced.not_for,
+            None => open.wallets,
+        };
         Some(Self {
             choice: self.choice,
-            wallets: new.filter(|w| !open.wallets.contains(w)).cloned().collect(),
+            not_for,
             import: None,
         })
     }
@@ -103,7 +107,7 @@ impl Answer {
         match &self.import {
             Some(open) => {
                 let added = wallets.iter().any(|w| !open.wallets.contains(w));
-                self.after_import(!added, stored)?.still_needed(wallets)
+                self.after_import(!added)?.still_needed(wallets)
             }
             None => self.still_needed(wallets),
         }
@@ -117,7 +121,7 @@ impl Answer {
         };
         match &self.import {
             Some(open) if wallets.iter().any(|w| !open.wallets.contains(w)) => {
-                self.after_import(false, stored)
+                self.after_import(false)
             }
             Some(_) => Some(self),
             None => self.still_needed(wallets),
@@ -126,12 +130,7 @@ impl Answer {
 
     /// Nothing is left to download for without any of its wallets.
     fn still_needed(self, stored: &[String]) -> Option<Self> {
-        let there = |w: &String| stored.contains(w);
-        let needed = if self.wallets.is_empty() {
-            !stored.is_empty()
-        } else {
-            self.wallets.iter().any(there)
-        };
+        let needed = stored.iter().any(|w| !self.not_for.contains(w));
         needed.then_some(self)
     }
 
@@ -409,16 +408,16 @@ mod tests {
     fn a_failed_import_gives_back_the_answer_before_it() {
         let earlier = Answer::settled(Choice::Wait, None);
         let now = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
-        assert_eq!(now.clone().after_import(true, None), Some(earlier.clone()));
+        assert_eq!(now.clone().after_import(true), Some(earlier.clone()));
         assert_eq!(
-            now.clone().after_import(false, None),
+            now.clone().after_import(false),
             Some(Answer::settled(Choice::Now, None))
         );
         // Tried again after one that never ended.
         let again = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&now));
-        assert_eq!(again.after_import(true, None), Some(earlier));
+        assert_eq!(again.after_import(true), Some(earlier));
         let first = Answer::for_import(Choice::Wait, wallets(&[]), None);
-        assert_eq!(first.after_import(true, None), None);
+        assert_eq!(first.after_import(true), None);
     }
 
     #[test]
@@ -427,24 +426,30 @@ mod tests {
         let cut = Answer::for_import(Choice::Wait, wallets(&["a"]), Some(&earlier));
         let at = |ids: &[&str]| cut.clone().at_launch(Some(&wallets(ids)));
         assert_eq!(at(&["a"]), Some(earlier));
-        let of_b = Answer {
-            wallets: wallets(&["b"]),
-            ..Answer::settled(Choice::Wait, None)
-        };
-        assert_eq!(at(&["a", "b"]), Some(of_b.clone()));
-        // It goes with the wallet it was given for, not with another one.
-        assert_eq!(
-            of_b.clone().at_work(Some(&wallets(&["b"]))),
-            Some(of_b.clone())
-        );
-        assert_eq!(of_b.clone().at_work(Some(&wallets(&["a"]))), None);
-        assert_eq!(of_b.at_launch(Some(&wallets(&["a"]))), None);
+        let both = Answer::settled(Choice::Wait, None);
+        assert_eq!(at(&["a", "b"]), Some(both.clone()));
+        // It speaks for a too, whose own answer it took the place of.
+        assert_eq!(both.clone().at_work(Some(&wallets(&["a"]))), Some(both));
         assert_eq!(at(&[]), None, "nothing to download for");
         assert_eq!(cut.clone().at_launch(None), Some(cut.clone()), "not known");
         // One given for a reset, or whose import succeeded, stays.
         let settled = Answer::settled(Choice::Wait, None);
         let same = settled.clone().at_launch(Some(&wallets(&["a"])));
         assert_eq!(same, Some(settled));
+    }
+
+    #[test]
+    fn an_answer_goes_with_the_wallets_it_was_given_for() {
+        let open = Answer::for_import(Choice::Wait, wallets(&["a"]), None);
+        // A file with two wallets, whose first one is seen before the second.
+        let given = open.at_work(Some(&wallets(&["a", "b"]))).unwrap();
+        for stored in [&["a", "b", "c"][..], &["a", "c"], &["b"]] {
+            let same = given.clone().at_work(Some(&wallets(stored)));
+            assert_eq!(same, Some(given.clone()), "{stored:?}");
+        }
+        // Nobody was asked about a.
+        assert_eq!(given.clone().at_work(Some(&wallets(&["a"]))), None);
+        assert_eq!(given.at_launch(Some(&wallets(&["a"]))), None);
     }
 
     #[test]

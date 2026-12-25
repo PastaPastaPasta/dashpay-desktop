@@ -350,17 +350,20 @@ async fn download_now_works_on_a_phone_whose_storage_is_full() {
 #[tokio::test(start_paused = true)]
 async fn an_answer_is_meant_until_the_sync_has_followed_it_once() {
     let (rig, chain) = syncing(true).await;
+    // The phone left Wi-Fi since the last look, which the owner still goes by.
     rig.owner.answer(NET, Choice::Wait, None).unwrap();
     rig.rest().await;
-    // It runs on, as the connection is free; a single bad look is no reason now.
+    assert!(chain.calls().is_empty());
+    rig.owner.looked(false, false);
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"], "at the first look after it");
+    rig.owner.looked(true, false);
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["start"]);
+    // A look found it free since: from here on it takes three.
     rig.owner.looked(false, false);
     rig.rest().await;
     assert!(chain.calls().is_empty() && chain.on());
-    rig.owner.looked(true, false);
-    rig.owner.looked(false, false);
-    rig.owner.answer(NET, Choice::Wait, None).unwrap();
-    rig.rest().await;
-    assert_eq!(chain.calls(), ["stop"], "this one the user just gave");
 }
 
 #[tokio::test(start_paused = true)]
