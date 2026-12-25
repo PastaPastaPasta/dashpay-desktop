@@ -503,8 +503,9 @@ changes_since() {
   shown=$(grep -E '^(feat|fix|perf|revert)(\([^)]*\))?!?: ' <<<"$subjects" | sort -s -t: -k1,1 | head -n 150 || true)
   n=$(($(grep -c . <<<"$subjects" || true) - $(grep -c . <<<"$shown" || true)))
   printf '<details>\n<summary><strong>Changes since %s</strong></summary>\n\n' "$prev"
-  # A pull request's title is its author's text: it makes no link, image, tag or mention here.
-  [[ -z "$shown" ]] || sed -E 's/[][<>&`!\]/\\&/g; s/@/@<!-- -->/g; s/^/- /' <<<"$shown"
+  # A pull request's title is its author's text: it is no markup here, and mentions nobody. Only a
+  # zero-width space (8203) stops GitHub's mentions and math.
+  [[ -z "$shown" ]] || sed -E 's/&/\&amp;/g; s/[][<>`!*_~\]/\\&/g; s/@/@\&#8203;/g; s/[$]/\&#8203;$\&#8203;/g; s/^/- /' <<<"$shown"
   ((n == 0)) || printf -- '- and %s more\n' "$n"
   printf '\n[Every commit](https://github.com/%s/compare/%s...%s)\n\n</details>\n' "$repo" "$prev" "$tag"
 }

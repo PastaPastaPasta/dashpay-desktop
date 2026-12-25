@@ -43,6 +43,17 @@ afterEach(() => {
 });
 
 describe("a backup handed to the share sheet", () => {
+  it("a backup that is no longer in the app: \"Save a copy\" says so, and what to do", async () => {
+    const [listed] = await b.backups();
+    fixture.world.tools.files.listedBackups = [];
+    const model = new BackupModel(b, () => AT);
+    await model.share(listed!);
+    expect([model.working, model.done, model.error]).toEqual([false, null, "This backup is no longer in the app. Choose another one from the list."]);
+    fixture.fail("share_backup", "rpc");
+    await model.share(listed!);
+    expect(model.error).not.toBe("This backup is no longer in the app. Choose another one from the list.");
+  });
+
   it.each([
     [true, [A]],
     [null, [A]],
@@ -84,6 +95,56 @@ describe("a backup handed to the share sheet", () => {
       model.savedIt();
       expect(completed).toEqual([A]);
     });
+  });
+
+  it("Save a copy of a listed backup says the same, and a refused one why", async () => {
+    const [listed] = await b.automaticBackups(null);
+    const model = new BackupModel(b, () => AT);
+    fixture.world.settings.shareOutcome = false;
+    await model.share(listed);
+    expect([model.done, model.error]).toEqual([null, "The backup wasn't saved outside the app. Try again and choose where to save it."]);
+    fixture.world.settings.shareOutcome = true;
+    await model.share(listed);
+    expect([model.error, model.done?.path, model.done?.shared]).toEqual([null, listed.path, true]);
+    expect(completed).toEqual([listed.walletId]);
+    await model.share({ ...listed, path: "/etc/passwd" });
+    expect([model.done, model.error === null]).toEqual([null, false]);
+  });
+
+  it("a copy an earlier passphrase opens ends no reminder; another vault's does once the wallet came back from it", async () => {
+    const [listed] = await b.backups();
+    fixture.world.settings.shareOutcome = true;
+    fixture.world.settings.files[listed.path] = { info: { kind: "dwBackup" } as never, passphrase: "an earlier one", wallets: [] };
+    const model = new BackupModel(b, () => AT);
+    await model.share(listed);
+    expect([model.done?.shared, completed]).toEqual([true, []]);
+    model.savedIt();
+    expect(completed).toEqual([]);
+    // Restored with today's passphrase by this phone's own key: that opens no copy elsewhere.
+    await model.share(listed, true);
+    expect(completed).toEqual([]);
+    fixture.world.settings.foreign = [listed.path];
+    await model.share(listed);
+    expect(completed).toEqual([]);
+    await model.share(listed, true);
+    expect(completed).toEqual([listed.walletId]);
+  });
+
+  it("the list is read again for each file written, wherever it went, and for one that is gone", async () => {
+    const model = new BackupModel(b, () => AT);
+    const [listed] = await b.backups();
+    for (const outcome of [true, false]) {
+      const before = model.listStale;
+      fixture.world.settings.shareOutcome = outcome;
+      await model.backup(A, "Main", null, null);
+      expect(model.listStale).toBe(before + 1);
+    }
+    const before = model.listStale;
+    await model.share(listed);
+    expect(model.listStale).toBe(before);
+    fixture.world.tools.files.listedBackups = [];
+    await model.share(listed);
+    expect(model.listStale).toBe(before + 1);
   });
 
   it("a computer or a sheet that could tell asks nothing", async () => {

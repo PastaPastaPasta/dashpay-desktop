@@ -273,6 +273,7 @@ import type {
   SessionSettings,
   ShareContent,
   ShareOutcome,
+  SharedBackup,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -1836,6 +1837,23 @@ export function restoreBackup(path: string, passphrase: string | null): Promise<
  */
 export function automaticBackups(walletId: string | null): Promise<Array<BackupSummary>> {
   return invoke<Array<BackupSummary>>("automatic_backups", { walletId });
+}
+
+/**
+ * Every backup in the app's own folder, newest first: the automatic
+ * ones and those of `backup_wallet`, told apart by `automatic`.
+ */
+export function backups(): Promise<Array<BackupSummary>> {
+  return invoke<Array<BackupSummary>>("backups");
+}
+
+/**
+ * "Save a copy": hands a backup that `backups` listed to a
+ * phone's share sheet. Needs the vault unlocked (`vault.locked`).
+ * `app.device_unsupported` on a computer, which shows the folder instead.
+ */
+export function shareBackup(path: string): Promise<SharedBackup> {
+  return invoke<SharedBackup>("share_backup", { path });
 }
 
 /**
@@ -5890,6 +5908,8 @@ export type CommandArgs = {
   backup_wallet: { walletId: string; fileName: string; backupPassphrase: string | null };
   restore_backup: { path: string; passphrase: string | null };
   automatic_backups: { walletId: string | null };
+  backups: {  };
+  share_backup: { path: string };
   automatic_backup_failures: {  };
   backup_directory: {  };
   open_backup_directory: {  };
@@ -6536,6 +6556,8 @@ export type CommandResults = {
   backup_wallet: BackupSummary;
   restore_backup: Array<string>;
   automatic_backups: Array<BackupSummary>;
+  backups: Array<BackupSummary>;
+  share_backup: SharedBackup;
   automatic_backup_failures: Array<AutomaticBackupFailure>;
   backup_directory: string;
   open_backup_directory: null;
@@ -7184,6 +7206,8 @@ export const COMMANDS: Record<CommandName, string> = {
   backup_wallet: "backup",
   restore_backup: "backup",
   automatic_backups: "backup",
+  backups: "backup",
+  share_backup: "backup",
   automatic_backup_failures: "backup",
   backup_directory: "backup",
   open_backup_directory: "backup",

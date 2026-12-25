@@ -10,6 +10,7 @@
 #   - a candidate was tagged since the day began (DAY_START, 02:30 UTC: the hosted runners are quietest then, and
 #     release.yml's scheduled build at 02:47 then leaves the runners to the tag);
 #   - the Release run of the last candidate has not finished;
+#   - an open issue is labelled release-hold, which stops stable signing too: the way to pause candidates from GitHub;
 #   - no newer commit has a green full CI run yet, or only documentation changed. The next hour tries again.
 # Nightly does not hold a candidate back; a stable release still needs it (ci/release/stable-gate.sh).
 #
@@ -79,6 +80,12 @@ if ((tagged >= day)); then
   exit 0
 fi
 
+hold=$(gh api "repos/$GH_REPO/issues?labels=release-hold&state=open&per_page=100" --jq 'map("#\(.number)") | join(", ")')
+if [[ -n $hold ]]; then
+  say "no candidate while an open issue is labelled release-hold: $hold"
+  exit 0
+fi
+
 # The newest commit on main after the last candidate whose CI run was green and had the full suite: the small suite
 # skips the job "Rust tests (Linux)" (ci/github/main-suite.sh). Runs count from the last candidate's commit on, not from
 # its tag: a newer commit's run can have started before the tag was made.
@@ -120,6 +127,11 @@ if git rev-parse --quiet --verify "$tags/v$version" >/dev/null; then
   exit 0
 fi
 n=$(git for-each-ref --format='%(refname)' "$tags/v$version-rc.*" | sed -nE 's/.*-rc\.([0-9]+)$/\1/p' | sort -n | tail -n 1)
+if ((${n:-0} >= 998)); then
+  report "No candidate: $version already has rc.$n, and phone builds take no higher number (ci/github/mobile-version.sh)." \
+    "Merge a version bump (docs/release/CHECKLIST.md, section 2)."
+  exit 0
+fi
 tag="v$version-rc.$((${n:-0} + 1))"
 
 if [[ -n $dry ]]; then

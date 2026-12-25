@@ -1,12 +1,14 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { needsItsKeys } from "./needsItsKeys";
-import { forgetKeepFileRead, noteKeepFileRead, resetKeepFileCache } from "./keepFile";
+import { forgetKeepFileRead, keepFileWasRead, noteKeepFileRead, resetKeepFileCache } from "./keepFile";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const A = "a1".repeat(32);
 const B = "b2".repeat(32);
 const KEY = "dashwallet.keep-file-read";
-const stored = () => JSON.parse(localStorage.getItem(KEY) ?? "[]") as string[];
+const times = () => JSON.parse(localStorage.getItem(KEY) ?? "{}") as Record<string, number>;
+const stored = () => Object.keys(times());
+const wasRead = (createdAt: number | null) => keepFileWasRead(times(), { walletId: A, createdAt });
 
 beforeEach(() => {
   const data = new Map<string, string>();
@@ -21,7 +23,10 @@ beforeEach(() => {
   });
   resetKeepFileCache();
 });
-afterEach(() => vi.unstubAllGlobals());
+afterEach(() => {
+  vi.useRealTimers();
+  vi.unstubAllGlobals();
+});
 
 describe("the wallets whose keep-the-file line was read", () => {
   it("are kept across a restart until the wallet goes", () => {
@@ -33,6 +38,17 @@ describe("the wallets whose keep-the-file line was read", () => {
     expect(stored()).toEqual([B]);
     forgetWalletLocalState(B);
     expect(localStorage.getItem(KEY)).toBeNull();
+  });
+
+  it("count no more for a wallet added again since, though nothing noticed that the first one went", () => {
+    vi.useFakeTimers({ now: 1_000_900 });
+    expect(wasRead(null)).toBe(false);
+    noteKeepFileRead([A]);
+    expect([null, 900, 1000].map(wasRead)).toEqual([true, true, true]);
+    expect(wasRead(1001)).toBe(false);
+    // Closed while the clock says a time before the wallet was added.
+    noteKeepFileRead([A], 1001);
+    expect(wasRead(1001)).toBe(true);
   });
 
   it("a damaged entry reads as none", () => {

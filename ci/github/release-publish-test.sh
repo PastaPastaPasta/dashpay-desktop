@@ -1285,12 +1285,12 @@ check "changes: nothing without an earlier tag" 'changes v1.0.0 && [[ ! -s "$wor
 for i in $(seq 160); do ch_commit "fix: number $i"; done; ch_tag v1.0.1-rc.4 6
 check "changes: 150 lines at most, and the rest counted" \
   'changes v1.0.1-rc.4 && [[ $(grep -c "^- fix" "$work/changes.out") -eq 150 ]] && grep -qxF -- "- and 10 more" "$work/changes.out"'
-ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f &#64;h \g (#7)'; ch_commit $'fix(y): cr\r~~~\r# h (#8)'; ch_tag v1.0.1-rc.5 7
+ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f &#64;h \g *i* _j_ ~~k~~ $l$ (#7)'; ch_commit $'fix(y): cr\r~~~\r# h (#8)'; ch_tag v1.0.1-rc.5 7
 cat > "$work/changes-odd" <<'ODD'
-- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @<!-- -->f \&#64;h \\g (#7)
-- fix(y): cr ~~~ # h (#8)
+- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @&#8203;f &amp;#64;h \\g \*i\* \_j\_ \~\~k\~\~ &#8203;$&#8203;l&#8203;$&#8203; (#7)
+- fix(y): cr \~\~\~ # h (#8)
 ODD
-check "changes: a title makes no link, image, tag, code, mention or second line" \
+check "changes: a title makes no link, image, tag, code, emphasis, math, mention or second line" \
   'changes v1.0.1-rc.5 && grep "^- " "$work/changes.out" | cmp - "$work/changes-odd"'
 page() ( # page <limit>: a candidate's page of a list, notes and a phone section
   tag=v1.0.1-rc.2 under_test=0 body_limit=$1
