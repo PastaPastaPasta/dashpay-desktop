@@ -1026,6 +1026,7 @@ select.verbatim,
 
 .form-problem {
   color: var(--dw-role-danger);
+  overflow-wrap: anywhere;
 }
 
 .tabs {
@@ -1250,6 +1251,24 @@ select.verbatim,
 
 .add-contact-identity,
 .add-contact-link-text {
+  overflow-wrap: anywhere;
+}
+
+.settings-wipe-trezors > :is(p, ul) {
+  margin: 0;
+}
+
+.settings-wipe-trezors > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.settings-wipe-trezors li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-m);
+  margin-top: var(--dw-space-xs);
   overflow-wrap: anywhere;
 }
 
@@ -6338,7 +6357,9 @@ select.verbatim,
 }
 
 .onboarding-text,
-.sheet-text {
+.sheet-text,
+.recovery-of,
+.recovery-keys {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
@@ -6455,6 +6476,10 @@ select.verbatim,
   background: var(--dw-role-field-fill);
   border-radius: var(--dw-radius-standard);
   font-size: var(--dw-type-body-size);
+}
+
+.trezor-account-by .segment {
+  flex: 1;
 }
 
 .sheet-small:has(.trezor-pin) {

@@ -43,7 +43,7 @@ function render(element: ReactElement): string {
   return renderToStaticMarkup(createElement(QueryClientProvider, { client }, createElement(BackendContext.Provider, { value: backend }, element)));
 }
 
-const row = { walletId: "a".repeat(64), name: SPOOF, customName: SPOOF, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, hasMnemonic: true, legacyIssued: false };
+const row = { walletId: "a".repeat(64), name: SPOOF, customName: SPOOF, dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, trezorPath: null, hasMnemonic: true, legacyIssued: false };
 
 describe("a wallet name with bidi controls", () => {
   it("sits in an isolated element in the Remove wallet question", () => {
@@ -56,6 +56,6 @@ describe("a wallet name with bidi controls", () => {
 
   it("sits in an isolated element in the Recovery phrase dialog", () => {
     const html = render(createElement(RecoveryPhraseSheet, { walletId: null, onClose: () => {} }));
-    expect(html).toContain(`<p class="sheet-text"><bdi>${SPOOF}</bdi></p>`);
+    expect(html).toContain(`<p class="recovery-of" data-testid="recovery-of"><bdi>${SPOOF}</bdi></p>`);
   });
 });

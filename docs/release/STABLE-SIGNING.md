@@ -24,10 +24,10 @@ update manifest with the backup key, for a release that pins a new release key (
   skip it.
 - `main` changes only through a pull request, and a change to the signing, updater or build files needs the approval of
   the same second account ([`CODEOWNERS`](../../.github/CODEOWNERS)).
-- Before anyone is asked, `ci/release/stable-gate.sh` must pass without a secret in reach, and it runs again right before
-  the key is used. It needs a published candidate
-  of the same commit that has been out for 48 hours, green CI and Nightly runs on that commit, the green Release run of
-  the tag, and no open issue labelled `release-blocker` or `release-hold`.
+- `ci/release/stable-gate.sh` must pass in a step before the key is imported. It needs green CI and Nightly runs on the
+  commit, the green Release run of the tag, and no open issue labelled `release-blocker` or `release-hold`. On the way
+  through a candidate it also needs a published candidate of the same commit that has been out for 48 hours, and then it
+  runs once more before anyone is asked. On the way through a pre-release the version must be newer than Latest.
 - The signing job checks the build attestations, the macOS signature and the Windows publisher before it imports the key.
   It builds nothing and cannot write to the repository.
 - `release-publish-signed.yml` checks every signature again, against the identities pinned at the tag.
@@ -36,7 +36,8 @@ update manifest with the backup key, for a release that pins a new release key (
 daily [settings check](../../.github/workflows/settings-drift.yml) reports such a change, but only afterwards. Agents
 should work with accounts that cannot administer this repository.
 
-**To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed.
+**To hold a release**, open an issue labelled `release-hold`. Signing is refused until it is closed, and so is making a
+pre-release Latest.
 
 ## What the approver checks
 
@@ -47,18 +48,110 @@ only when all of these hold, and otherwise rejects the run and says why:
 2. The signing files have changed since the last stable release only through pull requests it can account for:
    `git log <last stable tag>..<the run's commit> -- .github/workflows ci/release ci/github scripts docs/release/*.asc
    docs/release/signing-identities.json`.
-3. The run's summary names the tag, commit and candidate that were announced, and `stable-gate.sh` passes from its own
-   checkout.
-4. The tag is annotated and signed by a known key: `git verify-tag vX.Y.Z`.
+3. The tag, the commit and, if there is one, the candidate are the ones that were announced, and `stable-gate.sh` passes
+   from its own checkout. A run called "Sign vX.Y.Z at <commit> for a pre-release, …" has no summary before the approval, only
+   its title:
+   - The title's commit is the announced one and the one the tag names (`git fetch --force origin tag vX.Y.Z`, then
+     `git rev-parse "vX.Y.Z^{commit}"`). The job signs no other, even if the tag moves later. Run the gate with
+     `--route prerelease --sha <that commit>`.
+   - The title also names the build and the Windows signature's commit. They are the ones that were announced. The job
+     checks them itself: the build's attestations, and the signature against the pinned publisher.
+   - Nobody has tested the app from these files yet, and this is the last decision of the second account. After it, the
+     gate for Latest decides by the app tests alone. So if something about the version should wait, reject the run or open
+     a `release-hold` now.
+4. The tag is annotated and signed by a known key: `git fetch --force origin tag vX.Y.Z`, then `git verify-tag vX.Y.Z`.
+   On a machine that does not know the key, GitHub's answer counts if the tag's page also shows our account as the
+   tagger: "Verified" there, or `gh api repos/dashpay/dashpay-desktop/git/tags/$(git rev-parse vX.Y.Z) --jq
+   .verification.verified`. Without `--force`, git keeps an older copy of a tag that has moved.
 5. An expedite reason, if there is one, is true.
-6. The summary's Nightly row, if there is one, is accounted for: open every earlier run it names and know why each was not
-   green.
+6. If the gate names earlier Nightly runs that were not green, they are accounted for: open each and know why.
 7. If the tag's Release run warns that a Linux bundle ships a library the third-party license notice does not cover, you
    know which library it is and that its license allows shipping it, and an issue to cover it before the next release is
    open (`docs/third-party-licenses.md`). The warning is an annotation on the job "Linux AppImage and .deb", not a red
    step.
 
-## Cut a stable release
+## Ship a version: a pre-release, its tests, then Latest
+
+A version is built once. It is published as a pre-release, those exact files are tested, and then the same release becomes
+Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that testers should try first.
+
+1. **Choose a commit** of `main` with final notes (`docs/release/X.Y.Z-notes.md`), and **tag** it `vX.Y.Z` with a signed,
+   annotated tag. `release.yml` builds. Meanwhile run what the commit still lacks:
+   `gh workflow run ci.yml --ref vX.Y.Z`, and the same for `nightly.yml`.
+2. **Sign Windows** as in step 3 of the next section. Whoever or whatever makes this signature, all that the following
+   steps take is a commit on `detached-sigs/<tag>` that holds it (`WIN`), and they check it against the pinned publisher.
+   So the hardware key can be replaced by a signing service without a change to them.
+3. **Sign the release.** The approver's list is above.
+
+   ```sh
+   gh workflow run release-sign-stable.yml -R "$R" --ref main -f tag="$TAG" -f release_run_id="$RUN" -f windows_sig_ref="$WIN" -f route=prerelease -f tag_sha="$SHA"
+   ```
+
+4. **Publish the pre-release** with that run's ID. There is no rehearsal: every check that can refuse runs before
+   anything is attested or written. If the run stops half way, dispatch it again and it continues.
+
+   ```sh
+   gh workflow run release-publish-signed.yml -R "$R" --ref "$TAG" -f tag="$TAG" -f release_run_id="$RUN" -f sign_run_id="$SIGN_RUN"
+   ```
+
+   The page then says at the top that the version is under test. Installed copies read only the Latest release, so they
+   are not offered it.
+5. **Test those files.** `ci/release/promotion-gate.sh --tag "$TAG" --repo "$R"` says what is missing and prints the
+   command for each installed-app run (macOS, Windows, Linux). A run counts only for the checksum of `SHA256SUMS` in its
+   title. Anybody can run the gate: it only reads. While there is no stable update to find (nothing is Latest, or its
+   update manifest is missing or expired; `ci/github/stable-feed.sh` says so), the app tests accept that the app finds
+   nothing published. They then cannot tell a build with a wrong update address from a right one, so check by hand
+   that the next version after that one is offered.
+6. **Promote it**, from an up-to-date checkout of `main`: `ci/release/promote.sh "$TAG" --repo "$R"`. It refuses unless
+   the gate passes. Then one call makes the release Latest and replaces the notice on its page by the gate's record: the
+   checksum and every run the decision rests on.
+7. **Verify** as in [`CHECKLIST.md`](CHECKLIST.md) section 7, the update from the version before included: before the
+   promotion no installed copy can be offered it, so the app tests cannot cover that.
+
+**Never by hand on GitHub:** do not publish, finish or edit the draft or the pre-release, and do not press "Set as the
+latest release". A draft continues by dispatching step 4 again. A version that somebody made Latest by hand never passed
+its gate; `promote.sh` says so, and the way out is to take it back.
+
+**A day's wait when the wallet's data changed.** If a stored format changed since the Latest version, or since one that
+was taken back after it and may still be installed, the gate wants 24 hours as a pre-release, because users may not be
+able to go back. `ci/release/stored-formats.sh` decides, by the migrations, version constants and stored types listed in
+`ci/release/stored-formats.txt`, in both versions and on `main`. Where these lists disagree, the strictest entry counts,
+and the script prints which one. The Rust lint job fails when a version constant, or a type inside a listed one, is
+missing from the list. It does not see a type that is stored without being listed, a changed encoding whose version
+nobody raised, nor changes to `shielded.sqlite`, whose tables the pinned library changes without a version.
+
+**A version that fails its tests** is never promoted, and its number is used up: ship the fix as the next one. Say so on
+its page with the command below.
+
+**Taking a version back**, before or after it became Latest:
+
+```sh
+ci/release/promote.sh --take-back "$TAG" --reason "What is wrong, for users" --repo "$R"
+```
+
+It is a pre-release again with a warning at the top of its page and "(taken back)" in its title, and the newest version
+that is still out is Latest. If there is none, nothing is Latest until the next one, and installed copies say that no
+update information is published. A version whose page or title says that it is under test or taken back never counts as
+out, even if somebody made it a full release by hand; the script names it. An app that is open and has already found the
+bad version still offers it until it checks again. The version can never be promoted again. Copies that already updated
+stay on it until the next version.
+
+**Two people at the same time.** The script asks for holds and for a newer version once more right before it writes, and
+looks at Latest again afterwards. If Latest changed while the gate ran, it asks to be run again, because the formats
+were compared with the version before. If that happened in the moment between the last check and the write, it finds out
+right after the write, makes the version a pre-release under test again, and asks the same. (Only the call that wrote
+does this: if it was cut off right after the write, calling it again does not compare the formats once more.) A version
+that is taken back while somebody promotes it stays taken back: a promotion never writes the title, finds the word there
+in the answer to its own write, and takes the version back again. Until then, for a moment, it is Latest: GitHub has no
+way to make both in one step. If an older version won all the same, it puts the newest one back. If Latest is ever older
+than it should be, run `ci/release/promote.sh` for the newest released version again.
+
+**What this does not stop.** Every account that may edit releases can press the same button on GitHub. No script or
+workflow here does, except on the older way below: there `release-publish-signed.yml` publishes straight to Latest.
+
+## The older way: from a candidate straight to Latest
+
+It stays until a version has shipped the way above.
 
 `TAG` is `vX.Y.Z`, on the exact commit of a published candidate.
 

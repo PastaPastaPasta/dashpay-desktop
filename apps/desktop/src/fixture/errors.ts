@@ -81,6 +81,7 @@ const refusedScreen = (folder: string, cause: string, detail: Detail, wayOut: Wa
 type Samples = { [K in ErrorData["kind"]]: { code: AppError["code"]; data: Extract<ErrorData, { kind: K }> } };
 
 const SAMPLES: Samples = {
+  lockGate: { code: "vault.locked", data: { kind: "lockGate" } },
   notDispatched: { code: "storage", data: { kind: "notDispatched" } },
   hardware: { code: "hardware", data: { kind: "hardware", reason: "mismatch" } },
   dexSellLimit: { code: "invalid_argument", data: { kind: "dexSellLimit", duffs: 200_000, minimum: true } },

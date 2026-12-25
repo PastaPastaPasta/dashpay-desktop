@@ -1209,6 +1209,88 @@ fn fail(message: &'static str) -> AppError {
     AppError::invalid_argument(message)
 }
 
+/// A company's refusal: `message` is the app's sentence, `said` the
+/// company's own, kept apart so nothing takes it for the app's.
+fn declined(message: &'static str, said: Option<String>) -> AppError {
+    let mut error = fail(message);
+    error.data = said.map(|reason| ErrorData::Reason { reason });
+    error
+}
+
+/// What a company says of its refusal, for the app to quote; `None` when it
+/// is nothing a person can use: a code, an HTTP or server phrase, raw data
+/// or anything that looks like a token, a card code or an email address.
+fn company_words(raw: &str) -> Option<String> {
+    const MAX_CHARS: usize = 160;
+    // A company's answer may be megabytes long.
+    const MAX_READ: usize = 4_000;
+    const NOTHING: [&str; 5] = ["", "internal", "internal server", "unknown", "failed"];
+    let spaced: String = raw.chars().take(MAX_READ).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one_line = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The app sets it in quotation marks, which it must not close.
+    let plain = dw_uri::text::strip_display_controls(&one_line, None)?
+        .replace(['"', '“', '”', '„', '«', '»', '「', '」', '『', '』'], "'");
+    let words: Vec<&str> = plain.split(' ').map(|w| w.trim_matches(|c: char| c.is_ascii_punctuation())).collect();
+
+    let coded = |w: &str| {
+        let (letter, digit) = (|c: char| c.is_ascii_alphabetic(), |c: char| c.is_ascii_digit());
+        w.len() > 40
+            || w.contains(['@', '_'])
+            || (w.len() > 11 && w.contains(letter) && w.contains(digit))
+            || (w.len() > 11 && w.contains(letter) && !w.contains(|c: char| c.is_ascii_lowercase()))
+            || w.matches('.').count() > 2
+    };
+    let tag = plain.split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!'));
+    // A link, or a bare host name, would read as a place to pay.
+    let host = |w: &str| {
+        let labels: Vec<&str> = w.split(['/', ':', '?', '#']).next().unwrap_or_default().split('.').collect();
+        labels.len() > 1
+            && labels.iter().all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'))
+            && labels.last().is_some_and(|top| top.chars().count() > 1 && top.chars().all(char::is_alphabetic))
+    };
+    // Each run of ASCII by itself: text in another script may touch it.
+    let runs = plain
+        .split(|c: char| !c.is_ascii() || c == ' ')
+        .map(|run| run.trim_matches(|c: char| c.is_ascii_punctuation()));
+    let raw_data = tag
+        || plain.contains("://")
+        || plain.contains(['{', '}', '|', '\\', '`'])
+        || plain.starts_with('[')
+        || words.iter().any(|w| w.to_lowercase().starts_with("www.") || host(w))
+        || runs.clone().any(|run| coded(run) || host(run));
+
+    let lower = plain.to_lowercase();
+    let not_letter = |c: char| !c.is_alphabetic();
+    let bare = ["mcp", "error", "http", "error"].iter().fold(lower.trim_matches(not_letter), |text, name| {
+        text.strip_prefix(name).unwrap_or(text).trim_matches(not_letter)
+    });
+    let bare = bare.strip_suffix("error").unwrap_or(bare).trim_matches(not_letter);
+    let server = NOTHING.contains(&bare)
+        || lower.starts_with("mcp ")
+        || lower.contains("status code")
+        || (400..600)
+            .filter_map(|code| reqwest::StatusCode::from_u16(code).ok()?.canonical_reason())
+            .any(|phrase| bare == phrase.to_lowercase());
+
+    let word = |w: &&&str| w.chars().count() > 1 && w.chars().all(|c| c.is_alphabetic() || c == '\'' || c == '-');
+    // "Expired", "Minimum: 5": one word, written as a sentence begins. "ErrExpired" is a code.
+    let sentence = |w: &&str| {
+        let mut letters = w.chars();
+        letters.next().is_some_and(char::is_uppercase) && letters.clone().count() > 3 && letters.all(char::is_lowercase)
+    };
+    // Scripts without spaces make one long word.
+    let unspaced = plain.chars().filter(|c| !c.is_ascii() && c.is_alphabetic()).count() > 3;
+    if raw_data || server || !(unspaced || words.iter().filter(word).count() > 1 || words.iter().any(sentence)) {
+        return None;
+    }
+    if plain.chars().count() <= MAX_CHARS {
+        return Some(plain);
+    }
+    let cut: String = plain.chars().take(MAX_CHARS).collect();
+    let end = cut.rfind(' ').filter(|end| *end > cut.len() / 2).unwrap_or(cut.len());
+    Some(format!("{}…", cut[..end].trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' ')))
+}
+
 fn now() -> u64 {
     SystemTime::now()
         .duration_since(UNIX_EPOCH)

@@ -250,6 +250,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "dispatchStatus",
   "checkMnemonic",
   "recoverWithMnemonic",
+  // The wallets' ids and names: Forgot passphrase's choice, and the wallet a tapped notification names.
+  "walletNames",
   "takeLinks",
   "shellSync",
   "openReleasesPage",
@@ -260,6 +262,8 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
   "bitrefillGiftCardCancelSignIn",
   // A phone's copy of a file it picked may hold keys: a lock ends its import, and the copy goes.
   "forgetPickedFile",
+  // The sheet that showed a recovery phrase closes with the lock: dw-app forgets its unanswered check too.
+  "dropPhraseCheck",
   "quitApp",
   "restartApp",
   "openProjectLink",
@@ -280,10 +284,10 @@ export const LOCKED_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>([
 /** The backend's own members that ask the engine nothing. */
 const NOT_COMMANDS: ReadonlySet<string> = new Set<keyof IpcBackend>(["onEvent", "onShellEvent", "now"]);
 
-const LOCKED: AppError = { code: "vault.locked", message: "The wallet is locked.", data: null };
+const LOCKED: AppError = { code: "vault.locked", message: "The wallet is locked.", data: { kind: "lockGate" } };
 
-/** A command `guardWhileLocked` refused: the engine was never asked. */
-export const refusedWhileLocked = (e: unknown): boolean => e === LOCKED;
+/** A command the lock gate refused, here or in dw-app (`locked.rs`): it never ran. */
+export const refusedWhileLocked = (e: unknown): boolean => (e as Partial<AppError> | null)?.data?.kind === "lockGate";
 
 const UNGUARDED = Symbol("unguarded");
 
@@ -311,15 +315,13 @@ export function startSpvPastLock(backend: Pick<Backend, "startSpv">): Promise<nu
 
 /** The ids of the wallets this network holds, also while locked (a tapped notification, which
  * opens behind the lock screen). */
-export async function walletIdsPastLock(backend: Backend): Promise<string[]> {
-  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
-  return (await unguarded.listWallets()).map((w) => w.walletId);
+export async function walletIdsPastLock(backend: Pick<Backend, "walletNames">): Promise<string[]> {
+  return (await backend.walletNames()).map((w) => w.walletId);
 }
 
 /** The wallets Forgot passphrase can name while locked: their ids and names, nothing else. */
-export async function walletNamesForRecovery(backend: Backend): Promise<{ walletId: string; name: string }[]> {
-  const unguarded = ((backend as unknown as Record<symbol, Backend | undefined>)[UNGUARDED] ?? backend) as Backend;
-  return (await unguarded.listWallets()).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w) }));
+export async function walletNamesForRecovery(backend: Pick<Backend, "walletNames">): Promise<{ walletId: string; name: string }[]> {
+  return (await backend.walletNames()).map((w) => ({ walletId: w.walletId, name: walletDisplayName(w) }));
 }
 
 /** Tests: the gate as at start, or open (`closedNow` false). */

@@ -238,6 +238,7 @@ fn a_lost_or_damaged_key_is_reported_and_unlocks_nothing() {
 fn a_damaged_index_is_a_lost_key_not_a_passphrase_wallet() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
+    demo.behind_lock_gate();
     std::fs::write(data_dir(&demo).join("device-unlock.json"), b"{not json").unwrap();
     let status = demo.ok("device_unlock_status", json!({}));
     assert_eq!(status["protected"], true, "{status}");
@@ -359,6 +360,7 @@ fn a_cancelled_add_passphrase_changes_nothing() {
 fn a_typed_passphrase_is_refused_without_counting_an_attempt() {
     let store = FakeStore::new();
     let (demo, wallet, _) = protected(&store);
+    demo.behind_lock_gate();
     for (cmd, args) in [
         ("unlock", json!({ "passphrase": "guess" })),
         ("unlock_mixing_only", json!({ "passphrase": "guess" })),
@@ -551,6 +553,7 @@ fn a_recovery_over_an_unreadable_index_that_fails_puts_it_back() {
 fn a_recovery_write_that_may_have_landed_holds_the_next_one() {
     let store = FakeStore::new();
     let (demo, wallet, phrase) = protected(&store);
+    demo.behind_lock_gate();
     let args = json!({
         "walletId": wallet,
         "mnemonic": phrase,
@@ -594,6 +597,7 @@ fn a_key_state_that_cannot_be_read_still_offers_the_prompt() {
 fn the_console_takes_no_typed_passphrase_for_a_device_protected_wallet() {
     let store = FakeStore::new();
     let (demo, wallet, _) = protected(&store);
+    demo.behind_lock_gate();
     for line in [
         r#"walletpassphrase guess 60"#,
         r#"walletpassphrase("guess", 60)"#,
@@ -965,6 +969,7 @@ fn a_key_that_opens_no_slot_b_turns_biometric_unlock_off() {
 fn turning_biometric_unlock_off_removes_slot_b_and_its_key() {
     let store = FakeStore::new();
     let (demo, _, _) = biometric(&store);
+    demo.behind_lock_gate();
     let status = demo.ok("remove_biometric_unlock", json!({}));
     assert_eq!(status["biometricUnlock"], false, "{status}");
     assert_biometric_off(&demo, &store);
@@ -1235,6 +1240,35 @@ fn a_pin_replaces_a_lost_device_key_while_the_wallet_is_open() {
     assert_eq!(unlocked["state"], "unlocked", "{unlocked}");
 }
 
+/// The key went with the phone's lock: the open wallet shows the phrase nobody wrote down, once
+/// written down it counts, and a PIN still takes the lost key's place.
+#[test]
+fn a_phrase_is_written_down_once_the_device_key_is_lost_while_the_wallet_is_open() {
+    let store = FakeStore::new();
+    let (demo, wallet, mnemonic) = protected(&store);
+    unlock_device(&demo).unwrap();
+    let show = json!({ "walletId": wallet, "prompt": prompt() });
+    demo.err("reveal_lost_phrase", show.clone(), "app.pin_required");
+    store.remove_screen_lock();
+    let revealed = demo.ok("reveal_lost_phrase", show);
+    assert_eq!(revealed["phrase"], json!(mnemonic));
+    let words: Vec<&str> = mnemonic.split(' ').collect();
+    let answers: Vec<&str> = (revealed["check"]["positions"].as_array().unwrap().iter())
+        .map(|p| words[p.as_u64().unwrap() as usize])
+        .collect();
+    let saved = demo.ok(
+        "confirm_phrase_backup",
+        json!({ "ticket": revealed["check"]["ticket"], "words": answers }),
+    );
+    assert_eq!(saved, json!(true));
+    let status = demo.ok("device_unlock_status", json!({}));
+    assert_eq!(status["newPinDue"], json!(true), "{status}");
+    demo.ok(
+        "replace_lost_pin",
+        json!({ "newPin": "4829", "prompt": prompt() }),
+    );
+}
+
 /// The app's credential markers: public text that stands for a prompt, never a passphrase.
 const MARKERS: [&str; 3] = [
     "\u{0}dw:device-lock",
@@ -1298,6 +1332,7 @@ fn change_passphrase_refuses_a_credential_marker_before_the_old_passphrase_count
 fn add_passphrase_refuses_a_credential_marker_before_the_prompt() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
+    demo.behind_lock_gate();
     let prompts = store.prompt_count();
     demo.err(
         "add_passphrase",
@@ -1403,6 +1438,7 @@ fn a_marked_device_slot_whose_key_was_invalidated_takes_the_typed_passphrase() {
 fn a_marked_device_slot_with_its_key_stays_device_protected() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
+    demo.behind_lock_gate();
     let mut marked = index(&demo).expect("index");
     marked["superseding"] = json!(true);
     std::fs::write(
@@ -1428,6 +1464,7 @@ fn a_marked_device_slot_with_its_key_stays_device_protected() {
 fn add_passphrase_waits_for_a_recovery_write_that_may_have_landed() {
     let store = FakeStore::new();
     let (demo, wallet, phrase) = protected(&store);
+    demo.behind_lock_gate();
     let args = json!({
         "walletId": wallet,
         "mnemonic": phrase,
@@ -1504,6 +1541,7 @@ fn a_typed_unlock_of_an_unmarked_wallet_waits_on_no_other_command() {
 fn a_mark_invalidated_before_its_reseal_counts_guesses_keeps_its_slot_and_restores() {
     let store = FakeStore::new();
     let (demo, wallet, phrase) = protected(&store);
+    demo.behind_lock_gate();
     let mut marked = index(&demo).expect("index");
     let label = marked["slot"].as_str().expect("slot").to_owned();
     marked["superseding"] = json!(true);
@@ -1569,6 +1607,7 @@ fn unlock_mixing_only_and_unlock_for_remove_a_keyless_mark_too() {
     ] {
         let store = FakeStore::new();
         let demo = keyless_marked(&store);
+        demo.behind_lock_gate();
         demo.ok(cmd, args);
         assert!(index(&demo).is_none(), "{cmd}: the stale index is removed");
         assert!(store.entries.lock().unwrap().is_empty(), "{cmd}");
@@ -1582,6 +1621,7 @@ fn unlock_mixing_only_and_unlock_for_remove_a_keyless_mark_too() {
 fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
     let store = FakeStore::new();
     let demo = keyless_marked(&store);
+    demo.behind_lock_gate();
     let handle = demo.handle().clone();
     let (held_tx, held_rx) = std::sync::mpsc::channel();
     let holder = std::thread::spawn(move || {
@@ -1616,6 +1656,7 @@ fn unlock_for_relocks_on_time_while_removing_a_stale_index_waits() {
 fn add_passphrase_refuses_unfinished_recovery_before_prompt() {
     let store = FakeStore::new();
     let (demo, _, _) = protected(&store);
+    demo.behind_lock_gate();
     let current = index(&demo).expect("device index");
     let pending = json!({
         "version": 1,

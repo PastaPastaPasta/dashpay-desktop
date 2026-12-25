@@ -714,6 +714,8 @@ The words come from the renderer's catalog: `app/shellTexts.ts` sends them
 `{amount}` and `{who}` left for the shell (the amount's decimal mark is "."
 in every language, as in the app). The shell holds no copy of its own and
 posts nothing before the texts arrive.
+They also name the notifications' category in Android's settings, which the
+plugin calls "Default" at every start (`name_channel` in `shell/mobile.rs`).
 
 A tap opens what the notification is about: the payment's details or the
 contact, in its wallet (`ShellEvent::Open`, `openTarget` in

@@ -277,6 +277,8 @@ export function restarted(world: World): World {
   world.coinjoin.mixers = {};
   // The store upgrade's notice is one start's: the next start is past the between state.
   world.upgradeNotice = undefined;
+  if (world.phraseBackupsSaved) world.phraseBackups = world.phraseBackupsSaved;
+  world.phraseBackupsSaved = undefined;
   return world;
 }
 

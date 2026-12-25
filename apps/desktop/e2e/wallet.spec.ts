@@ -550,6 +550,29 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("coin-insufficient")).toBeHidden();
   });
 
+  test("coin control: the list counts the addresses entered, and gives the form's own reason", async ({ page }) => {
+    const script = "8f4crgYfsFrfFZzRsDBwfrfavQKu58svt9";
+    await open(page);
+    await fillPayment(page, script, "0.1");
+    await openPaySection(page, "pay-more-options");
+    await page.getByTestId("change-custom").check();
+    await page.getByTestId("change-address").fill(script);
+    await page.getByTestId("coin-choice-selected").check();
+    await page.getByTestId("coin-table").locator("tbody tr").filter({ hasText: "0.19698287" }).locator("input").check();
+    await expect(page.getByTestId("coin-summary")).toContainText("0.000222");
+    await expect(page.getByTestId("coin-insufficient")).toBeHidden();
+    await page.getByTestId("coins-done").click();
+    await expect(page.getByTestId("pay-fee-line")).toContainText(/0\.0002\s*tDASH/);
+    // The recipient pays the fee, and gets less than the network takes.
+    await page.getByTestId("pay-amount").fill("0.0002");
+    await page.getByTestId("pay-subtract-fee").check();
+    const reason = "The amount is too small to pay its share of the fee.";
+    await expect(page.locator(".field-error", { hasText: reason })).toBeVisible();
+    await page.getByTestId("coin-choose").click();
+    await expect(page.getByTestId("coin-insufficient")).toHaveText(reason);
+    await expect(page.getByTestId("coin-insufficient")).toBeVisible();
+  });
+
   test("a fully mixed payment refused as an absurd fee offers Subtract fee (MX-FEE)", async ({ page }) => {
     await open(page);
     // Re-smoke 2 §3c: two fully mixed 0.100001 coins; 0.1 without Subtract fee leaves 0.100002 as fee.

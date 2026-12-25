@@ -23,6 +23,7 @@
     "allow-authorize-set",
     "allow-revoke-grant",
     "allow-reveal-mnemonic",
+    "allow-reveal-lost-phrase",
     "allow-phrase-backups",
     "allow-check-new-phrase",
     "allow-confirm-phrase-backup",

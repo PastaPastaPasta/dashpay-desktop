@@ -103,8 +103,8 @@ describe("a refused abandon", () => {
     );
   });
 
-  it("keeps the engine's text for a Resend refused while the wallet catches up", () => {
-    expect(actionProblem({ code: "rescan_in_progress", message: "a rescan is in progress", data: null }, "resend")).toBe("a rescan is in progress");
+  it("says why a Resend is refused while the wallet catches up", () => {
+    expect(actionProblem({ code: "rescan_in_progress", message: "a rescan is in progress", data: null }, "resend")).toBe("The wallet is catching up with the network. Try again once it has finished.");
   });
 
   it("says why a payment with a locked or confirmed later payment can't be abandoned, from the catalog", () => {
@@ -130,8 +130,8 @@ describe("a refused abandon", () => {
     );
   });
 
-  it("gives any other refusal the engine's message", () => {
-    expect(actionProblem(refused("instantLocked", "transaction action refused: InstantLocked"), "abandon")).toBe("transaction action refused: InstantLocked");
+  it("never shows any other refusal's engine text", () => {
+    expect(actionProblem(refused("instantLocked", "transaction action refused: InstantLocked"), "abandon")).toBe("This can't be done with this transaction now.");
   });
 });
 

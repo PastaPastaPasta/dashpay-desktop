@@ -579,7 +579,7 @@ commands! {
     fn close_network(state) -> bool {
         // No session yet, including while the engine is still starting:
         // `false`, without waiting out the build.
-        let mut slot = state.session_slot().await;
+        let mut slot = state.judged_session_slot().await?;
         let Some(network) = slot.as_ref().map(|s| s.network().clone()) else {
             state.walletconnect.on_network_closed().await;
             return Ok(false);

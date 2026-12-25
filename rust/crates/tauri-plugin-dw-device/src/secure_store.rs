@@ -110,6 +110,12 @@ struct DeleteReply {
     deleted: bool,
 }
 
+#[cfg(mobile)]
+#[derive(Serialize)]
+struct ConfirmArgs<'a> {
+    prompt: &'a Prompt<'a>,
+}
+
 #[derive(Serialize)]
 struct ProbeArgs<'a> {
     label: &'a str,
@@ -123,6 +129,7 @@ struct ProbeReply {
 
 /// A reply with nothing in it: iOS's `invoke.resolve()` with no data arrives
 /// as `null`, which a struct refuses.
+#[cfg(any(mobile, test))]
 type Done = serde::de::IgnoredAny;
 
 /// Maps a native rejection's code to a [`StoreError`].
@@ -171,10 +178,10 @@ impl<R: Runtime> SecureStore<R> {
             )));
         }
         let request = transfer::offer(secret);
-        let result = self.prompted::<Done>("put", label, request, prompt, timeout);
+        let result = self.secret_call("put", label, request, prompt, timeout);
         // Not taken (refused before the prompt, cancelled): zeroed here.
         drop(transfer::finish(request));
-        result.map(|_| ())
+        result
     }
 
     /// The secret of `label`, after the prompt.
@@ -185,10 +192,22 @@ impl<R: Runtime> SecureStore<R> {
         timeout: Duration,
     ) -> Result<Zeroizing<Vec<u8>>, StoreError> {
         let request = transfer::expect();
-        let result = self.prompted::<Done>("get", label, request, prompt, timeout);
+        let result = self.secret_call("get", label, request, prompt, timeout);
         let secret = transfer::finish(request);
         result?;
         secret.ok_or_else(|| StoreError::Failed("the native side delivered no secret".into()))
+    }
+
+    /// The device's biometrics or screen lock, for a yes alone: no key is made and nothing is
+    /// stored, so it also asks on a full disk.
+    #[cfg(mobile)]
+    pub fn confirm(&self, prompt: &Prompt<'_>, timeout: Duration) -> Result<(), StoreError> {
+        self.prompted("confirm", ConfirmArgs { prompt }, timeout, || {})
+    }
+
+    #[cfg(not(mobile))]
+    pub fn confirm(&self, _prompt: &Prompt<'_>, _timeout: Duration) -> Result<(), StoreError> {
+        Err(StoreError::Unavailable("notSupported".into()))
     }
 
     /// Deletes the entry and its key. `false` when there was none.
@@ -225,28 +244,39 @@ impl<R: Runtime> SecureStore<R> {
         Err(StoreError::Unavailable("notSupported".into()))
     }
 
-    /// A call that shows the prompt, closed after `timeout`.
+    /// `put` or `get`: a secret a prompt releases after `timeout` finds no
+    /// request and is zeroed on the native side.
     #[cfg(mobile)]
-    fn prompted<T: serde::de::DeserializeOwned>(
+    fn secret_call(
         &self,
         method: &str,
         label: &str,
         request: u64,
         prompt: &Prompt<'_>,
         timeout: Duration,
-    ) -> Result<T, StoreError> {
+    ) -> Result<(), StoreError> {
         let args = SecretArgs {
             label,
             request,
             prompt,
         };
-        let call = self.handle.run_mobile_plugin_async::<T>(method, args);
+        self.prompted(method, args, timeout, || drop(transfer::finish(request)))
+    }
+
+    /// A call that shows the prompt, closed after `timeout`; `closing` runs before that.
+    #[cfg(mobile)]
+    fn prompted(
+        &self,
+        method: &str,
+        args: impl Serialize,
+        timeout: Duration,
+        closing: impl FnOnce(),
+    ) -> Result<(), StoreError> {
+        let call = self.handle.run_mobile_plugin_async::<Done>(method, args);
         match tauri::async_runtime::block_on(async { tokio::time::timeout(timeout, call).await }) {
-            Ok(result) => result.map_err(invoke_error),
+            Ok(result) => result.map(|_| ()).map_err(invoke_error),
             Err(_) => {
-                // Closes the prompt; a secret it releases later finds no
-                // request and is zeroed on the native side.
-                drop(transfer::finish(request));
+                closing();
                 if let Err(e) = self.handle.run_mobile_plugin::<Done>("cancel", ()) {
                     eprintln!("dw-secure-store: the timed-out prompt was not closed: {e}");
                 }
@@ -256,14 +286,14 @@ impl<R: Runtime> SecureStore<R> {
     }
 
     #[cfg(not(mobile))]
-    fn prompted<T: serde::de::DeserializeOwned>(
+    fn secret_call(
         &self,
         _method: &str,
         _label: &str,
         _request: u64,
         _prompt: &Prompt<'_>,
         _timeout: Duration,
-    ) -> Result<T, StoreError> {
+    ) -> Result<(), StoreError> {
         Err(StoreError::Unavailable("notSupported".into()))
     }
 }

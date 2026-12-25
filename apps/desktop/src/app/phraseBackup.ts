@@ -121,6 +121,12 @@ export function phraseNotBackedUp(
   return !!wallet && holdsPhrase(wallet) && facts?.get(wallet.walletId) === "pending";
 }
 
+/** The wallet whose phrase is still to be written down: `preferred` before any other. */
+export function unwrittenPhrase(facts: ReadonlyMap<string, PhraseBackup> | undefined, wallets: readonly WalletSummary[] | undefined, preferred: string | null): string | null {
+  const pending = (wallets ?? []).filter((w) => phraseNotBackedUp(facts, w)).map((w) => w.walletId);
+  return pending.find((id) => id === preferred) ?? pending[0] ?? null;
+}
+
 /** Home's row was put away: a wallet with funds sees it again in a day, an empty one once it holds funds. */
 export function putOffPhraseBackupRow(walletId: string, funded: boolean, nowMs: number) {
   writeRows({ ...readRows(), [walletId]: funded ? { snoozedUntil: nowMs + DAY_MS } : { dismissedEmpty: true } });

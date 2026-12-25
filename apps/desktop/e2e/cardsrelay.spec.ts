@@ -115,7 +115,7 @@ test("a price that got worse since it was shown places no order, and the new one
   await expect(page.getByTestId("gift-summary")).toContainText("$96.00");
   await page.evaluate(() => void (window.__dwFixture!.world.cardsrelayDearerBps = 300));
   await page.getByTestId("gift-quote-submit").click();
-  await expect(page.getByRole("alert")).toContainText("CardsRelay changed this card's price.");
+  await expect(page.getByRole("alert")).toContainText("The price changed. Check the new price before you buy.");
   await expect(page.getByTestId("gift-summary")).toContainText("$99.00");
   await expect(page.getByTestId("gift-order-pane")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").click();

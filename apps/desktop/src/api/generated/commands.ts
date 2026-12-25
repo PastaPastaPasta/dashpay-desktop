@@ -358,6 +358,7 @@ import type {
   WalletFileInfo,
   WalletHistoryGap,
   WalletLoadStatus,
+  WalletName,
   WalletSummary,
   WatchOnlyOptions,
   WithdrawAmount,
@@ -826,12 +827,26 @@ export function checkNewPhrase(phrase: string): Promise<PhraseCheck> {
 }
 
 /**
+ * The phrase of a wallet that is open now and that nothing on the phone
+ * opens again (`newPinDue` in the status), as `revealMnemonic` without
+ * the PIN the phone lost: the phone's own lock is asked each time, right
+ * before, where it has one. Only while that wallet's phrase is not backed
+ * up; otherwise it takes the PIN (`app.pin_required`), or
+ * `app.restore_needed` as for `replaceLostPin`.
+ */
+export function revealLostPhrase(walletId: string, prompt: DevicePrompt): Promise<RevealedMnemonic> {
+  return invoke<RevealedMnemonic>("reveal_lost_phrase", { walletId, prompt });
+}
+
+/**
  * The words at the check's positions. Right: a revealed wallet's phrase
  * is recorded as backed up, a generated one as checked for
- * `importWallet`. A check is used once, right or wrong.
+ * `importWallet`. A check is used once, right or wrong. `false`: the
+ * phrase counts as backed up until the app closes, but the phone could
+ * not save that.
  */
-export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<null> {
-  return invoke<null>("confirm_phrase_backup", { ticket, words });
+export function confirmPhraseBackup(ticket: string, words: Array<string>): Promise<boolean> {
+  return invoke<boolean>("confirm_phrase_backup", { ticket, words });
 }
 
 /**
@@ -1167,6 +1182,14 @@ export function listWallets(): Promise<Array<WalletSummary>> {
 }
 
 /**
+ * The wallets' ids and names, also while the wallet is locked: for Forgot passphrase, and for a
+ * notification that names one.
+ */
+export function walletNames(): Promise<Array<WalletName>> {
+  return invoke<Array<WalletName>>("wallet_names");
+}
+
+/**
  * One registered wallet.
  */
 export function walletInfo(walletId: string): Promise<WalletSummary> {
@@ -1207,8 +1230,11 @@ export function importWallet(mnemonic: string, bip39Passphrase: string | null, o
   return invoke<string>("import_wallet", { mnemonic, bip39Passphrase, options });
 }
 
-export function trezorAccount(operationId: string): Promise<TrezorAccount> {
-  return invoke<TrezorAccount>("trezor_account", { operationId });
+/**
+ * `path` is the account's on the device, such as `m/44'/5'/1'`; `null` the first Dash account's.
+ */
+export function trezorAccount(operationId: string, path: string | null): Promise<TrezorAccount> {
+  return invoke<TrezorAccount>("trezor_account", { operationId, path });
 }
 
 export function trezorPrompt(operationId: string): Promise<TrezorPrompt | null> {
@@ -4026,8 +4052,9 @@ export function devicePageLoaded(): Promise<null> {
 
 /**
  * The renderer's words, in the user's language, for what the shell
- * shows outside the web view: the background notifications and the
- * launcher shortcuts. Sent at start and when the language changes.
+ * shows outside the web view: a phone's background notifications and
+ * launcher shortcuts, a computer's menus and dialogs. Sent at start and
+ * when the language changes.
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });
@@ -5689,6 +5716,7 @@ export type CommandArgs = {
   reveal_mnemonic: { walletId: string; grantId: string };
   phrase_backups: {  };
   check_new_phrase: { phrase: string };
+  reveal_lost_phrase: { walletId: string; prompt: DevicePrompt };
   confirm_phrase_backup: { ticket: string; words: Array<string> };
   drop_phrase_check: { ticket: string };
   adopt_phrase_backups: { later: Array<string> };
@@ -5725,12 +5753,13 @@ export type CommandArgs = {
   generate_mnemonic: { wordCount: number; language: MnemonicLanguageName };
   check_mnemonic: { phrase: string };
   list_wallets: {  };
+  wallet_names: {  };
   wallet_info: { walletId: string };
   balance: { walletId: string };
   wallet_scan_height: { walletId: string };
   create_wallet: { wordCount: number };
   import_wallet: { mnemonic: string; bip39Passphrase: string | null; options: ImportOptions };
-  trezor_account: { operationId: string };
+  trezor_account: { operationId: string; path: string | null };
   trezor_prompt: { operationId: string };
   trezor_cancel: { operationId: string };
   trezor_reply: { operationId: string; promptId: string; answer: string | null; confirmation: string | null };
@@ -6328,7 +6357,8 @@ export type CommandResults = {
   reveal_mnemonic: RevealedMnemonic;
   phrase_backups: Array<PhraseBackupEntry>;
   check_new_phrase: PhraseCheck;
-  confirm_phrase_backup: null;
+  reveal_lost_phrase: RevealedMnemonic;
+  confirm_phrase_backup: boolean;
   drop_phrase_check: null;
   adopt_phrase_backups: Array<PhraseBackupEntry>;
   quick_unlock_provider: string | null;
@@ -6364,6 +6394,7 @@ export type CommandResults = {
   generate_mnemonic: string;
   check_mnemonic: MnemonicCheck;
   list_wallets: Array<WalletSummary>;
+  wallet_names: Array<WalletName>;
   wallet_info: WalletSummary;
   balance: Balances | null;
   wallet_scan_height: number | null;
@@ -6969,6 +7000,7 @@ export const COMMANDS: Record<CommandName, string> = {
   reveal_mnemonic: "vault",
   phrase_backups: "vault",
   check_new_phrase: "vault",
+  reveal_lost_phrase: "vault",
   confirm_phrase_backup: "vault",
   drop_phrase_check: "vault",
   adopt_phrase_backups: "vault",
@@ -7005,6 +7037,7 @@ export const COMMANDS: Record<CommandName, string> = {
   generate_mnemonic: "vault",
   check_mnemonic: "vault",
   list_wallets: "wallets",
+  wallet_names: "wallets",
   wallet_info: "wallets",
   balance: "wallets",
   wallet_scan_height: "wallets",
@@ -7988,4 +8021,89 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "rates.throttled",
   "rates.off",
   "rates.storage",
+];
+
+/** The commands a locked wallet answers (dw-app `locked::ALLOWED` gives each one's reason); it refuses every other. */
+export const LOCKED_COMMANDS: readonly CommandName[] = [
+  "launch_info",
+  "startup_mark",
+  "ui_settings",
+  "set_ui_settings",
+  "open_releases_page",
+  "open_project_link",
+  "quit_app",
+  "restart_app",
+  "open_network",
+  "active_network",
+  "get_network_choice",
+  "switch_network",
+  "restore_available",
+  "request_restore",
+  "keep_current_files",
+  "cancel_restore",
+  "finish_without_platform",
+  "recover_in_fresh_folder",
+  "lock_status",
+  "lock",
+  "auto_lock",
+  "unlock",
+  "unlock_mixing_only",
+  "unlock_with_pin",
+  "unlock_with_device",
+  "unlock_with_biometrics",
+  "quick_unlock_provider",
+  "quick_unlock",
+  "device_unlock_status",
+  "device_unlock_pin_probe",
+  "reset_pin_with_biometric",
+  "wallet_names",
+  "check_mnemonic",
+  "recover_with_mnemonic",
+  "recover_with_pin",
+  "recover_with_device",
+  "forget_picked_file",
+  "drop_phrase_check",
+  "last_lock_report",
+  "leases",
+  "dispatch_status",
+  "end_flow",
+  "revoke_grant",
+  "draft_abandon",
+  "close_draft",
+  "trezor_cancel",
+  "bitrefill_gift_card_cancel_sign_in",
+  "start_spv",
+  "take_links",
+  "route_link",
+  "shell_sync",
+  "current_receive_address",
+  "build_payment_uri",
+  "qr_matrix",
+  "scan_qr_image",
+  "classify_address",
+  "device_info",
+  "device_haptic",
+  "device_share",
+  "device_set_status_bar",
+  "device_open_maps",
+  "device_notifications",
+  "device_notify",
+  "device_paste_text",
+  "device_paste_hint",
+  "device_paste_button",
+  "device_copy_secret",
+  "device_open_app_settings",
+  "device_open_location_settings",
+  "device_set_screen_bright",
+  "device_locate",
+  "device_scanner_start",
+  "device_scanner_stop",
+  "device_scanner_torch",
+  "device_uncover",
+  "device_page_loaded",
+  "device_set_texts",
+  "selftest_report",
+  "selftest_checkpoint",
+  "selftest_unlock",
+  "selftest_link_routed",
 ];
