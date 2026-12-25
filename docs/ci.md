@@ -736,14 +736,17 @@ and GitHub starts scheduled runs hours late. The systemd user timer `dashpay-dai
 `ci/release/cut-candidate.sh --dry-run`. The timer's units are in `ci/release/daily-candidate/`; to set it up on another machine:
 
 ```sh
-gh auth status      # an account in the bypass list of release-tags; git must push with it, and be able to sign tags
+gh auth status      # an account in the bypass list of release-tags; git must be able to sign tags, if it is set to
+gh auth setup-git
+mkdir -p ~/.config/systemd/user
 git clone --filter=blob:none https://github.com/dashpay/dashpay-desktop.git ~/.local/share/dashpay-candidates/repo
 cp ~/.local/share/dashpay-candidates/repo/ci/release/daily-candidate/* ~/.config/systemd/user/
 loginctl enable-linger && systemctl --user daemon-reload && systemctl --user enable --now dashpay-daily-candidate.timer
 ```
 
-Only one machine may run it. To pause it, label an open issue `release-hold` (it stops stable
-signing too), or stop the timer. Nothing on GitHub says when
+Only one machine may run it. To pause it, label an open issue `release-hold`, or stop the timer. The
+label stops stable signing too, so while a stable release is held for a bug, tag the candidate with the fix by hand. A held
+day is only in the script's log. Nothing on GitHub says when
 that machine is off or signed out; `journalctl --user -u dashpay-daily-candidate` there does. The tag's run makes the 02:47 UTC build defer
 (below), so a day has one set of release builds, not two; without a candidate that build still tests the packaging.
 
