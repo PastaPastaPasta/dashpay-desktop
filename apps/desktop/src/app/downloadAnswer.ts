@@ -4,6 +4,7 @@
 
 import type { Backend } from "../api/backend";
 import type { WifiAnswer } from "../api/generated/types";
+import { walletGateClosed } from "../api/lockGate";
 import { t } from "../i18n";
 import { scanDownload } from "../onboarding/birthHeight";
 import { failureText } from "../onboarding/model";
@@ -44,6 +45,8 @@ export function answerPending(answer: Download | null) {
 
 function ask(bytes: number): Promise<Download | null> {
   answerPending(null);
+  // It locked while the connection was read: as closed, so nothing typed waits behind the lock.
+  if (walletGateClosed()) return Promise.resolve(null);
   return new Promise((done) => set({ bytes, done }));
 }
 

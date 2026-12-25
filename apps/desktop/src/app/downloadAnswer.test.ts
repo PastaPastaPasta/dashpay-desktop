@@ -1,5 +1,6 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetworkInfo } from "../api/generated/types";
+import { resetWalletGate } from "../api/lockGate";
 import { answerPending, askDownload, downloadFailureText, importAfterQuestion, pendingDownload, type DownloadApi } from "./downloadAnswer";
 import { device } from "./device";
 
@@ -24,6 +25,7 @@ const asked = () => vi.waitFor(() => expect(pendingDownload()).toBeGreaterThan(1
 
 afterEach(() => {
   answerPending(null);
+  resetWalletGate(false);
   vi.restoreAllMocks();
 });
 
@@ -54,6 +56,13 @@ describe("a large download outside the first screens", () => {
     expect(await run).toBe(false);
     expect(go).not.toHaveBeenCalled();
     expect(api.answerWifi).not.toHaveBeenCalled();
+  });
+
+  it("does nothing when the wallet locked before the question could appear", async () => {
+    const { api, go } = setup(true);
+    resetWalletGate(true);
+    expect(await importAfterQuestion(api, go)).toBe(false);
+    expect([pendingDownload(), go.mock.calls]).toEqual([null, []]);
   });
 
   it("does not begin with an answer that could not be stored, and says so", async () => {
