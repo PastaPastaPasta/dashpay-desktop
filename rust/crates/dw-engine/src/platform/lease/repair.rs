@@ -419,7 +419,9 @@ impl NetworkSession {
         let mut done = BTreeSet::new();
         for lock in locks {
             if !done.contains(lock) {
-                done.extend((self.abandon_inner_funding(&manager, wallet_id, *lock, own)).await?);
+                done.extend(
+                    (self.abandon_inner_funding(&manager, wallet_id, *lock, own, None)).await?,
+                );
             }
         }
         Ok(())

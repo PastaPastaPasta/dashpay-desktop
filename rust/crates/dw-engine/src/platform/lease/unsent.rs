@@ -64,6 +64,7 @@ use super::table::{Inner, LeaseTable};
 use crate::coins::UnsettledSpend;
 use crate::platform::flows::DispatchState;
 use crate::platform::registration_flow::{FundError, wallet_synced};
+use crate::tx_actions::waits_for_a_start;
 use crate::{EngineError, NetworkSession, PlatformChange, WalletId};
 
 /// How long the synced chain has to be past the signature of a lock the
@@ -356,8 +357,8 @@ impl NetworkSession {
     }
 
     /// Whether giving up `lock` frees a coin that then stays out of the balance
-    /// until the next start: key-wallet credits none of a payment that became
-    /// final since the wallet was loaded. What is built on its change goes too.
+    /// until the next start ([`waits_for_a_start`]). What is built on its change
+    /// goes too.
     fn frees_uncounted_coin(
         &self,
         wallet: WalletId,
@@ -365,10 +366,6 @@ impl NetworkSession {
         spent: &HashMap<OutPoint, Txid>,
         lock: Txid,
     ) -> bool {
-        let funds = core.accounts.all_funding_accounts();
-        let counted = |c: &OutPoint| (funds.iter()).any(|a| a.utxos.contains_key(c));
-        let accounts = core.accounts.all_accounts();
-        let final_since_load = |t: &Txid| (accounts.iter()).any(|a| a.transaction_is_finalized(t));
         self.hub.history.read(&wallet, |txs| {
             let mut going = HashSet::from([lock]);
             loop {
@@ -385,7 +382,7 @@ impl NetworkSession {
             }
             (going.iter().filter_map(|t| txs.get(t)))
                 .flat_map(|e| e.tx.input.iter().map(|i| i.previous_output))
-                .any(|c| !spent.contains_key(&c) && !counted(&c) && final_since_load(&c.txid))
+                .any(|c| !spent.contains_key(&c) && waits_for_a_start(core, &c))
         })
     }
 
@@ -425,7 +422,10 @@ impl NetworkSession {
             Err(e) => return unread(e),
         };
         let tip = match self.live() {
-            Ok(live) => crate::tx_actions::chain_tip(&handle, &live.store).await,
+            Ok(live) => match crate::tx_actions::chain_tip(&handle, &live.store).await {
+                Ok(tip) => tip,
+                Err(e) => return unread(e),
+            },
             Err(e) => return unread(e),
         };
         let Some(tip) = tip else {
@@ -458,19 +458,24 @@ impl NetworkSession {
             }),
             Err(e) => return unread(e),
         }
+        // Asked for again only once the chain has moved on.
+        let stays = |txid: Txid| {
+            let mut refused = crate::platform::runtime::guard(&self.hub.refused_abandons);
+            let kept = (refused.remove(&wallet)).filter(|(at, _)| *at == tip);
+            let mut kept = kept.map_or_else(HashSet::new, |(_, kept)| kept);
+            kept.insert(txid);
+            refused.insert(wallet, (tip, kept));
+        };
         for (txid, _) in locks {
-            match self.abandon_admitted(wallet, txid).await {
-                Ok(()) => {
+            // Checked again under the lock that applies it.
+            match self.abandon_or_wait(wallet, txid, Some(&spent)).await {
+                Ok(false) => stays(txid),
+                Ok(true) => {
                     tracing::info!(wallet_id = %wallet, %txid, "a payment another one overtook is abandoned");
                 }
                 Err(e @ (EngineError::TxActionRefused(_) | EngineError::SpvNotRunning)) => {
                     if matches!(e, EngineError::TxActionRefused(_)) {
-                        let mut refused =
-                            crate::platform::runtime::guard(&self.hub.refused_abandons);
-                        let kept = (refused.remove(&wallet)).filter(|(at, _)| *at == tip);
-                        let mut kept = kept.map_or_else(HashSet::new, |(_, kept)| kept);
-                        kept.insert(txid);
-                        refused.insert(wallet, (tip, kept));
+                        stays(txid);
                     }
                     tracing::debug!(wallet_id = %wallet, %txid, error = %e, "an overtaken payment stays");
                 }
