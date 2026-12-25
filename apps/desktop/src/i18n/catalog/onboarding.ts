@@ -136,6 +136,8 @@ export const onboarding = {
     choose: "Choose File…",
     /** Over the backups the app made by itself, on a phone with no wallet. */
     listed: "Backups on this device",
+    /** Their list could not be read; "Try again" is under it. */
+    listedUnread: "The backups on this device couldn't be read.",
     pathHelp: "Or type the file's full path.",
     inspect: "Continue",
     confirming: "Confirm in file dialog…",

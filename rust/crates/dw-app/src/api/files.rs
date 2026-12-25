@@ -4,7 +4,7 @@
 //! shell (`shell::files`); the renderer never names a path, it only gets
 //! back the one the user chose.
 
-use std::collections::VecDeque;
+use std::collections::{HashSet, VecDeque};
 use std::io::{self, Read as _, Write as _};
 use std::path::{Path, PathBuf};
 use std::sync::Mutex as StdMutex;
@@ -22,7 +22,7 @@ use crate::state::AppState;
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[];
 
 const MAX_CHOSEN_PATHS: usize = 256;
-const MAX_LISTED_BACKUPS: usize = 512;
+const MAX_WRITTEN_BACKUPS: usize = 64;
 
 /// Paths the user picked in an OS open dialog (`choose_file_path`) or that
 /// the app itself listed or wrote in its backup directory. Restore and import
@@ -35,7 +35,12 @@ pub(crate) struct ChosenFiles {
 #[derive(Default)]
 struct ChosenFilesInner {
     chosen: VecDeque<(PathBuf, FilePurpose)>,
-    listed_backups: VecDeque<PathBuf>,
+    /// Every row of the last list of all backups, and of the last one of the
+    /// automatic ones: a page shows them all, however many there are.
+    listed: HashSet<PathBuf>,
+    listed_automatic: HashSet<PathBuf>,
+    /// Backups named one by one: written on request, or of one wallet.
+    written: VecDeque<PathBuf>,
 }
 
 impl ChosenFiles {
@@ -60,16 +65,31 @@ impl ChosenFiles {
 
     pub(crate) fn record_listed_backup(&self, path: PathBuf) {
         let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.listed_backups.retain(|existing| existing != &path);
-        inner.listed_backups.push_back(path);
-        while inner.listed_backups.len() > MAX_LISTED_BACKUPS {
-            inner.listed_backups.pop_front();
+        inner.written.retain(|existing| existing != &path);
+        inner.written.push_back(path);
+        while inner.written.len() > MAX_WRITTEN_BACKUPS {
+            inner.written.pop_front();
         }
+    }
+
+    /// `paths` are all the backups there are now.
+    pub(crate) fn list_backups(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths = paths.into_iter().collect();
+        self.inner.lock().unwrap_or_else(|e| e.into_inner()).listed = paths;
+    }
+
+    /// `paths` are all the automatic backups there are now.
+    pub(crate) fn list_automatic_backups(&self, paths: impl IntoIterator<Item = PathBuf>) {
+        let paths = paths.into_iter().collect();
+        let mut inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
+        inner.listed_automatic = paths;
     }
 
     pub(crate) fn is_listed_backup(&self, path: &Path) -> bool {
         let inner = self.inner.lock().unwrap_or_else(|e| e.into_inner());
-        inner.listed_backups.iter().any(|existing| existing == path)
+        inner.listed.contains(path)
+            || inner.listed_automatic.contains(path)
+            || inner.written.iter().any(|existing| existing == path)
     }
 }
 
@@ -912,6 +932,18 @@ mod tests {
         assert!(!files.is_listed_backup(&backup));
         files.record_listed_backup(backup.clone());
         assert!(files.is_listed_backup(&backup));
+
+        // Every row of a long list, the newest above all, and only the last list's.
+        let rows = |list: &'static str| (0..600).map(move |i| PathBuf::from(format!("/tmp/{list}-{i}")));
+        files.list_backups(rows("all"));
+        files.list_automatic_backups(rows("automatic"));
+        for path in rows("all").chain(rows("automatic")) {
+            assert!(files.is_listed_backup(&path), "{path:?}");
+        }
+        files.list_backups(rows("all").skip(1));
+        assert!(!files.is_listed_backup(Path::new("/tmp/all-0")));
+        assert!(files.is_listed_backup(Path::new("/tmp/automatic-0")));
+        assert!(files.is_listed_backup(&backup), "written");
 
         for i in 0..=MAX_CHOSEN_PATHS {
             files.record_chosen(PathBuf::from(format!("/tmp/p-{i}")), FilePurpose::WalletFile);

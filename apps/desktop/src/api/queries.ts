@@ -1230,9 +1230,10 @@ export function useKnownBackups() {
 }
 
 /** Every backup in the app's own folder, the user's among them (`automatic`). */
+export const backupsQuery = (b: Backend) => ({ queryKey: keys.backups, queryFn: () => b.backups() });
+
 export function useBackups(enabled = true) {
-  const b = useBackend();
-  return useQuery({ queryKey: keys.backups, queryFn: () => b.backups(), refetchOnMount: "always", enabled });
+  return useQuery({ ...backupsQuery(useBackend()), refetchOnMount: "always", enabled });
 }
 
 /** The backups that stay when a wallet goes, where they are known (`useKnownBackups`): a phone keeps all of them in

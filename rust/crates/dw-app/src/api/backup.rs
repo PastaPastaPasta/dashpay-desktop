@@ -12,7 +12,7 @@ use dw_engine::backup::BackupHeader;
 use dw_engine::{
     BackupFailure, BackupInfo, BackupPolicy, CompatFailure, CoreExportFormat,
     CoreMnemonicCompatibility, ExportReport, ExportWarning, ImportReport, KeyMaterial,
-    WalletFileKind,
+    OpensWith, WalletFileKind,
 };
 use serde::{Deserialize, Serialize};
 use ts_rs::TS;
@@ -55,6 +55,29 @@ pub struct BackupSummary {
     /// computer and in lists.
     pub shared: Option<bool>,
 }
+
+/// What became of a copy of a listed backup (`shareBackup`).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct SharedBackup {
+    /// As [`BackupSummary::shared`].
+    pub shared: Option<bool>,
+    pub opens_with: OpensWithName,
+}
+
+/// Which passphrase a backup takes on another device.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum OpensWithName {
+    /// The wallet's of today.
+    Today,
+    /// One of its own, which a restore from it has just taken.
+    Own,
+    /// An earlier one, though today's may restore it on this device.
+    Earlier,
+}
+
+mirror_enum!(OpensWith => OpensWithName { Today, Own, Earlier });
 
 impl From<BackupInfo> for BackupSummary {
     fn from(b: BackupInfo) -> Self {
@@ -621,8 +644,11 @@ commands! {
     fn automatic_backups(state, wallet_id: Option<String>) -> Vec<BackupSummary> {
         let id = wallet_id.as_deref().map(parse_wallet_id).transpose()?;
         let backups = state.session().await?.automatic_backups(id).await?;
-        for backup in &backups {
-            state.chosen_files.record_listed_backup(backup.path.clone());
+        let paths = backups.iter().map(|backup| backup.path.clone());
+        if id.is_none() {
+            state.chosen_files.list_automatic_backups(paths);
+        } else {
+            paths.rev().for_each(|path| state.chosen_files.record_listed_backup(path));
         }
         Ok(backups.into_iter().map(Into::into).collect())
     }
@@ -632,18 +658,15 @@ commands! {
     #[facade("NetworkSession::backups")]
     fn backups(state) -> Vec<BackupSummary> {
         let backups = state.session().await?.backups().await?;
-        for backup in &backups {
-            state.chosen_files.record_listed_backup(backup.path.clone());
-        }
+        (state.chosen_files).list_backups(backups.iter().map(|backup| backup.path.clone()));
         Ok(backups.into_iter().map(Into::into).collect())
     }
 
     /// "Save a copy": hands a backup that `backups` listed to a
-    /// phone's share sheet. The answer is `BackupSummary.shared`'s. Needs the
-    /// vault unlocked (`vault.locked`). `app.device_unsupported` on a computer,
-    /// which shows the folder instead.
-    #[facade()]
-    fn share_backup(state, path: String) -> Option<bool> {
+    /// phone's share sheet. Needs the vault unlocked (`vault.locked`).
+    /// `app.device_unsupported` on a computer, which shows the folder instead.
+    #[facade("NetworkSession::backup_opens_with")]
+    fn share_backup(state, path: String) -> SharedBackup {
         let session = state.session().await?;
         use dw_vault::LockState;
         if !matches!(session.vault().lock_state(), LockState::Unlocked | LockState::Unencrypted) {
@@ -654,7 +677,10 @@ commands! {
         }
         let path = authorize_backup_path(&state, Some(&session), &path).await?;
         #[cfg(mobile)]
-        return Ok(share_written(&state, &path, false).await);
+        return Ok(SharedBackup {
+            opens_with: session.backup_opens_with(path.clone()).await.into(),
+            shared: share_written(&state, &path, false).await,
+        });
         #[cfg(not(mobile))]
         {
             let _ = path;

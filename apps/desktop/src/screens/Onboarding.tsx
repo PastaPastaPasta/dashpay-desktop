@@ -12,6 +12,7 @@ import { useCompact } from "../app/layout";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
+import { hasCode } from "../api/backend";
 import { errorMessage } from "../api/errorText";
 import type { ChosenNetwork, NetworkInfo } from "../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
@@ -28,7 +29,7 @@ import { OnboardingModel, type OnboardingFlow, type OnboardingStep } from "../on
 import { useT } from "../i18n";
 import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onboarding/welcomeIntent";
 import { saysHowToCopy } from "../settings/files";
-import { BackupMade, BackupOf, ListedBackupRows, useBackupWallets } from "./settings/ListedBackups";
+import { BackupMade, BackupOf, ListedBackupRows, OlderBackup, useBackupWallets } from "./settings/ListedBackups";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
 import { MAX_ACCOUNT } from "../onboarding/trezorPath";
@@ -661,7 +662,10 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
   };
   // A phone's own backups: of a wallet that was removed, or from before everything was deleted.
   const { present, known } = useBackupWallets();
-  const listed = (useBackups(device.info.mobile).data ?? []).filter((b) => known && !present(b));
+  const inApp = useBackups(device.info.mobile);
+  const listed = (inApp.data ?? []).filter((b) => known && !present(b));
+  // On a first start no network is open yet, so there are none.
+  const unread = inApp.isError && !hasCode(inApp.error, "network_not_open");
   const open = async (listedPath: string) => {
     if (busy) return;
     setChooseError(null);
@@ -685,7 +689,14 @@ function RestoreFile({ model, network }: { model: OnboardingModel; network: stri
           <DashButton type="button" variant="tintedBlue" size="large" fill data-autofocus data-testid="restore-file-choose" disabled={busy} onClick={() => void choose()}>
             {t("onboarding.file.choose")}
           </DashButton>
-          {listed.length > 0 && (
+          {unread ? (
+            <div className="onboarding-listed" role="alert" data-testid="restore-file-listed-unread">
+              <p className="form-problem">{t("onboarding.file.listedUnread")}</p>
+              <DashButton type="button" variant="tintedGray" size="small" data-testid="restore-file-listed-again" disabled={inApp.isFetching} onClick={() => void inApp.refetch()}>
+                {t("settings.security.tryAgain")}
+              </DashButton>
+            </div>
+          ) : listed.length > 0 && (
             <div className="onboarding-listed" data-testid="restore-file-listed">
               <p className="form-hint">{t("onboarding.file.listed")}</p>
               <div className="ph-group">
@@ -750,9 +761,12 @@ function FileDetails({ model, network }: { model: OnboardingModel; network: stri
         {listed ? <BackupOf backup={listed} /> : fileKindText(t, info)}
       </p>
       {listed ? (
-        <p className="onboarding-text" data-testid="restore-file-made">
-          <BackupMade backup={listed} />
-        </p>
+        <>
+          <p className="onboarding-text" data-testid="restore-file-made">
+            <BackupMade backup={listed} />
+          </p>
+          <OlderBackup backup={listed} />
+        </>
       ) : (
         <p className="form-hint mono" data-testid="restore-file-chosen">
           {device.info.capabilities.fileManager ? file.path : file.path.split("/").pop()}

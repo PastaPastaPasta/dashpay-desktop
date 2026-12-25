@@ -8,6 +8,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { SharedBackup } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -456,8 +457,9 @@ export interface Backend {
   automaticBackups(walletId: string | null): Promise<BackupSummary[]>;
   /** Every backup in the app's own folder: automatic ones and those of "Back up wallet" (`automatic`). */
   backups(): Promise<BackupSummary[]>;
-  /** "Save a copy": hands a listed backup to a phone's share sheet; the answer is `BackupSummary.shared`'s. */
-  shareBackup(path: string): Promise<boolean | null>;
+  /** "Save a copy": hands a listed backup to a phone's share sheet: whether it was saved (as `BackupSummary.shared`), and
+   * which passphrase opens the copy elsewhere. */
+  shareBackup(path: string): Promise<SharedBackup>;
   /** Wallets whose latest automatic backup failed, and when. */
   automaticBackupFailures(): Promise<AutomaticBackupFailure[]>;
   backupDirectory(): Promise<string>;

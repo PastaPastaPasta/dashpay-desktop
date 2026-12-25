@@ -1202,6 +1202,10 @@ fn automatic_backups_follow_a_passphrase_change() {
     bytes.extend(serde_json::to_vec(&cut).unwrap());
     std::fs::write(&broken, &bytes).unwrap();
 
+    let opens = |path: &Path| engine.block_on(session.backup_opens_with(path.into()));
+    assert_eq!(opens(&saved), OpensWith::Today);
+    assert_eq!(opens(&old(ids[0])), OpensWith::Today);
+
     change(&engine, &session, b"new pw");
     wait_for_runs(&session, 2);
 
@@ -1217,6 +1221,20 @@ fn automatic_backups_follow_a_passphrase_change() {
         let restored = restores(dir.path(), &b.path, b"new pw").unwrap();
         assert_eq!(restored, [b.wallet_id], "{:?}", b.path);
     }
+    assert_eq!(opens(&old(ids[0])), OpensWith::Today, "made over");
+    // Today's passphrase restores it here, but opens no copy of it elsewhere.
+    assert_eq!(opens(&saved), OpensWith::Earlier);
+    let missing = dir.path().join("none.dwbackup");
+    assert_eq!(opens(&missing), OpensWith::Earlier);
+    let (other, elsewhere) = open(dir.path().join("b"), Arc::new(Notices::default()));
+    let there = other.block_on(elsewhere.backup_opens_with(saved.clone()));
+    assert_eq!(there, OpensWith::Own, "another vault's");
+    session.set_device_bound(Arc::new(|_| true));
+    assert_eq!(
+        opens(&saved),
+        OpensWith::Own,
+        "a PIN restores it only with that"
+    );
     let after = std::fs::read(old(ids[0])).unwrap();
     let parts = |bytes: &[u8]| {
         let end = header_end(bytes);
@@ -1232,6 +1250,31 @@ fn automatic_backups_follow_a_passphrase_change() {
         restores(dir.path(), &saved, VAULT_PASSPHRASE).unwrap(),
         [ids[0]]
     );
+}
+
+/// A backup from before the wallet had any passphrase, on a phone whose PIN
+/// opens it now: none that is typed opens it, so none is asked for again.
+#[test]
+fn a_backup_only_the_device_could_open_takes_no_typed_passphrase() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session) = open(dir.path().join("a"), Arc::new(Notices::default()));
+    let id = import(&engine, &session, PHRASE);
+    wait_for_listed(&engine, &session, 1);
+    let made = engine
+        .block_on(session.automatic_backups(Some(id)))
+        .unwrap();
+    session.set_device_bound(Arc::new(|_| true));
+    let grant = (session.vault())
+        .authorize(GrantPurpose::ChangeCredential, None, Credential::None)
+        .unwrap();
+    let secret = b"a secret of the device";
+    engine
+        .block_on(session.encrypt_vault(Zeroizing::new(secret.to_vec()), grant.id))
+        .unwrap();
+    session.vault().unlock(secret, UnlockScope::Full).unwrap();
+    let typed = Some(Zeroizing::new(b"typed".to_vec()));
+    let restored = engine.block_on(session.restore_backup(made[0].path.clone(), typed));
+    assert!(wrong_passphrase(restored));
 }
 
 /// A second change right after the first, whose clean-up still runs: every

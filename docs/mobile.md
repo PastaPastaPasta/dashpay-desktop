@@ -534,7 +534,9 @@ surely did not send says so and can be tried again. Only a backup surely saved
 (`true`) completes the backup reminder on a phone (the file stays in the app's
 backups either way); where the sheet can't tell, the backup's last screen asks
 whether it was saved: "I saved it" completes the
-reminder, "Try again" and its × leave it open.
+reminder, "Try again" and its × leave it open. "Save a copy" of a listed backup
+completes it only if today's passphrase opens the copy elsewhere, or if the
+wallet was just restored with the copy's own (`SharedBackup.opensWith`).
 
 A plaintext key export is shared without copy actions where the platform
 allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal

@@ -271,6 +271,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::avatars_dir` | dw-engine/src/session.rs | excluded (network): internal: avatars cross as bytes |
 | `NetworkSession::back_up_after_credential_change` | dw-engine/src/backup.rs | excluded (backup): internal: the credential commands call it once the old slots are gone |
 | `NetworkSession::backup_directory` | dw-engine/src/backup.rs | `backup_directory` |
+| `NetworkSession::backup_opens_with` | dw-engine/src/backup.rs | `share_backup` |
 | `NetworkSession::backup_policy` | dw-engine/src/backup.rs | `backup_policy` |
 | `NetworkSession::backup_wallet` | dw-engine/src/backup.rs | `backup_wallet` |
 | `NetworkSession::backups` | dw-engine/src/backup.rs | `backups` |

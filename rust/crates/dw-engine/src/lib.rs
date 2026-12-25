@@ -118,7 +118,7 @@ mod wallet_read;
 mod wallets;
 mod withhold;
 
-pub use backup::{BackupFailure, BackupInfo, BackupPolicy};
+pub use backup::{BackupFailure, BackupInfo, BackupPolicy, OpensWith};
 pub use coinjoin::CoinJoinFailure;
 pub use coins::{CoinFence, CoinFilter, CoinInfo, DUST_PROTECTION_MAX};
 pub use compat::{

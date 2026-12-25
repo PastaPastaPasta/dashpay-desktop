@@ -37,7 +37,7 @@ export function useBackupWallets() {
     /** In the app with its keys, open or closed. One that only watches gets them from its backup. */
     present: (b: BackupSummary) => {
       const wallet = open.find((w) => w.walletId === b.walletId);
-      return wallet ? !wallet.watchOnly : states.some((w) => w.walletId === b.walletId);
+      return wallet ? !wallet.watchOnly : states.some((w) => w.walletId === b.walletId && !w.watchOnly);
     },
   };
 }
@@ -96,8 +96,21 @@ export function ListedBackupsCard({ onOpen }: { onOpen: (b: BackupSummary) => vo
   );
 }
 
-export function ListedBackupSheet({ backup, model, canRestore, onRestore, onClose }: {
+/** Under an older backup of a wallet that has a newer one in the list: what it lacks. */
+export function OlderBackup({ backup }: { backup: BackupSummary }) {
+  const t = useT();
+  if (!useBackups().data?.some((b) => b.walletId === backup.walletId && b.createdAt > backup.createdAt)) return null;
+  return (
+    <p className="form-hint" data-testid="listed-backup-older">
+      {t("settings.backups.listedOlder")}
+    </p>
+  );
+}
+
+/** `restored`: the wallet just came back from this very file. */
+export function ListedBackupSheet({ backup, restored, model, canRestore, onRestore, onClose }: {
   backup: BackupSummary;
+  restored?: boolean;
   model: BackupModel;
   canRestore: boolean;
   onRestore: () => void;
@@ -105,7 +118,6 @@ export function ListedBackupSheet({ backup, model, canRestore, onRestore, onClos
 }) {
   const t = useT();
   const { nameOf, present, known } = useBackupWallets();
-  const newer = useBackups().data?.some((b) => b.walletId === backup.walletId && b.createdAt > backup.createdAt) === true;
   const phraseOnly = usePhraseOnly() === true;
   useModel(model);
   const inApp = present(backup);
@@ -129,10 +141,8 @@ export function ListedBackupSheet({ backup, model, canRestore, onRestore, onClos
             <p className="form-hint" data-testid="listed-backup-present">
               {t("settings.backups.listedPresent")}
             </p>
-          ) : newer && (
-            <p className="form-hint" data-testid="listed-backup-older">
-              {t("settings.backups.listedOlder")}
-            </p>
+          ) : (
+            <OlderBackup backup={backup} />
           )}
           {phraseOnly && (
             <p className="form-hint" data-testid="listed-backup-opens-with">
@@ -145,7 +155,7 @@ export function ListedBackupSheet({ backup, model, canRestore, onRestore, onClos
               {t("settings.backups.restore")}
             </DashButton>
           )}
-          <DashButton variant="tintedBlue" size="large" fill data-testid="listed-backup-save" disabled={model.working} onClick={() => void model.share(backup)}>
+          <DashButton variant="tintedBlue" size="large" fill data-testid="listed-backup-save" disabled={model.working} onClick={() => void model.share(backup, restored)}>
             {t("settings.backups.saveCopy")}
           </DashButton>
         </>

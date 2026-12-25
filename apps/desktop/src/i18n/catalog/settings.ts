@@ -414,7 +414,7 @@ export const settings = {
     removeFundedWatchOnly: "{name} watches {amount}. Removing it does not move these funds: their keys are not on this computer.",
     "removeFundedWatchOnly@mobile": "{name} watches {amount}. Removing it does not move these funds: their keys are not on this device.",
     removeKeepsBackups: "Its automatic backups stay on this computer.",
-    "removeKeepsBackups@mobile": "Its backups stay in the app and can restore it with its passphrase, until you delete the app.",
+    "removeKeepsBackups@mobile": "Its backups stay in the app until you delete the app, and can restore it. Each opens with the wallet's last passphrase, or one it had before.",
     /** A wallet this phone's PIN, biometric or lock protects, with backup files an earlier version or an earlier passphrase left: no way back is offered. */
     removeKeepsEarlier: "Its earlier backups stay in the app until you delete the app. They open only with a passphrase it had before, never with the PIN. Those made while it had a PIN can't be opened.",
     /** Remove and Wipe, in place of the line on backups that stay, while their list is still read or could not be. */
@@ -757,7 +757,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** A phone shows no folder: its backups live inside the app. */
-    "wipeKeeps@mobile": "The backups in the app stay on this device and can restore their wallets with the passphrase. Before you give this device away, delete the app: that deletes them too.",
+    "wipeKeeps@mobile": "The backups in the app stay on this device and can restore their wallets. Each opens with the wallet's last passphrase, or one it had before. Before you give this device away, delete the app: that deletes them too.",
     /** `replacedVaultCopies`: a recovery with a recovery phrase kept the vault it replaced, and
      * deleting the vault keeps those copies. Shown only when there is one. */
     wipeKeepsCopies: {

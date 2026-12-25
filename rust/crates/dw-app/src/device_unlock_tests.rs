@@ -882,15 +882,25 @@ fn a_listed_backup_brings_a_removed_wallet_back() {
         wallets.map(|w| w["walletId"].clone()).collect()
     };
     let listed = || demo.ok("automatic_backups", json!({ "walletId": null }))[0].clone();
+    let now = || {
+        let since = std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
+        since.unwrap().as_secs()
+    };
+    let removed_at = std::cell::Cell::new(0);
     let remove = |wallet: &Value, passphrase: &str| {
         let grant = demo.ok(
             "authorize",
             json!({ "purpose": { "kind": "wipe" }, "walletId": wallet, "credential": pw(passphrase) }),
         );
+        // The copy the store makes first is named by the second.
+        while now() <= removed_at.get() {
+            std::thread::sleep(std::time::Duration::from_millis(50));
+        }
         demo.ok(
             "remove_wallet",
             json!({ "walletId": wallet, "grantId": grant["id"] }),
         );
+        removed_at.set(now());
     };
     demo.ok("create_vault", json!({ "passphrase": "then" }));
     let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();

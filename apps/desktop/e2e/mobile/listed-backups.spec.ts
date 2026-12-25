@@ -44,6 +44,7 @@ const keepOfRemoved = (page: Page, passphrase = "from then") =>
       const at = `${dir}/${walletId}.2026-10-04-09-00.dwbackup`;
       const createdAt = Math.floor(window.__dwFixture!.now.getTime() / 1000) - 2 * 86_400;
       settings.backups.push({ path: at, walletId, createdAt, sizeBytes: 3_190, automatic: true, shared: null });
+      (settings.foreign ??= []).push(at);
       settings.files[at] = {
         info: { kind: "dwBackup", network: world.launch.network, walletCount: 1, createdAt, formatVersion: 2 } as never,
         passphrase: pass,
@@ -101,6 +102,78 @@ test("the rows say who made a backup, and an older one of a removed wallet says 
   await sheet(page).locator(".sheet-close").tap();
   await gone.nth(1).tap();
   await expect(page.getByTestId("listed-backup-older")).toContainText("A newer backup of this wallet is in the list.");
+});
+
+test("a backup written while the share sheet was closed is in the list at once", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await page.evaluate(() => void (window.__dwFixture!.world.settings.shareOutcome = false));
+  await fromMore(page, "settings-backups");
+  await rows(page).first().waitFor();
+  const before = await rows(page).count();
+  await page.getByTestId("settings-backup").tap();
+  await page.getByTestId("settings-backup-write").tap();
+  await expect(page.getByTestId("settings-backup-error")).toContainText("wasn't saved outside the app");
+  await page.getByTestId("settings-backup-sheet").locator(".sheet-close").tap();
+  await expect(rows(page)).toHaveCount(before + 1);
+  await expect(rows(page).filter({ hasText: "Made by you, " })).toHaveCount(1);
+});
+
+/** Restores the removed wallet from the list; the restore has the app make a new backup of it, and room for it. */
+const restoreAndRotate = async (page: Page, rotate: boolean) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await keepOfRemoved(page);
+  await page.evaluate(() => void (window.__dwFixture!.world.settings.shareOutcome = true));
+  await fromMore(page, "settings-backups");
+  await rows(page).filter({ hasText: "9f3c61d2" }).tap();
+  await page.getByTestId("listed-backup-restore").tap();
+  await page.getByTestId("settings-import-passphrase").fill("from then");
+  await page.getByTestId("settings-import-run").tap();
+  await page.getByTestId("settings-import-save-copy").waitFor();
+  if (!rotate) return;
+  await page.evaluate((walletId) => {
+    const { settings } = window.__dwFixture!.world;
+    const old = settings.backups.find((b) => b.walletId === walletId)!;
+    const fresh = { ...old, path: old.path.replace("2026-10-04", "2026-10-06"), createdAt: Math.ceil(window.__dwFixture!.now.getTime() / 1000) + 1 };
+    settings.backups = [...settings.backups.filter((b) => b !== old), fresh];
+    settings.files[fresh.path] = { ...settings.files[old.path], passphrase: window.__dwFixture!.world.passphrase };
+  }, GONE);
+};
+
+for (const rotate of [false, true])
+  test(`Save a copy after a restore takes a file that is there and ends "keep the file"${rotate ? ", where the restored one made room for a newer one" : ""}`, async ({ page }) => {
+    await restoreAndRotate(page, rotate);
+    await page.getByTestId("settings-import-save-copy").tap();
+    await page.getByTestId("listed-backup-save").tap();
+    await expect(page.getByTestId("settings-backup-done")).toContainText("The backup was saved.");
+    expect(await page.evaluate((id) => id in JSON.parse(localStorage.getItem("dashwallet.keep-file-read") ?? "{}"), GONE)).toBe(true);
+  });
+
+test("a copy of an old backup that today's passphrase doesn't open leaves Home asking to keep the file", async ({ page }) => {
+  await restoreAndRotate(page, false);
+  await page.getByTestId("settings-import-close").tap();
+  await rows(page).filter({ hasText: "Savings" }).tap();
+  await page.getByTestId("listed-backup-save").tap();
+  await expect(page.getByTestId("settings-backup-done")).toBeVisible();
+  expect(await page.evaluate(() => localStorage.getItem("dashwallet.keep-file-read"))).toBeNull();
+});
+
+test("a closed wallet without its keys takes them from a backup", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await keepOfRemoved(page);
+  await page.evaluate((walletId) => {
+    const { world, emit } = window.__dwFixture!;
+    world.wallets.push({ ...world.wallets[0], summary: { ...world.wallets[0].summary, walletId, name: "Savings", customName: "Savings", watchOnly: true, hasMnemonic: false } });
+    world.settings.closed.push(walletId);
+    emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId, loaded: false });
+  }, GONE);
+  await fromMore(page, "settings-backups");
+  await rows(page).filter({ hasText: "Savings" }).tap();
+  await expect(page.getByTestId("listed-backup-present")).toHaveCount(0);
+  await page.getByTestId("listed-backup-restore").tap();
+  await page.getByTestId("settings-import-passphrase").fill("from then");
+  await page.getByTestId("settings-import-run").tap();
+  await expect(page.getByTestId("settings-import-done-0")).toBeVisible();
+  expect(await page.evaluate((id) => window.__dwFixture!.world.wallets.find((w) => w.summary.walletId === id)!.summary.watchOnly, GONE)).toBe(false);
 });
 
 test("a list that can't be read says so, and Remove and Wipe then promise nothing", async ({ page }) => {
@@ -223,6 +296,44 @@ test("with no wallet left the first screen offers them, only if there are any, a
   await page.getByTestId("restore-file-restore").tap();
   await protectWallet(page);
   await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.wallets.map((w) => w.summary.walletId))).toEqual([GONE]);
+});
+
+const toRestoreFile = async (page: Page) => {
+  await page.getByTestId("onboarding-advanced").tap();
+  await page.getByTestId("onboarding-restore-file").tap();
+  await page.getByTestId("restore-file-choose").waitFor();
+};
+
+test("the first screen says that a newer backup is there, too", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await keepOfRemoved(page);
+  await page.evaluate((walletId) => {
+    const { settings } = window.__dwFixture!.world;
+    const old = settings.backups.find((b) => b.walletId === walletId)!;
+    const path = old.path.replace("2026-10-04", "2026-10-05");
+    settings.files[path] = settings.files[old.path];
+    settings.backups.push({ ...old, path, createdAt: old.createdAt + 86_400 });
+  }, GONE);
+  await toRestoreFile(page);
+  await rows(page).nth(1).tap();
+  await expect(page.getByTestId("listed-backup-older")).toContainText("A newer backup of this wallet is in the list.");
+  await page.getByTestId("onboarding-back").tap();
+  await rows(page).nth(0).tap();
+  await page.getByTestId("restore-file-passphrase").waitFor();
+  await expect(page.getByTestId("listed-backup-older")).toHaveCount(0);
+});
+
+test("a list the first screen can't read says so and can be read again; a file can still be chosen", async ({ page }) => {
+  await openPhone(page, "no-wallet");
+  await keepOfRemoved(page);
+  await page.evaluate(() => void window.__dwFixture!.fail("backups", "io"));
+  await toRestoreFile(page);
+  await expect(page.getByTestId("restore-file-listed-unread")).toContainText("The backups on this device couldn't be read.");
+  await expect(page.getByTestId("restore-file-choose")).toBeEnabled();
+  await page.evaluate(() => void window.__dwFixture!.fail("backups", null));
+  await page.getByTestId("restore-file-listed-again").tap();
+  await expect(rows(page)).toHaveCount(1);
+  await expect(page.getByTestId("restore-file-listed-unread")).toHaveCount(0);
 });
 
 test("a tablet opens the same sheet from its list", async ({ page }) => {

@@ -270,6 +270,7 @@ import type {
   SessionSettings,
   ShareContent,
   ShareOutcome,
+  SharedBackup,
   SharedCapability,
   SharedImport,
   SharedMessage,
@@ -1828,12 +1829,11 @@ export function backups(): Promise<Array<BackupSummary>> {
 
 /**
  * "Save a copy": hands a backup that `backups` listed to a
- * phone's share sheet. The answer is `BackupSummary.shared`'s. Needs the
- * vault unlocked (`vault.locked`). `app.device_unsupported` on a computer,
- * which shows the folder instead.
+ * phone's share sheet. Needs the vault unlocked (`vault.locked`).
+ * `app.device_unsupported` on a computer, which shows the folder instead.
  */
-export function shareBackup(path: string): Promise<boolean | null> {
-  return invoke<boolean | null>("share_backup", { path });
+export function shareBackup(path: string): Promise<SharedBackup> {
+  return invoke<SharedBackup>("share_backup", { path });
 }
 
 /**
@@ -6496,7 +6496,7 @@ export type CommandResults = {
   restore_backup: Array<string>;
   automatic_backups: Array<BackupSummary>;
   backups: Array<BackupSummary>;
-  share_backup: boolean | null;
+  share_backup: SharedBackup;
   automatic_backup_failures: Array<AutomaticBackupFailure>;
   backup_directory: string;
   open_backup_directory: null;

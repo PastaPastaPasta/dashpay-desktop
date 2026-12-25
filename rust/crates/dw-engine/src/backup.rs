@@ -554,6 +554,20 @@ fn vault_failure(e: VaultError) -> EngineError {
     }
 }
 
+/// Which passphrase a backup file takes by itself
+/// ([`NetworkSession::backup_opens_with`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum OpensWith {
+    /// The vault's passphrase of today.
+    Today,
+    /// One of its own: another vault's, or any where only this device opens
+    /// the vault. A restore from it took that very passphrase.
+    Own,
+    /// An earlier passphrase of this vault, or none. A restore from it may
+    /// have taken today's, with this vault's own key.
+    Earlier,
+}
+
 /// Wrong passphrases typed for backups this vault wrote, and for any in the
 /// app's own folder (one from before a wipe may take the same). Most are not
 /// checked as the vault's, whose count would lock the unlock out, but whoever
@@ -880,7 +894,14 @@ impl NetworkSession {
                         } else {
                             open()
                         }
-                        .map_err(vault_failure)?;
+                        .map_err(|e| match e {
+                            // Sealed to the vault's own key: with only the device opening
+                            // the vault, no passphrase opens it.
+                            VaultError::CredentialRequired if !typed => {
+                                BackupFailure::WrongPassphrase.into()
+                            }
+                            e => vault_failure(e),
+                        })?;
                         let payload: Payload = serde_json::from_slice(&plain)
                             .map_err(|e| BackupFailure::Corrupt(format!("payload: {e}")))?;
                         out.push((id, secret, payload));
@@ -1174,6 +1195,31 @@ impl NetworkSession {
             tokio::task::spawn_blocking(move || list_all(&dir, &network)).await?
         })
         .await
+    }
+
+    /// What opens the backup at `path` on another device, where this vault's
+    /// key does not help. A file that can't be read is `Earlier`.
+    pub async fn backup_opens_with(self: &Arc<Self>, path: PathBuf) -> OpensWith {
+        let typed = !self.vault_is_device_bound().await;
+        let vault = self.vault.clone();
+        let read = move || -> Result<OpensWith, EngineError> {
+            if std::fs::metadata(&path)?.len() > MAX_FILE_BYTES {
+                return Ok(OpensWith::Earlier);
+            }
+            let bytes = std::fs::read(&path)?;
+            let (_, _, body) = split_header(&bytes)?;
+            let body: Body = parse_body(body)?;
+            let all = |of: &dyn Fn(&WalletBackupBundle) -> bool| body.bundles.iter().all(of);
+            Ok(if typed && all(&|b| vault.takes_current_passphrase(b)) {
+                OpensWith::Today
+            } else if all(&|b| b.has_passphrase_slot() && !(typed && vault.own_key_only(b))) {
+                OpensWith::Own
+            } else {
+                OpensWith::Earlier
+            })
+        };
+        let read = tokio::task::spawn_blocking(read).await;
+        read.ok().and_then(Result::ok).unwrap_or(OpensWith::Earlier)
     }
 
     pub fn backup_policy(&self) -> Result<BackupPolicy, EngineError> {
@@ -1974,7 +2020,7 @@ fn list_all(dir: &Path, network: &str) -> Result<Vec<BackupInfo>, EngineError> {
             continue;
         }
         // Of the entry itself: a link is none of the app's own files.
-        let Ok(meta) = entry.metadata() else {
+        let Ok(meta) = path.symlink_metadata() else {
             continue;
         };
         if !meta.is_file() || meta.len() > MAX_FILE_BYTES {
