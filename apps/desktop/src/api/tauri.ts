@@ -386,8 +386,8 @@ export class IpcBackend implements Backend {
   maxSpendable = cmd.maxSpendable;
   feePolicy = () => cmd.feePolicy();
   utxos = cmd.utxos;
-  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode) =>
-    cmd.coinSelectionSummary(walletId, outpoints, recipients, changeAddress, fee, false);
+  coinSelectionSummary = (walletId: string, outpoints: OutPoint[], payment: boolean, recipients: SummaryRecipient[], changeAddress: string | null, fee: FeeMode) =>
+    cmd.coinSelectionSummary(walletId, outpoints, payment, recipients, changeAddress, fee, false);
   paymentAuthentication = () => cmd.paymentAuthentication();
   quickUnlockPolicy = () => cmd.quickUnlockPolicy();
   quickUnlockProvider = cmd.quickUnlockProvider;

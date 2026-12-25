@@ -961,7 +961,9 @@ a backup. So:
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added
-  with, or an export for Dash Core. Remove offers the phrase first while it was
+  with. Neither names an export for Dash Core: of a wallet without a phrase
+  DashPay opens only the dumpwallet file, which Settings, Backups names for
+  someone who lost the file or keys. Remove offers the phrase first while it was
   never backed up.
 
 ## Threat model

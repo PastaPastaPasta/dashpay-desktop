@@ -117,6 +117,7 @@ const SHIELD_BLOCKED = messageTable("tools.repair.shieldBlockedReason", [
   "ownLockUnconfirmed",
   "coinsChecked",
   "lockInputsSpent",
+  "coinsUncounted",
   "unattributedLock",
   "noKnownLock",
   "coinsHeld",
@@ -166,6 +167,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
 /** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
+  if (r.kind === "lockCoinsUncounted") return t("tools.repair.stuckRefusal.lockCoinsUncounted");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
   const text = ((): string => {
     switch (r.kind) {

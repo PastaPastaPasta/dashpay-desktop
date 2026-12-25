@@ -6385,6 +6385,11 @@ select.verbatim,
   color: var(--dw-role-success-text);
 }
 
+/* A transaction's number is one long word. */
+.outcome {
+  overflow-wrap: anywhere;
+}
+
 .outcome:empty {
   position: absolute;
   margin: 0;
@@ -9651,6 +9656,17 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
 }
 
 .history-gap-actions {

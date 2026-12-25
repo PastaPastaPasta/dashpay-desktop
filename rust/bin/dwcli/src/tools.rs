@@ -505,6 +505,7 @@ pub fn run(
                     session.coin_selection_summary(
                         wallet_id(&wallet)?,
                         list,
+                        !pay.is_empty(),
                         pay.into_iter()
                             .map(|amount| SummaryRecipient {
                                 address: None,
