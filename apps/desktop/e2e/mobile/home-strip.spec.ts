@@ -8,7 +8,7 @@ import { openPhone, settle } from "./phone";
 type Balances = { wrong: string[]; smallest: number };
 
 /** What is wrong with the balances now drawn: a glyph or text over another, closer than 4 px to the next balance's on its
- * line, or out of the strip; and the smallest amount's size. */
+ * line, or out of the strip; and the smallest size of an amount or of the line under it. */
 const read = (page: Page): Promise<Balances> =>
   page.getByTestId("hero-breakdown").evaluate((strip) => {
     type Part = { cell: number; says: string; box: DOMRect };
@@ -40,7 +40,7 @@ const read = (page: Page): Promise<Balances> =>
         if (gap < (a.cell === b.cell ? -1 : 4)) wrong.push(`${a.says} of balance ${a.cell} is ${Math.round(gap)} px from ${b.says} of balance ${b.cell}`);
       }
     });
-    return { wrong, smallest: Math.min(...[...strip.querySelectorAll(".breakdown-amounts .amount")].map((el) => parseFloat(getComputedStyle(el).fontSize))) };
+    return { wrong, smallest: Math.min(...[...strip.querySelectorAll<HTMLElement>(".breakdown-amounts .amount, .breakdown-subtitle")].filter((el) => el.innerText.trim()).map((el) => parseFloat(getComputedStyle(el).fontSize))) };
   });
 
 const SCALES = [1, 1.15, 1.3, 1.5];
@@ -83,6 +83,20 @@ for (const width of [320, 360])
           const { wrong, smallest } = await read(page);
           found.push(...wrong.map((what) => `${confirmed} in ${unit}: ${what}`));
           if (smallest < 11) found.push(`${confirmed} in ${unit}: an amount is ${smallest} px high`);
+        }
+        // With a payment on its way the line under a balance has an amount too.
+        for (const unconfirmed of [150_000_000, 123_456_789_012]) {
+          await page.evaluate((duffs) => {
+            const f = window.__dwFixture!;
+            const { summary } = f.world.wallets[0];
+            summary.balances = { ...summary.balances!, confirmed: 3_019_698_287, unconfirmed: duffs };
+            f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: summary.walletId, balances: summary.balances });
+          }, unconfirmed);
+          await expect(page.getByTestId("breakdown-core").locator(".breakdown-subtitle")).not.toHaveText("");
+          await settle(page);
+          const { wrong, smallest } = await read(page);
+          found.push(...wrong.map((what) => `${unconfirmed} on its way in ${unit}: ${what}`));
+          if (smallest < 11) found.push(`${unconfirmed} on its way in ${unit}: an amount is ${smallest} px high`);
         }
         // Hidden and shown again: the balances have the room they had.
         const shown = await page.getByTestId("hero-breakdown").innerText();

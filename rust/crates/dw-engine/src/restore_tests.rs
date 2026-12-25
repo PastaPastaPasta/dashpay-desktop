@@ -406,7 +406,7 @@ fn import_from_genesis(engine: &Engine, session: &Arc<NetworkSession>) -> Wallet
 }
 
 fn start_offline_spv(engine: &Engine, session: &Arc<NetworkSession>) {
-    engine.block_on(session.start_spv()).unwrap();
+    engine.block_on(session.start_spv_unreachable()).unwrap();
     let deadline = std::time::Instant::now() + std::time::Duration::from_secs(60);
     while session.spv_state().unwrap() != crate::SpvState::Running {
         assert!(std::time::Instant::now() < deadline, "SPV did not start");
