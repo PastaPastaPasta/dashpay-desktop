@@ -608,6 +608,7 @@
   "components.coins.bytes": "Bytes",
   "components.coins.caption": "Monedas de esta billetera",
   "components.coins.change": "Cambio",
+  "components.coins.coinjoin": "Moneda de CoinJoin",
   "components.coins.count": {"one":"{count} moneda","other":"{count} monedas"},
   "components.coins.fee": "Comisión",
   "components.coins.mixingRounds": {"one":"{count} ronda de mezcla","other":"{count} rondas de mezcla"},

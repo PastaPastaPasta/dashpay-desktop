@@ -608,6 +608,7 @@
   "components.coins.bytes": "바이트",
   "components.coins.caption": "이 지갑의 코인",
   "components.coins.change": "거스름돈",
+  "components.coins.coinjoin": "CoinJoin 코인",
   "components.coins.count": {"other":"코인 {count}개"},
   "components.coins.fee": "수수료",
   "components.coins.mixingRounds": {"other":"믹싱 {count}라운드"},
