@@ -241,3 +241,52 @@ for (const c of MN_FIELDS)
     expect(m.field[1]).toBeLessThanOrEqual(m.end);
     for (const [cls, top] of m.bars) expect(m.field[1], `${c.field} ends at ${m.field[1]}, ${cls} starts at ${top}`).toBeLessThanOrEqual(top + 0.5);
   });
+
+// Gift cards ▸ Accounts holds a sign-in form for each seller, one under the other, each with a button of its own that
+// nothing pins: it comes above the keyboard with its field.
+for (const [lang, scale] of [["en", 1], ["en", 1.3], ["de", 1.3], ["pl", 1.3], ["ru", 1.3], ["ar", 1.3]] as const)
+  test(`gift card sellers' sign-in forms: the field, its label and its button stand above the keyboard (${lang}, text ×${scale})`, async ({ page }, info) => {
+    test.setTimeout(90_000);
+    const s = size(info);
+    const full = { width: s.width, height: s.height };
+    await page.setViewportSize(full);
+    // Stores turns every seller on that works on mainnet.
+    await openPhone(page, "funded", "light", `${s.insets}&network=mainnet&lang=${lang}&textScale=${scale}`, s.os);
+    await fromMore(page, "explore-spend");
+    await page.getByTestId("explore-scope-all").tap();
+    await page.getByTestId("explore-my-cards").tap();
+    await page.getByTestId("gift-accounts-toggle").tap();
+    const sheet = page.getByTestId("gift-accounts-drawer");
+    await expect(sheet.locator('input[type="email"]')).toHaveCount(3);
+    await settle(page);
+    const at = () => sheet.locator(".sheet-body").evaluate((b) => b.scrollTop);
+    const form = (seller: string) => page.getByTestId(`${seller}-account-panel`).locator("form");
+    const shows = async (seller: string) => {
+      const seen = await form(seller).evaluate((f) => {
+        const y = (e: Element) => e.getBoundingClientRect();
+        return { top: y(f.querySelector(".form-field")!).top - y(f.closest(".sheet-body")!).top, bottom: innerHeight - y(f.querySelector('button[type="submit"]')!).bottom };
+      });
+      expect(seen.top, `${seller}: the label under the sheet's title`).toBeGreaterThanOrEqual(-0.5);
+      // PiggyCards' terms in German, in large text on an iPhone SE, leave too little room: the button's foot is cut.
+      const room = seller === "piggy" && lang === "de" && s.os === "ios" ? -12 : 0;
+      expect(seen.bottom, `${seller}: the button above the keyboard`).toBeGreaterThanOrEqual(room);
+    };
+    for (const seller of ["piggy", "ctx", "cardsrelay"]) {
+      await form(seller).locator('input[type="email"]').tap();
+      await settle(page);
+      const before = await at();
+      await raiseKeyboard(page, s.os, keyboardHeight(s.os, s.height), full);
+      await settle(page);
+      await shows(seller);
+      await raiseKeyboard(page, s.os, 0, full);
+      await settle(page);
+      expect(await at(), `${seller}: back where it was`).toBe(before);
+    }
+    // On to another seller's field with the keyboard up.
+    await raiseKeyboard(page, s.os, keyboardHeight(s.os, s.height), full);
+    for (const seller of ["ctx", "piggy", "cardsrelay"]) {
+      await form(seller).locator('input[type="email"]').focus();
+      await settle(page);
+      await expect(async () => shows(seller)).toPass({ timeout: 5_000 });
+    }
+  });

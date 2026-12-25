@@ -407,6 +407,10 @@ pub enum IdentityCmd {
         /// File holding the faucet's `assetLockProof` (hex).
         #[arg(long, requires = "faucet_key")]
         faucet_proof_file: Option<PathBuf>,
+        /// Fund from the Shielded balance, at the denomination its quote
+        /// names.
+        #[arg(long, group = "funding")]
+        from_shielded: bool,
     },
     /// The registration rows and what each waits for.
     Registrations,
@@ -959,7 +963,8 @@ fn registration_params(e: &RegistrationError) -> Value {
         | R::CoinsLocked
         | R::QuoteChanged
         | R::Refunded
-        | R::PaymentConsumed => json!({}),
+        | R::PaymentConsumed
+        | R::RegisteredElsewhere => json!({}),
         R::ShieldedNotReady { reason, ready_at } => {
             json!({"reason": reason, "ready_at": ready_at})
         }
@@ -2013,7 +2018,7 @@ fn register(
     reg: RegistrationArgs,
     funding: RegistrationFunding,
 ) -> Result<Value, CliError> {
-    let req = RegistrationRequest {
+    let mut req = RegistrationRequest {
         identity_only: false,
         initial_profile: initial_profile(ctx, dp, &reg)?,
         label: reg.label,
@@ -2021,6 +2026,11 @@ fn register(
         funding,
     };
     let quote = ctx.block_on(dp.registration_quote(req.clone()))?;
+    if let RegistrationFunding::Shielded { denomination } = &mut req.funding {
+        *denomination = (quote.readiness.as_ref())
+            .and_then(|r| r.denomination)
+            .unwrap_or_default();
+    }
     let caps = quote.grant;
     let mut result = json!({"quote": quote});
     if !reg.quote_only {
@@ -2058,8 +2068,10 @@ fn identity_cmd(ctx: &Ctx, cmd: IdentityCmd) -> Result<Value, CliError> {
             existing_identity,
             faucet_key,
             faucet_proof_file,
+            from_shielded,
         } => {
             let funding = match (invitation_id, existing_identity, faucet_key) {
+                _ if from_shielded => RegistrationFunding::Shielded { denomination: 0 },
                 (Some(link_id), _, _) => RegistrationFunding::Invitation {
                     link_id,
                     request_inviter: true,

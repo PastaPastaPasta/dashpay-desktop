@@ -77,7 +77,9 @@ struct Fixture {
     wallet: WalletId,
 }
 
-fn fixture(encrypted: bool) -> Fixture {
+/// An engine over a new data folder, its regtest session open and its vault
+/// made, with no wallet.
+fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -107,6 +109,11 @@ fn fixture(encrypted: bool) -> Fixture {
     engine
         .block_on(session.vault_op(move |v| v.create(pass)))
         .unwrap();
+    (dir, engine, session)
+}
+
+fn fixture(encrypted: bool) -> Fixture {
+    let (dir, engine, session) = new_folder(encrypted);
     let wallet = engine
         .block_on(session.import_wallet(
             Zeroizing::new(PHRASE.as_bytes().to_vec()),
@@ -118,15 +125,43 @@ fn fixture(encrypted: bool) -> Fixture {
             },
         ))
         .unwrap();
-    Fixture {
+    let f = Fixture {
         _dir: dir,
         engine,
         session,
         wallet,
-    }
+    };
+    // What the fake library's `fallback_address` gives.
+    f.gave(FALLBACK);
+    f
 }
 
 impl Fixture {
+    /// The wallet backed up now and restored into another data folder.
+    fn restored_elsewhere(&self) -> Self {
+        let (dir, engine, session) = new_folder(false);
+        let path = dir.path().join("wallet.dwbackup");
+        let pass = || Some(Zeroizing::new(b"bk".to_vec()));
+        self.engine
+            .block_on(
+                self.session
+                    .backup_wallet(self.wallet, path.clone(), pass()),
+            )
+            .unwrap();
+        let restored = engine
+            .block_on(session.restore_backup(path, pass()))
+            .unwrap();
+        assert_eq!(restored, [self.wallet]);
+        let f = Self {
+            _dir: dir,
+            engine,
+            session,
+            wallet: self.wallet,
+        };
+        f.gave(FALLBACK);
+        f
+    }
+
     fn appdb(&self) -> Arc<AppDb> {
         self.session.live().unwrap().appdb
     }
@@ -229,6 +264,23 @@ impl Fixture {
     }
 
     fn insert(&self, row: NewRegistration) -> i64 {
+        if let super::registration_rows::Decoded::Known(Funding::Shielded { fallback, .. }) =
+            Funding::decode(&row.funding)
+        {
+            self.gave(&fallback);
+        }
+        self.insert_restored(row)
+    }
+
+    /// This install gave `fallback`, as `fallback_address` records it.
+    fn gave(&self, fallback: &str) {
+        let scope = dw_appdb::local_scope(&self.wallet.to_string());
+        let key = dw_appdb::dp_registration_fallback(fallback);
+        self.appdb().set_setting(&scope, &key, Some("1")).unwrap();
+    }
+
+    /// `row` as a backup brings it back: with none of this install's records.
+    fn insert_restored(&self, row: NewRegistration) -> i64 {
         self.appdb()
             .insert_registration(&self.wallet.to_string(), &row, 1)
             .unwrap()
@@ -520,6 +572,8 @@ struct World {
     shielded_identity_key_index: Option<u32>,
     /// The session's network reads as mainnet.
     mainnet: bool,
+    /// Settings turned the registration from the Shielded balance off.
+    shielded_registration_off: bool,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
     /// Each write charges the run's lease what it costs, as the library's
@@ -1279,6 +1333,12 @@ impl RegistrationLib for Fake {
 
     async fn credit_balance(&self, _: &str) -> Result<Option<u64>, PlatformError> {
         Ok(Some(self.w().identity_balance))
+    }
+
+    fn feature_enabled(&self, feature: crate::ExperimentalFeature) -> bool {
+        let off = feature == crate::ExperimentalFeature::ShieldedRegistration
+            && self.w().shielded_registration_off;
+        !off && feature.default_for(&self.network())
     }
 
     fn network(&self) -> DashNetwork {

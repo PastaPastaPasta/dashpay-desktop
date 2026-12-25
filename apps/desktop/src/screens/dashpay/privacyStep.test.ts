@@ -3,6 +3,7 @@ import { renderToStaticMarkup } from "react-dom/server";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { ShieldedCheckName, ShieldedReadiness } from "../../api/generated/types";
 import type { usePoolBalances } from "../../api/queries";
+import { DEFAULT_PREFS, ui } from "../../app/ui";
 import type { PayWithInputs } from "../../dashpay/payWith";
 import { READINESS_FAILED, type StatusInputs } from "../../dashpay/status";
 import type { RegistrationWizard } from "../../dashpay/wizard";
@@ -76,7 +77,18 @@ function renderStep(r: ShieldedReadiness | null, shieldedDuffs: number | null = 
 }
 
 describe("PrivacyStep heading and body", () => {
-  it("omits Shielded on mainnet even when a cached readiness quote is ready", () => {
+  afterEach(() => ui.set({ prefs: DEFAULT_PREFS }));
+
+  it("offers Shielded on mainnet as elsewhere", () => {
+    const html = renderStep(readiness(null), 2e8, "mainnet");
+    expect(html).toContain("Make your username private");
+    expect(html).toContain('data-testid="pay-with-shielded"');
+    expect(html).toContain('data-testid="pay-with-core"');
+    expect(html).not.toContain('data-testid="privacy-advanced"');
+  });
+
+  it("omits Shielded once it is turned off, even when a cached readiness quote is ready", () => {
+    ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration: false } } } });
     const html = renderStep(readiness(null), 2e8, "mainnet");
     expect(html).toContain('data-testid="pay-with-core"');
     expect(html).not.toContain('data-testid="pay-with-shielded"');
@@ -126,12 +138,14 @@ describe("PrivacyStep with no Dash anywhere", () => {
   afterEach(() => {
     state.core = { availableDuffs: 10e8, totalDuffs: 3_002_260 };
     state.platform = undefined;
+    ui.set({ prefs: DEFAULT_PREFS });
   });
 
   it("says what to add and offers Receive Dash, never to shield or to go on", () => {
     state.core = { availableDuffs: 0, totalDuffs: 3_002_260 };
     state.platform = { error: { code: "platform.insufficient_credits", message: "", data: null } };
-    for (const [r, network] of [[readiness("balance"), "testnet"], [null, "mainnet"]] as const) {
+    for (const [r, network, shieldedRegistration] of [[readiness("balance"), "testnet", true], [readiness("balance"), "mainnet", true], [null, "mainnet", false]] as const) {
+      ui.set({ prefs: { ...DEFAULT_PREFS, experimentalOverrides: { mainnet: { shieldedRegistration } } } });
       const html = renderStep(r, 0, network);
       expect(html).toContain("Add about 0.031 DASH to create a username.");
       expect(html).toContain('data-testid="registration-receive"');

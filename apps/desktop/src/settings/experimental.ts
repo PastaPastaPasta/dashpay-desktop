@@ -34,7 +34,7 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeatureSpec[] = [
   { id: "platformAddressSends", icon: "transfer", tone: "blue", defaultFor: () => true },
   { id: "identityToPlatformAddresses", icon: "transfer", tone: "gray", defaultFor: offOnMainnet },
   { id: "platformRegistration", icon: "person", tone: "blue", defaultFor: offOnMainnet },
-  { id: "shieldedRegistration", icon: "security", tone: "deep", defaultFor: offOnMainnet },
+  { id: "shieldedRegistration", icon: "security", tone: "deep", defaultFor: () => true },
   { id: "platformContactPayment", icon: "payContact", tone: "green", defaultFor: offOnMainnet },
   { id: "shieldedRemainderRecover", icon: "sync", tone: "orange", defaultFor: offOnMainnet },
   { id: "shieldedSpends", icon: "security", tone: "blue", defaultFor: (kind) => kind === "mainnet" || kind === "testnet" },

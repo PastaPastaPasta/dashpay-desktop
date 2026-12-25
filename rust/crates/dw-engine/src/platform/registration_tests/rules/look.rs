@@ -129,6 +129,130 @@ fn an_identity_out_of_reach_is_said_once_before_paying() {
     }
 }
 
+/// C-funding F12: Platform proved that another device registered with this
+/// wallet's notes, and an hour of searches did not find that identity. It
+/// leaves no lock to go by, so what was missed is kept: every start, and a
+/// registration already started, is refused before it pays, in this session
+/// and the next, until a search finds the identity. A search that cannot run
+/// pays nothing either. Mutants: say it once a session; forget it.
+#[test]
+fn an_identity_registered_elsewhere_and_not_found_lets_nothing_pay() {
+    let mut f = fixture(false);
+    let made = "made-with-the-same-notes".to_owned();
+    let missed = registration_look::missed(&f.session, f.wallet, &made, 5);
+    assert_eq!(f.engine.block_on(missed), Ok((5, 1)));
+    let missed = registration_look::missed(&f.session, f.wallet, &made, 9);
+    assert_eq!(f.engine.block_on(missed), Ok((5, 2)), "since the first");
+    // The scope a backup carries, so a restored wallet is held to it too.
+    let key = format!("dp_registration_elsewhere_missing/{made}");
+    let carried = f.appdb().setting(&f.wallet.to_string(), &key).unwrap();
+    assert_eq!(carried.as_deref(), Some("5 2"));
+    let code = "registration.registered_elsewhere";
+    for restarted in [false, true] {
+        if restarted {
+            reopen_with(&mut f, None);
+        }
+        let lib = Arc::new(f.over_the_library());
+        lib.fake.w().elsewhere = vec![(FAR, made.clone())];
+        for _ in 0..2 {
+            let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+            assert_eq!(refused.code(), code, "{restarted}");
+        }
+        let draft = f.insert(core_row(PLAIN));
+        f.resumes(&lib, draft);
+        f.settle(draft);
+        let row = f.row(draft);
+        assert_eq!((row.error.as_deref(), row.retryable), (Some(code), false));
+        f.appdb()
+            .delete_registration(&f.wallet.to_string(), draft, row.owner, &row.phase, None)
+            .unwrap();
+        assert!(f.rows().is_empty());
+        assert_eq!(lib.fake.counts(), (0, 0));
+
+        lib.fake.w().unsearchable = Some(PlatformError::Unavailable);
+        let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+        assert_eq!(refused.code(), "registration.identity_unchecked");
+    }
+    let lib = Arc::new(f.over_the_library());
+    lib.fake.w().elsewhere = vec![(7, made.clone())];
+    let found = f.starts(&lib, &f.whole_grant()).unwrap_err();
+    assert_eq!(found.code(), "registration.identity_found");
+    assert_eq!(lib.fake.w().identities, [(7, made)]);
+    assert_eq!(lib.fake.counts(), (0, 0));
+    // One the wallet holds stops one start a session, then a further identity
+    // is the user's choice.
+    let _ = f.starts(&lib, &f.whole_grant());
+    let searches = lib.fake.w().searches;
+    let refused = f.starts(&lib, &f.whole_grant()).err().map(|e| e.code());
+    assert_ne!(refused, Some(code));
+    assert_eq!(lib.fake.w().searches, searches, "found: not searched again");
+}
+
+/// The same after a backup: the row whose notes another device registered with
+/// ends when ten searches over an hour have missed that identity; backed up then
+/// and restored into another data folder, with or without the row, the wallet
+/// still refuses every start, until a search finds the identity. Mutant: keep
+/// what was missed on this install only.
+#[test]
+fn a_restored_backup_pays_for_no_other_identity_either() {
+    for discarded in [false, true] {
+        let f = fixture(false);
+        let lib = f.fake();
+        let made = flow::b58(&dpp::prelude::Identifier::from([0x61u8; 32]));
+        let missed = format!("dp_registration_elsewhere_missing/{made}");
+        let draft = f.insert(NewRegistration {
+            identity_index: Some(0),
+            funding: Funding::Shielded {
+                denomination: 3_000_000_000,
+                fallback: FALLBACK.into(),
+                identity: Some(made.clone()),
+            }
+            .encode(),
+            phase: Phase::KeysPrepared.as_str().into(),
+            ..core_row(PLAIN)
+        });
+        for search in 1..=10 {
+            assert_eq!(f.row(draft).error, None, "before search {search}");
+            if search == 10 {
+                let text = f.appdb().setting(&f.wallet.to_string(), &missed).unwrap();
+                assert!(text.unwrap().ends_with(" 9"));
+                let hour_ago = format!("{} 9", crate::events::unix_now() - 3_600);
+                (f.appdb())
+                    .set_setting(&f.wallet.to_string(), &missed, Some(&hour_ago))
+                    .unwrap();
+            }
+            lib.w().elsewhere = vec![(FAR, made.clone())];
+            lib.w().shielded_fund.extend([(
+                None,
+                Ok(
+                    crate::platform::registration_shielded::ShieldedOutcome::Elsewhere(
+                        made.clone(),
+                    ),
+                ),
+            )]);
+            f.drive(&lib, draft, None, false);
+        }
+        let code = "registration.registered_elsewhere";
+        assert_eq!(f.row(draft).error.as_deref(), Some(code));
+        if discarded {
+            f.discard(&lib, draft).unwrap();
+        }
+
+        let f = f.restored_elsewhere();
+        assert_eq!(f.rows().len(), usize::from(!discarded));
+        let lib = Arc::new(f.over_the_library());
+        lib.fake.w().elsewhere = vec![(FAR, made.clone())];
+        for _ in 0..2 {
+            let refused = f.starts(&lib, &f.whole_grant()).unwrap_err();
+            assert_eq!(refused.code(), code, "discarded: {discarded}");
+        }
+        assert_eq!(lib.fake.counts(), (0, 0));
+        lib.fake.w().elsewhere = vec![(7, made)];
+        let found = f.starts(&lib, &f.whole_grant()).unwrap_err();
+        assert_eq!(found.code(), "registration.identity_found");
+    }
+}
+
 /// The same found by a registration already started: it stops, and Continue
 /// takes it on.
 #[test]
@@ -414,30 +538,41 @@ fn searches_that_fail_do_not_queue_before_a_start() {
 }
 
 /// Before masternode sync no search can be answered: none is tried, a start is
-/// taken and waits, and it searches before it pays.
+/// taken and waits, and it searches before it pays. So too for an identity
+/// another device registered that an earlier search missed.
 #[test]
 fn a_start_before_sync_waits_and_then_searches() {
-    let f = fixture(false);
-    let lib = Arc::new(f.over_the_library());
-    lib.fake.w().elsewhere = vec![(0, "by-invitation".into())];
-    lib.fake.w().claim_wait = Some(RegistrationWait::Sync);
-    lib.fake.ready.store(false, Ordering::SeqCst);
-    f.quotes(&lib);
-    let draft = f.starts(&lib, &f.whole_grant()).unwrap();
-    eventually("it waits for sync", || {
-        let shown = registration::statuses(&f.session, f.wallet, &*lib);
-        let shown = f.engine.block_on(shown).unwrap();
-        shown[0].waiting == Some(RegistrationWait::Sync)
-    });
-    assert_eq!(lib.fake.w().searches, 0);
+    let cases = [
+        (0, false, "registration.identity_found"),
+        (FAR, true, "registration.registered_elsewhere"),
+    ];
+    for (index, missed, code) in cases {
+        let f = fixture(false);
+        let lib = Arc::new(f.over_the_library());
+        let made = "by-invitation".to_owned();
+        if missed {
+            let missed = registration_look::missed(&f.session, f.wallet, &made, 5);
+            f.engine.block_on(missed).unwrap();
+        }
+        lib.fake.w().elsewhere = vec![(index, made)];
+        lib.fake.w().claim_wait = Some(RegistrationWait::Sync);
+        lib.fake.ready.store(false, Ordering::SeqCst);
+        f.quotes(&lib);
+        let draft = f.starts(&lib, &f.whole_grant()).unwrap();
+        eventually("it waits for sync", || {
+            let shown = registration::statuses(&f.session, f.wallet, &*lib);
+            let shown = f.engine.block_on(shown).unwrap();
+            shown[0].waiting == Some(RegistrationWait::Sync)
+        });
+        assert_eq!(lib.fake.w().searches, 0, "{code}");
 
-    lib.fake.w().claim_wait = None;
-    lib.fake.ready.store(true, Ordering::SeqCst);
-    f.settle(draft);
-    let error = f.row(draft).error;
-    assert_eq!(error.as_deref(), Some("registration.identity_found"));
-    assert_eq!(lib.fake.w().searches, 1);
-    assert_eq!(lib.fake.counts(), (0, 0));
+        lib.fake.w().claim_wait = None;
+        lib.fake.ready.store(true, Ordering::SeqCst);
+        f.settle(draft);
+        assert_eq!(f.row(draft).error.as_deref(), Some(code));
+        assert_eq!(lib.fake.w().searches, 1, "{code}");
+        assert_eq!(lib.fake.counts(), (0, 0), "{code}");
+    }
 }
 
 /// What the search said serves a second try, and not a screen come back to

@@ -263,6 +263,33 @@ test("F, Platform does not answer: no Dash is asked for, and the step says which
   await expect(page.getByTestId("registration-receive")).toHaveCount(0);
 });
 
+test("a Shielded balance that could not be read asks for no Dash, and is read again by itself, to pay with", async ({ page }) => {
+  test.slow();
+  await page.goto(fixtureUrl("dashpay-no-identity-mainnet", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await setDash(page, 0);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.quoteFails = true;
+    return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
+  });
+  await expect(create(page)).toBeEnabled();
+  await expect(shortfall(page)).toHaveCount(0);
+  await expect(receive(page)).toHaveCount(0);
+  await expect(page.getByTestId("join-shielded-readiness")).toHaveCount(0);
+  await create(page).click();
+  await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText("Dash Platform did not answer. Try again.");
+  await expect(page.getByTestId("pay-with-core-reason")).toBeVisible();
+  await expect(page.getByTestId("registration-receive")).toHaveCount(0);
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  // Nothing tells the page that Platform answers again.
+  await page.evaluate(() => void (window.__dwFixture!.world.pending.shielded!.quoteFails = false));
+  await expect(page.getByTestId("pay-with-shielded").getByRole("radio")).toBeChecked({ timeout: 40_000 });
+  await expect(page.getByTestId("pay-with-shielded-balance")).toBeVisible();
+  await expect(page.getByTestId("pay-with-shielded-reason")).toHaveCount(0);
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+});
+
 /** Platform, the only way to pay, is the user's pick; the pick moves nothing. */
 async function pickPlatform(page: Page) {
   const radio = page.getByTestId("pay-with-platform").getByRole("radio");

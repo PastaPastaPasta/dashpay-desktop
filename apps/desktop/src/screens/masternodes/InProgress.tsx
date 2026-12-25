@@ -18,7 +18,7 @@ import { mnErrorText } from "../../masternodes/model";
 import { actsOn, conflicted, inProgress, opRow, opTitle, proTxSends, resendCap, resendConfirmText, type OpAction } from "../../masternodes/operations";
 import { useMasternodesRefresh, usePendingAwareText } from "../../masternodes/queries";
 import { MoreMenu, StatusChip } from "./common";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 
 const I = "masternodes.inProgress";
 
@@ -277,18 +277,20 @@ function ResendSheet({
         }}
       >
         <p data-testid="mn-op-resend-text" {...summaryMark(t("components.pinStep.sendAgain", { amount: shown.withUnit(resendCap(op)) }))}>{resendConfirmText(op, shown.withUnit(resendCap(op)))}</p>
-        <CredentialField c={credential} busy={busy} testId="mn-op-resend" />
-        <footer className="mg-sheet-footer">
-          <span />
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="medium" onClick={onClose} disabled={busy}>
-              {t(`${I}.cancel`)}
-            </DashButton>
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-op-resend-confirm" disabled={busy || !credential.ready}>
-              {t(`${I}.sendAgain`)}
-            </DashButton>
-          </span>
-        </footer>
+        <CredentialFoot c={credential}>
+          <CredentialField c={credential} busy={busy} testId="mn-op-resend" />
+          <footer className="mg-sheet-footer">
+            <span />
+            <span className="mg-actions">
+              <DashButton variant="tintedGray" size="medium" onClick={onClose} disabled={busy}>
+                {t(`${I}.cancel`)}
+              </DashButton>
+              <DashButton type="submit" variant="filledBlue" size="medium" data-testid="mn-op-resend-confirm" disabled={busy || !credential.ready}>
+                {t(`${I}.sendAgain`)}
+              </DashButton>
+            </span>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );

@@ -105,7 +105,7 @@ pub(crate) async fn register_fund<'w>(
     // a read taken before it executed.
     let (mut shielded, _) = from_shielded(session, wallet_id, &store).await?;
     // Rule 5 and the one read every decision below rests on.
-    let seen = read(session, net, addresses, true).await?;
+    let seen = read(session, net, wallet_id, addresses, true).await?;
     let mut funds = store.funds().await?;
     let held = fund_holds(session, wallet_id);
     let evidence = exits(session, net, &moves, &seen).await;
@@ -533,7 +533,7 @@ async fn sign(
     } else {
         // Done only on its proved nonces, whatever the call answered.
         let signed = moves[at].inputs.iter().filter_map(|i| parse(&i.address));
-        match read(session, net, signed.collect(), false).await {
+        match read(session, net, wallet_id, signed.collect(), false).await {
             Ok(after) => {
                 let evidence = exits(session, net, moves, &after).await;
                 let docs = documents(session, net, moves, &after).await;

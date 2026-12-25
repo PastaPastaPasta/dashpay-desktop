@@ -3165,21 +3165,78 @@ const HEIGHT_PAUSE: Duration = if cfg!(test) {
     Duration::from_millis(500)
 };
 
-/// `addresses` proved at one block height, whatever their number: the
-/// requests go out together, and those proved below the newest height are
-/// asked again until every one is at it. `platform.unavailable` when blocks
-/// keep coming in between: no partial or mixed state is ever returned.
+/// The requests a read of `addresses` is made of: at most
+/// [`MAX_READ_ADDRESSES`] in each, and each of those in `published` in one of
+/// its own. Such an address is on Platform beside a username (C-funding F13),
+/// so a request naming it with others of the wallet's would tell the node
+/// that answers whose they are.
+fn read_batches(
+    addresses: BTreeSet<PlatformAddress>,
+    published: &BTreeSet<PlatformAddress>,
+) -> Vec<BTreeSet<PlatformAddress>> {
+    let (alone, together): (Vec<_>, Vec<_>) =
+        (addresses.into_iter()).partition(|address| published.contains(address));
+    (together.chunks(MAX_READ_ADDRESSES))
+        .chain(alone.chunks(1))
+        .map(|batch| batch.iter().copied().collect())
+        .collect()
+}
+
+/// The registration fallbacks of `wallet` a create published: marked so by
+/// this install ([`dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX`]), or of a row
+/// whose create may have ([`registration_shielded::may_be_published`]), as a
+/// restored one's without the mark.
+///
+/// [`registration_shielded::may_be_published`]: super::registration_shielded::may_be_published
+async fn published_fallbacks(
+    session: &NetworkSession,
+    wallet: WalletId,
+) -> Result<BTreeSet<PlatformAddress>, PlatformError> {
+    let prefix = dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX;
+    let scope = dw_appdb::local_scope(&wallet.to_string());
+    let id = wallet.to_string();
+    // The rows first: a fallback is marked before its row is deleted or takes
+    // another, so one of the two reads has it whatever runs in between.
+    let (rows, given, marked) = session
+        .appdb_op(move |db| {
+            let rows = db.registration_rows(&id)?;
+            #[cfg(test)]
+            tests::between_reads(db);
+            Ok((
+                rows,
+                db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?,
+                db.settings_with_prefix(&scope, prefix)?,
+            ))
+        })
+        .await
+        .map_err(PlatformError::from)?;
+    let given: HashSet<&str> = (given.iter())
+        .filter_map(|(key, _)| key.strip_prefix(dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX))
+        .collect();
+    let named = (rows.iter()).filter_map(|row| {
+        super::registration_shielded::may_be_published(&row.funding, |a| given.contains(a))
+            .and_then(|fallback| parse(&fallback))
+    });
+    Ok((marked.iter())
+        .filter_map(|(key, _)| key.strip_prefix(prefix).and_then(parse))
+        .chain(named)
+        .collect())
+}
+
+/// The addresses of `batches` proved at one block height, whatever their
+/// number: the requests go out together, and those proved below the newest
+/// height are asked again until every one is at it. `platform.unavailable`
+/// when blocks keep coming in between: no partial or mixed state is ever
+/// returned.
 async fn read_at_one_height(
     net: &impl MoveNet,
-    addresses: BTreeSet<PlatformAddress>,
+    batches: &[BTreeSet<PlatformAddress>],
 ) -> Result<Proved, PlatformError> {
-    if addresses.len() <= MAX_READ_ADDRESSES {
-        return net.read(addresses).await;
+    match batches {
+        [] => return net.read(BTreeSet::new()).await,
+        [one] => return net.read(one.clone()).await,
+        _ => {}
     }
-    let all: Vec<PlatformAddress> = addresses.into_iter().collect();
-    let batches: Vec<BTreeSet<PlatformAddress>> = (all.chunks(MAX_READ_ADDRESSES))
-        .map(|c| c.iter().copied().collect())
-        .collect();
     let mut reads = try_join_all(batches.iter().map(|b| net.read(b.clone()))).await?;
     for retry in 0.. {
         let height = reads.iter().map(|(h, _)| *h).max().unwrap_or_default();
@@ -3197,7 +3254,7 @@ async fn read_at_one_height(
         }
     }
     tracing::warn!(
-        addresses = all.len(),
+        addresses = batches.iter().map(BTreeSet::len).sum::<usize>(),
         "the Platform addresses could not be read at one height"
     );
     Err(PlatformError::Unavailable)
@@ -3211,6 +3268,7 @@ async fn read_at_one_height(
 async fn read(
     session: &NetworkSession,
     net: &impl MoveNet,
+    wallet: WalletId,
     addresses: BTreeSet<PlatformAddress>,
     wait: bool,
 ) -> Result<Seen, PlatformError> {
@@ -3218,8 +3276,9 @@ async fn read(
     let provenance = session.live()?.provenance;
     let waits = session.platform.money_gate.waits();
     let deadline = tokio::time::Instant::now() + waits.wait;
+    let batches = read_batches(addresses, &published_fallbacks(session, wallet).await?);
     let (height, infos) = loop {
-        let (read, tally) = trust::scoped(read_at_one_height(net, addresses.clone())).await;
+        let (read, tally) = trust::scoped(read_at_one_height(net, &batches)).await;
         let read = read?;
         // Sampled after the read: the read itself may set the latch.
         let gated = session.trust.rule_5() == Rule5::Enforce && provenance.fallback_used();
@@ -3800,7 +3859,7 @@ pub(crate) async fn proved_read(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if let Some(m) = (moves.iter()).find(|m| m.holds() && !m.reached(&seen)) {
         return Err(CreditsError::MovePending { id: m.id.clone() });
     }
@@ -3857,7 +3916,7 @@ pub(crate) async fn activity(
     let completed = reconcile(&store, &mut funds, &ev, &held).await?;
     let (mut shielded, settled) = from_shielded(session, wallet_id, &store).await?;
     let pool = pool(wallet).await?;
-    let observed = match read(session, net, covered(&pool, &moves), false).await {
+    let observed = match read(session, net, wallet_id, covered(&pool, &moves), false).await {
         Ok(seen) => {
             let exits = exits(session, net, &moves, &seen).await;
             let docs = documents(session, net, &moves, &seen).await;
@@ -4170,7 +4229,7 @@ pub(crate) async fn quote(
     held_exit_open_for(session, network, &moves)?;
     sends_active(net.sends_version().await)?;
     let pool = pool(wallet).await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if !(moves.iter()).any(|m| m.holds() && !m.reached(&seen)) {
         address_sends_open_for(session, network)?;
     }
@@ -4305,7 +4364,7 @@ pub(crate) async fn cancel_quote(
     let moves = Store::of(session, wallet_id)?.moves().await?;
     new_cancel_open_for(session, network, &moves, of)?;
     let pool = pool(wallet).await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let held = (moves.iter())
         .find(|m| m.id == of && m.kind.withdraws() && m.holds() && !m.reached(&seen))
         .ok_or(CreditsError::QuoteChanged)?;
@@ -4427,7 +4486,7 @@ pub(crate) async fn contact_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     if let Some(h) = (moves.iter()).find(|m| m.holds() && !m.reached(&seen)) {
         return Err(CreditsError::MovePending { id: h.id.clone() });
     }
@@ -4484,7 +4543,7 @@ pub(crate) async fn send_quote(
     let version = net.sends_version().await;
     sends_active(version)?;
     let moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let target = Target::Platform(address, None);
     let limits = target.limits(version)?;
     let to = bech32m(&address, network);
@@ -4558,7 +4617,7 @@ pub(crate) async fn shield_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let mut moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     // A shield signs no other record's terms, so any hold refuses it, as
     // the shield will decide it: settled by this read and its evidence.
     let evidence = exits(session, net, &moves, &seen).await;
@@ -4743,7 +4802,7 @@ pub(crate) async fn top_up_quote(
     let network = session.vault.network();
     let pool = pool(wallet).await?;
     let mut moves = Store::of(session, wallet_id)?.moves().await?;
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     // A top-up signs no other record's terms, so any hold refuses it, as
     // the submit will decide it: settled by this read and its evidence.
     let evidence = exits(session, net, &moves, &seen).await;
@@ -4986,7 +5045,7 @@ pub(crate) async fn run(
     // a read taken before it executed.
     let (mut shielded, _) = from_shielded(session, wallet_id, &store).await?;
     // Rule 5 and the one read every decision below rests on.
-    let seen = read(session, net, covered(&pool, &moves), true).await?;
+    let seen = read(session, net, wallet_id, covered(&pool, &moves), true).await?;
     let mut funds = store.funds().await?;
     let held = fund_holds(session, wallet_id);
     let evidence = exits(session, net, &moves, &seen).await;
@@ -5532,7 +5591,7 @@ pub(crate) async fn run(
         }
         // Done only on its proved nonces, whatever the call answered.
         let signed = moves[at].inputs.iter().filter_map(|i| parse(&i.address));
-        match read(session, net, signed.collect(), false).await {
+        match read(session, net, wallet_id, signed.collect(), false).await {
             Ok(after) => {
                 let evidence = exits(session, net, &moves, &after).await;
                 let docs = documents(session, net, &moves, &after).await;
@@ -5681,10 +5740,12 @@ pub(crate) async fn next_receive(
 /// out, which the account keeps in memory only: every index below the
 /// highest receive address handed out (that one stays Receive's until it
 /// is funded) and every fallback the wallet's Shielded-funded registrations
-/// were given ([`fallback_address`]) and every published tip address,
-/// each derived first if a reload has
+/// were given ([`fallback_address`]) or a create published, and every
+/// published tip address, each derived first if a reload has
 /// not yet. Their durable record is the wallet's local scope of
-/// `app.sqlite`, and the rows' own funding for a fallback given before it.
+/// `app.sqlite`, and the rows' own funding for a fallback given before it. One
+/// of a restored row has no index on record, so it is searched for, within
+/// [`SEARCH_WINDOW`](crate::restore::SEARCH_WINDOW) past what is derived.
 /// Returns that highest index.
 async fn retire_handed_out(
     session: &NetworkSession,
@@ -5692,7 +5753,7 @@ async fn retire_handed_out(
 ) -> Result<Option<u32>, PlatformError> {
     use super::registration_rows::{Decoded, Funding};
     let id = WalletId(wallet.wallet_id()).to_string();
-    let (rows, recorded, handed_out, tips) = (session.appdb_op(move |db| {
+    let (rows, recorded, marked, handed_out, tips) = (session.appdb_op(move |db| {
         let scope = dw_appdb::local_scope(&id);
         let recorded =
             db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_FALLBACK_PREFIX)?;
@@ -5700,6 +5761,7 @@ async fn retire_handed_out(
         Ok((
             db.registration_rows(&id)?,
             recorded,
+            db.settings_with_prefix(&scope, dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX)?,
             handed_out,
             db.settings_with_prefix(&scope, "tip.platform/")?,
         ))
@@ -5729,10 +5791,14 @@ async fn retire_handed_out(
     let published = tips
         .iter()
         .filter_map(|(key, _)| key.strip_prefix("tip.platform/").and_then(parse));
-    let mut fallbacks: BTreeSet<PlatformAddress> = named
-        .chain(given)
-        .filter_map(|a| parse(&a))
+    let marked = (marked.into_iter()).filter_map(|(key, _)| {
+        key.strip_prefix(dw_appdb::DP_REGISTRATION_PUBLISHED_PREFIX)
+            .map(str::to_owned)
+    });
+    let own: BTreeSet<PlatformAddress> = (named.chain(marked)).filter_map(|a| parse(&a)).collect();
+    let mut fallbacks: BTreeSet<PlatformAddress> = (given.filter_map(|a| parse(&a)))
         .chain(published)
+        .chain(own.iter().copied())
         .collect();
     {
         let info = crate::wallet_read::info_of(wallet).await?;
@@ -5767,6 +5833,7 @@ async fn retire_handed_out(
                 detail: e.to_string(),
             })?;
         }
+        derive_to(pool, source, &own)?;
         let given: Vec<u32> = (pool.addresses().iter())
             .filter(|(_, info)| {
                 PlatformP2PKHAddress::from_address(&info.address)
@@ -5781,6 +5848,46 @@ async fn retire_handed_out(
     })
     .await?;
     Ok(handed_out)
+}
+
+/// Derives `pool` as far as the deepest of `addresses` within
+/// [`SEARCH_WINDOW`](crate::restore::SEARCH_WINDOW) past what it holds. Nothing
+/// when it holds them all, or none is found.
+fn derive_to(
+    pool: &mut key_wallet::managed_account::address_pool::AddressPool,
+    source: &key_wallet::KeySource,
+    addresses: &BTreeSet<PlatformAddress>,
+) -> Result<(), PlatformError> {
+    let index_of = |pool: &key_wallet::managed_account::address_pool::AddressPool, a: &_| {
+        (pool.addresses().iter())
+            .find(|(_, info)| {
+                PlatformAddress::try_from(info.address.clone()).is_ok_and(|p| p == *a)
+            })
+            .map(|(index, _)| *index)
+    };
+    let missing: Vec<_> = (addresses.iter())
+        .filter(|a| index_of(pool, a).is_none())
+        .collect();
+    if missing.is_empty() {
+        return Ok(());
+    }
+    let error = |e: key_wallet::Error| PlatformError::Internal {
+        detail: e.to_string(),
+    };
+    let next = pool.highest_generated().map_or(0, |h| h + 1);
+    let mut ahead = pool.clone();
+    ahead
+        .generate_addresses(crate::restore::SEARCH_WINDOW, source)
+        .map_err(error)?;
+    let deepest = missing
+        .into_iter()
+        .filter_map(|a| index_of(&ahead, a))
+        .max();
+    if let Some(deepest) = deepest {
+        pool.generate_addresses(deepest + 1 - next, source)
+            .map_err(error)?;
+    }
+    Ok(())
 }
 
 /// Marks the derived address at `index` used; an index not derived is an
