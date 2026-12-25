@@ -189,6 +189,7 @@ fn unloading_a_wallet_while_a_coin_read_waits_for_its_fence_does_not_panic() {
             s.coin_selection_summary(
                 id,
                 Vec::new(),
+                false,
                 Vec::new(),
                 None,
                 FeeMode::PerKb(1_000),

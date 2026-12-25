@@ -8762,7 +8762,7 @@ fn closing_a_wallet_during_a_coin_read_does_not_panic() {
         let s = Arc::clone(&session);
         let held = crate::coins::HOLD_APPDB_JOB.scope(Arc::clone(&pause), async move {
             let fee = crate::send::FeeMode::PerKb(1_000);
-            (s.coin_selection_summary(id, Vec::new(), Vec::new(), None, fee, false)).await
+            (s.coin_selection_summary(id, Vec::new(), false, Vec::new(), None, fee, false)).await
         });
         session.rt.spawn(held)
     };

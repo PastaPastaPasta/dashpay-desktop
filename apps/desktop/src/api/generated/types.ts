@@ -845,7 +845,7 @@ export type CoinJoinUnavailable = { "kind": "disabled" } | { "kind": "watchOnly"
  */
 export type CoinSelectionSummary = {
 /**
- * Selected coins that are still unspent and selectable.
+ * Selected coins that count: all but the `unavailable` ones.
  */
 quantity: number, amount: number, bytes: number, fee: number,
 /**
@@ -865,7 +865,9 @@ insufficientFunds: boolean,
  */
 refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
- * Selected coins that are spent or gone (QT-074).
+ * Selected coins that are spent or gone (QT-074), and for a payment those
+ * it refuses now: locked, reserved, immature, or a CoinJoin account's.
+ * Those can become available again.
  */
 unavailable: Array<OutPoint>, };
 
