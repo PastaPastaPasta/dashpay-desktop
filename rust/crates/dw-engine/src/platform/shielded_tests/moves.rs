@@ -4260,13 +4260,14 @@ fn a_payments_move_is_refused_once_the_syncs_own_run_failed() {
     let fx = Fixture::new(0);
     let lib = wallet_of(nine());
     let grant = fx.grant(DASH);
-    let says = |said| {
+    let until = |what: &str, done: &dyn Fn() -> bool| {
         let asked = Instant::now();
-        while payment_sync(&fx) != said {
-            assert!(asked.elapsed() < Duration::from_secs(20), "{said:?}");
+        while !done() {
+            assert!(asked.elapsed() < Duration::from_secs(20), "{what}");
             std::thread::sleep(Duration::from_millis(20));
         }
     };
+    let says = |said| until(&format!("{said:?}"), &|| payment_sync(&fx) == said);
     fx.engine.block_on(fx.s.start_spv()).unwrap();
     says(PaymentSync::Ready);
     fx.engine.block_on(fx.s.rotate_peers()).unwrap();
@@ -4279,9 +4280,12 @@ fn a_payments_move_is_refused_once_the_syncs_own_run_failed() {
         std::mem::replace(&mut *manager.wallet_manager_arc().write().await, ended)
     });
     drop(wallets);
+    // While it still runs, the wallet, gone here, would be asked for its rescan.
+    until("the loop ended, and Home says so too", &|| {
+        !manager.spv().is_running() && !fx.s.sync_snapshot().unwrap().running
+    });
     says(PaymentSync::Stopped);
-    assert!(manager.spv().is_started() && !manager.spv().is_running());
-    assert!(!fx.s.sync_snapshot().unwrap().running, "Home says so too");
+    assert!(manager.spv().is_started());
     let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
     not_ready(refused, PaymentSync::Stopped);
 
