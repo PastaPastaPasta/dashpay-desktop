@@ -442,7 +442,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
     <>
       <GrantSheet grants={model.grants} />
       <ShieldedSheet flow={shielded} walletId={walletId} network={network} status={s} />
-      <ShieldedMoveNotices mover={mover} flow={shielded} network={network} />
+      <ShieldedMoveNotices mover={mover} flow={shielded} network={network} keyless={keyless} />
       {/* A phone: a notice row for each line. Each action may sign or send at once, so it is its own
           button and the row itself opens nothing. */}
       {compact &&

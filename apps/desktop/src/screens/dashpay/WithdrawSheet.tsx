@@ -281,11 +281,11 @@ export function WithdrawSheet({ flow, walletId, network, costs, balance }: { flo
 }
 
 /** My Profile's Withdraw (D9): beside Top up; nothing to take while the balance is unknown or 0. */
-export function WithdrawButton({ flow, identity, balance }: { flow: WithdrawFlow; identity: string; balance: string | null }) {
+export function WithdrawButton({ flow, identity, balance, keyless = false }: { flow: WithdrawFlow; identity: string; balance: string | null; keyless?: boolean }) {
   useT();
   const empty = balance === null || BigInt(balance) === 0n;
   return (
-    <DashButton variant="tintedBlue" data-testid="profile-withdraw" disabled={empty || flow.running} onClick={() => flow.begin(identity)}>
+    <DashButton variant="tintedBlue" data-testid="profile-withdraw" disabled={empty || flow.running || keyless} onClick={() => flow.begin(identity)}>
       {flow.running ? C.running.title : C.action}
     </DashButton>
   );

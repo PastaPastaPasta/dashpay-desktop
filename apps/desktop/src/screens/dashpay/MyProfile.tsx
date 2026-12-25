@@ -368,7 +368,7 @@ function Credits({
                 {PROFILE_COPY.pending.arrived}
               </DashButton>
             )}
-            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null} onClick={() => {
+            <DashButton variant="tintedBlue" size="small" data-testid="profile-pending-finish" arm disabled={flow.rowRunning !== null || inputs.keyless} onClick={() => {
                 // Its PIN step names the transfer this row finishes.
                 const row = rows.get(p.txid)!;
                 void flow.finish(row, { head: tr("components.pinStep.finish", { amount: inputs.amount(row.duffs) }), tail: "" });
@@ -614,6 +614,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
     figure: (duffs) => `${shown.exact(duffs)} ${shown.name}`,
     masked: shown.masked(),
     discreet: inputs.discreet,
+    keyless: inputs.keyless,
   });
   const rows = new Map((pending.data ?? []).map((p) => [p.txid, p]));
   const editor = useEditor(walletId);
@@ -626,7 +627,7 @@ function Ready({ walletId, network, main, contest, inputs }: { walletId: string;
       inputs={inputs}
       onTopUp={() => flow.begin(main.identity)}
       withdraw={{
-        button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} />,
+        button: <WithdrawButton flow={withdraw} identity={main.identity} balance={main.balance} keyless={inputs.keyless} />,
         rows: <RecentWithdrawals flow={withdraw} walletId={walletId} identity={main.identity} costs={costs.data} amount={inputs.amount} date={inputs.date} />,
       }}
     />

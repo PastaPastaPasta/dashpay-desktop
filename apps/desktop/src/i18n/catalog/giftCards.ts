@@ -46,7 +46,7 @@ export const giftCards = {
   watchOnly: "Choose a wallet that can send DASH to buy a gift card.",
   myCards: "My gift cards",
   noCards: "No gift cards yet",
-  /** In place of the list: there are cards, and only the wallet's keys open them. */
+  /** In place of the list: only the wallet's keys open it, so whether there are cards is not known. */
   keysFirst: "Add this wallet's keys to see its gift cards.",
   order: "Order",
   orderNote: "PiggyCards order {id}",

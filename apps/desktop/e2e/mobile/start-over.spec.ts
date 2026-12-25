@@ -129,6 +129,41 @@ test("until its keys are back the wallet says what waits for them, and offers no
   await expect(page.getByTestId("receive-verify")).toHaveCount(0);
 });
 
+test("a payment, a username and a top-up that wait for the keys can't be tapped, and say why", async ({ page }) => {
+  const keysGone = () =>
+    page.evaluate(() => {
+      const { world: w, emit } = window.__dwFixture!;
+      const { summary } = w.wallets[0];
+      Object.assign(summary, { watchOnly: true, hasMnemonic: false });
+      emit({ kind: "walletLoadChanged", network: w.launch.network.dirName, walletId: summary.walletId, loaded: true });
+    });
+  const why = "Add this wallet's keys first.";
+  await openPhone(page, "two-step-ready");
+  await page.locator('[data-txid="route:route-1"]').tap();
+  await expect(page.getByTestId("route-sheet-finish")).toBeEnabled();
+  await keysGone();
+  await expect(page.getByTestId("route-sheet-finish")).toBeDisabled();
+  await expect(page.getByTestId("route-sheet")).toContainText(why);
+  await expect(page.getByTestId("route-sheet-cancel")).toBeEnabled();
+
+  await page.goto("about:blank");
+  await openPhone(page, "dashpay-registering-paused");
+  await expect(page.getByTestId("dashpay-card-action")).toBeEnabled();
+  await keysGone();
+  await expect(page.getByTestId("dashpay-card-action")).toBeDisabled();
+  await expect(page.getByTestId("dashpay-card-lines")).toContainText(why);
+
+  await page.goto("about:blank");
+  await openPhone(page, "dashpay-registered");
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "profile" }));
+  await page.getByTestId("profile-balance-row").tap();
+  await expect(page.getByTestId("profile-top-up")).toBeEnabled();
+  await keysGone();
+  await expect(page.getByTestId("profile-top-up")).toBeDisabled();
+  await expect(page.getByTestId("profile-withdraw")).toBeDisabled();
+  await expect(page.getByTestId("profile-top-up-reason")).toHaveText(why);
+});
+
 test("it is offered only where the phone lost a key; with a phrase backed up it says what else helps, and starts nothing", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=pin-nobio");
   await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "lock" }));

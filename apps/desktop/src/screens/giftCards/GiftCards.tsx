@@ -195,7 +195,7 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (ctxEnabled && ctxAccount.isPending) ||
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
-    // Its keys sealed the accounts and the orders: a read fails only where there are some.
+    // Only the wallet's keys open the accounts and the orders: without them every read fails, cards or not.
     ordersSealed:
       keyless &&
       ((piggySupported && (piggyAccount.isError || piggyOrders.isError)) ||
