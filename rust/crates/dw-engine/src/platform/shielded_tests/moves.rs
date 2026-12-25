@@ -4046,3 +4046,45 @@ fn a_payments_move_under_way_is_not_cut_by_a_sync_that_stops() {
     assert_eq!(out.view.moved_credits, 7 * DASH);
     assert_eq!(out.stopped, None);
 }
+
+/// Nothing stops the sync while the grant is being redeemed: a vault lock under
+/// way holds the redeeming, and `platform.lifecycle` stays held as long.
+#[test]
+fn the_sync_cannot_stop_while_a_payments_grant_is_redeemed() {
+    use crate::platform::flows::RevokeCause;
+    use crate::platform::lease::lock::Scope;
+    let held_while_redeeming = || {
+        let fx = Fixture::new(0);
+        let lib = wallet_of(nine());
+        sync_is(&fx, crate::SpvState::Running);
+        let (wallet, grant) = (fx.wallet, fx.grant(DASH));
+        let lock = fx.s.leases.freeze(RevokeCause::Lock, Scope::All, true);
+        let held = run(&fx, &lib, move |s, lib| async move {
+            let paying = Arc::clone(&s);
+            let task = tokio::spawn(async move {
+                let ask = (false, crate::platform::MovePurpose::Payment);
+                moves::start(&paying, wallet, &*lib, To::Core, DASH / 2, &grant, ask)
+                    .await
+                    .map(drop)
+            });
+            let mut in_a_row = 0;
+            for _ in 0..200 {
+                tokio::time::sleep(std::time::Duration::from_millis(10)).await;
+                in_a_row = match s.platform.lifecycle.try_lock() {
+                    Err(_) => in_a_row + 1,
+                    Ok(_) => 0,
+                };
+                if in_a_row == 20 {
+                    break;
+                }
+            }
+            assert!(!task.is_finished(), "the lock holds the redeeming");
+            drop(lock);
+            let _ = task.await.unwrap();
+            in_a_row == 20
+        });
+        assert!(fx.s.platform.lifecycle.try_lock().is_ok(), "let go again");
+        held
+    };
+    assert!(held_while_redeeming());
+}
