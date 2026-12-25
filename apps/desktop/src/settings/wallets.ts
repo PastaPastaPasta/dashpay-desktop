@@ -14,6 +14,8 @@ import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { vaultCredential } from "./security";
 
+export { needsItsKeys } from "../app/needsItsKeys";
+
 export const WalletsText = withTable(
   messageTable("settings.wallets", [
     "openAnotherFirst",
