@@ -23,16 +23,17 @@
 //!   plain call permit with the lease's uncounted funding signer, taken
 //!   before the funding call charges the budget.
 //!
-//! Only the proved apply settles a lock: the library then marks it
-//! `Consumed`, and the journal records it settled (`top_up_settled`,
-//! schema 8). Platform's "already consumed" proves nothing (any node can
+//! Only a proof settles a lock: of its apply, or of its use, which
+//! `restored_locks.rs` reads from Platform's proved state for a pending
+//! one. The library marks an applied one `Consumed`, and the journal
+//! records either settled (`top_up_settled`, schema 8). Platform's "already consumed" proves nothing (any node can
 //! say it), so it reads [`TopUpState::ConsumptionUnknown`] and settles
 //! nothing; the library keeps such a lock, and one a restore read back
 //! from the chain, `RecoveredFromChain` (final, consumption unknown). A
 //! lock a dw top-up funded is known by its funding step's signed-lock
 //! record, which the journal keeps for good: such a lock stays pending
-//! and blocking until a proved apply or the user's `resolve_top_up`, both
-//! recorded in the journal too. Those records outlive a wallet's removal
+//! and blocking until such a proof, which the user can ask for with
+//! `resolve_top_up`. The journal's records outlive a wallet's removal
 //! like the signed locks do, while the library's `Consumed` mark goes with
 //! `wallet.sqlite`: a wallet removed and imported again reads its applied
 //! top-ups back settled (review). Any other recovered lock is one an
@@ -98,12 +99,12 @@ pub(crate) enum Applied {
 /// What a tracked top-up lock is to the gates (module doc).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum Standing {
-    /// Out with no proof yet, or proved and not applied (an earlier
-    /// install's: proved unused): it pends and blocks the identity's
+    /// Out with no proof yet, or proved and not applied (one read back
+    /// from the chain: proved unused): it pends and blocks the identity's
     /// top-ups.
     Open,
     /// A lock a dw top-up funded, final, its consumption unknown: it pends
-    /// and blocks until a proved apply or the user's resolution.
+    /// and blocks until Platform's proof says which.
     ConsumptionUnknown,
     /// Applied with proof or resolved by the user (recorded in the
     /// journal), or an earlier install's not known to be unused.
@@ -121,7 +122,7 @@ struct Known {
     settled: HashSet<Txid>,
     /// The earlier installs' locks Platform proved used, for good.
     used: HashSet<OutPoint>,
-    /// Those it proved unused.
+    /// The locks it proved unused, this install's too.
     unused: HashSet<OutPoint>,
     /// The least a lock must hold for Platform to take it as a top-up;
     /// `None` when it cannot be read.
@@ -167,7 +168,9 @@ impl Known {
                     false => Standing::Settled,
                 }
             }
-            LockStatus::RecoveredFromChain => Standing::ConsumptionUnknown,
+            LockStatus::RecoveredFromChain if !self.unused.contains(&lock.outpoint) => {
+                Standing::ConsumptionUnknown
+            }
             _ => Standing::Open,
         }
     }
@@ -202,6 +205,14 @@ async fn settle(session: &NetworkSession, wallet: WalletId, txid: Txid, how: Top
     }
 }
 
+/// Records the lock `txid`, which Platform proved used, applied when a
+/// top-up of this install sent it.
+pub(super) async fn settle_own(session: &NetworkSession, wallet: WalletId, txid: Txid) {
+    if (session.leases.top_up_lock_txids(wallet)).is_some_and(|ours| ours.contains(&txid)) {
+        settle(session, wallet, txid, TopUpSettled::Applied).await;
+    }
+}
+
 /// platform-wallet as a top-up uses it; [`PwLib`] is the real one, tests
 /// script a fake.
 pub(crate) trait TopUpLib: Send + Sync {
@@ -215,6 +226,10 @@ pub(crate) trait TopUpLib: Send + Sync {
     /// What holds a funding back (SPV behind, the identities unknown), as
     /// for a registration.
     fn funding_hold(&self) -> Option<RegistrationWait>;
+    /// No peer is connected (`RegistrationLib::no_peers`).
+    fn no_peers(&self) -> bool {
+        false
+    }
     fn funding_permit(
         &self,
         lease: &Lease,
@@ -364,10 +379,12 @@ async fn open_locks<L: TopUpLib>(
         .collect())
 }
 
-/// The top-up locks an earlier install of the seed sent that an apply could
-/// take and Platform is not known to have taken: those `restored_locks` asks
-/// about once they have their proof. None until the journal is read.
-pub(super) async fn restored<L: TopUpLib>(
+/// The top-up locks `restored_locks` asks Platform about once they have
+/// their proof: those an earlier install of the seed sent that an apply could
+/// take and Platform is not known to have taken, and this install's own that
+/// still pend with their proof, since a top-up cut off before it recorded its
+/// Platform step may have worked. None until the journal is read.
+pub(super) async fn to_check<L: TopUpLib>(
     session: &NetworkSession,
     wallet: WalletId,
     lib: &L,
@@ -378,7 +395,13 @@ pub(super) async fn restored<L: TopUpLib>(
     let locks = lib.top_up_locks().await;
     let known = Known::of(session, wallet, &locks).await;
     (locks.iter())
-        .filter(|l| known.restored(l) && known.finishable(l) && !known.done(l))
+        .filter(|l| {
+            !known.done(l)
+                && match known.restored(l) {
+                    true => known.finishable(l),
+                    false => l.status.has_proof(),
+                }
+        })
         .collect()
 }
 
@@ -396,6 +419,7 @@ pub(crate) async fn quote<L: TopUpLib>(
     identity: &str,
     duffs: u64,
 ) -> Result<TopUpQuote, CreditsError> {
+    session.settle_unsent_fundings(wallet).await;
     let plan = check(session, wallet, lib, identity, duffs).await?;
     Ok(TopUpQuote {
         fee_duffs: plan.fee_duffs,
@@ -487,7 +511,7 @@ pub(crate) async fn top_up<L: TopUpLib>(
         .await;
     if let Some(wait) = lib.funding_hold() {
         if wait == RegistrationWait::Startup {
-            // Nothing else runs it again before the next start.
+            // Ask for a run now: the session's own next one can be minutes away.
             session.platform.retry_startup(wallet);
         }
         return Err(held(wait).into());
@@ -510,6 +534,7 @@ pub(crate) async fn top_up<L: TopUpLib>(
     let _write = locks.write.lock().await;
     // Under the write lock, so no concurrent top-up of the identity funds
     // in between, and before the grant is redeemed, so a refusal keeps it.
+    session.settle_unsent_fundings(wallet).await;
     let plan = check(session, wallet, lib, identity, duffs).await?;
     if !session.leases.refresh_funding(wallet).await {
         return Err(PlatformError::Unavailable.into());
@@ -538,9 +563,12 @@ pub(crate) async fn top_up<L: TopUpLib>(
     };
     let funded = lease
         .scope_step(Some(step.clone()), async {
+            if lib.no_peers() {
+                return Err(FundError::Refused(PlatformError::ContextUnavailable));
+            }
             let permit = lib.funding_permit(&lease, step.clone(), key, duffs).await?;
             let funded = lib.fund(duffs, plan.index, &permit).await;
-            permit.finish(funded.is_ok());
+            permit.finish_funded(&funded).await;
             funded
         })
         .await;
@@ -550,7 +578,12 @@ pub(crate) async fn top_up<L: TopUpLib>(
     let own = (lib.top_up_locks().await.into_iter()).find(|l| signed.contains(&l.outpoint.txid));
     let Some(lock) = own else {
         return Err(match funded {
-            Err(FundError::Refused(e) | FundError::NotSent(e)) => e.into(),
+            // Refused, and the step unsent (`platform_fund.rs`).
+            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Rejected(e))
+                if signed.is_empty() =>
+            {
+                e.into()
+            }
             Err(FundError::CoinsLocked) => CreditsError::CoinsLocked,
             // Signed and not tracked (or tracked and gone): its outcome is
             // the step's to tell.
@@ -617,6 +650,7 @@ async fn apply<L: TopUpLib>(
         }
         Ok(Applied::Taken) => {
             tracing::warn!(%outpoint, "Platform reports a top-up's lock taken, unproved; it stays pending");
+            restored_locks::forget_unused(session, wallet, outpoint);
             TopUpState::ConsumptionUnknown {
                 balance: balance_of(lib, identity).await,
             }
@@ -653,6 +687,7 @@ pub(crate) async fn pending<L: TopUpLib>(
     lib: &L,
 ) -> Result<Vec<PendingTopUp>, PlatformError> {
     let identities = lib.identities().await?;
+    let unused = session.platform.identity_checks.unused(wallet);
     let mut out: Vec<PendingTopUp> = (open_locks(session, wallet, lib).await?.into_iter())
         .map(|(l, standing)| PendingTopUp {
             txid: l.outpoint.txid.to_string(),
@@ -661,6 +696,7 @@ pub(crate) async fn pending<L: TopUpLib>(
             duffs: l.amount,
             proved: l.status.has_proof(),
             consumption_unknown: standing == Standing::ConsumptionUnknown,
+            proved_unused: unused.contains(&l.outpoint),
         })
         .collect();
     out.sort_by(|a, b| (a.identity_index, &a.txid).cmp(&(b.identity_index, &b.txid)));
@@ -776,6 +812,10 @@ pub(crate) async fn resume<L: TopUpLib>(
 /// a resume answered `ConsumptionUnknown` while its ChainLock was still to
 /// come. Under its identity's write lock, so no apply of it runs
 /// meanwhile; a lock without a proof was never applied and is refused.
+/// Platform's proved state decides: a lock it shows unused has added nothing
+/// yet and keeps pending (`credits.top_up_pending`), as does one it does not
+/// answer for (`platform.unavailable`), so the user's word alone never lets a
+/// second top-up be paid while the first can still be finished.
 pub(crate) async fn resolve<L: TopUpLib>(
     session: &NetworkSession,
     wallet: WalletId,
@@ -794,9 +834,21 @@ pub(crate) async fn resolve<L: TopUpLib>(
         .ok_or(PlatformError::Identity(IdentityError::NotFound))?;
     let locks = identity_locks(wallet, parse_identity(&identity)?);
     let _write = locks.write.lock().await;
-    lock_of().await?;
+    let (lock, _) = lock_of().await?;
+    match lib.spent(lock.outpoint).await {
+        SpentRead::Consumed => {}
+        SpentRead::Unread => return Err(PlatformError::Unavailable.into()),
+        read @ (SpentRead::Unspent | SpentRead::Remaining { .. }) => {
+            if read == SpentRead::Unspent {
+                restored_locks::note_unused(session, wallet, lock.outpoint);
+            }
+            return Err(CreditsError::TopUpPending {
+                txid: txid.to_string(),
+            });
+        }
+    }
     (session.leases)
-        .settle_top_up(wallet, txid, TopUpSettled::Resolved)
+        .settle_top_up(wallet, txid, TopUpSettled::Applied)
         .await
         .map_err(|e| {
             tracing::warn!(%txid, error = %e, "could not record a top-up's resolution");
@@ -941,6 +993,10 @@ impl TopUpLib for PwLib {
 
     fn funding_hold(&self) -> Option<RegistrationWait> {
         Reg::funding_hold(self)
+    }
+
+    fn no_peers(&self) -> bool {
+        Reg::no_peers(self)
     }
 
     async fn funding_permit(

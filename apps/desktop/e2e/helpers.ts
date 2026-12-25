@@ -85,6 +85,16 @@ export async function fillSearch(field: Locator, text: string) {
     .toBe(text);
 }
 
+/** Picks Swap's coin (its row's test id) from the list its "You get" or "Pay with" row opens. */
+export async function chooseCoin(page: Page, coin: string | RegExp, search?: string) {
+  await page.getByTestId("dex-asset-fold").click();
+  const list = page.getByTestId("dex-asset-popover");
+  await expect(list).toBeVisible();
+  if (search) await fillSearch(page.getByLabel("Search coins"), search);
+  await list.getByTestId(coin).first().click();
+  await expect(list).toHaveCount(0);
+}
+
 /** Collects the page's uncaught errors; the returned list fills as they happen. */
 export function trackPageErrors(page: Page): string[] {
   const errors: string[] = [];
@@ -357,21 +367,41 @@ export async function makeWalletWatchOnly(page: Page) {
   });
 }
 
+/** A window's payment review: opens its Details, which hold how the fee was set, the coins and Create unsigned. */
+export async function openConfirmDetails(page: Page) {
+  await page.getByTestId("pay-confirm-details").click();
+  const details = page.getByTestId("pay-confirm-details-sheet");
+  await expect(details).toBeVisible();
+  return details;
+}
+
+/** Create unsigned from the review of a payment the wallet can send. */
+export async function createUnsignedFromDetails(page: Page) {
+  await (await openConfirmDetails(page)).getByTestId("pay-confirm-unsigned").click();
+  await expect(page.getByTestId("pay-confirm-details-sheet")).toHaveCount(0);
+}
+
+/** The review offers no Create unsigned, in its Details neither. */
+export async function expectNoCreateUnsigned(page: Page) {
+  const details = await openConfirmDetails(page);
+  await expect(details.getByTestId("pay-confirm-fee-mode")).toBeVisible();
+  await expect(page.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await page.keyboard.press("Escape");
+  await expect(details).toHaveCount(0);
+}
+
 export async function expectWatchOnlyPayment(page: Page) {
   const sheet = page.getByTestId("pay-confirm");
-  const question = "Do you want to send this payment?";
   const note = "This watch-only wallet cannot sign payments.";
-  await expect(sheet).toContainText(question);
   await expect(sheet.getByTestId("pay-confirm-send")).toBeVisible();
   await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText("");
   await makeWalletWatchOnly(page);
   await expect(sheet.getByTestId("pay-confirm-watch-only")).toHaveText(note);
   await expect(sheet.getByTestId("pay-confirm-watch-only-status")).toHaveText(note);
-  await expect(sheet).not.toContainText(question);
   await expect(sheet.getByTestId("pay-confirm-total")).toBeVisible();
   await expect(sheet.getByTestId("pay-confirm-send")).toHaveCount(0);
   await expect(sheet.getByTestId("pay-confirm-passphrase")).toHaveCount(0);
-  await expect(sheet.getByTestId("pay-confirm-unsigned")).toHaveCount(0);
+  await expectNoCreateUnsigned(page);
   await sheet.getByTestId("pay-confirm-cancel").click();
   await expect(sheet).toHaveCount(0);
 }

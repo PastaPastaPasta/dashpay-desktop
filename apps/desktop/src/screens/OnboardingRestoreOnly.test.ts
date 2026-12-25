@@ -25,8 +25,8 @@ const W = en.onboarding.welcome;
 const RESTORE_ONLY = "Restore your wallet with its recovery phrase.";
 const RESTORE_ONLY_ADD = "For now, you can add a wallet only from its recovery phrase.";
 // A computer, where a Trezor can be connected, says so too.
-const RESTORE_ONLY_HW = "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.";
-const RESTORE_ONLY_ADD_HW = "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.";
+const RESTORE_ONLY_HW = "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.";
+const RESTORE_ONLY_ADD_HW = "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.";
 
 const escaped = (text: string) => text.replace(/&/g, "&amp;").replace(/'/g, "&#x27;").replace(/"/g, "&quot;").replace(/</g, "&lt;").replace(/>/g, "&gt;");
 
@@ -67,7 +67,8 @@ describe("the restore-only Welcome (Q107 C1)", () => {
       const html = renderWelcome(false, add);
       expect(html).not.toContain('data-testid="onboarding-welcome-text"');
       for (const id of ["onboarding-restore", ...OTHER_WAYS]) expect(html, id).toContain(`data-testid="${id}"`);
-      expect(html).not.toContain('data-testid="onboarding-advanced"');
+      if (add) expect(html).not.toContain('data-testid="onboarding-advanced"');
+      else expect(html).toContain('data-testid="onboarding-advanced"');
       expect(html).not.toContain('data-testid="onboarding-24-words"');
       expect(html).not.toContain(escaped(RESTORE_ONLY_HW));
       expect(html).not.toContain(escaped(RESTORE_ONLY_ADD_HW));

@@ -267,7 +267,7 @@ export class CoinSelectionModel extends Model {
       return this.changed();
     }
     try {
-      const s = await this.api.coinSelectionSummary(this.walletId, this.selected.map(outpointOf), [], { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS });
+      const s = await this.api.coinSelectionSummary(this.walletId, this.selected.map(outpointOf), false, [], null, { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS });
       if (seq !== this.#summarySeq) return;
       this.summary = s;
       this.summaryUnavailable = false;

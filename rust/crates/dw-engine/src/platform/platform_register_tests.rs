@@ -380,6 +380,7 @@ fn a_held_creates_resign_keeps_its_rule_through_a_restart() {
     stored.as_object_mut().unwrap().remove("rule");
     db.set_setting_durable(&scope, &key, Some(&stored.to_string()))
         .unwrap();
+    drop(db);
     w.reopen();
     row.lease = Some(w.register_lease(20 * DASH, true));
     assert_eq!(w.registers()[0].rule, 0);

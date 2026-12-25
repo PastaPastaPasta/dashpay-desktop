@@ -24,7 +24,7 @@ use std::sync::Arc;
 
 use dw_engine::{EngineError, PreparedTx, PsbtFailure, SendFailure, TxDraft};
 
-use self::coins::{CoinSelectionSummary, FeePolicy, OutPoint, Utxo, UtxoFilter};
+use self::coins::{CoinSelectionSummary, FeePolicy, OutPoint, SummaryRecipient, Utxo, UtxoFilter};
 pub(crate) use self::draft::BroadcastOutcome;
 use self::draft::{
     ChangePolicy, CoinSource, ContactRecipient, FeeMode, PreparedTxHandle, PreparedTxSummary,
@@ -390,14 +390,18 @@ commands! {
     }
 
     /// dash-qt's coin-control panel values for `outpoints` paying
-    /// `payAmounts` at `fee` (QT-072/074). `allChangeToFee` is the CoinJoin
-    /// page rule. Signs and reserves nothing.
+    /// `recipients` at `fee`, with change to `changeAddress` or the wallet's
+    /// own (QT-072/074). `payment`: the coins are to pay, so one a payment
+    /// refuses is unavailable. `allChangeToFee` is the CoinJoin page rule. Signs
+    /// and reserves nothing.
     #[facade("NetworkSession::coin_selection_summary")]
     fn coin_selection_summary(
         state,
         wallet_id: String,
         outpoints: Vec<OutPoint>,
-        pay_amounts: Vec<u64>,
+        payment: bool,
+        recipients: Vec<SummaryRecipient>,
+        change_address: Option<String>,
         fee: FeeMode,
         all_change_to_fee: bool,
     ) -> CoinSelectionSummary {
@@ -405,7 +409,15 @@ commands! {
         let outpoints = OutPoint::to_core_all(&outpoints)?;
         let session = state.session().await?;
         let summary = session
-            .coin_selection_summary(id, outpoints, pay_amounts, fee.into(), all_change_to_fee)
+            .coin_selection_summary(
+                id,
+                outpoints,
+                payment,
+                recipients.into_iter().map(Into::into).collect(),
+                change_address,
+                fee.into(),
+                all_change_to_fee,
+            )
             .await?;
         Ok(summary.into())
     }

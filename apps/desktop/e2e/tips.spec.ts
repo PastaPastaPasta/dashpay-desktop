@@ -2,7 +2,8 @@ import { expect, test, type Page } from "@playwright/test";
 import { sendTerms } from "../src/fixture/pending";
 import { IDENTITY } from "../src/fixture/dashpay";
 import { seriousAxeViolations } from "./axe";
-import { armed, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { armed, authorize, createUnsignedFromDetails, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, openPaySection, type Theme } from "./helpers";
+import { PAYEE } from "./wallet";
 
 async function open(page: Page, route: "contacts" | "profile" | "pay", theme: Theme) {
   await page.goto(fixtureUrl("dashpay-registered", theme));
@@ -94,6 +95,63 @@ for (const theme of FUNCTIONAL_THEMES) {
     await authorize(page, page.getByTestId("tip-confirm"));
     await expect(shielded.getByRole("button", { name: "Publish" })).toBeVisible();
     await shot(page, theme, "removed");
+  });
+
+  test(`the wallet's own news leaves the published addresses' buttons usable · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    const publish = (kind: Kind) => page.getByTestId("tip-" + kind).getByRole("button", { name: "Publish" });
+    const reads = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "dashpay_tip_addresses").length);
+    const hold = () => page.evaluate(() => { (window as unknown as { answerTips: () => void }).answerTips = window.__dwFixture!.hold("dashpay_tip_addresses", undefined, true); });
+    const answer = () => page.evaluate(() => (window as unknown as { answerTips: () => void }).answerTips());
+    /** Resolves once the renderer has answered the news: the balance under the sheet is read again. */
+    const news = async () => {
+      const seen = () => page.evaluate(() => window.__dwFixture!.calls.filter(c => c === "platform_addresses").length);
+      const before = await seen();
+      await page.evaluate(() => {
+        const f = window.__dwFixture!;
+        f.emit({ kind: "platform", network: "testnet", walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } });
+      });
+      await expect.poll(seen).toBeGreaterThan(before);
+    };
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    const opened = await reads();
+    await hold();
+    await news();
+    for (const kind of ["core", "platform", "shielded"] as const) await expect(publish(kind)).toBeEnabled();
+    expect(await reads()).toBe(opened);
+    await publish("core").click();
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Checking published addresses…");
+    await expect(publish("platform")).toBeDisabled();
+    await shot(page, theme, "checking");
+    await news();
+    expect(await reads()).toBe(opened + 1);
+    await answer();
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(publish("platform")).toBeEnabled();
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
+    await shot(page, theme, "updated");
+  });
+
+  test(`a published address a lagging node leaves out is read again until it shows · ${theme}`, async ({ page }) => {
+    await open(page, "profile", theme);
+    await page.getByTestId("profile-tips").click();
+    const sheet = page.getByTestId("tip-sheet");
+    await page.getByTestId("tip-core").getByRole("button", { name: "Publish" }).click();
+    await page.evaluate(id => {
+      const f = window.__dwFixture!;
+      const tips = f.world.dashpay.tips!;
+      const before = tips[id] ?? { revision: "", core: null, platform: null, shielded: null };
+      const reads = () => f.calls.filter(c => c === "dashpay_tip_addresses").length;
+      let now = before;
+      let lagging = 0;
+      Object.defineProperty(tips, id, { configurable: true, enumerable: true, get: () => (reads() <= lagging ? before : now), set: v => { now = v; lagging = reads() + 1; } });
+    }, IDENTITY.alice);
+    await authorize(page, page.getByTestId("tip-confirm"));
+    await expect(sheet.getByRole("status")).toHaveText("Published addresses updated.");
+    await expect(page.getByTestId("tip-core").getByRole("button", { name: "Remove" })).toBeEnabled();
   });
 
   for (const kind of ["core", "platform", "shielded"] as const) {
@@ -266,7 +324,7 @@ for (const theme of FUNCTIONAL_THEMES) {
       await expect.poll(reads).toBeGreaterThan(before);
       await expect(page.getByTestId("pay-found-line")).toBeAttached();
       await expect(page.getByTestId("pay-confirm-user")).toContainText("@mallory");
-      await page.getByTestId(action).click();
+      await (action === "pay-confirm-unsigned" ? createUnsignedFromDetails(page) : page.getByTestId(action).click());
       await expect(page.getByText(/Could not confirm where this username receives payments/)).toBeVisible();
       const calls = await page.evaluate(() => window.__dwFixture!.calls);
       expect(calls.filter(c => ["draft_broadcast", "draft_create_unsigned", "create_unsigned"].includes(c))).toEqual([]);
@@ -668,3 +726,185 @@ for (const theme of FUNCTIONAL_THEMES) {
     await shot(page, theme, "stale-held");
   });
 }
+
+// Coins chosen before a username is entered decide what pays it. Whatever they hold, the form opens on an address
+// they can pay, with the coins at hand and Review or its reason: never on one that leaves neither.
+test.describe("a username paid from chosen coins", () => {
+  type Publishes = readonly Kind[];
+  /** mallory publishes `publishes`; the Shielded balance is as `shielded` says, the Platform balance holds some, once it is read. */
+  async function start(page: Page, publishes: Publishes, shielded: "funded" | "empty" = "empty", platform: "read" | "loading" | "failed" = "read") {
+    await page.goto(fixtureUrl("dashpay-registered", "light", { read: "", loading: "&hold=platform_addresses", failed: "&fail=platform_addresses:feature" }[platform]));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(
+      ({ id, publishes, shielded }) => {
+        const f = window.__dwFixture!;
+        const w = f.world;
+        const all = w.dashpay.tips![id];
+        const kept = (kind: Kind) => (publishes.includes(kind) ? all[kind] : null);
+        w.dashpay.tips![id] = { ...all, core: kept("core"), shielded: kept("shielded"), platform: kept("platform") };
+        if (shielded === "empty") w.pending.shielded!.balance = "0";
+        // The page may have read it already.
+        f.emit({ kind: "platform", network: "testnet", walletId: w.wallets[0].summary.walletId, change: { domain: "shielded" } });
+      },
+      { id: IDENTITY.mallory, publishes, shielded },
+    );
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByRole("combobox", { name: "Send to" }).fill(PAYEE);
+    await openPaySection(page, "pay-more-options");
+  }
+  const tick = async (page: Page, count: number) => {
+    if (!(await page.getByTestId("coins-sheet").isVisible())) await page.getByTestId("coin-choose").click();
+    const boxes = page.getByTestId("coin-table").locator("tbody input:enabled");
+    for (let i = 0; i < count; i++) await boxes.nth(i).check();
+    await page.getByTestId("coins-done").click();
+  };
+  const toMallory = async (page: Page) => {
+    await page.getByTestId("pay-recipient-clear").click();
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+  };
+  /** Every coin of the wallet locked, or free again; or spent. */
+  const coins = (page: Page, state: "held" | "free" | "spent") =>
+    page.evaluate((state) => {
+      const f = window.__dwFixture!;
+      const wallet = f.world.wallets[0];
+      if (state === "spent") wallet.coins = [];
+      for (const coin of wallet.coins) Object.assign(coin, { userLocked: state === "held", spendable: state === "free" });
+      f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+    }, state);
+  const startsOn = async (page: Page, kind: Kind) => {
+    await expect(page.getByTestId("pay-recipient-note")).toHaveText(new RegExp(`^@mallory receives this ${RECEIVES[kind]}`));
+    await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
+    await expect(page.getByTestId("pay-amount")).toBeVisible();
+    await expect(page.getByTestId("pay-continue")).toBeVisible();
+    await expect(page.getByTestId("coin-choose")).toBeVisible();
+  };
+
+  for (const publishes of [["core"], ["core", "platform"], ["core", "shielded"], ["core", "shielded", "platform"]] as Publishes[])
+    for (const state of ["no coin chosen", "free", "held", "spent", "unread"] as const)
+      test(`they publish ${publishes.join(", ")}; ${state}`, async ({ page }) => {
+        await start(page, publishes);
+        await page.getByTestId("coin-choice-selected").check();
+        if (state === "unread") await page.evaluate(() => ["max_spendable", "coin_selection_summary"].forEach((c) => window.__dwFixture!.fail(c as "max_spendable", "feature")));
+        await tick(page, state === "no coin chosen" ? 0 : 2);
+        if (state === "held" || state === "spent") await coins(page, state);
+        await toMallory(page);
+        await startsOn(page, "core");
+        await expect(page.getByTestId("pay-available")).toHaveCount(state === "free" ? 1 : 0);
+        await page.getByTestId("pay-amount").fill("0.01");
+        // Only the figures failed: the payment's own estimate answers.
+        if (state === "free" || state === "unread") return expect(page.getByTestId("pay-continue")).toBeEnabled();
+        await expect(page.getByTestId("pay-problem")).toHaveText(state === "no coin chosen" ? "Choose the coins to send with." : "A selected coin is no longer available. Choose the coins again.");
+        await expect(page.getByTestId("pay-continue")).toBeDisabled();
+        if (state === "spent") return;
+        // Chosen now, or free again, and it goes on from there.
+        if (state === "held") await coins(page, "free");
+        else await tick(page, 1);
+        await expect(page.getByTestId("pay-continue")).toBeEnabled();
+      });
+
+  test("the form doesn't wait for what the coins hold", async ({ page }) => {
+    await start(page, ["core", "platform"]);
+    await page.getByTestId("coin-choice-selected").check();
+    await tick(page, 0);
+    const release = [];
+    for (const command of ["max_spendable", "coin_selection_summary"] as const) release.push(await page.evaluateHandle((c) => window.__dwFixture!.hold(c, undefined, true), command));
+    await tick(page, 1);
+    await toMallory(page);
+    await startsOn(page, "core");
+    await expect(page.getByTestId("pay-available")).toHaveCount(0);
+    for (const r of release) await r.evaluate((r) => r());
+    await expect(page.getByTestId("pay-available")).toBeVisible();
+  });
+
+  test("without a Dash address the coins pay the Shielded one, not a Platform one they can't", async ({ page }) => {
+    await start(page, ["shielded", "platform"]);
+    await page.getByTestId("coin-choice-selected").check();
+    await tick(page, 1);
+    await toMallory(page);
+    await startsOn(page, "shielded");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
+  for (const read of ["loading", "failed"] as const)
+    test(`without a Dash address the coins start on the Shielded one ${read === "loading" ? "while the Platform balance is read" : "when the Platform balance can't be read"}`, async ({ page }) => {
+      await start(page, ["shielded", "platform"], "empty", read);
+      await page.getByTestId("coin-choice-selected").check();
+      await tick(page, 1);
+      await toMallory(page);
+      await startsOn(page, "shielded");
+      await page.getByTestId("pay-amount").fill("0.01");
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    });
+
+  // The Dash wallet pays a Shielded address too: a funded Shielded balance still decides that it is that one.
+  test("held coins start on the Shielded address while the Shielded balance holds funds, with the coins and the reason", async ({ page }) => {
+    await start(page, ["core", "shielded"], "funded");
+    await page.getByTestId("coin-choice-selected").check();
+    await tick(page, 1);
+    await coins(page, "held");
+    await toMallory(page);
+    await startsOn(page, "shielded");
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
+    await coins(page, "free");
+    // This route's quote is asked for again with the amount only, not when coins change.
+    await page.getByTestId("pay-amount").fill("0.02");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    // Their Dash address instead: another balance, then the Dash wallet again. The coins stay chosen.
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.getByTestId("pay-from-core").getByRole("radio").check();
+    await startsOn(page, "core");
+    await expect(page.getByTestId("coin-choice-selected")).toBeChecked();
+    await expect(page.getByTestId("coin-chosen")).toHaveText(/^1 coin · /);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
+  // Only chosen coins say which address: Mixed can be the form's own pick, and a payment never moves to a
+  // public address by itself.
+  test("with Mixed chosen the Shielded balance that holds funds pays their Shielded address", async ({ page }) => {
+    await start(page, ["core", "shielded"], "funded");
+    await page.getByTestId("coin-choice-mixed").check();
+    await toMallory(page);
+    await expect(page.getByTestId("pay-recipient-note")).toHaveText(new RegExp(`^@mallory receives this ${RECEIVES.shielded}`));
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+
+  test("with only mixed coins, which the form picks by itself, they are still paid from Shielded, not at a public address", async ({ page }) => {
+    await page.goto(fixtureUrl("dashpay-registered", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate((id) => {
+      const f = window.__dwFixture!;
+      const w = f.world;
+      w.dashpay.tips![id] = { ...w.dashpay.tips![id], platform: null };
+      const wallet = w.wallets[0];
+      const amount = 100_001_000;
+      wallet.coins = [{ ...wallet.coins[0], amount, confirmations: 10, spendable: true, coinjoinDenominated: true, coinjoinRounds: 16 }];
+      const b = wallet.summary.balances!;
+      wallet.summary = { ...wallet.summary, balances: { ...b, confirmed: amount, total: b.total - b.confirmed + amount } };
+      w.coinjoin.settings.targetAmountDash = 0.01;
+      w.coinjoin.settings.enabled = true;
+      w.coinjoin.mixers[wallet.summary.walletId] = {
+        state: "mixing",
+        stopReason: null,
+        status: { kind: "mixingInProgress" },
+        progress: { overallPercent: 100, denominatedPercent: 100, partiallyMixedPercent: 100, mixedPercent: 100, averageRounds: 16 },
+        sessions: [],
+        queueSize: 0,
+      };
+      const [network, walletId] = [w.launch.network.dirName, wallet.summary.walletId];
+      f.emit({ kind: "balances", walletId, network, balances: wallet.summary.balances! });
+      f.emit({ kind: "coinJoin", network, walletId });
+    }, IDENTITY.mallory);
+    await page.getByTestId("sidebar-pay").click();
+    await expect(page.getByTestId("pay-from-mixed").getByRole("radio")).toBeChecked();
+    await page.getByRole("combobox", { name: "Send to" }).fill(`dashpay://user?id=${IDENTITY.mallory}&username=mallory`);
+    await expect(page.getByTestId("pay-recipient-note")).toHaveText(new RegExp(`^@mallory receives this ${RECEIVES.shielded}`));
+    await expect(page.getByTestId("pay-from-shielded").getByRole("radio")).toBeChecked();
+    await page.getByTestId("pay-amount").fill("0.01");
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
+  });
+});

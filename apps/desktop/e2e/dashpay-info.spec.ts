@@ -30,6 +30,7 @@ const STATES: [scenario: string, state: string, headline: string][] = [
   ["dashpay-info-fallback", "degraded", "Trusted quorum keys until masternode sync finishes"],
   ["dashpay-info-trusted-only", "degraded", "SPV quorum checks are off (developer setting)"],
   ["dashpay-look-failed", "failed", "Couldn't find your DashPay account"],
+  ["platform-waits-for-network", "starting", "Looking for your DashPay account…"],
   ["dashpay-info-pass-failed", "failed", "The last DashPay pass failed"],
   ["dashpay-starting", "starting", "Looking for your DashPay account…"],
   ["dashpay-info-bringup-running", "starting", "DashPay is starting"],
@@ -79,15 +80,17 @@ test("#1705: a username registered this session reads as found, not as the scan'
 test("D3: Sync now asks the engine for a pass, says so, and reads the card again 5 s later", async ({ page }) => {
   const { c } = await card(page, "dashpay-info-spv", "light", "", "installed");
   await expect(state(page)).toHaveAttribute("data-state", "running");
-  // The mount's reads have landed: the count holds still.
-  await page.clock.runFor(1_000);
+  // The mount's reads have landed: the count holds still. From here only `runFor` moves the clock; an installed one also
+  // runs with the time the test itself takes.
+  await page.clock.pauseAt(await page.evaluate(() => Date.now() + 10_000));
   const before = await calls(page, "dashpay_sync_status");
   await c.getByTestId("information-dashpay-sync-now").click();
+  await page.clock.runFor(100);
   await expect(page.getByTestId("information-dashpay-outcome")).toHaveText(
     "Started in the background. This card may not show when it ends.",
   );
   expect(await calls(page, "dashpay_sync_soon")).toBe(1);
-  await page.clock.runFor(4_900);
+  await page.clock.runFor(4_800);
   expect(await calls(page, "dashpay_sync_status")).toBe(before);
   await page.clock.runFor(200);
   await expect.poll(() => calls(page, "dashpay_sync_status")).toBe(before + 1);

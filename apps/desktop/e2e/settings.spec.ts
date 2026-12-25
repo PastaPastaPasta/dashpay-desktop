@@ -565,9 +565,15 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-backup-keep-confirm")).toHaveText("Keep 1");
     await page.getByTestId("settings-backup-keep-confirm").click();
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(1);
-    // A count every listed backup fits under is saved at once.
     await page.getByTestId("settings-backup-keep").selectOption("0");
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    // As many as the list has: the next automatic backup counts too, so the oldest goes. It asks.
+    await page.getByTestId("settings-backup-keep").selectOption("2");
+    await expect(sheet).toContainText("each wallet's newest 2 automatic backups");
+    await page.getByRole("button", { name: "Cancel" }).click();
+    await expect(sheet).toHaveCount(0);
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    // A count every listed backup fits under beside the next one is saved at once.
     await page.getByTestId("settings-backup-keep").selectOption("3");
     await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
     await expect(sheet).toHaveCount(0);
@@ -654,6 +660,51 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-backup-keep-sheet")).not.toContainText("The list shown counts");
     expect(await world(page, (w) => [w.settings.keep, w.settings.backups.length])).toEqual([5, 6]);
     await release();
+  });
+
+  test("from Off, a number of backups asks first where the list could not be read again, whatever it said before", async ({ page }) => {
+    await settings(page, "backups");
+    await expect(page.getByTestId("settings-backup-list").locator("li")).toHaveCount(2);
+    await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(0);
+    await expect(page.getByTestId("settings-backup-list-error")).toBeVisible();
+    // By the old list, two backups, keeping 3 deletes none.
+    await page.getByTestId("settings-backup-keep").selectOption("3");
+    const sheet = page.getByTestId("settings-backup-keep-sheet");
+    await expect(sheet).toContainText("each wallet's newest 3 automatic backups");
+    await expect(sheet).not.toContainText("The list shown counts");
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    await page.getByTestId("settings-backup-keep-confirm").click();
+    await expect.poll(() => world(page, (w) => w.settings.keep)).toBe(3);
+  });
+
+  test("a number of backups asks first where the present one could not be read again after Off", async ({ page }) => {
+    await settings(page, "backups");
+    await expect(page.getByTestId("settings-backup-keep")).toHaveValue("5");
+    await page.evaluate(() => window.__dwFixture!.fail("backup_policy", "rpc"));
+    await page.getByTestId("settings-backup-keep").selectOption("0");
+    await expect(page.getByTestId("settings-backup-policy-error")).toBeVisible();
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+    // The page still shows 5, so 8 looks like more.
+    await page.getByTestId("settings-backup-keep").selectOption("8");
+    await expect(page.getByTestId("settings-backup-keep-sheet")).toContainText("each wallet's newest 8 automatic backups");
+    expect(await world(page, (w) => w.settings.keep)).toBe(0);
+  });
+
+  test("an old empty list of backups doesn't say there are none once a read failed", async ({ page }) => {
+    await page.goto(fixtureUrl("funded", "light"));
+    await page.getByTestId("toolbar").waitFor();
+    await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+    await command(page, { kind: "navigate", route: "settings" });
+    await page.getByTestId("settings-tabs-backups").click();
+    const none = page.getByTestId("settings-automatic-backups").getByText("No automatic backup yet.");
+    await expect(none).toBeVisible();
+    await page.getByTestId("settings-tabs-general").click();
+    await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+    await page.getByTestId("settings-tabs-backups").click();
+    await expect(page.getByTestId("settings-backup-list-error")).toBeVisible();
+    await expect(none).toHaveCount(0);
   });
 
   test("Show Folder opens the backup folder in the file manager, and says why when it can't", async ({ page }) => {
@@ -744,6 +795,10 @@ test.describe("Backups", () => {
     await expect(page.getByTestId("settings-import-error")).toHaveText(/an HD account other than the first one.*an address from Receive in DashPay Desktop/);
     await expect(page.getByTestId("settings-import-error")).not.toContainText("same wallet");
     await expect(page.getByTestId("settings-import-error")).not.toContainText("cannot read this kind of file");
+    await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatNonHd);
+    await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatNonHd);
+    await page.getByTestId("settings-import-inspect").click();
+    await expect(page.getByTestId("settings-import-error")).toHaveText(/has no HD wallet.*send its funds to an address from Receive in DashPay Desktop/);
   });
 
   test("QT107_importADumpwalletFile", async ({ page }) => {

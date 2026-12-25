@@ -861,7 +861,7 @@
   }
 }
 
-/* The cost, from the quote, in a card of its own; a shortfall under it in the danger colour. */
+/* The cost, from the quote, in a card of its own; what is missing likewise. */
 [data-layout="compact"] .page-joinDashPay .join-readiness {
   gap: var(--dw-space-s);
   margin-bottom: var(--dw-space-l);
@@ -881,18 +881,19 @@
   line-height: var(--dw-type-subhead-line);
 }
 
-[data-layout="compact"] .page-joinDashPay .join-shortfall {
-  background: var(--dw-role-danger-tint);
-}
-
-/* Create username is the one action, full width; an invitation is the quiet line under it. */
+/* Create username, or Receive Dash, is the one action, full width; an invitation is the quiet line under it. */
 [data-layout="compact"] .join-actions.action-bar {
   row-gap: var(--dw-space-xxs);
   padding-bottom: var(--dw-space-xs);
 }
 
-[data-layout="compact"] .join-actions.action-bar > [data-testid="join-create"] {
+[data-layout="compact"] .join-actions.action-bar > :is([data-testid="join-create"], [data-testid="join-receive"]) {
   flex-basis: 100%;
+}
+
+[data-layout="compact"] :is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: color-mix(in srgb, var(--dw-role-accent) 70%, var(--dw-role-card));
+  color: var(--dw-role-text-on-hero);
 }
 
 [data-layout="compact"] .join-actions.action-bar > [data-testid="join-invitation"] {
@@ -960,6 +961,19 @@
   padding: var(--dw-space-xs) 0 0;
   background: transparent;
   box-shadow: none;
+}
+
+/* The smallest phones: a voted name's line shows whole above the actions in more languages. */
+@media (max-height: 600px) {
+  [data-layout="compact"] .page-joinDashPay .registration:has(.registration-vote) {
+    gap: var(--dw-space-s);
+    padding-top: 0;
+  }
+
+  [data-layout="compact"] .page-joinDashPay .registration-cost:has(.registration-vote),
+  [data-layout="compact"] .page-joinDashPay .registration-vote {
+    padding: var(--dw-space-s);
+  }
 }
 
 /* A screen with nothing to press draws no action bar (its hairline would cut the page). */
@@ -1056,7 +1070,7 @@
   display: none;
 }
 
-[data-layout="compact"] .registration-rules:has(li) + .registration-availability {
+[data-layout="compact"] .registration-rules:has(li) + .registration-status {
   display: none;
 }
 
@@ -1096,7 +1110,15 @@
   mask: var(--rc-glyph-cross) center / 14px no-repeat;
 }
 
-[data-layout="compact"] .registration-contested {
+[data-layout="compact"] .registration-availability[data-tone="vote"] {
+  display: block;
+}
+
+[data-layout="compact"] .registration-availability[data-tone="vote"]::before {
+  display: none;
+}
+
+[data-layout="compact"] .registration-status {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
@@ -1214,14 +1236,14 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-[data-layout="compact"] .registration-offer-contested {
-  margin: var(--dw-space-l) 0 0;
+[data-layout="compact"] .registration-vote {
   padding: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-warning-tint);
-  color: var(--dw-role-text-primary);
-  font-size: var(--dw-type-footnote-size);
   text-align: start;
+}
+
+[data-layout="compact"] .registration-offer > .registration-vote {
+  margin-bottom: var(--dw-space-l);
 }
 
 [data-layout="compact"] .registration-accept {
@@ -1262,7 +1284,7 @@
   mask-composite: exclude;
 }
 
-[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"]) {
+[data-layout="compact"] .page-joinDashPay [data-testid="registration-screen"]:is([data-kind="done"], [data-kind="extraDone"], [data-kind="found"]) {
   --rc-state: var(--dw-role-success);
   --rc-state-glyph: var(--rc-glyph-check);
 }
@@ -1906,6 +1928,11 @@
   margin-top: calc(var(--ph-group-gap) - var(--dw-space-l));
 }
 
+/* What pays is said whole beside its short title, past the 55% a value has elsewhere. */
+[data-layout="compact"] .registration-pay-with-row.ph-group .ph-item-value {
+  max-width: none;
+}
+
 [data-layout="compact"] .registration-cost:has(+ .registration-pay-with-row) {
   padding-bottom: 0;
 }
@@ -1946,12 +1973,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-}
-
-[data-layout="compact"] .registration-cost-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
 }
 
 /* A row whose only chip is that hidden one reads as a row with none. */

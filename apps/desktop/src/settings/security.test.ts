@@ -204,7 +204,7 @@ const choose = (language: string | null) => ui.set({ prefs: { ...DEFAULT_PREFS, 
 
 /** A wipe at its passphrase step, on `api` (the backend, or one with a call replaced). */
 async function wipeReady(api: Backend = b) {
-  const model = new WipeModel(api);
+  const model = new WipeModel(api, "testnet");
   await model.load();
   model.accept(SecurityText.wipeAcceptPhrase);
   return model;
@@ -218,9 +218,8 @@ describe("wipe", () => {
     const id = before.walletsWithSecrets[0];
     await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "a new passphrase for the vault");
     expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
-    // The next reset is of the only wallet left with keys: nothing of that vault has to stay.
     await b.recoverWithMnemonic(id, fixture.world.phrases[id], "", "another passphrase for the vault");
-    expect((await b.lockStatus()).replacedVaultCopies).toBe(1);
+    expect((await b.lockStatus()).replacedVaultCopies).toBe(2);
     expect(SecurityText.wipeKeepsCopies(1)).toBe(
       "An earlier copy of the vault, left by a reset with a recovery phrase, stays on this computer. The vault's old passphrase protects its keys.",
     );
@@ -231,7 +230,7 @@ describe("wipe", () => {
 
   it("IOS009_existingDataPromptAndDeleteAllWithTypedSentence", async () => {
     install("two-wallets");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     expect(model.anyClosed).toBe(false);
     model.accept("I accept");
@@ -250,7 +249,7 @@ describe("wipe", () => {
 
   it("the typed sentence is the app language's, read at check time; English always works", async () => {
     install("two-wallets");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     const english = SecurityText.wipeAcceptPhrase;
     try {
@@ -259,7 +258,7 @@ describe("wipe", () => {
       expect(rtl).not.toBe(english);
       model.accept(`\t${rtl.normalize("NFD")}  `);
       expect(model.step).toBe("passphrase");
-      const other = new WipeModel(b);
+      const other = new WipeModel(b, "testnet");
       await other.load();
       model.cancel();
       choose("en-XA");
@@ -267,7 +266,7 @@ describe("wipe", () => {
       expect(other.error).toBe(SecurityText.acceptPhraseMismatch);
       other.accept(SecurityText.wipeAcceptPhrase);
       expect(other.step).toBe("passphrase");
-      const third = new WipeModel(b);
+      const third = new WipeModel(b, "testnet");
       await third.load();
       choose("ar-XB");
       third.accept(english);
@@ -279,7 +278,7 @@ describe("wipe", () => {
 
   it("case and inner spacing must match the sentence", async () => {
     install("two-wallets");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     model.accept(SecurityText.wipeAcceptPhrase.toUpperCase());
     expect(model.step).toBe("sentence");
@@ -291,7 +290,7 @@ describe("wipe", () => {
   it("IOS109_wipeRemovesClosedWalletsToo", async () => {
     install("two-wallets");
     await b.unloadWallet(SECOND_WALLET_ID);
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     // Its text can't say that a phrase alone brings a closed wallet back.
     expect(model.anyClosed).toBe(true);
@@ -301,10 +300,55 @@ describe("wipe", () => {
     expect(fixture.world.wallets).toEqual([]);
   });
 
+  it("the wipe names where each Trezor keeps its account", async () => {
+    install("two-wallets");
+    const model = new WipeModel(b, "testnet");
+    await model.load();
+    expect(model.trezors).toEqual([]);
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    const paired = new WipeModel(b, "testnet");
+    await paired.load();
+    expect(paired.trezors).toMatchObject([{ walletId: id, path: "m/0'/7" }]);
+  });
+
+  it("a wipe whose first read failed goes on when the only Trezor account is the first", async () => {
+    install("trezor");
+    fixture.fail("wallet_load_states", "call");
+    const model = new WipeModel(b, "testnet");
+    await model.load();
+    model.accept(SecurityText.wipeAcceptPhrase);
+    fixture.fail("wallet_load_states", null);
+    await model.wipe(PASS);
+    expect(model.step).toBe("done");
+  });
+
+  it("a wipe whose first read failed shows the Trezor accounts before it deletes anything", async () => {
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    fixture.fail("wallet_load_states", "call");
+    const model = new WipeModel(b, "testnet");
+    await model.load();
+    expect(model.trezors).toEqual([]);
+    model.accept(SecurityText.wipeAcceptPhrase);
+    fixture.fail("wallet_load_states", null);
+    // Read again behind the passphrase step, as after a lock: not shown yet.
+    await model.load();
+    await model.wipe(PASS);
+    expect(model.step).toBe("sentence");
+    expect(model.trezors).toMatchObject([{ walletId: id, path: "m/0'/7" }]);
+    expect(fixture.world.wallets).toHaveLength(1);
+    model.accept(SecurityText.wipeAcceptPhrase);
+    await model.wipe(PASS);
+    expect(model.step).toBe("done");
+  });
+
   it("IOS109_aFailedRemovalStopsBeforeTheVaultIsDestroyed", async () => {
     install("two-wallets");
     fixture.fail("remove_wallet", "none");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     model.accept(SecurityText.wipeAcceptPhrase);
     await model.wipe(PASS);
@@ -318,7 +362,7 @@ describe("wipe", () => {
     install("two-wallets");
     await b.unloadWallet(SECOND_WALLET_ID);
     fixture.fail("load_wallet", "none");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     model.accept(SecurityText.wipeAcceptPhrase);
     await model.wipe(PASS);
@@ -441,7 +485,7 @@ describe("wipe", () => {
   });
 
   it("IOS109_theWarningSaysHowEachKindOfWalletComesBack", () => {
-    expect(SecurityText.wipeMessage).toMatch(/recovery phrase, or from a backup or export you kept/);
+    expect(SecurityText.wipeMessage).toMatch(/recovery phrase, from a backup you kept, or from the file or keys you added it with;/);
     expect(SecurityText.wipeMessage).toMatch(/watch-only wallet comes back with its extended public key/);
     // MG-06 D23: a paid proposal outlives the removal.
     expect(SecurityText.wipeMessage).toMatch(/proposal you paid for is kept/);
@@ -456,7 +500,7 @@ describe("wipe", () => {
 
   it("IOS109_anUnencryptedVaultNeedsNoPassphrase", async () => {
     install("unencrypted");
-    const model = new WipeModel(b);
+    const model = new WipeModel(b, "testnet");
     await model.load();
     expect(model.encrypted).toBe(false);
     model.accept(SecurityText.wipeAcceptPhrase);

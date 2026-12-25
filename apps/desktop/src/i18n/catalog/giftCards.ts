@@ -8,13 +8,9 @@ export const giftCards = {
   unavailableCardsRelay: "On this network only CTX and CardsRelay gift cards work. Turn them on in Settings.",
   openSettings: "Open Settings",
   provider: "US gift cards from PiggyCards",
-  disclosure: "PiggyCards gets your name, email and state to set up your account.",
+  disclosure: "PiggyCards gets your email to set up your account.",
   checkingAccount: "Checking PiggyCards sign-in…",
-  firstName: "First name",
-  lastName: "Last name",
   email: "Email",
-  state: "US state",
-  chooseState: "Select a state",
   sendCode: "Send email code",
   readTerms: "PiggyCards terms and conditions",
   acceptTerms: "I accept the PiggyCards terms and conditions",
@@ -70,6 +66,9 @@ export const giftCards = {
   funding: {
     late: "The payment could not be sent in time.",
     moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** Under an order that expired or was cancelled unpaid (MovedNote.tsx). */
+    coming: "The DASH moved for this card is on its way to your Dash wallet.",
+    arrived: "The DASH moved for this card went to your Dash wallet.",
   },
   expired: "This price expired.",
   sentPending: "Your payment may have been sent and could still reach PiggyCards. Check Activity or contact support@piggy.cards with order {id}.",
@@ -133,6 +132,8 @@ export const giftCards = {
   countryLabel: "Country",
   bitrefillName: "Bitrefill",
   howToUse: "How to use",
+  /** A row on a gift card's purchase, and the title of the sheet it opens: the card seller's terms for this card. */
+  cardTerms: "Terms and conditions",
   redeemOnline: "Redeem online",
   redeemBarcode: "Barcode",
   redeemQr: "QR",
@@ -195,10 +196,14 @@ export const giftCards = {
   cardsrelayName: "CardsRelay",
   cardsrelaySignInHint: "Sign in with email to buy from CardsRelay. Use an address you can read: the code arrives by email.",
   signInShort: "Sign in",
-  piggySignIn: "Sign in to PiggyCards",
   ctxSignInHint: "Sign in with email to buy from CTX.",
   amountPlaceholder: "0.00",
   soldBy: "Sold by {provider}",
+  /** Where a gift card can be used, on its purchase and its order. `{country}` is a country's name as the
+   * system writes it ("Spain", no preposition or case), or `worldwide`. */
+  worksIn: "Works in: {country}",
+  /** A gift card that can be used in any country: alone in the Stores list, and as `worksIn`'s `{country}`. */
+  worldwide: "Worldwide",
   paymentGoesTo: "Payment goes to {provider}",
   paymentRecipient: "Pay to",
   preferredUnavailable: "{preferred} doesn’t sell this amount, so this quote is from {provider}.",

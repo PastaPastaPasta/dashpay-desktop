@@ -137,9 +137,9 @@ pub fn dp_registration_anchor_seen(st_hash: &str) -> String {
 
 /// The `local:` key the engine writes, durably and before it settles the
 /// journal, once it proves what a Shielded-funded registration's create,
-/// by the hex of its transition hash, did although the library left it
-/// unresolved: `executed` or `pruned` (never executes). This is the
-/// engine's own proof; the journal's disposition columns hold only the
+/// by the hex of its transition hash, did: `executed`, `consumed` (its notes
+/// are spent, by it or by another spend of them), or that it never executes
+/// (`pruned`, `conflicted` or `failed`). This is the engine's own proof; the journal's disposition columns hold only the
 /// library's strings (C-funding F12).
 pub fn dp_registration_proved(st_hash: &str) -> String {
     format!("dp_registration_proved/{st_hash}")
@@ -356,7 +356,11 @@ pub enum AppDbError {
     #[error("sqlite: {0}")]
     Sqlite(#[from] rusqlite::Error),
     #[error("migration: {0}")]
-    Migration(#[from] refinery::Error),
+    Migration(refinery::Error),
+    /// A newer build wrote the database: its history has a migration this
+    /// build does not. Nothing was changed.
+    #[error("migration {migration}, this build supports up to {supported}")]
+    SchemaTooNew { migration: String, supported: i64 },
     /// The database or its lock file could not be opened or locked, or was
     /// refused: another name for the file (a symlink, a hard link, a SQLite
     /// URI) or not a regular file.
@@ -406,6 +410,23 @@ pub enum AppDbError {
 }
 
 pub type Result<T> = std::result::Result<T, AppDbError>;
+
+/// refinery reports one `MissingVersion` both for an applied migration this
+/// build does not have and for one of its own that was skipped; only the
+/// first is a newer build's database.
+fn migration_error(e: refinery::Error) -> AppDbError {
+    if let refinery::error::Kind::MissingVersion(missing) = e.kind() {
+        let runner = embedded::migrations::runner();
+        let known = || runner.get_migrations().iter().map(|m| m.version());
+        if known().all(|version| version != missing.version()) {
+            return AppDbError::SchemaTooNew {
+                migration: missing.to_string(),
+                supported: known().max().unwrap_or_default().into(),
+            };
+        }
+    }
+    AppDbError::Migration(e)
+}
 
 /// A `u64` as SQLite's INTEGER, saturating at `i64::MAX`.
 pub(crate) fn sql_u64(v: u64) -> i64 {
@@ -767,7 +788,8 @@ impl AppDb {
             .set_abort_divergent(true)
             .set_abort_missing(true)
             .set_grouped(true)
-            .run(&mut conn)?;
+            .run(&mut conn)
+            .map_err(migration_error)?;
         Ok(Self {
             conn: Mutex::new(conn),
             _alive: None,

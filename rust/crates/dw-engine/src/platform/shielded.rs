@@ -19,6 +19,7 @@ use super::credits::{CoreMax, FundAmount};
 use super::dashpay::DashPay;
 use super::errors::ShieldedError;
 use super::flows::{DispatchState, GrantRequest, PendingDispatch};
+use super::incoming::PurchaseIntent;
 use super::payments::Counterparty;
 use super::platform_addresses::TopUpIntent;
 use super::shielded_pool::{
@@ -260,13 +261,13 @@ pub struct ShieldOutcome {
     pub pending_dispatch: Option<PendingDispatch>,
 }
 
-/// A shield's or a drain's funding whose outcome is unknown: its step
-/// reads `MaybeSent` or `WillBeSent`, so it refuses every later shield and
-/// drain (`platform.broadcast_unknown`, `platform.will_be_sent`) until it
+/// A shield's, a drain's or a Platform address fund's funding whose outcome
+/// is unknown: its step reads `MaybeSent` or `WillBeSent`, so it refuses
+/// every later one of its kind (`platform.broadcast_unknown`, `platform.will_be_sent`) until it
 /// settles or Repair resolves it (`resolve_stuck_funding` with `step`).
 #[derive(Debug)]
 pub struct StuckShieldFunding {
-    /// The funding step, `shield/<k>/funding`.
+    /// The funding step, `shield/<k>/funding` or `paddr/<k>/funding`.
     pub step: String,
     /// `MaybeSent` or `WillBeSent`.
     pub state: DispatchState,
@@ -786,7 +787,8 @@ impl DashPay {
     pub async fn shield_quote(&self, amount: FundAmount) -> Result<ShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
-            match amount {
+            session.settle_unsent_fundings(wallet).await;
+            let quote = match amount {
                 FundAmount::Duffs { duffs } => pool::shield_quote(&session, &lib, duffs).await,
                 FundAmount::All | FundAmount::QuotedAll { .. } => {
                     pool::shield_max_quote(&session, wallet, &lib, false).await
@@ -794,6 +796,10 @@ impl DashPay {
                 FundAmount::AllWithMixed => {
                     pool::shield_max_quote(&session, wallet, &lib, true).await
                 }
+            };
+            match quote {
+                Err(refused) => Err(pool::or_stuck(&session, wallet, refused).await),
+                quote => quote,
             }
         })
         .await
@@ -811,6 +817,7 @@ impl DashPay {
     ) -> Result<ShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            session.settle_unsent_fundings(wallet).await;
             match coins {
                 None => pool::payment_quote(&session, &lib, &to, amount_duffs).await,
                 Some(coins) => {
@@ -883,13 +890,15 @@ impl DashPay {
     pub async fn shield_mixed_quote(&self) -> Result<MixedShieldQuote, ShieldedError> {
         let wallet = self.wallet_id;
         on_pool_keyset(&self.session, wallet, move |session, lib| async move {
+            session.settle_unsent_fundings(wallet).await;
             super::shield_drain::quote(&session, wallet, &lib).await
         })
         .await
     }
 
-    /// The wallet's shield and drain fundings whose outcome is unknown, in
-    /// step order, each with what Repair would spend for it. Reads the
+    /// The wallet's fundings into Shielded (shields and drains), then into
+    /// its Platform address, whose outcome is unknown, each in step order
+    /// with what Repair would spend for it. Reads the
     /// dispatch journal and the wallet's coins only: no pool, no network.
     /// `platform.unavailable` until the journal and the tracked rows are
     /// read.
@@ -901,15 +910,18 @@ impl DashPay {
                 read.wallet(&wallet).await?;
                 let ready =
                     read.leases.journal_ready() && read.leases.refresh_funding(wallet).await;
-                Ok(ready
-                    .then(|| read.leases.stuck_shield_steps(wallet).ok())
-                    .flatten())
+                if !ready {
+                    return Ok(None);
+                }
+                read.settle_unsent_fundings(wallet).await;
+                let shields = read.leases.stuck_shield_steps(wallet).ok();
+                Ok(shields.zip(read.leases.stuck_fund_steps(wallet).ok()))
             })
             .await
             .map_err(super::PlatformError::from)?
             .ok_or(super::PlatformError::Unavailable)?;
-        let mut out = Vec::with_capacity(steps.len());
-        for (step, state) in steps {
+        let mut out = Vec::with_capacity(steps.0.len() + steps.1.len());
+        for (step, state) in steps.0.into_iter().chain(steps.1) {
             let repair = repair_cost(&session, wallet, &step).await;
             out.push(StuckShieldFunding {
                 step,
@@ -1122,7 +1134,11 @@ impl DashPay {
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` in the transitions [`Self::shielded_move_quote`] quoted,
     /// under one `ShieldedSpend` lease begun from `grant`;
-    /// `confirm_unrecorded` as for [`Self::shielded_send`].
+    /// `confirm_unrecorded` as for [`Self::shielded_send`]. `purchase` is the
+    /// gift card payment a move to Core is made for: kept before the move is
+    /// sent, so a restart finds it ([`Self::purchase_moves`]). One without a
+    /// seller, an order or an amount, or of a move to Platform, is
+    /// `invalid_argument`.
     pub async fn shielded_move(
         &self,
         to: super::ShieldedMoveTo,
@@ -1130,8 +1146,13 @@ impl DashPay {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purchase: Option<PurchaseIntent>,
     ) -> Result<super::ShieldedMoveOutcome, ShieldedError> {
         let wallet = self.wallet_id;
+        if let Some(purchase) = &purchase {
+            purchase.check(to)?;
+        }
+        let to = (to, purchase.map(Into::into));
         let call = on_pool_signing_keyset(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::start(
                 &session,
@@ -1184,6 +1205,22 @@ impl DashPay {
         let wallet = self.wallet_id;
         on_pool(&self.session, wallet, move |session, lib| async move {
             super::shielded_move::dismiss(&session, wallet, &lib, &id).await
+        })
+        .await
+    }
+
+    /// Gives up the rest of the moves made for the gift card order `order`
+    /// of `provider` that were cut off part way, as
+    /// [`Self::shielded_move_dismiss`] does for one: before a payment of the
+    /// order moves that rest itself.
+    pub async fn stop_purchase_moves(
+        &self,
+        provider: String,
+        order: String,
+    ) -> Result<(), ShieldedError> {
+        let wallet = self.wallet_id;
+        on_pool(&self.session, wallet, move |session, _| async move {
+            super::shielded_move::stop_for_purchase(&session, wallet, &provider, &order).await
         })
         .await
     }

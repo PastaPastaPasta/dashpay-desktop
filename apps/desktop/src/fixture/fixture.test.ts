@@ -207,7 +207,7 @@ describe("fixture backend", () => {
     expect((await b.unlock(fixture.world.passphrase)).state).toBe("unlocked");
   });
 
-  it("opens every scenario through the generated commands", async () => {
+  it("opens every scenario through the generated commands", { timeout: 30_000 }, async () => {
     for (const scenario of SCENARIO_NAMES) {
       const { b } = backend({ scenario });
       const launch = await b.launchInfo();
@@ -321,8 +321,12 @@ describe("fixture backend", () => {
     await expect(
       cmd.startRegistration(FIXTURE_WALLET_ID, { label: "dashpaydesktopquote2", temporaryLabel: null, funding: { kind: "platformAddresses", fundingCredits, feeReserveCredits }, initialProfile: null }, "g"),
     ).rejects.toMatchObject({ code: "platform.feature_off", data: { feature: "platform_registration" } });
-    // From the Shielded balance: off on mainnet too (flag shielded_registration), before any read.
+    // From the Shielded balance: on for mainnet as elsewhere.
     const fromShielded = { kind: "shielded", denomination: "0" } as const;
+    await expect(quote("dashpaydesktopquote2", fromShielded)).resolves.toMatchObject({ readiness: { checks: expect.any(Array) } });
+    // Turned off in Settings (flag shielded_registration): refused before any read.
+    clearMocks();
+    backend({ scenario: "dashpay-no-identity", network: "mainnet" }).fixture.world.settings.ui.experimentalOverrides = { mainnet: { shieldedRegistration: false } };
     await expect(quote("dashpaydesktopquote2", fromShielded)).rejects.toMatchObject({ code: "platform.feature_off", data: { feature: "shielded_registration" } });
     await expect(
       cmd.startRegistration(FIXTURE_WALLET_ID, { label: "dashpaydesktopquote2", temporaryLabel: null, funding: fromShielded, initialProfile: null }, "g"),

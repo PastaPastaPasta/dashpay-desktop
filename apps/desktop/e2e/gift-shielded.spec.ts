@@ -1,5 +1,10 @@
 import { expect, test, type Page } from "@playwright/test";
+import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
+import { seriousAxeViolations } from "./axe";
+import { windowCheckout } from "./giftCheckout";
+import { CHECKOUT_KINDS } from "./giftCheckoutUnit";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { expectLanguagesFit } from "./languageFit";
 
 // A gift card bought by a wallet whose Dash wallet can't pay for it and whose Shielded balance can.
 // To the buyer it is the same purchase: the same quote, the same review, one Send. Underneath, what
@@ -47,6 +52,7 @@ async function reaches(page: Page, duffs: number) {
       { ...w.coins[0], outpoint: { txid, vout: 0 }, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: false, reserved: false, userLocked: false },
     ];
     w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
+    for (const p of f.world.pending.shielded!.purchases ?? []) p.arrived = true;
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   }, duffs);
 }
@@ -80,10 +86,6 @@ async function piggy(page: Page, theme: Theme) {
   await toStores(page);
   await page.getByTestId("explore-my-cards").click();
   await page.getByTestId("gift-accounts-toggle").click();
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByLabel("US state").click();
-  await page.getByTestId("gift-state-CA").click();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).click();
@@ -190,7 +192,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 
     // The usual review: the invoice's amount and address, the send's own fee, no fee target or coins.
     await expect(page.getByTestId("pay-confirm-address")).toContainText("tdash1z");
-    await expect(page.getByTestId("pay-confirm-fee-mode")).toHaveCount(0);
+    await expect(page.getByTestId("pay-confirm-details")).toHaveCount(0);
     await expect(page.getByTestId("pay-confirm-unmixed")).toHaveCount(0);
     await confirm(page);
 
@@ -322,6 +324,7 @@ test("a card that takes both balances is still a Core order, funded from Shielde
   await cardsrelayOrder(page, "light", 20_000_000, "20");
   await page.getByRole("button", { name: "Continue to Pay" }).click();
   await expect(page.getByTestId("pay-confirm-address")).not.toContainText("tdash1z");
+  await page.getByTestId("pay-confirm-details").click();
   await expect(page.getByTestId("pay-confirm-fee-mode")).toBeVisible();
 });
 
@@ -370,7 +373,7 @@ test("a Dash wallet that holds part of the price takes only the rest from Shield
 test("a Dash wallet that can pay alone pays as before, and nothing leaves Shielded", async ({ page }) => {
   await cardsrelayOrder(page, "light", 50_000_000);
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00022600");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.000226");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible();
   expect(await made(page, ["unshield_to_core", "shielded_move_quote", ...AUTH])).toEqual(["authorize"]);
@@ -405,7 +408,7 @@ test("a payment whose Dash came too late is not sent, and the next one waits for
   // Paying again is the usual review, now without the move's cost, and one authorization of a payment alone.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
   await confirm(page);
   await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
   await reaches(page, 12_545_678);
@@ -436,7 +439,7 @@ test("a payment whose Dash took longer than its authorization lasts is confirmed
   // that was moved for it.
   await result.getByRole("button", { name: "Back to payment" }).click();
   await page.getByRole("button", { name: "Continue to Pay" }).click();
-  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00200000");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
   await confirm(page);
   await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
   expect(await made(page, ["unshield_to_core", "cardsrelay_gift_card_broadcast"])).toEqual(["unshield_to_core", "cardsrelay_gift_card_broadcast"]);
@@ -453,3 +456,267 @@ test("a card neither balance can pay says what the Dash wallet lacks, as before"
   await expect(page.getByTestId("gift-insufficient")).toContainText("Add about 3.16666667 DASH");
   await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
 });
+
+/** Mainnet with CTX on and an unpaid $25 order at its checkout, the Dash wallet holding `duffs`. The fixture
+ * keeps CTX's orders across a relaunch. `notes`: the Shielded balance's, one of it all unless given. */
+async function ctxOrder(page: Page, theme: Theme, duffs: number, notes?: string[]) {
+  await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+  await expect(page.getByTestId("sidebar-home")).toBeVisible();
+  await page.getByTestId("sidebar-settings").click();
+  await page.getByRole("checkbox", { name: "CTX", exact: true }).check({ timeout: 3000 });
+  await toStores(page);
+  await expect(giftRow(page, "hudson market")).toBeVisible();
+  if (notes)
+    await page.evaluate((notes) => {
+      Object.assign(window.__dwFixture!.world.pending.shielded!, { notes, balance: String(notes.reduce((sum, n) => sum + BigInt(n), 0n)) });
+    }, notes);
+  await dashWalletHolds(page, duffs);
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-custom-input").fill("25");
+  await page.getByTestId("gift-quote-submit").click();
+  const panel = page.getByTestId("ctx-account-panel");
+  await panel.getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).click();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).click();
+  await expect(panel).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+}
+
+/** The app quits and opens again, and the CTX order is opened from My gift cards. A Shielded pass has found
+ * the move's change by then, so Shielded could pay for another. */
+async function reopenOrder(page: Page) {
+  // A purchase, a relaunch and the purchase again: more than one test's time on a slow machine.
+  test.slow();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined;
+    window.__dwFixture!.relaunch();
+  });
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await toStores(page);
+  await page.getByTestId("explore-my-cards").click();
+  await page.getByTestId("gift-order-ctx-order-1").click();
+  await expect(page.getByTestId("gift-order-pane")).toBeVisible();
+}
+
+/** How many moves left Shielded for the Dash wallet, by the engine's record of them. */
+const movesMade = (page: Page) => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity.filter((a) => a.kind === "withdrawal").length);
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`the app closed while the Dash moved: the order goes on with that move, and nothing leaves Shielded twice (${theme})`, async ({ page }) => {
+    await ctxOrder(page, theme, 0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+
+    await reopenOrder(page);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    // The payment's own fee alone: the move is made and paid for.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText(/0\.002\s*DASH/);
+    await confirm(page);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+    await reaches(page, 12_545_678);
+    await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
+    expect(await movesMade(page)).toBe(1);
+    expect(await made(page, [...AUTH, "shielded_move", "ctx_gift_card_broadcast"])).toEqual(["authorize", "ctx_gift_card_broadcast"]);
+    await noMoveSheet(page);
+  });
+
+  test(`an order that expired after its Dash moved is not payable, and says where the Dash is (${theme})`, async ({ page }) => {
+    await page.clock.install();
+    await ctxOrder(page, theme, 0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+    await reopenOrder(page);
+    await expect(page.getByTestId("gift-moved-note")).toHaveCount(0);
+
+    await page.clock.fastForward(3 * 60_000);
+    await expect(page.getByText("This price expired.")).toBeVisible();
+    await expect(page.getByRole("button", { name: "Continue to Pay" })).toHaveCount(0);
+    const note = page.getByTestId("gift-moved-note");
+    await expect(note).toHaveText("The DASH moved for this card is on its way to your Dash wallet.");
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    await reaches(page, 12_545_678);
+    await expect(note).toHaveText("The DASH moved for this card went to your Dash wallet.");
+    expect(await calls(page)).not.toContain("ctx_gift_card_broadcast");
+    expect(await movesMade(page)).toBe(1);
+    await expectLanguagesFit(page);
+  });
+}
+
+test("the app closed after the Dash arrived: the order is paid from the Dash wallet alone", async ({ page }) => {
+  await page.clock.install();
+  await ctxOrder(page, "light", 0);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 12_545_678);
+  await reopenOrder(page);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
+  expect(await movesMade(page)).toBe(1);
+  expect(await made(page, [...AUTH, "ctx_gift_card_broadcast"])).toEqual(["authorize", "ctx_gift_card_broadcast"]);
+});
+
+test("the app closed between the parts of a move: the payment moves the rest, and the cut off move is given up", async ({ page }) => {
+  // Notes of 0.02: the 0.12545678 moved takes two transitions, and the app closes after the first.
+  await ctxOrder(page, "light", 0, Array.from({ length: 9 }, () => "2000000000"));
+  await page.evaluate(() => (window.__dwFixture!.world.pending.shielded!.moveStopsAt = 1));
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reopenOrder(page);
+  await page.getByRole("button", { name: "Continue to Pay" }).click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(2);
+  const moved = await page.evaluate(() => {
+    const s = window.__dwFixture!.world.pending.shielded!;
+    const credits = s.activity.filter((a) => a.kind === "withdrawal").reduce((n, a) => n + Number(a.credits), 0);
+    return { duffs: Math.floor(credits / 1000), givenUp: s.moves!.map((m) => m.dismissed) };
+  });
+  expect(moved.givenUp).toEqual([true]);
+  expect(moved.duffs).toBe(12_545_678);
+});
+
+/** A card an earlier version funded at the old network fee: its Dash is in the Dash wallet, 2,000 duffs above
+ * the price, and nothing says what it was moved for. A payment costs more than that now. */
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`a card funded before the update asks before anything more moves, and does not repeat that when the app closes on it (${theme})`, async ({ page }) => {
+    await ctxOrder(page, theme, 12_347_678);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    // The second move's cost, the payment's fee and the room for it.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.00494392");
+    expect(await movesMade(page)).toBe(0);
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+    const more = await page.evaluate(() => Math.floor(Number(window.__dwFixture!.world.pending.shielded!.activity.find((a) => a.kind === "withdrawal")!.credits) / 1000));
+    expect(more).toBeLessThan(1_000_000);
+
+    await reopenOrder(page);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002192");
+    await confirm(page);
+    await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+    expect(await movesMade(page)).toBe(1);
+    await reaches(page, more);
+    await expect.poll(async () => (await made(page, ["ctx_gift_card_broadcast"])).length, { timeout: 15_000 }).toBe(1);
+    expect(await movesMade(page)).toBe(1);
+  });
+}
+
+test("an order never moved for says nothing of a move once it expired", async ({ page }) => {
+  await page.clock.install();
+  await ctxOrder(page, "light", 50_000_000);
+  await page.clock.fastForward(3 * 60_000);
+  await expect(page.getByText("This price expired.")).toBeVisible();
+  await expect(page.getByTestId("gift-moved-note")).toHaveCount(0);
+});
+
+// An order's refusal can come after it was paid, by an earlier try or from another wallet. Whatever it says, whichever
+// company's order it is and whatever pays for it, the result never says that nothing was paid, nor to pay again.
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  for (const from of ["the Dash wallet", "Shielded"] as const)
+    test(`a ${kind} order that refuses its payment from ${from} is to be checked before it is paid again`, async ({ page }) => {
+      if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 50_000_000);
+      else await windowCheckout(page, kind, "dash");
+      const result = page.getByTestId("pay-result");
+      const pay = async (at: "prepare" | "broadcast", code: "invalid_argument" | "uri.payment_request_changed") => {
+        await page.evaluate(([at, code]) => void (window.__dwFixture!.world.giftOrderRefusal = { at, code, message: "This order is no longer awaiting payment. Refresh its status." }), [at, code] as const);
+        await page.getByRole("button", { name: "Continue to Pay" }).click();
+        await confirm(page);
+      };
+      const refused = async () => {
+        await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+        await expect(result).not.toContainText("Nothing was paid");
+        await expect(result).not.toContainText("Pay again");
+      };
+      if (from === "Shielded") {
+        await dashWalletHolds(page, 0);
+        await pay("prepare", "invalid_argument");
+        await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+        await reaches(page, 12_545_678);
+      } else await pay("prepare", "invalid_argument");
+      await refused();
+      expect(await made(page, ["draft_prepare"])).toHaveLength(1);
+
+      if (from === "Shielded") return;
+      await result.getByRole("button", { name: "Back to payment" }).click();
+      await pay("broadcast", kind === "ctx-request" ? "uri.payment_request_changed" : "invalid_argument");
+      await refused();
+      expect(await made(page, ["draft_prepare"])).toHaveLength(2);
+    });
+
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  test(`a ${kind} order that refuses the signed payment Shielded funded is to be checked before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 0);
+    else {
+      await windowCheckout(page, kind, "dash");
+      await dashWalletHolds(page, 0);
+    }
+    await page.evaluate((code) => void (window.__dwFixture!.world.giftOrderRefusal = { at: "broadcast", code, message: "The gift card quote expired. Get a new quote before paying." }), kind === "ctx-request" ? "uri.payment_request_expired" as const : "invalid_argument" as const);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+    await reaches(page, 12_545_678);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("Nothing was paid");
+    await expect(result).not.toContainText("Pay again");
+  });
+
+for (const [message, says] of [
+  ["This CardsRelay order is no longer awaiting payment. Refresh its status.", "Check the order before you pay again."],
+  ["CardsRelay asks for far more DASH than this card is worth. Get a new price.", "This price is far more than the card is worth. Get a new price. Check the order before you pay again."],
+])
+  test(`a CardsRelay order that refuses one Shielded send is to be checked before it is paid again (${message.split(" ").slice(0, 4).join(" ")}…)`, async ({ page }) => {
+    await cardsrelayOrder(page, "light", 0, "200");
+    const before = await shieldedOrder(page);
+    await page.evaluate((message) => void (window.__dwFixture!.world.giftOrderRefusal = { at: "prepare", code: "invalid_argument", message }), message);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText(says, { timeout: 15_000 });
+    await expect(result).not.toContainText("Nothing was paid");
+    expect(await made(page, ["cardsrelay_gift_card_pay_shielded", "unshield_to_core"])).toEqual(["cardsrelay_gift_card_pay_shielded"]);
+    expect(await shieldedOrder(page)).toEqual(before);
+  });
+
+// An order paid by its address is read once more before anything is signed.
+for (const kind of ["piggy", "ctx", "bitrefill", "cardsrelay", "cardsrelay-shielded"] as const)
+  test(`a ${kind} order that can't be read as its payment starts is to be checked before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 50_000_000);
+    else if (kind === "cardsrelay-shielded") await cardsrelayOrder(page, "light", 0, "200");
+    else await windowCheckout(page, kind, "dash");
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await expect(page.getByTestId("pay-confirm")).toBeVisible();
+    await page.evaluate(() => void (window.__dwFixture!.world.giftOrderRefusal = { at: "check", code: "invalid_argument", message: "CTX declined the request." }));
+    await confirm(page);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("declined");
+    expect(await made(page, AUTH)).toEqual([]);
+  });
+
+for (const kind of [...CHECKOUT_KINDS, "cardsrelay"] as const)
+  test(`a ${kind} order that costs far more than its card says so, and to check it before it is paid again`, async ({ page }) => {
+    if (kind === "cardsrelay") await cardsrelayOrder(page, "light", 0);
+    else {
+      await windowCheckout(page, kind, "dash");
+      await dashWalletHolds(page, 0);
+    }
+    await page.evaluate(() => void (window.__dwFixture!.world.giftOrderRefusal = { at: "prepare", code: "invalid_argument", message: "CTX asks for far more DASH than this card is worth. Get a new price." }));
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await confirm(page);
+    await expect.poll(() => made(page, ["unshield_to_core"])).toEqual(["unshield_to_core"]);
+    await reaches(page, 12_545_678);
+    const result = page.getByTestId("pay-result");
+    await expect(result).toContainText("This price is far more than the card is worth. Get a new price. Check the order before you pay again.", { timeout: 15_000 });
+    await expect(result).not.toContainText("Nothing was paid");
+  });

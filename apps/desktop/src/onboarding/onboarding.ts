@@ -19,6 +19,7 @@ import { failureText, Model } from "./model";
 import { passphraseProblem } from "./passphrase";
 import { drawChallenge, systemRandom, type VerifyChip } from "./phraseCheck";
 import { PhraseEntry } from "./phraseEntry";
+import { accountPath, MAX_ACCOUNT, parseAccount, parsePath, type TrezorNetwork } from "./trezorPath";
 import { CREATE_COUNTS, wordsOf, type CreateCount } from "./words";
 
 export type OnboardingStep =
@@ -132,8 +133,8 @@ export class OnboardingModel extends Model {
   walletId: string | null = null;
   /** The wallet just made was imported with a BIP39 passphrase (the ready step says it's needed). */
   withBip39Passphrase = false;
-  /** How many wallets the file restored (a backup can hold several). */
-  restoredCount = 0;
+  /** The wallets the file restored (a backup can hold several). */
+  restoredIds: string[] = [];
   /** What a Dash Core file's import left out: keys outside its HD wallet, and scripts. */
   restoredSkipped: { keys: number; scripts: number } | null = null;
   failure: string | null = null;
@@ -142,6 +143,11 @@ export class OnboardingModel extends Model {
   readonly file: ImportFileModel | null;
   readonly device?: DeviceApi;
   account: TrezorAccount | null = null;
+  /** The Trezor account to add: a Dash account by number, or a custom path. */
+  trezorBy: "account" | "path" = "account";
+  trezorAccountText = "1";
+  trezorPathText = "";
+  trezorProblem: string | null = null;
 
   #phrase: string | null = null;
   /** dw-app's check for the new phrase: the positions asked, and the ticket that records the answer
@@ -233,13 +239,38 @@ export class OnboardingModel extends Model {
     this.#go("hardware");
   }
 
+  setTrezorAccount(change: Partial<Pick<OnboardingModel, "trezorBy" | "trezorAccountText" | "trezorPathText">>) {
+    if (this.busy) return;
+    Object.assign(this, change);
+    this.trezorProblem = null;
+    this.failure = null;
+    this.changed();
+  }
+
+  get firstTrezorPath(): string {
+    return accountPath(this.network as TrezorNetwork, 1);
+  }
+
+  /** Where the account chosen is on the device; `null` when what is typed names none. */
+  get trezorPath(): string | null {
+    if (this.trezorBy === "path") return parsePath(this.trezorPathText);
+    const account = parseAccount(this.trezorAccountText);
+    return account === null ? null : accountPath(this.network as TrezorNetwork, account);
+  }
+
   async connectHardware() {
     const device = this.device;
-    if (!device || this.step !== "hardware") return;
+    if (!device || this.step !== "hardware" || this.busy) return;
+    const path = this.trezorPath;
+    if (path === null) {
+      this.trezorProblem = t(this.trezorBy === "path" ? "onboarding.hardware.errors.invalidPath" : "onboarding.hardware.accounts.numberProblem", { max: MAX_ACCOUNT });
+      this.changed();
+      return;
+    }
     await this.#exclusive(async () => {
       this.failure = null;
       try {
-        const account = await device.trezorAccount();
+        const account = await device.trezorAccount(path);
         if (this.#stale) return;
         this.account = account;
       } catch (error) {
@@ -462,8 +493,9 @@ export class OnboardingModel extends Model {
     return this.entry.valid && (!this.entry.coreOnly || this.coreConfirmed) && this.birthDateError === null;
   }
 
+  /** Whether Advanced holds a choice; a phone asks the wallet's date on the phrase's own screen. */
   get customRestoreOptions(): boolean {
-    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart !== "genesis";
+    return !!this.#bip39 || this.#coreCompatChosen || this.scanStart === "height" || (this.scanStart === "date" && !this.phone);
   }
 
   /** The BIP39 passphrase ("25th word"); empty means none. */
@@ -658,7 +690,12 @@ export class OnboardingModel extends Model {
         this.#dropVaultChoice();
       }
     }
-    if (this.flow === "file") return this.#finishFile();
+    if (this.flow === "file") {
+      await this.#finishFile();
+      // As below: the PIN's vault is made, whatever the import did.
+      if (enrollWith && !this.#stale) void this.#enroll(enrollWith);
+      return;
+    }
     const withBip39 = this.flow === "restore" && !!this.#bip39;
     try {
       const id = this.flow === "hardware"
@@ -695,7 +732,7 @@ export class OnboardingModel extends Model {
         this.vaultState = "locked";
         await this.#askUnlock("finish");
       } else {
-        this.failure = failureText(e);
+        this.failure = this.flow === "hardware" && hasCode(e, "wallet_already_exists") ? t("onboarding.hardware.errors.alreadyAdded") : failureText(e);
         this.#go("failed");
       }
     }
@@ -725,7 +762,7 @@ export class OnboardingModel extends Model {
       const { walletIds: ids, report } = file.done;
       this.#clear();
       this.walletId = ids[0];
-      this.restoredCount = ids.length;
+      this.restoredIds = ids;
       this.restoredSkipped = report && (report.keysNotImported > 0 || report.scriptsNotImported > 0) ? { keys: report.keysNotImported, scripts: report.scriptsNotImported } : null;
       this.#go("done");
     } else if (file.step === "done") {
@@ -865,8 +902,12 @@ export class OnboardingModel extends Model {
     this.passphraseRoute = false;
     this.#backupLater = false;
     this.account = null;
+    this.trezorBy = "account";
+    this.trezorAccountText = "1";
+    this.trezorPathText = "";
+    this.trezorProblem = null;
     this.#fileInputs = null;
-    this.restoredCount = 0;
+    this.restoredIds = [];
     this.restoredSkipped = null;
     this.file?.reset();
     this.#phrase = null;

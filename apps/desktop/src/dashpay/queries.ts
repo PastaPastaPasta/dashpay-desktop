@@ -4,21 +4,22 @@
 
 import { useEffect, useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import type { Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
 import type { DashPayStatus, NameAvailability, NetworkInfo, NetworkKind, RegistrationQuote, RegistrationStatus } from "../api/generated/types";
 import { useDebounced } from "../app/useDebounced";
 import { effectiveDashPayStatus, settleCreatedWallet } from "../app/createdWallet";
+import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import { keys, mainIdentityOf, mainSummaryOf, useBackend, useLockStatus, useSyncStatus, useWallets } from "../api/queries";
 import { WAITS_FOR_NETWORK } from "../api/queryDefaults";
 import { useUi } from "../app/ui";
 import { useDisplay } from "../format/display";
 import { useModel } from "../onboarding/model";
 import { isSyncing, syncPercent } from "../format/sync";
-import type { PaySource, PayWithInputs } from "./payWith";
+import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith";
 import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
-import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
-import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
+import { canShowName, contestRow, voteLeft, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
+import { QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
 
@@ -91,17 +92,17 @@ export function useNameChecks(walletId: string, label: string) {
   return { check: check.data, availability: answer, pending: settled !== label || availability.isFetching };
 }
 
-/** How long the network votes on `label`, as the instant-username offer says it: the engine's
- * period from the name step's availability answer, else the network's table. It only subscribes
- * to that answer (no read of its own), which keeps it in the cache while Confirm shows. */
-export function useVoteFor(walletId: string, label: string, network: NetworkKind): string {
+/** How long the network votes on `label`, as the name step says it (`voteLeft`), from that step's
+ * availability answer. It only subscribes to that answer (no read of its own), which keeps it in
+ * the cache while Confirm shows. */
+export function useVoteFor(walletId: string, label: string, network: NetworkKind): string | null {
   const b = useBackend();
   const availability = useQuery<NameAvailability>({
     queryKey: dashpayKeys.availability(walletId, label),
     queryFn: () => b.nameAvailability(walletId, label),
     enabled: false,
   }).data;
-  return voteDuration(network, availability?.kind === "available" ? availability.votePollMs : undefined);
+  return voteLeft(network, availability);
 }
 
 /** The instant form's reads (D4 reversed): the offline checklist of `candidate` at once, its
@@ -134,6 +135,47 @@ export function useNameCredits(walletId: string, identity: string | null, label:
     enabled: identity !== null,
     retry: false,
   });
+}
+
+/** The least one address may give an identity create, in credits (dpp's `min_input_amount`). */
+const MIN_INPUT_CREDITS = 100_000n;
+
+/** What a name takes from the Platform balance, in duffs, by the refusal of one it cannot pay;
+ * `null` when the refusal says no price. One short of less than an address may give names only what
+ * the first address lacks (registration_platform.rs `register_inputs`). */
+export function refusedPrice(e: unknown): number | null {
+  if (!hasCode(e, "platform.insufficient_credits") || e.data?.kind !== "credits") return null;
+  const { needed, available } = e.data;
+  return BigInt(needed) - BigInt(available) > MIN_INPUT_CREDITS ? creditsToDuffsUp(needed) : null;
+}
+
+/** About what the voted name `label` costs, for the name step: the engine's own figure for the way
+ * it is paid, in duffs; `undefined` until it answers, `null` where the wallet pays nothing (an
+ * invitation), what pays is not chosen yet, or the read failed (also while it is read again). Its own read: Confirm still quotes what it asks the
+ * user to approve. */
+export function useVotePrice(wiz: RegistrationWizard, label: string, enabled: boolean): number | null | undefined {
+  const b = useBackend();
+  const { walletId, mode } = wiz;
+  const identity = mode.kind === "credits" ? mode.identity : null;
+  const asks = enabled && (identity !== null || (mode.kind === "core" && wiz.source !== null));
+  const read = useQuery({
+    queryKey: [...dashpayKeys.quote(walletId), label, { votePrice: identity ?? wiz.source }],
+    queryFn: async () => {
+      if (identity !== null) return creditsToDuffsUp((await b.grantRequest(walletId, identity, { kind: "registerName", label })).maxCredits);
+      const quote = await b.registrationQuote(walletId, { ...wiz.request(), label }).catch((e) => {
+        const price = refusedPrice(e);
+        if (price === null) throw e;
+        return price;
+      });
+      if (typeof quote === "number") return quote;
+      if (quote.platform) return creditsToDuffsUp(quote.platform.debitCredits);
+      if (quote.readiness) return quote.readiness.denomination === null ? null : creditsToDuffs(quote.readiness.denomination);
+      return quote.lockDuffs;
+    },
+    enabled: asks,
+    retry: false,
+  });
+  return asks ? (read.data === undefined && read.errorUpdateCount === 0 ? undefined : (read.data ?? null)) : null;
 }
 
 /** Step 2's quote for `label` and the instant username beside it, from the Dash wallet or the
@@ -176,36 +218,68 @@ export function useStatusRegistration(walletId: string | undefined, status: Dash
   return draft === null ? undefined : rows.data?.find((r) => r.draft === draft);
 }
 
+/** `takenAt`: when the quote was asked for (ms). */
+export interface ReadinessRead {
+  readiness: RegistrationQuote["readiness"];
+  takenAt: number;
+}
+
+const READINESS_AGAIN_MS = 15_000;
+
+export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) => (identityOnly ? identityReadKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId));
+
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
- * Join page quotes (the denomination covers a plain name; the engine ignores the request's). */
+ * Join page quotes (the denomination covers a plain name; the engine ignores the request's). A
+ * read that failed is `READINESS_FAILED`, unless an earlier one answered, and is made again while
+ * the page is open: no event may come that asks for it. `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
-  const quote = useQuery({
-    queryKey: identityOnly ? identityQuoteKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId),
-    queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)),
+  const read = useQuery({
+    queryKey: shieldedReadinessKey(walletId, identityOnly),
+    queryFn: () => {
+      const takenAt = Date.now();
+      return b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)).then(
+        (quote): ReadinessRead => ({ readiness: quote.readiness, takenAt }),
+        (e: unknown): ReadinessRead => {
+          if (hasCode(e, "platform.feature_off")) return { readiness: SHIELDED_NOT_OFFERED, takenAt };
+          throw e;
+        },
+      );
+    },
     enabled,
     retry: false,
+    refetchInterval: (q) => (q.state.status === "error" ? READINESS_AGAIN_MS : false),
   });
   if (!enabled) return null;
-  return quote.isError ? READINESS_FAILED : (quote.data?.readiness ?? null);
+  return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);
 }
 
 /** The "Pay with" step's Platform row (C-funding F19): a plain name's quote from the Platform
  * balance, or its refusal, which is the row's reason; `undefined` while unread. */
 export function usePlatformSource(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
-  const quote = useQuery({
-    queryKey: identityOnly ? identityQuoteKey(walletId, "platform") : dashpayKeys.platformSource(walletId),
-    queryFn: () => b.registrationQuote(walletId, identityOnly ? identityRequest("platform") : platformRequest(QUOTE_REQUEST.label)),
+  const read = useQuery({
+    queryKey: identityOnly ? identityReadKey(walletId, "platform") : dashpayKeys.platformSource(walletId),
+    queryFn: () =>
+      b.registrationQuote(walletId, identityOnly ? identityRequest("platform") : platformRequest(QUOTE_REQUEST.label)).then(
+        (quote): PlatformAnswer => ({ quote }),
+        (error: unknown): PlatformAnswer => {
+          if (isPlatformRefusal(error)) return { error };
+          throw error;
+        },
+      ),
     enabled,
     retry: false,
   });
-  return platformSourceOf(quote);
+  return enabled ? platformSourceOf(read) : undefined;
 }
 
-/** The row's read: a refetch that fails keeps the last data, so its refusal comes first. */
-export const platformSourceOf = (q: { data: RegistrationQuote | undefined; isError: boolean; error: unknown }): PayWithInputs["platform"] =>
-  q.isError ? { error: q.error } : q.data ? { quote: q.data } : undefined;
+type PlatformAnswer = NonNullable<PayWithInputs["platform"]>;
+
+/** The row's read. A refusal is an answer, so reading again keeps it; a read that failed keeps the
+ * last answer, and is an error of its own only with none. */
+export const platformSourceOf = (q: { data: PlatformAnswer | undefined; isFetched: boolean; error: unknown }): PayWithInputs["platform"] =>
+  q.data ?? (q.isFetched ? { error: q.error } : undefined);
 
 /** D6: the quote of a non-contested username for this wallet: its total is what one costs, its
  * `availableDuffs` what the funding can spend now (DP1-09 D5); `undefined` while unread or when
@@ -226,6 +300,8 @@ export function useUsernameQuoteRead(walletId: string, enabled: boolean, identit
 }
 
 const identityQuoteKey = (walletId: string, source: PaySource) => [...dashpayKeys.quote(walletId), { identityOnly: true, source }] as const;
+/** The source step's reads of the same quotes: they hold a refusal as an answer, not the quote alone. */
+const identityReadKey = (walletId: string, source: PaySource) => [...identityQuoteKey(walletId, source), "read"] as const;
 
 /** The names read for `row`'s temporary name: the identities with when the read started, and
  * DPNS's current answer before showing a temporary name or offering a retry. Keyed by the row's second,
@@ -345,8 +421,9 @@ export function useStatusInputs(walletId: string, network: NetworkInfo): { input
       lock: lock?.state,
       deviceUnlocked: lock?.deviceUnlocked,
       syncPercent: syncing ? syncPercent(sync) : null,
+      networkStopped: !sync?.running,
       date: (secs) => new Date(secs * 1000).toLocaleDateString(b.locale, { year: "numeric", month: "short", day: "numeric" }),
-      amount: (duffs) => `${display.compact(duffs)} ${display.name}`,
+      amount: (duffs) => `${display.exact(duffs)} ${display.name}`,
       discreet,
       instant,
     },

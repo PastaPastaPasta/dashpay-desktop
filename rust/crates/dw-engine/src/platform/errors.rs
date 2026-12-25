@@ -241,6 +241,20 @@ pub enum RegistrationError {
     Recoverable { draft: String },
     #[error("the identity already has a username")]
     AlreadyHasUsername,
+    /// The wallet's phrase has an identity it did not know, made in another
+    /// app or before a restore: it is stored now, and nothing was paid. A
+    /// row's failure too.
+    #[error("the wallet already has an identity")]
+    IdentityFound,
+    /// The wallet's phrase paid for an identity that exists and that the
+    /// wallet cannot find: nothing was paid, and asked for again the
+    /// registration goes on. A row's failure too, which may run again.
+    #[error("the wallet's phrase has an identity this wallet cannot find")]
+    IdentityOutOfReach,
+    /// A payment of the wallet's phrase may have made an identity, and
+    /// Platform could not be asked: nothing was paid.
+    #[error("whether the wallet already has an identity could not be checked")]
+    IdentityUnchecked,
     /// The row was written by a newer build: its funding or profile
     /// encoding, or its phase, is one this build does not know. Read-time
     /// only: the row is never advanced, funded or discarded here, and stays
@@ -298,6 +312,13 @@ pub enum RegistrationError {
     /// nothing retries.
     #[error("the registration's payment notes were spent without an identity")]
     PaymentConsumed,
+    /// A row's failure: another install of the seed registered an identity,
+    /// at an index of its own, with the notes this create selected (C-funding
+    /// F12). The notes paid once, for that identity, which is searched for
+    /// before the row fails; nothing retries. While the wallet has not found
+    /// it, a start is refused with this too.
+    #[error("another device registered with the registration's payment notes")]
+    RegisteredElsewhere,
     #[error(transparent)]
     Name(NameError),
     #[error(transparent)]
@@ -318,6 +339,9 @@ impl RegistrationError {
             Self::IslockTimeout => "registration.islock_timeout",
             Self::Recoverable { .. } => "registration.recoverable",
             Self::AlreadyHasUsername => "registration.already_has_username",
+            Self::IdentityFound => "registration.identity_found",
+            Self::IdentityOutOfReach => "registration.identity_out_of_reach",
+            Self::IdentityUnchecked => "registration.identity_unchecked",
             Self::Unsupported => "registration.unsupported",
             Self::FundedElsewhere => "registration.funded_elsewhere",
             Self::FundingCancelled => "registration.funding_cancelled",
@@ -327,6 +351,7 @@ impl RegistrationError {
             Self::QuoteChanged => "registration.quote_changed",
             Self::Refunded => "registration.refunded",
             Self::PaymentConsumed => "registration.payment_consumed",
+            Self::RegisteredElsewhere => "registration.registered_elsewhere",
             Self::Name(e) => e.code(),
             Self::Invitation(e) => e.code(),
             Self::Credits(e) => e.code(),

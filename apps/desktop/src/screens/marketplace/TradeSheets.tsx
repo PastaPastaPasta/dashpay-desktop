@@ -15,6 +15,7 @@ import type { MarketplaceTrade, TradeKind } from "../../dashpay/marketplaceTrade
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
+import { typedAmount } from "../../format/typedAmount";
 
 interface SheetProps {
   trade: MarketplaceTrade;
@@ -48,7 +49,7 @@ export function BuySheet({ trade, name, network, onClose }: SheetProps) {
   const fmt = useDisplay(network);
   const run = useRun(trade, onClose);
   const problem = useId();
-  const price = `${fmt.compact(creditsToDuffsUp(name.price ?? "0"))} ${fmt.name}`;
+  const price = `${fmt.exact(creditsToDuffsUp(name.price ?? "0"))} ${fmt.name}`;
   return (
     <Sheet title={<span className="verbatim">{t("marketplace.buy.title", { name: name.label })}</span>} width="small" testId="marketplace-buy-sheet" grants={trade.grants} closable={!trade.busy} onClose={onClose}>
       <p className="sheet-text verbatim" {...summaryMark(t("components.pinStep.buy", { amount: price }), name.label)}>{t("marketplace.buy.text", { name: name.label, price })}</p>
@@ -104,10 +105,10 @@ export function ListSheet({ trade, name, network, onClose }: SheetProps) {
       onClose={onClose}
     >
       <form className="pay-form" onSubmit={(e) => void submit(e)}>
-        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${sent ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
+        <p className="sheet-text" {...summaryMark(t("components.pinStep.list", { amount: `${typedAmount(sent ?? text.trim()) ?? text.trim()} ${fmt.name}` }), name.label)}>{t("marketplace.list.text")}</p>
         {listed && (
           <p className="sheet-text" data-testid="marketplace-list-current">
-            {t("marketplace.list.current", { price: `${fmt.compact(creditsToDuffs(name.price!))} ${fmt.name}` })}
+            {t("marketplace.list.current", { price: `${fmt.exact(creditsToDuffs(name.price!))} ${fmt.name}` })}
           </p>
         )}
         <div className="form-field">

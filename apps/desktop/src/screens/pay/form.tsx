@@ -20,8 +20,9 @@ import { ENTRY_TEXT, FiatSecondary, FiatToggle, useFiatEntry } from "../../fiat/
 import { fieldAmount, type useDisplay } from "../../format/display";
 import { pendingShortfall } from "../../format/spendable";
 import { useT, t } from "../../i18n";
-import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
+import { availableLabel, changePolicy, coinSource, DEFAULT_ADVANCED, DEFAULT_TARGET_BLOCKS, estimateRefusal, feeMode, incompleteText, isContact, mixedFeeText, outpointOf, pendingLine, pendingRefusal, sendErrorText, withSubtractFee, type Advanced, type AmountLine, type CoinChoice, type Confirmed, type Outcome, type PayForm, type PayNotice, type PayRecipient, type Sending } from "./model";
 import type { Recipient } from "../../api/generated/types";
+import { unsentKeeper, type Unsent } from "./unsent";
 import type { DraftApi, DraftSpec } from "./useDraft";
 
 /** How long a field stays unchanged before it is checked and the draft estimated (U-03 D5). */
@@ -76,6 +77,8 @@ export const payFormKey = (walletId: string, contact?: string) => (contact === u
 
 /** What an outcome says once its draft closed: it has no retry. */
 export const outliving = (o: Outcome): Outcome => (o.kind === "unknown" && o.retry ? { ...o, retry: false } : o);
+
+const movedUnsent = (o: Outcome): o is Unsent => o.kind === "failed" && o.moved === true;
 
 /** A payment's own way to report, ignored once another payment took its form's place. */
 export type PayAttempt = {
@@ -157,12 +160,15 @@ export function acknowledge(key: string, attempt: number): Outcome | null {
  * that went, or may have, ends the form at once (`clear`); its draft stays open until the result
  * sheet closes, as unknown's Try again rebroadcasts through it. A failed one leaves the form as it was.
  * From Send the payment is kept under `key` (`payFormKey`), so a remounted form shows it.
- * A visit-scoped key is discarded on retirement; Swap tracks deposits separately.
+ * A visit-scoped key is discarded on retirement; Swap tracks deposits separately. A payment request's (`opened`)
+ * lasts as long as the request fetched: a lock drops it, and the next fetch has another. A payment of either that
+ * was not sent after Dash moved for it, with its page gone, is the window's to say (`unsent.ts`).
  * `filledBy: "link"`, the form Pay's prefill and coins fill, which the broadcast spends. */
-export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null, retention: "remount" | "visit" = "remount") {
+export function usePaySheets(key: string, walletId: string, draft: DraftApi, clear: () => void, filledBy: "link" | null = null, retention: "remount" | "opened" | "visit" = "remount") {
   const client = useQueryClient();
   const [confirm, setConfirm] = useState<Extract<Phase, { kind: "confirm" }> | null>(null);
   const stored = useSyncExternalStore(subscribeKept, () => kept.get(key) ?? null);
+  const keepUnsent = useRef<((o: Unsent) => void) | null>(null);
   const clearRef = useRef(clear);
   clearRef.current = clear;
   const scope = useRef(0);
@@ -178,8 +184,12 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     return () => {
       mounted.current = false;
       scope.current += 1;
-      if (retention === "remount") draftClosed(key);
-      else if (kept.has(key)) keep(key, null);
+      const k = kept.get(key);
+      if (k?.kind === "result" && movedUnsent(k.outcome) && keepUnsent.current) {
+        keep(key, null);
+        keepUnsent.current(k.outcome);
+      } else if (retention !== "visit") draftClosed(key);
+      else if (k) keep(key, null);
     };
   }, [key, retention]);
   const scoped = () => {
@@ -222,9 +232,16 @@ export function usePaySheets(key: string, walletId: string, draft: DraftApi, cle
     begin: (sending: Sending): PayAttempt | null => {
       if (paymentInProgress(kept.get(key))) return null;
       const { live, settled } = scoped();
-      const attempt = payAttempt(key, beginPayment(key, sending), live, settled);
+      const id = beginPayment(key, sending);
+      const attempt = payAttempt(key, id, live, settled);
+      const leave = (keepUnsent.current = retention === "remount" ? null : unsentKeeper(walletId));
       return {
         ...attempt,
+        outcome: (o) => {
+          if (!leave || live() || !movedUnsent(o)) return attempt.outcome(o);
+          if (kept.get(key)?.attempt === id) keep(key, null);
+          leave(o);
+        },
         // From here the payment may reach the network: the link or the coins that filled the form
         // are spent on it, so a form mounted again (after a lock) starts empty rather than offering it again.
         broadcasting: (s) => {
@@ -376,18 +393,38 @@ export function useAvailable(walletId: string, advanced: Advanced, hold: boolean
   return useAvailableRead(walletId, advanced, hold).duffs;
 }
 
-/** `useAvailable`, and whether its read failed (unread and failed both leave `duffs` undefined). */
-export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean): { duffs: number | undefined; failed: boolean } {
+/** The chosen coins (`keys`) a payment takes, summed up by the engine as in the coin list. The fee and who is
+ * paid change neither their number nor their amount. */
+export function useChosenSummary(walletId: string, keys: readonly string[], on = true) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: ["coins", walletId, "chosen", keys] as const,
+    queryFn: () => b.coinSelectionSummary(walletId, keys.map(outpointOf), true, [], null, { kind: "recommended", targetBlocks: DEFAULT_TARGET_BLOCKS }),
+    enabled: on && keys.length > 0,
+    retry: false,
+  });
+}
+
+/** `useAvailable`, and whether its read failed. Zero is a figure (chosen coins none of which can pay); `undefined`:
+ * none yet, or none at all. Chosen coins one of which the payment refuses have no most to send: the figure is then
+ * what the others hold, as in the coin list. Not for a payment to a Shielded address (`toShielded`), which takes
+ * other coins than that list counts. */
+export function useAvailableRead(walletId: string, advanced: Advanced, hold: boolean, toShielded = false): { duffs: number | undefined; failed: boolean } {
   const b = useBackend();
   const source = coinSource(advanced);
-  const none = advanced.coins === "selected" && advanced.selected.length === 0;
+  const picked = advanced.coins === "selected";
+  const none = picked && advanced.selected.length === 0;
   const available = useQuery({
     queryKey: [...keys.coinsAll(walletId), "available", source],
     queryFn: () => b.maxSpendable(walletId, source, feeMode(advanced) ?? feeMode(DEFAULT_ADVANCED)!),
     enabled: !none && !hold,
     retry: false,
   });
-  return { duffs: none ? undefined : available.data, failed: !none && available.isError };
+  const others = useChosenSummary(walletId, advanced.selected, picked && !toShielded && !hold).data;
+  if (none) return { duffs: undefined, failed: false };
+  const failed = available.isError;
+  if (!picked || (!failed && available.data !== undefined)) return { duffs: available.data, failed };
+  return { duffs: toShielded ? undefined : others?.amount, failed };
 }
 
 /** The draft's live estimate of `spec` and what its refusal says: on a field, or under the form
@@ -553,7 +590,7 @@ export function AmountFields({
   const t = useT();
   const { fiat } = amount;
   const keepsKeypad = useKeepsKeypad();
-  const availableAmount = available === undefined ? "" : !shown.phone ? shown.full(available) : fiat.discreet ? shown.masked() : shown.brief(available);
+  const availableAmount = available === undefined ? "" : shown.phone && fiat.discreet ? shown.masked() : shown.brief(available);
   const said = fiat.error ?? amount.error ?? error ?? max.error;
   if (shown.phone)
     return (
@@ -610,7 +647,7 @@ export function AmountFields({
                   {pending > 0 && (
                     <span className="pay-available-pending">
                       <span className="pay-available-dot"> · </span>
-                      {t("common.pendingAmount", { amount: shown.briefLine(pending) })}
+                      {t("common.pendingAmount", { amount: shown.briefWithUnit(pending) })}
                     </span>
                   )}
                 </>
@@ -816,11 +853,11 @@ function AvailableInfo({ shown, available, pending }: { shown: Shown; available:
   return (
     <InfoTip label={t("pay.form.availableInfo.open")} title={t("pay.form.availableInfo.title")} testId="pay-available-info">
       <p className="sheet-text" data-testid="pay-available-exact">
-        {t("pay.form.availableInfo.available", { amount: shown.briefLine(available) })}
+        {t("pay.form.availableInfo.available", { amount: shown.briefWithUnit(available) })}
       </p>
       {pending > 0 && (
         <p className="sheet-text" data-testid="pay-available-pending">
-          {t("pay.form.availableInfo.pending", { amount: shown.briefLine(pending) })}
+          {t("pay.form.availableInfo.pending", { amount: shown.briefWithUnit(pending) })}
         </p>
       )}
     </InfoTip>
@@ -851,6 +888,7 @@ export function PayFooter({
   problem,
   fee,
   total = null,
+  entered = null,
   shown,
   ready,
   incomplete,
@@ -871,6 +909,8 @@ export function PayFooter({
   fee: number | null;
   /** What leaves the wallet in all with that fee (the confirm sheet's total), when known. */
   total?: number | null;
+  /** The amount typed, when the fee may come out of it; otherwise the total less the fee. */
+  entered?: number | null;
   shown: Shown;
   ready: boolean;
   reviewRef: Ref<HTMLButtonElement>;
@@ -898,17 +938,17 @@ export function PayFooter({
             )}
           </>
         ) : fee !== null ? (
-          // A phone says the fee in one quiet line, in money people know; the exact fee and the total
-          // are the Review's.
+          // A phone says the fee in one quiet line, in money people know, and leaves the total to the
+          // Review. A window says both in the short form; the exact figures are the Review's, and a hover away.
           <span className="pay-footer-sum" id="pay-reason">
             <span className="pay-fee-line" data-testid="pay-fee-line">
               {shown.phone
                 ? t("pay.form.networkFee", { amount: phoneFee(fee, shown, fiat) })
-                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.exact(fee)} unitName={shown.name} glyph={false} /> })}
+                : t.rich("pay.form.networkFee", { amount: <AmountText text={shown.brief(fee)} unitName={shown.name} glyph={false} title={shown.withUnit(fee)} /> })}
             </span>
             {!shown.phone && total !== null && (
               <span className="pay-total-line" data-testid="pay-total">
-                {t.rich("pay.form.total", { amount: <AmountText text={shown.exact(total)} unitName={shown.name} glyph={false} /> })}
+                {t.rich("pay.form.total", { amount: <AmountText text={shown.briefTotal(total, entered ?? total - fee)} unitName={shown.name} glyph={false} title={shown.withUnit(total)} /> })}
               </span>
             )}
           </span>

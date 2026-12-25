@@ -6,7 +6,8 @@ import { DetailsSheet } from "../components/DetailsSheet";
 import { SelectMenu } from "../components/SelectMenu";
 import { useEffect, useId, useLayoutEffect, useMemo, useRef, useState, type ReactNode, type RefObject } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { errorMessage, hasCode, isAppError } from "../api/backend";
+import { hasCode, isAppError } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { NetworkKind, NetworkInfo, TaxCategoryName, TxCounterparty, TxDetailExtrasInfo, TxDetails, TxRow, TxStatusInfo, TxTypeName, WalletSummary, TxFiat } from "../api/generated/types";
 import { keys, useBackend, useDexOrders, usePlatformActivity, useShieldedHistory, useShieldedStatus, useTxDetail, useTxDetailExtras } from "../api/queries";
 import { creditsToDuffs } from "../api/pending";
@@ -43,8 +44,6 @@ import { contactHandle, contactLetters, contactName, detailDate, detailWhat, det
 import { DETAIL_ICON } from "../components/txDetailIcon";
 import { currentPage } from "../app/currentPage";
 
-const confirmationsText = (n: number) => `${n} ${n === 1 ? "confirmation" : "confirmations"}`;
-
 /** Plain-language status for the detail sheet; dash-qt's raw string stays in engine/CSV data. The
  * engine keeps `instantLocked` set once a block confirms the transaction, so only an unconfirmed
  * row reads as InstantSend (the activity row's word for it). A count of confirmations is technical
@@ -53,18 +52,18 @@ export function statusText(s: TxStatusInfo): string {
   if (s.dropped) return t("activity.status.droppedLabel");
   switch (s.kind) {
     case "abandoned":
-      return "Abandoned";
+      return t("activity.detail.status.abandoned");
     case "conflicted":
-      return "Conflicted";
+      return t("activity.detail.status.conflicted");
     case "notAccepted":
-      return "Not accepted";
+      return t("activity.detail.status.notAccepted");
     case "unconfirmed":
-      return s.instantLocked ? "InstantSend" : "Waiting for confirmation";
+      return t(s.instantLocked ? "activity.detail.status.instantSend" : "activity.detail.status.waiting");
     case "immature":
-      return "Maturing";
+      return t("activity.detail.status.maturing");
     case "confirming":
     case "confirmed":
-      return "Confirmed";
+      return t("activity.detail.status.confirmed");
   }
 }
 
@@ -80,6 +79,7 @@ export function phoneStatus(s: TxStatusInfo): { text: string; tone: "progress" |
 /** Opens the transaction on Insight in the system browser. The app builds the URL from its own
  * network; this only asks, and only when this network has a page. A failure stays on the sheet. */
 function ExplorerButton({ txid, kind, row = false }: { txid: string; kind: NetworkKind; row?: boolean }) {
+  const t = useT();
   const backend = useBackend();
   const [problem, setProblem] = useState<string | null>(null);
   const [opening, setOpening] = useState(false);
@@ -89,10 +89,10 @@ function ExplorerButton({ txid, kind, row = false }: { txid: string; kind: Netwo
     setOpening(true);
     void backend
       .openTxInExplorer(txid)
-      .catch(() => setProblem("Could not open the explorer."))
+      .catch(() => setProblem(t("activity.detail.explorerFailed")))
       .finally(() => setOpening(false));
   };
-  const label = opening ? "Opening the explorer…" : "View in explorer";
+  const label = t(opening ? "activity.detail.openingExplorer" : "activity.detail.openExplorer");
   return (
     <>
       {row ? (
@@ -158,23 +158,23 @@ function DetailLinks({ txid, kind, children }: { txid: string; kind: NetworkKind
  * never says "0" or "unconfirmed". */
 export function confirmationDetail(s: TxStatusInfo): string | null {
   if (s.kind !== "confirming" && s.kind !== "confirmed" && s.kind !== "immature") return null;
-  if (s.confirmations === 0) return s.kind === "immature" && s.maturesIn !== null ? `Available in ${s.maturesIn} more blocks` : null;
-  const conf = confirmationsText(s.confirmations);
-  return s.kind === "immature" && s.maturesIn !== null ? `${conf}, available in ${s.maturesIn} more blocks` : conf;
+  const facts = [
+    s.confirmations > 0 && t("activity.detail.confirmationCount", { count: s.confirmations }),
+    s.kind === "immature" && s.maturesIn !== null && t("activity.detail.availableIn", { count: s.maturesIn }),
+  ].filter(Boolean);
+  return facts.length > 0 ? facts.join(" · ") : null;
 }
-
-const STAMP_SOURCE = { ctx: "rates.ctx.com", bitPayDashCentral: "BitPay and DashCentral" } as const;
 
 /** "$12.34 when received": the amount at the price it was first seen with, in that price's own
  * currency; nothing when it has no stamp. */
 function FiatThen({ stamp, duffs, sent, internal, locale }: { stamp: TxFiat; duffs: number; sent: boolean; internal: boolean; locale: string | undefined }) {
-  const text = fiatText(duffs, stamp.price, stamp.currency, locale);
-  if (text === null) return null;
-  const when = internal ? "at the time" : sent ? "when sent" : "when received";
+  const t = useT();
+  const value = fiatText(duffs, stamp.price, stamp.currency, locale);
+  if (value === null) return null;
   const date = new Date(stamp.rateAt * 1000).toLocaleDateString(locale, { year: "numeric", month: "short", day: "numeric" });
   return (
-    <span className="tx-detail-fiat-then" data-testid="tx-detail-fiat-then" title={`Price from ${date}, ${timeText(stamp.rateAt, locale)}, from ${STAMP_SOURCE[stamp.source]}`}>
-      {text} {when}
+    <span className="tx-detail-fiat-then" data-testid="tx-detail-fiat-then" title={t("activity.detail.priceFrom", { date, time: timeText(stamp.rateAt, locale), source: t(`activity.detail.priceSources.${stamp.source}`) })}>
+      {t(internal ? "activity.detail.fiatAtTheTime" : sent ? "activity.detail.fiatWhenSent" : "activity.detail.fiatWhenReceived", { value })}
     </span>
   );
 }
@@ -490,6 +490,7 @@ function CoinLines({ walletId, txid }: { walletId: string; txid: string }) {
 
 /** Abandon and Resend (QT-091), shown only when the engine says they apply. */
 export function Actions({ walletId, txid, problem = false }: { walletId: string; txid: string; problem?: boolean }) {
+  const t = useT();
   const b = useBackend();
   const client = useQueryClient();
   const extras = useTxDetailExtras(walletId, txid);
@@ -521,7 +522,7 @@ export function Actions({ walletId, txid, problem = false }: { walletId: string;
     try {
       if (what === "abandon") await b.abandonTransaction(walletId, txid);
       else await b.resendTransaction(walletId, txid);
-      setNote({ text: what === "abandon" ? "The transaction was abandoned." : "The transaction was sent to the network again.", problem: false });
+      setNote({ text: t(what === "abandon" ? "activity.detail.abandoned" : "activity.detail.resent"), problem: false });
       setConfirming(null);
       await client.invalidateQueries({ queryKey: keys.txDetailAll(walletId) });
       await client.invalidateQueries({ queryKey: keys.historyAll(walletId) });
@@ -541,7 +542,7 @@ export function Actions({ walletId, txid, problem = false }: { walletId: string;
   };
   const hint = abandonHint(x);
   return (
-    <section className="tx-actions" aria-label="Actions" data-testid="tx-detail-actions">
+    <section className="tx-actions" aria-label={t("activity.detail.actions")} data-testid="tx-detail-actions">
       {gated && (
         <p className="placeholder-note" role="status" data-testid="tx-restored-gate">
           {abandon === "gated" ? t("activity.abandon.restoredGate") : t("storeUpgrade.restore.banner")}
@@ -579,10 +580,10 @@ export function Actions({ walletId, txid, problem = false }: { walletId: string;
           </p>
           <div className="sheet-actions">
             <DashButton variant="tintedGray" size="large" disabled={busy} onClick={() => setConfirming(null)}>
-              Keep it
+              {t("activity.detail.keep")}
             </DashButton>
             <DashButton variant="plainRed" size="large" data-testid="tx-abandon-confirm" disabled={busy} onClick={() => void run("abandon")}>
-              Abandon transaction
+              {t("activity.detail.abandon")}
             </DashButton>
           </div>
         </>
@@ -591,12 +592,12 @@ export function Actions({ walletId, txid, problem = false }: { walletId: string;
           <div className="sheet-actions">
             {shown(resend) && (
               <DashButton variant="tintedBlue" size="large" data-testid="tx-resend" disabled={busy || resend === "waiting"} onClick={() => (x.abandoned ? setConfirming("sweep") : void run("resend"))}>
-                Resend
+                {t("activity.detail.resend")}
               </DashButton>
             )}
             {shown(abandon) && (
               <DashButton variant="plainRed" size="large" data-testid="tx-abandon" disabled={busy || abandon === "waiting"} onClick={() => setConfirming("abandon")}>
-                Abandon transaction
+                {t("activity.detail.abandon")}
               </DashButton>
             )}
           </div>
@@ -648,11 +649,12 @@ function ContactFact({
   sent: boolean;
   onView: () => void;
 }) {
+  const t = useT();
   const listed = useListed(walletId, c.identity);
   const sub = contactHandle(c);
   const letters = contactLetters(c);
   return (
-    <DetailRow label={sent ? "Sent to contact" : "Received from contact"} testId="tx-detail-contact">
+    <DetailRow label={t(sent ? "activity.detail.sentToContact" : "activity.detail.receivedFromContact")} testId="tx-detail-contact">
       <span className="tx-detail-contact">
         {letters !== null && <Avatar letters={letters} identity={c.identity} />}
         <span className="tx-detail-contact-names">
@@ -669,7 +671,7 @@ function ContactFact({
               navigate("contacts", { contact: c.identity, addContact: null, contactPrefill: null });
             }}
           >
-            View contact
+            {t("activity.detail.viewContact")}
           </DashButton>
         )}
       </span>
@@ -810,7 +812,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   const contact = contactName(row?.counterparty);
   const what = fund && !isProblem(d.status) && !d.status.dropped
     ? t(fund.state === "done" ? "transfer.outcome.movedToPlatform" : "transfer.routeNames.coreToPlatform")
-    : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : "Transaction";
+    : dexOrder ? dexOrderRowTitle(dexOrder) : named ? detailWhat({ ...named, amount }) : t("activity.detail.untitled");
   const whatNode = fund && !isProblem(d.status) && !d.status.dropped
     ? what
     : dexOrder ? what : named ? detailWhatNode({ ...named, amount }) : what;
@@ -821,9 +823,9 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
   // A stamp is history, shown while prices are on, today's price or not; off hides every value.
   const stamp = !discreet && fiat.view && fiat.view.state.kind !== "off" ? row?.fiatThen : undefined;
   const recipient = row ? recipientOf({ ...row, address: counterparty }) : null;
-  // A phone draws the decimals past the second smaller, as Home's balance, and leaves off trailing zeros.
+  // The decimals past the second are drawn smaller, as Home's balance, and trailing zeros left off.
   const exact = display.full(shown.duffs, shown.signed);
-  const digits = compact ? phoneDigits(exact) : { major: exact, minor: "" };
+  const digits = phoneDigits(exact);
   const summaryRef = useRef<HTMLDivElement>(null);
   useHeadingFits(summaryRef, `${discreet ? display.masked() : `${estimatedCredit ? "≈ " : ""}${exact}`} ${unit}`);
   return (
@@ -909,17 +911,17 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         {contact && row?.counterparty && <ContactFact walletId={walletId} counterparty={row.counterparty} name={contact} sent={amount < 0} onView={onViewContact} />}
         {counterparty && (
           <DetailRow label={amount < 0 ? t("activity.detail.to") : t("activity.detail.receivedWith")}>
-            <CopyValue value={counterparty} label="address" truncate />
+            <CopyValue value={counterparty} action={t("activity.sourceDetail.copyAddress")} truncate />
             {/* Money in comes to an own address anyway: a phone says it only for a payment to yourself. */}
             {own && !(compact && amount >= 0) && <span className="detail-note">{` ${t("activity.detail.ownAddress")}`}</span>}
           </DetailRow>
         )}
         {now !== null && (
-          <DetailRow label="Value now" testId="tx-detail-value-now">
+          <DetailRow label={t("activity.detail.valueNow")} testId="tx-detail-value-now">
             <FiatLine fiat={fiat} duffs={shown.duffs} testId="tx-detail-value-now-text" />
           </DetailRow>
         )}
-        {d.message && <DetailRow label="Message">{d.message}</DetailRow>}
+        {d.message && <DetailRow label={t("activity.detail.message")}>{d.message}</DetailRow>}
       </dl>
       <div className="tx-notes card-l1">
         <LabelEditor key={`label-${d.txid}`} walletId={walletId} txid={d.txid} label={d.label} />
@@ -929,7 +931,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
       {compact ? (
         // A phone's links and Details are rows of one card, one row style (A-23).
         <DetailLinks txid={d.txid} kind={network.kind}>
-          <DetailsSheet label="Details" testId="tx-detail-technical" className="tx-detail-link">
+          <DetailsSheet label={t("activity.detail.details")} testId="tx-detail-technical" className="tx-detail-link">
             <TxTechnical d={d} network={network} walletId={walletId} />
           </DetailsSheet>
         </DetailLinks>
@@ -937,7 +939,7 @@ function Body({ d, network, walletId, onViewContact }: { d: TxDetails; network: 
         <>
           <DetailLinks txid={d.txid} kind={network.kind} />
           <Actions key={`actions-${d.txid}`} walletId={walletId} txid={d.txid} />
-          <DetailsSheet label="Details" testId="tx-detail-technical" className="card-l1">
+          <DetailsSheet label={t("activity.detail.details")} testId="tx-detail-technical" className="card-l1">
             <TxTechnical d={d} network={network} walletId={walletId} />
           </DetailsSheet>
         </>
@@ -997,44 +999,44 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
     <>
         <dl className="detail-list">
           {d.fee !== null && (
-            <DetailRow label="Network fee">
+            <DetailRow label={t("activity.detail.networkFee")}>
               <AmountText text={discreet ? display.masked() : display.exact(d.fee)} unitName={unit} glyph={display.phone} />
             </DetailRow>
           )}
-          {confirmations && <DetailRow label="Confirmations">{confirmations}</DetailRow>}
-          {d.blockHeight !== null && <DetailRow label="Block">{d.blockHeight.toLocaleString(backend.locale)}</DetailRow>}
-          <DetailRow label="Transaction ID" testId="tx-detail-txid">
-            <CopyValue value={d.txid} label="transaction ID" mono truncate />
+          {confirmations && <DetailRow label={t("activity.detail.confirmations")}>{confirmations}</DetailRow>}
+          {d.blockHeight !== null && <DetailRow label={t("activity.detail.block")}>{d.blockHeight.toLocaleString(backend.locale)}</DetailRow>}
+          <DetailRow label={t("activity.detail.transactionId")} testId="tx-detail-txid">
+            <CopyValue value={d.txid} action={t("activity.detail.copyTransactionId")} mono truncate />
           </DetailRow>
-          <DetailRow label="Size">{`${d.sizeBytes} bytes`}</DetailRow>
+          <DetailRow label={t("activity.detail.size")}>{t("activity.detail.bytes", { count: d.sizeBytes })}</DetailRow>
           {d.rawHex && <RawTransactionRow key={d.txid} rawHex={d.rawHex} />}
         </dl>
-        <p className="io-heading">Inputs ({d.inputs.length})</p>
+        <p className="io-heading">{t("activity.detail.inputs", { number: d.inputs.length })}</p>
         <ul role="list" className="io-list" data-testid="tx-detail-inputs">
           {d.inputs.map((i) => (
             <li key={`${i.previousTxid}:${i.previousVout}`} className="io-row">
               <span className="mono io-ref">
-                <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} label="transaction ID" mono truncate />
+                <CopyValue value={i.previousTxid} suffix={`:${i.previousVout}`} action={t("activity.detail.copyTransactionId")} mono truncate />
               </span>
-              <span>{i.address ? <CopyValue value={i.address} label="address" truncate /> : "—"}</span>
-              {i.amount !== null ? <AmountText text={discreet ? display.masked() : display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title="Not a wallet input">—</span>}
+              <span>{i.address ? <CopyValue value={i.address} action={t("activity.sourceDetail.copyAddress")} truncate /> : "—"}</span>
+              {i.amount !== null ? <AmountText text={discreet ? display.masked() : display.exact(i.amount)} unitName={unit} glyph={display.phone} /> : compact ? null : <span title={t("activity.detail.foreignInput")}>—</span>}
             </li>
           ))}
         </ul>
-        <p className="io-heading">Outputs ({d.outputs.length})</p>
+        <p className="io-heading">{t("activity.detail.outputs", { number: d.outputs.length })}</p>
         <ul role="list" className="io-list" data-testid="tx-detail-outputs">
           {d.outputs.map((o) => (
             <li key={o.vout} className="io-row">
               <span className="mono io-ref">#{o.vout}</span>
               {compact ? (
                 <span className="io-address">
-                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
+                  {o.address ? <CopyValue value={o.address} action={t("activity.sourceDetail.copyAddress")} truncate /> : "—"}
                   {(o.isChange || o.isMine) && <span className="io-own">{o.isChange ? t("activity.detail.changeChip") : t("activity.detail.ownChip")}</span>}
                 </span>
               ) : (
                 <span>
-                  {o.address ? <CopyValue value={o.address} label="address" truncate /> : "—"}
-                  {o.isChange ? " (change)" : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
+                  {o.address ? <CopyValue value={o.address} action={t("activity.sourceDetail.copyAddress")} truncate /> : "—"}
+                  {o.isChange ? ` ${t("activity.detail.changeAddress")}` : o.isMine ? ` ${t("activity.detail.ownAddress")}` : ""}
                 </span>
               )}
               <AmountText text={discreet ? display.masked() : display.exact(o.amount)} unitName={unit} glyph={display.phone} />
@@ -1052,6 +1054,7 @@ export function TxTechnical({ d, network, walletId }: { d: TxDetails; network: N
 const HOLD_FOR_DETAIL_MS = 400;
 
 export function TxDetailSheet({ walletId, txid, network }: { walletId: string; txid: string; network: NetworkInfo }) {
+  const t = useT();
   const detail = useTxDetail(walletId, txid);
   // View contact closed the sheet: its opener (a row) went with the page (D4).
   const viewed = useRef(false);
@@ -1065,7 +1068,7 @@ export function TxDetailSheet({ walletId, txid, network }: { walletId: string; t
   if (held && !detail.data && !detail.isError) return null;
   return (
     <Sheet
-      title="Transaction details"
+      title={t("activity.detail.title")}
       width="medium"
       testId="tx-detail"
       onClose={() => ui.set({ detail: null })}
@@ -1076,7 +1079,7 @@ export function TxDetailSheet({ walletId, txid, network }: { walletId: string; t
       ) : detail.isError ? (
         <p role="alert">{errorMessage(detail.error)}</p>
       ) : (
-        <LoadingState testId="tx-detail-loading" text="Loading transaction" />
+        <LoadingState testId="tx-detail-loading" text={t("activity.detail.loading")} />
       )}
     </Sheet>
   );

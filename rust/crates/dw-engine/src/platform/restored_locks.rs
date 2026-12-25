@@ -27,7 +27,8 @@
 //!   top-up then pends on its identity, until a proved read says otherwise;
 //!   an unused registration gets its row, as "Finish transfers" gives it one.
 //!   One proved used is recorded for good and never read again. One partly
-//!   used is left to "Finish transfers".
+//!   used is left to "Finish transfers". A pending top-up of this install is
+//!   read too: one a stop cut off after Platform took it settles itself.
 
 use std::collections::{BTreeMap, BTreeSet, HashMap, HashSet};
 use std::sync::atomic::{AtomicBool, Ordering};
@@ -85,6 +86,17 @@ pub(crate) struct Checks {
     /// The locks of the history the library's store knows although the
     /// library lists them no more: applied before the last start.
     stored: Mutex<HashSet<OutPoint>>,
+    /// The used registration locks a look passed (`registration_look`).
+    cleared: Mutex<HashSet<OutPoint>>,
+    /// Those whose identity is out of reach and the user was told of.
+    told: Mutex<HashSet<OutPoint>>,
+    /// The identities made elsewhere that a start was stopped at.
+    told_of: Mutex<HashSet<String>>,
+    /// When a search for the phrase's identities last found none, UNIX
+    /// seconds: a clock that goes on while the device sleeps.
+    searched: Mutex<Option<u64>>,
+    /// Held by the search that runs.
+    searching: Arc<tokio::sync::Mutex<()>>,
     /// A later look is scheduled.
     waking: AtomicBool,
 }
@@ -99,9 +111,52 @@ impl IdentityChecks {
         Arc::clone(all.entry(wallet).or_default())
     }
 
-    /// The restored identity locks Platform proved unused in this session.
+    /// The identity locks Platform proved unused in this session.
     pub(super) fn unused(&self, wallet: WalletId) -> HashSet<OutPoint> {
         guard(&self.of(wallet).unused).clone()
+    }
+
+    /// Adds `locks` to those a look passed; whether one is new.
+    pub(super) fn clear(&self, wallet: WalletId, locks: impl Iterator<Item = OutPoint>) -> bool {
+        add(&self.of(wallet).cleared, locks)
+    }
+
+    /// Adds `locks` to those the user is told of; whether one is new.
+    pub(super) fn tell(&self, wallet: WalletId, locks: impl Iterator<Item = OutPoint>) -> bool {
+        add(&self.of(wallet).told, locks)
+    }
+
+    /// Adds `identities` to those a start was stopped at; whether one is new.
+    pub(super) fn tell_of(&self, wallet: WalletId, ids: impl Iterator<Item = String>) -> bool {
+        add(&self.of(wallet).told_of, ids)
+    }
+
+    pub(super) fn cleared(&self, wallet: WalletId) -> HashSet<OutPoint> {
+        guard(&self.of(wallet).cleared).clone()
+    }
+
+    /// The lock a search for `wallet`'s identities holds.
+    pub(super) fn searching(&self, wallet: WalletId) -> Arc<tokio::sync::Mutex<()>> {
+        Arc::clone(&self.of(wallet).searching)
+    }
+
+    /// A search just found that `wallet`'s phrase has no identity in reach.
+    pub(super) fn note_search(&self, wallet: WalletId) {
+        *guard(&self.of(wallet).searched) = Some(crate::events::unix_now());
+    }
+
+    /// Whether [`Self::note_search`] was within the last `secs`.
+    pub(super) fn searched_within(&self, wallet: WalletId, secs: u64) -> bool {
+        let now = crate::events::unix_now();
+        guard(&self.of(wallet).searched).is_some_and(|at| at <= now && now - at <= secs)
+    }
+
+    /// Tests: the last search is `by` seconds older.
+    #[cfg(test)]
+    pub(super) fn age_search(&self, wallet: WalletId, by: u64) {
+        if let Some(at) = guard(&self.of(wallet).searched).as_mut() {
+            *at -= by;
+        }
     }
 
     /// Forgets a removed or closed wallet: added again, its locks are found
@@ -115,6 +170,14 @@ impl IdentityChecks {
     pub(super) fn age(&self, wallet: WalletId, by: Duration) {
         self.of(wallet).kind.age(by);
     }
+}
+
+/// Adds `new` to `to`; whether one is new.
+fn add<T: Eq + std::hash::Hash>(to: &Mutex<HashSet<T>>, new: impl Iterator<Item = T>) -> bool {
+    let mut to = guard(to);
+    let before = to.len();
+    to.extend(new);
+    to.len() > before
 }
 
 fn top_up_account(index: u32) -> AccountType {
@@ -498,8 +561,21 @@ pub(super) async fn record_used(session: &NetworkSession, wallet: WalletId, at: 
     }
 }
 
-/// Reads Platform's proved state of the first of `locks`, every restored lock
-/// not known to be used, that no recent read answered, and keeps what it
+/// Platform just proved the lock `at` unused.
+pub(super) fn note_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).insert(at);
+}
+
+/// Platform reports the lock `at` taken, without a proof: an earlier proof
+/// that it was unused may be out of date.
+pub(super) fn forget_unused(session: &NetworkSession, wallet: WalletId, at: OutPoint) {
+    let checks = session.platform.identity_checks.of(wallet);
+    guard(&checks.unused).remove(&at);
+}
+
+/// Reads Platform's proved state of the first of `locks`, every lock
+/// [`step`] asks about, that no recent read answered, and keeps what it
 /// says; whether that changed what is known. `None` when every one is
 /// answered. An unanswered read changes nothing: a lock known to be unused
 /// stays so.
@@ -513,11 +589,12 @@ pub(super) async fn check_next(
     guard(&checks.unused).retain(|at| locks.contains(at));
     let at = checks.kind.first_due(locks)?;
     let read = lib.spent(at).await;
-    tracing::info!(wallet_id = %wallet, %at, ?read, "a restored identity lock was checked");
+    tracing::info!(wallet_id = %wallet, %at, ?read, "an identity lock was checked");
     let changed = match read {
         SpentRead::Unread => false,
         SpentRead::Unspent => guard(&checks.unused).insert(at),
         SpentRead::Consumed => {
+            topup::settle_own(session, wallet, at.txid).await;
             record_used(session, wallet, at).await;
             guard(&checks.unused).remove(&at);
             true
@@ -531,7 +608,7 @@ pub(super) async fn check_next(
     Some(changed)
 }
 
-/// Restored locks not known to be finished.
+/// Identity locks not known to be finished.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub(super) struct Restored {
     /// Those with their proof: an apply could take them now.
@@ -577,7 +654,8 @@ async fn step(session: &Arc<NetworkSession>, wallet: WalletId, lib: &PwLib) -> S
             false => Step::Done,
         };
     }
-    let top_ups = topup::restored(session, wallet, lib).await;
+    registration::drop_unfinishable(session, wallet, lib).await;
+    let top_ups = topup::to_check(session, wallet, lib).await;
     let registrations = registration::restored_free(session, wallet, lib).await;
     let waiting = found.waiting || top_ups.waiting || registrations.waiting;
     let locks = [top_ups.proved, registrations.proved].concat();

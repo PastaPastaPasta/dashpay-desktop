@@ -60,14 +60,15 @@ const factsOf = (r: Bip70Request, provider: string | undefined): RequestFacts =>
 });
 
 /** The request's draft (`bip70Draft`): estimated, signed and sent as the confirm sheet asks; sent with
- * `bip70Broadcast`, or `send` for `provider`'s order (a CTX gift card). */
+ * `bip70Broadcast`. `giftOrder`: the request is a gift card order's, `provider`'s, and `send` sends it. */
 export function useRequestDraft(
   walletId: string,
   locked: boolean,
   request: Bip70Request | null,
-  send?: (requestId: string, draft: number, prepared: number) => Promise<Bip70Payment>,
-  provider?: string,
+  giftOrder?: { provider: string; send: (requestId: string, draft: number, prepared: number) => Promise<Bip70Payment> },
 ): DraftApi {
+  const { provider, send } = giftOrder ?? {};
+  const forOrder = giftOrder !== undefined;
   const b = useBackend();
   const draftRef = useRef<Promise<number> | null>(null);
   const chainRef = useRef<Promise<unknown>>(Promise.resolve());
@@ -160,8 +161,8 @@ export function useRequestDraft(
 
   const facts = useMemo(() => (request ? factsOf(request, provider) : undefined), [request, provider]);
   return useMemo(
-    () => ({ paymentRequest: facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly }),
-    [facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly],
+    () => ({ giftOrder: forOrder, paymentRequest: facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly }),
+    [forOrder, facts, sentNote, estimate, open, prepare, createUnsigned, broadcast, abandon, close, spendOnly],
   );
 }
 
@@ -403,9 +404,9 @@ export function PaymentRequestPay({ link, opened: openedAs, walletId, network }:
   const own = usePlainSpendable(walletId).data;
   const funds = usePayFunds(walletId, choice, own, request !== null && !watchOnly);
   const discreet = useUi((s) => s.discreet);
-  const held = (duffs: number) => (discreet ? null : shown.phone ? `${shown.brief(duffs)} ${shown.name}` : shown.withUnit(duffs));
+  const held = (duffs: number) => (discreet ? null : shown.briefWithUnit(duffs));
   const draft = useChosenFunds(walletId, useRequestDraft(walletId, locked, request), network, request?.expiresAt ?? 0, t("pay.request.fundedMoved"), funds.choice);
-  const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined);
+  const sheets = usePaySheets(`request:${walletId}:${request?.id ?? "none"}`, walletId, draft, () => undefined, null, "opened");
   const { phase } = sheets;
   // The order has its payment now: the page says so, and offers no second one.
   const recordPaid = (txid: string) =>

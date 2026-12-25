@@ -6,7 +6,7 @@
 // sheet's primary opens it, its pad takes the sheet's place, and the last digit authorises.
 
 import { useQueryClient } from "@tanstack/react-query";
-import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState } from "react";
+import { useCallback, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { hasCode, isAppError } from "../../api/backend";
 import type { AuthGrant, CredentialSpec, DeviceUnlockStatus, GrantPurposeSpec, LockStatus } from "../../api/generated/types";
@@ -20,6 +20,7 @@ import { useT } from "../../i18n";
 import { authRefusal, credentialPrompt, foundKeyLost } from "../pay/model";
 import { failureText } from "../../onboarding/model";
 import { DeviceConfirmNote, PinGone, useBiometricKey } from "../../components/passphrase";
+import { PinnedFoot } from "../../components/pinnedFoot";
 import { PinPadView, PinStatus, usePinEntry } from "../../components/PinPad";
 import { monotonicMs } from "../../app/monotonic";
 import { useArmed } from "../../components/arm";
@@ -542,6 +543,20 @@ function PinStep({ c, testId, before }: { c: Credential; testId: string; before:
         </DashButton>
       </div>
     </div>
+  );
+}
+
+/** Whether the credential is a passphrase typed into the sheet. */
+export const typesPassphrase = (c: Credential) => c.prompt === "passphrase" && !c.device && !c.pin;
+
+/** The end of a masternode sheet, from its `CredentialField` to its actions: in view in a window of any height
+ * (`PinnedFoot`). Only with a passphrase to type: without that stop, the action would stand ready beside a review whose
+ * warnings are still scrolled away. `asks`: the sheet draws its `CredentialField` now. */
+export function CredentialFoot({ c, asks = true, children }: { c: Credential; asks?: boolean; children: ReactNode }) {
+  return (
+    <PinnedFoot opens="top" wanted={asks && typesPassphrase(c)}>
+      {children}
+    </PinnedFoot>
   );
 }
 

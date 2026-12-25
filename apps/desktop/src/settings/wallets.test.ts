@@ -9,9 +9,12 @@ import { FIXTURE_PASSPHRASE as PASS, FIXTURE_WALLET_ID as A, SECOND_WALLET_ID as
 import { noteFunded } from "../app/backupReminder";
 import { legacyNote } from "../history/notes";
 import { t } from "../i18n";
+import { en } from "../i18n/en";
+import { TRANSLATED } from "../i18n/testing";
 import { failureText, WRONG_PASSPHRASE } from "../onboarding/model";
 import { appError } from "../onboarding/testWorld";
-import { needsItsKeys, RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
+import { needsItsKeys } from "../app/needsItsKeys";
+import { RemoveWalletModel, removeFundedKey, removeQuestionKey, walletName, WalletsModel, WalletsText, WatchOnlyModel } from "./wallets";
 
 let fixture: FixtureHandle;
 let b: IpcBackend;
@@ -77,6 +80,7 @@ describe("wallets list", () => {
       loadWallet: (id: string) => b.loadWallet(id),
       unloadWallet: (id: string) => b.unloadWallet(id),
       setLoadOnStartup: (id: string, on: boolean) => b.setLoadOnStartup(id, on),
+      accountXpub: (id: string, account: number) => b.accountXpub(id, account),
       renameWallet: (id: string, name: string) => b.renameWallet(id, name),
     };
     const model = new WalletsModel(api);
@@ -163,6 +167,20 @@ describe("wallets list", () => {
     expect(model.fallback).toBe(true);
     expect(model.rows.map((r) => r.name)).toEqual(["Main", "Savings"]);
     expect(model.canClose(model.rows[0])).toBe(false);
+  });
+
+  it("the list without load states still says where a Trezor keeps its account, unless that can't be read", async () => {
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    fixture.fail("wallet_load_states", "call");
+    const model = new WalletsModel(b);
+    await model.load();
+    expect(model.fallback).toBe(true);
+    expect(model.rows[0]).toMatchObject({ trezor: true, trezorPath: "m/0'/7" });
+    fixture.fail("account_xpub", "call");
+    await model.load();
+    expect(model.rows[0]).toMatchObject({ trezor: true, trezorPath: null });
   });
 
   it("IOS110_renameTrimsAndClears", async () => {
@@ -267,7 +285,7 @@ describe("remove wallet", () => {
       wallet.summary = { ...wallet.summary, ...summary };
       await model.load();
       const question = WalletsText.removeQuestion(model.rows[0]);
-      expect(question).toContain("Only a backup made before removal");
+      expect(question).toContain("Only a backup made before removal, or the file or keys you added it with, can restore it.");
       expect(question).not.toMatch(/recovery phrase/);
     }
     const watch = WalletsText.removeQuestion({ ...row, watchOnly: true });
@@ -285,14 +303,25 @@ describe("remove wallet", () => {
       for (const text of said(over)) expect(text).not.toMatch(/backup/i);
     for (const text of said({})) expect(text).toMatch(/Only its recovery phrase \(and extra recovery word, if you added one\) can bring it back\./);
     for (const over of [{ hasMnemonic: false }, { legacyIssued: true }])
-      for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with, or an export for Dash Core, can bring all of it back\./);
-    expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, an export for Dash Core, or the file or keys you added it with can bring it back\./);
+      for (const text of said(over)) expect(text).toMatch(/Only the file or keys you added it with can bring all of it back\./);
+    expect(said({ hasMnemonic: null, legacyIssued: null })[0]).toMatch(/Only its recovery phrase, or the file or keys you added it with, can bring it back\./);
     // Wipe names those keys too, and not for a wallet that holds none.
     expect([{}, { watchOnly: true, hasMnemonic: false }, { hasMnemonic: false }, { legacyIssued: true }].map((over) => needsItsKeys({ ...row, ...over }))).toEqual([false, false, true, true]);
     // A wallet with a typed passphrase, and one that signs elsewhere, keep their own words.
     expect(removeQuestionKey(row)).toBe("settings.wallets.removeQuestion");
     expect(removeQuestionKey({ ...row, watchOnly: true }, true)).toBe("settings.wallets.removeWatchOnlyQuestion");
     expect(removeQuestionKey({ ...row, trezor: true }, true)).toBe("settings.wallets.removeTrezorQuestion");
+  });
+
+  it("no text about deleting names an export for Dash Core as a way back: DashPay opens only some of them", () => {
+    // needsPhraseOrKeys, about several wallets with open swaps, still names one.
+    const { wallets, security } = en.settings;
+    const ways = Object.entries({ ...wallets, ...security, ...en.dex.unfinished }).filter(([key]) => /^remove.*Question|^removeFunded|^wipe.*Message|^needs(?!PhraseOrKeys$)/.test(key));
+    expect(ways.length).toBeGreaterThan(20);
+    for (const [key, text] of [...ways, ["keysOnly", en.settings.backups.keysOnly] as const]) expect(text, key).not.toMatch(/export/i);
+    for (const { tag, overrides } of TRANSLATED)
+      for (const [key, text] of Object.entries(overrides))
+        if (/^(settings\.(wallets\.remove|security\.wipe\w*Message|backups\.keysOnly$)|dex\.unfinished\.needs(?!PhraseOrKeys$))/.test(key)) expect(JSON.stringify(text), `${tag} ${key}`).not.toContain("Dash Core");
   });
 
   it("Q-PURGE: the question no longer says a removal deletes a pending shielded record", () => {

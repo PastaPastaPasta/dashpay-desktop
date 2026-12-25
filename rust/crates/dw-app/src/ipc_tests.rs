@@ -267,6 +267,15 @@ impl Demo {
         move |cmd, args| invoke(webview, key, cmd, args)
     }
 
+    /// The commands from here on reach what is behind the lock gate (`locked`), for a test of what a
+    /// command itself does on a locked wallet: no page gets there.
+    pub(crate) fn behind_lock_gate(&self) {
+        let state = self.app.state::<crate::state::AppState>();
+        state
+            .lock_gate_off
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// `call`, which must succeed.
     pub(crate) fn ok(&self, cmd: &str, args: Value) -> Value {
         self.call(cmd, args)
@@ -1256,6 +1265,7 @@ fn prepare_for_sleep_ends_the_signing_window() {
 fn an_unlock_between_check_and_issue_does_not_bypass_ask_every_payment() {
     use tauri::Manager;
     let demo = Demo::new();
+    demo.behind_lock_gate();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": "pw" }));
     let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
@@ -1918,6 +1928,7 @@ fn a_vault_replaced_during_authorize_is_judged_by_its_own_setting() {
 fn the_last_lock_report_is_kept_for_its_network() {
     use tauri::Manager;
     let demo = Demo::new();
+    demo.behind_lock_gate();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": "pw" }));
     assert_eq!(demo.ok("last_lock_report", json!({})), Value::Null);
@@ -2132,6 +2143,7 @@ fn links_opened_before_a_wallet_survive_onboarding() {
     let invite = format!("dashpay://invite?du=alice&pk={SECRET}&assetlocktx=00");
     let regtest = json!({ "network": "regtest" });
     let demo = Demo::launched(|launch, _| launch.links = vec![pay.clone(), invite.clone()]);
+    demo.behind_lock_gate();
     demo.open();
     let routes = demo.ok("take_links", regtest.clone());
     assert_eq!(routes[0]["kind"], "saved", "{routes}");
@@ -2171,6 +2183,7 @@ fn links_opened_before_a_wallet_survive_onboarding() {
     }
     let root = dir.path().to_owned();
     let demo = Demo::launched_in(dir, |_, _| {});
+    demo.behind_lock_gate();
     drop(first);
     demo.open();
     let kept = demo.ok("stashed_links", json!({}));
@@ -3164,6 +3177,53 @@ fn a_first_run_syncs_nothing_before_the_network_choice() {
         "testnet"
     );
     assert_eq!(started(), [DashNetwork::Testnet]);
+}
+
+/// A first start on Wi-Fi: the chain syncs, and the new recovery phrase is on the
+/// screen of a phone someone puts down. The screen may go off. Once the wallet is
+/// there, and locks by itself, it is kept on.
+#[test]
+fn a_first_start_lets_the_screen_go_off_over_the_new_recovery_phrase() {
+    use crate::shell::awake::{Keeper, locks_itself, tests::quiet_for};
+    let demo = Demo::new();
+    demo.open();
+    let session = demo.state().session_for_lock().expect("a session");
+    let mut keeper = Keeper::new();
+    let mut now = std::time::Instant::now();
+    let mut syncs_on_wifi = || {
+        now += std::time::Duration::from_secs(5);
+        keeper.hear(&quiet_for(1));
+        let question = keeper.asks(now).expect("a long catch-up");
+        keeper.allow(question, locks_itself(&session, Some(60)));
+        keeper.on()
+    };
+    demo.ok(
+        "generate_mnemonic",
+        json!({ "wordCount": 12, "language": "english" }),
+    );
+    assert!(!syncs_on_wifi());
+    demo.ok("create_vault", json!({ "passphrase": "typed" }));
+    assert!(!syncs_on_wifi());
+    demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    assert!(syncs_on_wifi());
+}
+
+/// A phone's screen is not kept on over a recovery phrase before there is a
+/// wallet, nor over one that no lock covers.
+#[test]
+fn only_a_wallet_that_locks_itself_keeps_a_phones_screen_on() {
+    for (passphrase, locks) in [(json!("typed"), true), (Value::Null, false)] {
+        let demo = Demo::new();
+        demo.open();
+        let session = demo.state().session_for_lock().expect("a session");
+        let locks_itself = || crate::shell::awake::locks_itself(&session, Some(60));
+        assert!(!locks_itself());
+        demo.ok("create_vault", json!({ "passphrase": passphrase }));
+        assert!(!locks_itself(), "the phrase is still on the screen");
+        demo.ok("create_wallet", json!({ "wordCount": 12 }));
+        assert_eq!(locks_itself(), locks);
+        assert!(!crate::shell::awake::locks_itself(&session, None), "Never");
+    }
 }
 
 /// #1867 on a phone's start: opening the window's network before the renderer
@@ -4430,7 +4490,20 @@ fn backup_and_import_commands_open_only_dialog_chosen_or_listed_paths() {
     );
     // An automatic backup in the backup directory becomes accepted once listed by automatic_backups.
     let auto_file = backup_dir.join(format!("{w_restored}.2026-01-01-00-00.dwbackup"));
-    std::fs::copy(&unchosen_backup, &auto_file).unwrap();
+    let until = std::time::Instant::now() + std::time::Duration::from_secs(30);
+    let written = loop {
+        let made = std::fs::read_dir(&backup_dir).unwrap().find_map(|e| {
+            let name = e.unwrap().file_name().into_string().unwrap();
+            (name.starts_with(&format!("{w_restored}.")) && name.ends_with(".dwbackup"))
+                .then(|| backup_dir.join(name))
+        });
+        if let Some(path) = made {
+            break path;
+        }
+        assert!(until > std::time::Instant::now(), "no automatic backup");
+        std::thread::sleep(std::time::Duration::from_millis(20));
+    };
+    std::fs::copy(written, &auto_file).unwrap();
     demo.err(
         "restore_backup",
         json!({ "path": path_str(&auto_file), "passphrase": "pw" }),
@@ -4604,6 +4677,7 @@ fn a_forms_refusals_are_not_logged() {
         "open_network",
         "check_for_update",
         "create_wallet",
+        "dex_order_save",
     ] {
         assert!(!is_a_forms_answer(sent, "internal"), "{sent}");
     }

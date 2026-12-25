@@ -47,6 +47,8 @@ class Paths(unittest.TestCase):
             "rust/Cargo.lock",
             "apps/desktop/src/format/amount.ts",
             "ci/funds-paths.txt",
+            "ci/github/retry.sh",
+            "ci/github/stable-feed.sh",
             "ci/github/funds-gate.py",
             ".github/workflows/funds-gate.yml",
             "rust/crates/dw-engine/src/governance/proposals.rs",

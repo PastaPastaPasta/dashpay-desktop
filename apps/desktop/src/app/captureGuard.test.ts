@@ -5,7 +5,7 @@ import { holdsSecret } from "../tools/console";
 
 const SRC = join(import.meta.dirname, "..");
 const read = (f: string) => readFileSync(join(SRC, f), "utf8");
-const views = readdirSync(SRC, { recursive: true, encoding: "utf8" }).filter((f) => f.endsWith(".tsx") && !f.includes(".test."));
+const views = readdirSync(SRC, { recursive: true, encoding: "utf8" }).map((f) => f.replaceAll("\\", "/")).filter((f) => f.endsWith(".tsx") && !f.includes(".test."));
 
 /** Fields kept out of captures as part of their whole view (`useSecretScreen`). */
 const BY_THEIR_VIEW = new Set([
@@ -27,10 +27,10 @@ describe("views that take a credential keep captures out", () => {
     expect(views.filter((f) => read(f).includes('className="pin-key'))).toEqual(["components/PinPad.tsx"]);
   });
 
-  it("a field guarded for its clear text is masked on an iPhone too", () => {
+  it("a field guarded for its clear text wears the guard's class", () => {
     const clear = views.filter((f) => read(f).includes("useClearTextGuard("));
     expect(clear.length).toBe(3);
-    expect(clear.filter((f) => !read(f).includes("CAPTURE_MASK}"))).toEqual([]);
+    expect(clear.filter((f) => !/const mask = useClearTextGuard\(/.test(read(f)) || !read(f).includes("mono ${mask}"))).toEqual([]);
   });
 });
 

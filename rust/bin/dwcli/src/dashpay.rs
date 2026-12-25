@@ -93,7 +93,7 @@ pub enum DashPayCommand {
         cmd: ContactCmd,
     },
     /// Pay a contact (DP3-01): a `TxDraft` whose recipient is the
-    /// contact, prepared under a `Spend` grant of the amount and fee, and
+    /// contact, prepared under a `Payment` grant of the amount and fee, and
     /// broadcast. `--accept`: "Accept and pay" a pending request, both
     /// under one credential and one `AcceptAndPay` lease.
     PayContact {
@@ -407,6 +407,10 @@ pub enum IdentityCmd {
         /// File holding the faucet's `assetLockProof` (hex).
         #[arg(long, requires = "faucet_key")]
         faucet_proof_file: Option<PathBuf>,
+        /// Fund from the Shielded balance, at the denomination its quote
+        /// names.
+        #[arg(long, group = "funding")]
+        from_shielded: bool,
     },
     /// The registration rows and what each waits for.
     Registrations,
@@ -949,6 +953,9 @@ fn registration_params(e: &RegistrationError) -> Value {
     match e {
         R::IslockTimeout
         | R::AlreadyHasUsername
+        | R::IdentityFound
+        | R::IdentityOutOfReach
+        | R::IdentityUnchecked
         | R::Unsupported
         | R::FundedElsewhere
         | R::FundingCancelled
@@ -956,7 +963,8 @@ fn registration_params(e: &RegistrationError) -> Value {
         | R::CoinsLocked
         | R::QuoteChanged
         | R::Refunded
-        | R::PaymentConsumed => json!({}),
+        | R::PaymentConsumed
+        | R::RegisteredElsewhere => json!({}),
         R::ShieldedNotReady { reason, ready_at } => {
             json!({"reason": reason, "ready_at": ready_at})
         }
@@ -1943,7 +1951,7 @@ fn shielded_cmd(ctx: &Ctx, cmd: ShieldedCmd) -> Result<Value, CliError> {
             let grant = ctx.platform_op(&dp, quote.grant)?;
             let started = std::time::Instant::now();
             let outcome =
-                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None))?;
+                ctx.block_on(dp.shielded_move(to, credits, grant, confirm_unrecorded, None, None))?;
             let seconds = started.elapsed().as_secs_f64();
             Ok(json!({"quote": quote, "outcome": outcome, "seconds": seconds}))
         }
@@ -2011,7 +2019,7 @@ fn register(
     reg: RegistrationArgs,
     funding: RegistrationFunding,
 ) -> Result<Value, CliError> {
-    let req = RegistrationRequest {
+    let mut req = RegistrationRequest {
         identity_only: false,
         initial_profile: initial_profile(ctx, dp, &reg)?,
         label: reg.label,
@@ -2019,6 +2027,11 @@ fn register(
         funding,
     };
     let quote = ctx.block_on(dp.registration_quote(req.clone()))?;
+    if let RegistrationFunding::Shielded { denomination } = &mut req.funding {
+        *denomination = (quote.readiness.as_ref())
+            .and_then(|r| r.denomination)
+            .unwrap_or_default();
+    }
     let caps = quote.grant;
     let mut result = json!({"quote": quote});
     if !reg.quote_only {
@@ -2056,8 +2069,10 @@ fn identity_cmd(ctx: &Ctx, cmd: IdentityCmd) -> Result<Value, CliError> {
             existing_identity,
             faucet_key,
             faucet_proof_file,
+            from_shielded,
         } => {
             let funding = match (invitation_id, existing_identity, faucet_key) {
+                _ if from_shielded => RegistrationFunding::Shielded { denomination: 0 },
                 (Some(link_id), _, _) => RegistrationFunding::Invitation {
                     link_id,
                     request_inviter: true,
@@ -2266,15 +2281,16 @@ fn pay_contact(
     let draft = ctx.session.new_tx_draft(dp.wallet_id())?;
     draft.set_contact_recipient(recipient)?;
     let estimate = ctx.block_on(draft.estimate())?;
-    let spend = GrantPurpose::Spend {
+    let payment = GrantPurpose::Payment {
         max_duffs: if subtract_fee {
             amount
         } else {
             amount + estimate.fee
         },
+        payment: ctx.block_on(draft.terms())?.id,
     };
     if !accept {
-        let grant = ctx.grant(dp, spend)?;
+        let grant = ctx.grant(dp, payment)?;
         let prepared = ctx.block_on(draft.prepare(grant))?;
         if cancel {
             ctx.block_on(draft.abandon(Arc::clone(&prepared)))?;
@@ -2298,7 +2314,7 @@ fn pay_contact(
         max_credits: request.max_credits,
     };
     let grants = ctx.session.vault().authorize_set(
-        &[platform, spend],
+        &[platform, payment],
         Some(&dp.wallet_id().0),
         credential(ctx.session, ctx.passphrase),
     )?;
@@ -2360,7 +2376,7 @@ fn after_accept(grant: Value, payment: Result<Value, PaymentFailed>) -> Value {
          `contact resolve-lock` settles it"
     } else {
         "accepted, payment cancelled: pay now with `pay-contact` without \
-         --accept (a new Spend grant)"
+         --accept (a new approval)"
     };
     let e = CliError::from(e);
     json!({

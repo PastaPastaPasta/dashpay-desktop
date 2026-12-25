@@ -906,6 +906,7 @@ select.verbatim,
   display: flex;
   align-items: center;
   justify-content: space-between;
+  gap: var(--dw-space-l);
   height: var(--dw-layout-status-bar-height);
   padding: 0 var(--dw-space-l);
   border-top: 1px solid var(--dw-role-separator);
@@ -946,15 +947,49 @@ select.verbatim,
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="synced"]::before { background: var(--dw-role-success); }
 :where(:root:not([data-layout="compact"])) .status-left[data-sync="syncing"]::before { background: var(--dw-role-text-link); }
 
-.status-left,
-.status-right {
+.status-left {
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  margin-inline-end: auto;
+}
+
+/* Its items are the bar's own, so that one of them can give way. */
+.status-right {
+  display: contents;
+}
+
+/* One line in every language: the voting item gives way first (its tooltip says it whole), then the progress, then the state's
+   end. At a small shrink ratio the text would lose a part of a pixel too, and that is enough for an ellipsis. */
+.status-bar {
+  white-space: nowrap;
+}
+
+.status-right > * {
+  flex: none;
+}
+
+.status-right > .status-governance {
+  flex: 0 1000000 auto;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-left,
+.status-sync-trigger {
+  min-width: 0;
+}
+
+.status-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
 .status-progress {
+  flex: 0 1000000 auto;
   width: var(--dw-layout-status-progress-width);
+  min-width: var(--dw-space-xxl);
   height: 4px;
   accent-color: var(--dw-role-accent);
 }
@@ -970,6 +1005,18 @@ select.verbatim,
   background: transparent;
   color: inherit;
   font: inherit;
+}
+
+@media (max-width: 1000px) {
+  .status-bar,
+  .status-left,
+  .status-sync-trigger {
+    gap: var(--dw-space-s);
+  }
+
+  .status-progress {
+    min-width: var(--dw-space-xs);
+  }
 }
 
 @media (hover: hover) {
@@ -1006,6 +1053,7 @@ select.verbatim,
 
 .form-problem {
   color: var(--dw-role-danger);
+  overflow-wrap: anywhere;
 }
 
 .tabs {
@@ -1230,6 +1278,24 @@ select.verbatim,
 
 .add-contact-identity,
 .add-contact-link-text {
+  overflow-wrap: anywhere;
+}
+
+.settings-wipe-trezors > :is(p, ul) {
+  margin: 0;
+}
+
+.settings-wipe-trezors > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.settings-wipe-trezors li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-m);
+  margin-top: var(--dw-space-xs);
   overflow-wrap: anywhere;
 }
 
@@ -1584,10 +1650,12 @@ select.verbatim,
 
 /* The own profile's row: a chevron after what trails it says the row leads to My profile. */
 .contacts-me .contact-row {
-  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) auto auto;
+  /* What trails the name wraps past 40% of the row: a longer language keeps the name in sight. */
+  grid-template-columns: var(--dw-layout-row-icon-size) minmax(0, 1fr) fit-content(40%) auto;
 }
 
 .contacts-me .contacts-me-action {
+  text-align: end;
   color: var(--dw-role-text-link);
 }
 
@@ -4809,7 +4877,9 @@ select.verbatim,
   outline: none;
 }
 
+/* A name a hair too wide for its card ("Экранированный") takes a little of the padding, not a second line. */
 .pay-from-name {
+  margin-inline-end: calc(-1 * var(--dw-space-xs));
   overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
@@ -5278,6 +5348,75 @@ select.verbatim,
   gap: var(--dw-space-l);
 }
 
+/* The last part of a window's sheet, its passphrase and actions, stays in view while the rest scrolls behind it
+   (components/pinnedFoot.tsx). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
+   before. */
+.pinned-foot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--dw-space-l);
+  margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+}
+
+/* Not pinned, its parts are the sheet's own. */
+.sheet-foot:not(.pinned-foot) {
+  display: contents;
+}
+
+.form-stack > .sheet-foot > .form-problem {
+  margin: 0;
+}
+
+/* A masternode sheet's parts stand closer than a payment's. */
+.mg-sheet-body .pinned-foot {
+  gap: var(--dw-layout-form-field-gap);
+  margin-top: calc(-1 * var(--dw-layout-form-field-gap));
+  padding-top: var(--dw-layout-form-field-gap);
+}
+
+/* A small window needs the room its footer leaves empty under the buttons. */
+@media (max-height: 700px) {
+  .mg-sheet-body .pinned-foot > .mg-sheet-footer {
+    padding-bottom: 0;
+  }
+}
+
+/* What follows it (a list of earlier withdrawals) keeps its own place, the form's gap below: at the end of the review
+   it stands right below the sheet's edge. */
+.mg-sheet-body .pinned-foot:not(:last-child) {
+  bottom: calc(var(--dw-layout-form-field-gap) - var(--dw-layout-page-padding-h));
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.mg-sheet-body .pinned-foot[data-over]:not(:last-child) {
+  box-shadow: 0 -1px 0 var(--dw-role-separator), 0 var(--dw-layout-form-field-gap) 0 var(--dw-role-card);
+}
+
+/* Not in a window so low that it would leave the rest no room. */
+@media (min-height: 480px) {
+  .pinned-foot {
+    position: sticky;
+    /* From inside the sheet's padding, which it covers. */
+    bottom: calc(-1 * var(--dw-layout-page-padding-h));
+    z-index: var(--z-raised);
+  }
+
+  /* Something is behind it. */
+  .pinned-foot[data-over] {
+    background: var(--dw-role-card);
+    box-shadow: 0 -1px 0 var(--dw-role-separator);
+  }
+
+  /* There is more above: it fades out under the title. */
+  .sheet-body[data-above] {
+    -webkit-mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+    mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+  }
+}
+
 .confirm-summary,
 .result {
   align-items: center;
@@ -5489,18 +5628,12 @@ select.verbatim,
   justify-content: center;
 }
 
-/* One column (the grid above holds two from 2 × 340 + 16 px = 696): while the address loads, the card
-   keeps the room the address line, button row and (Platform) note take, so they do not push the page down
-   when they come. 20px: a medium button's block padding (--dw-button-medium-padding, 10 + 10). */
-@container receive (inline-size < 696px) {
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > :is([data-testid="receive-loading"], [data-testid="platform-receive-loading"]))::after {
-    content: "";
-    block-size: calc(var(--dw-type-footnote-line) + var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
-  }
-
-  :where(:root:not([data-layout="compact"])) .receive-columns > .receive-card:has(> .receive-qr > [data-testid="platform-receive-loading"])::after {
-    block-size: calc(2 * var(--dw-type-footnote-line) + 2 * var(--dw-space-m) + var(--dw-type-subhead-line) + 20px);
-  }
+/* While the address is read (Receive.tsx `Room`): what comes with it, hidden, in the card's own flow. */
+.receive-room {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-m);
+  visibility: hidden;
 }
 
 :where(:root[data-layout="compact"]) .receive-columns > .receive-card > .shielded-receive-scan {
@@ -5596,9 +5729,10 @@ select.verbatim,
   }
 }
 
-/* The tile says why Copy link waits, so its reason line takes no room in the row; the button keeps it as its
-   description and title. */
-.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why {
+/* The tile says why Copy link waits; while the address or the username setting is read, Create gives no reason of its
+   own (`data-reading`). Their reason lines take no room in the row; the button keeps it as its description and title. */
+.receive-card .card-actions > [data-testid="receive-copy-uri"] + .dash-button-why,
+:where(:root:not([data-layout="compact"])) .request-form .card-actions > [data-reading] + .dash-button-why {
   position: absolute;
   width: 1px;
   height: 1px;
@@ -6250,7 +6384,9 @@ select.verbatim,
 }
 
 .onboarding-text,
-.sheet-text {
+.sheet-text,
+.recovery-of,
+.recovery-keys {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
@@ -6274,6 +6410,11 @@ select.verbatim,
 
 .form-ok {
   color: var(--dw-role-success-text);
+}
+
+/* A transaction's number is one long word. */
+.outcome {
+  overflow-wrap: anywhere;
 }
 
 .outcome:empty {
@@ -6367,6 +6508,10 @@ select.verbatim,
   background: var(--dw-role-field-fill);
   border-radius: var(--dw-radius-standard);
   font-size: var(--dw-type-body-size);
+}
+
+.trezor-account-by .segment {
+  flex: 1;
 }
 
 .sheet-small:has(.trezor-pin) {
@@ -6646,6 +6791,20 @@ select.verbatim,
   padding-inline: 2px;
   font-size: var(--dw-type-footnote-medium-size);
   font-weight: var(--dw-type-footnote-medium-weight);
+}
+
+/* A phone's "When did you first use this wallet?": the date and, once there is one, the way back to none. */
+.first-used-field {
+  display: flex;
+  align-items: center;
+  gap: var(--dw-space-s);
+}
+.first-used-field > .select-trigger {
+  flex: 1;
+  min-width: 0;
+}
+.first-used-field > [data-hidden] {
+  visibility: hidden;
 }
 
 .scan-date {
@@ -8359,8 +8518,19 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* The line, over the wordings it may change to: it keeps the longest one's room. */
 .join-shortfall {
-  color: var(--dw-role-danger);
+  display: grid;
+}
+
+.join-shortfall > span {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.join-shortfall-room,
+.join-shortfall[data-empty] {
+  visibility: hidden;
 }
 
 .join-actions {
@@ -8369,6 +8539,12 @@ button.bell-row-open:focus-visible {
   align-items: center;
   gap: var(--dw-space-m);
   margin-top: var(--dw-space-s);
+}
+
+/* Off while the wallet waits for Dash that is there or on its way: it keeps its focus, and looks disabled. */
+:is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: var(--dw-c-button-tinted-gray-background);
+  color: var(--dw-role-text-tertiary);
 }
 
 .join-actions .dashpay-card-note {
@@ -8404,7 +8580,7 @@ button.bell-row-open:focus-visible {
 .registration-live,
 .registration-form,
 .registration-cost,
-.registration-contested {
+.registration-status {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -8414,8 +8590,8 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
-/* A contested name: one line under its availability, with the ⓘ that explains voting. */
-.registration-contested {
+/* The name's one status line, with the ⓘ that explains voting for a voted name. */
+.registration-status {
   flex-direction: row;
   align-items: center;
   gap: var(--dw-space-xs);
@@ -8470,7 +8646,13 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-type-footnote-line);
 }
 
-.registration-availability[data-tone="ok"] {
+/* A voted name's fee keeps its room until it is known, so its arrival moves nothing. */
+.registration-availability[data-fee-room]::after {
+  content: attr(data-fee-room);
+  visibility: hidden;
+}
+
+.registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }
 
@@ -8513,8 +8695,59 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-.registration-contested .dash-button {
-  align-self: flex-start;
+/* It adds no height to the text line it sits on. */
+:where(.registration) .info-sheet-tip {
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: calc((24px - var(--dw-type-footnote-line)) / -2);
+  margin-inline-start: var(--dw-space-xxs);
+}
+
+/* The name a Confirm is about. */
+.registration-chosen {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  overflow-wrap: anywhere;
+}
+
+/* The vote and what a lost one costs: the one line that can cost money, never behind the ⓘ. */
+.registration-vote {
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+  overflow-wrap: anywhere;
+}
+
+.registration-cost-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.registration-offer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+.registration-offer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--dw-space-m);
+}
+
+.registration-offer-row > dd {
+  grid-column: 2;
+  margin: 0;
+  text-align: end;
 }
 
 .registration-fee {
@@ -9464,6 +9697,17 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
 }
 
 .history-gap-actions {
@@ -10721,7 +10965,8 @@ details[open]:not(.row-menu) > summary::before,
 /* A masternode or proposal row: Activity's .tx-row with a two-line trailing column. */
 .mg-row {
   display: grid;
-  grid-template-columns: 30px minmax(0, 1fr) auto;
+  /* What trails a row wraps past 38%, so a longer language leaves its name room. */
+  grid-template-columns: 30px minmax(0, 1fr) fit-content(38%);
   align-items: center;
   gap: var(--dw-space-m);
   width: 100%;
@@ -10735,7 +10980,7 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-row-wide {
-  grid-template-columns: minmax(0, 1fr) auto;
+  grid-template-columns: minmax(0, 1fr) fit-content(38%);
 }
 
 .mg-row[aria-current="true"] {
@@ -10752,6 +10997,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-row-trailing {
   align-items: flex-end;
+  text-align: end;
 }
 
 .mg-row-title {
@@ -10763,14 +11009,14 @@ details[open]:not(.row-menu) > summary::before,
   white-space: nowrap;
 }
 
+/* The lines beside and under a row's name say facts (the amount, the vote, the address): they wrap, never cut. */
 .mg-row-sub,
 .mg-row-meta {
   overflow: hidden;
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .mg-row .mg-votebar {
@@ -10787,11 +11033,6 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-pane p {
-  overflow-wrap: anywhere;
-}
-
-.mg-name-row .mg-row-sub {
-  white-space: normal;
   overflow-wrap: anywhere;
 }
 
@@ -10813,7 +11054,8 @@ details[open]:not(.row-menu) > summary::before,
 
 .mg-facts {
   display: grid;
-  grid-template-columns: 132px minmax(0, 1fr);
+  /* A label's longest word widens the column in a longer language. */
+  grid-template-columns: minmax(132px, min-content) minmax(0, 1fr);
   gap: var(--dw-space-xs) var(--dw-space-m);
   margin: 0;
   font-size: var(--dw-type-footnote-size);
@@ -10852,8 +11094,8 @@ details[open]:not(.row-menu) > summary::before,
 
 /* Lines in two columns: the wallet's masternodes and their last votes. */
 .mg-roles {
-  display: grid;
-  grid-template-columns: repeat(2, minmax(0, 1fr));
+  display: flex;
+  flex-wrap: wrap;
   gap: var(--dw-space-xs) var(--dw-space-l);
   margin: 0;
   padding: 0;
@@ -10862,8 +11104,10 @@ details[open]:not(.row-menu) > summary::before,
   line-height: var(--dw-type-footnote-line);
 }
 
+/* Two to a line; one whose longest word needs more takes a line of its own. */
 .mg-roles li {
   display: flex;
+  flex: 0 1 calc((100% - var(--dw-space-l)) / 2);
   align-items: baseline;
   gap: var(--dw-space-xs);
 }
@@ -11073,6 +11317,11 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-footnote-size);
   line-height: var(--dw-type-footnote-line);
+}
+
+/* Room for the title's descenders (Arabic's reach furthest). */
+.mg-clock-title + .mg-cycle {
+  margin-top: var(--dw-space-xs);
 }
 
 .mg-cycle {
@@ -11305,6 +11554,13 @@ details[open]:not(.row-menu) > summary::before,
   z-index: var(--z-raised);
   flex-wrap: wrap;
   background: var(--dw-role-card);
+}
+
+/* Down to the sheet's edge: nothing shows below it. A tablet draws the PIN step there. */
+:root:not([data-layout="compact"], [data-os="ios"], [data-os="android"]) .sheet .mg-sheet-footer-sticky {
+  bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  margin-bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  padding-bottom: calc(2 * var(--dw-layout-page-padding-h));
 }
 
 /* The passphrase, with the step's messages, rides in the sticky footer, on its own row above the
@@ -11820,6 +12076,8 @@ details[open]:not(.row-menu) > summary::before,
 }
 
 .mg-roles-votes {
+  display: grid;
+  flex-wrap: nowrap;
   grid-template-columns: minmax(0, 1fr);
 }
 
@@ -12375,21 +12633,28 @@ details[open]:not(.row-menu) > summary::before,
   scroll-padding-block: var(--dw-space-xxl);
 }
 
-.mg-step:has(> .mg-create-credential) .detail-row {
+.mg-step:is(:has(> .mg-create-credential), .mg-create-review) .detail-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   padding-block: var(--dw-space-s);
 }
 
-.mg-step:has(> .mg-create-credential) .mg-json {
+.mg-step:is(:has(> .mg-create-credential), .mg-create-review) .mg-json {
   padding: 0 var(--dw-space-l) var(--dw-space-l);
 }
 
-.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer {
+.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer,
+.mg-sheet-body:has(.mg-create-credential, .mg-create-review) > .sheet-foot > .mg-sheet-footer {
   padding: var(--dw-space-m) 0 0;
 }
 
-.mg-create-credential {
+.mg-create-credential,
+.mg-create-field {
   max-width: 320px;
+}
+
+/* Under the review, past the list of steps (`.mg-wizard`). */
+.mg-create-field {
+  margin-inline-start: calc(188px + var(--dw-space-xl));
 }
 
 /* "Copied" on the copy button itself (DEC-1058 #3). */
@@ -12502,10 +12767,12 @@ details[open]:not(.row-menu) > summary::before,
   color: var(--dw-role-text-tertiary);
 }
 
-@media (max-width: 720px) {
+/* The icon over the word before the longest one ("Экранированный") would break beside it. */
+@media (max-width: 860px) {
   :where(:root:not([data-layout="compact"])) .receive-selector button {
     flex-direction: column;
     gap: var(--dw-space-xxs);
+    padding-inline: 0;
   }
 }
 
@@ -12825,6 +13092,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .sign-item-heading {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);
@@ -12971,7 +13239,7 @@ details[open]:not(.row-menu) > summary::before,
 .connect-entry-scan {
   display: flex;
   flex-direction: column;
-  gap: var(--dw-space-xs);
+  gap: var(--dw-space-s);
 }
 
 /* Username marketplace: the names fill the page as cards, names with a price first. The chosen
@@ -13805,11 +14073,6 @@ html[data-native-scan] .app-under-switch > * {
 
 .qr-sources.is-compact .dash-button {
   padding-inline: var(--dw-space-s);
-}
-
-/* Join's invitation scan: Back is the sheet's footer, apart from the scan sources. */
-.claim-qr-footer {
-  margin-top: var(--dw-space-m);
 }
 
 /* A control only the compact (phone) layout draws (a More menu, a Filters button): a regular window

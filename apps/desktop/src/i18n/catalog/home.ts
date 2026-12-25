@@ -15,6 +15,11 @@ export const home = {
     /** A phone's syncing glyph beside a balance's name, said to screen readers. */
     syncingMark: "syncing",
   },
+  /** A wallet that only the file or keys it was added with bring back; the sentence under it is `settings.backups.keysOnly`. */
+  keepFile: {
+    title: "Keep the file or keys of {wallet}",
+    titleMany: { one: "Keep the files or keys of {count} wallet", other: "Keep the files or keys of {count} wallets" },
+  },
   /** A DashPay profile publishes a payment address that isn't this wallet's. `name` is "@" and the username. */
   ownAddress: {
     title: "Payments to {name} may go to someone else",
@@ -33,6 +38,10 @@ export const home = {
     /** A phone's sync pill for `syncing`: the least text, never cut. */
     syncingShort: "Syncing",
     stopped: "Sync stopped",
+    /** The start reads through the blocks stored on this device before it connects. */
+    checking: "Checking blocks",
+    /** A phone's sync pill for `checking`, beside a bar: the least text, never cut. */
+    checkingShort: "Checking",
     notStarted: "Not synced yet",
     unreadable: "Can't check sync",
     unknownSyncing: "Syncing balance",

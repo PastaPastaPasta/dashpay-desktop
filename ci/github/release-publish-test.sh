@@ -1190,7 +1190,7 @@ check "tauri-build: plain build without DW_ENABLE_UPDATER adds no updater config
 tb 0 local-key
 check "tauri-build: TAURI_SIGNING_PRIVATE_KEY is refused (no build makes minisign updater artifacts)" \
   '[[ $tbs -ne 0 && "$TB" == *"TAURI_SIGNING_PRIVATE_KEY"* && "$TB" != *"pnpm tauri build"* ]]'
-# DW_RC_UPDATER=1: the candidate feed URL only, no key, the pinned candidate key checked against the stable one.
+# DW_RC_UPDATER=1: the candidate overlay (both feed URLs), no key, the pinned candidate key checked against the stable one.
 tbrc() { # tbrc RC ENABLE_UPDATER TAURI_CONF: runs tauri-build.sh with DW_RC_UPDATER; sets $tbs, $TB
   : > "$work/tb-env"
   tbs=0
@@ -1205,13 +1205,13 @@ jq -r .plugins.updater.pubkey "$work/tb-ok/tauri.conf.json" > "$work/tb-rc-same/
 cp "$work/tb-ok/tauri.conf.json" "$work/tb-rc-retired/"
 jq -r .plugins.updater.pubkey "$work/tb-retired/tauri.conf.json" > "$work/tb-rc-retired/dashpay-desktop-rc-updater.pub"
 tbrc 1 0 "$work/tb-rc/tauri.conf.json"
-check "tauri-build: DW_RC_UPDATER=1 merges the candidate feed URL with createUpdaterArtifacts=false, no secret, no stable feed" \
+check "tauri-build: DW_RC_UPDATER=1 merges the candidate overlay alone with createUpdaterArtifacts=false, no secret" \
   '[[ $tbs -eq 0 && "$TB" == *"--config ../../rust/crates/dw-app/tauri.candidate.conf.json"* && "$TB" == *"createUpdaterArtifacts\":false"* && "$TB" != *"tauri.updater.conf.json"* && "$TB" == *"204CD5E2247145F9"* && ! -s "$work/tb-env" ]]'
 tbrc 1 0 "$work/tb-rc-empty/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 builds when tauri.conf.json has no minisign key (the stable track has none)" \
   '[[ $tbs -eq 0 && "$TB" == *"tauri.candidate.conf.json"* && "$TB" == *"204CD5E2247145F9"* ]]'
 tbrc 1 1 "$work/tb-rc/tauri.conf.json"
-check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (one feed per build)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
+check "tauri-build: DW_RC_UPDATER=1 with DW_ENABLE_UPDATER=1 is refused (a candidate or a stable release)" '[[ $tbs -ne 0 && "$TB" != *"pnpm tauri build"* ]]'
 tbrc 1 0 "$work/tb-rc-same/tauri.conf.json"
 check "tauri-build: DW_RC_UPDATER=1 refuses a candidate key that is the stable key" \
   '[[ $tbs -ne 0 && "$TB" == *"the candidate feed needs a key of its own"* && "$TB" != *"pnpm tauri build"* ]]'
@@ -1244,12 +1244,15 @@ import json, sys
 from pathlib import Path
 d = Path(sys.argv[1])
 cand = json.loads((d / "tauri.candidate.conf.json").read_text())
-assert cand == {"plugins": {"updater": {"endpoints": [
-    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"]}}}, cand
+feeds = [
+    "https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json",
+    "https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"]
+assert cand == {"plugins": {"updater": {"endpoints": feeds}}}, cand
 src = (d / "src/updates.rs").read_text()
-assert '"https://raw.githubusercontent.com/dashpay/dashpay-desktop/update-feed/candidate/latest.json"' in src
+for url in feeds:
+    assert f'"{url}"' in src, url
 PY
-check "the candidate overlay carries only the pinned candidate feed URL of updates.rs" '[[ $rc_conf -eq 0 ]]'
+check "the candidate overlay carries only the two pinned feed URLs of updates.rs" '[[ $rc_conf -eq 0 ]]'
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
 
@@ -3592,8 +3595,11 @@ def step(needle):
     return hits[0]
 key = step("ci-signing-keys.sh stable-pgp")
 for before in ("ci/release/fetch-unsigned.sh", "ci/release/fetch-windows-signature.sh", "ci/github/windows-verify-pinned.sh",
-               '"$now" == "$TAG_SHA"', "ci/release/stable-gate.sh"):
+               "ci/release/stable-gate.sh"):
     assert step(before) < key, f"{before} must come before the key"
+same = [i for i, st in enumerate(steps) if '"$now" == "$TAG_SHA"' in st]
+assert len(same) == 2 and same[0] < step("ci/release/stable-gate.sh") and same[1] == key - 1, "the tag's commit is compared before the gate and right before the key"
+assert '--sha "$TAG_SHA"' in steps[step("ci/release/stable-gate.sh")] and "now=" not in steps[0] and "GITHUB_ENV" not in "".join(l for i in same for l in steps[i].splitlines() if "TAG_SHA=" in l), "the commit is the approved one, never the tag's own"
 assert "secrets." not in "".join(steps[:key]) + sign.split("\n      - ")[0], "no secret before the import step"
 assert key < step("scripts/sign-stable-release.sh") < step("ci-signing-keys.sh cleanup")
 assert "if: ${{ always() }}" in steps[step("ci-signing-keys.sh cleanup")]
@@ -3605,6 +3611,19 @@ check "release-sign-stable.yml: main only, one keyed job, everything verified be
   '[[ $stable_rc -eq 0 ]]'
 if [[ $stable_rc -ne 0 ]]; then cat "$work/sign-stable.out" >&2; fi
 check "stable-gate.sh: its own tests pass" '"$here/../release/stable-gate-test.sh" > "$work/gate-test.out" 2>&1 || { cat "$work/gate-test.out" >&2; false; }'
+check "from the signed files to Latest and back: promotion-test.sh passes" '"$here/../release/promotion-test.sh" > "$work/promotion-test.out" 2>&1 || { cat "$work/promotion-test.out" >&2; false; }'
+check "ship.sh: its own tests pass" '"$here/../release/ship-test.sh" > "$work/ship-test.out" 2>&1 || { cat "$work/ship-test.out" >&2; false; }'
+cat > "$work/flaky" <<'SH'
+#!/usr/bin/env bash
+echo x >> "$1"; [[ $(wc -l < "$1") -ge $2 ]] || exit 7
+SH
+chmod +x "$work/flaky"
+check "retry.sh: a second attempt that works is a success, and the command is not run again" \
+  'DW_RETRY_SECONDS=0 "$here/retry.sh" 3 "$work/flaky" "$work/tries-a" 2 2> /dev/null && [[ $(wc -l < "$work/tries-a") -eq 2 ]]'
+check "retry.sh: gives up after N attempts, with the exit code of the last" \
+  'rrc=0; DW_RETRY_SECONDS=0 "$here/retry.sh" 3 "$work/flaky" "$work/tries-b" 9 2> /dev/null || rrc=$?; [[ $rrc -eq 7 && $(wc -l < "$work/tries-b") -eq 3 ]]'
+check "release-publish-signed.yml: signatures of a signing run are published under test, never through the route to Latest" \
+  '[[ $(grep -cF "DW_UNDER_TEST: \${{ inputs.sign_run_id && '"'1' || ''"' }}" "$here/../../.github/workflows/release-publish-signed.yml") -eq 2 ]] && grep -qF "Sign \$TAG at \$TAG_SHA for a pre-release, build \$BUILD_RUN, Windows signature " "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "inputs.route == '"'prerelease' && format(' at {0} for a pre-release, build {1}, Windows signature {2}', inputs.tag_sha, inputs.release_run_id, inputs.windows_sig_ref)"'" "$here/../../.github/workflows/release-sign-stable.yml"'
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
   '! grep -qE -- "--skip-win-chain-verify|--allow-non-darwin" "$here/../../.github/workflows/release-publish-signed.yml"'
 

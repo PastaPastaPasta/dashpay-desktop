@@ -78,7 +78,7 @@ test("the registration field and the irreversible confirm show the username's ow
   await page.getByTestId("registration-next").click();
   const confirm = page.getByTestId("registration-confirm");
   await expect(confirm).toContainText(`@${USERNAME}`);
-  await keepsOwnCharacters(page, confirm.locator(".registration-line").first());
+  await keepsOwnCharacters(page, confirm.getByTestId("registration-chosen"));
 });
 
 test("the wallet menu, My profile and the marketplace search show the username's own characters", async ({ page }) => {

@@ -129,9 +129,15 @@ pub struct AppState {
     /// `session` as of its last change, read without waiting for a command
     /// that holds the slot ([`Self::session_for_lock`]).
     session_seen: StdMutex<Option<Arc<NetworkSession>>>,
+    /// Tests: commands pass the lock gate (`locked`).
+    #[cfg(test)]
+    pub(crate) lock_gate_off: std::sync::atomic::AtomicBool,
     /// Tests: a quit's limit, and how long the engine's close hangs.
     #[cfg(test)]
     pub(crate) quit_for_test: StdMutex<Option<(Duration, Duration)>>,
+    /// How long a quit's lock waits for a vault write under way.
+    #[cfg(test)]
+    pub(crate) quit_lock_waits: StdMutex<Duration>,
     /// Recovery redirects that committed before their restart preference.
     pub(crate) recovery_choice_pending: Mutex<HashMap<DashNetwork, PathBuf>>,
     /// Ends the app (`AppHandle::exit`); `selftest_report` and `quit_app`
@@ -727,6 +733,8 @@ impl AppState {
                     ) {
                         tauri::async_runtime::spawn_blocking(crate::shell::device::clear_secret);
                     }
+                    #[cfg(mobile)]
+                    crate::shell::mobile::follow_sync(event);
                     // A payment while a phone app is in the background: an OS notification.
                     #[cfg(mobile)]
                     crate::shell::notices::observe(
@@ -801,7 +809,11 @@ impl AppState {
             session: Mutex::new(None),
             session_seen: StdMutex::new(None),
             #[cfg(test)]
+            lock_gate_off: Default::default(),
+            #[cfg(test)]
             quit_for_test: StdMutex::new(None),
+            #[cfg(test)]
+            quit_lock_waits: StdMutex::new(Duration::ZERO),
             recovery_choice_pending: Mutex::new(HashMap::new()),
             exit: Box::new(move |code| handle.exit(code)),
             restart: Box::new(move || restarting.request_restart()),
@@ -939,15 +951,22 @@ impl AppState {
     /// the slot abandoned so late completion drops the result without releasing
     /// queued commands, and returns without waiting on the build.
     ///
-    /// The open wallet locks before the close, which may hang, and stays locked; the close then has
+    /// The open wallet locks before the close, which may hang, and stays locked; both together have
     /// [`QUIT_LIMIT`]. A close cut short is no error: the process ends either way.
     pub(crate) async fn shutdown_engine(&self) -> Result<(), AppError> {
-        self.lock_for_quit();
+        // Within the limit too: the lock waits for a vault write under way.
+        let locked = tauri::async_runtime::spawn_blocking(self.quit_lock());
+        let closing = async {
+            if let Err(e) = locked.await {
+                tracing::error!(error = %e, "the quit's lock ended early");
+            }
+            self.close_engine().await
+        };
         #[cfg(test)]
         let limit = (self.quit_for_test.lock().unwrap()).map_or(QUIT_LIMIT, |(limit, _)| limit);
         #[cfg(not(test))]
         let limit = QUIT_LIMIT;
-        match tokio::time::timeout(limit, self.close_engine()).await {
+        match tokio::time::timeout(limit, closing).await {
             Ok(closed) => closed,
             Err(_) => {
                 tracing::warn!(?limit, "quitting before the engine closed");
@@ -957,9 +976,21 @@ impl AppState {
     }
 
     /// Locks the open wallet for the rest of the process.
+    #[cfg(desktop)]
     pub(crate) fn lock_for_quit(&self) {
-        if let Some(session) = self.session_for_lock() {
-            session.lock_for_quit();
+        (self.quit_lock())();
+    }
+
+    fn quit_lock(&self) -> impl FnOnce() + Send + 'static {
+        let session = self.session_for_lock();
+        #[cfg(test)]
+        let waits = *self.quit_lock_waits.lock().unwrap();
+        move || {
+            #[cfg(test)]
+            std::thread::sleep(waits);
+            if let Some(session) = session {
+                session.lock_for_quit();
+            }
         }
     }
 
@@ -1050,7 +1081,10 @@ impl AppState {
         let session = slot
             .clone()
             .ok_or_else(|| AppError::new(EngineCode::NetworkNotOpen, "call open_network first"))?;
-        Ok((session, self.sends.epoch()))
+        let epoch = self.sends.epoch();
+        drop(slot);
+        crate::locked::check(self, &session).await?;
+        Ok((session, epoch))
     }
 
     /// The slot `open_network` and `close_network` hold while they change
@@ -1060,6 +1094,20 @@ impl AppState {
             seen: &self.session_seen,
             slot: self.session.lock().await,
         }
+    }
+
+    /// [`Self::session_slot`] for a command that is judged by the session it finds there, as
+    /// [`Self::session_and_epoch`] does; the slot is let go before a refusal waits.
+    pub(crate) async fn judged_session_slot(&self) -> Result<SessionSlot<'_>, AppError> {
+        let slot = self.session_slot().await;
+        let refusal = slot
+            .as_ref()
+            .and_then(|session| crate::locked::judge(self, session));
+        let Some(refusal) = refusal else {
+            return Ok(slot);
+        };
+        drop(slot);
+        Err(refusal.answer().await)
     }
 
     /// The DashPay facade of one wallet of the active session.

@@ -1223,7 +1223,7 @@ fn an_abandoned_chunk_is_not_sent_again_after_reconnect_or_restart() {
 
 fn start_sweep_spv(f: &Fixture) {
     within(f, async {
-        f.session.start_spv().await?;
+        f.session.start_spv_unreachable().await?;
         while !f.session.sync_snapshot()?.running {
             tokio::time::sleep(std::time::Duration::from_millis(5)).await;
         }

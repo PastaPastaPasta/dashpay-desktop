@@ -129,8 +129,10 @@ use super::fence::{CallStepInfo, CallStepStatus, JournalState};
 use super::resume::{Resumed, Resumer};
 use super::table::{Effects, Entry, Inner, LeaseTable};
 use super::{ArtifactId, FlowOutcome, Lease, LeaseError};
+use crate::platform::credit_costs;
 use crate::platform::errors::PlatformError;
 use crate::platform::flows::{DispatchResolution, DispatchState, is_funding_step};
+use crate::platform::registration_look;
 use crate::{CoinFence, NetworkSession, WalletId};
 
 /// A tracked row's status (platform-wallet `AssetLockStatus`).
@@ -427,6 +429,11 @@ pub(crate) trait TrackedLocks: Send + Sync + 'static {
     /// Empty when the records cannot be read, so the rows keep blocking.
     async fn consumed(&self, _wallet: WalletId) -> HashSet<Txid> {
         HashSet::new()
+    }
+    /// Whether the wallet's store holds a row of lock `txid` on disk,
+    /// whatever its status; `None` when it cannot be read.
+    async fn stored(&self, _wallet: WalletId, _txid: Txid) -> Option<bool> {
+        None
     }
 }
 
@@ -920,7 +927,15 @@ fn top_up_step_order(step: &str) -> (u32, u32) {
 }
 
 fn shield_step_order(step: &str) -> (u32, u32) {
-    let k = (step.strip_prefix("shield/"))
+    numbered_step_order(step, "shield/")
+}
+
+fn fund_step_order(step: &str) -> (u32, u32) {
+    numbered_step_order(step, "paddr/")
+}
+
+fn numbered_step_order(step: &str, prefix: &str) -> (u32, u32) {
+    let k = (step.strip_prefix(prefix))
         .and_then(|s| s.strip_suffix("/funding"))
         .and_then(|k| k.parse().ok());
     (k.unwrap_or(u32::MAX), 0)
@@ -929,7 +944,8 @@ fn shield_step_order(step: &str) -> (u32, u32) {
 /// Why Repair's "Resolve stuck funding" (§6.5, §16.10 C9) refuses a step.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, thiserror::Error)]
 pub enum StuckFundingRefusal {
-    /// The wallet's tracked rows were never read this session.
+    /// The wallet's tracked rows were never read this session, or whether the
+    /// payment's coins were spent can't be told now.
     #[error("the wallet's tracked asset locks are not known yet")]
     RowsUnknown,
     /// Only a `MaybeSent` or `WillBeSent` funding is stuck: the others
@@ -957,12 +973,23 @@ pub enum StuckFundingRefusal {
     SpendUnsettled(Txid),
     #[error("the move's own asset lock {0} is mined and not ChainLocked yet")]
     OwnLockUnfinalized(Txid),
+    /// The preview's refusal while only the step's own lock is in the way,
+    /// recorded by the wallet and in no block: Resolve abandons it
+    /// (`LockAbandoned`), and signs nothing.
+    #[error("the move's own asset lock {0} is recorded and in no block yet")]
+    OwnLockUnconfirmed(Txid),
     /// A lock a call of the step signed, or a tracked `Built` or
     /// `Broadcast` lock of the step, spends no coin the self-spend can
     /// take, so the self-spend would not conflict with it (review Opus O-5:
     /// the signed lock's row may be gone).
     #[error("asset lock {0}: every coin it spends is already spent")]
     LockInputsSpent(Txid),
+    /// This lock of the step was stopped, and the wallet doesn't count its coins
+    /// yet though nothing spent them: key-wallet credits a coin a rescan finds
+    /// again only at the next load where its own payment became final this
+    /// session.
+    #[error("asset lock {0}: the wallet does not count its coins yet")]
+    LockCoinsUncounted(Txid),
     /// The step's own lock, which the wallet recorded as a payment that is
     /// not ChainLocked, was abandoned by Repair (its rebroadcast stopped):
     /// the coins it spent come back after the rescan every abandon runs
@@ -1004,8 +1031,11 @@ impl StuckFundingRefusal {
             Self::NoMarker => "no_marker",
             Self::CallRunning => "call_running",
             Self::JournalUnavailable => "journal_unavailable",
-            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) => "spend_unsettled",
+            Self::SpendUnsettled(_) | Self::OwnLockUnfinalized(_) | Self::OwnLockUnconfirmed(_) => {
+                "spend_unsettled"
+            }
             Self::LockInputsSpent(_) => "lock_inputs_spent",
+            Self::LockCoinsUncounted(_) => "lock_coins_uncounted",
             Self::LockAbandoned(_) => "lock_abandoned",
             Self::MissesSignedLock(_) => "misses_signed_lock",
             Self::UnattributedLock(_) => "unattributed_lock",
@@ -1015,7 +1045,7 @@ impl StuckFundingRefusal {
 
     /// Whether the same Repair may succeed later with nothing done by the
     /// user (review Opus O-13b): the rows are read, the call ends, the
-    /// spend is ChainLocked, the journal comes back.
+    /// spend is ChainLocked, the journal comes back, the app starts again.
     pub fn retry_later(&self) -> bool {
         matches!(
             self,
@@ -1023,7 +1053,9 @@ impl StuckFundingRefusal {
                 | Self::CallRunning
                 | Self::SpendUnsettled(_)
                 | Self::OwnLockUnfinalized(_)
+                | Self::OwnLockUnconfirmed(_)
                 | Self::LockAbandoned(_)
+                | Self::LockCoinsUncounted(_)
                 | Self::JournalUnavailable
         )
     }
@@ -1414,6 +1446,15 @@ impl LeaseTable {
                 .filter(|f| f.wallet == wallet)
                 .map(|f| f.step.clone())
                 .collect()
+        })
+    }
+
+    /// Whether the wallet's last read rows hold one of `locks`, or were
+    /// never read.
+    pub(super) fn tracks_any(&self, wallet: WalletId, locks: &[Txid]) -> bool {
+        self.with_j(|i, _| {
+            (i.mode_b.snapshots.get(&wallet))
+                .is_none_or(|s| s.rows.iter().any(|r| locks.contains(&r.txid)))
         })
     }
 
@@ -2085,6 +2126,19 @@ impl LeaseTable {
         })
     }
 
+    /// `wallet`'s "Add from Dash wallet" steps (`paddr/<k>/funding`) that
+    /// the funding gate holds as possibly sent, as
+    /// [`Self::stuck_shield_steps`]: each refuses every later add
+    /// (`platform_fund.rs` `next_step`).
+    pub(crate) fn stuck_fund_steps(
+        &self,
+        wallet: WalletId,
+    ) -> Result<Vec<(String, DispatchState)>, FundingStepsUnavailable> {
+        self.stuck_steps(wallet, "paddr/", fund_step_order, |i, wallet, step| {
+            !(step_rows(i, wallet, step).iter()).any(|r| r.status == TrackedStatus::Broadcast)
+        })
+    }
+
     fn stuck_steps(
         &self,
         wallet: WalletId,
@@ -2225,6 +2279,8 @@ impl TrackedLocks for SessionTracked {
                 std::future::pending::<()>().await;
             }
         }
+        let least = credit_costs::registration_least(&session);
+        let cleared = registration_look::cleared(&session, wallet);
         // Not `list_tracked_locks`: it reads a wallet whose info is gone
         // (a removal in flight) as no rows, which would read `None` for a
         // funded step. Here that is unknown: the snapshot stays.
@@ -2240,7 +2296,17 @@ impl TrackedLocks for SessionTracked {
         let mut rows: Vec<TrackedRow> = info
             .tracked_asset_locks
             .values()
-            .map(|lock| attributed_row(lock, &identities))
+            .map(|lock| (lock, attributed_row(lock, &identities)))
+            // Final, of no step's index and of no use to any, or used and
+            // looked into (`registration_look`): a step that lost its marker
+            // may fund past it.
+            .filter(|(lock, row)| {
+                row.trusted
+                    || !row.status.proved()
+                    || !(credit_costs::makes_no_identity(lock, least)
+                        || cleared.contains(&lock.out_point))
+            })
+            .map(|(_, row)| row)
             .collect();
         #[cfg(test)]
         rows.extend(
@@ -2281,6 +2347,21 @@ impl TrackedLocks for SessionTracked {
         let wm = w.wallet_manager().read().await;
         wm.get_wallet_info(&w.wallet_id())
             .is_some_and(|info| crate::coins::tx_chain_locked(&info.core_wallet, &txid))
+    }
+
+    async fn stored(&self, wallet: WalletId, txid: Txid) -> Option<bool> {
+        let live = self.session.upgrade()?.live().ok()?;
+        // Every lock the engine funds has one credit output.
+        match live
+            .persister
+            .asset_lock_status(&wallet.0, &OutPoint::new(txid, 0))
+        {
+            Ok(status) => Some(status.is_some()),
+            Err(e) => {
+                tracing::warn!(%txid, error = %e, "reading a lock's stored row");
+                None
+            }
+        }
     }
 
     async fn consumed(&self, wallet: WalletId) -> HashSet<Txid> {

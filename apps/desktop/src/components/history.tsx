@@ -3,7 +3,7 @@
 // under it, and the table a value column; discreet mode leaves them out.
 
 import { useEffect, useId, useState, type ReactNode } from "react";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { NetworkInfo, TxRow } from "../api/generated/types";
 import { rowFigure } from "../history/sourceRows";
 import { useBackend } from "../api/queries";
@@ -124,7 +124,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
   const trailing = compact ? null : status;
   const date = rowDate(row);
   const type = figureType(row);
-  const figure = rowFigure(row, ctx.display.brief, ctx.display.phone);
+  const figure = rowFigure(row, ctx.display.brief);
   const letters = contactLetters(row.counterparty);
   const icon = txIcon(type, row.status, row.amount, row.purpose);
   const sent = row.amount < 0;
@@ -168,7 +168,7 @@ function TxRowView({ row, ctx, onOpen, decorate }: { row: TxRow; ctx: RowContext
       </span>
       <span className="tx-row-trailing">
         {trailing && <span className="tx-row-status">{trailing}</span>}
-        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : figure.text} unitName={ctx.display.name} />}
+        {!decor?.hideAmount && <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : figure.text} unitName={ctx.display.name} title={ctx.discreet ? undefined : `${rowFigure(row, ctx.display.exact).text} ${ctx.display.name}`} />}
         {!decor?.hideAmount && <FiatLine fiat={ctx.fiat} duffs={figure.below ? 1 : ctx.display.shownDuffs(figure.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${rowTestId(row)}-fiat`} orZero />}
       </span>
     </>
@@ -214,7 +214,7 @@ function MixingGroupView({ group, ctx, onOpen, decorate }: { group: MixingGroup;
           </span>
           {shown && (
             <span className="tx-row-trailing">
-              <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} />
+              <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : ctx.display.brief(shown.duffs, shown.signed)} unitName={ctx.display.name} title={ctx.discreet ? undefined : `${ctx.display.exact(shown.duffs, shown.signed)} ${ctx.display.name}`} />
               <FiatLine fiat={ctx.fiat} duffs={ctx.display.shownDuffs(shown.duffs)} hidden={ctx.discreet} className="tx-row-fiat" testId={`${testId}-fiat`} orZero />
             </span>
           )}
@@ -370,7 +370,7 @@ export function TxTable({
         <tbody>
           {rows.map((row) => {
             const date = rowDate(row);
-            const figure = rowFigure(row, ctx.display.exact);
+            const figure = rowFigure(row, ctx.display.brief);
             return (
               <tr key={`${row.txid}:${row.recordIndex}`} className={isProblem(row.status) ? "is-problem" : undefined} onClick={() => onOpen(row)}>
                 <td className="tx-table-status">{tableStatus(row.status)}</td>
@@ -386,7 +386,7 @@ export function TxTable({
                 <td className="tx-table-party" title={row.address ?? undefined}>
                   {rowParty(row)}
                 </td>
-                <td className="num">
+                <td className="num" title={ctx.discreet ? undefined : rowFigure(row, ctx.display.exact).text}>
                   <bdi dir="ltr">{ctx.discreet ? ctx.display.masked() : figure.text}</bdi>
                 </td>
                 {value && (

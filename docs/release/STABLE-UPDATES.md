@@ -4,7 +4,8 @@ Stable builds of DashPay Desktop update themselves from one signed file on the L
 update manifest. Only two OpenPGP keys can sign it, and both are pinned into the app at build time: the stable release key, which CI
 holds in the locked `stable-signing` environment ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)), and the owner's own key as
 the offline backup. No minisign key signs the stable track, and the candidate track's CI keys are refused on it. Stable updates are on from
-1.0. The release-candidate track keeps its own CI key and feed ([`updater.md`](updater.md)).
+1.0. Release candidates after 1.0.1-rc.2 read this manifest too, with the same keys and checks, so they are offered the
+stable release. The release-candidate track keeps its own CI key and feed ([`updater.md`](updater.md)).
 
 ## The keys
 
@@ -24,7 +25,8 @@ refreshed export. Copies on an older build after that date accept only the relea
 
 ## The manifest
 
-A stable build (`DW_ENABLE_UPDATER=1`) reads two assets of the Latest release:
+A stable build (`DW_ENABLE_UPDATER=1`) and a release candidate (`DW_RC_UPDATER=1`) read two assets of the Latest
+release:
 
 - `https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json`
 - `https://github.com/dashpay/dashpay-desktop/releases/latest/download/stable-update.json.asc`, an
@@ -51,6 +53,13 @@ A stable build (`DW_ENABLE_UPDATER=1`) reads two assets of the Latest release:
 with whole seconds and a trailing `Z`. Each `sha256` and `size` describes the exact file at its URL. The AppImage, the
 NSIS installer and the notarized macOS app archive are the files a release already lists in `SHA256SUMS`.
 `scripts/sign-stable-release.sh` writes the manifest, so it is never written by hand.
+
+**A version that never becomes Latest.** A stable version is published as a pre-release first
+([`STABLE-SIGNING.md`](STABLE-SIGNING.md)), with a manifest that is already signed and valid. No installed copy reads it
+there: the app has only the two URLs above, and GitHub serves them from a full release, never from a draft or a
+pre-release. The release is created with the pre-release flag and `make_latest=false` in one call, so there is no moment
+in which it is Latest. A version that failed its tests stays a pre-release for good, and copies go from the version before
+it to the one after.
 
 ## What the app refuses
 

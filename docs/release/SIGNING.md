@@ -86,7 +86,7 @@ container yet):
 
 | Target | Reproducible today? | Why |
 |---|---|---|
-| Linux AppImage, `.deb`, Flatpak | **No** | The AppImage and `.deb` are built on hosted `ubuntu-22.04` (glibc 2.35 floor, #2155) and the Flatpak on `ubuntu-24.04`, with live apt packages. The AppImage bundles the pinned WebKitGTK (`ci/github/webkitgtk.pin`) built from source on 22.04 by the release's `webkitgtk` job (#2160), not 22.04's own 2.50.4; a WebKitGTK update is a pin bump there. The renderer loads only the app's own content (CSP `default-src 'self'`), runner timestamps, and non-hermetic `linuxdeploy` / `dpkg-deb` / `flatpak-builder` metadata. |
+| Linux AppImage, `.deb`, Flatpak | **No** | The AppImage and `.deb` are built on hosted `ubuntu-22.04` (glibc 2.35 floor, #2155) and the Flatpak on `ubuntu-24.04`, with live apt packages. The AppImage bundles the pinned WebKitGTK (`ci/github/webkitgtk.pin`) built from source on 22.04 by the `webkitgtk` job of the release's run or of an earlier `release.yml` run on `main` with the same pinned inputs, at most 30 days old (#2160), not 22.04's own 2.50.4; a WebKitGTK update is a pin bump there. The renderer loads only the app's own content (CSP `default-src 'self'`), runner timestamps, and non-hermetic `linuxdeploy` / `dpkg-deb` / `flatpak-builder` metadata. |
 | macOS universal `.dmg` / `.app` | **No** | Built on hosted `macos-latest` with Xcode/SDK updates, Vite/Rust timestamps, and non-deterministic `hdiutil` HFS+/APFS volume UUIDs and timestamps. |
 | Windows NSIS `.exe` | **No** | Built on hosted `windows-latest` with MSVC/Windows SDK/NSIS timestamps. |
 
@@ -201,8 +201,9 @@ Written for the earlier model. [`STABLE-SIGNING.md`](STABLE-SIGNING.md) says wha
 4. **Windows YubiKey:** PIV slot `9a` (`pkcs11:id=%01`), the committed
    `docs/release/windows-chain.pem`, and an RFC 3161 TSA (`http://timestamp.digicert.com`; Dash Core 24.0.3 used
    `http://timestamp.sectigo.com`). Single-pass signing of the NSIS installer, as in Dash Core.
-5. **GitHub `release` environment (zero secrets, required reviewer):** restricted to `v*` tags, with a
-   required reviewer if the owner wants one. It must hold **zero secrets** ([Repository settings](#repository-settings)).
+5. **GitHub `release` environment (zero secrets, no required reviewer):** restricted to `v*` tags. Agents publish when
+   the gates pass; the second account decides before, when it approves the signing run in `stable-signing`
+   ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)). It must hold **zero secrets** ([Repository settings](#repository-settings)).
 6. **No stable minisign key:** `ED322B963B527B21` signs nothing, and no stable release carries `latest.json`.
    `plugins.updater.pubkey` in `tauri.conf.json` is empty, and `tauri-build.sh` refuses a stable build with any
    minisign key or `TAURI_SIGNING_PRIVATE_KEY`. Stable updates use the stable update manifest, signed with the release
@@ -234,8 +235,8 @@ Written for the earlier model. [`STABLE-SIGNING.md`](STABLE-SIGNING.md) says wha
   runner's GnuPG. It does not install signing tools with Homebrew. The remaining risk is bounded by pinning all
   cryptographic trust anchors in the main repository at the tag (`windows_leaf_sha256`, `apple_team_id` + Developer
   ID OIDs, `pgp_fingerprint` + `release-key.asc`, `pgp_backup_fingerprint` + `release-backup-key.asc`), and by
-  `gh attestation verify` on every unsigned input. The `release` environment's zero-secret and required-reviewer
-  rules are owner settings ([Repository settings](#repository-settings)).
+  `gh attestation verify` on every unsigned input. That the `release` environment holds no secret and admits only `v*`
+  tags is an owner setting ([Repository settings](#repository-settings)).
 
 ---
 
@@ -245,7 +246,7 @@ The release path relies on these GitHub settings, which only the owner can chang
 
 | Setting | Required |
 |---|---|
-| `release` environment | `v*` tags only; no secret; the owner as required reviewer; no admin bypass |
+| `release` environment | `v*` tags only; no secret; no required reviewer, because the decision to release is the approval in `stable-signing` |
 | `release-signing` environment | `v*` tags only; required reviewers as the owner decides ([`CI-SIGNING.md`](CI-SIGNING.md)) |
 | `stable-signing` environment | branch `main` only; `thepastaclaw` as required reviewer; self-review prevented; no admin bypass ([`STABLE-SIGNING.md`](STABLE-SIGNING.md)) |
 | `release-tags` ruleset | creation, update and deletion of tags (every tag, or at least `v*`) for the owner only; release creation restricted (#1929, M1) |
@@ -307,7 +308,7 @@ ci/release/pin-release-keys.sh --pgp-fpr "<40_HEX_RELEASE_KEY_FPR>" --pgp-backup
 # In GitHub Settings -> Environments -> release:
 #   1. Delete ALL secrets (TAURI_SIGNING_PRIVATE_KEY, TAURI_SIGNING_PRIVATE_KEY_PASSWORD).
 #   2. Keep deployment branch/tag rule limited to v* tags.
-#   3. Add yourself as Required Reviewer for release-publish-signed.yml.
+#   3. Leave Required Reviewers empty: the approval of a release is that of the stable-signing environment.
 ```
 
 ---
@@ -566,8 +567,8 @@ SIGS_COMMIT=$(ci/release/push-detached-sigs.sh --tag "$TAG" --sigs-dir "$SIGS" -
      -f dry_run=true
    ```
 
-3. Dispatch `release-publish-signed.yml` on `--ref "$TAG"` to attest and publish (zero secrets in CI; approve
-   the `release` environment review prompt in GitHub Actions if required reviewers are enabled):
+3. Dispatch `release-publish-signed.yml` on `--ref "$TAG"` to attest and publish (zero secrets in CI, and
+   no approval: the `release` environment has no required reviewer):
 
    ```sh
    gh workflow run release-publish-signed.yml \

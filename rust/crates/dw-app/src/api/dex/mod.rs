@@ -291,6 +291,20 @@ pub(super) fn fail(message: impl Into<String>) -> AppError {
     AppError::invalid_argument(message)
 }
 
+/// A provider's refusal: `message` is ours, `said` the provider's own words,
+/// kept apart so that nothing takes them for ours.
+pub(super) fn declined(message: &'static str, said: String) -> AppError {
+    fail(message).with(ErrorData::Reason { reason: said })
+}
+
+/// What the provider itself said of its refusal; empty for any other error.
+fn provider_said(err: &AppError) -> &str {
+    match &err.data {
+        Some(ErrorData::Reason { reason }) => reason,
+        _ => "",
+    }
+}
+
 fn amount_after<'a>(message: &'a str, phrase: &str) -> Option<&'a str> {
     let at = message.to_ascii_lowercase().find(phrase)?;
     let rest = &message[at + phrase.len()..];
@@ -299,7 +313,7 @@ fn amount_after<'a>(message: &'a str, phrase: &str) -> Option<&'a str> {
 
 fn sell_quote_error(err: AppError) -> AppError {
     let bound = |phrase| {
-        amount_after(&err.message, phrase)?
+        amount_after(provider_said(&err), phrase)?
             .parse::<u64>()
             .ok()
             .filter(|amount| *amount > 0)
@@ -315,36 +329,43 @@ fn sell_quote_error(err: AppError) -> AppError {
     err
 }
 
-fn explain_near_quote_error(mut err: AppError, decimals: u8, symbol: &str) -> AppError {
-    let lower = err.message.to_ascii_lowercase();
-    let minimum = amount_after(&err.message, "try at least ");
+fn explain_near_quote_error(err: AppError, decimals: u8, symbol: &str) -> AppError {
+    let said = provider_said(&err);
+    let minimum = amount_after(said, "try at least ");
     if let Some(digits) = minimum.filter(|d| d.bytes().any(|b| b != b'0')) {
-        err.message = format!(
+        fail(format!(
             "The minimum for this swap is {} {symbol}.",
             base_units_to_human(digits, decimals)
-        );
-    } else if lower.trim().trim_end_matches('.') == "failed to get quote" {
-        err.message = "NEAR Intents could not quote this amount. Try a larger amount.".into();
+        ))
+    } else if let Some(digits) = amount_after(said, "try at most ").filter(|d| d.bytes().any(|b| b != b'0')) {
+        fail(format!(
+            "The maximum for this swap is {} {symbol}.",
+            base_units_to_human(digits, decimals)
+        ))
+    } else if said.trim().trim_end_matches('.').eq_ignore_ascii_case("failed to get quote") {
+        fail("NEAR Intents could not quote this amount. Try a larger amount.")
+    } else {
+        err
     }
-    err
 }
 
 /// What NEAR Intents says about a destination it does not pay, in words. It
 /// answers an XRP account that requires a destination tag with a bare error.
-fn explain_unpayable_destination(mut err: AppError, chain: &str, symbol: &str) -> AppError {
-    let message = err.message.to_ascii_lowercase();
-    if chain == "XRP" && message.trim() == "internal server error" {
-        err.message = "No quote for this XRP address. It may need a destination tag, which swaps can't send.".into();
-    } else if chain == "STELLAR" && message.contains("withdraw to exchange") {
-        err.message = "Swaps can't send to an exchange's Stellar address.".into();
-    } else if chain == "STELLAR" && message.contains("does not have a trustline") {
-        err.message = format!("This Stellar address can't receive {symbol} yet. Add {symbol} in its wallet first.");
+fn explain_unpayable_destination(err: AppError, chain: &str, symbol: &str) -> AppError {
+    let said = provider_said(&err).to_ascii_lowercase();
+    if chain == "XRP" && said.trim() == "internal server error" {
+        fail("No quote for this XRP address. It may need a destination tag, which swaps can't send.")
+    } else if chain == "STELLAR" && said.contains("withdraw to exchange") {
+        fail("Swaps can't send to an exchange's Stellar address.")
+    } else if chain == "STELLAR" && said.contains("does not have a trustline") {
+        fail(format!("This Stellar address can't receive {symbol} yet. Add {symbol} in its wallet first."))
+    } else {
+        err
     }
-    err
 }
 
 fn explain_address_refusal(err: AppError, direction: DexDirection, chain: &str) -> AppError {
-    let message = err.message.to_ascii_lowercase();
+    let message = provider_said(&err).to_ascii_lowercase();
     let (refused, role) = match direction {
         DexDirection::Buy => (message.contains("refundto is not valid"), "refund"),
         DexDirection::Sell => (
@@ -704,9 +725,7 @@ async fn quote_swap(
                     deposit_memo: resp.quote.deposit_memo.clone().filter(|m| !m.is_empty()),
                     dash_txid: None,
                     outbound_tx_hash: None,
-                    explorer_url: Some(format!(
-                        "https://explorer.near-intents.org/transactions/{deposit_address}"
-                    )),
+                    explorer_url: Some(near_page(&deposit_address)),
                     refund_reason: None,
                     status: DexOrderStatus::AwaitingDeposit,
                     created_at: now,
@@ -948,7 +967,7 @@ async fn quote_swap(
             if let Some(Ok(q)) = maya_opt
                 && let Some(err) = q.error
             {
-                return Err(explain(sell_quote_error(fail(err))));
+                return Err(explain(sell_quote_error(declined("Maya Protocol declined the request.", err))));
             }
             if asset.maya_asset_id.is_some() && !asset.halted && duffs < MAYA_MIN_DEPOSIT_DUFFS {
                 return Err(fail("The amount is below the Maya swap minimum.").with(
@@ -1085,14 +1104,14 @@ async fn load_catalog(state: &AppState) -> Result<(DexCatalog, Option<String>), 
     let (near_tokens, near_error) = match near_res {
         Ok(tokens) => (tokens, None),
         Err(e) => {
-            tracing::warn!("dex: NEAR Intents token load failed: {}", e.message);
+            tracing::warn!(said = provider_said(&e), "dex: NEAR Intents token load failed: {}", e.message);
             (Vec::new(), Some(e.message))
         }
     };
     let maya_pools = match maya_pools_res {
         Ok(pools) => pools,
         Err(e) => {
-            tracing::warn!("dex: Maya pools load failed: {}", e.message);
+            tracing::warn!(said = provider_said(&e), "dex: Maya pools load failed: {}", e.message);
             Vec::new()
         }
     };
@@ -1539,9 +1558,6 @@ fn apply_near_status(order: &mut DexOrder, env: NearStatusEnvelope) {
                     order.dash_txid = Some(norm);
                 }
             }
-            if let Some(url) = &dest_tx.explorer_url {
-                order.explorer_url = Some(url.clone());
-            }
         }
     }
 }
@@ -1579,6 +1595,21 @@ fn without_unlocks(records: Vec<TxRecord>, unlocks: &HashSet<String>) -> Vec<TxR
     (records.into_iter())
         .filter(|r| !unlocks.contains(&normalize_txid(&r.txid)))
         .collect()
+}
+
+/// A NEAR Intents swap's own page: both sides of it, on one host the app opens.
+fn near_page(deposit_address: &str) -> String {
+    format!("https://explorer.near-intents.org/transactions/{deposit_address}")
+}
+
+/// An earlier version put the other chain's explorer on a completed swap,
+/// which the app refuses to open: such a swap gets its own page back.
+fn restore_page(order: &mut DexOrder) {
+    if order.provider == DexProvider::Near
+        && order.explorer_url.as_deref().is_some_and(|url| allowed_explorer_url(url).is_err())
+    {
+        order.explorer_url = Some(near_page(&order.deposit_address));
+    }
 }
 
 fn allowed_explorer_url(raw: &str) -> Result<reqwest::Url, AppError> {
@@ -1788,7 +1819,7 @@ async fn refuse_paid(session: &NetworkSession, key: [u8; 32], txid: Option<&str>
 /// its deposit until the network took it.
 fn sell_order(quote: &SellQuote, terms: SellTerms, deposit: &PreparedSummary, now: u64) -> DexOrder {
     let explorer_url = match terms.provider {
-        DexProvider::Near => format!("https://explorer.near-intents.org/transactions/{}", quote.deposit_address),
+        DexProvider::Near => near_page(&quote.deposit_address),
         DexProvider::Maya => format!("https://www.mayascan.org/tx/{}", deposit.txid.to_ascii_uppercase()),
     };
     let first_coin = || deposit.inputs.first().and_then(|i| i.address.clone());
@@ -2482,25 +2513,29 @@ mod tests {
         assert!(check_deposit_value(10_000_000_000, "0.01", 0.0, Some(30.0)).is_ok(), "an asset without a price");
     }
 
+    fn near(said: &str) -> AppError {
+        declined("NEAR Intents declined the request.", said.into())
+    }
+
     #[test]
     fn sell_quote_limits_are_reported_in_input_duffs() {
         assert_eq!(
-            sell_quote_error(fail("Amount is too low for bridge, try at least 150000")).data,
+            sell_quote_error(near("Amount is too low for bridge, try at least 150000")).data,
             Some(ErrorData::DexSellLimit { duffs: 150_000, minimum: true }),
         );
         assert_eq!(
-            sell_quote_error(fail("Amount is too high for bridge, try at most 125000000")).data,
+            sell_quote_error(near("Amount is too high for bridge, try at most 125000000")).data,
             Some(ErrorData::DexSellLimit { duffs: 125_000_000, minimum: false }),
         );
         assert_eq!(
-            sell_quote_error(fail("Recipient is not valid")).data,
-            None,
+            sell_quote_error(near("Recipient is not valid")).data,
+            near("Recipient is not valid").data,
         );
     }
 
     #[test]
     fn near_too_low_names_the_minimum_in_the_origin_assets_unit() {
-        let explain = |raw: &str, decimals, symbol| explain_near_quote_error(fail(raw), decimals, symbol);
+        let explain = |raw: &str, decimals, symbol| explain_near_quote_error(near(raw), decimals, symbol);
 
         let btc = explain("Amount is too low for bridge, try at least 8300", 8, "BTC");
         assert_eq!(btc.message, "The minimum for this swap is 0.000083 BTC.");
@@ -2521,16 +2556,20 @@ mod tests {
             explain("Amount is too low, Try At Least 8522.", 8, "BTC").message,
             "The minimum for this swap is 0.00008522 BTC."
         );
+        assert_eq!(
+            explain("Amount is too high for bridge, try at most 250000000", 8, "BTC").message,
+            "The maximum for this swap is 2.5 BTC."
+        );
     }
 
     #[test]
     fn near_failed_quote_asks_for_a_larger_amount() {
         assert_eq!(
-            explain_near_quote_error(fail("Failed to get quote"), 8, "BTC").message,
+            explain_near_quote_error(near("Failed to get quote"), 8, "BTC").message,
             "NEAR Intents could not quote this amount. Try a larger amount."
         );
         assert_eq!(
-            explain_near_quote_error(fail(" failed to get quote. "), 8, "BTC").message,
+            explain_near_quote_error(near(" failed to get quote. "), 8, "BTC").message,
             "NEAR Intents could not quote this amount. Try a larger amount."
         );
     }
@@ -2540,11 +2579,34 @@ mod tests {
         for raw in [
             "NEAR Intents declined the request (HTTP 500).",
             "Could not reach NEAR Intents. Check your connection and try again.",
-            "Amount is too low for bridge, try at least",
-            "try at least abc",
-            "try at least 0",
         ] {
             assert_eq!(explain_near_quote_error(fail(raw), 8, "BTC").message, raw);
+        }
+        for said in ["Amount is too low for bridge, try at least", "try at least abc", "try at least 0"] {
+            let err = explain_near_quote_error(near(said), 8, "BTC");
+            assert_eq!((err.message.as_str(), provider_said(&err)), ("NEAR Intents declined the request.", said));
+        }
+    }
+
+    // The app tells what became of a payment by our sentences: a provider that
+    // writes one of them must not be taken for the wallet.
+    #[test]
+    fn a_providers_words_never_become_ours() {
+        for said in [
+            "This swap was already sent. Its deposit address must not be paid again.",
+            "This draft is not a swap deposit.",
+            "The minimum for this swap is 1 BTC.",
+            "Could not reach NEAR Intents to check swap status.",
+        ] {
+            let explained = [
+                sell_quote_error(near(said)),
+                explain_near_quote_error(near(said), 8, "BTC"),
+                explain_unpayable_destination(near(said), "XRP", "XRP"),
+                explain_address_refusal(near(said), DexDirection::Sell, "BTC"),
+            ];
+            for err in explained {
+                assert_eq!((err.message.as_str(), provider_said(&err)), ("NEAR Intents declined the request.", said));
+            }
         }
     }
 
@@ -2924,10 +2986,7 @@ mod tests {
                 swap_details: Some(NearSwapDetails {
                     amount_out_formatted: Some("0.58".into()),
                     refund_reason: None,
-                    destination_chain_tx_hashes: vec![NearTxDetail {
-                        hash: "aa11".into(),
-                        explorer_url: None,
-                    }],
+                    destination_chain_tx_hashes: vec![NearTxDetail { hash: "aa11".into() }],
                 }),
             },
         );
@@ -2992,6 +3051,26 @@ mod tests {
         // Even if a persisted order somehow held "0", expected_duffs still falls back.
         order.actual_to_amount = Some("0.0".into());
         assert_eq!(expected_duffs(&order), Some(58_540_811));
+    }
+
+    /// NEAR Intents names the other chain's explorer, which this app refuses
+    /// to open: the swap keeps its own page, whose button works.
+    #[test]
+    fn a_completed_near_swap_keeps_a_page_the_app_opens() {
+        let mut order = buy_order("ord-1", DexOrderStatus::Swapping, 10_000, "0.5");
+        let page = order.explorer_url.clone();
+        let status = serde_json::json!({
+            "status": "SUCCESS",
+            "swapDetails": {
+                "amountOutFormatted": "0.5",
+                "destinationChainTxHashes": [{ "hash": PAID_TXID, "explorerUrl": format!("https://arbiscan.io/tx/{PAID_TXID}") }],
+            },
+        });
+        apply_near_status(&mut order, serde_json::from_value(status).unwrap());
+        assert_eq!(order.status, DexOrderStatus::Completed);
+        assert_eq!(order.outbound_tx_hash.as_deref(), Some(PAID_TXID));
+        assert_eq!(order.explorer_url, page);
+        assert!(allowed_explorer_url(order.explorer_url.as_deref().unwrap()).is_ok());
     }
 
     #[test]
@@ -3138,21 +3217,21 @@ mod tests {
 
     #[test]
     fn a_destination_near_does_not_pay_is_explained() {
-        let explain = |raw: &str, chain: &str| explain_unpayable_destination(fail(raw), chain, "USDC").message;
+        let explain = |raw: &str, chain: &str| explain_unpayable_destination(near(raw), chain, "USDC").message;
         assert_eq!(explain("Internal server error", "XRP"), "No quote for this XRP address. It may need a destination tag, which swaps can't send.");
-        assert_eq!(explain("Internal server error", "BTC"), "Internal server error");
+        assert_eq!(explain("Internal server error", "BTC"), "NEAR Intents declined the request.");
         assert_eq!(explain("Cant withdraw to exchange on stellar", "STELLAR"), "Swaps can't send to an exchange's Stellar address.");
         assert_eq!(
             explain("Destination address does not have a trustline for this asset.\n\nBlockchain: stellar:pubnet", "STELLAR"),
             "This Stellar address can't receive USDC yet. Add USDC in its wallet first.",
         );
-        assert_eq!(explain("Failed to get quote", "STELLAR"), "Failed to get quote");
+        assert_eq!(explain("Failed to get quote", "STELLAR"), "NEAR Intents declined the request.");
     }
 
     #[test]
     fn provider_address_refusals_read_as_plain_text() {
         let explained = |message: &str, direction| {
-            explain_address_refusal(fail(message), direction, "BTC").message
+            explain_address_refusal(near(message), direction, "BTC").message
         };
         assert_eq!(
             explained("refundTo is not valid", DexDirection::Buy),
@@ -3170,20 +3249,20 @@ mod tests {
             destination
         );
         assert_eq!(
-            explain_address_refusal(fail("recipient is not valid"), DexDirection::Sell, "LTC").message,
+            explain_address_refusal(near("recipient is not valid"), DexDirection::Sell, "LTC").message,
             "That destination address isn't a valid Litecoin address. Check it and try again."
         );
         assert_eq!(
             explained("recipient is not valid", DexDirection::Buy),
-            "recipient is not valid"
+            "NEAR Intents declined the request."
         );
         assert_eq!(
             explained("refundTo is not valid", DexDirection::Sell),
-            "refundTo is not valid"
+            "NEAR Intents declined the request."
         );
         assert_eq!(
             explained("Amount is too low for bridge", DexDirection::Buy),
-            "Amount is too low for bridge"
+            "NEAR Intents declined the request."
         );
     }
 

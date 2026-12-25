@@ -19,7 +19,7 @@ import { Sheet } from "../../components/sheet";
 import { showToast } from "../../components/toast";
 import { chainOf, useDisplay } from "../../format/display";
 import { shortDate } from "../../governance/model";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { useMasternodeOperations, useMasternodes, useMasternodesRefresh, useSharedCapability, useSharedSession, useSharedSessions, useSharedUnreadable } from "../../masternodes/queries";
 import { rowName } from "../../masternodes/model";
 import { handoffRefusedText, togetherOperation } from "../../masternodes/operations";
@@ -62,7 +62,7 @@ import {
   wayOutTxids,
 } from "../../masternodes/shared";
 import { sendErrorText } from "../pay/model";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 import { MoreMenu, Notice, useOneStepPerClick } from "./common";
 import { SharedSetup } from "./SharedSetup";
 
@@ -77,11 +77,10 @@ export interface OpenSession {
 
 export function useSharedText(network: NetworkInfo) {
   const shown = useDisplay(network);
-  const dash = (d: number) => shown.briefLine(d);
-  /** Exact, for what a PIN approves. */
-  const exact = (d: number) => shown.withUnit(d);
+  /** Exact: what these sheets state is approved, compared (`termsDiff`) or paid. */
+  const dash = shown.withUnit;
   const t = useT();
-  return { shown, dash, exact, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
+  return { shown, dash, networkName: network.kind === "devnet" ? network.dirName : t(`network.${network.kind}`) };
 }
 
 const LANDING = ["choose", "terms", "invitation"] as const;
@@ -442,7 +441,7 @@ function DiscardUnreadable({ wallet, network, session, onDone }: { wallet: Walle
 function AbandonSheet({ wallet, network, code, charge, again = false, testId, abandon, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; again?: boolean; testId: string; abandon: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
   const [busy, setBusy] = useState(false);
@@ -488,32 +487,34 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: exact(charge) }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.abandonShare", { amount: dash(charge) }))}>{t(`${P}.abandon.question`, { charge: dash(charge) })}</p>
         {again && <p data-testid={`${testId}-again`}>{t(`${P}.spendBack.again`, { charge: dash(charge) })}</p>}
         <p className="mg-muted">{t(`${P}.abandon.after`)}</p>
         <label className="mg-choice">
           <input type="checkbox" data-testid={`${testId}-understand`} checked={understood} disabled={busy} onChange={(e) => setUnderstood(e.target.checked)} />
           <span className="mg-choice-text">{t(`${P}.abandon.understand`)}</span>
         </label>
-        <CredentialField c={credential} busy={busy} testId={testId} />
-        {ownFirst && (
-          <div className="mg-notice mg-notice-info" role="alert" data-testid={`${testId}-own-first`}>
-            <span>{t(`${P}.abandon.ownFirst`)}</span>
-            <DashButton variant="tintedGray" size="small" data-testid={`${testId}-open-activity`} onClick={() => openActivity()}>
-              {t(`${P}.abandon.openActivity`)}
-            </DashButton>
-          </div>
-        )}
-        <footer className="mg-sheet-footer">
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="medium" data-testid={`${testId}-cancel`} data-autofocus disabled={busy} onClick={onDone}>
-              {t(`${P}.close.cancel`)}
-            </DashButton>
-            <DashButton type="submit" variant="plainRed" size="medium" data-testid={`${testId}-abandon`} disabled={busy || !understood || !credential.ready || wallet.watchOnly}>
-              {t(`${P}.session.abandon`)}
-            </DashButton>
-          </span>
-        </footer>
+        <CredentialFoot c={credential}>
+          <CredentialField c={credential} busy={busy} testId={testId} />
+          {ownFirst && (
+            <div className="mg-notice mg-notice-info" role="alert" data-testid={`${testId}-own-first`}>
+              <span>{t(`${P}.abandon.ownFirst`)}</span>
+              <DashButton variant="tintedGray" size="small" data-testid={`${testId}-open-activity`} onClick={() => openActivity()}>
+                {t(`${P}.abandon.openActivity`)}
+              </DashButton>
+            </div>
+          )}
+          <footer className="mg-sheet-footer">
+            <span className="mg-actions">
+              <DashButton variant="tintedGray" size="medium" data-testid={`${testId}-cancel`} data-autofocus disabled={busy} onClick={onDone}>
+                {t(`${P}.close.cancel`)}
+              </DashButton>
+              <DashButton type="submit" variant="plainRed" size="medium" data-testid={`${testId}-abandon`} disabled={busy || !understood || !credential.ready || wallet.watchOnly}>
+                {t(`${P}.session.abandon`)}
+              </DashButton>
+            </span>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );
@@ -523,7 +524,7 @@ function AbandonSheet({ wallet, network, code, charge, again = false, testId, ab
 function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: { wallet: WalletSummary; network: NetworkInfo; code: string; charge: number; resend: (grant: string) => Promise<unknown>; onDone: () => void }) {
   const t = useT();
   const b = useBackend();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const refresh = useMasternodesRefresh();
   const credential = useCredential(wallet.walletId, t(`${P}.abandon.ask`), null);
   const [busy, setBusy] = useState(false);
@@ -565,18 +566,20 @@ function ResendAbandonSheet({ wallet, network, code, charge, resend, onDone }: {
           void run();
         }}
       >
-        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: exact(charge) }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
-        <CredentialField c={credential} busy={busy} testId={testId} />
-        <footer className="mg-sheet-footer">
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="medium" data-testid={`${testId}-cancel`} data-autofocus disabled={busy} onClick={onDone}>
-              {t(`${P}.close.cancel`)}
-            </DashButton>
-            <DashButton type="submit" variant="filledBlue" size="medium" data-testid={`${testId}-send`} disabled={busy || !credential.ready || wallet.watchOnly}>
-              {t(`${P}.spendBack.sendAgain`)}
-            </DashButton>
-          </span>
-        </footer>
+        <p data-testid={`${testId}-text`} {...summaryMark(t("components.pinStep.sendAgainExact", { amount: dash(charge) }))}>{t(`${P}.spendBack.resendConfirm`, { charge: dash(charge) })}</p>
+        <CredentialFoot c={credential}>
+          <CredentialField c={credential} busy={busy} testId={testId} />
+          <footer className="mg-sheet-footer">
+            <span className="mg-actions">
+              <DashButton variant="tintedGray" size="medium" data-testid={`${testId}-cancel`} data-autofocus disabled={busy} onClick={onDone}>
+                {t(`${P}.close.cancel`)}
+              </DashButton>
+              <DashButton type="submit" variant="filledBlue" size="medium" data-testid={`${testId}-send`} disabled={busy || !credential.ready || wallet.watchOnly}>
+                {t(`${P}.spendBack.sendAgain`)}
+              </DashButton>
+            </span>
+          </footer>
+        </CredentialFoot>
       </form>
     </Sheet>
   );
@@ -611,7 +614,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const b = useBackend();
   const prefs = useUi((s) => s.prefs);
   const refresh = useMasternodesRefresh();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const capability = useSharedCapability(wallet.walletId);
   const query = useSharedSession(wallet.walletId, open.id);
   /** The record a command returned, shown at once; the event re-reads the rest (§3.5). */
@@ -789,6 +792,7 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
   const nodeRow = maintenance && s.proTxHash ? nodes.data?.masternodes.find((r) => r.proTxHash === s.proTxHash) : undefined;
   const actorFee = v.row === "togetherApprove" && s.actorFee !== null ? s.actorFee : null;
   const maintenanceCall = v.primary === "approveMaintenance" || v.primary === "sendMaintenance";
+  const asks = (!offSetup && (v.primary === "lock" || v.primary === "approve")) || maintenanceCall;
   const title = maintenance ? t(`${P}.maintenanceTitle`, { kind: t(`${P}.kind.${s.kind as "key_change" | "dissolve_together"}`), code: s.code }) : t(`${P}.session.title`, { code: s.code });
 
   if (closing && canDiscard(s))
@@ -1124,100 +1128,104 @@ export function SharedSessionSheet({ wallet, network, open, onClose }: { wallet:
             </DashButton>
           </div>
         )}
-        {((!offSetup && (v.primary === "lock" || v.primary === "approve")) || maintenanceCall) && <CredentialField c={credential} busy={busy} testId="sh-credential" />}
-        <p className="form-problem" role="alert" data-testid="sh-error">
-          {error}
-        </p>
-        <footer className="mg-sheet-footer">
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="medium" data-testid="sh-close-button" onClick={close}>
-              {t(`${P}.session.close`)}
-            </DashButton>
-            {moreItems.length > 0 && <MoreMenu testId="sh-more" items={moreItems} />}
-            {canAbandon(s) && v.row !== "abandoning" && (
-              <DashButton variant="plainRed" size="medium" data-testid="sh-abandon-button" disabled={busy || wallet.watchOnly} onClick={() => setAbandoning("first")}>
-                {t(`${P}.session.abandon`)}
+        {/* The reply box stands between a warning and the passphrase: with one to read, a fee to accept or a send that is
+            held, the way to it leads past. */}
+        <CredentialFoot c={credential} asks={asks && sessionWarnings.length + diff.length + importWarnings.length === 0 && !refused && actorFee === null && !handoffHeld}>
+          {asks && <CredentialField c={credential} busy={busy} testId="sh-credential" />}
+          <p className="form-problem" role="alert" data-testid="sh-error">
+            {error}
+          </p>
+          <footer className="mg-sheet-footer">
+            <span className="mg-actions">
+              <DashButton variant="tintedGray" size="medium" data-testid="sh-close-button" onClick={close}>
+                {t(`${P}.session.close`)}
               </DashButton>
-            )}
-          </span>
-          <span
-            className="mg-actions"
-            aria-live="polite"
-            {...summaryMark(
-              v.primary === "lock"
-                ? t("components.pinStep.shared.lock")
-                : v.primary === "approveMaintenance" && approveMaintenanceCap(s, actorFeeAccepted) > 0
-                  ? t("components.pinStep.shared.approveFee", { amount: exact(approveMaintenanceCap(s, actorFeeAccepted)) })
-                  : v.primary === "approve" || v.primary === "approveMaintenance"
-                    ? t("components.pinStep.shared.approve")
-                    : v.primary === "sendMaintenance"
-                      ? t("components.pinStep.shared.sendDissolution")
-                      : "",
-            )}
-          >
-            {v.copy && (
-              <>
-                <DashButton variant="tintedGray" size="medium" data-testid="sh-save" onClick={() => void saveMessage()}>
-                  {t(`${P}.session.saveFile`)}
+              {moreItems.length > 0 && <MoreMenu testId="sh-more" items={moreItems} />}
+              {canAbandon(s) && v.row !== "abandoning" && (
+                <DashButton variant="plainRed" size="medium" data-testid="sh-abandon-button" disabled={busy || wallet.watchOnly} onClick={() => setAbandoning("first")}>
+                  {t(`${P}.session.abandon`)}
                 </DashButton>
-                <DashButton variant="filledBlue" size="medium" data-testid="sh-copy" onClick={() => void copyMessage()}>
-                  {copyLabel(v.row, t)}
+              )}
+            </span>
+            <span
+              className="mg-actions"
+              aria-live="polite"
+              {...summaryMark(
+                v.primary === "lock"
+                  ? t("components.pinStep.shared.lock")
+                  : v.primary === "approveMaintenance" && approveMaintenanceCap(s, actorFeeAccepted) > 0
+                    ? t("components.pinStep.shared.approveFee", { amount: dash(approveMaintenanceCap(s, actorFeeAccepted)) })
+                    : v.primary === "approve" || v.primary === "approveMaintenance"
+                      ? t("components.pinStep.shared.approve")
+                      : v.primary === "sendMaintenance"
+                        ? t("components.pinStep.shared.sendDissolution")
+                        : "",
+              )}
+            >
+              {v.copy && (
+                <>
+                  <DashButton variant="tintedGray" size="medium" data-testid="sh-save" onClick={() => void saveMessage()}>
+                    {t(`${P}.session.saveFile`)}
+                  </DashButton>
+                  <DashButton variant="filledBlue" size="medium" data-testid="sh-copy" onClick={() => void copyMessage()}>
+                    {copyLabel(v.row, t)}
+                  </DashButton>
+                </>
+              )}
+              {v.primary === "join" && (
+                <DashButton
+                  variant="filledBlue"
+                  size="medium"
+                  data-testid="sh-join-button"
+                  aria-describedby={setupDescribed}
+                  why={offSetup ? null : v24Waits}
+                  disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null}
+                  onClick={() => void act(() => b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward: { kind: "refund" } }))}
+                >
+                  {t(`${P}.row.joinButton`, { amount: dash(joinRow?.amount ?? 0) })}
                 </DashButton>
-              </>
-            )}
-            {v.primary === "join" && (
-              <DashButton
-                variant="filledBlue"
-                size="medium"
-                data-testid="sh-join-button"
-                aria-describedby={setupDescribed}
-                why={offSetup ? null : v24Waits}
-                disabled={busy || wallet.watchOnly || !!offSetup || !!v24Waits || joinShare === null}
-                onClick={() => void act(() => b.mnSharedJoin(wallet.walletId, s.id, { shareIndex: joinShare, reward: { kind: "refund" } }))}
-              >
-                {t(`${P}.row.joinButton`, { amount: dash(joinRow?.amount ?? 0) })}
-              </DashButton>
-            )}
-            {v.primary === "lock" && (
-              <DashButton variant="filledBlue" size="medium" data-testid="sh-lock" aria-describedby={setupDescribed} disabled={busy || !!offSetup || !credential.ready || wallet.watchOnly} onClick={() => void signConsent((g) => b.mnSharedLock(wallet.walletId, s.id, s.revision, g))}>
-                {t(`${P}.row.lockButton`)}
-              </DashButton>
-            )}
-            {v.primary === "approve" && (
-              <DashButton
-                variant="filledBlue"
-                size="medium"
-                data-testid="sh-approve"
-                aria-describedby={setupDescribed}
-                disabled={busy || !!offSetup || !credential.ready || wallet.watchOnly || !s.consentHash}
-                onClick={() => void signConsent((g) => b.mnSharedApprove(wallet.walletId, s.id, s.consentHash!, g))}
-              >
-                {t(`${P}.row.approveButton`)}
-              </DashButton>
-            )}
-            {v.primary === "approveMaintenance" && (
-              <DashButton
-                variant="filledBlue"
-                size="medium"
-                data-testid="sh-approve-maintenance"
-                disabled={busy || !credential.ready || wallet.watchOnly || (actorFee !== null && !actorFeeAccepted)}
-                onClick={() => void approveMaintenance()}
-              >
-                {t(`${P}.row.approveButton`)}
-              </DashButton>
-            )}
-            {v.primary === "sendMaintenance" && (
-              <DashButton variant="filledBlue" size="medium" data-testid="sh-send-maintenance" disabled={busy || handoffHeld || !credential.ready || wallet.watchOnly} onClick={() => void sendMaintenance()}>
-                {t(`${P}.row.togetherSendButton`)}
-              </DashButton>
-            )}
-            {offered && (
-              <DashButton variant={offered === "resend" ? "tintedGray" : "filledBlue"} size="medium" data-testid={`sh-${offered}`} disabled={busy || handoffHeld} onClick={() => setConfirming(offered)}>
-                {t(SEND_LABEL[offered])}
-              </DashButton>
-            )}
-          </span>
-        </footer>
+              )}
+              {v.primary === "lock" && (
+                <DashButton variant="filledBlue" size="medium" data-testid="sh-lock" aria-describedby={setupDescribed} disabled={busy || !!offSetup || !credential.ready || wallet.watchOnly} onClick={() => void signConsent((g) => b.mnSharedLock(wallet.walletId, s.id, s.revision, g))}>
+                  {t(`${P}.row.lockButton`)}
+                </DashButton>
+              )}
+              {v.primary === "approve" && (
+                <DashButton
+                  variant="filledBlue"
+                  size="medium"
+                  data-testid="sh-approve"
+                  aria-describedby={setupDescribed}
+                  disabled={busy || !!offSetup || !credential.ready || wallet.watchOnly || !s.consentHash}
+                  onClick={() => void signConsent((g) => b.mnSharedApprove(wallet.walletId, s.id, s.consentHash!, g))}
+                >
+                  {t(`${P}.row.approveButton`)}
+                </DashButton>
+              )}
+              {v.primary === "approveMaintenance" && (
+                <DashButton
+                  variant="filledBlue"
+                  size="medium"
+                  data-testid="sh-approve-maintenance"
+                  disabled={busy || !credential.ready || wallet.watchOnly || (actorFee !== null && !actorFeeAccepted)}
+                  onClick={() => void approveMaintenance()}
+                >
+                  {t(`${P}.row.approveButton`)}
+                </DashButton>
+              )}
+              {v.primary === "sendMaintenance" && (
+                <DashButton variant="filledBlue" size="medium" data-testid="sh-send-maintenance" disabled={busy || handoffHeld || !credential.ready || wallet.watchOnly} onClick={() => void sendMaintenance()}>
+                  {t(`${P}.row.togetherSendButton`)}
+                </DashButton>
+              )}
+              {offered && (
+                <DashButton variant={offered === "resend" ? "tintedGray" : "filledBlue"} size="medium" data-testid={`sh-${offered}`} disabled={busy || handoffHeld} onClick={() => setConfirming(offered)}>
+                  {t(SEND_LABEL[offered])}
+                </DashButton>
+              )}
+            </span>
+          </footer>
+        </CredentialFoot>
       </div>
     </Sheet>
   );
@@ -1347,7 +1355,7 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   const t = useT();
   const b = useBackend();
   const refresh = useMasternodesRefresh();
-  const { dash, exact, networkName } = useSharedText(network);
+  const { dash, networkName } = useSharedText(network);
   const cap = grantCap(action, s) ?? 0;
   const ask = t(action === "sign" ? `${P}.row.signAsk` : `${P}.row.sendAsk`);
   // A grant of a share's whole debit always asks on an encrypted vault: the signing window never covers it.
@@ -1393,32 +1401,34 @@ function SendConfirm({ wallet, network, session: s, action, held, onDone }: { wa
   return (
     <Sheet title={t(SEND_LABEL[action])} width="small" testId={`sh-${action}-confirm`} onClose={() => (!busy || (credential.stepOpen && !credential.answering)) && onDone(null)}>
       <div className="mg-sheet-body form-stack mg-step">
-        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: exact(cap) }))}>{text}</p>
+        <p data-testid={`sh-${action}-text`} {...summaryMark(t(`components.pinStep.shared.${action}`, { amount: dash(cap) }))}>{text}</p>
         {funding && (
           <p className="mg-muted" data-testid={`sh-${action}-funding`}>
             {funding}
           </p>
         )}
         {credential.prompt === "passphrase" && <p className="mg-muted mg-small">{ask}</p>}
-        <CredentialField c={credential} busy={busy} testId={`sh-${action}-credential`} />
-        {held && (
-          <p className="mg-muted mg-small" data-testid={`sh-${action}-spv-stopped`}>
-            {t(`${P}.row.spvStopped`)}
+        <CredentialFoot c={credential}>
+          <CredentialField c={credential} busy={busy} testId={`sh-${action}-credential`} />
+          {held && (
+            <p className="mg-muted mg-small" data-testid={`sh-${action}-spv-stopped`}>
+              {t(`${P}.row.spvStopped`)}
+            </p>
+          )}
+          <p className="form-problem" role="alert" data-testid={`sh-${action}-error`}>
+            {error}
           </p>
-        )}
-        <p className="form-problem" role="alert" data-testid={`sh-${action}-error`}>
-          {error}
-        </p>
-        <footer className="mg-sheet-footer">
-          <span className="mg-actions">
-            <DashButton variant="tintedGray" size="medium" data-testid={`sh-${action}-cancel`} disabled={busy} onClick={() => onDone(null)}>
-              {t(`${P}.close.cancel`)}
-            </DashButton>
-            <DashButton variant="filledBlue" size="medium" data-testid={`sh-${action}-go`} disabled={busy || held || !credential.ready || credential.waitSecs > 0} onClick={() => void run()}>
-              {t(SEND_LABEL[action])}
-            </DashButton>
-          </span>
-        </footer>
+          <footer className="mg-sheet-footer">
+            <span className="mg-actions">
+              <DashButton variant="tintedGray" size="medium" data-testid={`sh-${action}-cancel`} disabled={busy} onClick={() => onDone(null)}>
+                {t(`${P}.close.cancel`)}
+              </DashButton>
+              <DashButton variant="filledBlue" size="medium" data-testid={`sh-${action}-go`} disabled={busy || held || !credential.ready || credential.waitSecs > 0} onClick={() => void run()}>
+                {t(SEND_LABEL[action])}
+              </DashButton>
+            </span>
+          </footer>
+        </CredentialFoot>
       </div>
     </Sheet>
   );
@@ -1442,7 +1452,7 @@ function FeeSheet({ wallet, network, session, onDone }: { wallet: WalletSummary;
           <label htmlFor={id}>{t(`${P}.feeSheet.label`)}</label>
           <input id={id} inputMode="numeric" data-testid="sh-fee-input" value={fee} onChange={(e) => setFee(e.target.value)} />
           {typed !== null && <span className="mg-field-help" data-testid="sh-fee-dash">{dash(typed)}</span>}
-          {duffs === null && <span className="mg-field-help">{t(`${P}.feeSheet.range`, { max: MAX_SHARED_FEE.toLocaleString(), maxDash: dash(MAX_SHARED_FEE) })}</span>}
+          {duffs === null && <span className="mg-field-help">{t(`${P}.feeSheet.range`, { max: MAX_SHARED_FEE.toLocaleString(formatLocale(undefined)), maxDash: dash(MAX_SHARED_FEE) })}</span>}
         </div>
         <p className="form-problem" role="alert">
           {error}

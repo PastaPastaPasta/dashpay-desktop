@@ -70,8 +70,9 @@ export interface AddContactIntent {
 export type Protection = "off" | "pending" | "on" | "failed" | "unavailable";
 
 /** `recoveryPhrase`: Show Recovery Phrase (U-02 D13); `unlock`: the full unlock from mixing only (D12);
- * `lostPin`: a new PIN for the open wallet whose key the phone lost. */
-export type Dialog = "openUri" | "lostPin" | "about" | "recoveryPhrase" | "unlock" | "savedLinks" | "sync" | "mnKeys";
+ * `lostPin`: a new PIN for the open wallet whose key the phone lost.
+ * `unsent`: a payment whose page went before it could say it was not sent (screens/pay/unsent.ts). */
+export type Dialog = "openUri" | "lostPin" | "unsent" | "about" | "recoveryPhrase" | "unlock" | "savedLinks" | "sync" | "mnKeys";
 
 /** Activity's filter from Masternodes (MG-10 §1.9): one node's payout txids, or coinbase income. */
 export type ActivityFilter = { kind: "txids"; title: string; txids: string[] } | { kind: "generated" };
@@ -110,6 +111,8 @@ export interface UiState {
    * the clipboard. The tab takes it once. */
   psbtPrefill: { psbt: string; copied: boolean } | null;
   settingsTab: SettingsTab;
+  /** Counts what sent someone to Settings ▸ Backups for the open wallet: a wallet picked there before gives way. */
+  backupsAsked: number;
   /** The card (its test id) Settings opens at, as a search result asks; Settings clears it once there. */
   settingsFocus: string | null;
   /** The Spend & buy tab a link to one product asks for (the money sheet, a shortcut); the page takes it once. */
@@ -147,6 +150,8 @@ export interface UiState {
   /** Forgot passphrase is open (U-02 D11). Not a dialog: it starts on the lock screen and
    * stays open after the recovery unlocks the vault, to say what happened. */
   forgotPassphrase: boolean;
+  /** The lock screen's sheet for a wallet whose key the phone lost and that has no recovery phrase. */
+  startOver: boolean;
   /** Settings ▸ Wipe is open: onboarding stays closed while the wipe runs and while its sheet
    * reports a stop, so a vault that could not be deleted is said, not covered (U-04 D33). */
   wiping: boolean;
@@ -236,6 +241,7 @@ let state: UiState = {
   toolsTab: "information",
   psbtPrefill: null,
   settingsTab: "general",
+  backupsAsked: 0,
   settingsFocus: null,
   exploreTab: null,
   exploreShown: "spend",
@@ -253,6 +259,7 @@ let state: UiState = {
   mnKeysRole: null,
   onboarding: false,
   forgotPassphrase: false,
+  startOver: false,
   wiping: false,
   switching: null,
   switchRefusal: null,
@@ -387,16 +394,20 @@ export function CaptureGuard() {
   return null;
 }
 
+/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
+const CAPTURE_MASK = "capture-mask";
+
 /** The guard of a field whose text can itself be a secret, shown in the clear: a link that carries a key,
- * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one;
- * iOS masks it while the screen is captured (`CAPTURE_MASK`). */
-export function useClearTextGuard(holds: boolean) {
+ * a command's passphrase. A computer's window is kept out of captures too, while the field `holds` one.
+ * Returns the field's class: the text is drawn as dots until the shell says that the window is protected,
+ * and for good where it can't be asked now; an OS that has no such protection shows it. iOS covers no
+ * window for it: there the class masks the field while the screen is captured. */
+export function useClearTextGuard(holds: boolean): string {
   const { os } = device.info;
   useCounted("guards", os === "android" || (holds && os !== "ios"));
+  const settled = useUi((s) => s.guards > 0 && (s.protection === "on" || s.protection === "unavailable"));
+  return holds && os !== "ios" && !settled ? `${CAPTURE_MASK} is-exposed` : CAPTURE_MASK;
 }
-
-/** The class of a field iOS masks while the screen is captured (styles/pin.css). */
-export const CAPTURE_MASK = "capture-mask";
 
 const isCaptured = () => document.documentElement.hasAttribute("data-captured");
 const onCaptured = (changed: () => void) => {

@@ -4,7 +4,7 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, OutPoint, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
+import type { AppError, OutPoint, PurchaseIntent, PurchaseMove, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES, withoutPrivateDetails } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS, SWEEP_MAX_INPUTS } from "./coinjoin";
@@ -62,6 +62,8 @@ export interface ShieldedWorld {
   scan?: ShieldedScanProgress;
   /** The last pass failed. */
   lastPassFailed?: boolean;
+  /** The quote of a registration paid from Shielded fails. */
+  quoteFails?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */
@@ -130,6 +132,9 @@ export interface ShieldedWorld {
   /** A payment authorised now signs with a lease's own key, whatever the vault's state: a move plans at most
    * `MAX_TRANSITIONS_OWN_KEY` transitions (`ceilingOf`). */
   ownKey?: boolean;
+  /** The withdrawals made for a gift card payment (the engine's `shielded-purchase:` links), by activity row;
+   * `arrived` once the Dash wallet can spend what it brought. */
+  purchases?: (PurchaseIntent & { activity: string; brings: number; arrived?: boolean })[];
   /** Every quote of a move out of the pool is refused so, as the engine refuses one (its code and data). */
   quoteRefusal?: { code: string; data?: unknown };
 }
@@ -143,6 +148,8 @@ export interface FixtureMove {
   /** `source`: the account a transition's notes are of, 0 or the tip account (1). */
   steps: { credits: string; fee: string; taken: string[]; done: boolean; activity?: string; source?: number }[];
   dismissed: boolean;
+  /** The gift card payment it is made for. */
+  purchase?: PurchaseIntent | null;
   /** A transition's notes were spent elsewhere: no more run. */
   blocked?: boolean;
   /** A note received since takes the next transition's notes' place: a finish would refuse. */
@@ -258,6 +265,12 @@ function spendGrant(ctx: Ctx, walletId: string, grant: string, needed: bigint) {
 
 function addRow(s: ShieldedWorld, row: Omit<ShieldedActivity, "id" | "createdAt" | "blockHeight">) {
   s.activity = [{ ...row, id: `sh-${s.activity.length + 1}`, createdAt: NOW, blockHeight: row.status === "confirmed" ? 1_200_200 : null }, ...s.activity];
+}
+
+/** Links the withdrawals added since `s` had `rows` rows to `purchase`, as the engine's dispatch hook does. */
+function linkPurchase(s: ShieldedWorld, purchase: PurchaseIntent | null | undefined, rows: number) {
+  const made = s.activity.slice(0, s.activity.length - rows).filter((a) => a.kind === "withdrawal");
+  if (purchase) s.purchases = [...(s.purchases ?? []), ...made.map((a) => ({ ...purchase, activity: a.id, brings: Number(BigInt(a.credits) / CREDITS_PER_DUFF) }))];
 }
 
 const grantFor = (credits: bigint) => ({ maxDuffs: 0, maxCredits: String(credits) });
@@ -1048,12 +1061,14 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const rest = kind === "send" ? 0n : wholeAcross(sources, flat, Number.MAX_SAFE_INTEGER, min, cap).credits - whole.credits;
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, rest: String(rest), spendable: ledgerBalance(s) };
   },
-  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {
+  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId, purchase }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purchase?: PurchaseIntent | null }, ctx: Ctx): ShieldedMoveOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_move");
+    const rows = ctx.world.pending.shielded!.activity.length;
     const { quote, steps } = moveQuote(ctx, walletId, to, credits, "shielded_move");
     if (!steps) {
       const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId };
       const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
+      linkPurchase(ctx.world.pending.shielded!, purchase, rows);
       const done = o.state === "done";
       return {
         view: { id: null, to, address: o.to, credits, feeCredits: quote.feeCredits, movedCredits: done ? credits : "0", leftCredits: "0", remainingCredits: "0", expectedDuffs: quote.expectedDuffs, transitions: 1, doneTransitions: done ? 1 : 0, state: done ? "done" : "pending", createdAt: NOW, steps: [credits], activities: [], canFinish: false, resolving: false },
@@ -1071,7 +1086,21 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const address = to === "core" ? HANDLERS.current_receive_address!({ walletId }, ctx).address : ctx.world.pending.platform!.receive.address;
     const m: FixtureMove = { id: `move${(s.moves?.length ?? 0) + 1}`, to, address, createdAt: NOW, steps: steps.map((st) => ({ credits: String(st.credits), fee: String(st.fee), taken: st.taken.map(String), done: false, ...(st.source ? { source: st.source } : {}) })), dismissed: false };
     s.moves = [...(s.moves ?? []), m];
-    return moveOutcome(s, m, runMove(ctx, walletId, s, m));
+    m.purchase = purchase;
+    const stopped = runMove(ctx, walletId, s, m);
+    linkPurchase(s, purchase, rows);
+    return moveOutcome(s, m, stopped);
+  },
+  purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): PurchaseMove[] => {
+    const s = shieldedOf(ctx, walletId, "purchase_moves");
+    return (s.purchases ?? [])
+      .filter((p) => p.provider === provider && p.order === order && s.activity.some((a) => a.id === p.activity && a.status !== "failed"))
+      .map((p) => ({ duffs: p.duffs, brings: p.brings, arriving: !p.arrived }));
+  },
+  stop_purchase_moves: ({ walletId, provider, order }: { walletId: string; provider: string; order: string }, ctx: Ctx): null => {
+    const s = shieldedOf(ctx, walletId, "stop_purchase_moves");
+    for (const m of s.moves ?? []) if (m.purchase?.provider === provider && m.purchase.order === order) m.dismissed = true;
+    return null;
   },
   shielded_move_finish: ({ walletId, id, grant }: { walletId: string; id: string; grant: string }, ctx: Ctx): ShieldedMoveOutcome => {
     refuseSpendsOff(ctx, walletId, "shielded_move_finish");
@@ -1079,7 +1108,10 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const view = moveView(s, m);
     if (view.state !== "unfinished") return moveOutcome(s, m, null);
     spendGrant(ctx, walletId, grant, BigInt(view.remainingCredits));
-    return moveOutcome(s, m, runMove(ctx, walletId, s, m));
+    const rows = s.activity.length;
+    const stopped = runMove(ctx, walletId, s, m);
+    linkPurchase(s, m.purchase, rows);
+    return moveOutcome(s, m, stopped);
   },
   shielded_move_dismiss: ({ walletId, id }: { walletId: string; id: string }, ctx: Ctx): ShieldedMoveView => {
     const { s, m } = fixtureMove(ctx, walletId, id, "shielded_move_dismiss");

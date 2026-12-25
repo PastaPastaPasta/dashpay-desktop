@@ -1,23 +1,15 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { companyMessage } from "../../api/errorText";
 import { useEffect, useRef, useState } from "react";
-import { isAppError, type Backend } from "../../api/backend";
+import { type Backend } from "../../api/backend";
 import type { BitrefillAccount, CardsRelayAccount, CtxAccount, GiftAccount, GiftStoredAccount } from "../../api/generated/types";
-import { flushSync } from "react-dom";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
-import { SelectMenu } from "../../components/SelectMenu";
 import { useT } from "../../i18n";
 import { FormField } from "../pay/form";
 
-const US_STATE_CHOICES = "AL AK AZ AR CA CO CT DE DC FL GA HI ID IL IN IA KS KY LA ME MD MA MI MN MS MO MT NE NV NH NJ NM NY NC ND OH OK OR PA RI SC SD TN TX UT VT VA WA WV WI WY"
-  .split(" ")
-  .map((state) => ({ value: state, label: state }));
-
 /** Providers the user explicitly signed out of during this app session, so auto-resume respects sign-out. */
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 export function PiggyAccountPanel({
   walletId,
@@ -40,8 +32,6 @@ export function PiggyAccountPanel({
   const [error, setError] = useState<string | null>(null);
   const [another, setAnother] = useState(false);
   const [terms, setTerms] = useState(false);
-  const [usState, setUsState] = useState("");
-  const [missingState, setMissingState] = useState(false);
   const working = useRef(false);
 
   async function run(action: () => Promise<GiftAccount>, explicitSignOut = false) {
@@ -64,7 +54,7 @@ export function PiggyAccountPanel({
         onSignedIn?.();
       }
     } catch (e) {
-      setError(problem(e, t("giftCards.providerError")));
+      setError(companyMessage(e, t("giftCards.providerError")));
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
@@ -132,20 +122,8 @@ export function PiggyAccountPanel({
           className="form-stack"
           onSubmit={(e) => {
             e.preventDefault();
-            // The state is a menu, not a field the form's own check reaches.
-            const form = e.currentTarget;
-            // Drawn before focus moves, so the menu is read out with its error.
-            flushSync(() => setMissingState(!usState));
-            if (!usState) return void form.querySelector<HTMLElement>('[data-testid="gift-state"]')?.focus();
-            const fields = new FormData(e.currentTarget);
-            const read = (name: string) => fields.get(name)?.toString() ?? "";
-            void run(() =>
-              b.giftCardSignup(
-                walletId,
-                { firstName: read("firstName"), lastName: read("lastName"), email: read("email"), state: read("state") },
-                terms,
-              ),
-            );
+            const email = new FormData(e.currentTarget).get("email")?.toString() ?? "";
+            void run(() => b.giftCardSignup(walletId, email, terms));
           }}
         >
           <h3>{compact ? t("giftCards.signInToComplete", { provider: t("giftCards.piggyName") }) : t("giftCards.provider")}</h3>
@@ -168,45 +146,16 @@ export function PiggyAccountPanel({
             </div>
           )}
           <p className="field-hint">{t("giftCards.disclosure")}</p>
-          <div className="gift-fields-grid">
-            <FormField label={t("giftCards.firstName")}>
-              {(p) => <input {...p} name="firstName" required maxLength={80} autoComplete="given-name" />}
-            </FormField>
-            <FormField label={t("giftCards.lastName")}>
-              {(p) => <input {...p} name="lastName" required maxLength={80} autoComplete="family-name" />}
-            </FormField>
-            <FormField label={t("giftCards.email")}>
-              {(p) => <input {...p} name="email" type="email" required maxLength={254} autoComplete="email" />}
-            </FormField>
-            <FormField label={t("giftCards.state")} error={missingState ? t("giftCards.chooseState") : null}>
-              {(p) => (
-                <>
-                  <SelectMenu
-                    id={p.id}
-                    label={t("giftCards.state")}
-                    value={usState}
-                    options={US_STATE_CHOICES}
-                    onChange={(state) => {
-                      setUsState(state);
-                      setMissingState(false);
-                    }}
-                    placeholder={t("giftCards.chooseState")}
-                    testId="gift-state"
-                    describedBy={p["aria-describedby"]}
-                    invalid={missingState}
-                  />
-                  <input type="hidden" name="state" value={usState} />
-                </>
-              )}
-            </FormField>
-          </div>
+          <FormField label={t("giftCards.email")}>
+            {(p) => <input {...p} name="email" type="email" required maxLength={254} autoComplete="email" />}
+          </FormField>
           <div className="gift-terms">
             <DashButton
               variant="plainBlue"
               size="small"
               disabled={busy}
               onClick={() => {
-                void b.giftCardOpenTerms().catch((e: unknown) => setError(problem(e, t("giftCards.providerError"))));
+                void b.giftCardOpenTerms().catch((e: unknown) => setError(companyMessage(e, t("giftCards.providerError"))));
               }}
             >
               {t("giftCards.readTerms")}
@@ -306,7 +255,7 @@ function EmailCodeAccountPanel({
         onSignedIn?.();
       }
     } catch (e) {
-      setError(problem(e, t(`giftCards.${provider}.providerError`)));
+      setError(companyMessage(e, t(`giftCards.${provider}.providerError`)));
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
@@ -383,7 +332,7 @@ function EmailCodeAccountPanel({
               await calls.login(email);
               setLoginEmail(email);
             } catch (err) {
-              setError(problem(err, t(`giftCards.${provider}.providerError`)));
+              setError(companyMessage(err, t(`giftCards.${provider}.providerError`)));
             } finally {
               working.current = false;
               setBusy(false);
@@ -441,7 +390,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       if (next.kind === "signedIn") onSignedIn?.();
     } catch (e) {
       if (!cancelledRef.current) {
-        setError(problem(e, t("giftCards.bitrefill.providerError")));
+        setError(companyMessage(e, t("giftCards.bitrefill.providerError")));
       }
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
@@ -468,7 +417,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       client.setQueryData(accountKey, next);
       void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
     } catch (e) {
-      setError(problem(e, t("giftCards.bitrefill.providerError")));
+      setError(companyMessage(e, t("giftCards.bitrefill.providerError")));
     } finally {
       working.current = false;
       setBusy(false);

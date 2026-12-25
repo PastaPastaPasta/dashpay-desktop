@@ -84,7 +84,10 @@ pub fn run() {
         shell.set_native(Arc::new(phone));
         super::notices::follow_discreet(&shell);
         let loaded = handle.clone();
-        shell.on_page_loaded(Box::new(move || page_loaded(&loaded)));
+        shell.on_page_loaded(Box::new(move || {
+            page_loaded(&loaded);
+            show_awake();
+        }));
     }
     if let Err(e) = handle
         .dw_device()
@@ -96,8 +99,12 @@ pub fn run() {
     notification_taps(&handle);
     presence(&handle);
     // What an earlier run handed the share sheet (an export) goes now that
-    // no receiving app can still be reading it.
+    // no receiving app can still be reading it, and so does its copy of a
+    // file the user picked.
     forget_shared(&handle);
+    if let Some(picked) = picked_dir() {
+        crate::api::files::forget_picks(&picked);
+    }
     app.run(|handle, event| match event {
         RunEvent::Ready => {
             // Device-protected wallets (docs/design/MOBILE-UNLOCK.md). Only now: the
@@ -251,10 +258,18 @@ fn suspended(app: &AppHandle<Wry>) {
     // Never skipped for a command holding the session slot.
     if let Some(state) = app.try_state::<AppState>() {
         super::vault_lock::window_after_pause(&state, PRESENCE_EVENTS.load(Ordering::SeqCst));
+        // The OS may end the app from here on without another word.
+        if let Some(session) = state.session_for_lock() {
+            session.keep_rescan_progress();
+        }
     }
     // A `front` with nothing stamped after this pause means lost events: it
     // locks ([`away::Absence::returned`]).
     absence().1.paused();
+    // A late `Resumed` may have undone a newer `away`: this comes after it.
+    if in_background() {
+        pace(app, false);
+    }
     // iOS sends `Suspended` for a Face ID prompt or a system alert as well:
     // there the plugin's presence events tell leaving apart ([`presence`]).
     if !PRESENCE_EVENTS.load(Ordering::SeqCst) {
@@ -272,8 +287,28 @@ fn went_away(app: &AppHandle<Wry>) {
     }
     let at = reading();
     let event = note(|a| a.away(at));
+    // After it is noted: a late `Resumed` is undone only while away.
+    pace(app, false);
     send_absent(app, super::Presence::Away);
     keep_time(app, event);
+}
+
+/// Tells the engine whether the app is on screen: away from it, the Platform
+/// loops run at their slower pace and an unanswered DashPay start rests
+/// (DASHPAY §3.2 "Cadence"). Here, where the event arrives, so that the
+/// events' order holds.
+fn pace(app: &AppHandle<Wry>, window_visible: bool) {
+    let state = app.try_state::<AppState>();
+    let Some(session) = state.and_then(|state| state.session_for_lock()) else {
+        return;
+    };
+    let cadence = dw_engine::PlatformCadence {
+        window_visible,
+        ..Default::default()
+    };
+    if let Err(e) = session.set_platform_cadence(cadence) {
+        eprintln!("dw-lifecycle: the engine was not told of the change: {e}");
+    }
 }
 
 /// Something covers the app: a system surface (iOS `covered`; Android a
@@ -350,6 +385,8 @@ static PRESENCE_EVENTS: AtomicBool = AtomicBool::new(false);
 fn resumed(app: &AppHandle<Wry>) {
     eprintln!("dw-lifecycle: resumed");
     FRONT_GENERATION.fetch_add(1, Ordering::SeqCst);
+    // Also here: a missing `front` must not leave the engine at its slow pace.
+    pace(app, true);
     // Back from the share sheet or the app a file was shared to: it has had
     // the file.
     forget_shared_if_staying(app);
@@ -388,6 +425,7 @@ fn returned(app: &AppHandle<Wry>) {
     if back.end_window {
         end_window(app);
     }
+    pace(app, true);
     let app = app.clone();
     tauri::async_runtime::spawn(async move {
         locks()
@@ -443,6 +481,83 @@ pub(crate) fn page_loaded(app: &AppHandle<Wry>) {
 /// [`page_loaded`] repeats the last one; only [`send_front`] takes one, so
 /// nothing reaches `front` past the check.
 struct Decided(());
+
+/// Whether the screen is kept on ([`super::awake`]). Held for a moment only:
+/// the engine's event thread takes it.
+fn keeper() -> std::sync::MutexGuard<'static, super::awake::Keeper> {
+    static KEEPER: std::sync::Mutex<super::awake::Keeper> =
+        std::sync::Mutex::new(super::awake::Keeper::new());
+    KEEPER.lock().unwrap_or_else(|e| e.into_inner())
+}
+
+/// Copied out, so nothing that waits holds the keeper.
+fn awake() -> bool {
+    keeper().on()
+}
+
+fn send_awake(app: &AppHandle<Wry>, on: bool) {
+    if let Some(shell) = super::shell(app) {
+        shell.send(super::ShellEvent::Awake { on });
+    }
+}
+
+/// Changes the keeper, and shows it if that changes the screen.
+fn change_keeper(change: impl FnOnce(&mut super::awake::Keeper)) {
+    let changed = {
+        let mut keeper = keeper();
+        let was = keeper.on();
+        change(&mut keeper);
+        was != keeper.on()
+    };
+    if changed {
+        show_awake();
+    }
+}
+
+/// Keeps the screen on while a long catch-up runs. Called on the engine's
+/// event thread.
+pub(crate) fn follow_sync(event: &crate::bridge::AppEvent) {
+    let (mut quiet, mut asks) = (None, None);
+    change_keeper(|keeper| {
+        quiet = keeper.hear(event);
+        asks = keeper.asks(Instant::now());
+    });
+    if let Some(quiet) = quiet {
+        tauri::async_runtime::spawn(async move {
+            tokio::time::sleep(super::awake::STALL_GRACE).await;
+            change_keeper(|keeper| keeper.give_up(quiet));
+        });
+    }
+    if let (Some(question), Some(app)) = (asks, APP.get().cloned()) {
+        tauri::async_runtime::spawn_blocking(move || {
+            let session = (app.try_state::<AppState>()).and_then(|state| state.session_for_lock());
+            // A connection that can't be told may charge.
+            let allowed = session
+                .is_some_and(|session| super::awake::locks_itself(&session, auto_lock_secs(&app)))
+                && matches!(app.dw_device().metered(), Ok(false));
+            change_keeper(|keeper| keeper.allow(question, allowed));
+        });
+    }
+}
+
+/// Tells the plugin and the renderer. The plugin call waits for the main
+/// thread, so it is made on another; one at a time, each with what holds by
+/// then.
+fn show_awake() {
+    static CALL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+    let Some(app) = APP.get().cloned() else {
+        return;
+    };
+    std::thread::spawn(move || {
+        let _one = CALL.lock().unwrap_or_else(|e| e.into_inner());
+        let on = awake();
+        tracing::info!(on, "screen kept on for the sync");
+        if let Err(e) = app.dw_device().set_keep_awake(on) {
+            tracing::warn!(error = %e, "the screen's sleep was not changed");
+        }
+        send_awake(&app, on);
+    });
+}
 
 /// Tells the renderer the app is not in front.
 fn send_absent(app: &AppHandle<Wry>, state: super::Presence) {
@@ -602,15 +717,25 @@ pub(crate) fn share_dir() -> Option<std::path::PathBuf> {
     CACHE_DIR.get().cloned().flatten().map(|c| c.join("share"))
 }
 
+/// Where the files the user picked are copied (`cache/picked/`), each in a
+/// folder of its own (`api::files`).
+pub(crate) fn picked_dir() -> Option<std::path::PathBuf> {
+    CACHE_DIR.get().cloned().flatten().map(|c| c.join("picked"))
+}
+
 /// Deletes the share sheet's copies (`cache/share/`, the plugin's only
-/// served directory): an export may hold private keys or the history.
+/// served directory): an export may hold private keys or the history. Where
+/// that fails, the next return to the app tries again.
 fn forget_shared<R: tauri::Runtime>(app: &AppHandle<R>) {
     if let Some(cache) = cache_dir(app) {
         let dir = cache.join("share");
         match std::fs::remove_dir_all(&dir) {
             Ok(()) => eprintln!("dw-device: shared files removed"),
             Err(e) if e.kind() == io::ErrorKind::NotFound => {}
-            Err(e) => eprintln!("dw-device: shared files not removed: {e}"),
+            Err(e) => {
+                eprintln!("dw-device: shared files not removed: {e}");
+                SHARED_PENDING.store(true, Ordering::SeqCst);
+            }
         }
     }
 }
@@ -803,6 +928,7 @@ impl NativeDevice for Phone {
                 }
                 tauri_plugin_dw_device::NativeBiometric::Other => None,
             }),
+            region: super::device::system_region(),
             capabilities: DeviceCapabilities {
                 haptics: self.native.haptics,
                 share: true,
@@ -816,6 +942,7 @@ impl NativeDevice for Phone {
                 screen_protection: cfg!(target_os = "android"),
                 notifications: true,
                 maps: true,
+                file_picker: Some(true),
                 // Read by the plugin: an Android web view refuses the clipboard.
                 paste_text: Some(true),
                 // iOS only: Android reads the clipboard without asking.
@@ -890,10 +1017,38 @@ impl NativeDevice for Phone {
             }
         }
         match outcome {
-            Ok(true) => Ok(ShareOutcome::Shared),
-            Ok(false) => Ok(ShareOutcome::Cancelled),
+            Ok(tauri_plugin_dw_device::Shared::Saved) => Ok(ShareOutcome::Saved),
+            Ok(tauri_plugin_dw_device::Shared::Sent) => Ok(ShareOutcome::Shared),
+            Ok(tauri_plugin_dw_device::Shared::Cancelled) => Ok(ShareOutcome::Cancelled),
             Err(e) => Err(failed(e)),
         }
+    }
+
+    #[cfg(target_os = "android")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        self.app.dw_device().open_document(document).map_err(failed)
+    }
+
+    /// The picker already copied the document into the app's temporary
+    /// folder (`asCopy`; a photo, straight into `Library/Caches`). Unlinked
+    /// once open.
+    #[cfg(target_os = "ios")]
+    fn open_document(&self, document: &str) -> DeviceResult<(std::fs::File, String)> {
+        let path = std::path::Path::new(document);
+        let name = path
+            .file_name()
+            .map(|n| n.to_string_lossy().into_owned())
+            .unwrap_or_default();
+        let file = std::fs::File::open(path).map_err(failed)?;
+        let real = path.canonicalize().map_err(failed)?;
+        let temporary = std::env::temp_dir().canonicalize();
+        let caches = cache_dir(&self.app).and_then(|own| own.parent()?.canonicalize().ok());
+        if temporary.is_ok_and(|dir| real.starts_with(dir))
+            || caches.is_some_and(|dir| real.parent() == Some(&*dir))
+        {
+            std::fs::remove_file(real).map_err(failed)?;
+        }
+        Ok((file, name))
     }
 
     fn paste_text(&self) -> DeviceResult<Option<String>> {
@@ -1093,11 +1248,30 @@ impl NativeDevice for Phone {
             shortcut("send", &texts.shortcut_send),
             shortcut("scan", &texts.shortcut_scan),
         ];
+        #[cfg(target_os = "android")]
+        name_channel(&self.app, &texts.notifications);
         super::notices::set_texts(texts);
         self.app
             .dw_device()
             .set_shortcuts(&shortcuts)
             .map_err(failed)
+    }
+}
+
+/// Names the plugin's channel, which it calls "Default" at every start.
+/// Making a channel that exists changes its name and description alone: how
+/// it sounds, and what the user chose for it, stay.
+#[cfg(target_os = "android")]
+fn name_channel(app: &AppHandle, name: &str) {
+    use tauri_plugin_notification::{Channel, NotificationExt as _};
+    if name.is_empty() {
+        return;
+    }
+    if let Err(e) = app
+        .notification()
+        .create_channel(Channel::builder("default", name).build())
+    {
+        tracing::warn!("the notification channel keeps its name: {e}");
     }
 }
 

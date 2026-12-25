@@ -3,6 +3,7 @@ import { fixtureUrl } from "../helpers";
 import { expectGroupedRows, groupedRows } from "./listGeometry";
 import { fromMore, horizontalOverflow, openPhone, settle, tab } from "./phone";
 import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
+import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 
 // The design audit's Settings entries that are behaviour or words, not geometry (geometry:
 // grouped-list.spec.ts).
@@ -42,23 +43,81 @@ test("Wipe wallet names the keys too where a wallet holds some no phrase brings 
   });
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
-  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, the file or keys you added a wallet with, or an export for Dash Core brings them back");
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, or the file or keys you added a wallet with, brings them back");
   await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
 });
+
+test("Remove and Wipe say that backup files may stay where their list could not be read", async ({ page }) => {
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await openPhone(page, "two-wallets", "light", "&fail=automatic_backups:rpc");
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+test("an empty list of backups read earlier is no answer once a later read fails", async ({ page }) => {
+  await openPhone(page, "two-wallets");
+  await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await page.getByTestId("settings-wipe-sentence").waitFor();
+  await settle(page);
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveCount(0);
+  await page.getByTestId("settings-wipe-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-wipe-sheet")).toHaveCount(0);
+  await page.evaluate(() => window.__dwFixture!.fail("automatic_backups", "rpc"));
+  await fromMore(page, "settings-wallets");
+  await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Backup files may stay behind.");
+  await page.getByTestId("settings-remove-sheet").locator(".sheet-close").tap();
+  await expect(page.getByTestId("settings-remove-sheet")).toHaveCount(0);
+  await fromMore(page, "settings-security");
+  await page.getByTestId("settings-wipe").tap();
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backup files may stay behind.");
+});
+
+for (const some of [true, false])
+  test(`Wipe says that backup files may stay until their list is read, with ${some ? "some" : "none"} in it`, async ({ page }) => {
+    await openPhone(page, "two-wallets", "light", "&hold=automatic_backups");
+    if (!some) await page.evaluate(() => void (window.__dwFixture!.world.settings.backups = []));
+    await fromMore(page, "settings-security");
+    await page.getByTestId("settings-wipe").tap();
+    const keeps = page.getByTestId("settings-wipe-keeps");
+    await expect(keeps).toHaveText("Backup files may stay behind.");
+    await page.evaluate(() => window.__dwFixture!.release("automatic_backups"));
+    if (some) await expect(keeps).toHaveText("Earlier backup files stay on this device.");
+    else {
+      await settle(page);
+      await expect(keeps).toHaveText("Backup files may stay behind.");
+    }
+  });
 
 test("a wallet with a passphrase still names its backups in Wipe wallet", async ({ page }) => {
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups and exports on this device are kept.");
-  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase or a backup brings them back");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("Backups in the app stay on this device, but the app can't restore a wallet from them.");
+  await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, a backup you saved outside the app, or the file or keys you added a wallet with, brings them back");
+});
+
+test("the question before fewer backups names no folder on a phone", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup-keep").tap();
+  await page.getByTestId("settings-backup-keep-1").tap();
+  const sheet = page.getByTestId("settings-backup-keep-sheet");
+  await expect(sheet).toContainText("each wallet's newest automatic backup on this device");
+  await expect(sheet).not.toContainText("/");
 });
 
 test("Remove wallet says a passphrase wallet's automatic backups stay", async ({ page }) => {
   await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
   await fromMore(page, "settings-wallets");
   await page.locator(".settings-wallet").first().getByText("Remove wallet").tap();
-  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its automatic backups stay on this device.");
+  await expect(page.getByTestId("settings-remove-keeps")).toHaveText("Its automatic backups stay on this device, but the app can't restore it from them.");
 });
 
 test("Backups shows a PIN wallet its recovery phrase in the place of backup files", async ({ page }) => {
@@ -351,4 +410,40 @@ test("a switch row without a glyph (a narrow desktop window's Updates) keeps its
   });
   expect(input, "the switch after the name").toBeGreaterThan(title);
   expect(Math.abs(rowEnd - 16 - inputEnd), "the switch ends at the row's inset").toBeLessThanOrEqual(1);
+});
+
+for (const [outcome, says] of [
+  [false, "wasn't saved outside the app"],
+  [null, "Did you save the backup?"],
+  [true, "The backup was saved."],
+] as const)
+  test(`a backup is called saved only where the share sheet says so (${outcome})`, async ({ page }) => {
+    await openPhone(page, "funded", "light", "&unlock=passphrase");
+    await page.evaluate((o) => void (window.__dwFixture!.world.settings.shareOutcome = o), outcome);
+    await fromMore(page, "settings-backups");
+    await page.getByTestId("settings-backup").tap();
+    await page.getByTestId("settings-backup-write").tap();
+    const sheet = page.getByTestId("settings-backup-sheet");
+    await expect(sheet).toContainText(says);
+    if (outcome !== true) await expect(sheet).not.toContainText("The backup was saved.");
+    await expect(page.getByTestId("settings-backup-write")).toHaveCount(outcome === false ? 1 : 0);
+    await expect(page.getByTestId("settings-backup-saved-it")).toHaveCount(outcome === null ? 1 : 0);
+  });
+
+test("a share sheet that closes unsaved behind the lock is told of after the unlock", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  const release = await page.evaluateHandle(() => {
+    window.__dwFixture!.world.settings.shareOutcome = false;
+    return window.__dwFixture!.hold("backup_wallet", undefined, true);
+  });
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup").tap();
+  await page.getByTestId("settings-backup-write").tap();
+  await page.evaluate(() => (window as unknown as { __TAURI_INTERNALS__: { invoke: (c: string) => Promise<unknown> } }).__TAURI_INTERNALS__.invoke("lock"));
+  await page.getByTestId("lock-field").waitFor();
+  await release.evaluate((answer) => answer());
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.getByTestId("lock-submit").tap();
+  await expect(page.getByTestId("settings-backup-sheet")).toContainText("wasn't saved outside the app");
+  await expect(page.getByTestId("settings-backup-write")).toBeEnabled();
 });

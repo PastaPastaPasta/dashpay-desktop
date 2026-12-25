@@ -8,7 +8,7 @@ import { PAYEE } from "./wallet";
 // over them, so the page's text and markup carry no balance, wallet name, history row, contact or
 // address until the unlock, and the renderer reads none of them meanwhile.
 
-const BALANCE = "32.04698287";
+const BALANCE = "32.04";
 
 /** What the renderer may ask the engine while locked: the window, the lock and its report, the menus. */
 const LOCKED_CALLS = new Set(["launch_info", "ui_settings", "get_network_choice", "open_network", "lock_status", "device_unlock_status", "last_lock_report", "leases", "dispatch_status", "shell_sync", "take_links"]);
@@ -230,7 +230,7 @@ test("an unlock before the broadcast answers shows the payment being sent, then 
   await unlock(page);
   await expect(page.getByTestId("pay-sending")).toBeVisible();
   await expect(page.getByTestId("pay-sending").getByRole("button", { name: "Close", exact: true })).toBeFocused();
-  await expect(page.getByTestId("pay-sending")).toContainText("0.50000000");
+  await expect(page.getByTestId("pay-sending")).toContainText("0.50");
   await expect(page.getByTestId("pay-address")).toHaveValue("");
   await release.evaluate((r) => r());
   await expect(page.getByTestId("pay-result-sent")).toBeVisible();
@@ -589,3 +589,43 @@ test("Home after the unlock has its hidden title focused, with no ring", async (
   expect(await title.evaluate((e) => getComputedStyle(e).outlineStyle)).toBe("none");
   expect(await page.getByTestId("page-home").evaluate((e) => getComputedStyle(e).outlineStyle)).toBe("none");
 });
+
+/** dw-app locks before its event reaches the page and refuses what the page asks in between. */
+for (const [place, scenario] of [["home", "locked"], ["activity", "locked"], ["pay", "locked"], ["receive", "locked"], ["explore", "locked"], ["contacts", "dashpay-history-contacts"], ["masternodes", "mn-list"]] as const)
+  test(`a refusal that comes before the lock's event shows no error (${place})`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await page.goto(fixtureUrl(scenario, "light"));
+    if (scenario === "locked") await unlock(page);
+    await page.getByTestId(`sidebar-${place}`).click();
+    await expect(page.getByTestId(`sidebar-${place}`)).toHaveAttribute("aria-current", "page");
+    await page.evaluate(() => new Promise((r) => setTimeout(r, 500)));
+    const alerts = page.locator(`[role="alert"]:visible`);
+    const before = await alerts.allInnerTexts();
+    const asked = (await calls(page)).length;
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const network = f.world.launch.network.dirName;
+      const { walletId } = f.world.wallets[0].summary;
+      f.world.lock = { ...f.world.lock, state: "locked" };
+      f.emit({ kind: "balances", network, walletId, balances: null });
+      f.emit({ kind: "historyChanged", network, walletId, txids: [] });
+      f.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
+      f.emit({ kind: "walletCreated", network, walletId });
+    });
+    await expect.poll(async () => (await calls(page)).slice(asked).filter((c) => !LOCKED_CALLS.has(c)).length).toBeGreaterThan(0);
+    for (let i = 0; i < 10; i++) {
+      expect(await alerts.allInnerTexts()).toEqual(before);
+      await expect(page.locator(".app-pages")).not.toContainText(/wallet is locked/i);
+      await page.evaluate(() => new Promise((r) => setTimeout(r, 50)));
+    }
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "locked" });
+    });
+    await expect(page.getByTestId("lock-field")).toBeVisible();
+    await expect(page.locator(".app-chrome")).toHaveCount(0);
+    await unlock(page);
+    await expect(page.getByTestId(`sidebar-${place}`)).toHaveAttribute("aria-current", "page");
+    await expect.poll(() => alerts.allInnerTexts()).toEqual(before);
+    expect(errors).toEqual([]);
+  });

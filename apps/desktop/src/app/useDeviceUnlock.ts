@@ -6,6 +6,7 @@ import type { DeviceUnlockStatus, LockStatus, PinProbeStatus } from "../api/gene
 import { keys, useBackend, useLockStatus } from "../api/queries";
 import { useT } from "../i18n";
 import { device, type DeviceInfo } from "./device";
+import { needsItsKeys } from "./needsItsKeys";
 import { isPinWallet } from "./pin";
 import { monotonicMs } from "./monotonic";
 
@@ -183,6 +184,30 @@ export function usePhraseOnly(): boolean | null {
   const status = useDeviceUnlockQuery().data;
   if (status === undefined && device.info.mobile) return null;
   return status?.protected === true || status?.pin === true;
+}
+
+/** How long a page waits for the wallets just added; then they count as unknown. */
+const ADDED_WALLETS_WAIT_MS = 10_000;
+
+/** Whether the file or keys that `walletIds` were just added with on a phone must be kept: `false` only once the
+ * wallets, read afresh, say that a recovery phrase brings each of them back. `null` while they are read: nobody
+ * may leave the page yet. What stays unknown then counts as `true`: a wallet the list lacks, a list that failed or
+ * never came. */
+export function useKeysAreItsBackup(walletIds: readonly string[]): boolean | null {
+  const backend = useBackend();
+  const asked = device.info.mobile && walletIds.length > 0;
+  // A read of its own: the list on screen may still be the one from before the import.
+  const list = useQuery({ queryKey: ["addedWallets", ...walletIds], queryFn: () => backend.listWallets(), staleTime: 0, gcTime: 0, enabled: asked });
+  const [late, setLate] = useState(false);
+  useEffect(() => {
+    if (!asked || !list.isPending) return;
+    const timer = setTimeout(() => setLate(true), ADDED_WALLETS_WAIT_MS);
+    return () => clearTimeout(timer);
+  }, [asked, list.isPending]);
+  if (!asked) return false;
+  if (list.isPending && !late) return null;
+  const covered = (id: string) => list.data?.some((w) => w.walletId === id && !needsItsKeys(w)) === true;
+  return !walletIds.every(covered);
 }
 
 /** The open wallet is device-protected: passphrase prompts become the device prompt. */

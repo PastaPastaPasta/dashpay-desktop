@@ -161,6 +161,7 @@ use super::core_max::{self, CoreCoins, MaxPlan};
 use super::credits::FundAmount;
 use super::errors::{PlatformError, ShieldedError, ShieldedStoreClosed, ShieldedSyncWait as Wait};
 use super::flows::{BudgetPurpose, FlowKind, GrantRequest};
+use super::incoming::{self, MovePurchase, PurchaseSlot};
 use super::lease::{CallPermit, FundingKey, Lease, LeaseError};
 use super::payments::PaymentSource;
 use super::platform_addresses::TopUpIntent;
@@ -592,8 +593,13 @@ pub(crate) trait ShieldedLib: Send + Sync {
     fn fee_bound(&self) -> impl Future<Output = Result<u64, PlatformError>> + Send;
     /// What holds a funding back (SPV behind, the bring-up not answered).
     fn funding_hold(&self) -> Option<RegistrationWait>;
-    /// Whether the wallet's DashPay bring-up is running (not run yet, or
-    /// starting): a `Startup` hold that clears on its own.
+    /// No peer is connected (`RegistrationLib::no_peers`).
+    fn no_peers(&self) -> bool {
+        false
+    }
+    /// Whether the wallet's DashPay bring-up is running (not run yet,
+    /// starting, or waiting for the network): a `Startup` hold that clears on
+    /// its own.
     fn startup_running(&self) -> bool {
         false
     }
@@ -1608,7 +1614,8 @@ pub(crate) struct TokenPayment {
 pub(super) enum To {
     Shielded(OrchardAddress, String),
     Token(OrchardAddress, TokenPayment),
-    Core(Address),
+    /// With the gift card payment the move is for, if any.
+    Core(Address, Option<MovePurchase>),
     /// With the identity top-up the move is for, if any.
     Platform(PlatformAddress, Option<TopUpIntent>),
 }
@@ -2263,7 +2270,7 @@ async fn spend(
     let quoting = match to {
         To::Shielded(_, text) => Quoting::Send(text),
         To::Token(_, payment) => Quoting::Token(payment),
-        To::Core(_) => Quoting::Withdraw,
+        To::Core(..) => Quoting::Withdraw,
         To::Platform(..) => Quoting::Unshield,
     };
     let armed = arm(
@@ -2383,7 +2390,7 @@ pub(super) async fn send_armed(
     let operation = match to {
         To::Shielded(..) => "transfer",
         To::Token(..) => "token_transfer",
-        To::Core(_) => "withdraw",
+        To::Core(..) => "withdraw",
         To::Platform(..) => "unshield",
     };
     let Armed {
@@ -2416,6 +2423,13 @@ pub(super) async fn send_armed(
         )),
         _ => None,
     };
+    let purchase = match to {
+        To::Core(address, Some(purchase)) => {
+            let pays = (address, quote.credits);
+            Some(PurchaseSlot::set(session, wallet, purchase, pays)?)
+        }
+        _ => None,
+    };
     let sent = leased(&lease, async {
         move_progress::advance(MoveStage::ShieldedProof);
         match to {
@@ -2424,7 +2438,7 @@ pub(super) async fn send_armed(
                     .await
             }
             To::Token(address, payment) => lib.transfer_token(&permit, address, payment).await,
-            To::Core(address) => lib.withdraw(&permit, account, address, quote.credits).await,
+            To::Core(address, _) => lib.withdraw(&permit, account, address, quote.credits).await,
             To::Platform(address, _) => {
                 lib.unshield(&permit, account, address, quote.credits).await
             }
@@ -2432,7 +2446,7 @@ pub(super) async fn send_armed(
     })
     .await;
     let record = intent.as_ref().and_then(IntentSlot::record);
-    drop(intent);
+    drop((intent, purchase));
     permit.finish(sent.is_ok());
     session
         .hub
@@ -2746,17 +2760,20 @@ pub(crate) async fn unshield(
     grant: &str,
     confirmed: bool,
 ) -> Result<ShieldedSpendOutcome, ShieldedError> {
+    let to = (to, None);
     let (outcome, _) = unshield_fee(session, wallet, lib, credits, to, grant, confirmed).await?;
     Ok(outcome)
 }
 
-/// [`unshield`], with Platform's fee for the transition as it was armed.
+/// [`unshield`], for the gift card payment `purchase` (its link is kept
+/// before the send), with Platform's fee for the transition as it was
+/// armed.
 pub(crate) async fn unshield_fee(
     session: &Arc<NetworkSession>,
     wallet: WalletId,
     lib: &impl ShieldedLib,
     credits: u64,
-    to: Option<&str>,
+    (to, purchase): (Option<&str>, Option<MovePurchase>),
     grant: &str,
     confirmed: bool,
 ) -> Result<(ShieldedSpendOutcome, u64), ShieldedError> {
@@ -2776,7 +2793,7 @@ pub(crate) async fn unshield_fee(
         lib,
         credits,
         grant,
-        &To::Core(address),
+        &To::Core(address, purchase),
         [0; MEMO_BYTES],
     )
     .await?;
@@ -3142,6 +3159,31 @@ pub(super) fn held(lib: &impl ShieldedLib, wait: RegistrationWait) -> ShieldedEr
     }
 }
 
+/// `refused`, or, where it says that the coins do not do, [`next_step`]'s
+/// refusal: an earlier shield that may have been sent holds the coins
+/// missing here, and the user can settle it.
+pub(super) async fn or_stuck(
+    session: &NetworkSession,
+    wallet: WalletId,
+    refused: ShieldedError,
+) -> ShieldedError {
+    let coins = matches!(
+        refused,
+        ShieldedError::FundingInsufficient { .. }
+            | ShieldedError::CoinsLocked
+            | ShieldedError::BelowMinimum { max: Some(_), .. }
+    );
+    if !coins || !session.leases.refresh_funding(wallet).await {
+        return refused;
+    }
+    match next_step(session, wallet) {
+        Err(
+            stuck @ (PlatformError::BroadcastUnknown { .. } | PlatformError::WillBeSent { .. }),
+        ) => stuck.into(),
+        _ => refused,
+    }
+}
+
 /// The wallet's shield step `k`.
 pub(super) fn shield_step(k: u32) -> String {
     format!("shield/{k}/funding")
@@ -3149,7 +3191,7 @@ pub(super) fn shield_step(k: u32) -> String {
 
 /// The step the next shield funds under: the first the funding gate
 /// admits (`topup.rs`'s `next_step`).
-pub(super) fn next_step(
+pub(crate) fn next_step(
     session: &NetworkSession,
     wallet: WalletId,
 ) -> Result<String, PlatformError> {
@@ -3578,6 +3620,9 @@ pub(crate) async fn shield_from(
     move_progress::advance(MoveStage::CoreAssetLock);
     let funded = lease
         .scope_step(Some(step.clone()), async {
+            if lib.no_peers() {
+                return Err(FundError::Refused(PlatformError::ContextUnavailable));
+            }
             let (permit, funded) = match held {
                 Held::Nothing => {
                     let permit =
@@ -3616,7 +3661,7 @@ pub(crate) async fn shield_from(
                     (permit, funded)
                 }
             };
-            permit.finish(funded.is_ok());
+            permit.finish_funded(&funded).await;
             funded
         })
         .await;
@@ -3652,6 +3697,7 @@ pub(super) async fn open_for_funding(
     if !lib.bind().await?.is_bound() {
         return Err(ShieldedError::not_synced(Wait::Account));
     }
+    session.settle_unsent_fundings(wallet).await;
     Ok(())
 }
 
@@ -3679,7 +3725,7 @@ pub(super) async fn finish_lock(
             return Err(PlatformError::BroadcastUnknown { artifact: step }.into());
         }
         return Err(match funded {
-            Err(FundError::Refused(e) | FundError::NotSent(e)) => e.into(),
+            Err(FundError::Refused(e) | FundError::NotSent(e) | FundError::Rejected(e)) => e.into(),
             Err(FundError::CoinsLocked) => ShieldedError::CoinsLocked,
             Err(FundError::CoinsChanged) => ShieldedError::CoinsChanged,
             Err(FundError::BelowMinimum { min }) => ShieldedError::BelowMinimum { min, max: None },
@@ -5404,6 +5450,12 @@ impl EngineDispatch {
             }
             None => None,
         };
+        // A move made for a gift card payment names it before the artifact,
+        // so no such move is sent that a restart could not match (#2688).
+        if matches!(payload.kind, ShieldedDispatchKind::Withdraw) {
+            (incoming::note_purchase(&session, wallet, payload.activity_id).await)
+                .map_err(|e| refused(format!("the move's purchase was not written: {e}")))?;
+        }
         // Its Activity row too, which the library saved before it asked:
         // nothing is sent that a restart cannot show.
         if let Some(activity) = activity {
@@ -6737,10 +6789,17 @@ impl ShieldedLib for PwShielded {
         Reg::funding_hold(&self.pw)
     }
 
+    fn no_peers(&self) -> bool {
+        Reg::no_peers(&self.pw)
+    }
+
     fn startup_running(&self) -> bool {
         use super::startup::StartupStatus as S;
         let startup = self.pw.session.dashpay_startup(&self.pw.wallet_id);
-        matches!(startup.map(|s| s.startup), Ok(S::NotRun | S::Starting))
+        matches!(
+            startup.map(|s| s.startup),
+            Ok(S::NotRun | S::Starting | S::WaitingForNetwork)
+        )
     }
 
     fn spv_running(&self) -> bool {
@@ -7193,6 +7252,34 @@ pub(crate) async fn settle_outcomes(
         } else {
             (status, disposition)
         };
+        // The journal keeps no reason of the library's for a failed create,
+        // and its registration pays again only on a proof.
+        if artifact.kind == Some(ArtifactKind::IdentityCreate)
+            && status == ArtifactStatus::NotExecuted
+        {
+            let taken = {
+                let store = coordinator.store().read().await;
+                store.get_all_notes(subwallet).map(|notes| {
+                    (notes.iter()).any(|note| {
+                        note.is_spent
+                            && (artifact.selected.iter()).any(|(n, _)| *n == note.nullifier)
+                    })
+                })
+            };
+            let recorded = match taken {
+                Ok(taken) => {
+                    super::registration_shielded::record_failed(session, wallet, st_hash, taken)
+                        .await
+                }
+                Err(e) => {
+                    tracing::warn!(wallet_id = %wallet, error = %e, "a failed create's notes could not be read");
+                    false
+                }
+            };
+            if !recorded {
+                continue;
+            }
+        }
         // The library's row goes with the process: what it proved is kept
         // before the journal has nothing open to rebuild it from.
         if dispatched(&artifact) && status != ArtifactStatus::NotExecuted {

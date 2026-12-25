@@ -777,9 +777,8 @@ impl NetworkSession {
     /// end: a change of the setting lands before the read, or after the
     /// write, where its grant (the old vault's) is refused. The choice is
     /// written only for a new vault id; a failed write leaves the new vault
-    /// asking every payment. Returns the wallets left without secrets. What
-    /// the replaced vault left behind goes once the new one is backed up and
-    /// holds all of it ([`Self::settle_old_copies`]).
+    /// asking every payment. Returns the wallets left without secrets. The
+    /// replaced vault's file and its automatic backups stay as they are.
     pub async fn recover_vault(
         self: &Arc<Self>,
         wallet: dw_vault::WalletId,
@@ -787,35 +786,8 @@ impl NetworkSession {
         bip39_passphrase: Zeroizing<Vec<u8>>,
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let recovery = self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase, true);
-        self.changing_passphrase(recovery).await
-    }
-
-    /// [`Self::recover_vault`] to a secret nobody types (an app PIN's or the
-    /// device lock's): the replaced vault and its automatic backups stay, as
-    /// the new vault has none that opens with anything the user knows.
-    pub async fn recover_with_device_secret(
-        self: &Arc<Self>,
-        wallet: dw_vault::WalletId,
-        mnemonic: Zeroizing<Vec<u8>>,
-        bip39_passphrase: Zeroizing<Vec<u8>>,
-        new_passphrase: Zeroizing<Vec<u8>>,
-    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
-        let recovery =
-            self.replace_vault(wallet, mnemonic, bip39_passphrase, new_passphrase, false);
-        self.changing_passphrase(recovery).await
-    }
-
-    async fn replace_vault(
-        self: &Arc<Self>,
-        wallet: dw_vault::WalletId,
-        mnemonic: Zeroizing<Vec<u8>>,
-        bip39_passphrase: Zeroizing<Vec<u8>>,
-        new_passphrase: Zeroizing<Vec<u8>>,
-        typed: bool,
-    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
         let this = Arc::clone(self);
-        self.on_runtime(async move {
+        let recovery = self.on_runtime(async move {
             let _auth = this.payment_auth.lock().await;
             let old_id = this.vault().vault_id();
             let asks = match &old_id {
@@ -824,12 +796,7 @@ impl NetworkSession {
             };
             let lost = this
                 .revoking_vault_op(crate::platform::RevokeCause::Lock, move |v| {
-                    let recover = if typed {
-                        Vault::recover_to_typed_passphrase
-                    } else {
-                        Vault::recover_with_mnemonic
-                    };
-                    recover(v, &wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
+                    v.recover_with_mnemonic(&wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
                 })
                 .await?;
             let new_id = this
@@ -842,8 +809,8 @@ impl NetworkSession {
                 tracing::warn!(error = %e, "the recovered vault's payment setting was not stored; every payment asks");
             }
             Ok(lost)
-        })
-        .await
+        });
+        self.changing_passphrase(recovery).await
     }
 
     /// dash-qt "Encrypt Wallet" (QT-111) and the payment choice it leaves.
@@ -1218,6 +1185,9 @@ impl NetworkSession {
         let registered = manager.get_wallet(&wallet_id.0).await.is_some();
         if registered && had_secret {
             return Err(EngineError::WalletAlreadyExists(wallet_id.to_string()));
+        }
+        if !registered {
+            self.live()?.replay.forget(wallet_id).await;
         }
         // Keys for a watch-only wallet: it gets Core's range first. A range
         // applied before a later step fails is not narrowed again: its

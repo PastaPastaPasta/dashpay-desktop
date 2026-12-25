@@ -55,9 +55,9 @@ pub struct WalletInfo {
     pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
-    /// The wallet was imported from a Dash Core wallet.dat with legacy
-    /// issued address ranges, which a recovery phrase doesn't restore. A
-    /// failed read counts as `true`.
+    /// The wallet was imported from a Dash Core wallet that had gone further
+    /// than a restore of the recovery phrase scans. A failed read counts as
+    /// `true`.
     pub legacy_issued: bool,
     /// The stored address lookahead cannot be read. Any other is one a
     /// restore of the recovery phrase scans with.
@@ -165,6 +165,19 @@ impl NetworkSession {
         })
     }
 
+    /// Where the paired Trezor of `id` keeps its account; `None` when that
+    /// cannot be read.
+    pub(crate) fn paired_trezor_path(&self, id: WalletId) -> Option<String> {
+        let live = self.live().ok()?;
+        let stored = (live.appdb)
+            .setting(&id.to_string(), crate::multiwallet::TREZOR_PATH_SETTING)
+            .ok()?;
+        stored.or_else(|| {
+            let first = dw_hw::AccountPath::first(self.network.core_network());
+            first.ok().map(|path| path.to_string())
+        })
+    }
+
     fn info_of(&self, id: WalletId) -> WalletInfo {
         let name = self.hub.name_of(&id);
         let state = self.hub.wallet_state(&id);
@@ -186,7 +199,9 @@ impl NetworkSession {
             legacy_issued: live.as_ref().map_or(true, |live| {
                 live.appdb
                     .setting(&scope, crate::compat::ISSUED_SETTING)
-                    .map_or(true, |v| v.is_some())
+                    .map_or(true, |v| {
+                        v.is_some_and(|v| crate::compat::issued_past_lookahead(&v))
+                    })
             }),
             raised_lookahead: live.as_ref().map_or(true, |live| {
                 live.appdb

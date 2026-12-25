@@ -15,6 +15,7 @@ import { mnKeys } from "../masternodes/queries";
 import { onTopUpSettled } from "../dashpay/topup";
 import { onWithdrawSettled } from "../dashpay/withdraw";
 import { HeldNews } from "../payments/heldNews";
+import { forgetUnsent } from "../screens/pay/unsent";
 import { announceReceived, forgetReceived, LOOKUP_TIMEOUT_MS, sealReceived } from "../payments/received";
 import { recordPlatformFundProgress } from "../platform/fund";
 import { onMoveSettled, recordPlatformWithdrawalProgress } from "../platform/move";
@@ -25,9 +26,11 @@ import { withoutPrivateDetails } from "./pending";
 import { keys, scanHeightsStale } from "./queries";
 import { showShellToast } from "../components/toast";
 import { t } from "../i18n";
-import { announceable, feedSync, resetSyncProgress } from "./syncDisplay";
+import { announceable, endSync, feedSync } from "./syncDisplay";
 import { isExportStagingNotice, onExportStagingNotice, readExportStagingNotices } from "../app/exportStaging";
+import { onBlocksMissed, readBlocksMissed } from "../app/blocksMissed";
 import { forgetCreatedWallet } from "../app/createdWallet";
+import { forgetKeepFileRead } from "../app/keepFile";
 
 /** DP1-09 D28: a status read while a sync pass held the wallet's state is `startupIncomplete` (the
  * engine's identity read was not live, so it proves nothing), and no Platform signal follows when
@@ -267,8 +270,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "walletRemoved") {
       heldNews.drop(event.walletId);
       forgetReceived(event.walletId);
+      forgetUnsent(event.walletId);
       // A wallet added again with the same id is a restore, not the one created here.
       forgetCreatedWallet(event.walletId);
+      forgetKeepFileRead(event.walletId);
       // Its Mine rows, votes and proposal previews go with it, not when the cache would let them.
       client.removeQueries({ queryKey: keys.governanceAll, predicate: (q) => q.queryKey.includes(event.walletId) });
       // Home's last figures went with its rows: a wallet added again starts without them.
@@ -277,14 +282,16 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     if (event.kind === "sessionOpened" || event.kind === "sessionClosed" || (event.kind === "vaultLockState" && event.state === "noVault")) {
       heldNews.clear();
       forgetReceived();
+      forgetUnsent();
     }
     // A notice's detail can name a wallet or an asset lock: not while locked.
     if (event.kind === "notice") console.warn("engine notice", event.code, ...(walletGateClosed() ? [] : [event.detail]));
     if (event.kind === "notice" && event.code === "backupFailed") showShellToast(t("settings.backups.automaticFailed.toast"));
     if (event.kind === "notice" && isExportStagingNotice(event.code)) onExportStagingNotice(event.code, event.detail);
+    if (event.kind === "notice" && event.code === "blocksMissed") onBlocksMissed(network);
     // The engine's own reading, as it arrives: the display's (api/syncDisplay.ts) and what decides
     // below. Not the query's, which only follows once its refetch is back.
-    if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) resetSyncProgress(backend);
+    if (event.kind === "sessionClosed" || (event.kind === "spvStateChanged" && !event.running)) endSync(backend);
     if (event.kind === "sync") feedSync(backend, event.status);
     // A payment that arrives while the app is open is announced (toast, bell, Receive); what the
     // sync found on catching up is not news (`toAnnounce`). The smoothed display never decides this.
@@ -331,7 +338,7 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
         predicate: (query) => {
           const quote = query.state.data as MnWithdrawalQuote | undefined;
           return [quote?.ownerDestination, quote?.payoutDestination].some((destination) =>
-            destination?.kind === "checking" && (destination.reason === "platform_behind" || destination.reason === "unverified"));
+            destination?.kind === "checking" && ["platform_behind", "unverified", "unknown_protocol"].includes(destination.reason));
         },
       }, { cancelRefetch: false });
     }
@@ -356,7 +363,10 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
           queryKey[0] === keys.shieldLocks("")[0]
         )
           void client.cancelQueries({ queryKey }).then(() => client.invalidateQueries({ queryKey }));
-        else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
+        else if (queryKey === keys.dashpayAll) {
+          void client.invalidateQueries({ queryKey });
+          void client.invalidateQueries({ queryKey: keys.ownTipsAll, predicate: (q) => q.state.status === "error" }, { cancelRefetch: false });
+        } else if (queryKey !== keys.lockReconcile) void client.invalidateQueries({ queryKey });
         else {
           const now = Date.now();
           if (reconcile === undefined) reconcileBy = now + RECONCILE_MAX_WAIT_MS;
@@ -392,7 +402,9 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
   });
   // A finished transfer leaves the unfinished list and joins the Shielded balance.
   const stopRecovery = onRecoverySettled(() => void client.invalidateQueries({ queryKey: keys.dashpayAll }));
-  void readExportStagingNotices(() => backend.recentNotices(), network).catch(() => undefined);
+  const recent = (async () => backend.recentNotices())();
+  void readExportStagingNotices(() => recent, network).catch(() => undefined);
+  void recent.then((notices) => readBlocksMissed(notices, network)).catch(() => undefined);
   return () => {
     stopReconcile();
     stopHeldNews();

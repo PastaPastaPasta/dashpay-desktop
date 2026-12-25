@@ -5,7 +5,7 @@
 import { payByUsername, TipButton } from "../dashpay/TipAddresses";
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import type { ActivityFilterName, ContactActivityItem, ContactDetailInfo, ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { useBackend } from "../../api/queries";
 import { AmountText, DashButton, Icon } from "../../components/basics";
 import { EmptyArt } from "../../components/emptyArt";
@@ -497,7 +497,7 @@ function ActivityRow({ item, ctx, byDay = false }: { item: ContactActivityItem; 
           </span>
         </span>
         <span className="tx-row-trailing">
-          <AmountText className="tx-row-amount" text={ctx.display.brief(row.signed, true)} unitName={ctx.display.name} />
+          <AmountText className="tx-row-amount" text={ctx.discreet ? ctx.display.masked() : ctx.display.brief(row.signed, true)} unitName={ctx.display.name} title={ctx.discreet ? undefined : `${ctx.display.exact(row.signed, true)} ${ctx.display.name}`} />
           {byDay && <FiatLine fiat={ctx.fiat} duffs={row.signed} hidden={ctx.discreet} className="tx-row-fiat" testId="contact-activity-fiat" />}
         </span>
       </button>

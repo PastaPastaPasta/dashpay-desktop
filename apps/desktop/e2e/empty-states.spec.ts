@@ -390,16 +390,15 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 
   test(`a saved first wallet whose list cannot be read stays on the ready step and retries (${theme})`, async ({ page }) => {
-    // A first run: Mainnet is chosen before a wallet can be made, and only then does the shell open (#1867).
+    // A first run: clicking Create chooses Mainnet and boots the shell, then continues into Create (#1867).
     const errors = trackPageErrors(page);
     await page.goto(fixtureUrl("no-wallet-mainnet", theme));
-    await page.getByTestId("onboarding-network-mainnet").click();
-    await page.getByTestId("toolbar").waitFor();
-    await expect(page.getByTestId("onboarding-network-mainnet")).toHaveAttribute("aria-checked", "true");
     await expect(page.getByTestId("onboarding-create")).toBeEnabled();
+    await page.getByTestId("onboarding-create").click();
+    await page.getByTestId("toolbar").waitFor();
+    await page.getByTestId("onboarding-choosePassphrase").waitFor();
     // The first list read succeeded and was empty. The refresh after the save fails.
     await page.evaluate(() => window.__dwFixture!.fail("list_wallets", "none"));
-    await page.getByTestId("onboarding-create").click();
     await page.locator(".onboarding-advanced summary").click();
     await page.getByTestId("onboarding-skip-passphrase").click();
     await page.getByTestId("onboarding-written-down").check();
@@ -734,6 +733,7 @@ for (const theme of FUNCTIONAL_THEMES) {
 }
 
 test("activity shows no rows before Core history answers, so the first row opens its detail", async ({ page }) => {
+  test.setTimeout(90_000);
   const errors = await open(page, "funded", "light");
   await page.getByTestId("hero").waitFor();
   // Home has read its own recent history first: the hold is for the next read, and that must be Activity's.

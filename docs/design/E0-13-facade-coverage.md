@@ -74,6 +74,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::preview_tip_address` | dw-engine/src/platform/tips.rs | `dashpay_preview_tip_address` |
 | `DashPay::profile` | dw-engine/src/platform/profile.rs | `dashpay_profile` |
 | `DashPay::profile_limits` | dw-engine/src/platform/profile.rs | `dashpay_profile_limits` |
+| `DashPay::purchase_moves` | dw-engine/src/platform/incoming.rs | `purchase_moves` |
 | `DashPay::purchase_name` | dw-engine/src/platform/marketplace.rs | `marketplace_purchase` |
 | `DashPay::recover_transfer` | dw-engine/src/platform/unfinished.rs | `recover_transfer` |
 | `DashPay::recover_transfer_quote` | dw-engine/src/platform/unfinished.rs | `recover_transfer_quote` |
@@ -125,6 +126,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `DashPay::start_registration` | dw-engine/src/platform/registration.rs | `start_registration` |
 | `DashPay::start_registration_past_unknown_funding` | dw-engine/src/platform/registration.rs | `start_registration_past_unknown_funding` |
 | `DashPay::status` | dw-engine/src/platform/startup.rs | `dashpay_status` |
+| `DashPay::stop_purchase_moves` | dw-engine/src/platform/shielded.rs | `stop_purchase_moves` |
 | `DashPay::stuck_shield_fundings` | dw-engine/src/platform/shielded.rs | `stuck_shield_fundings` |
 | `DashPay::stuck_top_up_fundings` | dw-engine/src/platform/credits.rs | `credits_stuck_top_up_fundings` |
 | `DashPay::sync_now` | dw-engine/src/platform/startup.rs | `dashpay_sync_now` |
@@ -335,6 +337,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::invoice_payment` | dw-engine/src/send/mod.rs | `bip70_broadcast`, `bip70_draft`, `bip70_open`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `cardsrelay_gift_card_broadcast`, `cardsrelay_gift_card_delete_order`, `cardsrelay_gift_card_details`, `cardsrelay_gift_card_draft`, `cardsrelay_gift_card_pay_shielded`, `ctx_gift_card_broadcast`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `ctx_gift_card_open_request`, `ctx_gift_card_post_due`, `ctx_gift_card_request_broadcast`, `dex_orders`, `dex_prepare_sell_draft`, `dex_sell_broadcast`, `gift_card_broadcast`, `gift_card_delete_order`, `gift_card_details`, `gift_card_draft`, `gift_card_resend` |
 | `NetworkSession::invoice_payments` | dw-engine/src/send/mod.rs | `bitrefill_gift_card_orders`, `cardsrelay_gift_card_orders`, `ctx_gift_card_orders`, `gift_card_orders` |
 | `NetworkSession::is_open` | dw-engine/src/session.rs | excluded (network): internal: the binding drops a session it closes |
+| `NetworkSession::keep_rescan_progress` | dw-engine/src/tools.rs | excluded (shell): internal: a phone's pause stores it (shell::mobile::suspended) |
 | `NetworkSession::lease_table` | dw-engine/src/platform/lease/session.rs | excluded (identity): internal: the engine's lease table; the renderer reads `leases` and its views |
 | `NetworkSession::leases` | dw-engine/src/platform/flows.rs | `leases`, `switch_network` |
 | `NetworkSession::load_contact_pictures` | dw-engine/src/platform/profile.rs | `load_contact_pictures` |
@@ -369,8 +372,7 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::rebind_lease` | dw-engine/src/platform/lease/session.rs | excluded (identity): internal: takes the engine's owning `Lease`, which a host never holds (`beginFlow` returns only its id); a host recovers a `needsGrant` lease with `endFlow` and `beginFlow` (m4 §1) |
 | `NetworkSession::receive_requests` | dw-engine/src/receive.rs | `receive_requests` |
 | `NetworkSession::receive_username` | dw-engine/src/receive.rs | `receive_username` |
-| `NetworkSession::recover_vault` | dw-engine/src/keys.rs | `recover_with_mnemonic` |
-| `NetworkSession::recover_with_device_secret` | dw-engine/src/keys.rs | `recover_with_device`, `recover_with_pin` |
+| `NetworkSession::recover_vault` | dw-engine/src/keys.rs | `recover_with_device`, `recover_with_mnemonic`, `recover_with_pin` |
 | `NetworkSession::relock_after` | dw-engine/src/keys.rs | `unlock_for` |
 | `NetworkSession::relock_pending` | dw-engine/src/keys.rs | `relock_pending` |
 | `NetworkSession::remove_wallet` | dw-engine/src/wallets.rs | `remove_wallet` |
@@ -462,9 +464,9 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `NetworkSession::username_in_requests` | dw-engine/src/receive.rs | `username_in_requests` |
 | `NetworkSession::utxos` | dw-engine/src/coins.rs | `utxos` |
 | `NetworkSession::vault` | dw-engine/src/keys.rs | `bitrefill_gift_card_account`, `bitrefill_gift_card_broadcast`, `bitrefill_gift_card_cancel_sign_in`, `bitrefill_gift_card_delete_order`, `bitrefill_gift_card_details`, `bitrefill_gift_card_draft`, `bitrefill_gift_card_logo`, `bitrefill_gift_card_merchant`, `bitrefill_gift_card_merchants`, `bitrefill_gift_card_open_claim`, `bitrefill_gift_card_orders`, `bitrefill_gift_card_purchase`, `bitrefill_gift_card_resume`, `bitrefill_gift_card_sign_in`, `bitrefill_gift_card_sign_out`, `cardsrelay_gift_card_account`, `cardsrelay_gift_card_broadcast`, `cardsrelay_gift_card_delete_order`, `cardsrelay_gift_card_details`, `cardsrelay_gift_card_draft`, `cardsrelay_gift_card_login`, `cardsrelay_gift_card_logo`, `cardsrelay_gift_card_merchant`, `cardsrelay_gift_card_merchants`, `cardsrelay_gift_card_open_claim`, `cardsrelay_gift_card_orders`, `cardsrelay_gift_card_pay_shielded`, `cardsrelay_gift_card_purchase`, `cardsrelay_gift_card_sign_in`, `cardsrelay_gift_card_sign_out`, `cardsrelay_gift_card_verify`, `change_pin`, `ctx_gift_card_account`, `ctx_gift_card_broadcast`, `ctx_gift_card_delete_order`, `ctx_gift_card_details`, `ctx_gift_card_draft`, `ctx_gift_card_login`, `ctx_gift_card_logo`, `ctx_gift_card_merchant`, `ctx_gift_card_merchants`, `ctx_gift_card_open_claim`, `ctx_gift_card_open_request`, `ctx_gift_card_orders`, `ctx_gift_card_post_due`, `ctx_gift_card_purchase`, `ctx_gift_card_request_broadcast`, `ctx_gift_card_sign_in`, `ctx_gift_card_sign_out`, `ctx_gift_card_verify`, `device_approval_eligible`, `device_unlock_status`, `dex_assets`, `dex_open_explorer`, `dex_orders`, `dex_prepare_sell_draft`, `dex_quote`, `dex_refresh_order`, `dex_sell_broadcast`, `dex_sell_max`, `gift_card_account`, `gift_card_accounts`, `gift_card_brands`, `gift_card_broadcast`, `gift_card_catalog`, `gift_card_create_order`, `gift_card_delete_order`, `gift_card_details`, `gift_card_draft`, `gift_card_logo`, `gift_card_open_claim`, `gift_card_open_terms`, `gift_card_orders`, `gift_card_products`, `gift_card_sign_in`, `gift_card_sign_out`, `gift_card_signup`, `gift_card_verify_email`, `lock_status`, `quick_unlock_policy`, `revoke_grant`, `set_pin_biometric`, `set_ui_settings`, `walletconnect_approve_proposal`, `walletconnect_disconnect`, `walletconnect_pair`, `walletconnect_proposals`, `walletconnect_reject_proposal`, `walletconnect_reset_saved_sessions`, `walletconnect_retry_save`, `walletconnect_sessions` |
-| `NetworkSession::vault_op` | dw-engine/src/keys.rs | `authorize`, `authorize_platform_send`, `authorize_set`, `create_vault`, `create_vault_with_device`, `create_vault_with_pin`, `device_to_pin`, `enroll_biometric_unlock`, `enroll_quick_unlock`, `quick_unlock`, `quick_unlock_provider`, `remove_biometric_unlock`, `remove_quick_unlock`, `reset_pin_with_biometric`, `reveal_mnemonic`, `selftest_unlock`, `set_quick_unlock_spend_limit`, `unlock`, `unlock_for`, `unlock_mixing_only`, `unlock_with_biometrics`, `unlock_with_device`, `unlock_with_pin` |
+| `NetworkSession::vault_op` | dw-engine/src/keys.rs | `authorize`, `authorize_platform_send`, `authorize_set`, `create_vault`, `create_vault_with_device`, `create_vault_with_pin`, `device_to_pin`, `enroll_biometric_unlock`, `enroll_quick_unlock`, `quick_unlock`, `quick_unlock_provider`, `remove_biometric_unlock`, `remove_quick_unlock`, `reset_pin_with_biometric`, `reveal_lost_phrase`, `reveal_mnemonic`, `selftest_unlock`, `set_quick_unlock_spend_limit`, `unlock`, `unlock_for`, `unlock_mixing_only`, `unlock_with_biometrics`, `unlock_with_device`, `unlock_with_pin` |
 | `NetworkSession::wallet_info` | dw-engine/src/wallets.rs | `wallet_info` |
-| `NetworkSession::wallet_infos` | dw-engine/src/wallets.rs | `list_wallets`, `walletconnect_approve_proposal` |
+| `NetworkSession::wallet_infos` | dw-engine/src/wallets.rs | `list_wallets`, `wallet_names`, `walletconnect_approve_proposal` |
 | `NetworkSession::wallet_load_states` | dw-engine/src/multiwallet.rs | `wallet_load_states` |
 | `NetworkSession::wallet_scan_height` | dw-engine/src/wallets.rs | `wallet_scan_height` |
 | `NetworkSession::warnings` | dw-engine/src/tools.rs | `warnings` |
@@ -503,7 +505,6 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::authorize` | dw-vault/src/vault.rs | `authorize`, `authorize_platform_send` |
 | `Vault::authorize_set` | dw-vault/src/vault.rs | `authorize_set` |
 | `Vault::backup_bundle` | dw-vault/src/vault/compat.rs | excluded (vault): internal: backup bundles are written by the engine's backup scheduler |
-| `Vault::bundle_is_current` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine proves a wallet's current backup before an older copy goes |
 | `Vault::change_passphrase` | dw-vault/src/vault.rs | excluded (vault): internal: `change_passphrase` goes through NetworkSession::change_passphrase, which verifies before it revokes (DEC-134) |
 | `Vault::check_grant` | dw-vault/src/vault.rs | excluded (vault): internal: the engine checks a grant before it spends or signs |
 | `Vault::check_lost_passphrase_change` | dw-vault/src/vault.rs | `replace_lost_pin` |
@@ -561,19 +562,17 @@ or excluded with a reason (`rust/crates/dw-app/src/coverage.rs`).
 | `Vault::purge_expired_grants` | dw-vault/src/vault.rs | excluded (vault): internal: the engine purges grants on its own events |
 | `Vault::quick_unlock_policy` | dw-vault/src/vault.rs | `quick_unlock_policy` |
 | `Vault::read_stashed_invitation` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's invitation status and claim read the stashed link in place (DP5-02 D13); never handed to a host |
-| `Vault::recover_to_typed_passphrase` | dw-vault/src/vault.rs | `recover_with_mnemonic` |
-| `Vault::recover_with_mnemonic` | dw-vault/src/vault.rs | `recover_with_device`, `recover_with_pin` |
+| `Vault::recover_with_mnemonic` | dw-vault/src/vault.rs | `recover_with_device`, `recover_with_mnemonic`, `recover_with_pin` |
 | `Vault::redeem_grant` | dw-vault/src/vault.rs | excluded (vault): internal: the engine redeems the grants the commands pass it |
 | `Vault::redeem_grant_holding_key` | dw-vault/src/vault.rs | excluded (vault): internal: the engine's contact-request writes redeem their grant through it (DP2-02); the grant comes from `authorize` as for any write |
 | `Vault::remove_quick_unlock` | dw-vault/src/vault.rs | `enroll_biometric_unlock`, `remove_biometric_unlock`, `remove_quick_unlock`, `unlock_with_biometrics` |
-| `Vault::replaced_vault_ids` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine knows by them the automatic backups of a vault a reset replaced |
 | `Vault::require_signing_window_heartbeat` | dw-vault/src/vault.rs | excluded (vault): internal: the app requires the sleep watcher's beats for every vault it opens |
 | `Vault::reseal_backup_bundle` | dw-vault/src/vault/copies.rs | excluded (vault): internal: after a passphrase change the engine makes the automatic backups over for the new passphrase |
 | `Vault::retain_stashed_link_holds` | dw-vault/src/vault/links.rs | excluded (vault): internal: the engine's bring-up keeps only the open claims' link holds (DP5-03 D12); never a host's |
-| `Vault::retire_replaced_copies` | dw-vault/src/vault/copies.rs | excluded (vault): internal: the engine deletes a replaced vault file once this vault holds all of it; `Vault::status` counts what is left (`replacedVaultCopies`) |
 | `Vault::retry_device_removals` | dw-vault/src/vault/device.rs | excluded (vault): internal: network session startup retries removal of retired device credentials |
 | `Vault::return_window_charge` | dw-vault/src/vault.rs | excluded (vault): internal: a Shielded move gives back to the signing window what it did not send |
 | `Vault::reveal_mnemonic` | dw-vault/src/vault.rs | `reveal_mnemonic` |
+| `Vault::reveal_open_mnemonic` | dw-vault/src/vault.rs | `reveal_lost_phrase` |
 | `Vault::revoke_grant` | dw-vault/src/vault.rs | `revoke_grant` |
 | `Vault::scan_key` | dw-vault/src/platform.rs | excluded (vault): internal: the identity scan holds the master key inside the engine |
 | `Vault::scan_key_held` | dw-vault/src/platform.rs | excluded (vault): internal: the identity scan holds the master key inside the engine |

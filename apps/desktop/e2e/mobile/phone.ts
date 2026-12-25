@@ -87,16 +87,26 @@ export async function fromMore(page: Page, row: string) {
     await page.getByTestId("more-search").fill("CoinJoin settings");
     return page.getByTestId("more-results").getByTestId("more-settings-coinjoin").tap();
   }
+  // Under Advanced, unless it would hold Tools alone: then Tools is on the hub. Masternodes too moves to the hub
+  // once the wallet's own are read. Either may move under the tap: then it is looked for from the hub again.
+  if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
+    const advanced = page.getByTestId("more-advanced");
+    const inside = row.startsWith("tools-") ? page.getByTestId("more-tools") : target;
+    await expect(async () => {
+      if (!(await inside.isVisible())) {
+        if (await advanced.isVisible()) await advanced.tap({ timeout: 5_000 });
+        else await tab(page, "more");
+      }
+      await inside.tap({ timeout: 5_000 });
+    }).toPass();
+    if (inside !== target) await target.tap();
+    return;
+  }
   if (!(await target.isVisible())) {
     // Stores, ATMs, Buy Dash and Swap are in Spend & buy's list.
     const section = row.startsWith("settings-") ? "settings" : row.startsWith("help-") ? "help" : row.startsWith("explore-") || row === "swap" ? "explore" : null;
     if (section) await page.getByTestId(`more-${section}`).tap();
-    else if (row === "tools" || row.startsWith("tools-") || row === "masternodes" || row === "walletConnect") {
-      // Advanced, unless it would hold Tools alone: then Tools is on the hub.
-      const advanced = page.getByTestId("more-advanced");
-      if (await advanced.isVisible()) await advanced.tap();
-      if (row.startsWith("tools-")) await page.getByTestId("more-tools").tap();
-    } else {
+    else {
       // Not on the hub here (Swap off mainnet): search finds it.
       await page.getByTestId("more-search").fill(row);
       return page.getByTestId("more-results").getByTestId(`more-${row}`).tap();
@@ -217,10 +227,6 @@ export async function giftSignInOnPhone(page: Page) {
   await page.getByTestId("explore-scope-all").tap();
   await page.getByTestId("explore-my-cards").tap();
   await page.getByTestId("gift-accounts-toggle").tap();
-  await page.getByLabel("First name").fill("Fixture");
-  await page.getByLabel("Last name").fill("Buyer");
-  await page.getByTestId("gift-state").tap();
-  await page.getByTestId("gift-state-CA").tap();
   await page.getByLabel("Email", { exact: true }).fill("fixture@example.invalid");
   await page.getByLabel("I accept the PiggyCards terms and conditions").check();
   await page.getByRole("button", { name: "Send email code" }).tap();

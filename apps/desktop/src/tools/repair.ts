@@ -5,6 +5,7 @@
 // funding (D12, DP1-10 D16); returning a stuck Shielded move’s coins after showing the fee;
 // and Finish transfers (DP1-09 D10).
 
+import { errorMessage } from "../api/errorText";
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
 import { startSpvPastLock } from "../api/lockGate";
@@ -71,7 +72,19 @@ export const RepairText = {
   get resolveStuckTopUpQuestion() {
     return t("tools.repair.resolveStuckTopUpQuestion");
   },
+  get continue() {
+    return t("tools.grant.continue");
+  },
+  /** The move's own payment was stopped: when its coins come back, and what is left to do should it go through. */
+  stopped: (toSomeone: boolean) => t(toSomeone ? "tools.repair.stuckFunding.abandonedPayment" : "tools.repair.stuckFunding.abandonedRetryLater"),
+  get shieldPayment() {
+    return t("tools.repair.shieldPayment");
+  },
   resolvedTopUp: (txid: string) => t("tools.repair.resolvedTopUp", { txid }),
+  /** A stuck "Add from Dash wallet"'s line. */
+  get fund() {
+    return t("tools.repair.fund");
+  },
   /** A stuck move into Shielded's line: what happened, and what Repair does about it. */
   shield: (mixed: boolean) => (mixed ? t("tools.repair.shieldMixed") : t("tools.repair.shieldMain")),
   /** What Repair's payment for it spends: a move of mixed coins sends back only those coins, to the
@@ -101,7 +114,10 @@ const SHIELD_BLOCKED = messageTable("tools.repair.shieldBlockedReason", [
   "notReady",
   "spendUnsettled",
   "ownLockUnfinalized",
+  "ownLockUnconfirmed",
+  "coinsChecked",
   "lockInputsSpent",
+  "coinsUncounted",
   "unattributedLock",
   "noKnownLock",
   "coinsHeld",
@@ -142,7 +158,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
     case "app.network_busy":
       return e.data?.kind === "networkBusy" && e.data.mixing ? t("settings.updates.busy.mixing") : failureText(e);
     case "stuck_funding":
-      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : e.message;
+      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : errorMessage(e);
     default:
       return failureText(e);
   }
@@ -151,6 +167,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
 /** Why Repair refused to send coins to this wallet (E0-04 §6.5). */
 export function stuckFundingText(r: StuckFundingRefusalName, retryLater: boolean): string {
   if (r.kind === "lockAbandoned") return t("tools.repair.stuckFunding.abandonedRetryLater");
+  if (r.kind === "lockCoinsUncounted") return t("tools.repair.stuckRefusal.lockCoinsUncounted");
   if (r.kind === "spendUnsettled") return t("tools.repair.stuckRefusal.spendUnsettled", { txid: r.txid });
   const text = ((): string => {
     switch (r.kind) {
@@ -224,7 +241,20 @@ export type StuckTarget = RegistrationStatus | StuckTopUpFunding | StuckShieldFu
 
 export const isTopUp = (t: StuckTarget): t is StuckTopUpFunding => "identityIndex" in t;
 
+/** A move into Shielded or to Platform: Repair prices both alike. */
 export const isShield = (t: StuckTarget): t is StuckShieldFunding => "repair" in t;
+
+/** Of those, an "Add from Dash wallet", whose copy names nothing of Shielded. */
+export const isFund = (f: StuckShieldFunding): boolean => f.step.startsWith("paddr/");
+
+/** Of those, a payment to someone's Shielded address: only its own Resume finishes it. */
+export const isPayment = (f: StuckShieldFunding): boolean => f.step.startsWith("shield/pay-");
+
+/** One whose own payment is recorded and in no block: Repair stops it first, which pays nothing, so it has no price. */
+export const isStoppable = (f: StuckShieldFunding): boolean => !f.repair && f.blocked?.reason === "ownLockUnconfirmed";
+
+/** The most a stop may pay: less than any payment's fee, so nothing goes out should the coins be back already. */
+const STOP_CAP = 1;
 
 /** A stuck top-up and the name of the identity it tops up (`null`: none known). */
 export interface StuckTopUp {
@@ -306,7 +336,7 @@ export class RepairModel extends Model {
   stuckTopUps: StuckTopUp[] = [];
   /** `stuck_top_up_fundings` failed while `registrations` read: the screen says so. */
   stuckTopUpsUnreadable = false;
-  /** The wallet's moves into Shielded whose funding is unknown, each with Repair's price. */
+  /** The wallet's moves into Shielded and to Platform whose funding is unknown, each with Repair's price. */
   stuckShields: StuckShieldFunding[] = [];
   /** `stuck_shield_fundings` failed: the screen says so. */
   stuckShieldsUnreadable = false;
@@ -388,9 +418,9 @@ export class RepairModel extends Model {
   }
 
   /** Each of these asks first (D11, D12); `target` is the stuck funding to resolve. A move into
-   * Shielded's is asked only with Repair's price, so the question can show its fee. */
+   * Shielded's is asked only with Repair's price, so the question can show its fee, or to stop its own payment. */
   ask(what: Confirmation, target?: StuckTarget) {
-    if (target && isShield(target) && !target.repair) return;
+    if (target && isShield(target) && !target.repair && !isStoppable(target)) return;
     if (!this.busy) this.#set({ kind: "confirming", what, target });
   }
 
@@ -438,23 +468,32 @@ export class RepairModel extends Model {
   /** Sends every coin of the wallet to itself, so the funding is spent either way; the grant
    * covers the fee only, capped at the engine's maximum (U-05 D12). A move into Shielded's grant
    * is the fee its question showed: a dearer payment is refused, not paid. */
-  async resolveStuck(t: StuckTarget) {
+  async resolveStuck(target: StuckTarget) {
     if (this.busy) return;
     const since = this.grants.epoch;
     await this.#run(async () => {
-      const maxDuffs = isShield(t) ? t.repair?.feeDuffs : (await this.api.feePolicy()).maxTxFee;
+      const stops = isShield(target) && isStoppable(target);
+      const maxDuffs = stops ? STOP_CAP : isShield(target) ? target.repair?.feeDuffs : (await this.api.feePolicy()).maxTxFee;
       if (maxDuffs === undefined) return { kind: "idle" };
+      // A stop pays nothing, so its passphrase authorizes no payment.
+      this.grants.prompt = stops ? RepairText.continue : null;
       const sent = await this.grants.withGrant(
         { kind: "spend", maxDuffs },
         this.walletId,
-        (grant) => this.api.resolveStuckFunding(this.walletId, "step" in t ? t.step : fundingStep(t), grant.id),
+        (grant) => this.api.resolveStuckFunding(this.walletId, "step" in target ? target.step : fundingStep(target), grant.id),
         since,
         undefined,
         nothingReviewed("repair-stuck"),
-      );
+      ).catch((e) => {
+        if (stops && isAppError(e) && e.data?.kind === "stuckFunding" && e.data.refusal.kind === "lockAbandoned") return "stopped" as const;
+        throw e;
+      }).finally(() => {
+        this.grants.prompt = null;
+      });
+      if (sent === "stopped") return { kind: "done", text: RepairText.stopped(isShield(target) && isPayment(target)) };
       if (!sent) return { kind: "idle" };
-      if (isShield(t)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, this.spendsOff()) };
-      if (!isTopUp(t)) return { kind: "done", text: RepairText.resolved(sent.value.txid) };
+      if (isShield(target)) return { kind: "done", text: RepairText.resolvedShield(sent.value.txid, isFund(target) || this.spendsOff()) };
+      if (!isTopUp(target)) return { kind: "done", text: RepairText.resolved(sent.value.txid) };
       forgetTopUp(this.walletId);
       return { kind: "done", text: RepairText.resolvedTopUp(sent.value.txid) };
     });

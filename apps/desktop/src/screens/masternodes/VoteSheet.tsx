@@ -30,7 +30,7 @@ import { useT } from "../../i18n";
 import { useNodeNames } from "../../masternodes/queries";
 import { failureText } from "../pay/model";
 import { StatusChip, useNowSecs } from "./common";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 
 const OUTCOMES: VoteOutcomeName[] = ["yes", "no", "abstain"];
 
@@ -181,7 +181,7 @@ function VoteForm({
       ) : (
         <p className="mg-muted mg-small mg-flush">
           {t.rich("masternodes.governance.vote.summary", {
-            amount: <AmountText text={shown.phone ? shown.exact(row.paymentAmount) : shown.compact(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />,
+            amount: <AmountText text={shown.exact(row.paymentAmount)} unitName={shown.name} glyph={drawsGlyph(shown.name)} />,
             payments: paymentsSuffix(row.paymentsRequested),
             chip: <StatusChip chip={statusChip(row.status, row.closeCall)} />,
             votes: threshold !== undefined ? votesView(row.tally, threshold).head : "",
@@ -222,33 +222,35 @@ function VoteForm({
           {GovText.privacy}
         </p>
       )}
-      <div className="mg-spread mg-vote-bottom">
-        <p className="mg-muted mg-small mg-flush mg-vote-note">{GovText.voteNote}</p>
-        <CredentialField c={credential} busy={busy} testId="vote" className="mg-vote-credential" />
-      </div>
-      <footer className="mg-sheet-footer">
-        <span className="mg-sheet-footer-note" data-testid="vote-selection">
-          {selectionNote(picked)}
-        </span>
-        <span className="mg-actions ph-footer">
-          <DashButton variant="tintedGray" size="medium" data-testid="vote-cancel" disabled={busy} onClick={onCancel}>
-            {t("common.cancel")}
-          </DashButton>
-          <DashButton
-            type="submit"
-            variant="filledBlue"
-            size="medium"
-            data-testid="vote-send"
-            disabled={busy || outcome === null || picked.length === 0 || !credential.ready}
-          >
-            {busy
-              ? t("masternodes.governance.vote.voting")
-              : outcome
-                ? t("masternodes.governance.vote.voteFor", { outcome: outcomeText(outcome) })
-                : t("masternodes.governance.pane.vote")}
-          </DashButton>
-        </span>
-      </footer>
+      <CredentialFoot c={credential}>
+        <div className="mg-spread mg-vote-bottom">
+          <p className="mg-muted mg-small mg-flush mg-vote-note">{GovText.voteNote}</p>
+          <CredentialField c={credential} busy={busy} testId="vote" className="mg-vote-credential" />
+        </div>
+        <footer className="mg-sheet-footer">
+          <span className="mg-sheet-footer-note" data-testid="vote-selection">
+            {selectionNote(picked)}
+          </span>
+          <span className="mg-actions ph-footer">
+            <DashButton variant="tintedGray" size="medium" data-testid="vote-cancel" disabled={busy} onClick={onCancel}>
+              {t("common.cancel")}
+            </DashButton>
+            <DashButton
+              type="submit"
+              variant="filledBlue"
+              size="medium"
+              data-testid="vote-send"
+              disabled={busy || outcome === null || picked.length === 0 || !credential.ready}
+            >
+              {busy
+                ? t("masternodes.governance.vote.voting")
+                : outcome
+                  ? t("masternodes.governance.vote.voteFor", { outcome: outcomeText(outcome) })
+                  : t("masternodes.governance.pane.vote")}
+            </DashButton>
+          </span>
+        </footer>
+      </CredentialFoot>
     </form>
   );
 }

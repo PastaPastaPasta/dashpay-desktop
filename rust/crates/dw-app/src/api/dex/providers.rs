@@ -8,7 +8,7 @@ use serde::de::DeserializeOwned;
 use serde::{Deserialize, Serialize};
 use serde_json::Value;
 
-use super::fail;
+use super::{declined, fail};
 use crate::error::AppError;
 
 const NEAR_BASE: &str = "https://1click.chaindefuser.com/";
@@ -115,12 +115,14 @@ impl DexClients {
 
     fn near_decode<T: DeserializeOwned>(status: StatusCode, bytes: &[u8]) -> Result<T, AppError> {
         if !status.is_success() {
-            let msg = serde_json::from_slice::<NearErrorBody>(bytes)
+            let said = serde_json::from_slice::<NearErrorBody>(bytes)
                 .ok()
                 .and_then(|e| e.message)
-                .filter(|m| !m.trim().is_empty())
-                .unwrap_or_else(|| format!("NEAR Intents declined the request (HTTP {}).", status.as_u16()));
-            return Err(fail(msg));
+                .filter(|m| !m.trim().is_empty());
+            return Err(match said {
+                Some(said) => declined("NEAR Intents declined the request.", said),
+                None => fail(format!("NEAR Intents declined the request (HTTP {}).", status.as_u16())),
+            });
         }
         serde_json::from_slice(bytes)
             .map_err(|_| fail("Unexpected response format from NEAR Intents."))
@@ -153,7 +155,7 @@ impl DexClients {
                 && let Some(err) = parsed.error.or(parsed.message)
                 && !err.trim().is_empty()
             {
-                return Err(fail(err));
+                return Err(declined("Maya Protocol declined the request.", err));
             }
             return Err(fail(format!(
                 "Maya Protocol declined the request (HTTP {}).",
@@ -648,7 +650,6 @@ pub(super) struct NearSwapDetails {
 #[serde(rename_all = "camelCase")]
 pub(super) struct NearTxDetail {
     pub hash: String,
-    pub explorer_url: Option<String>,
 }
 
 // ---- MayaNode DTOs ----
@@ -837,6 +838,10 @@ mod tests {
     const TOKENS_BODY: &str = r#"[{"assetId":"nep141:wrap.near","decimals":24,"blockchain":"near","symbol":"wNEAR","price":3.1}]"#;
 
     fn scripted_near(replies: Vec<Reply>) -> (DexClients, std::thread::JoinHandle<usize>) {
+        scripted("/v0/tokens", replies)
+    }
+
+    fn scripted(path: &'static str, replies: Vec<Reply>) -> (DexClients, std::thread::JoinHandle<usize>) {
         use std::io::{BufRead, BufReader, Write};
         let listener = std::net::TcpListener::bind("127.0.0.1:0").unwrap();
         let addr = listener.local_addr().unwrap();
@@ -847,7 +852,7 @@ mod tests {
                 let mut reader = BufReader::new(socket.try_clone().unwrap());
                 let mut line = String::new();
                 reader.read_line(&mut line).unwrap();
-                assert_eq!(line.trim_end(), "GET /v0/tokens HTTP/1.1");
+                assert_eq!(line.trim_end(), format!("GET {path} HTTP/1.1"));
                 while reader.read_line(&mut line).unwrap() > 0 && line != "\r\n" {
                     line.clear();
                 }
@@ -872,6 +877,7 @@ mod tests {
         });
         let mut clients = DexClients::new().unwrap();
         clients.near_base = Url::parse(&format!("http://{addr}/")).unwrap();
+        clients.maya_base = clients.near_base.clone();
         clients.near_tokens_attempt_timeout = Duration::from_millis(300);
         (clients, server)
     }
@@ -901,11 +907,24 @@ mod tests {
     }
 
     #[tokio::test]
+    async fn what_maya_writes_is_kept_apart_from_our_words() {
+        let said = "This swap was already sent. Its deposit address must not be paid again.";
+        for body in [format!(r#"{{"error":"{said}"}}"#), format!(r#"{{"message":"{said}"}}"#)] {
+            let (clients, server) = scripted("/pools", vec![Reply::Status(400, body.leak())]);
+            let err = clients.maya_pools().await.unwrap_err();
+            assert_eq!(err.message, "Maya Protocol declined the request.");
+            assert_eq!(super::super::provider_said(&err), said);
+            assert_eq!(server.join().unwrap(), 1);
+        }
+    }
+
+    #[tokio::test]
     async fn near_tokens_does_not_retry_a_client_error() {
         let (clients, server) =
             scripted_near(vec![Reply::Status(400, r#"{"message":"bad request"}"#)]);
         let err = clients.near_tokens().await.unwrap_err();
-        assert_eq!(err.message, "bad request");
+        assert_eq!(err.message, "NEAR Intents declined the request.");
+        assert_eq!(super::super::provider_said(&err), "bad request");
         assert_eq!(server.join().unwrap(), 1);
     }
 

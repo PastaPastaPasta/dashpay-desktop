@@ -96,24 +96,35 @@ pub struct LauncherShortcut {
     pub url: String,
 }
 
-/// `data` as `name` in the cache's `share/` directory, replacing what an
-/// earlier share left: the directory owner-only, the file new and owner-only.
+/// `data` as `name` in a folder of its own in the cache's `share/` directory,
+/// as the app an earlier share went to may still have to read that one: the
+/// folders owner-only, the file new and owner-only.
 fn write_shared(
     cache_dir: &std::path::Path,
     name: &str,
     data: &[u8],
 ) -> std::io::Result<std::path::PathBuf> {
     use std::io::Write as _;
-    let dir = cache_dir.join("share");
-    let _ = std::fs::remove_dir_all(&dir);
+    static SHARES: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(0);
+    let share = cache_dir.join("share");
     let mut builder = std::fs::DirBuilder::new();
     builder.recursive(true);
     #[cfg(unix)]
     std::os::unix::fs::DirBuilderExt::mode(&mut builder, 0o700);
-    builder.create(&dir)?;
+    builder.create(&share)?;
+    builder.recursive(false);
     let name = std::path::Path::new(name)
         .file_name()
         .ok_or_else(|| std::io::Error::new(std::io::ErrorKind::InvalidInput, "no file name"))?;
+    let dir = loop {
+        let n = SHARES.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
+        let dir = share.join(n.to_string());
+        match builder.create(&dir) {
+            // An earlier run left it.
+            Err(e) if e.kind() == std::io::ErrorKind::AlreadyExists => {}
+            made => break made.map(|()| dir)?,
+        }
+    };
     let target = dir.join(name);
     let mut options = std::fs::OpenOptions::new();
     options.write(true).create_new(true);
@@ -177,6 +188,34 @@ struct ForegroundReply {
 #[derive(Debug, Deserialize)]
 struct ShareReply {
     outcome: String,
+    /// iOS: the `UIActivity.ActivityType` the user completed.
+    #[serde(default)]
+    activity: Option<String>,
+}
+
+/// iOS's own "Save to Files". UIKit has no constant for it; under another
+/// name a file saved there counts as [`Shared::Sent`].
+const SAVE_TO_FILES: &str = "com.apple.DocumentManagerUICore.SaveToFiles";
+
+impl ShareReply {
+    fn shared(&self) -> Shared {
+        match (self.outcome.as_str(), self.activity.as_deref()) {
+            ("shared", Some(SAVE_TO_FILES)) => Shared::Saved,
+            ("shared", _) => Shared::Sent,
+            _ => Shared::Cancelled,
+        }
+    }
+}
+
+/// How the share sheet closed.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Shared {
+    /// A file is where the user saved it.
+    Saved,
+    /// It went to something the user picked, which may keep it or not: Copy
+    /// and Print count too, and on Android every target.
+    Sent,
+    Cancelled,
 }
 
 /// Whether the user is in the app (the plugin's `presence` event).
@@ -480,6 +519,22 @@ impl<R: Runtime> DwDevice<R> {
         Ok(())
     }
 
+    /// The document a picker answered with (`content://`), open for reading,
+    /// and its name.
+    #[cfg(target_os = "android")]
+    pub fn open_document(&self, uri: &str) -> Result<(std::fs::File, String)> {
+        use std::os::fd::FromRawFd as _;
+        #[derive(Deserialize)]
+        struct Reply {
+            fd: std::os::fd::RawFd,
+            name: String,
+        }
+        let reply = self.call::<Reply>("openDocument", serde_json::json!({ "uri": uri }))?;
+        // SAFETY: the plugin detached the descriptor, so this is its only owner.
+        let file = unsafe { std::fs::File::from_raw_fd(reply.fd) };
+        Ok((file, reply.name))
+    }
+
     /// The pasteboard's text, `None` when it holds none or the user refused
     /// (iOS 16+ asks unless the app's "Paste from Other Apps" allows it).
     pub fn paste_text(&self) -> Result<Option<String>> {
@@ -562,6 +617,22 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
+    /// Keeps the screen on while the app is in front and the phone does not
+    /// save battery (Battery Saver, Low Power Mode).
+    pub fn set_keep_awake(&self, on: bool) -> Result<()> {
+        self.call::<serde_json::Value>("setKeepAwake", serde_json::json!({ "on": on }))
+            .map(drop)
+    }
+
+    /// Whether the connection may charge for data; `true` without one.
+    pub fn metered(&self) -> Result<bool> {
+        #[derive(Deserialize)]
+        struct Reply {
+            metered: bool,
+        }
+        self.call::<Reply>("metered", ()).map(|r| r.metered)
+    }
+
     /// Where the device is, asked of the OS on every call (its permission
     /// prompt included). `fresh`: only a fix newer than the call, else the
     /// OS's last one at once when it is recent.
@@ -613,10 +684,9 @@ impl<R: Runtime> DwDevice<R> {
             .map(drop)
     }
 
-    /// The share sheet. `true` when the user picked a target. A file is
-    /// written to the cache's `share/` directory first (the only place the
-    /// Android file provider serves), replacing what an earlier share left.
-    pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<bool> {
+    /// The share sheet. A file is written to the cache's `share/` directory first (the only place the
+    /// Android file provider serves). The caller deletes that directory.
+    pub fn share(&self, share: Share, cache_dir: &std::path::Path) -> Result<Shared> {
         let mut path = None;
         let mut mime_type = None;
         let mut holds_keys = false;
@@ -638,7 +708,7 @@ impl<R: Runtime> DwDevice<R> {
                 holds_keys,
             },
         )?;
-        Ok(reply.outcome == "shared")
+        Ok(reply.shared())
     }
 
     /// Runs the native method `method` with `args`.
@@ -695,6 +765,66 @@ fn native<R: Runtime>(
 #[cfg(test)]
 mod tests {
     use super::{NativeBiometric, NativeInfo};
+
+    #[test]
+    fn a_second_share_leaves_the_first_file_as_it_is() {
+        let cache = std::env::temp_dir().join(format!("dw-device-share-{}", std::process::id()));
+        std::fs::create_dir_all(cache.join("share/0")).unwrap();
+        let share =
+            |data: &[u8]| super::write_shared(&cache, "../dashpay-report.txt", data).unwrap();
+        let (first, second) = (share(b"first"), share(b"second"));
+        assert_ne!(first, second);
+        for (path, data) in [(&first, "first"), (&second, "second")] {
+            assert_eq!(std::fs::read_to_string(path).unwrap(), data);
+            assert_eq!(path.file_name().unwrap(), "dashpay-report.txt");
+            assert_eq!(
+                path.parent().unwrap().parent().unwrap(),
+                cache.join("share")
+            );
+            #[cfg(unix)]
+            {
+                use std::os::unix::fs::PermissionsExt;
+                let mode = |p: &std::path::Path| {
+                    std::fs::metadata(p).unwrap().permissions().mode() & 0o777
+                };
+                assert_eq!((mode(path.parent().unwrap()), mode(path)), (0o700, 0o600));
+            }
+        }
+        std::fs::remove_dir_all(cache).unwrap();
+    }
+
+    /// Only "Save to Files" says that a file is kept: a completed Copy, Print or message does not.
+    #[test]
+    fn a_completed_share_is_a_saved_file_only_from_save_to_files() {
+        let shared = |reply: &str| {
+            serde_json::from_str::<super::ShareReply>(reply)
+                .unwrap()
+                .shared()
+        };
+        let by = |activity: &str| {
+            shared(&format!(
+                r#"{{"outcome":"shared","activity":"{activity}"}}"#
+            ))
+        };
+        assert_eq!(by(super::SAVE_TO_FILES), super::Shared::Saved);
+        for sent in [
+            "com.apple.UIKit.activity.CopyToPasteboard",
+            "com.apple.UIKit.activity.Print",
+            "com.apple.UIKit.activity.AirDrop",
+            "com.apple.UIKit.activity.Mail",
+            "org.example.notes.share",
+        ] {
+            assert_eq!(by(sent), super::Shared::Sent, "{sent}");
+        }
+        assert_eq!(shared(r#"{"outcome":"shared"}"#), super::Shared::Sent);
+        let closed =
+            r#"{"outcome":"cancelled","activity":"com.apple.DocumentManagerUICore.SaveToFiles"}"#;
+        assert_eq!(shared(closed), super::Shared::Cancelled);
+        assert_eq!(
+            shared(r#"{"outcome":"cancelled"}"#),
+            super::Shared::Cancelled
+        );
+    }
 
     #[test]
     fn a_share_file_s_debug_leaves_its_bytes_out() {

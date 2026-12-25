@@ -41,6 +41,8 @@ export const dashpay = {
     scanPassphrase: "Quick unlock opened your wallet. Enter your wallet passphrase to find your DashPay account.",
     enterPassphrase: "Enter passphrase",
     lookFailed: { title: "Couldn't find your DashPay account", message: "DashPay Desktop looks again the next time it starts." },
+    /** Under `lookFailed`'s title when the app looks again by itself. */
+    looksAgainShortly: "DashPay Desktop looks again shortly.",
     unverified: { title: "Couldn't confirm your DashPay account", message: "Its keys could not be checked against this wallet's recovery phrase." },
     join: { title: "Get a DashPay username", message: "Pay friends by name instead of an address.", action: "Join DashPay" },
     joinWaiting: {
@@ -96,7 +98,7 @@ export const dashpay = {
     contested: "This username would also need a vote. Add a digit from 2 to 9, or use 20 characters or more.",
     same: "Your instant username must be different from the contested one",
     /** `username` is "@" and the name. */
-    confirm: "You chose {username} as an instant username. It can't be changed once it's registered.",
+    confirm: "Instant username: {username}",
     success: "Until then, friends can find you as “{instant}”. If you win “{requested}”, you keep both.",
     failure: "“{username}” couldn't be registered, so you have no username to use during the vote.",
     failureExtra: "The instant username “{username}” could not be registered.",
@@ -162,6 +164,10 @@ export const dashpay = {
      * line claims no refund. */
     consumedShielded:
       "DashPay Desktop couldn't register the username. The Shielded funds chosen to pay for it have been spent, but no username was registered. Either this payment spent them, and Dash Platform kept a penalty and sent the rest to your Platform balance, or another device using this recovery phrase spent them. Check your Platform balance before you start a new registration.",
+    /** The coins a registration from the Shielded balance chose made an identity on another device
+     * with the same recovery phrase (C-funding F12): one payment, for that identity. */
+    registeredElsewhere:
+      "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once.",
     /** A Shielded-funded run whose readiness no longer held when it was about to pay. */
     shieldedNotReady: "Your Shielded balance can't pay right now. Nothing was spent. Try again in a moment.",
     /** A Shielded payment that was refused before it was sent. */
@@ -225,12 +231,17 @@ export const dashpay = {
       friends: { title: "Add friends and family", },
       profile: { title: "Add a photo and name", },
     },
-    shortfall: "You need at least {amount} to create a username.",
-    /** Neither the Dash wallet nor the Shielded balance can pay. Every placeholder is an amount
-     * with its unit. */
-    shortfallBoth: "You need at least {amount} to create a username. Your Dash wallet has {core}. Your Shielded balance has {shielded}.",
-    /** As `shortfallBoth` in discreet mode, which shows the price but no balance. */
-    shortfallBothDiscreet: "You need at least {amount} to create a username. Neither your Dash wallet nor your Shielded balance has enough.",
+    /** No balance can pay, and the Dash wallet is empty. */
+    shortfall: "Add about {amount} to create a username.",
+    /** The Dash wallet holds some: `amount` is what is missing. */
+    shortfallMore: "Add about {amount} more to create a username.",
+    /** Discreet mode: `amount` is the price, whatever the wallet holds. */
+    shortfallDiscreet: "You need about {amount} to create a username.",
+    /** What is still confirming will be enough. */
+    shortfallArriving: "Your Dash is arriving. You can create a username once it confirms.",
+    /** The wallet's Dash would be enough, but the funding cannot spend it: `parts` says where it is
+     * ("0.05 tDASH locked", home.core.gap). */
+    shortfallHeld: "Your Dash can’t be used for this yet: {parts}.",
     create: "Create username",
     mixFirst: {
       title: "Mix Dash first",
@@ -335,7 +346,7 @@ export const dashpay = {
       title: "Choose your Dash username",
       addTitle: "Add a Dash username",
       field: "Username",
-      /** Beside an ⓘ that explains voting; shown only for a name that goes to a vote. */
+      /** A voted name whose vote's time left is not known: in place of `availability.vote` and `confirm.vote`. */
       contested: "This username goes to a vote.",
       votingLink: "What is username voting?",
       instantTitle: "Create instant username",
@@ -363,6 +374,8 @@ export const dashpay = {
       unsettled: "An earlier shielded payment is still being checked. Try again when it is settled.",
       /** `unsettled` while what holds the payment back is a hold: no "Try again". */
       held: "Part of your Shielded balance is held by an earlier payment that may still go through. You can pay from Shielded once it settles.",
+      /** Dash the user moved into Shielded has not arrived there yet; it then rests (`resting`). */
+      arriving: "Your Dash is on its way to Shielded. You can pay with it a few hours after it arrives.",
       syncing: "Your shielded balance is still syncing.",
     },
     /** "Make your username private", the step before the name (C-funding F19; the iOS and Android
@@ -373,6 +386,7 @@ export const dashpay = {
       titleNoShielded: "Pay for your username",
       shieldedNote: "Helps hide the link between your funds and your username",
       coreNote: "Funds will be traceable to your username",
+      platformNote: "This payment will be public",
       advanced: "Advanced",
       shieldFirst: "Shield your funds first",
       withoutPrivacy: "Continue without privacy",
@@ -411,38 +425,38 @@ export const dashpay = {
       locked: "This username is blocked",
       invalid: "This username is not valid",
       unknown: "Could not check availability. You can still continue.",
+      /** A name the network votes on, beside an ⓘ that explains voting. `duration` is how long the
+       * vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
+      vote: "Needs a vote ({duration}).",
+      /** Follows `vote` or `name.contested`. `amount` has its unit. */
+      voteFee: "Fee: about {amount}.",
     },
     confirm: {
       title: "Confirm your username",
       addTitle: "Confirm your new username",
-      message: "{username} can't be changed once it's registered.",
-      /** The phone's fee card (Dash wallet quotes): the username fee, the network fee and the total. */
+      message: "A username can't be changed once it's registered.",
+      /** The total, and the network fee beside the username fee under Details. */
       offer: {
         networkFee: "Network fee",
         total: "Total",
-        /** `duration` as in `contested`; shown only for a contested name. */
-        contested: "The network votes on this name for {duration}. If someone else gets it, the voting fee isn't returned.",
       },
       fee: "Username fee",
       /** `duration` is how long the vote runs, e.g. "2 weeks" or "1 hour 30 minutes". */
-      contested:
-        "The network votes on this username for {duration}. If it isn't approved, the payment isn't returned and you can choose another username.",
-      /** `duration` as in `contested`. */
-      contestedCredits:
-        "The network votes on this username for {duration}. If it isn't approved, the voting fee isn't returned.",
+      vote: "Goes to a vote for {duration}.",
+      /** Follows `vote` or `name.contested`; "it" is the username. */
+      voteLost: "If someone else gets it or it's blocked, the payment isn't returned.",
+      /** The same where the vote takes its fee alone: from the DashPay balance, or an invitation. */
+      voteLostFee: "If someone else gets it or it's blocked, the voting fee isn't returned.",
       quoting: "Working out the fee…",
       quoteFailed: "Could not work out the fee.",
       sourceEstimate: "Estimated fee. The final amount is confirmed after you choose a username.",
       shortfall: "You need at least {amount} to create this username.",
-      /** `credits` is a number of credits. */
-      fromCredits: "Paid from your DashPay balance: up to {amount}",
       /** Paid from the Platform balance (C-funding F9). `total`, `funding` and `fee` are amounts:
        * `funding` what the identity receives, exactly; `fee` the Platform fee, about; `total` both. */
       fromPlatform: "Up to {total} leaves your Platform balance, including a fee of up to {fee}. Your DashPay balance starts at {funding}.",
       /** Paid from the Shielded balance (C-funding F20). Every placeholder is an amount with its
        * unit. */
       shielded: {
-        leaves: "{denomination} leaves your Shielded balance.",
         fee: "Network fee: about {fee}.",
         starts: "The username and profile are paid from {start}. About {left} stays in your DashPay balance for contacts and profile changes.",
         /** `starts` when nothing is left after the username and profile. */
@@ -520,13 +534,27 @@ export const dashpay = {
       confirm: "Start a new registration",
       cancel: "Cancel",
     },
+    /** A start that found an identity made in another app from the same phrase, instead of paying. */
+    found: {
+      title: "You already have a DashPay identity",
+      name: "Your username is @{name}.",
+      text: "It was created in another app or before this wallet was restored. Nothing was paid.",
+    },
     /** Why a start, a resume or a name was refused. `wait` is a time ("5 minutes"). */
     startError: {
       coinsLocked: "The coins to pay with are held by another payment. Try again once it ends.",
       notSynced: "Wait until the wallet has finished syncing, then try again.",
       fundingUnknownLater: "This wallet can't yet tell when the earlier registration's payment was sent. Try again later.",
-      fundingUnknownWait: "The earlier registration's payment was sent less than an hour ago. Try again in {wait}.",
+      /** Names no age: after a device clock that was ahead was corrected, only the wait is known. */
+      fundingUnknownWaitLong: "The earlier registration's payment may still go through. Try again in {wait}.",
       hasUsername: "This wallet already has a username.",
+      /** The same, for a registration that had already started. */
+      identityFound: "This wallet already has a DashPay identity, created in another app or before it was restored. Nothing was paid.",
+      /** Shown once; the same button then goes on and pays. */
+      identityOutOfReach: "This recovery phrase already paid for a DashPay identity that can't be opened here. Nothing was paid yet. You can still create a new one, but you'll pay again.",
+      /** The same for an invitation, which pays for the new identity itself. */
+      identityOutOfReachClaim: "This recovery phrase already has a DashPay identity that can't be opened here. You can still use the invitation to create a new one.",
+      identityUnchecked: "DashPay Desktop couldn't check whether this wallet already has a DashPay identity. Nothing was paid. Try again.",
       inProgress: "This registration's payment must be finished first. Open Repair to finish it.",
       grantExceeded: "The fee went above what you approved. Try again.",
       insufficientCredits: "The DashPay balance does not cover this username.",
@@ -969,19 +997,13 @@ export const dashpay = {
       open: "Have an invitation?",
       title: "Open an invitation",
       field: "Invitation link",
+      hint: "Paste the link you were sent.",
       refused: "This is not a DashPay invitation link.",
       cancel: "Cancel",
       ok: "Open invitation",
       qr: {
-        scan: "Scan QR",
-        description: "Scan the invitation's QR code with your camera, from your screen or from an image.",
-        descriptionCameraImage: "Scan the invitation's QR code with your camera or from an image.",
-        descriptionScreenImage: "Scan the invitation's QR code from your screen or from an image.",
-        descriptionImage: "Scan the invitation's QR code from an image.",
-        back: "Back",
-        screenShortcut: "Take a screenshot, then paste the QR image here.",
+        scan: "Or scan its QR code",
         invalid: "The QR code does not contain a valid DashPay invitation.",
-        unreadable: "The QR code could not be read. Try another image.",
       },
     },
     kept: "This claim may already be on the network, so it is not cancelled. Continue to finish it.",

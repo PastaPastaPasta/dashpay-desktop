@@ -37,7 +37,8 @@ use self::platform_addresses::{
     IncomingTransfer, MoveToCoreOutcome, MoveToCoreQuote, PendingPlatformFund, PlatformActivity,
     PlatformAddressBalance, PlatformAddressRow, PlatformCancelQuote, PlatformFundOutcome,
     PlatformFundQuote, PlatformReceiveAddress, PlatformSendOutcome, PlatformSendQuote,
-    PlatformShieldOutcome, PlatformShieldQuote, TipBinding, TopUpIntent,
+    PlatformShieldOutcome, PlatformShieldQuote, PurchaseIntent, PurchaseMove, TipBinding,
+    TopUpIntent,
 };
 use self::registration::{
     FaucetLockKey, FinishReport, RegistrationQuote, RegistrationRequest, RegistrationStatus,
@@ -630,8 +631,8 @@ commands! {
         Ok(dashpay.resume_top_up(txid, grant).await?.into())
     }
 
-    /// Resolves the pending top-up `txid` whose consumption is unknown (the
-    /// user saw its credits arrive): it no longer blocks the identity's
+    /// Settles the pending top-up `txid`, whose credits the user saw arrive,
+    /// once Platform proves it used: it no longer blocks the identity's
     /// top-ups.
     #[facade("DashPay::resolve_top_up")]
     fn credits_resolve_top_up(state, wallet_id: String, txid: String) -> () {
@@ -765,6 +766,21 @@ commands! {
     fn incoming_transfers(state, wallet_id: String) -> Vec<IncomingTransfer> {
         let list = state.dashpay(&wallet_id).await?.incoming_transfers().await?;
         Ok(list.into_iter().map(Into::into).collect())
+    }
+
+    /// The moves from Shielded made for the gift card order `order` of
+    /// `provider`, the oldest first: a restart in the middle of one goes on
+    /// with it.
+    #[facade("DashPay::purchase_moves")]
+    fn purchase_moves(
+        state,
+        wallet_id: String,
+        provider: String,
+        order: String,
+    ) -> Vec<PurchaseMove> {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        let moves = dashpay.purchase_moves(provider, order).await?;
+        Ok(moves.into_iter().map(Into::into).collect())
     }
 
     /// Runs a Platform-address sync pass now and returns the balance after.
@@ -1278,8 +1294,9 @@ commands! {
         Ok(state.dashpay(&wallet_id).await?.shield_mixed_quote().await?.into())
     }
 
-    /// The wallet's moves into Shielded whose payment may have been sent,
-    /// each with what Tools ▸ Repair would spend to settle it.
+    /// The wallet's moves into Shielded and to its Platform address whose
+    /// payment may have been sent, each with what Tools ▸ Repair would spend
+    /// to settle it.
     #[facade("DashPay::stuck_shield_fundings")]
     fn stuck_shield_fundings(state, wallet_id: String) -> Vec<StuckShieldFunding> {
         let stuck = state.dashpay(&wallet_id).await?.stuck_shield_fundings().await?;
@@ -1437,6 +1454,7 @@ commands! {
 
     /// Shielded → the wallet's own Dash wallet or Platform address: moves
     /// `credits` as quoted, in one or more transitions, under `grant`.
+    /// `purchase`: the gift card payment a move to the Dash wallet is for.
     #[facade("DashPay::shielded_move")]
     fn shielded_move(
         state,
@@ -1446,11 +1464,19 @@ commands! {
         grant: String,
         confirm_unrecorded: bool,
         progress_id: Option<u32>,
+        purchase: Option<PurchaseIntent>,
     ) -> ShieldedMoveOutcome {
         let dashpay = state.dashpay(&wallet_id).await?;
         let credits = shielded::parse_credits(&credits)?;
         Ok(dashpay
-            .shielded_move(to.into(), credits, grant, confirm_unrecorded, progress_id)
+            .shielded_move(
+                to.into(),
+                credits,
+                grant,
+                confirm_unrecorded,
+                progress_id,
+                purchase.map(Into::into),
+            )
             .await?
             .into())
     }
@@ -1473,6 +1499,14 @@ commands! {
     fn shielded_move_dismiss(state, wallet_id: String, id: String) -> ShieldedMoveView {
         let dashpay = state.dashpay(&wallet_id).await?;
         Ok(dashpay.shielded_move_dismiss(id).await?.into())
+    }
+
+    /// Gives up the rest of the moves made for a gift card order that were
+    /// cut off part way, before a payment of the order moves it itself.
+    #[facade("DashPay::stop_purchase_moves")]
+    fn stop_purchase_moves(state, wallet_id: String, provider: String, order: String) -> () {
+        let dashpay = state.dashpay(&wallet_id).await?;
+        Ok(dashpay.stop_purchase_moves(provider, order).await?)
     }
 
     /// The wallet's moves out of Shielded of several transitions.

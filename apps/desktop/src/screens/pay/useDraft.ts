@@ -40,6 +40,8 @@ export interface UnsignedPayment {
 }
 
 export interface DraftApi {
+  /** Pays a gift card order without its `giftOrderId`: by its payment request (`paysGiftOrder`). */
+  giftOrder?: boolean;
   giftOrderId?: string;
   giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */
@@ -80,6 +82,8 @@ export interface DraftApi {
    * when the returned release runs, not before. A lock or another wallet shown still closes it at once,
    * whether or not the page is still there. */
   own?(): () => void;
+  /** Its page, or a lock, ended it for good: a payment still waiting for its Dash can't be signed with it. */
+  ended?(): boolean;
 }
 
 const CLOSED: AppError = { code: "send.cancelled", message: "The payment form was closed.", data: null };

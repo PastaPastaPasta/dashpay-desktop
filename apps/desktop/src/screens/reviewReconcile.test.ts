@@ -5,7 +5,7 @@ import type { Backend } from "../api/backend";
 import type { MixedCoinsSweepPlan, MixedShieldQuote, MoveToCoreQuote, PlatformFundQuote, PlatformShieldQuote, ShieldedSpendQuote, ShieldQuote, WithdrawQuote } from "../api/generated/types";
 import { creditsToDuffs } from "../api/pending";
 import { MoveMixedFlow, ReturnToCoreFlow, type MoveMixedApi, type ReturnToCoreApi } from "../coinjoin/move";
-import { compact, full } from "../format/amount";
+import { exact, full } from "../format/amount";
 import { MoveMixedSheet } from "./coinjoin/MoveMixedSheet";
 import { ReturnToCoreSheet } from "./coinjoin/ReturnToCoreSheet";
 import { WithdrawReview } from "./dashpay/WithdrawSheet";
@@ -23,7 +23,7 @@ const b = new Proxy({}, { get: () => never }) as Backend;
 const network = { kind: "testnet", dirName: "testnet", unitName: "tDASH" } as const;
 const duffs = (d: number) => `${full(d, false)} tDASH`;
 const fmt = { duffs, credits: (c: string) => duffs(creditsToDuffs(c)) };
-const short = (d: number) => `${compact(d, false)} tDASH`;
+const short = (d: number) => `${exact(d, false)} tDASH`;
 /** A shown amount back in duffs, from its digits alone. */
 const parse = (shown: string) => Math.round(Number(shown.replace(/<[^>]+>/g, "").replace(/[^\d.]/g, "")) * 1e8);
 

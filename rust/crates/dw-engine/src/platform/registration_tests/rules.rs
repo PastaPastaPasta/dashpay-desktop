@@ -31,8 +31,8 @@ struct Hooked {
     before_locks: Mutex<Option<Box<dyn FnMut() -> bool + Send>>>,
     /// Scripted `identities()` errors, popped in order; `None` delegates to `fake`.
     identities_results: Mutex<std::collections::VecDeque<Option<PlatformError>>>,
-    /// The real library: it lists the locks, and a registration is created
-    /// only from one it does not refuse.
+    /// The real library: it lists the locks, beside those `fake` funds, and
+    /// a registration is created only from one of its that it does not refuse.
     library: Option<flow::PwLib>,
 }
 
@@ -62,8 +62,12 @@ impl RegistrationLib for Hooked {
             }
         }
         if let Some(library) = &self.library {
-            let locks = library.tracked_locks().await;
-            self.fake.w().locks = locks.clone();
+            let mut locks = library.tracked_locks().await;
+            let mut w = self.fake.w();
+            let funded = |l: &LockInfo| !locks.iter().any(|t| t.outpoint == l.outpoint);
+            let funded: Vec<_> = w.locks.iter().filter(|l| funded(l)).cloned().collect();
+            locks.extend(funded);
+            w.locks.clone_from(&locks);
             return locks;
         }
         self.fake.tracked_locks().await
@@ -207,6 +211,10 @@ impl RegistrationLib for Hooked {
         self.fake.find_identity(outpoint).await
     }
 
+    async fn search_identities(&self, gap: u32) -> Result<(), PlatformError> {
+        self.fake.search_identities(gap).await
+    }
+
     async fn take_index(&self, outpoint: OutPoint, index: u32) -> Result<(), PlatformError> {
         self.fake.take_index(outpoint, index).await?;
         match &self.library {
@@ -222,6 +230,7 @@ impl RegistrationLib for Hooked {
         permit: &CallPermit,
     ) -> Result<String, PlatformError> {
         if let Some(library) = &self.library
+            && (library.tracked_locks().await.iter()).any(|l| l.outpoint == outpoint)
             && let Some(refused) = library::refusal(library, outpoint, index, permit).await
         {
             return Err(refused);
@@ -883,16 +892,15 @@ fn review_r6_own_lock_proof_race_must_not_wedge() {
 
 /// Sol r6 R6-03: another device's registration lock on the seed, rebuilt
 /// from the mempool as `Broadcast` at index 0 with this row's amount, shows
-/// up while the row's funding call runs and is rejected. No call of the row
-/// signed it, so the row does not take it; it waits for "Finish transfers".
-/// The rejected lock was signed, so the row's funding may be out (P2b
-/// review M-2): it fails `broadcast_unknown`, not retryable, rather than
+/// up while the row's funding call runs and loses its lock. No call of the
+/// row signed it, so the row does not take it; it waits for "Finish
+/// transfers". The lost lock was signed, so the row's funding may be out: it fails `broadcast_unknown`, not retryable, rather than
 /// funding again.
 #[test]
-fn review_r6_foreign_broadcast_during_rejected_call_must_wait_for_finish() {
+fn review_r6_foreign_broadcast_during_a_lost_call_must_wait_for_finish() {
     let f = fixture(false);
     let fake = f.fake();
-    fake.w().fund_script = Some(FundScript::Rejected);
+    fake.w().fund_script = Some(FundScript::Swept);
     fake.w().skip_tap = true;
     fake.w().proof_arrives = false;
     let lib = Hooked {
@@ -1113,11 +1121,11 @@ fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> Lock
 }
 
 /// A row whose funding call signed its lock, which the library then
-/// rejected and untracked before the tap recorded it (P2b review M-2: it
-/// may still be relayed): `broadcast_unknown`, reserved for that lock.
+/// untracked before the tap recorded it, its outcome unknown:
+/// `broadcast_unknown`, reserved for that lock.
 /// Returns the draft and the signed lock.
 fn signed_then_rejected(f: &Fixture, lib: &Fake, row: NewRegistration) -> (i64, OutPoint) {
-    lib.w().fund_script = Some(FundScript::Rejected);
+    lib.w().fund_script = Some(FundScript::Swept);
     lib.w().skip_tap = true;
     let draft = f.insert(row);
     f.drive(lib, draft, Some(f.lease()), false);
@@ -1479,6 +1487,9 @@ fn a_discard_after_wallet_close_does_not_restart_the_run() {
 /// "Finish transfers" and a listed registration over the real library's
 /// check of the lock.
 mod library;
+
+/// The look for an identity made elsewhere, before one is paid for.
+mod look;
 
 /// DP1-02 §11.2: the r8 regressions on the ledger.
 mod r8;

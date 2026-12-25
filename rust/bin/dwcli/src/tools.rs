@@ -12,7 +12,7 @@ use clap::Subcommand;
 use dw_console::{ConsoleContext, ConsoleFailure};
 use dw_engine::{
     Engine, EngineError, FeeMode, HistoryFilter, HistorySort, NetworkSession, RescanFrom,
-    WatchOnlyOptions,
+    SummaryRecipient, WatchOnlyOptions,
 };
 use dw_vault::GrantPurpose;
 use zeroize::Zeroizing;
@@ -501,13 +501,23 @@ pub fn run(
                 None => FeeMode::Recommended { target_blocks: 6 },
             };
             let s = engine
-                .block_on(session.coin_selection_summary(
-                    wallet_id(&wallet)?,
-                    list,
-                    pay,
-                    fee,
-                    false,
-                ))
+                .block_on(
+                    session.coin_selection_summary(
+                        wallet_id(&wallet)?,
+                        list,
+                        !pay.is_empty(),
+                        pay.into_iter()
+                            .map(|amount| SummaryRecipient {
+                                address: None,
+                                amount,
+                                subtract_fee: false,
+                            })
+                            .collect(),
+                        None,
+                        fee,
+                        false,
+                    ),
+                )
                 .map_err(e)?;
             println!(
                 "summary quantity={} amount={} bytes={} fee={} after_fee={} change={} change_to_fee={} insufficient={} unavailable={}",

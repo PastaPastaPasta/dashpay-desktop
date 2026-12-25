@@ -23,7 +23,7 @@ async function openCoinJoin(page: Page, scenario: string, theme: Theme, lang: st
 }
 
 /** Formatted Dash amounts shown as plain strings (e.g. "0.200002 tDASH", "1,000 tDASH"). */
-const AMOUNTS = [/^[\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs)(, [\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs))*$/u];
+const AMOUNTS = [/^[\p{Nd}.,٫٬\s•*<\u2066\u2069]+ (t?DASH|mDASH|μDASH|duffs)(, [\p{Nd}.,٫٬\s•*]+ (t?DASH|mDASH|μDASH|duffs))*$/u];
 
 /** Move mixed coins ▸ Move to Shielded, approved; `prep` sets how the fixture's lock ends. */
 async function shieldMove(page: Page, theme: Theme, lang: string, prep: string) {
@@ -190,7 +190,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-added": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["added"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");
@@ -206,7 +205,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-checking": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["checking"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");
@@ -214,7 +212,6 @@ const STATES: Record<string, State> = {
   },
   "move-shielded-not-applied": {
     roots: ["move-mixed-sheet"],
-    data: [/^fixture: .+$/],
     open: async (page, theme, lang) => {
       await shieldMove(page, theme, lang, SHIELD_OUTCOMES["not-applied"]);
       await expect(page.getByTestId("move-mixed-body")).toHaveAttribute("data-outcome", "shielded");

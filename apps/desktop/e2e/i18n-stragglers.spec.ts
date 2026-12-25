@@ -12,7 +12,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 
 /** Amounts and counts. */
 // Amounts, and the Shielded address Receive shows while the first scan runs.
-const DATA = [/^[+−-]?[\p{Nd}.,٫٬\s]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^t?dash1[a-z0-9]{15,}$/];
+const DATA = [/^\u2066?[+−-]?[\p{Nd}.,٫٬\s<\u2060\u2069]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^t?dash1[a-z0-9]{15,}$/];
 
 const either = (texts: string[]) => [...new Set(texts)].map((t) => t.replace(/[.*+?^${}()|[\]\\]/g, "\\$&")).join("|");
 const PLACE = either(FIXTURE_MERCHANT_TEXT.flatMap((m) => m.places.map(collapseRepeat)));
@@ -123,7 +123,7 @@ const TOASTS: Record<string, { english: RegExp; go: (page: Page) => Promise<void
     },
   },
   "links that could not be read": {
-    english: /^Could not open the link: fixture: .+$/,
+    english: /^Could not open the link: This isn't available in this version\.$/,
     go: async (p) => {
       await p.evaluate(() => window.__dwFixture!.fail("take_links", "call"));
       await p.evaluate(() => window.__dwFixture!.deliverLinks([{ kind: "scanQr" }]));

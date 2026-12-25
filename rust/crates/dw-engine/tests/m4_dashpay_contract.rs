@@ -150,6 +150,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.platform_addresses",
     "DashPay.platform_activity",
     "DashPay.incoming_transfers",
+    "DashPay.purchase_moves",
     "DashPay.sync_platform_addresses",
     "DashPay.move_to_core_quote",
     "DashPay.move_to_core",
@@ -195,6 +196,7 @@ const IMPLEMENTED: &[&str] = &[
     "DashPay.shielded_move",
     "DashPay.shielded_move_finish",
     "DashPay.shielded_move_dismiss",
+    "DashPay.stop_purchase_moves",
     "DashPay.shielded_moves",
     "DashPay.shielded_history",
     // 0.2 RECOVERY: unfinished transfers.
@@ -388,6 +390,7 @@ const NOT_FACADE: &[&str] = &[
     "names_tests.rs",
     "registration_flow.rs",
     "registration_ledger.rs",
+    "registration_look.rs",
     "registration_platform.rs",
     "registration_platform_tests.rs",
     "registration_rows.rs",
@@ -451,6 +454,7 @@ const NOT_FACADE: &[&str] = &[
     "users.rs",
     "users_tests.rs",
     "withdrawal.rs",
+    "withdrawal_tests",
     "withdrawal_tests.rs",
 ];
 
@@ -1146,6 +1150,9 @@ fn error_codes_match_the_contract() {
             RegistrationError::IslockTimeout,
             RegistrationError::Recoverable { draft: s() },
             RegistrationError::AlreadyHasUsername,
+            RegistrationError::IdentityFound,
+            RegistrationError::IdentityOutOfReach,
+            RegistrationError::IdentityUnchecked,
             RegistrationError::Unsupported,
             RegistrationError::FundedElsewhere,
             RegistrationError::FundingCancelled,
@@ -1161,6 +1168,7 @@ fn error_codes_match_the_contract() {
             RegistrationError::QuoteChanged,
             RegistrationError::Refunded,
             RegistrationError::PaymentConsumed,
+            RegistrationError::RegisteredElsewhere,
         ],
         RegistrationError::code,
     );
@@ -1876,6 +1884,7 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
             dp.platform_addresses().await.map(drop),
             dp.platform_activity().await.map(drop),
             dp.incoming_transfers().await.map(drop),
+            dp.purchase_moves(s(), s()).await.map(drop),
             dp.sync_platform_addresses().await.map(drop),
             dp.move_to_core_quote(WithdrawAmount::All).await.map(drop),
             dp.move_to_core(WithdrawAmount::All, s(), None, s(), None)
@@ -1924,11 +1933,12 @@ fn every_unimplemented_call_returns_not_implemented_with_its_name() {
                 .await
                 .map(drop),
             dp.shielded_most(ShieldedSpendKind::Core).await.map(drop),
-            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None)
+            dp.shielded_move(ShieldedMoveTo::Platform, 1, s(), false, None, None)
                 .await
                 .map(drop),
             dp.shielded_move_finish(s(), s(), None).await.map(drop),
             dp.shielded_move_dismiss(s()).await.map(drop),
+            dp.stop_purchase_moves(s(), s()).await,
             dp.shielded_moves().await.map(drop),
             dp.shielded_history(0, 10).await.map(drop),
         ] {

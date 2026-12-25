@@ -27,11 +27,16 @@ pub(crate) struct SetAside {
 
 impl SetAside {
     /// `None` without a chain folder. An error (a dash-spv client still at
-    /// it, Windows with a file in it open, a mount point) leaves it as it was.
-    pub(crate) fn take(data_dir: &Path) -> io::Result<Option<Self>> {
+    /// it, Windows with a file in it open, a mount point) leaves it as it was,
+    /// as does one of `ready`, which comes last.
+    pub(crate) fn take(
+        data_dir: &Path,
+        ready: impl FnOnce() -> io::Result<()>,
+    ) -> io::Result<Option<Self>> {
         refuse_in_use(data_dir)?;
         recover(data_dir)?;
         cut(data_dir, "chain_reset.refused")?;
+        ready()?;
         match rename(&data_dir.join(SPV_DIR), &data_dir.join(RESETTING)) {
             Ok(()) => Ok(Some(Self {
                 data_dir: data_dir.to_path_buf(),
@@ -142,10 +147,15 @@ fn refuse_in_use(data_dir: &Path) -> io::Result<()> {
 /// Windows refuses to move a folder with a file in it held open, as a virus
 /// scanner does for a moment just after dash-spv closed it.
 fn rename(from: &Path, to: &Path) -> io::Result<()> {
+    unless_held(|| std::fs::rename(from, to))
+}
+
+/// `act`, tried again for two seconds while Windows says a file is held.
+pub(crate) fn unless_held<T>(act: impl Fn() -> io::Result<T>) -> io::Result<T> {
     let mut tries = if cfg!(windows) { 10 } else { 1 };
     loop {
         tries -= 1;
-        match std::fs::rename(from, to) {
+        match act() {
             Err(e) if tries > 0 && held(&e) => {
                 std::thread::sleep(std::time::Duration::from_millis(200));
             }
@@ -154,18 +164,22 @@ fn rename(from: &Path, to: &Path) -> io::Result<()> {
     }
 }
 
+/// Not for an error without a system's code: that is a refusal of our own.
 fn held(e: &io::Error) -> bool {
     const ERROR_SHARING_VIOLATION: i32 = 32;
-    e.kind() == io::ErrorKind::PermissionDenied || e.raw_os_error() == Some(ERROR_SHARING_VIOLATION)
+    (e.raw_os_error()).is_some_and(|code| {
+        e.kind() == io::ErrorKind::PermissionDenied || code == ERROR_SHARING_VIOLATION
+    })
 }
 
-fn exists(path: &Path) -> bool {
+pub(crate) fn exists(path: &Path) -> bool {
     std::fs::symlink_metadata(path).is_ok()
 }
 
-fn sync_dir(_dir: &Path) -> io::Result<()> {
+pub(crate) fn sync_dir(dir: &Path) -> io::Result<()> {
+    cut(dir, "chain_files.sync")?;
     #[cfg(unix)]
-    std::fs::File::open(_dir)?.sync_all()?;
+    std::fs::File::open(dir)?.sync_all()?;
     Ok(())
 }
 
@@ -207,16 +221,23 @@ mod tests {
         let dir = dir.path();
         folder(dir, SPV_DIR, "a");
         std::fs::write(dir.join("spv.lock"), b"1").unwrap();
-        let aside = SetAside::take(dir).unwrap().unwrap();
+        let aside = SetAside::take(dir, || Ok(())).unwrap().unwrap();
         assert_eq!(names(dir), [RESETTING, "spv.lock"]);
         recover(dir).unwrap();
         assert_eq!(names(dir), [SPV_DIR, "spv.lock"]);
         assert!(dir.join("spv/filters/a").exists());
         drop(aside);
 
-        SetAside::take(dir).unwrap().unwrap().delete().unwrap();
+        SetAside::take(dir, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .delete()
+            .unwrap();
         assert_eq!(names(dir), ["spv.lock"]);
-        assert!(SetAside::take(dir).unwrap().is_none(), "nothing to delete");
+        assert!(
+            SetAside::take(dir, || Ok(())).unwrap().is_none(),
+            "nothing to delete"
+        );
     }
 
     #[test]
@@ -226,10 +247,10 @@ mod tests {
         folder(dir, SPV_DIR, "a");
         let client = std::fs::File::create(dir.join("spv.lock")).unwrap();
         client.lock().unwrap();
-        assert!(SetAside::take(dir).is_err());
+        assert!(SetAside::take(dir, || Ok(())).is_err());
         assert!(dir.join("spv/filters/a").exists());
         drop(client);
-        assert!(SetAside::take(dir).unwrap().is_some());
+        assert!(SetAside::take(dir, || Ok(())).unwrap().is_some());
     }
 
     #[test]
@@ -263,7 +284,11 @@ mod tests {
         // `remove_dir_all` deletes no file.
         std::fs::write(dir.join("spv-deleted-0"), b"stuck").unwrap();
         folder(dir, SPV_DIR, "a");
-        SetAside::take(dir).unwrap().unwrap().delete().unwrap();
+        SetAside::take(dir, || Ok(()))
+            .unwrap()
+            .unwrap()
+            .delete()
+            .unwrap();
         assert_eq!(names(dir), ["spv-deleted-0"]);
     }
 }

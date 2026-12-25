@@ -14,7 +14,7 @@ async function open(page: Page, theme: "light" | "dark", scenario = "mn-track", 
   else await page.clock.setFixedTime(FIXTURE_NOW);
   await page.goto(fixtureUrl(scenario, theme));
   await page.getByTestId("sidebar-masternodes").click();
-  await expect(page.getByTestId("mn-rewards")).toContainText("0.42000000");
+  await expect(page.getByTestId("mn-rewards")).toContainText("0.42");
   return errors;
 }
 
@@ -92,7 +92,7 @@ for (const theme of THEMES) {
     await shot(page, "owner", theme);
     await page.getByTestId("mn-withdraw-next").click();
     const review = page.getByTestId("mn-withdraw-review");
-    await expect(review).toContainText("0.42000000");
+    await expect(review).toContainText("0.42");
     await expect(review).toContainText("Added owner key");
     await expect(review).toContainText("yPay");
     await page.getByTestId("mn-withdraw-passphrase").waitFor();
@@ -137,7 +137,7 @@ for (const theme of THEMES) {
     await page.getByTestId("mn-withdraw-next").click();
     const review = page.getByTestId("mn-withdraw-review");
     await expect(review).toContainText(destination);
-    await expect(review).toContainText("0.15000000");
+    await expect(review).toContainText("0.15");
     await expect(review).toContainText("Added payout key");
     await page.getByTestId("mn-withdraw-passphrase").waitFor();
     await shot(page, "payout-review", theme);
@@ -160,6 +160,20 @@ for (const theme of THEMES) {
     await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
     await expect(page.getByTestId("mn-withdraw-amount")).toHaveCount(0);
     await shot(page, "owner-p2sh-blocked", theme);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    expect(errors).toEqual([]);
+  });
+
+  test(`owner key alone on a newer Platform: the sheet asks for an update ${theme}`, async ({ page }) => {
+    const errors = await open(page, theme);
+    await page.evaluate(() => { window.__dwFixture!.world.masternodes.newerPlatform = true; });
+    await page.getByTestId("mn-more").click();
+    await page.getByTestId("mn-more-add-keys").click();
+    await add(page, "owner");
+    await page.getByTestId("mn-withdraw-open").click();
+    await expect(page.getByTestId("mn-withdraw")).toContainText("Update DashPay Desktop to withdraw with the owner key.");
+    await expect(page.getByTestId("mn-withdraw-next")).toHaveCount(0);
+    await shot(page, "owner-newer-platform", theme);
     expect(await seriousAxeViolations(page)).toEqual([]);
     expect(errors).toEqual([]);
   });
@@ -324,7 +338,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     }, CLUB);
     await page.getByTestId("mn-withdraw-open").click();
     await page.getByText("Withdrawal history").click();
-    await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999000");
+    await expect(page.getByTestId("mn-withdraw-sibling_paid")).toContainText("confirmed a different attempt: 0.14999");
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("confirmed this withdrawal");
     await expect(page.getByTestId("mn-withdraw-done")).toContainText("waiting for Platform to sign again");
     await shot(page, "history", theme);

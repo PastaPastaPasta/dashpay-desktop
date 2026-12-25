@@ -10,7 +10,7 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import { appError, summary, WALLET_A } from "../onboarding/testWorld";
 import { fakeVault } from "./testApi";
 import { GrantModel } from "./grant";
-import { RepairModel, repairErrorText, RepairText, shieldBlockedText, stuckFundingText } from "./repair";
+import { isFund, RepairModel, repairErrorText, RepairText, shieldBlockedText, stuckFundingText } from "./repair";
 
 const reg = (draft: string, waiting: RegistrationStatus["waiting"]): RegistrationStatus => ({
   draft,
@@ -236,7 +236,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     await model.confirm();
     expect(model.state).toEqual({
       kind: "failed",
-      text: "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove Unconfirmed are unavailable in every wallet until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Savings and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove Unconfirmed in any wallet.",
+      text: "DashPay Desktop can't read one of the transaction records in Savings, so Abandon and Remove unconfirmed transactions are unavailable in every wallet until it's fixed. To fix it, you'll remove Savings and restore it from its recovery phrase. First make sure you have that phrase and your own copies of any masternode keys or shared-masternode standbys you added, because the phrase doesn't restore them. Then, in Settings ▸ Wallet, remove Savings and restore it with Add wallet and its phrase. Its coins come back once it syncs. Wait until it has finished syncing before you use Abandon or Remove unconfirmed transactions in any wallet.",
     });
   });
 
@@ -301,6 +301,10 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
       "Transaction ab, which this transfer depends on, isn't final on the network yet. Try again once it is.",
     );
     expect(stuckFundingText({ kind: "lockInputsSpent", txid: "cd" }, false)).toBe("These coins were already spent. If the payment (cd) went through, use Finish transfers.");
+    expect(stuckFundingText({ kind: "lockCoinsUncounted", txid: "cd" }, true)).toBe("The wallet doesn't count one or more of these coins yet. Restart DashPay Desktop, then try again.");
+    expect(shieldBlockedText({ reason: "coinsUncounted", retryLater: true })).toBe(
+      "Repair can't send these coins back yet: The wallet doesn't count one or more of them yet. Restart DashPay Desktop so that it does. Check again later.",
+    );
     expect(stuckFundingText({ kind: "lockAbandoned", txid: "cd" }, true)).toBe(
       "DashPay Desktop abandoned the payment for this transfer, so it no longer counts it or sends it again. Its coins come back once DashPay Desktop has checked that they haven't been spent elsewhere. Then try again. If the payment had already reached the network, it can still confirm. If it does, nothing is sent back, and you can finish the transfer from Tools ▸ Repair ▸ Finish transfers.",
     );
@@ -370,6 +374,21 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(model.stuckShields).toEqual([]);
   });
 
+  it("settles a stuck move to Platform as a move into Shielded, and names nothing of Shielded", async () => {
+    const { model, api, calls, vault } = setup({ encrypted: false });
+    const step = "paddr/0/funding";
+    const stuck: StuckShieldFunding = { step, state: "maybeSent", repair: { mixed: false, inputs: 2, totalDuffs: 110_001_100, feeDuffs: 340 }, blocked: null };
+    api.stuckShieldFundings.mockResolvedValue([stuck]);
+    await model.refresh();
+    expect(model.stuckShields.map(isFund)).toEqual([true]);
+    model.ask("resolveStuck", model.stuckShields[0]);
+    api.stuckShieldFundings.mockResolvedValue([]);
+    await model.confirm();
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 340 }, walletId: WALLET_A });
+    expect(calls).toEqual([`resolve a1 ${step} grant-1`]);
+    expect(model.state).toEqual({ kind: "done", text: `The coins were sent back to your wallet (transaction ${"ab".repeat(32)}).` });
+  });
+
   it("a stuck move Repair refuses now is listed with why, and is never asked", async () => {
     const { model, api, calls } = setup({ encrypted: false });
     const blocked = { reason: "spendUnsettled", retryLater: true } as const;
@@ -383,6 +402,39 @@ describe("Stuck funding (E0-04 C9, U-05 D12)", () => {
     expect(shieldBlockedText(blocked)).toBe(
       "Repair can't send these coins back yet: An earlier payment from this wallet is not confirmed yet. Check again later.",
     );
+  });
+
+  it("a stuck move whose own payment is in no block is stopped, with nothing paid", async () => {
+    const { model, api, vault, calls } = setup({ encrypted: false });
+    const step = "paddr/0/funding";
+    const blocked = { reason: "ownLockUnconfirmed", retryLater: true } as const;
+    api.stuckShieldFundings.mockResolvedValue([{ step, state: "maybeSent", repair: null, blocked }]);
+    await model.refresh();
+    model.ask("resolveStuck", model.stuckShields[0]);
+    expect(model.state).toMatchObject({ kind: "confirming", what: "resolveStuck" });
+    const refused = (kind: string) => ({ code: "stuck_funding", message: "", retryable: false, data: { kind: "stuckFunding", refusal: { kind, txid: "ab".repeat(32) }, retryLater: true } });
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.confirm();
+    // Less than any fee: should the coins be back already, no payment fits it.
+    expect(vault.calls.authorize[0]).toMatchObject({ purpose: { kind: "spend", maxDuffs: 1 } });
+    expect(model.state.kind).toBe("done");
+    expect(model.state).toMatchObject({ text: expect.stringContaining("Its coins come back once") });
+    expect(model.state).toMatchObject({ text: expect.stringContaining("Finish transfers.") });
+
+    // A payment to someone is not one Finish transfers finishes.
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.resolveStuck({ step: "shield/pay-ab/funding", state: "maybeSent", repair: null, blocked });
+    expect(model.state).toMatchObject({ kind: "done", text: expect.stringContaining("Even if it does, the recipient isn't paid until you finish it: on Home, open Shielded and choose Resume.") });
+    expect(model.state).not.toMatchObject({ text: expect.stringContaining("Finish transfers") });
+    // Refused so where no stop was asked, it is a refusal as before.
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("lockAbandoned"));
+    await model.resolveStuck({ step: "topup/0-0/funding", identityIndex: 0, identity: null, state: "maybeSent" });
+    expect(model.state.kind).toBe("failed");
+
+    api.resolveStuckFunding.mockRejectedValueOnce(refused("spendUnsettled"));
+    await model.resolveStuck(model.stuckShields[0]);
+    expect(model.state.kind).toBe("failed");
+    expect(calls).toEqual([]);
   });
 
   it("a stuck move Repair can never settle says so, and that moves into Shielded stay paused", () => {

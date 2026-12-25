@@ -13,6 +13,7 @@ import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
 import { forgetCreatedWallet } from "../app/createdWallet";
+import { forgetKeepFileRead } from "../app/keepFile";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
@@ -137,14 +138,27 @@ export class BackupModel extends Model {
     super();
   }
 
+  #named = 0;
+  /** The time in the next file's name, which tells seconds only: another try within one gets the next. */
+  #nameTime(): Date {
+    this.#named = Math.max(this.now().getTime(), this.#named + 1000);
+    return new Date(this.#named);
+  }
+
   edited() {
     this.error = null;
     this.changed();
   }
 
-  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  /** A phone's share sheet could not tell whether the backup was saved: every way out but iOS's Save to Files. */
   get unsure(): boolean {
     return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user did not save it: the sheet offers it again, and the reminder stays. */
+  again() {
+    this.done = null;
+    this.changed();
   }
 
   /** The user says the backup left the phone: the backup reminder is done. */
@@ -164,8 +178,11 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      const shared = this.done.shared;
+      const written = await this.api.backupWallet(walletId, fileName(name, this.#nameTime(), "backup"), passphrase);
+      const shared = written.shared;
+      // The only copy is the one inside the app, which nobody can take out or restore from.
+      if (shared === false) this.error = t("settings.backups.backupNotSaved");
+      else this.done = written;
       if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
@@ -233,6 +250,10 @@ export function importPlan(info: WalletFileInfo, network: string): ImportPlan {
   }
 }
 
+/** Whether to say how a wallet.dat has to be copied: a computer reads it where it is and refuses one that Dash
+ * Core has not finished writing, a phone gets the file alone. */
+export const saysHowToCopy = (kind: WalletFileInfo["kind"]): boolean => !device.info.capabilities.fileManager && (kind === "walletDatSqlite" || kind === "walletDatBdb");
+
 /** What an import or a restore did, as the sheet reports it. */
 export interface ImportDone {
   walletIds: string[];
@@ -250,7 +271,7 @@ export function importLines(report: CoreImportReport): string[] {
 }
 
 export type ImportApi = Pick<Backend, "inspectWalletFile" | "restoreBackup" | "importDumpWallet" | "importWalletDat"> &
-  Partial<Pick<Backend, "chooseFilePath">>;
+  Partial<Pick<Backend, "chooseFilePath" | "forgetPickedFile">>;
 
 const options = (name: string | null): ImportOptions => ({ name, birthHeight: null, coreCompat: false, lookahead: null });
 
@@ -281,6 +302,7 @@ export class ImportFileModel extends Model {
 
   /** Records a path returned by the native open dialog so `inspect` keeps it verbatim (including any trailing space). */
   noteChosen(path: string) {
+    if (path !== this.#chosenPath) this.#forget();
     this.#chosenPath = path;
   }
 
@@ -301,7 +323,7 @@ export class ImportFileModel extends Model {
     const fromDialog = this.isChosen(path);
     const p = fromDialog ? path : path.trim();
     if (!p) {
-      this.#fail("Enter the file's full path.");
+      this.#fail(t("settings.backups.enterFilePath"));
       return null;
     }
     this.path = p;
@@ -368,7 +390,7 @@ export class ImportFileModel extends Model {
   problem(passphrase: string | null, nameText: string): string | null {
     const plan = this.plan;
     if (!plan || plan.refusal) return plan?.refusal ?? null;
-    if (plan.passphrase && !passphrase) return `Enter the ${plan.passphrase.toLowerCase()}.`;
+    if (plan.passphrase && !passphrase) return t(plan.kind === "dwBackup" ? "settings.backups.enterBackupPassphrase" : "settings.backups.enterWalletDatPassphrase");
     if (plan.named && optionalName(nameText) === undefined) return nameRuleBroken(nameText);
     return null;
   }
@@ -385,11 +407,18 @@ export class ImportFileModel extends Model {
     this.#fail(message);
   }
 
+  /** A phone's copy of the chosen file goes, as it may hold keys: imported, or given up. */
+  #forget() {
+    if (this.#chosenPath === null || this.step === "working") return;
+    void this.api.forgetPickedFile?.(this.#chosenPath).catch(() => undefined);
+    this.#chosenPath = null;
+  }
+
   /** Back to an empty path, as when the sheet opens. */
   reset() {
+    this.#forget();
     this.generation++;
     this.path = "";
-    this.#chosenPath = null;
     this.plan = null;
     this.info = null;
     this.error = null;
@@ -407,6 +436,8 @@ export class ImportFileModel extends Model {
     const name = plan.named ? (optionalName(nameText) ?? null) : null;
     this.error = null;
     this.failure = null;
+    const { generation } = this;
+    const chosen = this.#chosenPath;
     this.#go("working");
     try {
       if (plan.kind === "dwBackup") {
@@ -420,8 +451,15 @@ export class ImportFileModel extends Model {
         this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       }
       this.done.walletIds.forEach(forgetCreatedWallet);
+      this.done.walletIds.forEach(forgetKeepFileRead);
       this.#go("done");
+      this.#forget();
     } catch (e) {
+      // Given up while it ran: nobody tries this file again.
+      if (generation !== this.generation) {
+        if (this.#chosenPath === chosen) this.#forget();
+        return;
+      }
       this.failure = e;
       this.error = importFailureText(e);
       this.#go("details");
@@ -489,6 +527,7 @@ export class ImportKeysModel extends Model {
       const report = await this.api.importKeyMaterial(material, options(name));
       this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       forgetCreatedWallet(report.walletId);
+      forgetKeepFileRead(report.walletId);
     } catch (e) {
       this.error = failureText(e);
     }
@@ -508,10 +547,12 @@ export class ImportKeysModel extends Model {
  * lower than `current` asks, whatever the list shows: the engine writes automatic backups in the
  * background without telling the renderer, so a list that shows nothing to delete may be out of date
  * (D42). From Off, the backups kept while it was off are pruned at each wallet's next automatic
- * backup, so any count asks unless the list read (`deleted`, from `deletedByKeep`) shows none go. */
-export function keepAsks(current: number, keep: number, deleted: number | null): boolean {
+ * backup, which counts among those kept: any count asks unless `backups`, the list where it is known,
+ * leaves room for that one in every wallet. `current` is `null` where it could not be read again: it
+ * may be Off or higher, so any count asks. */
+export function keepAsks(current: number | null, keep: number, backups: BackupSummary[] | undefined): boolean {
   if (keep === 0) return false;
-  return keep < current || (current === 0 && deleted !== 0);
+  return current === null || keep < current || (current === 0 && deletedByKeep(backups, keep - 1) !== 0);
 }
 
 /** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: each

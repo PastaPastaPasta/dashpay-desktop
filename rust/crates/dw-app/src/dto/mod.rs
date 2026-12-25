@@ -441,8 +441,8 @@ pub struct WalletSummary {
     pub trezor: bool,
     /// The vault holds the wallet's recovery phrase.
     pub has_mnemonic: bool,
-    /// Imported from a Dash Core wallet.dat with legacy issued address
-    /// ranges, which a recovery phrase doesn't restore.
+    /// Imported from a Dash Core wallet that had gone further than a restore
+    /// of the recovery phrase scans.
     pub legacy_issued: bool,
     /// The stored address lookahead is above the default or could not be read.
     pub raised_lookahead: bool,
@@ -453,6 +453,36 @@ pub struct WalletSummary {
     /// What the wallet knows so far (`catchingUp` until the scan has processed
     /// the birth block); `null` before the wallet's state was first read.
     pub balances: Option<Balances>,
+}
+
+/// What a wallet is called, and nothing else of it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct WalletName {
+    pub wallet_id: String,
+    pub name: String,
+    /// As in `WalletSummary`.
+    pub custom_name: Option<String>,
+    /// As in `WalletSummary`.
+    pub dpns_username: Option<String>,
+}
+
+impl From<WalletInfo> for WalletName {
+    fn from(w: WalletInfo) -> Self {
+        let WalletSummary {
+            wallet_id,
+            name,
+            custom_name,
+            dpns_username,
+            ..
+        } = w.into();
+        WalletName {
+            wallet_id,
+            name,
+            custom_name,
+            dpns_username,
+        }
+    }
 }
 
 impl From<WalletInfo> for WalletSummary {
@@ -664,11 +694,21 @@ impl From<ScanProgress> for ScanStatus {
     }
 }
 
+/// The stored chain data is read through before the sync runs.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct DataCheckStatus {
+    /// `null` for a check that says nothing of its way.
+    pub percent: Option<u8>,
+}
+
 /// Raw sync state; the renderer derives the percentage (damping is the host's job).
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct SyncStatus {
     pub running: bool,
+    /// Set while the start takes a while and `running` is not yet.
+    pub checking: Option<DataCheckStatus>,
     /// One row per phase, in phase order: at most [`MAX_SYNC_PHASES`].
     pub phases: Vec<SyncPhaseStatus>,
     pub scan: Option<ScanStatus>,
@@ -686,6 +726,7 @@ impl From<SyncSnapshot> for SyncStatus {
     fn from(s: SyncSnapshot) -> Self {
         let SyncSnapshot {
             running,
+            checking,
             phases,
             scan,
             active_phase,
@@ -698,6 +739,7 @@ impl From<SyncSnapshot> for SyncStatus {
         } = s;
         SyncStatus {
             running,
+            checking: checking.map(|dw_engine::DataCheck { percent }| DataCheckStatus { percent }),
             phases: phases
                 .into_iter()
                 .take(MAX_SYNC_PHASES)

@@ -4,6 +4,7 @@
 
 import { clearMocks } from "@tauri-apps/api/mocks";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { guardWhileLocked, resetWalletGate } from "../api/lockGate";
 import { IpcBackend } from "../api/tauri";
 import { device, installDeviceBridge, webDeviceInfo } from "../app/device";
 import { installFixture, type FixtureHandle } from "../fixture";
@@ -12,7 +13,7 @@ import { CORE_WALLET_PASSPHRASE, FIXTURE_BACKUP_DIR, FIXTURE_FILES } from "../fi
 import { WRONG_PASSPHRASE } from "../onboarding/model";
 import { isCreatedWallet, noteCreatedWallet } from "../app/createdWallet";
 import { PassphraseText } from "../onboarding/passphrase";
-import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial } from "./files";
+import { BackupModel, deletedByKeep, ExportModel, fileName, fileStem, FilesText, folderErrorText, ImportFileModel, ImportKeysModel, importPlan, inDirectory, keepAsks, keyMaterial, saysHowToCopy } from "./files";
 
 const AT = new Date(2026, 9, 6, 9, 5);
 
@@ -29,6 +30,20 @@ beforeEach(() => {
 afterEach(() => {
   clearMocks();
   vi.unstubAllGlobals();
+});
+
+describe("a picked wallet.dat", () => {
+  it("comes with how to copy it on a phone, where Dash Core's journal beside it can't be seen", () => {
+    const kinds = ["walletDatSqlite", "walletDatBdb", "dumpWallet", "dwBackup"] as const;
+    expect(kinds.map(saysHowToCopy)).toEqual([false, false, false, false]);
+    const desktop = device.info;
+    installDeviceBridge({ info: webDeviceInfo("", "?device=ios") });
+    try {
+      expect(kinds.map(saysHowToCopy)).toEqual([true, true, false, false]);
+    } finally {
+      installDeviceBridge({ info: desktop });
+    }
+  });
 });
 
 describe("file names (D19)", () => {
@@ -51,9 +66,10 @@ describe("back up", () => {
     const model = new BackupModel(b, () => AT);
     await model.backup(A, "Main", null, null);
     expect(model.done).toMatchObject({ path: `${FIXTURE_BACKUP_DIR}/Main-2026-10-06-09-05-00.dwbackup`, walletId: A, automatic: false });
-    // The same second again: the engine never writes over a file.
-    await model.backup(A, "Main", null, null);
-    expect(model.error).toMatch(/a file with that name exists/);
+    // Another sheet in the same second: the engine never writes over a file.
+    const other = new BackupModel(b, () => AT);
+    await other.backup(A, "Main", null, null);
+    expect(other.error).toMatch(/a file with that name exists/);
   });
 
   it("QT110_backupOfAnUnencryptedVaultNeedsAPassphrase", async () => {
@@ -97,6 +113,76 @@ describe("import a wallet file (D21)", () => {
     await model.run(PASS, "");
     expect(model.step).toBe("done");
     expect(model.done).toEqual({ walletIds: [A], lines: [FilesText.restored(1)], report: null });
+  });
+
+  it("a phone's copy of the picked file goes once it is imported, and when it is given up", async () => {
+    const path = `/${FIXTURE_FILES.dumpwallet.replace(/^\//, "")}`;
+    const forgotten = () => fixture.calls.filter((c) => c === "forget_picked_file").length;
+    const pick = async () => {
+      fixture.world.tools.files.open = { name: path, data: "" };
+      const chosen = (await b.chooseFilePath("walletFile", false, null))!;
+      const model = new ImportFileModel(b, "testnet");
+      model.noteChosen(chosen);
+      await model.inspect(chosen);
+      return model;
+    };
+    const given = await pick();
+    given.back();
+    expect(forgotten()).toBe(0);
+    given.reset();
+    expect(forgotten()).toBe(1);
+    given.reset();
+    expect(forgotten()).toBe(1);
+
+    const imported = await pick();
+    await imported.run(null, "From Core");
+    expect(imported.step).toBe("done");
+    expect(forgotten()).toBe(2);
+    imported.reset();
+    expect(forgotten()).toBe(2);
+
+    // Another pick in its place: the first copy goes, the new one stays.
+    const again = await pick();
+    again.back();
+    again.noteChosen(path);
+    expect(forgotten()).toBe(2);
+    again.noteChosen("/other.dat");
+    expect(forgotten()).toBe(3);
+  });
+
+  it("a lock ends an import and its copy goes, also one given up while it ran", async () => {
+    const path = `/${FIXTURE_FILES.dumpwallet.replace(/^\//, "")}`;
+    const forgotten = () => fixture.calls.filter((c) => c === "forget_picked_file").length;
+    const guarded = guardWhileLocked(b);
+    const inspected = async () => {
+      fixture.world.tools.files.open = { name: path, data: "" };
+      const chosen = (await b.chooseFilePath("walletFile", false, null))!;
+      const model = new ImportFileModel(guarded, "testnet");
+      model.noteChosen(chosen);
+      await model.inspect(chosen);
+      expect(model.step).toBe("details");
+      return model;
+    };
+    try {
+      resetWalletGate(false);
+      const waiting = await inspected();
+      const running = await inspected();
+      let fail = (_: unknown) => {};
+      const importing = vi.spyOn(b, "importDumpWallet").mockReturnValue(new Promise((_, reject) => (fail = reject)));
+      const run = running.run(null, "From Core");
+      resetWalletGate(true);
+      waiting.reset();
+      expect(forgotten()).toBe(1);
+      running.reset();
+      expect(forgotten()).toBe(1);
+      fail(new Error("locked"));
+      await run;
+      importing.mockRestore();
+      expect(forgotten()).toBe(2);
+      expect([running.step, running.error]).toEqual(["path", null]);
+    } finally {
+      resetWalletGate(false);
+    }
   });
 
   it("choosing another file clears the last path's problem", async () => {
@@ -328,22 +414,28 @@ describe("backups to keep (D30)", () => {
   it("QT110_everyLowerCountAsksEvenWhenTheListShowsNothingToDelete", () => {
     // D42: by this list keeping 3 deletes nothing, but a backup written since may go.
     expect(deletedByKeep(list, 3)).toBe(0);
-    expect(keepAsks(5, 3, 0)).toBe(true);
-    expect(keepAsks(5, 1, null)).toBe(true);
-    expect(keepAsks(5, 5, 0)).toBe(false);
-    expect(keepAsks(5, 8, 0)).toBe(false);
+    expect(keepAsks(5, 3, list)).toBe(true);
+    expect(keepAsks(5, 1, undefined)).toBe(true);
+    expect(keepAsks(5, 5, list)).toBe(false);
+    expect(keepAsks(5, 8, list)).toBe(false);
     // D47: off makes no backup, so it deletes none and asks nothing.
-    expect(keepAsks(5, 0, 4)).toBe(false);
-    expect(keepAsks(0, 0, 4)).toBe(false);
+    expect(keepAsks(5, 0, list)).toBe(false);
+    expect(keepAsks(0, 0, list)).toBe(false);
   });
 
   it("D47: a count chosen while backups are off asks when the backups kept meanwhile would go", () => {
-    expect(keepAsks(0, 1, deletedByKeep(list, 1))).toBe(true);
-    expect(keepAsks(0, 2, deletedByKeep(list, 2))).toBe(true);
+    expect(keepAsks(0, 1, list)).toBe(true);
+    expect(keepAsks(0, 2, list)).toBe(true);
     // An unread list may hold backups the count prunes.
-    expect(keepAsks(0, 10, null)).toBe(true);
-    // Every listed backup stays: nothing to ask.
-    expect(keepAsks(0, 3, deletedByKeep(list, 3))).toBe(false);
+    expect(keepAsks(0, 10, undefined)).toBe(true);
+    // As many as A has: its next automatic backup counts too, so its oldest goes.
+    expect(keepAsks(0, 3, list)).toBe(true);
+    // Every listed backup stays beside the next one: nothing to ask.
+    expect(keepAsks(0, 4, list)).toBe(false);
+    expect(keepAsks(0, 1, [])).toBe(false);
+    // The present count could not be read again: it may be Off, or higher. Off still asks nothing.
+    expect(keepAsks(null, 10, list)).toBe(true);
+    expect(keepAsks(null, 0, undefined)).toBe(false);
     expect(FilesText.keepTitle).toBe("Keep fewer automatic backups?");
     expect(FilesText.keepConfirm(1)).toBe("Keep 1");
     expect(FilesText.keepConfirm(3)).toBe("Keep 3");

@@ -5,7 +5,7 @@
 
 import { useEffect, useEffectEvent } from "react";
 import type { Backend } from "../api/backend";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { walletIdsPastLock } from "../api/lockGate";
 import type { ConnectRejected, LinkRoute, OpenTarget, ShellCommand, UriRejected } from "../api/generated/types";
 import { inTauri, tauriTools } from "../api/tauri";

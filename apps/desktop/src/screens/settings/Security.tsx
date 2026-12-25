@@ -10,7 +10,7 @@ import type { DeviceUnlockStatus, LockStatus, NetworkInfo } from "../../api/gene
 import type { Chain } from "../../format/amount";
 import { chainOf } from "../../format/display";
 import { hasCode } from "../../api/backend";
-import { keys, useAutomaticBackups, useBackend, useBackupDirectory, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
+import { keys, useBackend, useBackupDirectory, useKnownBackups, useLockStatus, useQuickUnlockProvider, useWallets } from "../../api/queries";
 import { device } from "../../app/device";
 import { CaptureGuard, navigate, ui } from "../../app/ui";
 import { biometricIcon, DEVICE_CREDENTIAL } from "../../app/deviceUnlock";
@@ -25,10 +25,10 @@ import { useT } from "../../i18n";
 import { LockModel } from "../../onboarding/lock";
 import { failureText, useModel } from "../../onboarding/model";
 import { acceptsPhrase, autoLockChoices, ChangePassphraseModel, DEFAULT_SPEND_LIMIT, EncryptModel, PaymentAuthModel, SecurityText, SpendLimitModel, WipeModel, spendLimitLabel, spendLimits } from "../../settings/security";
-import { needsItsKeys } from "../../settings/wallets";
+import { needsItsKeys } from "../../app/needsItsKeys";
 import { biometricLabel, biometricTitle, useLockTimer } from "../LockScreen";
 import { useSavePrefs } from "./savePrefs";
-import { Done, Hint, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard, useBackupsStay } from "./parts";
 import { InfoTip } from "../../components/InfoTip";
 import { isPinWallet } from "../../app/pin";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
@@ -191,7 +191,8 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
   const t = useT();
   const queryClient = useQueryClient();
   const lock = useLockStatus();
-  const earlierBackups = (useAutomaticBackups().data?.length ?? 0) > 0;
+  const backups = useKnownBackups();
+  const earlierBackups = backups ? backups.length > 0 : null;
   const { prefs, save, problem } = useSavePrefs();
   const [sheet, setSheet] = useState<SecuritySheet>(() => (wipeAcrossLock ? "wipe" : null));
   const [notice, setNotice] = useState<string | null>(null);
@@ -375,7 +376,7 @@ export function SecurityTab({ walletId = null, network }: { walletId?: string | 
           }}
         />
       )}
-      {sheet === "wipe" && <WipeSheet earlier={earlierBackups} unfinished={unfinished} onClose={() => setSheet(null)} />}
+      {sheet === "wipe" && <WipeSheet network={network} earlier={earlierBackups} unfinished={unfinished} onClose={() => setSheet(null)} />}
       {(sheet === "change-pin" || sheet === "toPassphrase" || sheet === "fromPassphrase" || sheet === "fromDevice") && (
         <PinChangeSheet
           mode={sheet === "change-pin" ? "change" : sheet}
@@ -726,8 +727,9 @@ function ChangePassphraseSheet({ device, onClose }: { device: boolean; onClose: 
   );
 }
 
-function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinished: Unfinished; onClose: () => void }) {
+function WipeSheet({ network, earlier, unfinished, onClose }: { network: NetworkInfo; earlier: boolean | null; unfinished: Unfinished; onClose: () => void }) {
   const t = useT();
+  const keeps = useBackupsStay(earlier);
   // Once true it stays: the wipe ends the protection it is read from.
   const now = usePhraseOnly();
   const [known, setKnown] = useState(now);
@@ -736,7 +738,7 @@ function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinis
   const open = useWallets().data;
   const backend = useBackend();
   const client = useQueryClient();
-  const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend));
+  const [model] = useState(() => wipeAcrossLock ?? new WipeModel(backend, network.kind));
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => void model.load(), [model]);
@@ -781,15 +783,28 @@ function WipeSheet({ earlier, unfinished, onClose }: { earlier: boolean; unfinis
           <p className="sheet-warning settings-wipe-warning" role="note">
             {phraseOnly ? t(model.anyClosed || !open || open.some(needsItsKeys) ? "settings.security.wipeKeysOnlyMessage" : "settings.security.wipePhraseOnlyMessage") : SecurityText.wipeMessage}
           </p>
-          {(!phraseOnly || earlier) && (
+          {(!phraseOnly || keeps !== false) && (
             <p className="field-hint" data-testid="settings-wipe-keeps">
-              {phraseOnly ? t("settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
+              {phraseOnly ? t(keeps === null ? "settings.wallets.backupsMayStay" : "settings.security.wipeKeepsEarlier") : SecurityText.wipeKeeps(backupDir.data ?? t("settings.security.backupFolder"))}
             </p>
           )}
           {copies > 0 && (
             <p className="field-hint" data-testid="settings-wipe-keeps-copies">
               {SecurityText.wipeKeepsCopies(copies)}
             </p>
+          )}
+          {model.trezors.length > 0 && (
+            <div className="sheet-warning settings-wipe-trezors" role="note" data-testid="settings-wipe-trezors">
+              <p>{t("settings.security.wipeTrezorPaths")}</p>
+              <ul>
+                {model.trezors.map((w) => (
+                  <li key={w.walletId}>
+                    <bdi>{w.name}</bdi>
+                    {w.account !== null ? <span>{t("onboarding.hardware.accounts.named", { number: w.account })}</span> : w.path !== null ? <bdi className="mono">{w.path}</bdi> : <span>{t("settings.security.wipeTrezorUnread")}</span>}
+                  </li>
+                ))}
+              </ul>
+            </div>
           )}
           <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
           <div className="form-field">

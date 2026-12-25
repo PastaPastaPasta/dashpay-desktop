@@ -7,6 +7,9 @@ import { checkAccepted, checkHeld, checkOneDot, checkShake, holdTimers, pressInt
 // A window's PIN lock (a PIN wallet from a phone) draws the same pad: a wrong PIN's dots shake
 // filled, then go, and a key pressed during the shake starts the next entry (e2e/mobile/pin-shake.spec.ts).
 
+// A test may wait twice for the last frame, up to 15 s each on a slow machine.
+test.describe.configure({ timeout: 90_000 });
+
 async function pinLock(page: Page, theme: "light" | "dark", extra = "") {
   await page.goto(fixtureUrl("funded", theme, `&device=ios&unlock=pin-nobio&prompt=cancel${extra}`));
   await expect(page.getByTestId("page-home")).toBeVisible({ timeout: 20_000 });

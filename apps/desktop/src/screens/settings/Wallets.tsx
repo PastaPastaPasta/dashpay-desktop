@@ -5,7 +5,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
-import { keys, settledBalance, useAutomaticBackups, useBackend, useBalance, useIncomingTransfers, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
+import { keys, settledBalance, useBackend, useBalance, useIncomingTransfers, useKnownBackups, usePoolBalances, useQrMatrix, useRestored, useWallets } from "../../api/queries";
 import { phraseNotBackedUp, usePhraseBackups } from "../../app/phraseBackup";
 import { ui, useUi } from "../../app/ui";
 import { usePhraseOnly } from "../../app/useDeviceUnlock";
@@ -22,9 +22,10 @@ import { walletDisplayName, withoutRefusedNameCharacters } from "../../format/wa
 import { useT } from "../../i18n";
 import { UnfinishedSwaps, useUnfinishedSwaps } from "../../dex/unfinished";
 import { failureText, useModel } from "../../onboarding/model";
+import { accountOf } from "../../onboarding/trezorPath";
 import { RemoveWalletModel, removeFundedKey, removeQuestionKey, WalletsModel, WalletsText, WatchOnlyModel, type WalletRow } from "../../settings/wallets";
 import { useLockTimer } from "../LockScreen";
-import { Done, Hint, Problem, SettingsCard } from "./parts";
+import { Done, Hint, Problem, SettingsCard, useBackupsStay } from "./parts";
 
 type WalletSheet = { kind: "rename" | "remove" | "xpub"; row: WalletRow } | { kind: "watchOnly" } | null;
 
@@ -38,7 +39,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
   const wallets = useWallets();
   useEffect(() => void model.load(), [model, wallets.dataUpdatedAt]);
   const [sheet, setSheet] = useState<WalletSheet>(null);
-  const backups = useAutomaticBackups().data;
+  const backups = useKnownBackups();
   const restoreOnly = useRestored().data === true;
   const [notice, setNotice] = useState<string | null>(null);
   const refresh = () => void client.invalidateQueries({ queryKey: keys.wallets });
@@ -83,6 +84,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
               <WalletItem
                 key={row.walletId}
                 row={row}
+                network={network}
                 displayName={walletDisplayName(row)}
                 model={model}
                 onSheet={(kind) => setSheet({ kind, row })}
@@ -96,7 +98,7 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
         )}
       </SettingsCard>
       {sheet?.kind === "rename" && <RenameSheet row={sheet.row} model={model} onClose={closeSheet} />}
-      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} keepsBackups={backups?.some((b) => b.walletId === sheet.row.walletId)} onClose={closeSheet} />}
+      {sheet?.kind === "remove" && <RemoveSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} network={network} keepsBackups={backups ? backups.some((b) => b.walletId === sheet.row.walletId) : null} onClose={closeSheet} />}
       {sheet?.kind === "xpub" && <XpubSheet row={sheet.row} displayName={walletDisplayName(sheet.row)} onClose={() => setSheet(null)} />}
       {sheet?.kind === "watchOnly" && !restoreOnly && <WatchOnlySheet onClose={closeSheet} />}
     </>
@@ -105,12 +107,14 @@ export function WalletsTab({ network }: { network: NetworkInfo }) {
 
 function WalletItem({
   row,
+  network,
   displayName,
   model,
   onSheet,
   onChanged,
 }: {
   row: WalletRow;
+  network: NetworkInfo;
   displayName: string;
   model: WalletsModel;
   onSheet: (kind: "rename" | "remove" | "xpub") => void;
@@ -120,6 +124,7 @@ function WalletItem({
   const id = useId();
   const testId = `settings-wallet-${row.walletId.slice(0, 8)}`;
   const busy = model.busy !== null;
+  const account = row.trezorPath === null ? null : accountOf(network.kind, row.trezorPath);
   const closeWallet = async () => {
     const closed = await model.close(row.walletId);
     if (ui.get().walletId === row.walletId && (closed || model.rows.some((w) => w.walletId === row.walletId && !w.loaded))) {
@@ -163,6 +168,11 @@ function WalletItem({
           </span>
         )}
         {row.watchOnly && <Chip tone="info">{t(row.trezor ? "onboarding.hardware.name" : "settings.wallets.watchOnly")}</Chip>}
+        {row.trezorPath && (
+          <span className="field-hint" data-testid={`${testId}-account`}>
+            {account !== null ? t("onboarding.hardware.accounts.named", { number: account }) : <bdi className="mono">{row.trezorPath}</bdi>}
+          </span>
+        )}
       </div>
       <RegularOnly>
         <span className="mono field-hint">{row.walletId}</span>
@@ -269,10 +279,11 @@ function RenameSheet({ row, model, onClose }: { row: WalletRow; model: WalletsMo
   );
 }
 
-export function RemoveSheet({ row, displayName, network, keepsBackups = false, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups?: boolean; onClose: (message?: string) => void }) {
+export function RemoveSheet({ row, displayName, network, keepsBackups = false, onClose }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups?: boolean | null; onClose: (message?: string) => void }) {
   const t = useT();
   const backend = useBackend();
   const [model] = useState(() => new RemoveWalletModel(backend, row.walletId, row.loaded));
+  const keeps = useBackupsStay(keepsBackups);
   useModel(model);
   useLockTimer(model.lock);
   useEffect(() => {
@@ -314,7 +325,7 @@ export function RemoveSheet({ row, displayName, network, keepsBackups = false, o
     );
   return (
     <Sheet title={t("settings.wallets.removeTitle")} width="medium" testId="settings-remove-sheet" focusKey={String(model.encrypted)} closable={!model.busy} onClose={() => onClose()}>
-      <RemoveWarning row={row} displayName={displayName} network={network} keepsBackups={keepsBackups} />
+      <RemoveWarning row={row} displayName={displayName} network={network} keepsBackups={keeps} />
       <PhraseFirst row={row} onClose={onClose} />
       {model.encrypted ? (
         <PassphrasePrompt
@@ -369,7 +380,7 @@ function PhraseFirst({ row, onClose }: { row: WalletRow; onClose: () => void }) 
 
 /** One warning (audit C-23): what an open wallet holds, when it holds something; otherwise the question.
  * A closed wallet's balance and swaps are not read. */
-function RemoveWarning({ row, displayName, network, keepsBackups }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups: boolean }) {
+function RemoveWarning({ row, displayName, network, keepsBackups }: { row: WalletRow; displayName: string; network: NetworkInfo; keepsBackups: boolean | null }) {
   const t = useT();
   const phraseOnly = usePhraseOnly() !== false;
   const unfinished = useUnfinishedSwaps(row.loaded ? [row] : [], network);
@@ -381,13 +392,31 @@ function RemoveWarning({ row, displayName, network, keepsBackups }: { row: Walle
   return (
     <>
       {row.loaded ? <FundedWarning row={row} displayName={displayName} network={network} question={question} /> : question}
-      {keepsBackups && (
+      <TrezorPathWarning row={row} network={network} />
+      {keepsBackups !== false && (
         <p className="field-hint" data-testid="settings-remove-keeps">
-          {t(phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
+          {t(keepsBackups === null ? "settings.wallets.backupsMayStay" : phraseOnly ? "settings.wallets.removeKeepsEarlier" : "settings.wallets.removeKeepsBackups")}
         </p>
       )}
       <UnfinishedSwaps unfinished={unfinished} phraseOnly={phraseOnly} />
     </>
+  );
+}
+
+/** What a Trezor account past the first needs to be added again: removing the wallet forgets it. */
+function TrezorPathWarning({ row, network }: { row: WalletRow; network: NetworkInfo }) {
+  const t = useT();
+  if (!row.trezor) return null;
+  const account = row.trezorPath === null ? null : accountOf(network.kind, row.trezorPath);
+  if (account === 1) return null;
+  return (
+    <p className="sheet-warning" role="note" data-testid="settings-remove-trezor-path">
+      {row.trezorPath === null
+        ? t("settings.wallets.removeTrezorUnread")
+        : account !== null
+        ? t("settings.wallets.removeTrezorAccount", { number: account })
+        : t.rich("settings.wallets.removeTrezorPath", { path: <bdi className="mono">{row.trezorPath}</bdi> })}
+    </p>
   );
 }
 

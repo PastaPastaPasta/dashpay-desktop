@@ -11,7 +11,7 @@ const POOLS = {
   platform: { scenario: "funded", hold: "platform_receive_address", card: "platform-receive", loading: "platform-receive-loading", qr: "platform-receive-qr", address: "platform-receive-address", toggle: "platform-receive-toggle", formMoves: true },
 } as const;
 type Pool = (typeof POOLS)[keyof typeof POOLS];
-const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "ru", "tr", "zh-Hans", "ja", "ko", "ar"];
+const LANGS = ["en", "es", "pt-BR", "de", "fr", "it", "pl", "ru", "uk", "tr", "zh-Hans", "ja", "ko", "ar"];
 const WIDTHS: number[] = [];
 for (let w = 700; w <= 960; w += 20) WIDTHS.push(w);
 

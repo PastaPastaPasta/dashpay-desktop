@@ -141,14 +141,23 @@ fn current_receiving<'v>(
         .ok_or(EngineError::GapLimit)
 }
 
-fn pool_addresses(pool: &AddressPool, chain: AddressChain) -> Vec<PoolAddress> {
+/// The addresses of `pool`, at the paths the paired Trezor of `device` has them.
+fn pool_addresses(
+    pool: &AddressPool,
+    chain: AddressChain,
+    device: Option<&dw_hw::AccountPath>,
+    network: dashcore::Network,
+) -> Vec<PoolAddress> {
     pool.addresses()
         .values()
         .map(|a| PoolAddress {
             address: a.address.clone(),
             chain,
             index: a.index,
-            path: a.path.to_string(),
+            path: match device {
+                Some(device) => device.on_device(a.path.clone(), network).to_string(),
+                None => a.path.to_string(),
+            },
             state: a.state,
         })
         .collect()
@@ -191,7 +200,7 @@ fn request_uri(
 
 impl NetworkSession {
     /// key-wallet still marks an issued address available until it receives a payment.
-    async fn issued_receive_addresses(
+    pub(crate) async fn issued_receive_addresses(
         &self,
         wallet: WalletId,
     ) -> Result<BTreeSet<String>, EngineError> {
@@ -215,7 +224,10 @@ impl NetworkSession {
         .map_err(|e| EngineError::Storage(e.to_string()))
     }
 
-    async fn core_tip_addresses(&self, wallet: WalletId) -> Result<HashSet<String>, EngineError> {
+    pub(crate) async fn core_tip_addresses(
+        &self,
+        wallet: WalletId,
+    ) -> Result<HashSet<String>, EngineError> {
         let scope = dw_appdb::local_scope(&wallet.to_string());
         let mut tips: HashSet<String> = self
             .appdb_op(move |db| {
@@ -314,6 +326,9 @@ impl NetworkSession {
     }
 
     async fn pool_view(&self, wallet: WalletId) -> Result<PoolView, EngineError> {
+        // A damaged path stops the device, not receiving.
+        let device = self.trezor_path(wallet).await.ok().flatten();
+        let network = self.network.core_network();
         let manager = self.manager()?;
         let wm = manager.wallet_manager_arc();
         let wm = wm.read().await;
@@ -333,8 +348,18 @@ impl NetworkSession {
             ..
         } = account.managed_account_type()
         {
-            addresses.extend(pool_addresses(external_addresses, AddressChain::Receiving));
-            addresses.extend(pool_addresses(internal_addresses, AddressChain::Change));
+            addresses.extend(pool_addresses(
+                external_addresses,
+                AddressChain::Receiving,
+                device.as_ref(),
+                network,
+            ));
+            addresses.extend(pool_addresses(
+                internal_addresses,
+                AddressChain::Change,
+                device.as_ref(),
+                network,
+            ));
         }
         // An excluded coin (`crate::withhold`) counts in no balance.
         let excluded = self.hub.excluded_coins(wallet, &info.core_wallet);

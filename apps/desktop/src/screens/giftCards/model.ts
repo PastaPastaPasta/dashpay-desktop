@@ -3,11 +3,16 @@ import type { BitrefillMerchant, BitrefillMerchantDetails, BitrefillOrder, Bitre
 import { isAppError } from "../../api/backend";
 import { formatMinor, minorToDuffs, minorUnits } from "../../format/fiat";
 import type { Outcome } from "../pay/model";
+import { typedAmount } from "../../format/typedAmount";
 
 export type ProviderId = "ctx" | "piggy" | "bitrefill" | "cardsrelay";
 
 /** The networks CardsRelay serves: its production server on mainnet, its staging server on testnet. */
 export const CARDSRELAY_NETWORKS: readonly string[] = ["mainnet", "testnet"];
+
+/** dw-app's refusal (cardsrelay_commands.rs) when CardsRelay asks for more than the user was shown: no order is
+ * kept or paid, and the new price is read. */
+export const CARDSRELAY_PRICE_CHANGED = "CardsRelay changed this card's price. Check the new one and try again.";
 
 export interface CountryOption {
   code: string;
@@ -47,6 +52,55 @@ export const SUPPORTED_COUNTRIES: readonly CountryOption[] = [
   { code: "ZA", name: "South Africa", currency: "ZAR" },
   { code: "AE", name: "United Arab Emirates", currency: "AED" },
 ];
+
+/** Ends the key of a CardsRelay card listed beside a card of the same name in another currency. */
+export const BESIDE = "#cardsrelay";
+
+/** The country CardsRelay gives a card that works anywhere. */
+export const ANYWHERE = "GLOBAL";
+
+/** The CardsRelay listings that work in `country`; one that names no country is listed with the US ones. */
+export function cardsrelayIn(listings: readonly CardsRelayMerchant[], country: string): CardsRelayMerchant[] {
+  return listings.filter((l) => l.countries.includes(country) || l.countries.includes(ANYWHERE) || (l.countries.length === 0 && country === "US"));
+}
+
+/** What CardsRelay says of the listing `id`, or before one is chosen, of them all: nothing while they differ, or while
+ * one is still being read (`reading`). */
+export function cardsrelayTexts(offers: readonly CardsRelayMerchant[], id: string | null, reading = false): Pick<CardsRelayMerchant, "terms" | "instructions"> | null {
+  if (id === null && reading) return null;
+  const [first, ...rest] = offers.filter((o) => (id === null ? o.values.length > 0 || o.min !== null : o.id === id));
+  return first && rest.every((o) => o.terms === first.terms && o.instructions === first.instructions) ? first : null;
+}
+
+/** A CardsRelay listing as one per saving it gives, so each amount is quoted with its own: the catalogue's
+ * listing, whose amounts are not read yet, stays whole. */
+export function cardsrelayBySaving(listing: CardsRelayMerchant): CardsRelayMerchant[] {
+  const parts = new Map<string, CardsRelayMerchant>();
+  for (const { min, max, discountBps } of listing.savings) {
+    const fixed = listing.values.includes(min);
+    const key = fixed ? `${discountBps}` : `${min}-${max}`;
+    const part = parts.get(key);
+    if (part) part.values.push(min);
+    else parts.set(key, { ...listing, discountBps, savings: [], values: fixed ? [min] : [], min: fixed ? null : min, max: fixed ? null : max });
+  }
+  return parts.size > 0 ? [...parts.values()] : [listing];
+}
+
+/** Where a seller's card for this merchant works: `country`, the one chosen, when it does there, else the
+ * card's own; or `ANYWHERE`. `null` when CardsRelay doesn't say. Of CardsRelay's listings only `listing`, once one is
+ * chosen.
+ * CTX and PiggyCards sell US cards only. */
+export function cardCountry(merchant: UnifiedMerchant, provider: ProviderId, country: string, listing: string | null = null): string | null {
+  if (provider === "bitrefill") return merchant.bitrefill?.country || country;
+  if (provider === "cardsrelay") {
+    const listed = merchant.cardsrelayOffers.filter((l) => listing === null || l.id === listing);
+    if (listed.some((l) => l.countries.length === 0)) return null;
+    if (listed.every((l) => l.countries.includes(ANYWHERE))) return ANYWHERE;
+    if (listed.some((l) => l.countries.includes(country))) return country;
+    return listed.flatMap((l) => l.countries).find((c) => c !== ANYWHERE) ?? null;
+  }
+  return "US";
+}
 
 export interface UnifiedMerchant {
   key: string;
@@ -398,10 +452,13 @@ export function mergeMerchants(
 
   for (const cr of cardsrelayMerchants) {
     const cleaned = cleanMerchantName(cr.name);
-    const key = merchantMatchKey(cleaned);
-    if (!key) continue;
+    const nameKey = merchantMatchKey(cleaned);
+    if (!nameKey) continue;
+    // Beside a card of the same name in another currency, a row of its own: it is a different card.
+    const taken = byKey.get(nameKey);
+    const key = taken && taken.currency !== "USD" ? `${nameKey}${BESIDE}` : nameKey;
     const existing = byKey.get(key);
-    if (existing && existing.currency === "USD") {
+    if (existing) {
       if (existing.cardsrelayOffers.length === 0 && (existing.ctxOffers.length > 0 || existing.piggy || existing.bitrefill)) {
         existing.minCents = null;
         existing.maxCents = null;
@@ -410,7 +467,7 @@ export function mergeMerchants(
       existing.bestDiscountBps = Math.max(existing.bestDiscountBps, cr.discountBps);
       existing.hasFixed = existing.hasFixed || !cr.range;
       existing.hasRange = existing.hasRange || cr.range;
-    } else if (!existing) {
+    } else {
       byKey.set(key, {
         key,
         name: cleaned,
@@ -788,7 +845,7 @@ export function chipDollars(cents: number): string {
 const CURRENCY_PREFIX_RE = /^[$€£¥₹₱₩₪฿₫₺₴₦₲₵₡\s]+/;
 
 export function parseCents(text: string): number | null {
-  const trimmed = text.trim().replace(CURRENCY_PREFIX_RE, "");
+  const trimmed = typedAmount(text.trim().replace(CURRENCY_PREFIX_RE, "")) ?? "";
   return /^\d{1,7}(\.\d{1,2})?$/.test(trimmed) ? Math.round(Number(trimmed) * 100) : null;
 }
 
@@ -800,7 +857,7 @@ export function amountProblem(
   range: { min: number; max: number; wholeDollarsOnly: boolean },
   currency = "USD",
 ): AmountProblem | null {
-  const typed = /^(\d+)(?:\.(\d+))?$/.exec(text.trim().replace(CURRENCY_PREFIX_RE, ""));
+  const typed = /^(\d+)(?:\.(\d+))?$/.exec(typedAmount(text.trim().replace(CURRENCY_PREFIX_RE, "")) ?? "");
   if (!typed) return "invalid";
   const fraction = typed[2] ?? "";
   const wholeOnly = range.wholeDollarsOnly || minorUnits(currency.trim().toUpperCase() || "USD") === 0;

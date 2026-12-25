@@ -1,6 +1,6 @@
 import { useEffect, useId, useMemo, useRef, useState, type Ref } from "react";
+import { errorMessage } from "../../api/errorText";
 import { AmountInput, useKeepsKeypad } from "../../components/AmountInput";
-import { isAppError } from "../../api/backend";
 import type { DexAsset, DexCatalog } from "../../api/generated/types";
 import { useBackend, useSellEstimate } from "../../api/queries";
 import { useDebounced } from "../../app/useDebounced";
@@ -15,7 +15,7 @@ import { fieldAmount, type Display } from "../../format/display";
 import { fiatText, formatMinor, minorUnits } from "../../format/fiat";
 import { useT } from "../../i18n";
 import { dashStringToDuffs } from "../../dex/amount";
-import { quoteSellMax, sellMaxError } from "../../dex/max";
+import { quoteSellMax, sellLimitText, sellMaxError } from "../../dex/max";
 import { pendingShortfall } from "../../format/spendable";
 import {
   buildExternalPricing,
@@ -133,7 +133,7 @@ export function useExternalUnits({
 
   return {
     unit, activeUnitLabel, pricing, fiatReady, assetReady, fiatDisabledReason, assetDisabledReason, placeholder, availableText,
-    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefLine(pending) }) : null,
+    pendingText: pending > 0 ? t("common.pendingAmount", { amount: caption.briefWithUnit(pending) }) : null,
   };
 }
 
@@ -271,7 +271,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = shown.invalidAmount;
       line = t("pay.amountLine.enterInUnit", { unit: shown.name });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     }
   } else if (unit === "fiat") {
     if (!pricing.fiatPrice) {
@@ -289,7 +289,7 @@ export function useExternalPayAmount({
       } else if (parsed.kind === "invalid") {
         error = ENTRY_TEXT.invalid(pricing.fiatCurrency);
         line = t("pay.amountLine.enterInCurrency", { currency: pricing.fiatCurrency });
-        typingPrefix = text.trim() === ".";
+        typingPrefix = /^[.,]$/.test(text.trim());
       } else if (parsed.kind === "tooLarge") {
         error = ENTRY_TEXT.tooLarge;
         line = t("pay.amountLine.tooLargeToConvert");
@@ -304,7 +304,7 @@ export function useExternalPayAmount({
     } else if (parsed.kind === "invalid") {
       error = t("pay.external.invalidAssetAmount", { symbol: pricing.assetSymbol });
       line = t("pay.amountLine.enterInUnit", { unit: pricing.assetSymbol });
-      typingPrefix = text.trim() === ".";
+      typingPrefix = /^[.,]$/.test(text.trim());
     } else if (parsed.kind === "ok") {
       normalizedAssetAmount = parsed.normalized;
     }
@@ -317,7 +317,7 @@ export function useExternalPayAmount({
   if (normalizedAssetAmount !== null) {
     if (target && quote.isSuccess && !quote.isFetching) duffs = dashStringToDuffs(quote.data.fromAmount);
     if (!assetReady && !catalogPending) error = t("dex.sell.inputOnly");
-    else if (quote.isError) error = isAppError(quote.error) ? quote.error.message : t("dex.sell.quoteError");
+    else if (quote.isError) error = sellLimitText(quote.error, shown.withUnit) ?? errorMessage(quote.error, t("dex.sell.quoteError"));
     else if (target && quote.isSuccess && !quote.isFetching && duffs === null) error = t("dex.sell.quoteError");
     else if (duffs === null) waitingForPrice = true;
   }
@@ -613,7 +613,8 @@ export function ExternalPhoneAmount({ shown, amount, discreet, line, inputRef }:
       whyId: `${id}-fiat-why`,
       flip: () => amount.selectUnit(active ? "dash" : "fiat"),
     },
-    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.full(duffs)} ${shown.name}` : null,
+    dash: active && duffs !== null && duffs > 0 ? `${unit === "asset" ? "≈ " : ""}${shown.briefWithUnit(duffs)}` : null,
+    dashWhole: active && duffs !== null && duffs > 0 ? shown.withUnit(duffs) : null,
     // The price the amount converts at, which may be the swap catalog's when the app has none.
     fiat: {
       ...fiat,

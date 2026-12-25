@@ -4,7 +4,7 @@
 
 import { useEffect, useEffectEvent, useId, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { useBackend, useDashPayShell, useWallets } from "../../api/queries";
+import { useBackend, useDashPayShell, useSyncStatus, useWallets } from "../../api/queries";
 import { useUi } from "../../app/ui";
 import { DashButton } from "../../components/basics";
 import { DetailRow } from "../../components/detail";
@@ -36,6 +36,7 @@ export function DashPayInfoCard({ phone = false }: { phone?: boolean }) {
   const id = wallet?.walletId;
   const noWallet = wallets.data?.length === 0;
   const { status } = useDashPayShell(id);
+  const network = useSyncStatus();
   // Loops start and run without a signal (D6), so each showing reads afresh: a memory read.
   const sync = useQuery({ queryKey: dashpayKeys.syncInfo(id ?? ""), queryFn: () => b.dashpaySyncStatus(id!), enabled: !!id, refetchOnMount: "always" });
   const trustedOnly = useQuery({ queryKey: trustKeys.trustedOnly, queryFn: () => b.trustedQuorumsOnly() });
@@ -67,6 +68,7 @@ export function DashPayInfoCard({ phone = false }: { phone?: boolean }) {
     watchOnly: wallet?.watchOnly ?? false,
     status,
     sync: sync.data,
+    networkStopped: !network.data?.running,
     // A failed refetch keeps the last data: the error shows only when nothing was read.
     syncError: wallets.isError && !wallets.data ? failureText(wallets.error) : sync.isError && !sync.data ? failureText(sync.error) : null,
     quorumSource: source.data,

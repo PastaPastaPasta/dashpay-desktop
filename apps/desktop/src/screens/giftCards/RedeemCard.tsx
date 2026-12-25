@@ -12,7 +12,7 @@ import { DashButton } from "../../components/basics";
 import { CopyValue } from "../../components/detail";
 import { Sheet } from "../../components/sheet";
 import { code128Bars } from "../../explore/barcode";
-import { useT } from "../../i18n";
+import { formatLocale, useT } from "../../i18n";
 import { drawable, Drawn, giftQrMatrix } from "./Barcode";
 
 export interface RedeemCardProps {
@@ -93,7 +93,6 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
   const scan = scannable(code, barcode);
   const [pick, setPick] = useState<Pick>(() => (scan && "value" in scan ? preferredPick(instructions, scan.code128) : "code128"));
   const [full, setFull] = useState(false);
-  const [howTo, setHowTo] = useState(false);
   useTillScreen(full);
   const value = scan && "value" in scan ? scan.value : null;
   // A value too long for a QR code (and so for bars, capped far shorter): nothing to scan; the
@@ -154,21 +153,9 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
             </span>
           </button>
         )}
-        {instructions && (
-          <button type="button" className="gift-redeem-row is-link" data-testid="gift-redeem-how" aria-haspopup="dialog" onClick={() => setHowTo(true)}>
-            <span className="gift-redeem-label">{t("giftCards.howToUse")}</span>
-            <span className="gift-redeem-chevron" aria-hidden="true">
-              ›
-            </span>
-          </button>
-        )}
+        {instructions && <TextRow label={t("giftCards.howToUse")} text={instructions} testId="gift-redeem-how" sheetTestId="gift-instructions" />}
       </div>
       {children}
-      {howTo && instructions && (
-        <Sheet title={t("giftCards.howToUse")} onClose={() => setHowTo(false)} width="small" testId="gift-instructions">
-          <p className="sheet-text gift-redeem-instructions">{instructions}</p>
-        </Sheet>
-      )}
       {full && shown && (
         <Sheet title={t("explore.barcode.title")} onClose={() => setFull(false)} width="medium" testId="gift-cashier-sheet">
           <div className="gift-cashier">
@@ -196,6 +183,28 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
         </Sheet>
       )}
     </div>
+  );
+}
+
+/** A long text a seller gives for a card (how to use it, its terms), behind a row that opens it. */
+export function TextRow({ label, text, testId, sheetTestId }: { label: string; text: string; testId: string; sheetTestId: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <button type="button" className="gift-redeem-row is-link" data-testid={testId} aria-haspopup="dialog" onClick={() => setOpen(true)}>
+        <span className="gift-redeem-label">{label}</span>
+        <span className="gift-redeem-chevron" aria-hidden="true">
+          ›
+        </span>
+      </button>
+      {open && (
+        <Sheet title={label} onClose={() => setOpen(false)} width="small" testId={sheetTestId}>
+          <p className="sheet-text gift-redeem-instructions" dir="auto">
+            {text}
+          </p>
+        </Sheet>
+      )}
+    </>
   );
 }
 
@@ -260,5 +269,5 @@ export function OrderNextStep({
 /** A provider's expiry as a date in the reader's format when it reads as one, else as written. */
 export function expiryText(raw: string): string {
   const at = /^\d{4}-\d{2}-\d{2}/.test(raw) ? new Date(raw) : null;
-  return at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString(undefined, { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : raw;
+  return at && !Number.isNaN(at.getTime()) ? at.toLocaleDateString(formatLocale(undefined), { year: "numeric", month: "short", day: "numeric", timeZone: "UTC" }) : raw;
 }

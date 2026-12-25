@@ -57,7 +57,9 @@ from its first step. A changed PIN starts at the length the old one had. Nothing
   PIN shakes and clears and says "Wrong PIN" while more than three tries remain; for the last
   three, what the last does instead ("2 tries, then you need your phrase", "Last try, then you need
   your phrase"); before a try the line says only the last three; beside a wait only the count; a
-  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left.
+  wait is a countdown; after the last attempt only "Restore with recovery phrase" is left, and under it
+  "No recovery phrase?": what a wallet that came from a file or keys comes back from, and how. It
+  shows on every lock screen of a wallet whose key the phone lost, and changes nothing by itself.
 - **How many dots.** A pad that asks for the wallet's own PIN draws `DeviceUnlockStatus.pinLength`
   dots from its first frame, and its last digit submits. A change of credential drops what earlier
   reads said (`credentialChanged`), so no lock screen draws the old PIN's dots first.
@@ -590,14 +592,15 @@ also when the wallet locks, a screen fails or the page is loaded again.
 sharing the screen, nor close a sheet. There the page shows less while the screen is recorded, mirrored
 or shared (`data-captured` on its root, set by the plugin from `UIScreen.isCaptured`): the pad draws no
 pressed key, a passphrase shown on the lock screen goes back to dots (`useCaptured`), and a field that
-shows a secret in the clear is masked (`CAPTURE_MASK`). A capture still has the number of digits, their
+shows a secret in the clear is masked (`.capture-mask`). A capture still has the number of digits, their
 rhythm and wrong tries, and the keyboard's own pop-ups while such a masked field is typed by hand. A
 **computer's** window stays capturable (#2258).
 
 Three fields show a secret in the clear as it is typed (`useClearTextGuard`): an invitation link in Join
 DashPay and in Open URI, and the console's line once it reaches the arguments of a command dash-qt keeps
 out of its history. Android keeps captures out while they are on screen, a computer while they hold one.
-Nothing is said about it on screen.
+Until the shell has confirmed that, and for good when it fails, the text is drawn as dots; an OS without
+such a protection shows it. Nothing is said about it on screen.
 
 ### Importing a wallet with its PIN
 
@@ -726,6 +729,8 @@ stays open and the phone awake (the process clock stops in sleep).
   `app.pin_invalidated` (the biometric item is kept), and `Present` is a store failure
   (`app.device_unlock_failed`), which counts and deletes nothing. The same holds for the PIN's
   biometric item: it is removed only when its `key_state` is `Missing` or `Invalidated`.
+- `confirm` asks the phone's own lock (biometrics or the passcode) for a yes alone: no key, no entry,
+  nothing written, so a full disk does not stop it.
 - A wrong PIN never comes from the store: the AES-GCM check is Rust's.
 
 ### Phrase backed up
@@ -734,7 +739,7 @@ stays open and the phone awake (the process clock stops in sleep).
 up: `phrase-backup.json` in the network's data directory (owner-only, written whole and renamed),
 `verified` or `pending`. Only two paths set `verified`:
 
-- the reveal-and-check path: `reveal_mnemonic` (and `check_new_phrase` for a phrase this process
+- the reveal-and-check path: `reveal_mnemonic`, or `reveal_lost_phrase` for a lost key (and `check_new_phrase` for a phrase this process
   generated) hands out a check ticket naming four positions; `confirm_phrase_backup(ticket, words)`
   answers it. Tickets are single use (gone right or wrong), live two hours and are compared in
   constant time; the words are never stored;
@@ -790,6 +795,25 @@ such a wallet, and never types the PIN or backs the phrase up, is not offered a 
 Whatever is not certain takes the phrase: a record that can't be read, a phone whose lock the store
 can't ask (Android 10), an index that can't be read.
 
+**The phrase itself** can be written down first, or instead (`revealLostPhrase`; under the pad of the
+new-PIN sheet, also after a PIN that could not be saved, and wherever the app offers the backup). No PIN
+can be asked for it any more. It is shown only while a new PIN is due and that wallet's own phrase is
+recorded as not backed up, both read before the phone's lock is asked and again after it, under the PIN
+limit's lock. The phone's lock is asked each time, right before; a phone that has none is held to the
+rule of a new PIN (below), no looser. In every other state the phrase stays behind the PIN. The view is
+the usual one, with the wallet's name over the words where it is not the wallet shown: capture protection first, no copy on a phone, dropped from the page when it closes or
+goes to its check, and no word of it logged.
+
+Its check passed, the wallet counts as backed up, also when the disk is full: the fact then lives in
+memory until a later save takes it along (`phrase_backup::UNSAVED`), and the sheet says that it was not
+saved. Until then it destroys nothing: neither wrong PINs nor a lost PIN key take the PIN or its biometric
+item with them (`saved_pin_cap`). The new PIN stays offered (`DeviceUnlock::keep_new_pin`): whoever was shown the phrase could set
+one already, so writing it down takes nothing more. That ends when a new PIN is in force or a credential
+opens the vault, and it never outweighs `phraseOnly`.
+
+A restore in the open wallet whose vault write failed leaves the same way on: a new PIN, or, once every
+phrase is backed up, the restart that lets the restore through.
+
 The offer reaches only a wallet that is still open: the user has to come back before Auto-Lock (a
 minute by default, at once with "Immediately"). The phone's own prompt does not count as leaving.
 
@@ -808,7 +832,8 @@ of their sheets and pages, not by each.
 The new seal is read back and opened before the vault goes by it. The vault's write is tried again when
 it fails, and then what is on disk decides (`persist_or_read_back`): a file that landed is in force,
 whatever its write said. If it did not land the wallet stays open, the new PIN stays due and no wallet
-is added; the next try makes it good, and until then that PIN is not tried on the vault. Every prompt
+is added. That holds too where the PIN index that says the old key is lost can't be put back
+(`DeviceUnlock::keep_way`): without an index the vault would read as one with a typed passphrase; the next try makes it good, and until then that PIN is not tried on the vault. Every prompt
 that is given it answers `app.new_pin_unsaved`, and none sends the user to a restart: only the open app
 still has the key. Once the wallet locked there is no key left to lose, and a new session, which reads the
 vault from disk, is all that can still help (`app.device_unlock_restart`). A crash between the seal and the vault write loses nothing that was not
@@ -829,6 +854,7 @@ PIN. Only a wallet that would otherwise be lost for certain takes it.
 | `change_pin(old, new)` | one attempt with the old PIN, then S re-sealed under the new one in place; the vault does not change. Once the store has replaced the seal the new PIN is in force and the change is reported done: a status that can't be read after it answers `null`, never a failure (`device_to_pin` the same). It proves the PIN, not that the vault opens with S, so it leaves a conversion's mark |
 | `reset_pin_with_biometric(newPin, prompt)` | only for a PIN that can no longer open the wallet (`app.pin_invalidated`; any other PIN wallet gets `app.pin_required`): the PIN's biometric item releases S behind its prompt, S is checked against the vault, then sealed under `newPin` in a new PIN slot that replaces the dead one. The biometric already releases S (the vault's passphrase), but the new PIN carries every PIN-only grant (the phrase, Wipe, credential changes) and resets the count. That is sound only on this premise: no one holding the biometric alone can make the seal dead while its biometric item lives (Android: the seal's key has no user authentication and outlives lock-screen changes from API 35, and below that removing the lock also invalidates the biometric key; iOS: the seal is `WhenUnlockedThisDeviceOnly`, the item `biometryCurrentSet` + `WhenPasscodeSet`). A store change that splits them must be reviewed against it |
 | `replace_lost_pin(newPin, prompt)` | a new PIN for an open wallet whose key the phone lost ("The phone lost the key while the wallet is open"): the phone's own lock (one prompt, where it has one), then a new S sealed in a new marked PIN slot, the vault's passphrase changed to hex(S) with the key in memory in place of the old passphrase, the slot committed, every slot of the lost secret deleted |
+| `reveal_lost_phrase(wallet, prompt)` | the phrase of a wallet that is not backed up, while a new PIN is due: the phone's own lock (one prompt each time, where it has one), then the phrase read with the key in memory, with the check `confirm_phrase_backup` takes. Nothing is written |
 | `pin_to_passphrase(pin, new)` | attempt; forget any device slot (a PIN wallet keeps none; one a "Set a PIN" left holds S, and the PIN still opens the vault), aborting if that fails; mark the PIN slot superseding (keeping where its mark came from); change the vault passphrase hex(S) → new; forget every PIN and biometric item (and slot B). A change refused without a write leaves the mark as it was |
 | `passphrase_to_pin(passphrase, pin)` | the typed passphrase checked first (one vault attempt; a wrong one writes nothing), then a new S in a PIN slot written already marked superseding, then the vault passphrase typed → hex(S), slot B off, commit. Cut short before its seal: a marked slot without a seal is no PIN slot, and the wallet takes its passphrase. Cut short after the seal, before the change: an unlock with the PIN finds the vault refusing S, removes the marked slot and answers `app.device_unlock_not_protected` (the wallet asks for its passphrase) |
 | `device_to_pin(pin, prompt)` | the device secret (one prompt), checked to open the vault (a stale one is handled as on unlock and nothing is written), sealed under the PIN in a new PIN slot written marked as coming from the device lock (`superseding`, `fromDevice`), then committed (which clears the mark), then the device slot goes; the vault does not change. Stopped before its seal, the marked slot reads as no PIN (its seal is missing) and the device slot still opens the wallet. With the seal written but not committed (stopped, or a commit that failed, which keeps the device slot), the PIN wins: any unlock the PIN's secret opens (the PIN or its biometric item) clears the mark, and only once that clear is written does the device slot go. The attempt that may destroy the seal (the tenth on a backed-up wallet) runs only once that mark is cleared, under the same one-at-a-time lock as the attempt (a clear that fails tries nothing and counts nothing), and the device slot goes after the destroy: the wallet reads as a destroyed PIN wallet (restore with the phrase), never as the device lock it replaced. A device slot left by a failed forget after that is refused while the wallet reads as a PIN wallet. Change PIN and turning the PIN's biometric item on prove the PIN alone, not that the vault opens with its secret, so they leave the mark. A PIN slot wins over a leftover device slot, and the next PIN unlock removes it |
@@ -935,7 +961,9 @@ a backup. So:
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added
-  with, or an export for Dash Core. Remove offers the phrase first while it was
+  with. Neither names an export for Dash Core: of a wallet without a phrase
+  DashPay opens only the dumpwallet file, which Settings, Backups names for
+  someone who lost the file or keys. Remove offers the phrase first while it was
   never backed up.
 
 ## Threat model
@@ -1029,8 +1057,7 @@ Two limits are disclosed:
   outside it (`KeyInfo.isInsideSecureHardware`), never exportable, usable only
   while the device is unlocked, and the same attempt record, written before
   each try. No fingerprint on top there. Proven on an API 29 emulator (its
-  Keystore is software, below); not tried in a work profile, on 10 or 11. Below API 29 onboarding offers a
-  passphrase. The app's `minSdk` stays 24.
+  Keystore is software, below); not tried in a work profile, on 10 or 11. The app's `minSdk` is 29 too.
 - The error codes are `cancelled`, `lockedOut`, `lockedOutPermanent`,
   `timeout`, `unavailable` (the message carries the reason), `keyLost` and
   `failed`. They map to `app.device_unlock_*`. An `unavailable` that a screen

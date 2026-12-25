@@ -54,12 +54,17 @@ export const kindFrom = (source: Source, p: Published): TipKindName | null => (p
 
 /** Where a payment to a username starts: the first published address whose own balance holds funds,
  * Shielded first; with no such balance, the first published one. `undefined` while a balance that
- * could decide is unread, `null` when nothing is published. */
-export function startKind(p: Published, funds: Record<TipKindName, number | undefined>): TipKindName | null | undefined {
+ * could decide is unread, `null` when nothing is published. With a balance `picked` already it is never an
+ * address that one can't pay in one payment, if they publish another it can: the form would have no Review. */
+export function startKind(p: Published, funds: Record<TipKindName, number | undefined>, picked: Source | null = null): TipKindName | null | undefined {
   const kinds = publishedKinds(p);
-  for (const kind of kinds) {
-    if (funds[kind] === undefined) return undefined;
-    if (funds[kind]! > 0) return kind;
+  const kind = kinds.find((k) => funds[k] === undefined || funds[k]! > 0) ?? kinds[0] ?? null;
+  if (kind && funds[kind] === undefined) {
+    if (!picked) return undefined;
+    // Unread, but the balance picked may leave the same address whether that one holds funds or not.
+    const [held, empty] = [1, 0].map((duffs) => startKind(p, { ...funds, [kind]: duffs }, picked));
+    return held === empty ? held : undefined;
   }
-  return kinds[0] ?? null;
+  if (!kind || !picked || PAYS[picked] === kind || (picked === "core" && kind === "shielded")) return kind;
+  return kindFrom(picked, p) ?? kind;
 }

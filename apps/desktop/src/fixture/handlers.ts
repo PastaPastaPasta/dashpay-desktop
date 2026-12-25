@@ -17,7 +17,7 @@
 
 import { shieldedSeam } from "./shieldedSeam";
 import { checkPin, DEVICE_SECRET, deviceUnlockStatus, phraseBackupFacts, pinProbeStatus, refuseWithoutWayBack, wayBackIn } from "./phone";
-import { isDeviceCredential, isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
+import { isPinCredential, isWellFormedPin, pinCredential, pinOf } from "../app/deviceUnlock";
 import type { AppError, AppEvent, CommandArgs, CommandName, CommandResults } from "../api/generated/commands";
 import type { TipKindName, NetworkInfo, OpenedNetwork, AuthGrant, Budget, ContactDetailInfo, PaymentSourceName, ContactSummaryInfo, CredentialSpec, FlowKindName, GrantPurposeSpec, Lease, LockOutcome, PhraseCheck } from "../api/generated/types";
 import { isCheckable } from "../api/lockReport";
@@ -41,7 +41,7 @@ import { tokenHandlers } from "./tokens";
 import { walletConnectHandlers } from "./walletconnect";
 import { addedVoters, masternodesHandlers, staleAddedVoter } from "./masternodes";
 import { sharedHandlers } from "./shared";
-import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
+import { advance, checkRegistration, checkUsername, claimPlan, dpnsUsernameValid, costs, CREATE_CREDITS, existingNameQuote, failRun, fundable, invitationOf, newNamesCost, platformQuote, registerNameCredits, registrationHandlers, shieldedOff, shieldedQuote, shieldedSpendsOff } from "./registration";
 import { connectHandlers, connectRoute, takeConnect } from "./connect";
 import { signHandlers, signRoute, takeSign } from "./sign";
 import { intake, routeLink, stashRoute } from "./links";
@@ -759,6 +759,8 @@ function issuePhraseCheck(world: World, phrase: string, walletId: string | null)
 }
 
 export function recordPhraseBackup(world: World, walletId: string, state: "verified" | "pending") {
+  // What a full disk did not take counts until the app closes; the next record that is saved takes it along.
+  world.phraseBackupsSaved = world.phone?.recordFull ? (world.phraseBackupsSaved ?? { ...world.phraseBackups }) : undefined;
   world.phraseBackups = { ...world.phraseBackups, [walletId]: state };
 }
 
@@ -1074,7 +1076,7 @@ export const HANDLERS: Handlers = {
       Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: true });
       throw fail("app.new_pin_unsaved", "fixture: the vault can't be written");
     }
-    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null });
+    Object.assign(phone, { pin: true, protected: false, keyLost: false, pinInvalidated: false, pinUnproven: false, pinFailed: 0, pinWaitUntil: null, newPinStays: false });
     world.passphrase = pinCredential(newPin);
     return deviceUnlockStatus(world);
   },
@@ -1178,9 +1180,9 @@ export const HANDLERS: Handlers = {
     if (!check) throw fail("invalid_argument", "no such phrase check");
     const all = check.phrase.split(" ");
     if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i].trim().toLowerCase())) throw fail("invalid_argument", "the words do not match the phrase");
-    if (check.walletId) recordPhraseBackup(world, check.walletId, "verified");
-    else checks.generated[check.phrase] = true;
-    return null;
+    if (!check.walletId) return (checks.generated[check.phrase] = true);
+    recordPhraseBackup(world, check.walletId, "verified");
+    return !world.phone?.recordFull;
   },
   adopt_phrase_backups: ({ later }, { world }) => {
     if (!world.phraseBackupsMigrated) {
@@ -1193,6 +1195,17 @@ export const HANDLERS: Handlers = {
   reveal_mnemonic: ({ walletId, grantId }, { world }) => {
     if (!checkGrant(world, grantId, walletId, ["revealSecret"])) throw fail("vault.grant_invalid", "grant invalid");
     useGrant(world, grantId);
+    const phrase = world.phrases[walletId];
+    if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
+    return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
+  },
+  // dw-app `reveal_lost_phrase`: the phone's own lock first (fixture/index.ts).
+  reveal_lost_phrase: ({ walletId }, { world }) => {
+    const phone = world.phone;
+    const way = wayBackIn(world);
+    if (way === "phrase") throw fail("app.restore_needed", "fixture: this takes the recovery phrase here");
+    if (!phone || way === "open" || phraseBackupFacts(world)[walletId] !== "pending") throw fail("app.pin_required", "fixture: this phrase takes the PIN");
+    phone.newPinStays = true;
     const phrase = world.phrases[walletId];
     if (!phrase) throw fail("vault.no_secret", "no secret for this wallet");
     return { phrase, bip39Passphrase: world.bip39Passphrases?.[walletId] ?? "", check: issuePhraseCheck(world, phrase, walletId) };
@@ -1216,10 +1229,8 @@ export const HANDLERS: Handlers = {
     // A new vault: no grant or lease of the old one survives (E0-13 D3: `recoverWithMnemonic` revokes every lease).
     revokeGrants(world);
     for (const lease of world.leases.filter(live)) setLease(ctx, { ...lease, state: { kind: "revoked", cause: "passphraseChange" }, keyExpiresInSecs: null });
-    // The replaced vault stays beside the new one (`vault.dwv.replaced-*`) while it holds keys the new one doesn't,
-    // and for good after a reset to a secret nobody types.
-    const stays = walletsWithoutSecrets.length > 0 || isPinCredential(newPassphrase) || isDeviceCredential(newPassphrase);
-    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + (stays ? 1 : 0);
+    // The replaced vault stays beside the new one (`vault.dwv.replaced-*`).
+    const replacedVaultCopies = (world.lock.replacedVaultCopies ?? 0) + 1;
     world.lock = { ...world.lock, encrypted: true, quickUnlockEnrolled: false, legacyQuickUnlock: false, failedAttempts: 0, retryAfterSecs: null, walletsWithSecrets: [walletId], replacedVaultCopies };
     setLock(ctx, "unlocked");
     for (const id of walletsWithoutSecrets) ctx.emit({ kind: "walletLoadChanged", network: world.launch.network.dirName, walletId: id, loaded: true });
@@ -1361,8 +1372,8 @@ export const HANDLERS: Handlers = {
   },
   // NetworkSession::begin_flow: every grant checked before any is redeemed (lease/session.rs
   // `issue`): unused, the wallet's, usable by a key, one per kind, of a kind the flow allows (a
-  // `platformOp`, and for "Accept and pay" a `spend` too; a contact payment's only a `spend`; the
-  // masternode flows' one `governance` or `masternodeOp`, MG-05).
+  // `platformOp`, and for "Accept and pay" a `payment` or a `spend` too; a contact payment's only one of
+  // those two; the masternode flows' one `governance` or `masternodeOp`, MG-05).
   begin_flow: ({ walletId, flow, grants, source }, ctx) => {
     const { world } = ctx;
     wallet(world, walletId);
@@ -1435,8 +1446,8 @@ export const HANDLERS: Handlers = {
   },
   stash_invitation: ({ link }, { world }) => {
     const route = routeLink(link);
-    // invitations.rs: other text is `InvitationError::Invalid`.
-    if (route.kind !== "invitation") throw fail("invitation.invalid", "not an invitation link");
+    // invitations.rs: other text, or a link with a control character, is `InvitationError::Invalid`.
+    if (route.kind !== "invitation" || /\p{Cc}/u.test(link.trim())) throw fail("invitation.invalid", "not an invitation link");
     return stashRoute(world.stash, route).id;
   },
   dismiss_stashed_link: ({ linkId }, { world }) => {
@@ -1456,6 +1467,11 @@ export const HANDLERS: Handlers = {
 
   // Wallets and chain
   list_wallets: (_, { world }) => world.wallets.filter((x) => !isClosed(world, x.summary.walletId)).map((x) => walletSummaryOf(world, x)),
+  wallet_names: (_, { world }) =>
+    world.wallets
+      .filter((x) => !isClosed(world, x.summary.walletId))
+      .map((x) => walletSummaryOf(world, x))
+      .map(({ walletId, name, customName, dpnsUsername }) => ({ walletId, name, customName, dpnsUsername })),
   wallet_info: ({ walletId }, { world }) => walletSummaryOf(world, wallet(world, walletId)),
   balance: ({ walletId }, { world }) => wallet(world, walletId).summary.balances,
   wallet_scan_height: ({ walletId }, { world }) => {
@@ -1568,16 +1584,16 @@ export const HANDLERS: Handlers = {
     }
     if (funding.kind === "faucetAssetLock") throw fail("platform.feature_off", "faucet", { kind: "feature", feature: "faucet" });
     if (funding.kind === "shielded") {
-      // Shielded-funded username registration remains separately gated on mainnet unless overridden.
+      // Settings can turn a username paid from the Shielded balance off.
       if (!isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.shieldedRegistration)) throw shieldedOff();
       const spendsOff = shieldedSpendsOff(world);
       if (spendsOff) throw spendsOff;
       return shieldedQuote(label, world.pending.shielded, request.temporaryLabel);
     }
     if (funding.kind === "existingIdentity") return existingNameQuote(dashpay(world, walletId), request);
-    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId));
-    const { contested, lockDuffs, feeDuffs, totalDuffs, credits: names } = costs(label, request.temporaryLabel);
-    const credits = request.identityOnly ? CREATE_CREDITS : names;
+    if (funding.kind === "platformAddresses") return platformQuote(label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dashpay(world, walletId), request.temporaryLabel);
+    const { contested, lockDuffs, feeDuffs, totalDuffs } = costs(label, request.temporaryLabel);
+    const credits = request.identityOnly ? CREATE_CREDITS : newNamesCost(label, request.temporaryLabel).credits;
     return {
       contested,
       lockDuffs,
@@ -1970,7 +1986,7 @@ export const HANDLERS: Handlers = {
       if (source.url.includes("huge")) throw fail("avatar.too_large", "image too large");
       url = source.url;
     } else if (source.kind === "gravatar") {
-      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "email: not an e-mail address");
+      if (!/^[^@\s]+@[^@\s]+$/.test(source.email)) throw fail("invalid_argument", "invalid argument: not an e-mail address");
       if (source.email.startsWith("nobody@")) throw fail("avatar.fetch_failed", "fetch failed: 404");
       url = `https://gravatar.com/avatar/fixture-${pictures.prepares.length}?s=400&d=404`;
     } else {

@@ -1094,8 +1094,8 @@ fn a_credential_change_backs_every_wallet_up_again() {
             "{folder}: the new passphrase"
         );
     };
-    // The replaced vault's own backup is gone once the new one is proved.
-    wait_until("the replaced vault's backup to go", || listed().len() == 1);
+    // Beside the replaced vault's own.
+    wait_until("the new vault's backup", || listed().len() == 2);
     sealed_with(newest(), "b", VAULT_PASSPHRASE, b"new pw");
     let backups = session.backup_directory();
     std::fs::rename(
@@ -1111,7 +1111,7 @@ fn a_credential_change_backs_every_wallet_up_again() {
         ))
         .unwrap();
     wait_until("the backup under the newer passphrase", || {
-        listed().len() == 2
+        listed().len() == 3
     });
     sealed_with(newest(), "c", b"new pw", b"newer pw");
     assert_eq!(notices.backup_failed(), 0);
@@ -1352,8 +1352,7 @@ fn automatic_backups_do_not_follow_a_secret_nobody_types() {
 /// A move from a secret nobody types to a passphrase that failed, or was cut
 /// short, before the vault was written: the vault still opens with the
 /// secret, so the copies that open with a passphrase the user knows stay as
-/// they are when the clean-up runs again. The move made in the end takes
-/// them.
+/// they are when the clean-up runs again.
 #[test]
 fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
     const SECRET: &[u8] = &[b'f'; 64];
@@ -1362,7 +1361,7 @@ fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
     let (engine, session, ids) =
         relaunched_locked(&root, &[PHRASE], 10, Arc::new(Notices::default()));
     engine
-        .block_on(session.recover_with_device_secret(
+        .block_on(session.recover_vault(
             ids[0].0,
             Zeroizing::new(PHRASE.to_vec()),
             Zeroizing::new(Vec::new()),
@@ -1384,7 +1383,7 @@ fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
     std::fs::create_dir(&staging).unwrap();
     assert!(to_typed().is_err(), "the vault could not be written");
     std::fs::remove_dir(&staging).unwrap();
-    engine.block_on(session.settle_old_copies());
+    engine.block_on(session.make_old_copies_over());
     assert_eq!(std::fs::read(&old).unwrap(), bytes);
     assert_eq!(copies(), 1);
     assert_eq!(
@@ -1392,19 +1391,22 @@ fn a_move_to_a_passphrase_that_did_not_happen_touches_no_copy() {
         [ids[0]]
     );
 
+    // The replaced vault's stay with the move that happens too.
     to_typed().unwrap();
-    wait_until("the replaced vault to go", || copies() == 0);
-    assert!(!old.exists());
+    wait_for_runs(&session, 2);
+    assert!(!old_copies_wait(&session));
+    assert_eq!(std::fs::read(&old).unwrap(), bytes);
+    assert_eq!(copies(), 1);
 }
 
 /// A phone's move from its own secret to a passphrase backs up twice: at
 /// once, while the secret's slot is still there, and again once it went, in
 /// the same session or after the app starts again. The first makes no backup
 /// and touches no old copy: neither the replaced vault and its backup nor
-/// one an earlier version made under the phone's secret. The second gives up
-/// the former and makes over the latter.
+/// one an earlier version made under the phone's secret. The second makes
+/// over the latter and leaves the former.
 #[test]
-fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
+fn a_phones_move_to_a_passphrase_makes_its_copies_over_once_it_is_backed_up() {
     const SECRET: &[u8] = &[b'f'; 64];
     for (earlier_version, restart) in [(false, false), (true, false), (false, true), (true, true)] {
         let dir = dw_testutil::private_tempdir();
@@ -1416,7 +1418,7 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
         let slot = Arc::clone(&bound);
         session.set_device_bound(Arc::new(move |_| slot.load(Ordering::SeqCst)));
         engine
-            .block_on(session.recover_with_device_secret(
+            .block_on(session.recover_vault(
                 ids[0].0,
                 Zeroizing::new(PHRASE.to_vec()),
                 Zeroizing::new(Vec::new()),
@@ -1467,11 +1469,12 @@ fn a_phones_move_to_a_passphrase_gives_up_old_copies_once_it_is_backed_up() {
             wait_for_runs(&session, 3);
             (engine, session)
         };
-        assert_eq!(session.vault().status().replaced_vault_copies, 0);
-        assert!(!old.exists() && !old_copies_wait(&session));
+        assert_eq!(session.vault().status().replaced_vault_copies, 1);
+        assert!(!old_copies_wait(&session));
+        assert_eq!(std::fs::read(&old).ok(), before[0]);
         let left = engine.block_on(session.automatic_backups(None)).unwrap();
-        assert_eq!(left.len(), 1 + usize::from(earlier_version));
-        for b in left {
+        assert_eq!(left.len(), 2 + usize::from(earlier_version));
+        for b in left.iter().filter(|b| b.path != old) {
             assert_eq!(restores(dir.path(), &b.path, b"new pw").unwrap(), [ids[0]]);
         }
     }
@@ -1495,44 +1498,6 @@ fn as_an_earlier_version_wrote_it(session: Arc<NetworkSession>, engine: Engine) 
         let slot = vault["slot_p"].as_object_mut().unwrap();
         assert_eq!(slot.remove("copies_follow"), Some(false.into()), "{name}");
         std::fs::write(&path, serde_json::to_vec(&vault).unwrap()).unwrap();
-    }
-}
-
-/// A vault replaced by a reset before the update, and its automatic backup,
-/// go at the first unlock after it.
-#[test]
-fn a_vault_replaced_before_an_update_goes_at_the_first_unlock_after_it() {
-    let dir = dw_testutil::private_tempdir();
-    let root = dir.path().join("a");
-    let os_store = Arc::new(MemoryOsStore::new());
-    let sink = Arc::new(Notices::default());
-    let (engine, session, ids) = relaunched_locked_on(&root, &[PHRASE], 10, sink, &os_store);
-    engine
-        .block_on(session.recover_with_device_secret(
-            ids[0].0,
-            Zeroizing::new(PHRASE.to_vec()),
-            Zeroizing::new(Vec::new()),
-            Zeroizing::new(b"new pw".to_vec()),
-        ))
-        .unwrap();
-    wait_for_runs(&session, 1);
-    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
-    assert!(old.exists());
-    assert_eq!(session.vault().status().replaced_vault_copies, 1);
-    as_an_earlier_version_wrote_it(session, engine);
-
-    let (engine, session) = launch(root, Arc::new(Notices::default()), &os_store);
-    session.set_device_bound(Arc::new(|_| false));
-    engine
-        .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
-        .unwrap();
-    wait_for_runs(&session, 1);
-    assert_eq!(session.vault().status().replaced_vault_copies, 0);
-    assert!(!old.exists());
-    let left = engine.block_on(session.automatic_backups(None)).unwrap();
-    assert!(!left.is_empty());
-    for b in left {
-        assert_eq!(restores(dir.path(), &b.path, b"new pw").unwrap(), [ids[0]]);
     }
 }
 
@@ -1627,78 +1592,67 @@ fn backups_from_before_an_update_follow_the_passphrase_set_before_it() {
     stop(engine, session);
 }
 
-/// A reset replaces the vault. Its file and its automatic backups stay until
-/// the new vault holds every wallet they hold and has its own backup of
-/// each: with one wallet, at once; with a second that was not added back,
-/// once it is.
+/// A reset deletes nothing: the replaced vault's file and its automatic
+/// backups stay, byte for byte, and open with the earlier passphrase. Not
+/// when the new vault holds every wallet with a backup of its own, nor when
+/// one was removed and added again before or after, whose new backup lacks
+/// what only the app kept (here a Dash Core wallet's address range).
 #[test]
-fn what_a_reset_replaced_goes_once_the_new_vault_holds_it_all() {
-    for phrases in [&[PHRASE][..], &[PHRASE, OTHER_PHRASE][..]] {
-        let dir = dw_testutil::private_tempdir();
-        let root = dir.path().join("a");
-        let (engine, session, ids) =
-            relaunched_locked(&root, phrases, 10, Arc::new(Notices::default()));
-        let lost = engine
-            .block_on(session.recover_vault(
-                ids[0].0,
-                Zeroizing::new(PHRASE.to_vec()),
-                Zeroizing::new(Vec::new()),
-                Zeroizing::new(b"new pw".to_vec()),
-            ))
-            .unwrap();
-        assert_eq!(lost.len(), ids.len() - 1);
-        wait_for_runs(&session, 1);
-        let old: Vec<_> = (ids.iter())
-            .map(|id| {
-                (session.backup_directory()).join(format!("{id}.2020-01-01-00-00.{EXTENSION}"))
-            })
-            .collect();
-        assert!(!old[0].exists(), "the new vault has its own of this one");
-        let copies = || session.vault().status().replaced_vault_copies;
-        let Some(second) = ids.get(1) else {
-            assert_eq!(copies(), 0);
-            assert!(!old_copies_wait(&session));
-            continue;
-        };
-        assert!(old[1].exists(), "the only copy of the other's keys");
-        assert_eq!(copies(), 1);
-        assert!(old_copies_wait(&session));
-        assert_eq!(
-            restores(dir.path(), &old[1], VAULT_PASSPHRASE).unwrap(),
-            [*second]
-        );
-        assert_eq!(import(&engine, &session, OTHER_PHRASE), *second);
-        wait_until("its backup", || {
-            session.backups.settled()
-                && engine
-                    .block_on(session.automatic_backups(Some(*second)))
-                    .unwrap()
-                    .len()
-                    >= 2
-        });
-        engine.block_on(session.settle_old_copies());
-        assert!(!old[1].exists());
-        assert_eq!(copies(), 0);
-        assert!(!old_copies_wait(&session));
-    }
-}
-
-/// An automatic backup that can't be read for now holds the replaced vault
-/// back, as it may be one that only this vault opens. Unix only: it takes
-/// read permission away.
-#[cfg(unix)]
-#[test]
-fn an_unreadable_backup_keeps_the_replaced_vault_until_it_is_read() {
+fn a_reset_deletes_no_backup_and_no_vault() {
+    const RANGE: &str = "2500,40";
     let dir = dw_testutil::private_tempdir();
     let (engine, session, ids) = relaunched_locked(
         &dir.path().join("a"),
-        &[PHRASE],
+        &[PHRASE, OTHER_PHRASE],
         10,
         Arc::new(Notices::default()),
     );
-    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
-    set_mode(&old, 0o000);
-    let readable = std::fs::File::open(&old).is_ok();
+    let old: Vec<_> = (ids.iter())
+        .map(|id| (session.backup_directory()).join(format!("{id}.2020-01-01-00-00.{EXTENSION}")))
+        .collect();
+    let range = |session: &NetworkSession, id: WalletId| {
+        let appdb = Arc::clone(&session.live().unwrap().appdb);
+        appdb
+            .setting(&id.to_string(), crate::compat::ISSUED_SETTING)
+            .unwrap()
+    };
+    let add_again = |id: WalletId, phrase: &[u8], passphrase: &[u8]| {
+        let grant = (session.vault())
+            .authorize(
+                GrantPurpose::Wipe,
+                Some(&id.0),
+                Credential::Passphrase(passphrase),
+            )
+            .unwrap()
+            .id;
+        engine.block_on(session.remove_wallet(id, grant)).unwrap();
+        assert_eq!(import(&engine, &session, phrase), id);
+        assert_eq!(range(&session, id), None);
+        wait_until("its backup", || session.backups.settled());
+    };
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    for (id, old) in ids.iter().zip(&old) {
+        let appdb = Arc::clone(&session.live().unwrap().appdb);
+        appdb
+            .set_setting(&id.to_string(), crate::compat::ISSUED_SETTING, Some(RANGE))
+            .unwrap();
+        for b in engine
+            .block_on(session.automatic_backups(Some(*id)))
+            .unwrap()
+        {
+            std::fs::remove_file(b.path).unwrap();
+        }
+        run_automatic(&engine, &session, *id);
+        let made = engine
+            .block_on(session.automatic_backups(Some(*id)))
+            .unwrap();
+        std::fs::rename(&made[0].path, old).unwrap();
+    }
+    let read = || -> Vec<_> { old.iter().map(|p| std::fs::read(p).ok()).collect() };
+    let before = read();
+
+    add_again(ids[0], PHRASE, VAULT_PASSPHRASE);
     engine
         .block_on(session.recover_vault(
             ids[0].0,
@@ -1707,42 +1661,250 @@ fn an_unreadable_backup_keeps_the_replaced_vault_until_it_is_read() {
             Zeroizing::new(b"new pw".to_vec()),
         ))
         .unwrap();
-    wait_for_runs(&session, 1);
-    let copies = || session.vault().status().replaced_vault_copies;
-    if !readable {
-        assert_eq!(copies(), 1);
-        assert!(old_copies_wait(&session));
-        set_mode(&old, 0o600);
-        engine.block_on(session.settle_old_copies());
+    wait_for_runs(&session, 2);
+    add_again(ids[1], OTHER_PHRASE, b"new pw");
+    // A later change makes over the new vault's own backups alone.
+    engine
+        .block_on(session.change_passphrase(
+            Zeroizing::new(b"new pw".to_vec()),
+            Zeroizing::new(b"newer pw".to_vec()),
+        ))
+        .unwrap();
+    wait_for_runs(&session, 3);
+
+    assert!(!old_copies_wait(&session));
+    assert!(read() == before, "a replaced vault's backup changed");
+    assert_eq!(session.vault().status().replaced_vault_copies, 1);
+    for (id, old) in ids.iter().zip(&old) {
+        let folder = tempfile::tempdir_in(dir.path()).unwrap();
+        let (other, restored) = open(folder.path().join("data"), Arc::new(Notices::default()));
+        let passphrase = Zeroizing::new(VAULT_PASSPHRASE.to_vec());
+        other
+            .block_on(restored.restore_backup(old.clone(), Some(passphrase)))
+            .unwrap();
+        assert_eq!(range(&restored, *id).as_deref(), Some(RANGE));
     }
-    assert_eq!(copies(), 0);
-    assert!(!old.exists());
 }
 
-/// With automatic backups off the new vault has none of its own, so a
-/// reset's old ones stay, and the replaced file with them.
-#[test]
-fn a_reset_keeps_the_old_backups_while_there_is_no_new_one() {
-    let dir = dw_testutil::private_tempdir();
-    let (engine, session, ids) = relaunched_locked(
-        &dir.path().join("a"),
-        &[PHRASE],
-        0,
-        Arc::new(Notices::default()),
-    );
-    engine
-        .block_on(session.recover_vault(
-            ids[0].0,
-            Zeroizing::new(PHRASE.to_vec()),
-            Zeroizing::new(Vec::new()),
-            Zeroizing::new(b"new pw".to_vec()),
-        ))
-        .unwrap();
+/// A vault relaunched with one wallet, automatic backups off and the backup
+/// from before at its 2020 name, unlocked, with that backup's bytes.
+fn with_an_old_copy(root: &Path) -> (Engine, Arc<NetworkSession>, WalletId, PathBuf, Vec<u8>) {
+    let (engine, session, ids) =
+        relaunched_locked(root, &[PHRASE], 0, Arc::new(Notices::default()));
+    unlock(&engine, &session);
     wait_for_runs(&session, 1);
+    let old = (session.backup_directory()).join(format!("{}.2020-01-01-00-00.{EXTENSION}", ids[0]));
+    let bytes = std::fs::read(&old).unwrap();
+    (engine, session, ids[0], old, bytes)
+}
+
+/// What a passphrase change must not make over keeps every byte: a file the
+/// user saved among the automatic ones under a name like theirs, a link with
+/// such a name, and one that names another wallet. The one beside them
+/// follows.
+#[test]
+fn a_passphrase_change_makes_over_only_what_is_an_automatic_backup() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, old, _) = with_an_old_copy(&dir.path().join("a"));
+    let at = |id: WalletId, year: u32| {
+        (session.backup_directory()).join(format!("{id}.{year}-01-01-00-00.{EXTENSION}"))
+    };
+    let left = [at(id, 2017), at(WalletId([9; 32]), 2018)];
+    engine
+        .block_on(session.backup_wallet(id, left[0].clone(), None))
+        .unwrap();
+    std::fs::copy(&old, &left[1]).unwrap();
+    #[cfg(unix)]
+    let left = {
+        let outside = dir.path().join("outside.dwbackup");
+        std::fs::copy(&old, &outside).unwrap();
+        std::os::unix::fs::symlink(&outside, at(id, 2019)).unwrap();
+        let [saved, other] = left;
+        [saved, other, outside, at(id, 2019)]
+    };
+    let read = || -> Vec<_> { left.iter().map(|p| std::fs::read(p).unwrap()).collect() };
+    let before = read();
+
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
+
+    assert!(!old_copies_wait(&session));
+    assert!(read() == before, "a file that is not the app's changed");
+    #[cfg(unix)]
+    assert!(at(id, 2019).is_symlink());
+    assert_eq!(
+        restores(dir.path(), &left[0], VAULT_PASSPHRASE).unwrap(),
+        [id]
+    );
+    assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+
+    // Nor does the count of automatic backups take the saved one.
+    engine.block_on(session.set_backup_policy(1)).unwrap();
+    run_automatic(&engine, &session, id);
+    assert!(!old.exists());
+    assert!(std::fs::read(&left[0]).unwrap() == before[0]);
     let listed = engine.block_on(session.automatic_backups(None)).unwrap();
-    assert_eq!(listed.len(), 1);
-    assert_eq!(session.vault().status().replaced_vault_copies, 1);
+    assert!(listed.iter().all(|b| b.path != left[0]), "{listed:?}");
+}
+
+/// Behind a link that stands in the place of the backups' folder nothing is
+/// made over. Once the folder is there again, the next run does it.
+#[cfg(unix)]
+#[test]
+fn a_linked_backup_folder_keeps_what_is_behind_it() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, old, bytes) = with_an_old_copy(&dir.path().join("a"));
+    let folder = session.backup_directory();
+    let elsewhere = dir.path().join("elsewhere");
+    std::fs::rename(&folder, &elsewhere).unwrap();
+    std::os::unix::fs::symlink(&elsewhere, &folder).unwrap();
+
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
     assert!(old_copies_wait(&session));
+    assert!(std::fs::read(&old).unwrap() == bytes);
+
+    std::fs::remove_file(&folder).unwrap();
+    std::fs::rename(&elsewhere, &folder).unwrap();
+    engine.block_on(session.make_old_copies_over());
+    assert!(!old_copies_wait(&session));
+    assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+}
+
+/// A copy that can't be read for now waits, and the others go on. Unix only:
+/// it takes read permission away.
+#[cfg(unix)]
+#[test]
+fn a_copy_that_cannot_be_read_waits_alone() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, old, bytes) = with_an_old_copy(&dir.path().join("a"));
+    let shut = old.with_file_name(format!("{id}.2019-01-01-00-00.{EXTENSION}"));
+    std::fs::copy(&old, &shut).unwrap();
+    set_mode(&shut, 0o000);
+    let readable = std::fs::File::open(&shut).is_ok();
+
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
+
+    assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+    set_mode(&shut, 0o600);
+    if !readable {
+        assert!(old_copies_wait(&session));
+        assert!(std::fs::read(&shut).unwrap() == bytes);
+        engine.block_on(session.make_old_copies_over());
+    }
+    assert!(!old_copies_wait(&session));
+    assert_eq!(restores(dir.path(), &shut, b"new pw").unwrap(), [id]);
+}
+
+/// A new file that could not be made durable (its folder's sync failed), or
+/// could not take the old one's place: the old one is there byte for byte,
+/// with nothing beside it, and the next run makes it over.
+#[test]
+fn a_copy_whose_replacement_is_not_durable_stays_as_it_was() {
+    use dw_appdb::fault::{Stage, arm};
+    for (point, stage) in [
+        ("backup.publish", Stage::After),
+        ("backup.replace", Stage::Before),
+    ] {
+        let dir = dw_testutil::private_tempdir();
+        let (engine, session, id, old, bytes) = with_an_old_copy(&dir.path().join("a"));
+        let names = file_names(&session.backup_directory());
+        arm(&session.backup_directory(), point, stage);
+
+        change(&engine, &session, b"new pw");
+        wait_for_runs(&session, 2);
+        assert!(old_copies_wait(&session), "{point}");
+        assert!(std::fs::read(&old).unwrap() == bytes, "{point}");
+        assert_eq!(file_names(&session.backup_directory()), names, "{point}");
+
+        engine.block_on(session.make_old_copies_over());
+        assert!(!old_copies_wait(&session), "{point}");
+        assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+    }
+}
+
+/// Killed right before or right after the new file takes the old one's
+/// place: the name holds the one or the other, whole, and the next unlock
+/// leaves it opening with the new passphrase.
+#[test]
+fn a_kill_while_a_copy_is_made_over_leaves_the_old_or_the_new_one() {
+    if let Some(root) = std::env::var_os(CHILD_DIR) {
+        let (engine, session) = launch(
+            root.into(),
+            Arc::new(Notices::default()),
+            &Arc::new(MemoryOsStore::new()),
+        );
+        unlock(&engine, &session);
+        wait_for_runs(&session, 1);
+        change(&engine, &session, b"new pw");
+        wait_for_runs(&session, 2);
+        return;
+    }
+    for (point, opens) in [
+        ("backup.after_publish", VAULT_PASSPHRASE),
+        ("backup.before_replace", VAULT_PASSPHRASE),
+        ("backup.after_replace", b"new pw"),
+    ] {
+        let dir = dw_testutil::private_tempdir();
+        let root = dir.path().join("a");
+        let (engine, session, id, old, _) = with_an_old_copy(&root);
+        engine.block_on(engine.shutdown()).unwrap();
+        drop((session, engine));
+
+        stopped_at(
+            point,
+            "backup::backup_tests::a_kill_while_a_copy_is_made_over_leaves_the_old_or_the_new_one",
+            &root,
+        )
+        .unwrap();
+
+        assert_eq!(restores(dir.path(), &old, opens).unwrap(), [id], "{point}");
+        let (engine, session) = launch(
+            root,
+            Arc::new(Notices::default()),
+            &Arc::new(MemoryOsStore::new()),
+        );
+        engine
+            .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
+            .unwrap();
+        wait_for_runs(&session, 1);
+        assert!(!old_copies_wait(&session), "{point}");
+        assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
+    }
+}
+
+/// A biometric unlock comes first, which lacks the key a copy is made over
+/// with: the passphrase given later in the same session does it, though
+/// automatic backups are off and no wallet waited for that key.
+#[test]
+fn copies_left_by_a_biometric_unlock_follow_at_the_passphrase() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, id, old, bytes) = with_an_old_copy(&dir.path().join("a"));
+    // The copy could not be made over at the change.
+    dw_appdb::fault::arm(
+        &session.backup_directory(),
+        "backup.replace",
+        dw_appdb::fault::Stage::Before,
+    );
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
+    let key = enroll_biometric(&session, b"new pw");
+    engine.block_on(session.lock_vault()).unwrap();
+    // As after a new start.
+    session.backups.started.store(false, Ordering::SeqCst);
+
+    unlock_with_biometric(&engine, &session, &key);
+    wait_for_runs(&session, 3);
+    assert!(old_copies_wait(&session));
+    assert!(std::fs::read(&old).unwrap() == bytes);
+
+    engine
+        .block_on(session.vault_op(|v| v.unlock(b"new pw", UnlockScope::Full)))
+        .unwrap();
+    wait_for_runs(&session, 4);
+    assert!(!old_copies_wait(&session));
+    assert_eq!(restores(dir.path(), &old, b"new pw").unwrap(), [id]);
 }
 
 /// A removed wallet's notes and labels are in none of the app database's
@@ -1996,17 +2158,21 @@ fn an_unlock_while_a_locked_run_ends_backs_every_wallet_up() {
 fn enrolled_biometric(engine: &Engine, session: &Arc<NetworkSession>) -> Zeroizing<Vec<u8>> {
     let vault = session.vault();
     vault.unlock(VAULT_PASSPHRASE, UnlockScope::Full).unwrap();
-    let grant = vault
-        .authorize(
-            GrantPurpose::ChangeCredential,
-            None,
-            Credential::Passphrase(VAULT_PASSPHRASE),
-        )
-        .unwrap();
-    let key = vault.enroll_quick_unlock(&grant.id).unwrap();
+    let key = enroll_biometric(session, VAULT_PASSPHRASE);
     engine.block_on(session.lock_vault()).unwrap();
     assert_eq!(session.backups.runs.load(Ordering::SeqCst), 0);
     key
+}
+
+fn enroll_biometric(session: &NetworkSession, passphrase: &[u8]) -> Zeroizing<Vec<u8>> {
+    let grant = (session.vault())
+        .authorize(
+            GrantPurpose::ChangeCredential,
+            None,
+            Credential::Passphrase(passphrase),
+        )
+        .unwrap();
+    session.vault().enroll_quick_unlock(&grant.id).unwrap()
 }
 
 fn unlock_with_biometric(engine: &Engine, session: &Arc<NetworkSession>, key: &[u8]) {
@@ -2386,20 +2552,25 @@ fn an_incomplete_file_at_this_minutes_name_neither_stops_its_backup_nor_hides_it
     assert_eq!(std::fs::read(&aside).unwrap(), cut);
 }
 
-/// Runs this test binary's `name` in a child with `CHILD_DIR` set to `dir`
-/// and `DW_FAULT` naming the point between a backup's sync and its publish;
-/// `Err` with its standard error unless it was stopped there.
+/// [`stopped_at`] the point between a backup's sync and its publish.
 fn stopped_in_child(name: &str, dir: &Path) -> Result<(), String> {
+    stopped_at("backup.before_publish", name, dir)
+}
+
+/// Runs this test binary's `name` in a child with `CHILD_DIR` set to `dir`
+/// and `DW_FAULT` naming `point`; `Err` with its standard error unless it was
+/// stopped there.
+fn stopped_at(point: &str, name: &str, dir: &Path) -> Result<(), String> {
     let out = std::process::Command::new(std::env::current_exe().unwrap())
         .args(["--exact", name, "--nocapture", "--test-threads=1"])
         .env(CHILD_DIR, dir)
-        .env("DW_FAULT", "backup.before_publish")
+        .env("DW_FAULT", point)
         .stdin(std::process::Stdio::null())
         .output()
         .unwrap();
     let stderr = String::from_utf8_lossy(&out.stderr).into_owned();
     match out.status.success() {
-        false if stderr.contains("DW_FAULT=backup.before_publish: aborting") => Ok(()),
+        false if stderr.contains(&format!("DW_FAULT={point}: aborting")) => Ok(()),
         _ => Err(stderr),
     }
 }
@@ -2632,9 +2803,11 @@ fn restoring_a_cut_off_backup_fails_corrupt_and_imports_nothing() {
 /// The session, one wallet, the bytes of its complete automatic backup,
 /// and its backups folder emptied.
 fn emptied(dir: &Path, notices: Arc<Notices>) -> (Engine, Arc<NetworkSession>, WalletId, Vec<u8>) {
-    let (engine, session) = open(dir.join("a"), notices);
+    let (engine, session) = open(dir.join("a"), notices.clone());
     let id = import(&engine, &session, PHRASE);
     wait_for_listed(&engine, &session, 1);
+    // The backup is listed before its event is sent.
+    notices.wait_for_written(1);
     let listed = list_automatic(&session.backup_directory(), "regtest", None).unwrap();
     let bytes = std::fs::read(&listed[0].path).unwrap();
     std::fs::remove_file(&listed[0].path).unwrap();

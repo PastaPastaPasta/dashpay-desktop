@@ -1,0 +1,104 @@
+import { FIXTURE_FILES } from "../src/fixture/settings";
+import { mkdirSync } from "node:fs";
+import { join } from "node:path";
+import { test, type Page } from "@playwright/test";
+import type { Route } from "../src/api/generated/types";
+import { FIXTURE_NOW } from "../src/fixture/wallet";
+import { seedExplainerDismissed } from "./coinjoin";
+import { fixtureUrl } from "./helpers";
+import { JOIN_STATES } from "./joinStates";
+import { expectLanguagesFit } from "./languageFit";
+import { askToSign, SIGN_STATES } from "./signSheets";
+import { STATES as SWEPT, type State } from "./sweepStates";
+import { TREZOR_STATES } from "./trezorStates";
+
+/** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
+const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Page) => Promise<void>): State => ({
+  scenario: "coinjoin-move",
+  go: async (page) => {
+    await page.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
+    await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
+    await page.getByTestId("repair-stuck-paddr/0/funding").waitFor();
+    await then?.(page);
+  },
+});
+
+// Every screen and sheet of the window holds its text in every shipped language, at the usual size and at the
+// smallest. DW_LANG_SHOTS=<dir> also writes <dir>/window/<state>/<size>-<lang>.png.
+
+const navigate = (page: Page, route: Route) => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+const openSync = async (page: Page) => (await page.getByTestId("status-sync").click(), page.getByTestId("sync-sheet").waitFor());
+const STATES: Record<string, State> = {
+  ...SWEPT,
+  ...JOIN_STATES,
+  "swap-form": { scenario: "funded", extra: "&network=mainnet", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByText("Enter an amount to get a quote.").first().waitFor()) },
+  "sync-scan": { scenario: "sync-long-scan", go: (page) => page.getByTestId("status-sync-trigger").locator("progress").waitFor() },
+  "sync-checking": { scenario: "sync-checking-blocks", go: (page) => page.getByTestId("hero-sync-line").waitFor() },
+  "import-refused": {
+    scenario: "funded",
+    go: async (page) => {
+      await navigate(page, "settings");
+      await page.getByTestId("settings-tabs-backups").click();
+      await page.getByTestId("settings-import-file").click();
+      await page.evaluate((p) => (window.__dwFixture!.world.tools.files.open = { name: p, data: "" }), FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-path").fill(FIXTURE_FILES.walletDatNonHd);
+      await page.getByTestId("settings-import-inspect").click();
+      await page.getByTestId("settings-import-error").waitFor();
+    },
+  },
+  "repair-own-payment": stuckAdd("recorded"),
+  "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
+  "repair-payment-stopped": stuckAdd("stopped"),
+  "repair-coins-uncounted": stuckAdd("uncounted"),
+  "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
+  "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
+  // The status bar's title, DashPay's card and each reason in Sync progress.
+  "home-platform-not-synced": { scenario: "dashpay-look-failed", go: (page) => page.getByTestId("dashpay-card").waitFor() },
+  "home-shielded-not-synced": { scenario: "shielded-pass-failed", go: (page) => page.getByTestId("hero").waitFor() },
+  "home-waits-for-network": { scenario: "platform-waits-for-network", go: (page) => page.getByTestId("dashpay-card").waitFor() },
+  "home-shielded-syncing": { scenario: "shielded-syncing", go: (page) => page.getByTestId("hero").waitFor() },
+  "home-voting-shielded-syncing": { scenario: "governance-shielded-syncing", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
+  "home-voting-shielded-not-synced": { scenario: "governance-shielded-failed", clock: true, go: (page) => page.getByTestId("status-governance").waitFor() },
+  "sheet-sync-not-synced": { scenario: "shielded-pass-failed", go: openSync },
+  "sheet-sync-next-start": { scenario: "dashpay-seed-unverified", go: openSync },
+  "sheet-sync-waits-for-network": { scenario: "platform-waits-for-network", go: openSync },
+  "tools-dashpay-look-failed": { scenario: "dashpay-look-failed", go: async (page) => (await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "information" })), page.getByTestId("information-dashpay-line").waitFor()) },
+  "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
+  "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
+  // A tablet with a PIN: this layout names no backups folder there.
+  "sheet-wipe-tablet-backups-unread": { scenario: "funded", extra: "&device=ios&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-security").click(), await page.getByTestId("settings-wipe").click(), await page.getByTestId("settings-wipe-keeps").getByText("Backup files may stay behind.").waitFor()) },
+  "sheet-withdraw-all-newer-platform": {
+    scenario: "mn-evonodes-keys",
+    clock: true,
+    go: async (page) => {
+      await page.getByTestId("sidebar-masternodes").click();
+      await page.evaluate(() => void (window.__dwFixture!.world.masternodes.newerPlatform = true));
+      await page.getByTestId("mn-summary-withdraw-all").click();
+      await page.getByTestId("mn-withdraw-all").getByText("Update DashPay Desktop to use the owner key").waitFor();
+    },
+  },
+  ...Object.fromEntries(Object.entries(SIGN_STATES).map(([name, sheet]) => [name, { scenario: "dashpay-registered", go: (page) => askToSign(page, sheet) }])),
+  ...TREZOR_STATES,
+};
+
+const SIZES = [
+  { width: 1280, height: 820 },
+  { width: 920, height: 600 },
+];
+
+for (const [name, state] of Object.entries(STATES))
+  for (const size of SIZES)
+    test(`${name} holds every language's text at ${size.width}`, async ({ page }, info) => {
+      test.slow();
+      await seedExplainerDismissed(page);
+      if (state.clock) await page.clock.setFixedTime(FIXTURE_NOW);
+      await page.setViewportSize(size);
+      await page.goto(fixtureUrl(state.scenario, "light", state.extra ?? ""));
+      await page.locator("[data-testid=toolbar], [data-testid=lock-screen], [data-testid=onboarding-welcome]").first().waitFor();
+      await state.go(page);
+      await page.mouse.move(0, 0);
+      const dir = process.env.DW_LANG_SHOTS && info.project.name === "webkit" ? join(process.env.DW_LANG_SHOTS, "window", name) : null;
+      if (dir) mkdirSync(dir, { recursive: true });
+      // There the status bar's voting item gives way so that the sync's text stays whole.
+      await expectLanguagesFit(page, dir ? (lang) => page.screenshot({ path: join(dir, `${size.width}-${lang}.png`), animations: "disabled" }) : undefined, name.startsWith("home-voting-") ? /^(cut|out of its control): status-governance / : undefined);
+    });

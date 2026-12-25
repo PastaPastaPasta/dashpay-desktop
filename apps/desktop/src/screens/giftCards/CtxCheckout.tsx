@@ -51,7 +51,7 @@ export function CtxCheckout({
   const client = useQueryClient();
   const shown = useDisplay(network);
   const locked = useLockStatus().data?.state === "locked";
-  const funded = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt);
+  const funded = useShieldedFunding(walletId, useDraft(walletId, locked, order.id, provider), network, order.expiresAt, { purchase: { provider, order: order.id, duffs: invoice.duffs } });
   const shielded = order.network === "shielded";
   const direct = useShieldedInvoice(walletId, order.id, invoice, network, shielded);
   const draft = shielded ? direct : funded;

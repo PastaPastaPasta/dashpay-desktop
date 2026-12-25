@@ -29,14 +29,13 @@ impl From<DeviceError> for AppError {
 
 /// Hands a file to the OS share sheet (a phone's "save or send" for an
 /// export: `save_file_as`, `backup_wallet`, `export_for_core` under
-/// `cfg(mobile)`). `true` when the user picked a target. `holds_keys`: a
-/// plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
+/// `cfg(mobile)`). `holds_keys`: a plaintext key export ([`crate::shell::device::ShareFile::holds_keys`]).
 pub(crate) async fn share_file(
     state: &crate::state::AppState,
     name: &str,
     data: &[u8],
     holds_keys: bool,
-) -> Result<bool, AppError> {
+) -> Result<ShareOutcome, AppError> {
     use ::base64::Engine as _;
     let content = ShareContent {
         title: Some(name.to_owned()),
@@ -50,8 +49,7 @@ pub(crate) async fn share_file(
         }),
         support_log: None,
     };
-    let outcome = native(state.shell.device(), move |d| d.share(content)).await?;
-    Ok(outcome == ShareOutcome::Shared)
+    native(state.shell.device(), move |d| d.share(content)).await
 }
 
 /// What the shared report and log are called.
@@ -116,9 +114,7 @@ commands! {
             })
             .await
                 .map_err(|e| AppError::new(AppCode::Device, e.to_string()))?;
-            return share_file(&state, SUPPORT_FILE, &report, false).await.map(|sent| {
-                if sent { ShareOutcome::Shared } else { ShareOutcome::Cancelled }
-            });
+            return share_file(&state, SUPPORT_FILE, &report, false).await;
         }
         if content.text.is_none() && content.url.is_none() && content.file.is_none() {
             return Err(AppError::new(AppCode::Device, "nothing to share"));
@@ -253,11 +249,19 @@ commands! {
     }
 
     /// The renderer's words, in the user's language, for what the shell
-    /// shows outside the web view: the background notifications and the
-    /// launcher shortcuts. Sent at start and when the language changes.
+    /// shows outside the web view: a phone's background notifications and
+    /// launcher shortcuts, a computer's menus and dialogs. Sent at start and
+    /// when the language changes.
     #[facade()]
     fn device_set_texts(state, texts: ShellTexts) -> () {
-        native(state.shell.device(), move |d| d.set_texts(texts)).await
+        #[cfg(desktop)]
+        let root = state.data_root.clone();
+        native(state.shell.device(), move |d| {
+            #[cfg(desktop)]
+            crate::shell::texts::set(&root, texts.native.clone());
+            d.set_texts(texts)
+        })
+        .await
     }
 
     /// Starts the phone's native live QR scanner preview behind the transparent

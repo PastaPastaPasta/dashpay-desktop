@@ -35,6 +35,14 @@
 # that is missing is named in DW_ANDROID_MISSING (unconfigured: no candidate key in CI; failed: its build or signing
 # failed) or DW_IOS_MISSING=1, and the release notes say so. Both files are in SHA256SUMS and attested like the rest;
 # the notes get an install section for testers. Any other trigger, a stable tag and a signed candidate refuse them.
+# DW_UNDER_TEST=1 (release-publish-signed.yml, sign_run_id: a signed dispatch on a stable tag, nothing else) publishes
+# vX.Y.Z as a pre-release with a notice on its page that it is under test. Only ci/release/promote.sh makes it Latest,
+# once its own files are tested (docs/release/STABLE-SIGNING.md). It is never a full release or Latest before that:
+#   1. a draft, created as a pre-release with make_latest=false in the one call;
+#   2. the files are uploaded to the draft and GitHub's checksum of each is compared with signed-manifest.json;
+#   3. one call publishes it, again as a pre-release with make_latest=false.
+# Everything that can refuse runs in `prepare`, before anything is attested or written. A run that stopped half way is
+# continued by running it again: a draft keeps the files that arrived whole, and a published release is only checked.
 # OUT defaults to $DIST/../publish. DRY_RUN=1 runs the reads (release and tag lookups) and prints each
 # write instead of doing it, so the logic can be run by hand against the real repository.
 #
@@ -383,6 +391,11 @@ if ((flatpak_missing)); then
     die "$tag: the Flatpak is missing; only a keyless release candidate or main publishes without it (a stable tag or a signed candidate needs all seven files)"
   echo "::warning::$tag publishes without the Linux Flatpak (its job failed): SHA256SUMS lists the other six files, and the release notes say so"
 fi
+under_test=0
+if [[ "${DW_UNDER_TEST:-}" == 1 ]]; then
+  ((stable_tag && signed_dispatch && require_signed)) || die "DW_UNDER_TEST=1 is for a signed dispatch on a stable tag, not $event on $ref"
+  under_test=1
+fi
 run_url=${GITHUB_SERVER_URL:-https://github.com}/$repo/actions/runs/${GITHUB_RUN_ID:-0}
 
 # 0 when version $1 replaces the candidate feed's version $2: newer by semver precedence, or $2 unreadable.
@@ -452,7 +465,7 @@ phone_notes() {
   echo "against SHA256SUMS, or with \`gh attestation verify <file> --repo $repo\`. More: docs/release/MOBILE-CANDIDATES.md."
   echo
   if ((has_apk)); then
-    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 7.0 or later. Open the file on the phone"
+    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 10 or later. Open the file on the phone"
     echo "  and allow your browser or file manager to install unknown apps (or \`adb install -r $apk_name\`). It is signed"
     echo "  with the candidate key, certificate SHA-256 \`$android_cert\`: every candidate is, so a later one installs"
     echo "  over this one and keeps your wallet. Do not uninstall to update: uninstalling deletes the wallet."
@@ -463,7 +476,7 @@ phone_notes() {
     echo "- **Android**: no APK in this candidate: its build or signing job failed."
   fi
   if ((has_ipa)); then
-    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 15 or later, **unsigned**. Install it by"
+    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 18 or later, **unsigned**. Install it by"
     echo "  re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app"
     echo "  stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data."
     echo "  On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."
@@ -490,7 +503,15 @@ stable_notes() {
 }
 
 # A tag's release body: its notes file (or one line), then the Flatpak line and the phone section when this build has them.
+# A version under test starts with the notice that it is one.
 tag_body() {
+  if ((under_test)); then
+    release_text | python3 -I "$here/../release/release-page.py" under-test "$tag"
+  else
+    release_text
+  fi
+}
+release_text() {
   local v=${tag#v} src
   src="$here/../../docs/release/${v%%-*}-notes.md"
   if [[ ! -f "$src" ]]; then
@@ -513,10 +534,85 @@ body_fits() {
     die "$tag: the release body (docs/release/${v%%-*}-notes.md and the sections this build adds) is $n characters, over GitHub's limit of $body_limit; move older entries out of the notes file"
 }
 
+# The assets of release $1 as "id<TAB>name<TAB>sha256 or none", without uploads that did not finish.
+whole_assets() {
+  gh api "repos/$repo/releases/$1/assets" --paginate --jq '.[] | select(.state == "uploaded") | [.id, .name, ((.digest // "none") | ltrimstr("sha256:"))] | @tsv' ||
+    die "$tag: cannot list the assets of release $1"
+}
+# Is release $1 exactly the files of signed-manifest.json? Prints what is not.
+differs_from_manifest() {
+  diff <(whole_assets "$1" | cut -f2,3 | LC_ALL=C sort) <(jq -r '.files | to_entries[] | [.key, .value] | @tsv' "$manifest" | LC_ALL=C sort)
+}
+# The release of a version under test: sets UNDER_TEST to none, published or a draft's id. A release that this route
+# did not make, or with other files, is refused.
+UNDER_TEST=
+find_under_test() {
+  local id info page
+  release_row "$tag"
+  UNDER_TEST=none
+  [[ -n "$ROW" ]] || return 0
+  IFS=$'\t' read -r _ id _ <<<"$ROW"
+  info=$(gh api "repos/$repo/releases/$id" --jq '"\(.draft) \(.prerelease) \(.author.login)"') || die "$tag: cannot read release $id"
+  case "$info" in
+    "true true github-actions[bot]") UNDER_TEST=$id ;;
+    "false "*)
+      differs_from_manifest "$id" >&2 || die "$tag is published with other files than signed-manifest.json (above); ship the next version instead"
+      page=$(gh api "repos/$repo/releases/$id" --jq '.body // ""') || die "$tag: cannot read the page of release $id"
+      [[ "$info" == "false true "* ]] ||
+        [[ "$(python3 -I "$here/../release/release-page.py" state <<< "$page")" =~ ^(released|promoted)$ ]] ||
+        die "$tag is a full release, but its page says that it is not released: somebody published it by hand. Take it back: ci/release/promote.sh --take-back $tag"
+      UNDER_TEST=published ;;
+    *) die "$tag has a draft release this workflow did not make ($id: $info); delete it by hand first" ;;
+  esac
+}
+# 1 to 3 of the header, from wherever an earlier run stopped.
+publish_under_test() {
+  local id aid name digest f body there
+  find_under_test
+  if [[ "$UNDER_TEST" == published ]]; then
+    echo "release-publish: $tag is published with exactly these files; leaving it as it is"
+    return
+  fi
+  id=$UNDER_TEST
+  body=$(mktemp)
+  tag_body > "$body.md" || die "$tag: cannot write the release body"
+  # shellcheck disable=SC2016 # a jq program
+  jq -n --arg t "$tag" --arg n "DashPay Desktop ${tag#v}" --rawfile b "$body.md" \
+    '{tag_name: $t, name: $n, body: $b, draft: true, prerelease: true, make_latest: "false"}' > "$body"
+  if [[ -n "$dry" ]]; then
+    echo "DRY-RUN: create the draft pre-release $tag with ${#attest_files[@]} files, then publish it as a pre-release"
+    return
+  fi
+  if [[ "$id" == none ]]; then
+    id=$(gh api -X POST "repos/$repo/releases" --input "$body" --jq .id) || die "$tag: cannot create the draft release"
+  else
+    echo "release-publish: continuing the draft $id of $tag"
+    gh api -X PATCH "repos/$repo/releases/$id" --input "$body" --silent || die "$tag: cannot update the draft release $id"
+  fi
+  # What an earlier run left: whole files stay, the rest goes.
+  there=$(gh api "repos/$repo/releases/$id/assets" --paginate --jq '.[] | [.id, .name, (if .state == "uploaded" then (.digest // "none") else "none" end | ltrimstr("sha256:"))] | @tsv') ||
+    die "$tag: cannot list the assets of the draft $id; run this again to continue"
+  while IFS=$'\t' read -r aid name digest; do
+    [[ -n "$aid" ]] || continue
+    [[ "$digest" != "$(jq -r --arg k "$name" '.files[$k] // "not a file of this release"' "$manifest")" ]] || continue
+    gh api -X DELETE "repos/$repo/releases/assets/$aid" --silent || die "$tag: cannot delete the incomplete asset $name of the draft"
+  done <<< "$there"
+  local have
+  have=$(whole_assets "$id" | cut -f2)
+  for f in "${attest_files[@]}"; do
+    grep -qxF "${f##*/}" <<<"$have" || gh release upload "$tag" "$f" --repo "$repo" || die "$tag: cannot upload ${f##*/}; run this again to continue"
+  done
+  differs_from_manifest "$id" >&2 || die "$tag: the draft's files are not those of signed-manifest.json (above); run this again to continue"
+  gh api -X PATCH "repos/$repo/releases/$id" -F draft=false -F prerelease=true -f make_latest=false --silent ||
+    die "$tag: cannot publish the draft $id; run this again to continue"
+  echo "release-publish: $tag is published as a pre-release under test; ci/release/promote.sh makes it Latest"
+}
+
 case "$mode" in
 prepare)
   rm -rf "$out"
   if [[ "$kind" == tag ]]; then body_fits; fi
+  if ((under_test)); then find_under_test; fi
   mkdir -p "$out/attest" "$out/continuous"
   # Everything attested sits flat in attest/. The continuous files have the same bytes as the run's
   # (so one attestation covers both copies), except SHA256SUMS, which lists the continuous names.
@@ -572,6 +668,13 @@ publish)
       notes=(--notes-file "$out/release-notes.md")
     fi
     body_fits
+    if ((under_test)); then
+      verify_signed_manifest "$out/attest" "" "$manifest"
+      attest_files=()
+      while IFS= read -r f; do attest_files+=("$f"); done < <(find "$out/attest" -maxdepth 1 -type f | LC_ALL=C sort)
+      publish_under_test
+      exit 0
+    fi
     # Before the release exists: a candidate whose feed has nowhere to go is not published at all.
     if ((rc_feed)); then feed_branch_exists; fi
     want_n=$((n_dist + 1 + ${#asc[@]} + ${#feed[@]}))

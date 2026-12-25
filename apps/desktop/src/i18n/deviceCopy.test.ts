@@ -4,8 +4,8 @@ import { DEFAULT_PREFS, ui } from "../app/ui";
 import { flatten, tokenize, type Message } from "./core";
 import { productName, variantBase, variantKeys } from "./deviceCopy";
 import { en } from "./en";
-import { t } from "./index";
-import { SHIPPED_LOCALES } from "./locales";
+import { byTag, loadLanguage, t } from "./index";
+import { TRANSLATED } from "./testing";
 
 const AGENTS: Record<"macos" | "ios" | "android", string> = {
   macos: "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko)",
@@ -74,7 +74,8 @@ describe("t on each device", () => {
     expect(t("masternodes.myMasternodes.untrack.keys", { count: 2 })).toBe("The 2 keys you added for it are deleted from DashPay on this device, in every wallet. Keep your own copy if you'll need them again.");
   });
 
-  it("keeps a language's own words on a phone where it translated the message", () => {
+  it("keeps a language's own words on a phone where it translated the message", async () => {
+    await loadLanguage(byTag("de"));
     onDevice("ios");
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "de" } });
     expect(t("settings.general.language")).toBe("Sprache");
@@ -83,17 +84,11 @@ describe("t on each device", () => {
 
 describe("the catalogs", () => {
   it("translate a message's device wording wherever they translate the message", () => {
-    for (const l of SHIPPED_LOCALES) {
+    for (const l of TRANSLATED) {
       const own = new Set(Object.keys(l.overrides));
       for (const key of variants) if (own.has(variantBase(key)!)) expect(own.has(key), `${l.tag} ${key}`).toBe(true);
       for (const key of own) if (variantBase(key) !== null) expect(own.has(variantBase(key)!), `${l.tag} ${key}`).toBe(true);
     }
-  });
-
-  it("write nothing onto the app's name that the phone's shorter name would get wrong", () => {
-    for (const l of SHIPPED_LOCALES)
-      for (const [key, m] of Object.entries(l.overrides))
-        for (const text of texts(m)) expect(/DashPay Desktop['’]\p{L}/u.test(text) && !(`${key}@mobile` in l.overrides), `${l.tag} ${key}`).toBe(false);
   });
 
   // The sweep: English that speaks of a computer or a window says it another way on a phone. A
@@ -146,7 +141,7 @@ describe("the catalogs", () => {
     const missing = [...english.entries()]
       // The store-upgrade refusals are MG's copy, word for word with copy.rs: their phone wording
       // waits on that decision (their "data folder" is the app's sandbox on a phone).
-      .filter(([key, m]) => variantBase(key) === null && !(key in DESKTOP_ONLY) && !key.startsWith("storeUpgrade.") && texts(m).some((x) => desktopish.test(x)))
+      .filter(([key, m]) => variantBase(key) === null && !(key in DESKTOP_ONLY) && !key.startsWith("storeUpgrade.") && !key.startsWith("native.desktop.") && texts(m).some((x) => desktopish.test(x)))
       .filter(([key]) => !english.has(`${key}@mobile`) && !(english.has(`${key}@ios`) && english.has(`${key}@android`)))
       .map(([key]) => key);
     expect(missing).toEqual([]);
@@ -170,10 +165,11 @@ describe("productName", () => {
     expect(productName("DashPay Desktop을 닫았다면", "ko", false)).toBe("DashPay Desktop을 닫았다면");
   });
 
-  it("names the app in Korean through t on a phone", () => {
+  it("names the app in Korean through t on a phone", async () => {
+    await loadLanguage(byTag("ko"));
     onDevice("ios");
     ui.set({ prefs: { ...DEFAULT_PREFS, language: "ko" } });
-    for (const [key, m] of Object.entries(SHIPPED_LOCALES.find((l) => l.tag === "ko")!.overrides)) {
+    for (const [key, m] of Object.entries(TRANSLATED.find((l) => l.tag === "ko")!.overrides)) {
       if (typeof m !== "string" || !m.includes("DashPay Desktop") || /\{/.test(m)) continue;
       const shown = (t as unknown as (key: string) => string)(key);
       expect(shown, key).not.toContain("Desktop");

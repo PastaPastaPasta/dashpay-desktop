@@ -31,12 +31,15 @@ use dw_vault::{Credential, GrantKind, GrantPurpose};
 use platform_wallet::PlatformWalletError;
 use platform_wallet::manager::startup::{
     DEFAULT_STARTUP_BUDGET, ScanKeyError, WalletStartupOptions, WalletStartupOutcome,
+    WalletStartupStatus,
 };
+use platform_wallet::wallet::identity::network::IdentityDiscoveryOptions;
 use tokio::sync::{mpsc, watch};
 use tokio::task::JoinSet;
 
 use super::balances::BALANCE_PASS_EVERY;
 use super::contest_watch;
+use super::recovery::{open_indexes, scan_is_incomplete, wallet_identities};
 use super::runtime::{PlatformSignal, RefreshAsk, Stamped, Supervisor, guard};
 use super::startup::StartupStatus;
 use super::startup_status::{DashPayStartup, SpvState};
@@ -76,10 +79,10 @@ async fn counting_pending<F: std::future::Future>(fut: F, _: &Uncounted) -> F::O
 /// and are on file. Restored and imported wallets get the library's
 /// `DEFAULT_STARTUP_BUDGET` (20 s).
 pub const CREATED_HERE_BUDGET: Duration = Duration::from_secs(3);
-/// How often masternode sync runs an unanswered bring-up (strict trust):
-/// the look at sync and five more on the held-flow backoff, about a quarter
-/// of an hour in all.
-const LOOKS_AFTER_SYNC: u32 = 6;
+/// How often [`Looks`] runs a bring-up again whose identity scan stayed
+/// incomplete while contact work outranks that status: about a quarter of an
+/// hour in all. Such a rerun holds fundings that nothing holds before it.
+const LOOKS_BEHIND_CONTACTS: u32 = 5;
 /// How long past the budget the engine waits before it stops waiting: the
 /// library bounds its awaits by the budget, not its synchronous work (the
 /// vault's derivations, a few milliseconds each).
@@ -108,6 +111,9 @@ pub(crate) const CREATED_HERE_KEY: &str = "dashpay.created_here";
 /// Platform proved that the seed owns no identity: later starts skip the
 /// bring-up until the wallet has one on file (§3.2).
 pub(crate) const NO_IDENTITY_KEY: &str = "dashpay.no_identity";
+/// The user searched for the seed's identities ("find") after that proof: the
+/// next bring-up looks again, though the proof still says what is known.
+pub(crate) const LOOK_AGAIN_KEY: &str = "dashpay.look_again";
 
 /// The keys of an unattended bring-up, built only while the vault is
 /// prompt-free and dropped when it ends (§3.2 "Signers at startup").
@@ -204,6 +210,8 @@ enum Job {
     /// The bring-up again, which a flow held on its outcome asked for
     /// ([`PlatformSignal::RetryStartup`]).
     Retry,
+    /// The bring-up again, a while after it stayed unanswered ([`Looks`]).
+    Look,
     Unlock,
     /// The contact-crypto drain after a sync queued an account build
     /// ([`PlatformSignal::ContactAccountsQueued`]).
@@ -213,6 +221,90 @@ enum Job {
     Names(u64),
     /// A contest watch pass (`contest_watch.rs`).
     Contests,
+}
+
+/// The wallets whose bring-up Platform left unanswered: each runs again on
+/// the held-flow backoff, from 30 s to at most every ten minutes, until it
+/// is answered.
+#[derive(Default)]
+pub(super) struct Looks(HashMap<WalletId, Look>);
+
+struct Look {
+    /// The number of the next rerun.
+    nth: u32,
+    at: tokio::time::Instant,
+    /// Added after the bring-up masternode sync ran.
+    at_sync: bool,
+}
+
+impl Look {
+    fn new(platform: &super::runtime::PlatformRuntime, nth: u32, at_sync: bool) -> Self {
+        let at = tokio::time::Instant::now() + platform.look_pause(nth);
+        Self { nth, at, at_sync }
+    }
+
+    /// Whether a bring-up that ended as `s` runs again. A scan incomplete
+    /// behind contact work does only after masternode sync, and
+    /// [`LOOKS_BEHIND_CONTACTS`] times.
+    fn wanted(&self, s: &DashPayStartup) -> bool {
+        let unanswered = s.startup.awaits_rerun() && s.startup != StartupStatus::NotRun;
+        let behind_contacts = self.at_sync && self.nth <= LOOKS_BEHIND_CONTACTS;
+        !s.read_only && (unanswered || s.identity_scan_incomplete && behind_contacts)
+    }
+}
+
+impl Looks {
+    /// Adds those of `ids` left unanswered and takes out the others.
+    pub(super) fn note(
+        &mut self,
+        platform: &super::runtime::PlatformRuntime,
+        ids: impl IntoIterator<Item = WalletId>,
+        at_sync: bool,
+    ) {
+        for id in ids {
+            let look = self
+                .0
+                .remove(&id)
+                .unwrap_or_else(|| Look::new(platform, 1, at_sync));
+            if platform.startup_of(&id).is_some_and(|s| look.wanted(&s)) {
+                self.0.insert(id, look);
+            }
+        }
+    }
+
+    /// Wallet `id` is brought up anew: from the first pause again, not the
+    /// one it had before it was closed.
+    pub(super) fn restart(&mut self, platform: &super::runtime::PlatformRuntime, id: &WalletId) {
+        if let Some(look) = self.0.get_mut(id) {
+            *look = Look::new(platform, 1, look.at_sync);
+        }
+    }
+
+    pub(super) async fn next(&self) {
+        match self.0.values().map(|look| look.at).min() {
+            Some(at) => tokio::time::sleep_until(at).await,
+            None => std::future::pending().await,
+        }
+    }
+
+    /// Those due now, each with its next rerun a longer pause away; without
+    /// the wallets no longer `open` and those settled since.
+    pub(super) fn take_due(
+        &mut self,
+        platform: &super::runtime::PlatformRuntime,
+        open: &[WalletId],
+    ) -> Vec<WalletId> {
+        self.0.retain(|id, look| {
+            open.contains(id) && platform.startup_of(id).is_some_and(|s| look.wanted(&s))
+        });
+        let now = tokio::time::Instant::now();
+        let due = self.0.iter_mut().filter(|(_, look)| look.at <= now);
+        due.map(|(id, look)| {
+            *look = Look::new(platform, look.nth + 1, look.at_sync);
+            *id
+        })
+        .collect()
+    }
 }
 
 impl NetworkSession {
@@ -375,7 +467,11 @@ impl NetworkSession {
         {
             return;
         }
-        if let Err(e) = self.start_spv_inner(&manager).await {
+        if let Err(e) = self.start_spv_inner(&manager, Some(&cancel)).await {
+            if *cancel.borrow() {
+                tracing::warn!(error = %e, "SPV was stopped before it had started");
+                return;
+            }
             guard(&self.platform.supervisor).take();
             // No supervisor takes a refresh asked for meanwhile.
             self.platform.shielded_refreshes.drop_all();
@@ -396,6 +492,10 @@ impl NetworkSession {
         }
         let marked = self.platform.mark_running();
         self.emit_spv_running();
+        // Not when a stop or close came meanwhile: it ends SPV at once.
+        if marked && let Err(e) = self.tell_of_missed_blocks().await {
+            tracing::warn!(error = %e, "could not note that the user knows of missed blocks");
+        }
         if !marked || !self.platform.enabled {
             return;
         }
@@ -414,7 +514,7 @@ impl NetworkSession {
         }
         let mut shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
         if !self
-            .names_passes(&manager, wallets, epoch, &mut cancel)
+            .names_passes(&manager, wallets.clone(), epoch, &mut cancel)
             .await
         {
             return;
@@ -429,10 +529,14 @@ impl NetworkSession {
         // could verify. Masternode sync runs it again for each wallet it left
         // unanswered.
         let mut synced = self.trust.subscribe_synced();
-        let mut look_again = self.trust.requires_spv();
-        // A rerun that still found Platform unanswered runs again later.
-        let (mut looks, mut look_at) = (0u32, tokio::time::Instant::now());
-        let mut looking = std::collections::HashSet::new();
+        let mut look_at_sync = self.trust.requires_spv();
+        // One that still finds Platform unanswered runs again later, while a
+        // window is visible.
+        let mut visible = self.platform.visible.subscribe();
+        let mut looks = Looks::default();
+        if !look_at_sync {
+            looks.note(&self.platform, wallets, false);
+        }
         // The session must not be kept open by a task only close ends.
         let session: Weak<Self> = Arc::downgrade(&self);
         #[cfg(test)]
@@ -480,60 +584,44 @@ impl NetworkSession {
                     shielded_due = tokio::time::Instant::now() + manager.shielded_sync().interval();
                     continue;
                 }
-                () = async {
-                    counting_pending(until(&mut synced, |s| *s), &awaits_sync).await;
-                    tokio::time::sleep_until(look_at).await;
-                }, if look_again => {
+                () = counting_pending(until(&mut synced, |s| *s), &awaits_sync), if look_at_sync => {
                     let Some(this) = session.upgrade() else { return };
-                    if looks == 0 {
-                        this.kick_protocol_refresh();
-                    }
-                    // The first look reruns what a bring-up before sync left
-                    // unanswered; later ones only what still awaits a rerun,
-                    // or left identity indexes unanswered behind contact
-                    // work that outranks that status.
-                    let rerun = |s: &DashPayStartup| {
-                        if looks == 0 {
-                            s.startup.is_incomplete()
-                        } else {
-                            (s.startup.awaits_rerun() && s.startup != StartupStatus::NotRun)
-                                || s.identity_scan_incomplete
-                        }
-                    };
-                    if looks == 0 {
-                        looking = std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
-                    }
-                    let mut ids = Vec::new();
-                    for id in manager.wallet_ids().await.into_iter().map(WalletId) {
-                        let unanswered = this.platform.startup_of(&id).is_none_or(|s| !s.read_only && rerun(&s));
-                        if unanswered && looking.contains(&id) {
-                            ids.push(id);
-                        }
-                    }
-                    looking = ids.iter().copied().collect();
-                    looks += 1;
-                    if ids.is_empty() || looks > LOOKS_AFTER_SYNC {
-                        look_again = false;
-                        #[cfg(test)]
-                        looks_ended.fetch_add(1, Ordering::SeqCst);
-                        continue;
-                    }
+                    look_at_sync = false;
+                    this.kick_protocol_refresh();
+                    let unverifiable =
+                        std::mem::take(&mut *guard(&this.platform.looked_unverifiable));
+                    let all: Vec<_> =
+                        manager.wallet_ids().await.into_iter().map(WalletId).collect();
+                    let mut ids = all.clone();
+                    ids.retain(|id| {
+                        unverifiable.contains(id)
+                            && (this.platform.startup_of(id))
+                                .is_none_or(|s| !s.read_only && s.startup.is_incomplete())
+                    });
                     let stamp = this.platform.stamp();
                     admitted.extend(ids.iter().map(|id| (*id, stamp)));
-                    if !this
-                        .for_wallets(&manager, ids.clone(), Job::BringUp, Instant::now(), &mut cancel)
-                        .await
-                    {
+                    if !this.look(&manager, ids, Job::BringUp, epoch, &mut cancel).await {
                         return;
                     }
-                    // Contacts it found after SPV's first filter scan.
-                    for id in &ids {
-                        this.reconcile_rescan(&manager, *id).await;
-                    }
-                    if !this.names_passes(&manager, ids, epoch, &mut cancel).await {
+                    looks.note(&this.platform, all, true);
+                    #[cfg(test)]
+                    looks_ended.fetch_add(1, Ordering::SeqCst);
+                    continue;
+                }
+                () = async {
+                    looks.next().await;
+                    until(&mut visible, |v| *v).await;
+                } => {
+                    let Some(this) = session.upgrade() else { return };
+                    let open: Vec<_> =
+                        manager.wallet_ids().await.into_iter().map(WalletId).collect();
+                    let ids = looks.take_due(&this.platform, &open);
+                    let stamp = this.platform.stamp();
+                    admitted.extend(ids.iter().map(|id| (*id, stamp)));
+                    if !this.look(&manager, ids.clone(), Job::Look, epoch, &mut cancel).await {
                         return;
                     }
-                    look_at = tokio::time::Instant::now() + super::runtime::startup_retry_pause(looks);
+                    looks.note(&this.platform, ids, false);
                     #[cfg(test)]
                     looks_ended.fetch_add(1, Ordering::SeqCst);
                     continue;
@@ -614,6 +702,7 @@ impl NetworkSession {
                 PlatformSignal::ContactAccountsQueued(id) => (vec![id], Job::Drain),
                 PlatformSignal::WalletAdded(id) | PlatformSignal::Readmit(id) => {
                     admitted.insert(id, this.platform.stamp());
+                    looks.restart(&this.platform, &id);
                     // Its open contests are adopted at once.
                     contests_at = Some(contests_floor.max(Instant::now()));
                     (vec![id], Job::BringUp)
@@ -625,6 +714,9 @@ impl NetworkSession {
             if matches!(job, Job::Unlock) {
                 this.kick_dashpay_sync(&manager);
             }
+            if !look_at_sync {
+                looks.note(&this.platform, wallets.iter().copied(), false);
+            }
             // A drain discovers no identities.
             if !done
                 || (!matches!(job, Job::Drain)
@@ -635,6 +727,28 @@ impl NetworkSession {
                 return;
             }
         }
+    }
+
+    /// Runs `job`, a bring-up again, for `ids`, with what follows one after
+    /// SPV's first filter scan. `false` when cancelled.
+    async fn look(
+        self: &Arc<Self>,
+        manager: &Arc<Manager>,
+        ids: Vec<WalletId>,
+        job: Job,
+        epoch: u64,
+        cancel: &mut watch::Receiver<bool>,
+    ) -> bool {
+        if !self
+            .for_wallets(manager, ids.clone(), job, Instant::now(), cancel)
+            .await
+        {
+            return false;
+        }
+        for id in &ids {
+            self.reconcile_rescan(manager, *id).await;
+        }
+        self.names_passes(manager, ids, epoch, cancel).await
     }
 
     /// Runs the names pass (recovery pass 2) of every wallet whose identities
@@ -673,6 +787,17 @@ impl NetworkSession {
             self.kick_names_check(id, epoch);
         }
         true
+    }
+
+    /// [`Self::start_spv`] for a test whose DAPI address answers nothing: the
+    /// library's identity discovery fails at once, then waits 3 s and 8 s to
+    /// ask again, before SPV starts. A bring-up cut short ends as that one
+    /// does, `PartialNoIdentity`. The cap holds for every later bring-up of
+    /// the session, so this is not for a test whose Platform answers later.
+    #[cfg(test)]
+    pub(crate) async fn start_spv_unreachable(self: &Arc<Self>) -> Result<(), EngineError> {
+        *guard(&self.platform.platform_budget) = Some(Duration::from_millis(200));
+        self.start_spv().await
     }
 
     /// One shielded sync pass while the loops run
@@ -779,7 +904,9 @@ impl NetworkSession {
             let task = set.spawn(async move {
                 match job {
                     Job::BringUp => this.bring_up_wallet(&manager, id, since, false).await,
-                    Job::Retry => this.bring_up_wallet(&manager, id, since, true).await,
+                    Job::Retry | Job::Look => {
+                        this.bring_up_wallet(&manager, id, since, true).await;
+                    }
                     Job::Unlock => this.after_unlock(&manager, id).await,
                     Job::Drain => this.after_contact_accounts_queued(&manager, id).await,
                     Job::Names(epoch) => this.names_pass(&manager, id, epoch).await,
@@ -821,7 +948,7 @@ impl NetworkSession {
                         tracing::warn!(wallet_id = %id, error = %e, "a wallet's Platform task panicked");
                         // A names or contest pass leaves the bring-up's
                         // answer standing.
-                        if matches!(job, Job::BringUp | Job::Retry | Job::Unlock)
+                        if matches!(job, Job::BringUp | Job::Retry | Job::Look | Job::Unlock)
                             && let Some(entry) = self.platform.write_startup().get_mut(&id)
                         {
                             entry.startup = StartupStatus::NotRun;
@@ -844,10 +971,10 @@ impl NetworkSession {
     /// file. Its budget, counted from `since`, bounds all of it, the reads
     /// and the key acquisition included (review r1 M3).
     ///
-    /// `rerun`: a flow held on the last outcome asked for it. Nothing waits
-    /// for SPV then, so it gets the library's budget even for a wallet
-    /// created here, and it runs whatever Platform proved before: the flow
-    /// needs this session's answer.
+    /// `rerun`: a flow held on the last outcome asked for it, or a later look
+    /// ([`Looks`]). Nothing waits for SPV then, so it gets the library's
+    /// budget even for a wallet created here, and it runs whatever Platform
+    /// proved before: the flow needs this session's answer.
     async fn bring_up_wallet(
         self: &Arc<Self>,
         manager: &Manager,
@@ -933,6 +1060,8 @@ impl NetworkSession {
             Ok(keys) => {
                 self.start_recovery_phase(id, restore).await;
                 let left = deadline.saturating_duration_since(Instant::now());
+                #[cfg(test)]
+                let left = guard(&self.platform.platform_budget).map_or(left, |b| left.min(b));
                 self.run_subsystems(manager, id, left, keys.as_ref(), lock.locks)
                     .await
             }
@@ -1048,6 +1177,7 @@ impl NetworkSession {
         );
         if startup.startup == StartupStatus::NoIdentity {
             self.set_bring_up_marker(id, NO_IDENTITY_KEY).await;
+            self.settle_look_again(id).await;
         }
         if startup.startup.is_incomplete() && last != Some(startup.startup) {
             self.notice_incomplete(id, startup.startup);
@@ -1102,6 +1232,23 @@ impl NetworkSession {
                 gap_limit: None,
             },
         );
+        let mut before = None;
+        let call = async {
+            // The indexes the scan does not reach on its own.
+            let from = IdentityDiscoveryOptions::default().gap_limit;
+            let open = (open_indexes(manager, id).await.iter()).any(|index| *index >= from);
+            if open {
+                before = Some(wallet_identities(manager, id).await);
+            }
+            // The key is built only for these reads, as the library does.
+            match keys.filter(|_| open).map(|k| k.scan.resolve()) {
+                Some(Ok(master)) => {
+                    self.beside_open_indexes(manager, id, from, &master, call)
+                        .await
+                }
+                _ => call.await,
+            }
+        };
         let mut lock = self.platform.lock.subscribe();
         let locked = async {
             match keys {
@@ -1111,14 +1258,30 @@ impl NetworkSession {
         };
         // The lock first: a key the lock ended can make the call answer at
         // once, and both are then ready (review r1 M5).
-        tokio::select! {
+        let mut ended = tokio::select! {
             biased;
             () = locked => Ended::Locked,
             ended = tokio::time::timeout(budget + BUDGET_SLACK, call) => match ended {
                 Ok(result) => Ended::Done(result.map_err(EngineError::from)),
                 Err(_) => Ended::OverBudget,
             },
+        };
+        let Some(before) = before else {
+            return ended;
+        };
+        // The first identity gets the rest of a recovery from this bring-up;
+        // another one, or one this bring-up missed, from the next, as one
+        // that a search finds.
+        let first = before.is_empty()
+            && matches!(&ended, Ended::Done(Ok(outcome)) if outcome.identity_id.is_some());
+        let queued = !first && self.queue_discovered(manager, id, &before).await > 0;
+        if let Ended::Done(Ok(outcome)) = &mut ended
+            && !queued
+            && !scan_is_incomplete(manager, id).await
+        {
+            settle_scan(outcome);
         }
+        ended
     }
 
     /// The bring-up's providers, or `None` unless the vault is prompt-free.
@@ -1388,15 +1551,20 @@ impl NetworkSession {
     }
 
     /// (created here, Platform proved no identity within
-    /// [`NO_IDENTITY_TTL`]) from the wallet's local settings. A read error
+    /// [`NO_IDENTITY_TTL`] and the user has not searched since) from the
+    /// wallet's local settings. A read error
     /// counts as neither: the longer budget, and a bring-up that runs.
     async fn bring_up_markers(&self, id: WalletId) -> (bool, bool) {
-        let read = self.appdb_op(move |db| read_bring_up_markers(db, id)).await;
-        read.map(|(created_here, until)| (created_here, until.is_some()))
-            .unwrap_or_else(|e| {
-                tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
-                (false, false)
-            })
+        let read = self.appdb_op(move |db| {
+            let (created_here, until) = read_bring_up_markers(db, id)?;
+            let scope = dw_appdb::local_scope(&id.to_string());
+            let again = db.setting(&scope, LOOK_AGAIN_KEY)?.is_some();
+            Ok((created_here, until.is_some() && !again))
+        });
+        read.await.unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %id, error = %e, "could not read the bring-up markers");
+            (false, false)
+        })
     }
 
     async fn set_bring_up_marker(&self, id: WalletId, key: &'static str) {
@@ -1417,13 +1585,40 @@ impl NetworkSession {
         self.set_bring_up_marker(id, CREATED_HERE_KEY).await;
     }
 
-    /// Forgets that Platform proved `id` owns no identity, so the next
-    /// bring-up runs discovery again: `discover_identities`, DP6-01's "find"
-    /// (E0-05 r1 ruling).
+    /// Forgets that Platform proved `id` owns no identity: a search found one.
     pub(crate) async fn forget_proven_absence(&self, id: WalletId) -> Result<(), EngineError> {
         let scope = dw_appdb::local_scope(&id.to_string());
         self.appdb_op(move |db| db.set_setting(&scope, NO_IDENTITY_KEY, None))
             .await
+    }
+
+    /// The next bring-up of `id` runs discovery again: `discover_identities`,
+    /// DP6-01's "find" (E0-05 r1 ruling). The proof stays until something is
+    /// found, or a find that finds nothing would take the offer to register
+    /// away.
+    pub(crate) async fn look_again(&self, id: WalletId) -> Result<(), EngineError> {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, Some("1")))
+            .await
+    }
+
+    /// A bring-up answered [`Self::look_again`].
+    async fn settle_look_again(&self, id: WalletId) {
+        let scope = dw_appdb::local_scope(&id.to_string());
+        let settled = self.appdb_op(move |db| db.set_setting(&scope, LOOK_AGAIN_KEY, None));
+        if let Err(e) = settled.await {
+            tracing::warn!(wallet_id = %id, error = %e, "could not settle the search to run again");
+        }
+    }
+}
+
+/// The last open identity index was answered after the library looked: what it
+/// would have said since. It ranks an open index last, so nothing else is
+/// left where it names that.
+pub(super) fn settle_scan(outcome: &mut WalletStartupOutcome) {
+    outcome.identity_scan_incomplete = false;
+    if outcome.status == WalletStartupStatus::IdentityScanIncomplete {
+        outcome.status = WalletStartupStatus::Ready;
     }
 }
 

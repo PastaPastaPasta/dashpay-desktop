@@ -8,7 +8,7 @@
 import { useEffect, useId, useMemo, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { errorMessage } from "../../api/errorText";
-import type { CoinSelectionSummary, FeePolicy, NetworkInfo } from "../../api/generated/types";
+import type { CoinSelectionSummary, FeePolicy, NetworkInfo, SummaryRecipient } from "../../api/generated/types";
 import { useBackend, useFeePolicy, useUtxos } from "../../api/queries";
 import { useCoinJoinAsked } from "../../app/coinJoinAsked";
 import { device } from "../../app/device";
@@ -21,10 +21,10 @@ import { useDebounced } from "../../app/useDebounced";
 import { CoinSummary, CoinTable } from "../../components/coins";
 import { SearchField } from "../../components/SearchField";
 import { LoadingState } from "../../components/history";
-import { full } from "../../format/amount";
-import { useDisplay } from "../../format/display";
+import { exact } from "../../format/amount";
+import { useDisplay, type Display } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
-import { phoneFee, usePhoneFiat } from "./form";
+import { phoneFee, useChosenSummary, usePhoneFiat } from "./form";
 import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, selectAllCoins, type Advanced, type CoinChoice } from "./model";
 import { sortCoins, type CoinSort } from "../../tools/coins";
 import { SelectMenu } from "../../components/SelectMenu";
@@ -57,15 +57,18 @@ export function targetTitle(blocks: number): string {
 /** Why a typed custom rate cannot be used, or `null` when it can. */
 function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: string): string | null {
   if (rate === null || rate === undefined) return tr("pay.coins.rateMissing");
-  if (rate < policy.minRelayPerKb) return tr("pay.coins.rateMin", { rate: full(policy.minRelayPerKb, false), unit });
-  if (rate > policy.maxCustomPerKb) return tr("pay.coins.rateMax", { rate: full(policy.maxCustomPerKb, false), unit });
+  if (rate < policy.minRelayPerKb) return tr("pay.coins.rateMin", { rate: exact(policy.minRelayPerKb, false), unit });
+  if (rate > policy.maxCustomPerKb) return tr("pay.coins.rateMax", { rate: exact(policy.maxCustomPerKb, false), unit });
   return null;
 }
 
 /** What the summary's kept room holds, unseen, while no coin is chosen. */
-const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, feeTolerancePerInput: 0, unavailable: [] };
+const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, refusal: null, feeTolerancePerInput: 0, unavailable: [] };
 
-function Coins({ walletId, network, advanced, onChange, payAmount, plain = false }: Props) {
+/** What can be wrong with a payment from the chosen coins. */
+const COIN_PROBLEMS = ["pay.error.outpointUnavailable", "pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
+
+function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
@@ -74,36 +77,47 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<CoinSort>({ column: "amount", ascending: false });
   const fee = feeMode(advanced);
+  const changeAddress = advanced.changeAddress?.trim() || null;
   const summed = !plain && advanced.selected.length > 0 && !!fee;
   const summary = useQuery({
-    queryKey: ["coins", walletId, "summary", advanced.selected, payAmount, fee] as const,
-    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), payAmount === null ? [] : typeof payAmount === "number" ? (payAmount ? [payAmount] : []) : payAmount, fee!),
+    queryKey: ["coins", walletId, "summary", advanced.selected, recipients, changeAddress, fee] as const,
+    queryFn: () => b.coinSelectionSummary(walletId, advanced.selected.map(outpointOf), true, recipients, changeAddress, fee!),
     enabled: summed,
   });
-  const toggle = (key: string, on: boolean) =>
-    onChange({ ...advanced, selected: on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key) });
+  // Whether a payment takes the coins doesn't hang on the fee, which may still be missing.
+  const chosen = useChosenSummary(walletId, advanced.selected, !plain).data;
+  // A chosen coin that is spent meanwhile has no row to untick: it goes with the next change.
+  const listed = useMemo(() => new Set(utxos.data?.map((u) => outpointKey(u.outpoint))), [utxos.data]);
+  const gone = advanced.selected.some((key) => !listed.has(key));
+  const choose = (keys: string[]) => onChange({ ...advanced, selected: keys.filter((key) => listed.has(key)) });
+  const toggle = (key: string, on: boolean) => choose(on ? [...advanced.selected, key] : advanced.selected.filter((k) => k !== key));
   const visible = useMemo(() => {
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
-    const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.compact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
+    const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.exact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
     return sortCoins(filtered, sort);
   }, [search, shown, sort, utxos.data]);
   const all = selectAllCoins(visible, advanced.selected);
+  // With no row to tick or untick, the button still clears the chosen coins that are gone.
+  const clears = all.next === null && gone;
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
-  if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
+  if (utxos.data.length === 0 && !gone) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  // The summary and its problem keep their room while there is none to show: Done, under them, never
+  const problem = gone || chosen?.unavailable.length || s?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (
     <>
       <div className="coins-toolbar">
         <SearchField value={search} onChange={setSearch} label={t("pay.coins.search")} testId="coins-search" />
-        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => all.next && onChange({ ...advanced, selected: all.next })} disabled={all.next === null}>
-          {all.none ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
+        <DashButton variant="tintedGray" size="small" data-testid="coins-select-all" onClick={() => choose(all.next ?? advanced.selected)} disabled={all.next === null && !gone}>
+          {all.none || clears ? t("pay.coins.selectNone") : t("pay.coins.selectAll")}
         </DashButton>
       </div>
-      {visible.length === 0 ? (
+      {utxos.data.length === 0 ? (
+        plain && <p className="form-problem">{t("pay.error.outpointUnavailable")}</p>
+      ) : visible.length === 0 ? (
         <p className="placeholder-note">{t("pay.coins.noMatches")}</p>
       ) : (
         <CoinTable coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
@@ -111,25 +125,40 @@ function Coins({ walletId, network, advanced, onChange, payAmount, plain = false
       {!plain && (
         <>
           <CoinSummary summary={s ?? NO_SUMMARY} shown={shown} unseen={!s} />
-          <p className="form-problem coin-insufficient" data-testid="coin-insufficient" data-unseen={!s?.insufficientFunds || undefined}>
-            {t("pay.coins.insufficient")}
-          </p>
+          <div className="keeps-room">
+            {COIN_PROBLEMS.map((key) => (
+              <p key={key} className="form-problem coin-insufficient" data-testid={key === problem ? "coin-insufficient" : undefined} data-unseen={key !== problem || undefined}>
+                {t(key)}
+              </p>
+            ))}
+          </div>
         </>
       )}
     </>
   );
 }
 
-/** The chosen coins in a few words ("3 coins · 1.20 DASH"), `null` before any is chosen. */
+/** The chosen coins a payment takes in a few words ("3 coins · 1.20 DASH"), `null` before any is chosen.
+ * Counted as the list's summary counts them. */
 function useChosenCoins(walletId: string, network: NetworkInfo, keys: readonly string[]): string | null {
+  const shown = useDisplay(network);
+  const summary = useChosenSummary(walletId, keys);
+  if (keys.length === 0 || !summary.data) return null;
+  return chosenText(summary.data.quantity, summary.data.amount, shown);
+}
+
+const chosenText = (count: number, duffs: number, shown: Display) => tr("pay.coins.chosen", { count, amount: `${shown.brief(duffs)} ${shown.name}` });
+
+/** As [`useChosenCoins`], for a payment to a Shielded address: which coins its lock takes is another
+ * rule, and its form says when a chosen one cannot pay. */
+function useRouteCoinsChosen(walletId: string, network: NetworkInfo, keys: readonly string[]): string | null {
   const utxos = useUtxos(walletId, keys.length > 0);
   const shown = useDisplay(network);
   if (keys.length === 0 || !utxos.data) return null;
   const chosen = new Set(keys);
   const coins = utxos.data.filter((u) => chosen.has(outpointKey(u.outpoint)));
   if (coins.length === 0) return null;
-  const duffs = coins.reduce((sum, u) => sum + u.amount, 0);
-  return tr("pay.coins.chosen", { count: coins.length, amount: `${shown.brief(duffs)} ${shown.name}` });
+  return chosenText(coins.length, coins.reduce((sum, u) => sum + u.amount, 0), shown);
 }
 
 /** The coin list as its own sheet, full height on a phone; Done closes it. */
@@ -154,7 +183,7 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
   const b = useBackend();
   const policy = useFeePolicy();
   // A sheet mounts this anew each time it opens: the rate already chosen comes back.
-  const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? full(advanced.fee.duffsPerKb, false) : ""));
+  const [text, setText] = useState(() => (advanced.fee.kind === "custom" && advanced.fee.duffsPerKb !== null ? exact(advanced.fee.duffsPerKb, false) : ""));
   const custom = useDebounced(text.trim(), 300);
   const id = useId();
   const parsed = useQuery({ queryKey: ["parseAmount", "dash", custom], queryFn: () => b.parseAmount(custom, "dash"), enabled: custom !== "", staleTime: Infinity });
@@ -218,7 +247,7 @@ function FeeFields({ advanced, onChange, network, onSettled }: Props & { onSettl
           value={text}
           disabled={!isCustom}
           inputMode="decimal"
-          placeholder={p ? full(p.minRelayPerKb, false) : ""}
+          placeholder={p ? exact(p.minRelayPerKb, false) : ""}
           aria-invalid={!!problem}
           aria-describedby={problem ? `${id}-rate-error` : undefined}
           onChange={(e) => setText(e.target.value)}
@@ -283,9 +312,8 @@ interface Props {
   network: NetworkInfo;
   advanced: Advanced;
   onChange: (a: Advanced) => void;
-  /** The amount being paid, duffs, when it parses, or each recipient's (one output each): coin
-   * control's summary pays it. */
-  payAmount: number | number[] | null;
+  /** Who the payment goes to, once every amount parses: coin control's summary pays them. */
+  recipients: SummaryRecipient[];
   /** The coin list without dash-qt's summary: the payment is no ordinary transaction, and its fee is not that one's. */
   plain?: boolean;
 }
@@ -348,7 +376,7 @@ function SheetRow({ title, value, testId, onOpen, disabled = false }: { title: s
 
 function feeValue(advanced: Advanced, unit: string): string {
   if (advanced.fee.kind === "recommended") return targetTime(advanced.fee.targetBlocks);
-  return advanced.fee.duffsPerKb === null ? tr("pay.coins.custom") : tr("pay.coins.feeCustom", { rate: full(advanced.fee.duffsPerKb, false).replace(/\.?0+$/, ""), unit });
+  return advanced.fee.duffsPerKb === null ? tr("pay.coins.custom") : tr("pay.coins.feeCustom", { rate: exact(advanced.fee.duffsPerKb, false).replace(/\.?0+$/, ""), unit });
 }
 
 function PhoneAdvanced(props: Props & { fee: number | null }) {
@@ -431,7 +459,7 @@ export function RouteCoins(props: Props) {
   const compact = useCompact();
   const { walletId, network, advanced, onChange } = props;
   const [choosing, setChoosing] = useState(false);
-  const chosen = useChosenCoins(walletId, network, advanced.selected);
+  const chosen = useRouteCoinsChosen(walletId, network, advanced.selected);
   const selected = advanced.coins === "selected";
   return (
     <div className={compact ? "coin-control coin-control-rows ph-group" : "coin-control"} data-testid="pay-route-coin-control">

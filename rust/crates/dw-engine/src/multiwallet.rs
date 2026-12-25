@@ -45,6 +45,11 @@ const STARTUP_LIST_KEY: &str = "load_on_startup";
 /// loads no wallet, so a start with wallets repairs it.
 const NOTHING_ON_STARTUP: &str = "none";
 pub(crate) const TREZOR_SETTING: &str = "trezor";
+/// Where the paired Trezor keeps the wallet's account
+/// ([`dw_hw::AccountPath`]); absent for the network's first account. The
+/// wallet itself holds the account as its own first one, wherever the device
+/// has it: that is the account receiving, coins and sends read.
+pub(crate) const TREZOR_PATH_SETTING: &str = "trezor_path";
 const WATCH_ONLY_XPUB_KEY: &str = "watch_only_xpub";
 
 /// Load state of one registered wallet.
@@ -60,6 +65,8 @@ pub struct WalletLoadState {
     pub load_on_startup: bool,
     pub watch_only: bool,
     pub trezor: bool,
+    /// Where the paired Trezor keeps the account, such as `m/44'/5'/0'`.
+    pub trezor_path: Option<String>,
 }
 
 /// Options of [`NetworkSession::import_watch_only`].
@@ -297,7 +304,7 @@ impl NetworkSession {
             .map(|id| {
                 let stored = self.hub.name_of(&id);
                 let is_loaded = loaded.contains(&id.0);
-                let watch_only = !self.vault.has_wallet_secret(&id.0);
+                let trezor = !self.vault.has_wallet_secret(&id.0) && self.paired_trezor(id);
                 WalletLoadState {
                     name: stored
                         .as_ref()
@@ -309,8 +316,9 @@ impl NetworkSession {
                         .flatten(),
                     loaded: is_loaded,
                     load_on_startup: startup.as_ref().is_none_or(|l| l.contains(&id)),
-                    watch_only,
-                    trezor: watch_only && self.paired_trezor(id),
+                    watch_only: !self.vault.has_wallet_secret(&id.0),
+                    trezor,
+                    trezor_path: trezor.then(|| self.paired_trezor_path(id)).flatten(),
                     wallet_id: id,
                 }
             })
@@ -380,6 +388,8 @@ impl NetworkSession {
                     return Err(e);
                 }
             };
+            // Its next load resumes a rescan from what is stored now.
+            live.replay.catch_up(Some(id)).await;
             // Buffer locks through removal so one arriving after the
             // last wallet record or sent mark is written can still match it.
             let _lock_replay = this.hub.begin_lock_replay(id);
@@ -550,7 +560,7 @@ impl NetworkSession {
             if history.is_err() {
                 (this.hub.history).with_wallet(id, |h| h.load_incomplete = true);
             }
-            this.hub.update_wallet_state(id, |s| s.loading = false);
+            this.hub.note_opened(id);
             // The drops that waited for this open go now (#818, S1).
             this.drain_deferred_drops(&live.manager).await;
             this.refresh_wallet_state(&live.manager, id).await;
@@ -757,6 +767,7 @@ impl NetworkSession {
             let _op = this.enter().await?;
             let manager = this.manager()?;
             this.require_wallet(&id)?;
+            let device_path = this.trezor_path(id).await?.filter(|_| account == 0);
             let wm = manager.wallet_manager_arc();
             let wm = wm.read().await;
             let wallet = wm
@@ -774,7 +785,7 @@ impl NetworkSession {
                 .map_err(|e| EngineError::Internal(format!("derivation path: {e}")))?;
             Ok(AccountXpub {
                 account,
-                derivation_path: path.to_string(),
+                derivation_path: device_path.map_or_else(|| path.to_string(), |p| p.to_string()),
                 xpub: acct.account_xpub.to_string(),
             })
         })
@@ -797,27 +808,25 @@ impl NetworkSession {
         .await??;
         let network = self.network.core_network();
         let (key, account) = parse_account_xpub(&xpub, network)?;
-        self.register_watch_only(key, account, options, false).await
+        self.register_watch_only(key, account, options, None).await
     }
 
     pub async fn import_trezor_account(
         self: &Arc<Self>,
         xpub: String,
     ) -> Result<WalletId, EngineError> {
-        let (key, _) = self
+        let (account, _) = self
             .pending_trezor
             .lock()
             .unwrap()
             .take()
             .filter(|(_, paired)| paired.elapsed() < std::time::Duration::from_secs(600))
             .ok_or(crate::HardwareError::PairingExpired)?;
-        if key.network != self.network.core_network()
-            || key.child_number != (ChildNumber::Hardened { index: 0 })
-            || key.to_string() != xpub
-        {
+        if account.network() != self.network.core_network() || account.key().to_string() != xpub {
             return Err(crate::HardwareError::Mismatch.into());
         }
-        self.register_watch_only(key, 0, WatchOnlyOptions::default(), true)
+        let path = account.path().clone();
+        self.register_watch_only(*account.key(), 0, WatchOnlyOptions::default(), Some(path))
             .await
     }
 
@@ -826,7 +835,7 @@ impl NetworkSession {
         key: ExtendedPubKey,
         account: u32,
         options: WatchOnlyOptions,
-        trezor: bool,
+        trezor: Option<dw_hw::AccountPath>,
     ) -> Result<WalletId, EngineError> {
         let network = self.network.core_network();
         let name = options.name.as_deref().map(validate_name).transpose()?;
@@ -838,6 +847,18 @@ impl NetworkSession {
         }
         let birth_height = options.birth_height.unwrap_or(0);
         let id = watch_only_wallet_id(&key, network);
+        let paired = trezor.is_some();
+        let path = (trezor.filter(|path| dw_hw::AccountPath::first(network).as_ref() != Ok(path)))
+            .map(|path| path.to_string());
+        let write_pairing = move |db: &AppDb| {
+            db.set_settings_durable(
+                &id.to_string(),
+                &[
+                    (TREZOR_SETTING, paired.then_some("1")),
+                    (TREZOR_PATH_SETTING, path.as_deref()),
+                ],
+            )
+        };
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
@@ -847,9 +868,16 @@ impl NetworkSession {
             let loaded = live.manager.get_wallet(&id.0).await.is_some();
             if loaded || live.store.is_unloaded(&id.0) {
                 // Earlier releases stored paired accounts as ordinary xpub imports.
-                if trezor && loaded && this.device_account_key(id).await? == key {
-                    this.appdb_op(move |db| db.set_setting_durable(&id.to_string(), TREZOR_SETTING, Some("1"))).await?;
-                    return Ok(id);
+                // One of a later account keeps it in another slot: `Unsupported`.
+                if paired && loaded {
+                    match this.device_account_key(id).await {
+                        Ok(held) if held == key => {
+                            this.appdb_op(write_pairing).await?;
+                            return Ok(id);
+                        }
+                        Ok(_) | Err(EngineError::Hardware(crate::HardwareError::Unsupported)) => {}
+                        Err(e) => return Err(e),
+                    }
                 }
                 return Err(EngineError::WalletAlreadyExists(id.to_string()));
             }
@@ -862,11 +890,12 @@ impl NetworkSession {
             // DEC-210: before the first write, as an import of a seed.
             let readmit = id.to_string();
             let readmitted = this.appdb_op(move |db| db.readmit_wallet(&readmit)).await?;
+            live.replay.forget(id).await;
             // Before SPV can match a batch with the pools it publishes: the
             // lookahead it is to scan with and the marker, put back if
             // nothing is registered.
             let pending = async {
-                this.appdb_op(move |db| db.set_setting_durable(&id.to_string(), TREZOR_SETTING, trezor.then_some("1"))).await?;
+                this.appdb_op(write_pairing).await?;
                 let previous = this.wide_scan(id).await?;
                 this.mark_pending(id, crate::keys::WideScan::Birth).await?;
                 let previous_gap = this.lookahead_row(id).await?;

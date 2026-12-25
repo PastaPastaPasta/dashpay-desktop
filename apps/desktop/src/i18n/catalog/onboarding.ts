@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     restoreOnly: "Restore your wallet with its recovery phrase.",
     restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
-    /** As `restoreOnly`, where a Trezor can be connected (a computer). */
-    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.",
-    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+    /** As `restoreOnly`, where a Trezor can be connected (a computer). "Use a hardware wallet" is the button below (`hardware.start`); "Advanced options" is a section on the step it opens. */
+    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
+    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     "restore@mobile": "I already have a wallet",
@@ -37,6 +37,26 @@ export const onboarding = {
     noPassphrase: "Anyone with access to your computer account can see your balance and history. Spending still requires your Trezor.",
     readyTitle: "Your Trezor is ready",
     ready: "You can view your balance and history anytime. Connect your Trezor when you want to send Dash.",
+    accounts: {
+      /** Read by screen readers for the two buttons below: which account of the Trezor to add. */
+      choose: "Trezor account",
+      /** A button of that pair: pick an ordinary Dash account by its number. */
+      byNumber: "Dash account",
+      /** The other button: type a derivation path. */
+      byPath: "Custom path",
+      /** Label of the field under "Dash account". */
+      number: "Account number",
+      /** Under that field. {max} is the highest account number, 101. */
+      numberHint: "The number Trezor Suite shows, from 1 to {max}. Each account you add is its own wallet.",
+      /** The error for a number the field does not take. {max} is 101. */
+      numberProblem: "Enter an account number from 1 to {max}.",
+      /** Label of the field under "Custom path". */
+      path: "Derivation path",
+      /** Under that field. /0 and /1 are the ends of a path. "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
+      pathHint: "DashPay receives at /0 and sends change to /1 under this path. For a path outside the Dash accounts, set safety checks to Prompt in Trezor Suite. Your Trezor then warns you each time. Write the path down: your recovery words alone don't show where these funds are.",
+      /** A Trezor wallet's account in a list: {number} is its number in Trezor Suite. */
+      named: "Account {number}",
+    },
     verify: "Verify on Trezor",
     verified: "Address verified on Trezor",
     sign: "Sign on Trezor",
@@ -62,7 +82,13 @@ export const onboarding = {
       protocol: "DashPay could not verify the Trezor response. Check your device and reconnect it.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
       pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
-      unsupported: "Use the first Dash account on a Model One or Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
+      /** After connecting a Trezor whose account DashPay already has, as a Trezor wallet or a watch-only one. */
+      alreadyAdded: "This account is already in DashPay. If it's a watch-only wallet, remove it in Settings, then add it from your Trezor.",
+      /** Under "Derivation path". A step is one part of the path between slashes. */
+      invalidPath: "Enter a path of 1 to 6 steps, such as m/44'/5'/0'.",
+      /** "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
+      forbiddenPath: "Your Trezor's strict safety checks don't allow this path. Set them to Prompt in Trezor Suite, close Suite, then try again.",
+      unsupported: "Use a Dash account on a Model One or Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
     },
     prompt: {
       pinTitle: "Enter your Trezor PIN",
@@ -140,7 +166,10 @@ export const onboarding = {
       one: "1 key outside the HD wallet was not imported. Move its coins to this wallet from Dash Core.",
       other: "{count} keys outside the HD wallet were not imported. Move their coins to this wallet from Dash Core.",
     },
-    scriptsSkipped: { one: "1 script was not imported.", other: "{count} scripts were not imported." },
+    scriptsSkipped: {
+      one: "1 script, such as a multisig address, was not imported. Move its coins to this wallet from Dash Core.",
+      other: "{count} scripts, such as multisig addresses, were not imported. Move their coins to this wallet from Dash Core.",
+    },
   },
   working: {
     title: "Adding the wallet",
@@ -239,12 +268,18 @@ export const onboarding = {
     "bip39Hint@mobile": "Only if the wallet was created with one.",
     coreCompat: "Dash Core compatible (a recovery phrase from Dash Core)",
     "coreCompat@mobile": "Dash Core phrase",
+    /** A phone asks it beside the recovery phrase to restore; `firstUsedUnknown`, the default, scans everything, `firstUsedClear` goes back to it. */
+    firstUsed: "When did you first use this wallet?",
+    firstUsedUnknown: "I don't know",
+    firstUsedHint: "A date is faster, but Dash received before it won't show in your balance. You can change the date in Tools ▸ Repair.",
+    firstUsedClear: "Clear",
+    /** On a phone in Advanced options, the first choice under "Look for payments" once `firstUsed` holds a date. {date} is that day in the user's format, such as "Mar 15, 2024". */
+    fromDate: "From {date}",
     scanFrom: "Scan the blockchain from",
     "scanFrom@mobile": "Look for payments",
     genesis: "The beginning (slowest, finds every transaction)",
     "genesis@mobile": "From the beginning",
     date: "The date the wallet was created",
-    "date@mobile": "From the wallet's date",
     dateLabel: "Wallet creation date",
     height: "A block height",
     "height@mobile": "From a block height",
@@ -279,7 +314,7 @@ export const onboarding = {
     consequences: { one: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import its recovery phrase again.", other: "Only the wallet whose recovery phrase you enter keeps its keys. {names} will be watch-only until you import their recovery phrases again." },
     keepsOldVault: { one: "Its keys stay in the old vault on this computer, locked as before.", other: "Their keys stay in the old vault on this computer, locked as before." },
     "keepsOldVault@mobile": { one: "Its keys stay in the old vault on this device, locked as before.", other: "Their keys stay in the old vault on this device, locked as before." },
-    /** After a reset of the only wallet to a PIN or the phone's lock. */
+    /** After a reset of the only wallet. */
     oldVaultStays: "The old vault stays on this device, locked as before.",
     walletsWithoutSecrets: "These wallets are watch-only until you import their recovery phrases again: {names}.",
     /** A wallet the locked window has no name for, by its id's first digits. */
@@ -288,6 +323,16 @@ export const onboarding = {
     unavailable: "There's no wallet here to recover.",
     whichWallet: "Which wallet's recovery phrase do you have?",
     submit: "Reset passphrase",
+  },
+  /** A phone that lost a wallet's key, and no recovery phrase to restore it with. */
+  startOver: {
+    /** The lock screen's second way, under "Restore with recovery phrase", and its sheet's title. */
+    open: "No recovery phrase?",
+    needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
+    /** The way that deletes nothing comes first. */
+    byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
+    how: "If you have no recovery phrase at all, but the file or keys outside DashPay, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen, on a phone under Advanced options. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
+    removes: "Deleting the app removes everything in it, on Mainnet and Testnet: wallets, masternode keys, backups, gift cards and unfinished swaps. Don't delete it unless you can bring back every wallet in it.",
   },
   recovery: {
     title: "Recovery phrase",
@@ -298,6 +343,8 @@ export const onboarding = {
     whichWallet: "Which wallet's recovery phrase do you want to see?",
     show: "Show recovery phrase",
     backedUp: "Backed up",
+    /** In the recovery phrase's sheet, after its word check: the words were right, but that could not be saved. */
+    unsaved: "Your recovery phrase counts as backed up, but that couldn't be saved. You may be asked to back it up again later.",
     bip39: "This wallet also uses a BIP39 passphrase. You need it with the recovery phrase to restore the wallet.",
     "bip39@mobile": "This wallet also needs your extra word. You need it with your recovery phrase to restore the wallet.",
   },
@@ -391,19 +438,21 @@ export const onboarding = {
       pin_unavailable: "A PIN isn't available here yet. Use a passphrase.",
     },
     compat: {
-      corrupt: "The file is damaged.",
+      corrupt: "The file is damaged or incomplete. Keep it. If you have the original, close Dash Core, then copy the original again.",
       destination_unwritable: "The file could not be written there: a file with that name exists, or the folder is read-only.",
       "destination_unwritable@mobile": "The file could not be saved there. Choose another place to save it.",
       file_unreadable: "The file could not be read. Check the path.",
+      "file_unreadable@mobile": "The file could not be read.",
       invalid_key_material: "The key material is not valid.",
       network_mismatch: "The keys in this file are of another network.",
-      no_hd_chain: "This file has no HD wallet: DashPay Desktop imports HD wallets only.",
+      not_flushed: "Dash Core had not finished writing this wallet.dat. Close Dash Core, or open it and close it again. Then choose the file again or make a new copy.",
+      no_hd_chain: "This file has no HD wallet, and DashPay Desktop imports only HD wallets. Open the wallet in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       passphrase_required: "This wallet.dat is encrypted: enter its passphrase.",
       unsupported_format: "DashPay Desktop cannot read this kind of file.",
       watch_only: "A watch-only wallet has no keys to export.",
       too_many_plain_keys: "This wallet.dat has more standalone keys than DashPay Desktop can check. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      wallet_too_large: "This wallet.dat uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
-      extra_hd_account: "This wallet.dat uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      wallet_too_large: "This wallet uses more than 100,000 addresses in a row, more than DashPay Desktop imports. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
+      extra_hd_account: "This wallet uses an HD account other than the first one, and DashPay Desktop imports only the first. Open it in Dash Core, then send its funds to an address from Receive in DashPay Desktop.",
       wrong_passphrase: "The passphrase does not open this wallet.dat.",
     },
   },

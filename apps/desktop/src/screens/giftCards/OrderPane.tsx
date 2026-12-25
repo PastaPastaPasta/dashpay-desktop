@@ -1,7 +1,7 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { orderMessage } from "../../api/errorText";
 import { useBackHandler } from "../../app/navigation";
 import { useCallback, useEffect, useId, useState, type ReactNode } from "react";
-import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayCard, CardsRelayOrder, CardsRelayOrderDetails, CtxOrder, GiftOrder, NetworkInfo } from "../../api/generated/types";
 import { keys, useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -9,7 +9,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { ProviderIdentity } from "./ProviderIdentity";
+import { ProviderIdentity, WorksIn } from "./ProviderIdentity";
 import { expiryText, OrderDetails, OrderNextStep, RedeemCard, type RedeemCardProps } from "./RedeemCard";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
@@ -18,6 +18,7 @@ import { CtxRequestCheckout } from "./CtxRequestCheckout";
 import { GiftBarcode } from "./GiftBarcode";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
+import { MovedNote } from "./MovedNote";
 import {
   bitrefillPlaceholder,
   cardsrelayPlaceholder,
@@ -38,9 +39,6 @@ import {
 /** Timestamps of payments broadcast in this session, so the 30s fulfillment bar survives tab switches. */
 const recentSends = new Map<string, number>();
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 function useFulfillmentGrace(sendKey: string, isFinished: boolean) {
   const [sentAt, setSentAt] = useState<number | null>(() => recentSends.get(sendKey) ?? null);
@@ -142,6 +140,7 @@ function OrderHeader({
   title,
   cents,
   currency = "USD",
+  country,
   statusLabel,
   statusTone,
   onClose,
@@ -155,6 +154,8 @@ function OrderHeader({
   title: string;
   cents: number | null;
   currency?: string;
+  /** Where the card works, when the order says. */
+  country: string | null;
   statusLabel: string | null;
   statusTone: StatusTone;
   onClose: () => void;
@@ -186,7 +187,10 @@ function OrderHeader({
               {formatMoney(cents, currency)}
             </span>
           )}
-          <ProviderIdentity provider={provider} context="soldBy" />
+          <span className="gift-provider-list">
+            <ProviderIdentity provider={provider} context="soldBy" />
+            <WorksIn country={country} />
+          </span>
           {statusLabel && (
             <span className={`gift-status-badge is-${statusTone}`} role="status">
               <span className="gift-status-badge-dot" aria-hidden="true" />
@@ -248,7 +252,7 @@ function OrderFooter({
     try {
       await onDelete();
     } catch (e: unknown) {
-      setDeleteError(problem(e, fallbackError));
+      setDeleteError(orderMessage(e, fallbackError));
       setDeleting(false);
     }
   };
@@ -410,7 +414,7 @@ function PiggyOrderPane({
   const openClaim = (card: number, host: string) => {
     setClaimError(null);
     void b.giftCardOpenClaim(walletId, orderId, card, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -498,6 +502,7 @@ function PiggyOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country="US"
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -508,7 +513,7 @@ function PiggyOrderPane({
       )}
       {orderShort && <InsufficientNote short={orderShort} network={network} order />}
       {info.isError && !orderShort && (
-        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.providerError"))}</p>
+        <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.providerError"))}</p>
       )}
 
       {details && (
@@ -556,6 +561,7 @@ function PiggyOrderPane({
               {isExpiredUnpaid && <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />}
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="piggy" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -645,7 +651,7 @@ function CtxOrderPane({
   const openClaim = (host: string) => {
     setClaimError(null);
     void b.ctxGiftCardOpenClaim(walletId, orderId, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.ctx.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.ctx.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -744,6 +750,7 @@ function CtxOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country="US"
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -752,7 +759,7 @@ function CtxOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="ctx-order-loading" text={t("giftCards.ctx.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.ctx.providerError"))}</p>}
+      {info.isError && <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.ctx.providerError"))}</p>}
 
       {details && (
         <>
@@ -842,6 +849,7 @@ function CtxOrderPane({
               <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="ctx" order={orderId} />}
           {!inGraceWindow && (details.order.invoice !== null || details.order.request !== null) && isExpiredUnpaid && (
             <OrderNextStep merchantKey={matchedMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -929,7 +937,7 @@ function BitrefillOrderPane({
   const openClaim = (cardIndex: number, host: string) => {
     setClaimError(null);
     void b.bitrefillGiftCardOpenClaim(walletId, orderId, cardIndex, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.bitrefill.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.bitrefill.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -1025,6 +1033,7 @@ function BitrefillOrderPane({
         title={title}
         cents={cents}
         currency={currency}
+        country={details?.order.country ?? null}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -1034,7 +1043,7 @@ function BitrefillOrderPane({
         <LoadingState testId="bitrefill-order-loading" text={t("giftCards.bitrefill.loadingOrder")} />
       )}
       {info.isError && (
-        <p className="form-problem" role="alert">{problem(info.error, t("giftCards.bitrefill.providerError"))}</p>
+        <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.bitrefill.providerError"))}</p>
       )}
 
       {details && (
@@ -1081,6 +1090,7 @@ function BitrefillOrderPane({
               <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="bitrefill" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && (
             <OrderNextStep merchantKey={exactMerchant?.key} label={t("giftCards.buyAgain")} onBuyAgain={onBuyAgain} onOtherStore={onOtherStore} />
           )}
@@ -1243,7 +1253,7 @@ function CardsRelayOrderPane({
   const openClaim = (card: number, host: string) => {
     setClaimError(null);
     void b.cardsrelayGiftCardOpenClaim(walletId, orderId, card, host)
-      .catch((e: unknown) => setClaimError(problem(e, t("giftCards.cardsrelay.providerError"))));
+      .catch((e: unknown) => setClaimError(orderMessage(e, t("giftCards.cardsrelay.providerError"))));
   };
   const paidWarning =
     inGraceWindow ||
@@ -1285,7 +1295,9 @@ function CardsRelayOrderPane({
   const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
   const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
   const cents = details ? details.order.cents : preview?.cents ?? null;
-  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
+  const merchantId = details?.order.merchantId;
+  const matchedMerchant =
+    merchants.find((m) => m.cardsrelayOffers.some((o) => o.id === merchantId)) ?? (displayRawName ? findMerchantForOrder(displayRawName, merchants) : null);
   const delayed = matchedMerchant?.cardsrelayOffers.some((o) => o.delayed) ?? false;
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
@@ -1337,6 +1349,7 @@ function CardsRelayOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country={details?.order.country ?? null}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -1345,7 +1358,7 @@ function CardsRelayOrderPane({
       {((info.isPending && !details) || info.isPlaceholderData) && (
         <LoadingState testId="cardsrelay-order-loading" text={t("giftCards.cardsrelay.loadingOrder")} />
       )}
-      {info.isError && <p className="form-problem" role="alert">{problem(info.error, t("giftCards.cardsrelay.providerError"))}</p>}
+      {info.isError && <p className="form-problem" role="alert">{orderMessage(info.error, t("giftCards.cardsrelay.providerError"))}</p>}
 
       {details && (
         <>
@@ -1405,6 +1418,7 @@ function CardsRelayOrderPane({
               )}
             </div>
           )}
+          {(isExpiredUnpaid || isSafeOneClick()) && <MovedNote walletId={walletId} provider="cardsrelay" order={orderId} />}
           {!inGraceWindow && details.order.invoice !== null && isExpiredUnpaid && matchedMerchant && (
             <DashButton variant="tintedBlue" size="small" className="gift-cta-full" onClick={() => onBuyAgain(matchedMerchant.key)}>
               {t("giftCards.buyAgain")}

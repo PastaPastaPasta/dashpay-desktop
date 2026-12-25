@@ -4,10 +4,11 @@ import { createRoot } from "react-dom/client";
 import { afterEach, beforeEach, expect, it, vi } from "vitest";
 import type { Backend } from "../../api/backend";
 import type { NetworkInfo, TxEstimate, Utxo } from "../../api/generated/types";
+import { resetWalletGate } from "../../api/lockGate";
 import { BackendContext } from "../../api/queries";
 import { WALLET_A } from "../../onboarding/testWorld";
 import { resetShielded } from "../../shielded/flow";
-import { FEE_ROOM } from "../giftCards/funding";
+import { FEE_ROOM, resetFunding, useShieldedFunding, type FundedEstimate } from "../giftCards/funding";
 import { useChosenFunds } from "./payFunds";
 import { asideCovers, resetAsides } from "./shieldedAlone";
 import type { DraftApi, DraftSpec } from "./useDraft";
@@ -42,6 +43,7 @@ function world() {
 let root: ReturnType<typeof createRoot> | null = null;
 let client: QueryClient;
 beforeEach(() => {
+  resetWalletGate(false);
   vi.stubGlobal("window", { HTMLIFrameElement: class {} });
   vi.stubGlobal("IS_REACT_ACT_ENVIRONMENT", true);
   client = new QueryClient();
@@ -51,7 +53,9 @@ afterEach(async () => {
   root = null;
   client.clear();
   resetAsides();
+  resetFunding();
   resetShielded();
+  resetWalletGate(false);
   vi.unstubAllGlobals();
 });
 
@@ -107,4 +111,154 @@ it("a payment refused while it waits says why in a payment's words", async () =>
     return own;
   };
   await expect(closedWhileWaiting(async () => Promise.reject(new Error("unused")), estimate)).rejects.toMatchObject({ text: "A payment for this request was already started from this wallet. Check Activity." });
+});
+
+/** A payment of `choice` waiting for its Dash, on a page that shows. */
+async function waiting(choice: "shielded" | "auto", base: Partial<DraftApi> = {}) {
+  const w = world();
+  let draft!: DraftApi;
+  const made = { estimate: async () => own, broadcast: async () => ({ txid: "cd".repeat(32) }), spendOnly: vi.fn(async () => undefined), ...base } as unknown as DraftApi;
+  function Page() {
+    draft = useChosenFunds(WALLET_A, made, network, 0, "Dash moved.", choice);
+    return null;
+  }
+  const noop = () => {};
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+  await act(async () => root!.render(createElement(QueryClientProvider, { client }, createElement(BackendContext, { value: w.b }, createElement(Page)))));
+  return { w, draft: () => draft, made };
+}
+
+it("a lock ends a payment that waits for its Dash, though the wallet is unlocked before the next read", async () => {
+  vi.useFakeTimers();
+  try {
+    const { w, draft, made } = await waiting("shielded");
+    const funding = draft().funding!(await draft().estimate(SPEC), SPEC)!;
+    const running = funding.run("grant");
+    const ended = expect(running).rejects.toMatchObject({ text: "Dash moved.", moved: true });
+    await vi.advanceTimersByTimeAsync(10);
+    expect(asideCovers(WALLET_A, AMOUNT)).toBe(false);
+    resetWalletGate(true);
+    resetWalletGate(false);
+    expect(asideCovers(WALLET_A, AMOUNT)).toBe(true);
+    w.land();
+    await vi.advanceTimersByTimeAsync(3_000);
+    await ended;
+    expect(made.spendOnly).not.toHaveBeenCalled();
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("a draft that ended for good ends the payment that waits with it", async () => {
+  vi.useFakeTimers();
+  try {
+    let ended = false;
+    const { draft } = await waiting("shielded", { ended: () => ended });
+    const running = draft().funding!(await draft().estimate(SPEC), SPEC)!.run("grant");
+    const refused = expect(running).rejects.toMatchObject({ moved: true });
+    await vi.advanceTimersByTimeAsync(10);
+    ended = true;
+    expect(asideCovers(WALLET_A, AMOUNT)).toBe(true);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await refused;
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+/** A payment of 1.5 DASH from both balances: 1 in the Dash wallet, 1.25 in Shielded. */
+async function fromBoth(move?: () => Promise<unknown>) {
+  const spec = { ...SPEC, recipient: { address: "yMerchant", amount: 150_000_000, subtractFeeFromAmount: false, label: null, message: null } } as DraftSpec;
+  const short = { code: "send.amount_exceeds_balance", message: "short", data: { kind: "duffs", needed: null, available: 100_000_000 } };
+  const estimate = vi.fn(async (): Promise<TxEstimate> => Promise.reject(short));
+  const { draft, w } = await waiting("auto", { estimate });
+  const answered = await w.b.shieldedMove(WALLET_A, "core", "1", "g", false);
+  const shieldedMove = vi.fn(move ?? (async () => answered));
+  Object.assign(w.b, {
+    shieldedMove,
+    shieldedMoveQuote: async (_w: string, _to: string, credits: string) => {
+      if (BigInt(credits) > 100_000_000_000n) throw { code: "shielded.insufficient_funds", message: "", data: null };
+      return { credits, feeCredits: "275000000", totalCredits: String(BigInt(credits) + 275_000_000n), expectedDuffs: Number(BigInt(credits) / 1000n), grant: { maxDuffs: 0, maxCredits: credits }, transitions: 1 };
+    },
+    coinjoinStatus: async () => ({ balances: { fullyMixed: 0 } }),
+  });
+  const pay = async () => draft().funding!(await draft().estimate(spec), spec)!.run("grant");
+  return { spec, estimate, shieldedMove, answered, draft, pay };
+}
+
+it("a payment both balances make is ended by a lock too, and never estimated on another draft after it", async () => {
+  vi.useFakeTimers();
+  try {
+    const { estimate, pay } = await fromBoth();
+    const refused = expect(pay()).rejects.toMatchObject({ text: "Dash moved.", moved: true });
+    await vi.advanceTimersByTimeAsync(10);
+    const asked = estimate.mock.calls.length;
+    resetWalletGate(true);
+    resetWalletGate(false);
+    await vi.advanceTimersByTimeAsync(3_000);
+    await refused;
+    expect(estimate).toHaveBeenCalledTimes(asked);
+  } finally {
+    vi.useRealTimers();
+  }
+});
+
+it("one a lock cut while its Dash was still moving: no other moves until that answered, and the next one counts on it", async () => {
+  let answer!: (o: unknown) => void;
+  const { spec, shieldedMove, answered, draft, pay } = await fromBoth(() => new Promise((done) => (answer = done)));
+  const paying = pay();
+  const refused = expect(paying).rejects.toMatchObject({ text: "Dash moved.", moved: true });
+  await vi.waitFor(() => expect(shieldedMove).toHaveBeenCalled());
+  resetWalletGate(true);
+  resetWalletGate(false);
+  await expect(draft().estimate(spec)).rejects.toMatchObject({ text: "Dash moved.", moved: true });
+  answer(answered);
+  await refused;
+  expect((await draft().estimate(spec) as FundedEstimate).fundedBy).toMatchObject({ credits: null });
+  expect(shieldedMove).toHaveBeenCalledTimes(1);
+});
+
+it("one the Dash wallet could pay by itself says nothing of Dash that moved", async () => {
+  const { spec, estimate, shieldedMove, draft } = await fromBoth();
+  const funding = draft().funding!(await draft().estimate(spec), spec)!;
+  estimate.mockImplementation(async () => {
+    resetWalletGate(true);
+    return own;
+  });
+  await expect(funding.run("grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(shieldedMove).not.toHaveBeenCalled();
+});
+
+it("one cut while the Dash wallet is still asked whether it is short moves nothing", async () => {
+  const { spec, estimate, shieldedMove, draft } = await fromBoth();
+  const funding = draft().funding!(await draft().estimate(spec), spec)!;
+  const refuse = estimate.getMockImplementation()!;
+  estimate.mockImplementation(async () => {
+    resetWalletGate(true);
+    return refuse();
+  });
+  await expect(funding.run("grant")).rejects.toMatchObject({ code: "send.cancelled" });
+  expect(shieldedMove).not.toHaveBeenCalled();
+});
+
+it.each([[{ giftOrder: true }, "Check the order before you pay again."], [{ giftOrderId: "order-1" }, "Check the order before you pay again."], [{}, "Dash moved."]])("a payment for %o refused while it waits for its Dash ends with: %s", async (order, end) => {
+  const w = world();
+  const short = { code: "send.amount_exceeds_balance", message: "", data: { kind: "duffs", needed: null, available: 0 } };
+  let asked = 0;
+  // Short at the review and as the payment starts; the order's refusal once its Dash moved.
+  const estimate = async (): Promise<TxEstimate> => Promise.reject(++asked <= 2 ? short : { code: "invalid_argument", message: "This order is no longer awaiting payment.", data: null });
+  const base = { ...order, estimate } as unknown as DraftApi;
+  let draft!: DraftApi;
+  function Page() {
+    draft = useShieldedFunding(WALLET_A, base, network, 0, { moved: "Dash moved." });
+    return null;
+  }
+  const noop = () => {};
+  const doc = { addEventListener: noop, removeEventListener: noop };
+  root = createRoot({ nodeType: 1, tagName: "DIV", textContent: "", ownerDocument: doc, addEventListener: noop, removeEventListener: noop } as unknown as Element);
+  await act(async () => root!.render(createElement(QueryClientProvider, { client }, createElement(BackendContext, { value: w.b }, createElement(Page)))));
+  const funding = draft.funding!(await draft.estimate(SPEC), SPEC)!;
+  await expect(funding.run("grant")).rejects.toMatchObject({ text: expect.stringMatching(new RegExp(`${end}$`)), moved: true });
+  expect(asked).toBe(3);
 });

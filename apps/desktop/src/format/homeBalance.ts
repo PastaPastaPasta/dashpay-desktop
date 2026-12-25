@@ -29,7 +29,7 @@ export interface HomeBalance {
 
 export const known = (r: PoolReading): r is number => typeof r === "number";
 
-export const HERO_SYNC = messageTable("home.sync", ["syncing", "stopped", "notStarted", "unreadable", "unknownSyncing", "unknownNotSynced", "offline"] as const);
+export const HERO_SYNC = messageTable("home.sync", ["syncing", "checking", "stopped", "notStarted", "unreadable", "unknownSyncing", "unknownNotSynced", "offline"] as const);
 
 /** How long, from this wallet's Home mounting, its first scan-height read may be out before the
  * hero says the balance may change. */
@@ -57,6 +57,8 @@ export interface HeroReading {
   readFailed: boolean;
   /** The device is offline, or SPV has had no peer for a while. */
   offline?: boolean;
+  /** The start reads through the stored blocks. */
+  checking?: boolean;
 }
 
 /** How long Home's total waits, per wallet and run, for its first reading of what is on its way between
@@ -96,6 +98,7 @@ export interface HeroSync {
   /** The first read or a new block: say nothing yet. */
   quiet: boolean;
   offline?: boolean;
+  checking?: boolean;
 }
 
 const knownTip = (tip: number | null): number | null => (tip !== null && tip > 0 ? tip : null);
@@ -145,7 +148,7 @@ export function heroQuietEnds(w: HeroWatch, r: HeroReading): number | null {
 }
 
 export function heroSync(w: HeroWatch, r: HeroReading, now: number = Date.now()): HeroSync {
-  return { arrival: r.arrival, running: r.running, readFailed: r.readFailed, atTip: atTip(r), quiet: heroQuiet(w, r, now), offline: !!r.offline };
+  return { arrival: r.arrival, running: r.running, readFailed: r.readFailed, atTip: atTip(r), quiet: heroQuiet(w, r, now), offline: !!r.offline, checking: !!r.checking };
 }
 
 /** What a screen reader hears after a figure that is not final: the hero line's words where it names
@@ -159,6 +162,7 @@ export function syncMark(line: string, ownSync = false): string {
  * A failed read says so before anything else. */
 export function heroSyncLine(balances: Balances | null, s: HeroSync): string {
   if (s.offline) return HERO_SYNC.offline;
+  if (s.checking) return HERO_SYNC.checking;
   if (balances === null) {
     if (!s.readFailed && (s.quiet || s.arrival === "settled")) return "";
     return s.running ? HERO_SYNC.unknownSyncing : HERO_SYNC.unknownNotSynced;

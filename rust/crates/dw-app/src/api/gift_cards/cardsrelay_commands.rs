@@ -13,12 +13,12 @@ use dw_engine::{AddressChain, AddressFilter, DashNetwork, NetworkSession, Wallet
 use dw_vault::{CREDITS_PER_DUFF, LockState};
 use zeroize::Zeroizing;
 
-use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, OrderResponse, TokenPair};
+use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, NOT_OFFERED, OrderResponse, TokenPair};
 use super::store::{AccessToken, WalletStore};
 use super::{
-    CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayNetwork, CardsRelayOrder,
-    CardsRelayOrderDetails, CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, GiftInvoice,
-    checked_id, claim_url, fail, logo_cache_dir, now, refuse_if_paid,
+    CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayNetwork, CardsRelayOrder, CardsRelayOrderDetails,
+    CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, CardsRelaySaving, GiftInvoice, checked_id, claim_url,
+    fail, logo_cache_dir, now, refuse_if_paid,
 };
 use crate::error::AppError;
 use crate::settings;
@@ -119,13 +119,13 @@ struct StoredSession {
 }
 
 const PRICE_CHANGED: &str = "CardsRelay changed this order's price.";
+const CARD_PRICE_CHANGED: &str = "CardsRelay changed this card's price. Check the new one and try again.";
 
 #[derive(Clone, serde::Serialize, serde::Deserialize)]
 pub(super) struct StoredOrder {
     pub view: CardsRelayOrder,
     pub email: String,
-    /// The most the order may cost, in US cents: the card's value, or what
-    /// the listing asks where it sells above it.
+    /// The most the order may cost, in US cents: the price the user was shown.
     #[serde(default)]
     pub limit_cents: Option<u32>,
 }
@@ -592,6 +592,7 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
     let entries = client.catalog().await.map_err(CrError::into_app)?;
     check_cardsrelay_enabled(state, &session)?;
     let mut sources = std::collections::HashMap::new();
+    let mut notes = std::collections::HashMap::new();
     let mut merchants = Vec::new();
     for entry in entries
         .iter()
@@ -601,6 +602,13 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
         if let Some(url) = logo.clone() {
             sources.insert(entry.id.clone(), url);
         }
+        let works_in = entry.countries();
+        let said = CatalogNotes {
+            countries: works_in.clone(),
+            terms: entry.terms(),
+            instructions: entry.instructions(),
+        };
+        notes.insert(entry.id.clone(), said);
         merchants.push(CardsRelayMerchant {
             id: entry.id.clone(),
             name: entry.name.trim().to_owned(),
@@ -609,13 +617,45 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             max: None,
             whole_dollars_only: false,
             discount_bps: entry.savings_percentage.map_or(0, clamp_bps),
+            savings: Vec::new(),
             has_logo: logo.is_some(),
             delayed: entry.delayed(),
             range: entry.mode.as_deref().is_some_and(|m| m.eq_ignore_ascii_case("range")),
+            countries: works_in,
+            terms: None,
+            instructions: None,
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
+    let mut known = state.gift_cards.cardsrelay_notes.lock().unwrap_or_else(|p| p.into_inner());
+    known.insert(session.network().clone(), notes);
     Ok(merchants)
+}
+
+/// What the catalogue says of a listing beyond its savings.
+#[derive(Clone, Default)]
+pub(super) struct CatalogNotes {
+    countries: Vec<String>,
+    terms: Option<String>,
+    instructions: Option<String>,
+}
+
+fn notes_of(state: &AppState, network: &DashNetwork, merchant_id: &str) -> Option<CatalogNotes> {
+    let notes = state.gift_cards.cardsrelay_notes.lock().unwrap_or_else(|p| p.into_inner());
+    notes.get(network)?.get(merchant_id).cloned()
+}
+
+/// The one country a listing works in, or `GLOBAL`; `None` when the
+/// catalogue wasn't read or names no single one.
+fn country_of(state: &AppState, network: &DashNetwork, merchant_id: &str) -> Option<String> {
+    let countries = notes_of(state, network, merchant_id)?.countries;
+    if countries.iter().any(|c| c == cardsrelay::GLOBAL) {
+        return Some(cardsrelay::GLOBAL.to_owned());
+    }
+    match countries.as_slice() {
+        [only] => Some(only.clone()),
+        _ => None,
+    }
 }
 
 fn clamp_bps(bps: i64) -> i32 {
@@ -635,8 +675,8 @@ pub(super) async fn cardsrelay_logo(state: &AppState, merchant_id: String) -> Re
         .await)
 }
 
-/// A merchant's live amounts: in-stock fixed values, or a range, with the
-/// lowest saving CardsRelay quotes for them so it is never overstated.
+/// A merchant's live amounts: in-stock fixed values, or a range, with what
+/// CardsRelay saves on each.
 pub(super) async fn cardsrelay_merchant(
     state: &AppState,
     merchant_id: String,
@@ -650,7 +690,8 @@ pub(super) async fn cardsrelay_merchant(
     if !details.enabled {
         return Err(fail("This CardsRelay merchant is currently unavailable."));
     }
-    Ok(merchant_of(&details, checked_name(&name)?))
+    let CatalogNotes { countries, terms, instructions } = notes_of(state, session.network(), &merchant_id).unwrap_or_default();
+    Ok(CardsRelayMerchant { countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
 }
 
 pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -> CardsRelayMerchant {
@@ -660,21 +701,14 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         .iter()
         .filter_map(|d| cardsrelay::fiat_cents(d).filter(|c| *c > 0).map(|c| (d.clone(), c)))
         .collect();
-    let (values, min, max, bps) = if range {
+    let (values, min, max, savings) = if range {
         let bounds = (amounts.first().map(|a| a.1), amounts.get(1).map(|a| a.1));
         match bounds {
             (Some(lo), Some(hi)) if lo <= hi && lo <= cardsrelay::MAX_CENTS => {
                 let hi = hi.min(cardsrelay::MAX_CENTS);
-                let bps = details
-                    .savings_by_range
-                    .iter()
-                    .map(|band| band.bps)
-                    .min()
-                    .or(details.savings_percentage)
-                    .unwrap_or(0);
-                (Vec::new(), Some(lo), Some(hi), bps)
+                (Vec::new(), Some(lo), Some(hi), savings_in(details, lo, hi))
             }
-            _ => (Vec::new(), None, None, 0),
+            _ => (Vec::new(), None, None, Vec::new()),
         }
     } else {
         let mut savings: std::collections::HashMap<u32, i64> = std::collections::HashMap::new();
@@ -684,8 +718,7 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
                 *lowest = (*lowest).min(*saving);
             }
         }
-        let mut values = Vec::new();
-        let mut bps: Option<i64> = None;
+        let mut values = std::collections::BTreeMap::new();
         for (raw, cents) in &amounts {
             if *cents > cardsrelay::MAX_CENTS || details.stock.get(raw).copied().unwrap_or(0) == 0 {
                 continue;
@@ -693,12 +726,13 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
             let Some(&saving) = savings.get(cents) else {
                 continue;
             };
-            values.push(*cents);
-            bps = Some(bps.map_or(saving, |b| b.min(saving)));
+            values.insert(*cents, saving);
         }
-        values.sort_unstable();
-        values.dedup();
-        (values, None, None, bps.unwrap_or(0))
+        let savings = values
+            .iter()
+            .map(|(&cents, &bps)| CardsRelaySaving { min: cents, max: cents, discount_bps: clamp_bps(bps) })
+            .collect();
+        (values.into_keys().collect(), None, None, savings)
     };
     CardsRelayMerchant {
         id: details.id.clone(),
@@ -707,18 +741,46 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         min,
         max,
         whole_dollars_only: false,
-        discount_bps: clamp_bps(bps),
+        discount_bps: savings.iter().map(|s| s.discount_bps).min().unwrap_or(0),
+        savings,
         has_logo: false,
         delayed: false,
         range,
+        countries: Vec::new(),
+        terms: None,
+        instructions: None,
     }
 }
 
-/// The most a `cents` card may cost: its value, or the listing's price where
-/// that is higher.
-fn price_limit(cents: u32, discount_bps: i32) -> u32 {
-    let listed = (i64::from(cents) * (10_000 - i64::from(discount_bps)) + 9_999) / 10_000;
-    u32::try_from(listed).unwrap_or(cents).max(cents)
+/// What each amount of a range from `lo` to `hi` saves. An amount that two
+/// bands name takes the lower saving, and one that none names the lowest of
+/// all, so a saving is never overstated.
+fn savings_in(details: &cardsrelay::MerchantDetails, lo: u32, hi: u32) -> Vec<CardsRelaySaving> {
+    let bands: Vec<(u32, u32, i64)> = (details.savings_by_range.iter())
+        .filter_map(|b| b.cents().map(|(min, max)| (min, max, b.bps)))
+        .collect();
+    let lowest = (details.savings_by_range.iter().map(|b| b.bps).min())
+        .or(details.savings_percentage)
+        .unwrap_or(0);
+    let mut starts: Vec<u32> = bands
+        .iter()
+        .flat_map(|&(min, max, _)| [min, max, max + 1])
+        .filter(|&at| at > lo && at <= hi)
+        .chain([lo])
+        .collect();
+    starts.sort_unstable();
+    starts.dedup();
+    let mut savings: Vec<CardsRelaySaving> = Vec::new();
+    for (i, &min) in starts.iter().enumerate() {
+        let max = starts.get(i + 1).map_or(hi, |next| next - 1);
+        let bps = (bands.iter().filter(|b| b.0 <= min && max <= b.1).map(|b| b.2).min()).unwrap_or(lowest);
+        let discount_bps = clamp_bps(bps);
+        match savings.last_mut() {
+            Some(last) if last.discount_bps == discount_bps => last.max = max,
+            _ => savings.push(CardsRelaySaving { min, max, discount_bps }),
+        }
+    }
+    savings
 }
 
 /// What the address book calls the address [`shielded_refund_address`] issued.
@@ -749,9 +811,16 @@ async fn shielded_refund_address(context: &CardsRelayContext<'_>) -> Result<Opti
     }
 }
 
-/// Places an order for one card and keeps it in the wallet, unless it costs
-/// more than the listing says. Every refund of the order goes to this wallet:
-/// to its current receiving address, or for a shielded order to
+/// What a `cents` card costs at `discount_bps`, rounded up.
+fn price_at(cents: u32, discount_bps: i32) -> u32 {
+    let price = (i64::from(cents) * (10_000 - i64::from(discount_bps)) + 9_999) / 10_000;
+    u32::try_from(price).unwrap_or(cents)
+}
+
+/// Places an order for one card and keeps it in the wallet, unless the
+/// listing now saves less than the `discount_bps` the user was shown, or the
+/// order costs more than that or gives neither its price nor that saving. Every refund of the order goes to this
+/// wallet: to its current receiving address, or for a shielded order to
 /// [`shielded_refund_address`]. An order that has none, or that CardsRelay
 /// takes no shielded payment for, is placed as a Core one, and says so. A lost answer or a busy server is
 /// retried with the same idempotency key, so CardsRelay never creates a
@@ -762,17 +831,26 @@ pub(super) async fn cardsrelay_purchase(
     merchant_id: String,
     merchant_name: String,
     cents: u32,
+    discount_bps: i32,
     network: CardsRelayNetwork,
 ) -> Result<CardsRelayOrder, AppError> {
     checked_id(&merchant_id)?;
     let merchant_name = checked_name(&merchant_name)?;
-    if cents == 0 || cents > cardsrelay::MAX_CENTS {
+    if cents == 0 || cents > cardsrelay::MAX_CENTS || clamp_bps(discount_bps.into()) != discount_bps {
         return Err(fail("Choose a valid gift card amount."));
     }
     let context = CardsRelayContext::open(state, wallet_id).await?;
     let email = context.signed_in_session().await?.email;
     let listing = context.client.merchant(&merchant_id).await.map_err(CrError::into_app)?;
-    let limit_cents = price_limit(cents, merchant_of(&listing, merchant_name.clone()).discount_bps);
+    let listed = merchant_of(&listing, merchant_name.clone());
+    let saving = listed.savings.iter().find(|s| (s.min..=s.max).contains(&cents));
+    let Some(saving) = saving.map(|s| s.discount_bps) else {
+        return Err(fail(NOT_OFFERED));
+    };
+    if saving < discount_bps {
+        return Err(fail(CARD_PRICE_CHANGED));
+    }
+    let limit_cents = price_at(cents, discount_bps).min(price_at(cents, saving).max(cents));
     let own = match network {
         CardsRelayNetwork::Core => None,
         CardsRelayNetwork::Shielded => shielded_refund_address(&context).await?,
@@ -823,9 +901,11 @@ pub(super) async fn cardsrelay_purchase(
             .is_none_or(|c| !c.eq_ignore_ascii_case("USD"))
         || created.refund_address.as_deref() != Some(refund_address.as_str())
         || !created.is_on(network)
-        || !created.costs_at_most(limit_cents)
     {
         return Err(fail("CardsRelay returned an order that differs from the one asked for."));
+    }
+    if !created.costs_at_most(limit_cents) || !(created.states_price() || created.savings >= Some(discount_bps.into())) {
+        return Err(fail(CARD_PRICE_CHANGED));
     }
     let chain = context.session.network().core_network();
     let invoice = created
@@ -857,6 +937,7 @@ pub(super) async fn cardsrelay_purchase(
         txid: None,
         payment_unknown: false,
         refund_address: Some(refund_address),
+        country: country_of(state, context.session.network(), &merchant_id),
         created_at,
         expires_at: created_at.saturating_add(window),
     };
@@ -1153,7 +1234,7 @@ pub(super) async fn cardsrelay_pay_shielded(
         .filter(|_| stored.view.network == CardsRelayNetwork::Shielded)
         .ok_or_else(|| fail("The CardsRelay invoice is unavailable or has expired."))?;
     if invoice != *reviewed {
-        return Err(fail("The CardsRelay invoice changed. Review the payment again."));
+        return Err(fail("The CardsRelay invoice changed. Get a new quote before paying."));
     }
     if context.session.invoice_payment(key).await?.is_some() {
         return Err(fail("A payment was already started for this CardsRelay order."));

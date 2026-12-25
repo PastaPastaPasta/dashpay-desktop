@@ -8,10 +8,7 @@ import { checkArea, PSEUDO } from "./pseudo";
 // and sheet. The history rows themselves are Activity's and stay out of these roots.
 
 /** Formatted Dash amounts ("0.50 tDASH", "30.19698287", "#.##"), and the sync line's empty state. */
-const DATA = [/^[+\u2212-]?[\p{Nd}.,٫٬\s•*#]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
-
-/** Engine text, not translated in 1.0 (`errorMessage`): the failed read's message. */
-const ENGINE = [/^fixture: /];
+const DATA = [/^\u2066?[+\u2212-]?[\p{Nd}.,٫٬\s•*#<\u2060\u2069]+( (t?DASH|mDASH|μDASH|duffs))?$/u, /^[—…]$/, /^[0-9a-f]+…[0-9a-f]+$/];
 
 const BAND = ["hero-band"];
 const HISTORY = ["history-header"];
@@ -101,7 +98,7 @@ export const STATES: Record<string, State> = {
   unavailable: { scenario: "funded", extra: "&fail=balance:none", roots: BAND, go: (page) => expect(page.getByTestId("hero-amount")).toHaveClass(/hero-unknown/) },
   "pool-failed": { scenario: "funded", extra: "&fail=platform_addresses:none", roots: BAND, go: (page) => expect(page.getByTestId("breakdown-platform")).toContainText("—") },
   "pool-loading": { scenario: "funded", extra: "&hold=shielded_status", roots: BAND, go: (page) => expect(page.getByTestId("breakdown-shielded")).toContainText("…") },
-  "history-failed": { scenario: "funded", extra: "&fail=history_page:none", roots: [...HISTORY, "history-error"], data: ENGINE, go: (page) => page.getByTestId("history-error").waitFor() },
+  "history-failed": { scenario: "funded", extra: "&fail=history_page:none", roots: [...HISTORY, "history-error"], go: (page) => page.getByTestId("history-error").waitFor() },
   "history-loading": { scenario: "funded", extra: "&hold=history_page", roots: [...HISTORY, "history-loading"], go: (page) => page.getByTestId("history-loading").waitFor() },
   advisory: { scenario: "protocol-upgraded", roots: ["protocol-advisory-banner"], go: (page) => page.getByTestId("protocol-advisory-banner").waitFor() },
   "advisory-open-failed": {

@@ -7,7 +7,7 @@
 // backup's crypto (the passphrase that wrapped it is kept in the clear), and the leases of a
 // closed or removed wallet, which the engine revokes.
 
-import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
+import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary, CoreExportWarningName, CoreImportReport, FilePurpose, HardwareReason, ImportOptions, UiSettings, WalletFileInfo } from "../api/generated/types";
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
@@ -96,6 +96,7 @@ export const FIXTURE_FILES = {
   /** Legacy wallet.dat files the import reads and refuses on purpose (#81 item 1). */
   walletDatTooLarge: "/home/user/Documents/core-mixing-for-years.dat",
   walletDatTwoAccounts: "/home/user/Documents/core-two-accounts.dat",
+  walletDatNonHd: "/home/user/Documents/core-non-hd.dat",
   psbt: "/home/user/Documents/unsigned-payment.psbt",
   unknown: "/home/user/Documents/shopping-list.txt",
   mainnetDump: "/home/user/Documents/mainnet-dumpwallet.txt",
@@ -112,7 +113,7 @@ export interface FixtureFile {
   wallets?: { walletId: string; name: string; phrase: string | null }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
-  refusal?: "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account";
+  refusal?: "compat.not_flushed" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
   /** What a Dash Core import reports for it. */
   report?: Pick<CoreImportReport, "labelsImported" | "labelsNotImported" | "keysNotImported" | "scriptsNotImported">;
 }
@@ -121,6 +122,9 @@ export interface SettingsWorld {
   trezorPairedAt?: number;
   /** A Model One that asks the computer for its PIN or passphrase (trezor.ts). */
   trezor?: FixtureTrezor;
+  /** The path of the account the Trezor just confirmed, and of each one added. */
+  trezorPairedPath?: string;
+  trezorPaths?: Record<string, string | null>;
   /** `open_backup_directory` calls the fixture took (it opens nothing). */
   foldersOpened?: number;
   /** No automatic backup has created the backup folder yet (a pruned last backup leaves it). */
@@ -196,6 +200,7 @@ export function newSettingsWorld(): SettingsWorld {
       },
       [FIXTURE_FILES.walletDatTooLarge]: { info: { kind: "walletDatBdb", encrypted: true }, refusal: "compat.wallet_too_large" },
       [FIXTURE_FILES.walletDatTwoAccounts]: { info: { kind: "walletDatBdb", encrypted: false }, refusal: "compat.extra_hd_account" },
+      [FIXTURE_FILES.walletDatNonHd]: { info: { kind: "walletDatBdb", encrypted: false }, refusal: "compat.no_hd_chain" },
       [FIXTURE_FILES.psbt]: { info: { kind: "psbt" } },
       [FIXTURE_FILES.unknown]: { info: { kind: "unknown" } },
     },
@@ -272,7 +277,8 @@ function fakeKey(prefix: string, seed: string): string {
   );
 }
 
-export const fixtureTrezorXpub = () => fakeKey("tpub", "device");
+const FIRST_TREZOR_PATH = "m/44'/1'/0'";
+export const fixtureTrezorXpub = (path = FIRST_TREZOR_PATH) => fakeKey("tpub", path === FIRST_TREZOR_PATH ? "device" : `device ${path}`);
 
 export interface SettingsDeps {
   wallet(w: World, walletId: string): FixtureWallet;
@@ -291,7 +297,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     if (w.lock.state === "unlockedMixingOnly") throw fail("vault.mixing_only", "vault unlocked for mixing only");
   };
   /** Registers a wallet an import or a restore made, its secrets in the vault. */
-  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false) => {
+  const register = (ctx: Ctx, walletId: string, name: string | null, phrase: string | null, trezor = false, hasMnemonic = true) => {
     const { world } = ctx;
     if (world.wallets.some((x) => x.summary.walletId === walletId)) throw fail("wallet_already_exists", "wallet already exists");
     const w = emptyWallet(walletId, name ?? `Wallet ${world.wallets.length + 1}`, name);
@@ -302,6 +308,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       account.startup = { ...account.startup, startup: "notRun", readOnly: true, finishedAt: null };
       (world.dashpayOf ??= {})[walletId] = account;
     } else {
+      w.summary = { ...w.summary, hasMnemonic };
       world.phrases[walletId] = phrase;
       world.lock = { ...world.lock, walletsWithSecrets: [...new Set([...world.lock.walletsWithSecrets, walletId])].sort() };
     }
@@ -340,7 +347,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
   const coreImport = (ctx: Ctx, path: string, options: ImportOptions, f: FixtureFile | null): CoreImportReport => {
     needKey(ctx.world);
     const name = checkName(options.name);
-    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`);
+    const walletId = register(ctx, walletIdOf(`core-import ${path}`), name, `core import of ${path}`, false, !!f && (!("hasMnemonic" in f.info) || f.info.hasMnemonic));
     return { walletId, labelsImported: 0, labelsNotImported: 0, keysNotImported: 0, scriptsNotImported: 0, ...f?.report, coreCompatSeed: true };
   };
   const warnings = (w: World, walletId: string): CoreExportWarningName[] =>
@@ -375,6 +382,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
           loadOnStartup: !world.settings.notAtStartup.includes(s.walletId),
           watchOnly: s.watchOnly,
           trezor: s.trezor,
+          trezorPath: s.trezor ? (s.walletId in (world.settings.trezorPaths ?? {}) ? world.settings.trezorPaths![s.walletId] : FIRST_TREZOR_PATH) : null,
         };
       }),
     load_wallet: ({ walletId }, ctx) => {
@@ -442,22 +450,33 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       ctx.emit({ kind: "walletRemoved", network: network(world), walletId });
       return null;
     },
-    trezor_account: (_, { world }) => {
+    trezor_account: ({ path }, { world }) => {
+      const at = path ?? FIRST_TREZOR_PATH;
+      const refuse = (reason: HardwareReason) => fail("hardware", reason, { kind: "hardware", reason });
+      if (!/^m(\/\d{1,10}'?){1,6}$/.test(at) || at.split("/").some((step) => parseInt(step, 10) >= 2 ** 31)) throw refuse("invalidPath");
+      const standard = /^m\/44'\/1'\/(\d+)'$/.exec(at);
+      const prompts = world.settings.trezor?.prompts === true;
+      if (!standard || Number(standard[1]) > 100) {
+        if (!prompts) throw refuse("forbiddenPath");
+      } else if (prompts) throw refuse("safety");
       world.settings.trezorPairedAt = Date.now();
-      return { xpub: fixtureTrezorXpub(), firstAddress: fixtureTrezorAddress() };
+      world.settings.trezorPairedPath = at;
+      return { xpub: fixtureTrezorXpub(at), firstAddress: fixtureTrezorAddress() };
     },
     import_trezor_account: ({ xpub }, ctx) => {
       const paired = ctx.world.settings.trezorPairedAt;
       delete ctx.world.settings.trezorPairedAt;
       if (paired === undefined || Date.now() - paired >= 600_000) throw fail("hardware", "pairing expired", { kind: "hardware", reason: "pairingExpired" });
-      if (xpub !== fixtureTrezorXpub()) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
+      const path = ctx.world.settings.trezorPairedPath ?? FIRST_TREZOR_PATH;
+      if (xpub !== fixtureTrezorXpub(path)) throw fail("hardware", "wrong account", { kind: "hardware", reason: "mismatch" });
       const id = walletIdOf(`xpub ${xpub}`);
       const existing = ctx.world.wallets.find((w) => w.summary.walletId === id);
-      if (existing?.summary.watchOnly && !ctx.world.settings.closed.includes(id)) {
-        existing.summary.trezor = true;
-        return id;
-      }
-      return register(ctx, id, null, null, true);
+      // As the engine: a watch-only wallet of a later account is not paired in place.
+      const inPlace = existing?.summary.trezor || path.endsWith("/0'");
+      if (existing?.summary.watchOnly && inPlace && !ctx.world.settings.closed.includes(id)) existing.summary.trezor = true;
+      else register(ctx, id, null, null, true);
+      (ctx.world.settings.trezorPaths ??= {})[id] = path;
+      return id;
     },
     import_watch_only: ({ xpub, options }, ctx) => {
       if (ctx.world.restored) throw restoreOnly();
@@ -468,7 +487,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
     },
     account_xpub: ({ walletId, account }, { world }) => {
       wallet(world, walletId);
-      return { account, derivationPath: `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
+      return { account, derivationPath: (account === 0 && world.settings.trezorPaths?.[walletId]) || `m/44'/1'/${account}'`, xpub: fakeKey("tpub", `${walletId}/${account}`) };
     },
 
     // Backups (QT-110, QT-116)
