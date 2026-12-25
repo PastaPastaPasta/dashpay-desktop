@@ -4,6 +4,7 @@
 // and a confirmed shared masternode's pane lines (§2.4, §2.8). The engine decides every stage,
 // every exit and every validity; nothing here infers one.
 
+import { errorMessage } from "../api/errorText";
 import { isAppError } from "../api/backend";
 import type { DissolvePreview, MasternodeRow, NetworkInfo, NetworkKind, ShareFact, ShareTermsView, SharedEligibilityName, SharedSession, SharedShares, SharedWarning, Standby, UiSettings, UnreadableSession } from "../api/generated/types";
 import { ui } from "../app/ui";
@@ -644,7 +645,7 @@ interface SharedErrorData {
 
 /** A shared call's refusal as one sentence (§3.8), never echoing pasted text. */
 export function sharedErrorText(e: unknown, ctx: { network: string; session?: SharedSession | null; dash: (duffs: number) => string }): string {
-  if (!isAppError(e)) return t("masternodes.shared.error.fallback", { code: String(e) });
+  if (!isAppError(e)) return errorMessage(e);
   const data = (e.data ?? {}) as SharedErrorData;
   switch (e.code) {
     case "masternodes.shared_message": {

@@ -6,7 +6,7 @@
 // re-sort, a resync) keeps it (D31).
 
 import { useId, useMemo, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { GovernanceInfo, MasternodesTab, NetworkInfo, ProposalRow, VotingMasternode, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { useLaunch } from "../../app/App";

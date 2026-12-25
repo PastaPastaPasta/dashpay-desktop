@@ -40,6 +40,8 @@ export interface UnsignedPayment {
 }
 
 export interface DraftApi {
+  /** Pays a gift card order without its `giftOrderId`: by its payment request (`paysGiftOrder`). */
+  giftOrder?: boolean;
   giftOrderId?: string;
   giftProvider?: "piggy" | "ctx" | "bitrefill" | "cardsrelay";
   /** True for Dash DEX sell swaps (hides Create Unsigned PSBT on ConfirmSheet). */

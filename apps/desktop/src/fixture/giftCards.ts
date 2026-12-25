@@ -176,6 +176,9 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
   },
 };
 const fail = (message: string): AppError => ({ code: "invalid_argument", message, data: null });
+const refuseBitrefill = ({ bitrefillRefusal: said }: World) => {
+  if (said !== undefined) throw { ...fail("Bitrefill declined the request. Check the details and try again."), data: said ? { kind: "reason", reason: said } : null } satisfies AppError;
+};
 /** The network fee the fixture's Pay step would add to a gift card payment, in duffs. */
 const PAY_FEE = 22_600;
 
@@ -215,6 +218,15 @@ const ctxStates = new WeakMap<World, CtxState>();
 type CardsRelayState = { account: CardsRelayAccount; pendingEmail: string | null; orders: (CardsRelayOrder & { walletId: string; paid: boolean })[]; drafts: Map<number, string>; nextOrderId: number };
 const cardsrelayStates = new WeakMap<World, CardsRelayState>();
 const bitrefillStates = new WeakMap<World, BitrefillState>();
+
+/** Whether `draft` pays a gift card order by its address. */
+const isOrderDraft = (world: World, draft: number) => [states, ctxStates, cardsrelayStates, bitrefillStates].some((of) => of.get(world)?.drafts.has(draft));
+
+/** Throws the refusal `world.giftOrderRefusal` sets for this step of an order's payment. */
+function refuseOrder(world: World, at: "check" | "prepare" | "broadcast") {
+  const refusal = world.giftOrderRefusal;
+  if (refusal?.at === at) throw { code: refusal.code, message: refusal.message, data: null } as AppError;
+}
 
 function giftCards(world: World) {
   if (world.launch.network.kind !== "mainnet" || !world.settings.ui.giftCardsNetworks.includes("mainnet")) {
@@ -321,6 +333,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     gift_card_details: ({ walletId, orderId }, { world }) => {
+      refuseOrder(world, "check");
       const order = signedIn(world, walletId).orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Gift card order unavailable.");
       return {
@@ -356,29 +369,20 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return handle;
     },
     draft_broadcast: (args, ctx) => {
-      if (
-        states.get(ctx.world)?.drafts.has(args.draft)
-        || ctxStates.get(ctx.world)?.drafts.has(args.draft)
-        || cardsrelayStates.get(ctx.world)?.drafts.has(args.draft)
-        || bitrefillStates.get(ctx.world)?.drafts.has(args.draft)
-      ) {
+      if (isOrderDraft(ctx.world, args.draft)) {
         throw fail("This draft belongs to a different payment flow.");
       }
       return send.draft_broadcast!(args, ctx);
     },
     draft_create_unsigned: (args, ctx) => {
-      if (
-        states.get(ctx.world)?.drafts.has(args.draft)
-        || ctxStates.get(ctx.world)?.drafts.has(args.draft)
-        || cardsrelayStates.get(ctx.world)?.drafts.has(args.draft)
-        || bitrefillStates.get(ctx.world)?.drafts.has(args.draft)
-      ) {
+      if (isOrderDraft(ctx.world, args.draft)) {
         throw fail("This draft belongs to a different payment flow.");
       }
       return send.draft_create_unsigned!(args, ctx);
     },
     gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
       const { world } = ctx;
+      refuseOrder(world, "broadcast");
       const tx = world.send.prepared[prepared];
       const state = signedIn(world, tx?.walletId ?? "");
       const order = state.orders.find((o) => o.id === orderId && o.walletId === tx?.walletId);
@@ -483,6 +487,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     ctx_gift_card_details: ({ orderId }, { world }) => {
+      refuseOrder(world, "check");
       const s = ctxSignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
       if (!order) throw fail("CTX order unavailable.");
@@ -512,6 +517,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_request_broadcast: ({ orderId, requestId, draft, prepared }, ctx) => {
       const { world } = ctx;
+      refuseOrder(world, "broadcast");
       const s = ctxSignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
       if (!order?.request || !isProviderRequest(world, requestId, `ctx:${orderId}`)) throw fail("The CTX invoice is unavailable.");
@@ -528,7 +534,9 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     draft_prepare: (args, ctx) => {
       const refusal = ctx.world.ctxPrepareRefusal;
-      if (refusal && providerOrderOfDraft(ctx.world, args.draft)?.startsWith("ctx:")) throw fail(refusal);
+      const requested = providerOrderOfDraft(ctx.world, args.draft)?.startsWith("ctx:") === true;
+      if (refusal && requested) throw fail(refusal);
+      if (requested || isOrderDraft(ctx.world, args.draft)) refuseOrder(ctx.world, "prepare");
       return send.draft_prepare!(args, ctx);
     },
     ctx_gift_card_post_due: ({ walletId }, { world }) => {
@@ -556,6 +564,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     ctx_gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
       const { world } = ctx;
+      refuseOrder(world, "broadcast");
       const tx = world.send.prepared[prepared];
       const s = ctxSignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
@@ -664,6 +673,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       return null;
     },
     cardsrelay_gift_card_details: ({ orderId }, { world }) => {
+      refuseOrder(world, "check");
       const order = cardsrelaySignedIn(world).orders.find((o) => o.id === orderId);
       if (!order) throw fail("This CardsRelay order is unavailable.");
       if (world.cardsrelayRefund && !order.paid) {
@@ -692,6 +702,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     cardsrelay_gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
       const { world } = ctx;
+      refuseOrder(world, "broadcast");
       const tx = world.send.prepared[prepared];
       const s = cardsrelaySignedIn(world);
       const order = s.orders.find((o) => o.id === orderId);
@@ -760,6 +771,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
       } else if (acc.kind !== "signedIn") {
         throw fail("Sign in with Bitrefill or check out as guest with a receipt email.");
       }
+      refuseBitrefill(world);
       const createdAt = Math.floor(Date.now() / 1000);
       const order: BitrefillOrder & { walletId: string; paid: boolean; instructions: string | null; claimHost: string | null } = {
         id: `br-order-${s.nextOrderId++}`,
@@ -786,9 +798,11 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     bitrefill_gift_card_orders: ({ walletId }, { world }) =>
       bitrefillState(world).orders.filter((order) => order.walletId === walletId).map((order) => ({ ...order })).reverse(),
     bitrefill_gift_card_details: ({ walletId, orderId }, { world }) => {
+      refuseOrder(world, "check");
       const s = bitrefillState(world);
       const order = s.orders.find((o) => o.id === orderId && o.walletId === walletId);
       if (!order) throw fail("Bitrefill order unavailable.");
+      refuseBitrefill(world);
       return {
         order,
         invoiceVerifiable: order.status === "unpaid" && order.invoice !== null && !world.giftCardQuoteUnconfirmed,
@@ -835,6 +849,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     bitrefill_gift_card_broadcast: ({ orderId, draft, prepared }, ctx) => {
       const { world } = ctx;
+      refuseOrder(world, "broadcast");
       const tx = world.send.prepared[prepared];
       const s = bitrefillState(world);
       const order = s.orders.find((o) => o.id === orderId);

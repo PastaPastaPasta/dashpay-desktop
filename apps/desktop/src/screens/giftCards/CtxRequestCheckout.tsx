@@ -1,6 +1,6 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useRef, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { orderMessage } from "../../api/errorText";
 import type { Bip70Failure, CtxPaymentRequest, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
@@ -98,7 +98,7 @@ export function CtxRequestCheckout({
   });
   const request = opened.data?.kind === "ready" ? opened.data.request : null;
   const send = useCallback((id: string, d: number, p: number) => b.ctxGiftCardRequestBroadcast(order.id, id, d, p), [b, order.id]);
-  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, send, t("giftCards.ctxName")), network, order.expiresAt);
+  const draft = useShieldedFunding(walletId, useRequestDraft(walletId, locked, request, { send, provider: t("giftCards.ctxName") }), network, order.expiresAt);
   const sheets = usePaySheets(`ctxRequest:${network.dirName}:${walletId}:${order.id}`, walletId, draft, () => {
     setPaidHere(true);
     refresh();
@@ -128,7 +128,7 @@ export function CtxRequestCheckout({
   const requestExpired = request !== null && request.expiresAt !== null && now >= request.expiresAt * 1000;
   const failed = opened.data?.kind === "failed" ? opened.data.reason : requestExpired ? ({ kind: "expired" } as const) : null;
   const openFailure = opened.isError
-    ? errorMessage(opened.error)
+    ? orderMessage(opened.error, t("giftCards.ctx.providerError"))
     : failed?.kind === "invalidAmount"
       ? t("giftCards.ctx.invoiceChanged")
       : failed?.kind === "noPaymentUrl"

@@ -170,7 +170,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
     expect(topUpErrorText(appError("rescan_interrupted"), amount)).toBe("The last check was interrupted. Finish it in Repair ▸ Rescan before sending.");
   });
 
-  it("review r3 R3-m2: a refusal with a detail shows the detail (the 50-coin bound and its advice)", () => {
+  it("review r3 R3-m2: a refusal with a detail says what to do (combine the coins first)", () => {
     // The engine's message for 51 coins, as lock_inputs_tests.rs pins it.
     const tooMany = appError(
       "invalid_argument",
@@ -178,7 +178,7 @@ describe("the top-up sheet (IOS-069, AND-078)", () => {
       "invalid argument: this payment would use 51 coins and at most 50 can be used: send Dash to your own wallet first to combine them, then try again",
     );
     expect(topUpErrorText(tooMany, amount)).toBe(
-      "This payment would use 51 coins and at most 50 can be used: send Dash to your own wallet first to combine them, then try again.",
+      "This payment would use too many coins at once. Send Dash to your own wallet first to combine them, then try again.",
     );
     expect(topUpErrorText(appError("invalid_argument"), amount)).toBe("It stopped with invalid_argument.");
   });

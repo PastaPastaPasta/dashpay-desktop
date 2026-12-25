@@ -7,7 +7,8 @@
 import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { errorMessage, hasCode } from "../../api/backend";
+import { hasCode } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";

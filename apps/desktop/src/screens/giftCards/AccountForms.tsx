@@ -1,6 +1,7 @@
 import { useQueryClient } from "@tanstack/react-query";
+import { companyMessage } from "../../api/errorText";
 import { useEffect, useRef, useState } from "react";
-import { isAppError, type Backend } from "../../api/backend";
+import { type Backend } from "../../api/backend";
 import type { BitrefillAccount, CardsRelayAccount, CtxAccount, GiftAccount, GiftStoredAccount } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { DashButton } from "../../components/basics";
@@ -9,9 +10,6 @@ import { FormField } from "../pay/form";
 
 /** Providers the user explicitly signed out of during this app session, so auto-resume respects sign-out. */
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 export function PiggyAccountPanel({
   walletId,
@@ -56,7 +54,7 @@ export function PiggyAccountPanel({
         onSignedIn?.();
       }
     } catch (e) {
-      setError(problem(e, t("giftCards.providerError")));
+      setError(companyMessage(e, t("giftCards.providerError")));
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
@@ -157,7 +155,7 @@ export function PiggyAccountPanel({
               size="small"
               disabled={busy}
               onClick={() => {
-                void b.giftCardOpenTerms().catch((e: unknown) => setError(problem(e, t("giftCards.providerError"))));
+                void b.giftCardOpenTerms().catch((e: unknown) => setError(companyMessage(e, t("giftCards.providerError"))));
               }}
             >
               {t("giftCards.readTerms")}
@@ -257,7 +255,7 @@ function EmailCodeAccountPanel({
         onSignedIn?.();
       }
     } catch (e) {
-      setError(problem(e, t(`giftCards.${provider}.providerError`)));
+      setError(companyMessage(e, t(`giftCards.${provider}.providerError`)));
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
       working.current = false;
@@ -334,7 +332,7 @@ function EmailCodeAccountPanel({
               await calls.login(email);
               setLoginEmail(email);
             } catch (err) {
-              setError(problem(err, t(`giftCards.${provider}.providerError`)));
+              setError(companyMessage(err, t(`giftCards.${provider}.providerError`)));
             } finally {
               working.current = false;
               setBusy(false);
@@ -392,7 +390,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       if (next.kind === "signedIn") onSignedIn?.();
     } catch (e) {
       if (!cancelledRef.current) {
-        setError(problem(e, t("giftCards.bitrefill.providerError")));
+        setError(companyMessage(e, t("giftCards.bitrefill.providerError")));
       }
       void client.invalidateQueries({ queryKey: accountKey });
     } finally {
@@ -419,7 +417,7 @@ export function useBitrefillAuth(walletId: string, onSignedIn?: () => void) {
       client.setQueryData(accountKey, next);
       void client.invalidateQueries({ queryKey: ["bitrefillGiftCards", walletId] });
     } catch (e) {
-      setError(problem(e, t("giftCards.bitrefill.providerError")));
+      setError(companyMessage(e, t("giftCards.bitrefill.providerError")));
     } finally {
       working.current = false;
       setBusy(false);

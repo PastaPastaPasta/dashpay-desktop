@@ -284,6 +284,9 @@ export interface World {
   /** dw-app's refusal of a CTX request draft's prepare, read from CTX before signing (giftCards.ts):
    * the message it refuses with. */
   ctxPrepareRefusal?: string;
+  /** How a gift card order, of any company, refuses its payment: as it is read once more before it is signed, while it is
+   * signed, or as it is handed over (giftCards.ts). */
+  giftOrderRefusal?: { at: "check" | "prepare" | "broadcast"; code: AppError["code"]; message: string };
   /** Calls of the CTX `Payment` retry so far (giftCards.ts). */
   ctxRetryCalls?: number;
   /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
@@ -292,6 +295,8 @@ export interface World {
   ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** Bitrefill refuses an order and reading one, with these words of its own (empty: none). */
+  bitrefillRefusal?: string;
   /** PiggyCards refuses the stored password (giftCards.ts), so signing in emails a new code. */
   giftCardPasswordRefused?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */

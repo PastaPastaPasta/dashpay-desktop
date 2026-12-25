@@ -4052,8 +4052,9 @@ export function devicePageLoaded(): Promise<null> {
 
 /**
  * The renderer's words, in the user's language, for what the shell
- * shows outside the web view: the background notifications and the
- * launcher shortcuts. Sent at start and when the language changes.
+ * shows outside the web view: a phone's background notifications and
+ * launcher shortcuts, a computer's menus and dialogs. Sent at start and
+ * when the language changes.
  */
 export function deviceSetTexts(texts: ShellTexts): Promise<null> {
   return invoke<null>("device_set_texts", { texts });

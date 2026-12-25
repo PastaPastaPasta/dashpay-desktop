@@ -73,9 +73,9 @@ describe("saved links", () => {
     expect(offerTarget([link(1, "invitation")], false)).toBe("sheet");
   });
 
-  it("DP5-03 D12: a Remove refused for a claim's hold says so; other refusals as they are", () => {
+  it("DP5-03 D12: a Remove refused for a claim's hold says so; other refusals as everywhere", () => {
     expect(removeErrorText(appError("invalid_argument", null, "the invitation is in use by a claim in progress"))).toBe(SavedLinksText.held);
-    expect(removeErrorText(appError("platform.unavailable", null, "unavailable"))).toBe("unavailable");
+    expect(removeErrorText(appError("platform.unavailable", null, "unavailable"))).toBe("Dash Platform did not answer.");
   });
 });
 
