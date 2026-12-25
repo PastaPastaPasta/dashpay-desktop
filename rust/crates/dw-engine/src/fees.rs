@@ -225,7 +225,11 @@ impl NetworkSession {
     /// with change to `change_address` or the wallet's own (QT-072/074). An
     /// address that is no Dash address counts as an ordinary (P2PKH) one.
     /// Selected coins that are no longer unspent coins of the wallet are
-    /// listed in `unavailable` and left out of the sums.
+    /// listed in `unavailable` and left out of the sums, and so, with a
+    /// recipient, are those a payment refuses: locked, reserved or not of a
+    /// funding account ([`SendFailure::OutpointUnavailable`]).
+    ///
+    /// [`SendFailure::OutpointUnavailable`]: crate::SendFailure::OutpointUnavailable
     pub async fn coin_selection_summary(
         self: &Arc<Self>,
         wallet_id: WalletId,
@@ -242,6 +246,7 @@ impl NetworkSession {
                 .and_then(|a| l1_address(&a, network).ok())
                 .map(|a| a.script_pubkey())
         };
+        let pays = !recipients.is_empty();
         let change_len = script(change_address).map_or(CHANGE_SCRIPT_LEN, |s| s.len());
         let outputs: Vec<PlanOutput> = (recipients.into_iter())
             .map(|r| PlanOutput {
@@ -260,6 +265,7 @@ impl NetworkSession {
                 this.coin_snapshot(&fence, &wallet).await?
             };
             let mut unspent: HashMap<OutPoint, Utxo> = (snapshot.coins.into_iter())
+                .filter(|c| !pays || c.payment_may_choose(snapshot.height))
                 .map(|c| (c.utxo.outpoint, c.utxo))
                 .collect();
             let mut seen = HashSet::new();

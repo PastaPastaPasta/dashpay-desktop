@@ -66,7 +66,7 @@ function rateProblem(rate: number | null | undefined, policy: FeePolicy, unit: s
 const NO_SUMMARY: CoinSelectionSummary = { quantity: 0, amount: 0, bytes: 0, fee: 0, afterFee: 0, change: 0, changeToFee: false, insufficientFunds: false, refusal: null, feeTolerancePerInput: 0, unavailable: [] };
 
 /** What can be wrong with a payment from the chosen coins. */
-const COIN_PROBLEMS = ["pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
+const COIN_PROBLEMS = ["pay.error.outpointUnavailable", "pay.coins.insufficient", "pay.error.tooSmallAfterFee", "pay.error.txTooLarge"] as const;
 
 function Coins({ walletId, network, advanced, onChange, recipients, plain = false }: Props) {
   const t = useT();
@@ -97,7 +97,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   if (utxos.isError) return <p className="form-problem">{t("pay.coins.loadFailed", { error: errorMessage(utxos.error) })}</p>;
   if (utxos.data.length === 0) return <p className="placeholder-note">{t("pay.coins.none")}</p>;
   const s = summed ? summary.data : undefined;
-  const problem = s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
+  const problem = s?.unavailable.length ? "pay.error.outpointUnavailable" : s?.refusal ? (`pay.error.${s.refusal}` as const) : s?.insufficientFunds ? "pay.coins.insufficient" : null;
   // The summary and every problem it can have keep their room while there is none to show: Done, under them, never
   // moves as an answer arrives, so a press on it that spans one still lands.
   return (

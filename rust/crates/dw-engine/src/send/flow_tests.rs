@@ -3153,7 +3153,164 @@ fn the_coin_summary_says_what_the_drafts_estimate_does() {
     assert!(short > 0);
 }
 
+/// Chosen coins the payment refuses are refused by the coin list for the same
+/// reason: a recipient left with too little after its share of the fee, or more
+/// coins than one transaction takes.
+#[test]
+fn the_coin_summary_gives_the_drafts_reason() {
+    let f = fixture(false);
+    let one = [f.credit(1, COIN)];
+    let many = f.credit_many(2, crate::send::plan::MAX_INPUTS + 1, 1_000_000);
+    let small = crate::SummaryRefusal::TooSmallAfterFee;
+    let large = crate::SummaryRefusal::TxTooLarge;
+    for (coins, amount, subtract_fee, refusal) in [
+        (&one[..], 23_146, true, None),
+        (&one[..], 23_145, true, Some(small)),
+        (&many[1..], 100_000_000, false, None),
+        (&many[..], 100_000_000, false, Some(large)),
+    ] {
+        let (said, paid) = f.summary_and_estimate(coins, amount, subtract_fee);
+        let case = format!("{} coins, {amount}", coins.len());
+        assert_eq!(said.refusal, refusal, "{case}");
+        assert!(!said.insufficient_funds && said.unavailable.is_empty());
+        match (paid, refusal) {
+            (Ok(paid), None) => assert_eq!(said.fee, paid.fee, "{case}"),
+            (Err(EngineError::Send(e)), Some(refusal)) => assert!(
+                match refusal {
+                    crate::SummaryRefusal::TooSmallAfterFee =>
+                        matches!(e, SendFailure::AmountTooSmallAfterFee { index: 0 }),
+                    crate::SummaryRefusal::TxTooLarge => e == SendFailure::TxTooLarge,
+                },
+                "{case}: {e:?}"
+            ),
+            (paid, _) => panic!("{case}: {paid:?}"),
+        }
+    }
+}
+
+/// A coin is locked, or reserved by another payment, after it was chosen: with
+/// a payment entered it is unavailable, as the payment says, and in no sum,
+/// though the other coin would do. Without one, as in Tools, it counts, and
+/// once it is free again.
+#[test]
+fn the_coin_summary_leaves_out_a_chosen_coin_the_payment_refuses() {
+    for reserved in [false, true] {
+        let f = fixture(false);
+        let (a, b) = (f.credit(1, COIN), f.credit(2, COIN));
+        let chosen = [a, b];
+        let said = |amount| f.summary_and_estimate(&chosen, amount, false);
+        assert_eq!(said(COIN).0.quantity, 2);
+        let prepared = if reserved {
+            let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
+            draft.set_source(CoinSource::Outpoints(vec![b])).unwrap();
+            let grant = f.spend_grant(10_000_000 + FEE_ROOM);
+            let prepared = f.engine.block_on(draft.prepare(grant)).unwrap();
+            Some((draft, prepared))
+        } else {
+            f.engine
+                .block_on(f.session.lock_outpoints(f.wallet, vec![b]))
+                .unwrap();
+            None
+        };
+
+        let (now, paid) = said(COIN / 2);
+        assert_eq!((now.quantity, now.amount), (1, COIN), "{reserved}");
+        assert_eq!(now.unavailable, [b], "{reserved}");
+        assert!(
+            matches!(&paid, Err(EngineError::Send(SendFailure::OutpointUnavailable(o))) if *o == b),
+            "{reserved}: {paid:?}"
+        );
+        let fee = FeeMode::Recommended { target_blocks: 6 };
+        let listed = f.engine.block_on(f.session.coin_selection_summary(
+            f.wallet,
+            chosen.to_vec(),
+            Vec::new(),
+            None,
+            fee,
+            false,
+        ));
+        let listed = listed.unwrap();
+        assert_eq!((listed.quantity, listed.unavailable), (2, Vec::new()));
+
+        // Free again.
+        match prepared {
+            Some((draft, prepared)) => f.engine.block_on(draft.abandon(prepared)).unwrap(),
+            None => f
+                .engine
+                .block_on(f.session.unlock_outpoints(f.wallet, vec![b]))
+                .unwrap(),
+        }
+        let (free, paid) = said(COIN / 2);
+        assert_eq!((free.quantity, free.unavailable), (2, Vec::new()));
+        assert_eq!(free.fee, paid.unwrap().fee, "{reserved}");
+    }
+}
+
 impl Fixture {
+    /// Coin control's summary and the draft's estimate, for `coins` that pay
+    /// `amount` to one recipient at the recommended rate.
+    fn summary_and_estimate(
+        &self,
+        coins: &[OutPoint],
+        amount: u64,
+        subtract_fee: bool,
+    ) -> (
+        crate::CoinSelectionSummary,
+        Result<crate::TxEstimate, EngineError>,
+    ) {
+        let fee = FeeMode::Recommended { target_blocks: 6 };
+        let mut recipient = pay(FOREIGN, amount);
+        recipient.subtract_fee_from_amount = subtract_fee;
+        let draft = self.draft(vec![recipient]);
+        draft
+            .set_source(CoinSource::Outpoints(coins.to_vec()))
+            .unwrap();
+        draft.set_fee(fee).unwrap();
+        let said = self.engine.block_on(self.session.coin_selection_summary(
+            self.wallet,
+            coins.to_vec(),
+            vec![crate::SummaryRecipient {
+                address: Some(FOREIGN.to_owned()),
+                amount,
+                subtract_fee,
+            }],
+            None,
+            fee,
+            false,
+        ));
+        (said.unwrap(), self.engine.block_on(draft.estimate()))
+    }
+
+    /// Credits `count` confirmed coins of `value`, outputs of one transaction.
+    fn credit_many(&self, seed: u8, count: usize, value: u64) -> Vec<OutPoint> {
+        let first = self.credit(seed, value);
+        let (session, id) = (Arc::clone(&self.session), self.wallet);
+        let coins: Vec<OutPoint> = (0..count as u32)
+            .map(|vout| OutPoint { vout, ..first })
+            .collect();
+        let all = coins.clone();
+        self.engine
+            .block_on(self.session.on_runtime(async move {
+                let wallet = session.wallet(&id).await?;
+                let mut state = wallet.state_mut().await;
+                let accounts = &mut state.core_wallet.accounts.standard_bip44_accounts;
+                let utxos = &mut accounts.get_mut(&0).expect("BIP44 account 0").utxos;
+                let one = utxos[&first].clone();
+                for outpoint in all {
+                    utxos.insert(
+                        outpoint,
+                        Utxo {
+                            outpoint,
+                            ..one.clone()
+                        },
+                    );
+                }
+                Ok(())
+            }))
+            .unwrap();
+        coins
+    }
+
     /// The persister commits a store whose checkpoint is `height`, through
     /// the store platform-wallet writes to.
     fn commit(&self, height: u32) -> Result<(), platform_wallet::changeset::PersistenceError> {
@@ -7045,6 +7202,42 @@ mod normal_payment_beside_mixing {
         d.set_source(CoinSource::Any).unwrap();
         d.set_fee(RECOMMENDED).unwrap();
         d
+    }
+
+    /// Tools reads the summary without a payment: a chosen CoinJoin coin
+    /// counts there, and is not called gone. A payment refuses it.
+    #[test]
+    fn the_coin_summary_counts_a_chosen_coinjoin_coin_until_there_is_a_payment() {
+        let f = fixture(false);
+        let plain = f.credit(1, UNMIXED);
+        let mixed = coinjoin_coin(&f, 3, MIXED, 8);
+        let said = |recipients| {
+            let s = f.engine.block_on(f.session.coin_selection_summary(
+                f.wallet,
+                vec![plain, mixed],
+                recipients,
+                None,
+                RECOMMENDED,
+                false,
+            ));
+            let s = s.unwrap();
+            (s.quantity, s.amount, s.unavailable)
+        };
+        assert_eq!(said(Vec::new()), (2, UNMIXED + MIXED, Vec::new()));
+        let pay = crate::SummaryRecipient {
+            address: Some(FOREIGN.into()),
+            amount: MIXED,
+            subtract_fee: false,
+        };
+        assert_eq!(said(vec![pay]), (1, UNMIXED, vec![mixed]));
+        let d = draft(&f, MIXED);
+        d.set_source(CoinSource::Outpoints(vec![plain, mixed]))
+            .unwrap();
+        let refused = f.engine.block_on(d.estimate());
+        assert_eq!(
+            send_failure(refused),
+            SendFailure::OutpointUnavailable(mixed)
+        );
     }
 
     /// The review's figures (`TxEstimate`, before the user authorises) say

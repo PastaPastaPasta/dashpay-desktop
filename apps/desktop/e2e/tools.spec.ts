@@ -613,6 +613,18 @@ test.describe("Coin Selection", () => {
     await expect(page.getByTestId("coin-summary")).toContainText("Quantity4");
   });
 
+  // The summary asks what a payment takes only once there is one: the payment refuses CoinJoin's coins.
+  test("a chosen CoinJoin coin stays chosen and counts", async ({ page }) => {
+    await open(page, "tools-coinjoin");
+    await tools(page, "coinSelection");
+    await page.getByTestId("coins-coinjoin").click();
+    const mixed = page.getByTestId("coin-table").locator("tbody tr").filter({ hasText: "Mixing rounds" }).first();
+    await mixed.locator("input").check();
+    await expect(page.getByTestId("coin-summary")).toContainText("Quantity1");
+    await expect(mixed.locator("input")).toBeChecked();
+    await expect(page.getByTestId("coins-unselected")).toHaveCount(0);
+  });
+
   test("QT070: lock and unlock from a row's menu and with Toggle lock state; copy the outpoint", async ({ page }) => {
     await fakeClipboard(page);
     await open(page);

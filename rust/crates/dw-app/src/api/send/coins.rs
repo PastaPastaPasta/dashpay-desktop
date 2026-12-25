@@ -320,4 +320,23 @@ mod tests {
         assert_eq!(p.targets.len(), dw_engine::FEE_TARGETS.len());
         assert_eq!(p.min_relay_per_kb, 1000);
     }
+
+    /// What the coin list reads: the reason, and the coins a payment refuses.
+    #[test]
+    fn a_coin_summary_keeps_its_reason_and_the_coins_left_out() {
+        let outpoint = dashcore::OutPoint::default();
+        for (refusal, said) in [
+            (EngineSummaryRefusal::TooSmallAfterFee, "tooSmallAfterFee"),
+            (EngineSummaryRefusal::TxTooLarge, "txTooLarge"),
+        ] {
+            let summary = CoinSelectionSummary::from(dw_engine::CoinSelectionSummary {
+                refusal: Some(refusal),
+                unavailable: vec![outpoint],
+                ..Default::default()
+            });
+            let json = serde_json::to_value(&summary).unwrap();
+            assert_eq!(json["refusal"], said);
+            assert_eq!(json["unavailable"][0]["vout"], outpoint.vout);
+        }
+    }
 }

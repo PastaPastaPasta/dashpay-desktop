@@ -303,6 +303,49 @@ describe("fixture send engine", () => {
     // Refused for another reason than too little Dash.
     expect(await said(coin.amount - 23_145, true)).toEqual({ short: false, refusal: "tooSmallAfterFee", said: { fee: 19_200, change: 0 }, paid: null });
     expect((await said(coin.amount - 23_146, true)).refusal).toBeNull();
+    // The least a script address can get is 540 duffs, not 546: as recipient and for the change.
+    expect(await said(coin.amount - 22_939, true, script)).toMatchObject({ refusal: "tooSmallAfterFee", paid: null });
+    expect(await said(coin.amount - 22_940, true, script)).toMatchObject({ refusal: null, said: { fee: 22_400 }, paid: { fee: 22_400 } });
+    expect(await said(22_940, false, undefined, script)).toMatchObject({ said: { fee: 22_940, change: 0 }, paid: { fee: 22_940, change: 0 } });
+    expect(await said(22_941, false, undefined, script)).toMatchObject({ said: { fee: 22_400, change: 541 }, paid: { fee: 22_400, change: 541 } });
+    expect(await said(23_146)).toMatchObject({ said: { fee: 23_146, change: 0 }, paid: { fee: 23_146, change: 0 } });
+    expect(await said(23_147)).toMatchObject({ said: { fee: 22_600, change: 547 }, paid: { fee: 22_600, change: 547 } });
+  });
+
+  it("refuses more than 500 chosen coins, in the coin list and for the payment", async () => {
+    const main = fixture.world.wallets[0];
+    const { outpoint } = main.coins[0];
+    main.coins = Array.from({ length: 501 }, (_, vout) => ({ ...main.coins[0], outpoint: { ...outpoint, vout }, amount: 1_000_000 }));
+    const fee = { kind: "recommended", targetBlocks: 6 } as const;
+    const of = async (count: number, amount: number) => {
+      const outpoints = main.coins.slice(0, count).map((c) => c.outpoint);
+      const s = await cmd.coinSelectionSummary(W, outpoints, [{ address: pay(1).address, amount, subtractFee: false }], null, fee, false);
+      const d = await draftFor(pay(amount));
+      await cmd.draftSetSource(d, { kind: "outpoints", outpoints });
+      return [s.refusal, s.insufficientFunds, await cmd.draftEstimate(d).then((e) => e.inputCount, (e) => e.code)];
+    };
+    expect(await of(500, 100_000_000)).toEqual([null, false, 500]);
+    expect(await of(501, 100_000_000)).toEqual(["txTooLarge", false, "send.tx_too_large"]);
+    expect(await of(501, 600_000_000)).toEqual([null, true, "send.amount_exceeds_balance"]);
+  });
+
+  it("leaves a coin locked after it was chosen out of a payment's summary, and counts it without one", async () => {
+    const main = fixture.world.wallets[0];
+    const [a, b] = main.coins.filter((u) => u.spendable && !u.coinjoinDenominated);
+    const outpoints = [a.outpoint, b.outpoint];
+    const fee = { kind: "recommended", targetBlocks: 6 } as const;
+    const of = (recipients: Parameters<typeof cmd.coinSelectionSummary>[2]) => cmd.coinSelectionSummary(W, outpoints, recipients, null, fee, false);
+    const to = [{ address: pay(1).address, amount: 100_000, subtractFee: false }];
+    expect(await of(to)).toMatchObject({ quantity: 2, unavailable: [] });
+    await cmd.lockOutpoints(W, [b.outpoint]);
+    expect(await of(to)).toMatchObject({ quantity: 1, amount: a.amount, unavailable: [b.outpoint] });
+    expect(await of([])).toMatchObject({ quantity: 2, unavailable: [] });
+    await cmd.unlockOutpoints(W, [b.outpoint]);
+    expect(await of(to)).toMatchObject({ quantity: 2, unavailable: [] });
+    await cmd.lockOutpoints(W, [b.outpoint]);
+    const d = await draftFor(pay(100_000));
+    await cmd.draftSetSource(d, { kind: "outpoints", outpoints });
+    await expect(cmd.draftEstimate(d)).rejects.toMatchObject({ code: "send.outpoint_unavailable" });
   });
 
   it("requires a passphrase for a spend grant while every payment needs authentication", async () => {

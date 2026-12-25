@@ -573,6 +573,50 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("coin-insufficient")).toBeVisible();
   });
 
+  for (const [held, says] of [
+    [{ userLocked: true }, "Locked"],
+    [{ reserved: true }, "Reserved by a payment in progress"],
+  ] as const)
+    test(`coin control: a chosen coin that is held meanwhile counts no more until it is free (${says})`, async ({ page }) => {
+      await open(page);
+      await fillPayment(page, PAYEE, "0.1");
+      await openPaySection(page, "pay-more-options");
+      await page.getByTestId("coin-choice-selected").check();
+      const row = (amount: string) => page.getByTestId("coin-table").locator("tbody tr").filter({ has: page.getByRole("cell", { name: amount, exact: true }) });
+      const quantity = page.getByTestId("coin-summary").locator("dd").first();
+      const problem = page.getByTestId("coin-insufficient");
+      await row("0.19698287").locator("input").check();
+      await row("2.50").locator("input").check();
+      await expect(quantity).toHaveText("2");
+      await expect(problem).toHaveCount(0);
+      // As after a lock in Tools, or a payment or a mixing session that takes it: the engine's coins
+      // change and it says so. The other coin alone would pay.
+      const hold = (patch: Partial<{ userLocked: boolean; reserved: boolean }>, spendable: boolean) =>
+        page.evaluate(
+          ({ patch, spendable }) => {
+            const f = window.__dwFixture!;
+            const wallet = f.world.wallets[0];
+            Object.assign(wallet.coins.find((c) => c.amount === 19_698_287)!, patch, { spendable });
+            f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+          },
+          { patch, spendable },
+        );
+      await hold(held, false);
+      const reason = "A selected coin is no longer available. Choose the coins again.";
+      await expect(problem).toHaveText(reason);
+      await expect(problem).toBeVisible();
+      await expect(quantity).toHaveText("1");
+      await expect(row("0.19698287")).toContainText(says);
+      await expect(page.getByTestId("page-pay").getByText(reason)).toBeVisible();
+      // Free again, with the list still open: nothing to choose again.
+      await hold({ userLocked: false, reserved: false }, true);
+      await expect(problem).toHaveCount(0);
+      await expect(quantity).toHaveText("2");
+      await expect(row("0.19698287").locator("input")).toBeChecked();
+      await page.getByTestId("coins-done").click();
+      await expect(page.getByTestId("pay-continue")).toBeEnabled();
+    });
+
   test("a fully mixed payment refused as an absurd fee offers Subtract fee (MX-FEE)", async ({ page }) => {
     await open(page);
     // Re-smoke 2 §3c: two fully mixed 0.100001 coins; 0.1 without Subtract fee leaves 0.100002 as fee.
