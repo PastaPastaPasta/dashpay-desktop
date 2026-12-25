@@ -1,4 +1,3 @@
-import { isAppError } from "../api/backend";
 import type { WalletConnectVerifyStatus } from "../api/generated/types";
 import { t } from "../i18n";
 
@@ -69,6 +68,4 @@ export function formatSessionExpiry(unixSeconds: number, locale?: string): strin
   return t("walletconnect.expiresAt", { date: formatted });
 }
 
-export function walletConnectError(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
+

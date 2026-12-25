@@ -383,6 +383,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// `vault.locked` from the lock gate (`locked`): the command was refused before it ran.
+    LockGate,
     /// A draft PSBT failed local checks before reaching the broadcaster.
     NotDispatched,
     #[serde(rename = "hardware")]

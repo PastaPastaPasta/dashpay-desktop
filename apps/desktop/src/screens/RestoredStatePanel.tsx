@@ -1,6 +1,7 @@
 import { useEffect, useId } from "react";
 import { useQueryClient, type QueryClient } from "@tanstack/react-query";
-import { errorMessage, isAppError, type Backend } from "../api/backend";
+import { isAppError, type Backend } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { LockStatus } from "../api/generated/types";
 import { keys, useBackend, useRestored, useRestoreStatus, useWallets } from "../api/queries";
 import { setRestoreFinishing } from "../api/restoreGate";

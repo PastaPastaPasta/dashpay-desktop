@@ -5,6 +5,7 @@
 // link's amount, label, message and Shielded memo. Other codes are skipped without side effects (an invitation is not
 // stashed). Nothing is sent: Review and Confirm still run.
 
+import { Said } from "../../api/errorText";
 import type { Backend } from "../../api/backend";
 import type { PaymentUri } from "../../api/generated/types";
 import { imageError, MAX_IMAGE_BYTES } from "../../contacts/add";
@@ -26,7 +27,7 @@ const bare = (address: string): Scanned => ({ address, amount: null, label: null
 const PAY_LINK = /^(dash|pay):/i;
 const ANY_LINK = /^[a-z][a-z0-9+.-]*:/i;
 
-class TooLarge extends Error {}
+class TooLarge extends Said {}
 
 export class PayScanModel extends Model {
   state: PayScanState = { kind: "idle" };

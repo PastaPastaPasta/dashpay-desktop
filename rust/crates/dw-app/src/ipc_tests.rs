@@ -267,6 +267,15 @@ impl Demo {
         move |cmd, args| invoke(webview, key, cmd, args)
     }
 
+    /// The commands from here on reach what is behind the lock gate (`locked`), for a test of what a
+    /// command itself does on a locked wallet: no page gets there.
+    pub(crate) fn behind_lock_gate(&self) {
+        let state = self.app.state::<crate::state::AppState>();
+        state
+            .lock_gate_off
+            .store(true, std::sync::atomic::Ordering::SeqCst);
+    }
+
     /// `call`, which must succeed.
     pub(crate) fn ok(&self, cmd: &str, args: Value) -> Value {
         self.call(cmd, args)
@@ -1256,6 +1265,7 @@ fn prepare_for_sleep_ends_the_signing_window() {
 fn an_unlock_between_check_and_issue_does_not_bypass_ask_every_payment() {
     use tauri::Manager;
     let demo = Demo::new();
+    demo.behind_lock_gate();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": "pw" }));
     let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
@@ -1918,6 +1928,7 @@ fn a_vault_replaced_during_authorize_is_judged_by_its_own_setting() {
 fn the_last_lock_report_is_kept_for_its_network() {
     use tauri::Manager;
     let demo = Demo::new();
+    demo.behind_lock_gate();
     demo.open();
     demo.ok("create_vault", json!({ "passphrase": "pw" }));
     assert_eq!(demo.ok("last_lock_report", json!({})), Value::Null);
@@ -2132,6 +2143,7 @@ fn links_opened_before_a_wallet_survive_onboarding() {
     let invite = format!("dashpay://invite?du=alice&pk={SECRET}&assetlocktx=00");
     let regtest = json!({ "network": "regtest" });
     let demo = Demo::launched(|launch, _| launch.links = vec![pay.clone(), invite.clone()]);
+    demo.behind_lock_gate();
     demo.open();
     let routes = demo.ok("take_links", regtest.clone());
     assert_eq!(routes[0]["kind"], "saved", "{routes}");
@@ -2171,6 +2183,7 @@ fn links_opened_before_a_wallet_survive_onboarding() {
     }
     let root = dir.path().to_owned();
     let demo = Demo::launched_in(dir, |_, _| {});
+    demo.behind_lock_gate();
     drop(first);
     demo.open();
     let kept = demo.ok("stashed_links", json!({}));

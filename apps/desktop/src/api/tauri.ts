@@ -108,6 +108,7 @@ export class IpcBackend implements Backend {
   openNetwork = () => cmd.openNetwork(null, null);
   activeNetwork = () => cmd.activeNetwork();
   listWallets = () => cmd.listWallets();
+  walletNames = () => cmd.walletNames();
   lockStatus = () => cmd.lockStatus();
   recentNotices = () => cmd.recentNotices();
   // The device marker (app/deviceUnlock.ts) becomes the device commands: the engine shows the
@@ -182,6 +183,7 @@ export class IpcBackend implements Backend {
   endFlow = cmd.endFlow;
   revokeGrant = cmd.revokeGrant;
   revealMnemonic = cmd.revealMnemonic;
+  revealLostPhrase = (walletId: string) => cmd.revealLostPhrase(walletId, devicePrompt("confirm"));
   phraseBackups = cmd.phraseBackups;
   checkNewPhrase = cmd.checkNewPhrase;
   confirmPhraseBackup = cmd.confirmPhraseBackup;

@@ -5,6 +5,7 @@ import { forgetBip39Restore } from "./bip39Restore";
 import { forgetCreatedWallet } from "./createdWallet";
 import { forgetHomeCardHint } from "./homeCardHint";
 import { forgetJoinRow } from "./homeJoinRow";
+import { forgetKeepFileRead } from "./keepFile";
 import { forgetLegacyPools } from "./lastPools";
 import { forgetPhraseBackup } from "./phraseBackup";
 
@@ -57,6 +58,7 @@ export function forgetWalletLocalState(walletId: string): void {
   forgetJoinRow(walletId);
   forgetHomeCardHint(walletId, storageKeys());
   forgetPhraseBackup(walletId);
+  forgetKeepFileRead(walletId);
   forgetLegacyPools(walletId, storageKeys());
   forgetHiddenPayments(walletId, storageKeys());
   try {

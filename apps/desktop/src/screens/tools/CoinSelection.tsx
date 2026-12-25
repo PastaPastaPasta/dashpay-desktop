@@ -4,7 +4,8 @@
 
 import { useEffect, useRef } from "react";
 import type { QueryClient } from "@tanstack/react-query";
-import { errorMessage, type Backend } from "../../api/backend";
+import { type Backend } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { NetworkInfo, Utxo } from "../../api/generated/types";
 import { keys, useUtxos, useWalletCatchUp } from "../../api/queries";
 import { useRestoredGate } from "../../api/restoreGate";

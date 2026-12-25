@@ -5,6 +5,7 @@
 // funding (D12, DP1-10 D16); returning a stuck Shielded move’s coins after showing the fee;
 // and Finish transfers (DP1-09 D10).
 
+import { errorMessage } from "../api/errorText";
 import { hasCode, isAppError, type Backend } from "../api/backend";
 import { resetSyncProgress } from "../api/syncDisplay";
 import { startSpvPastLock } from "../api/lockGate";
@@ -157,7 +158,7 @@ export function repairErrorText(e: unknown, what?: Confirmation): string {
     case "app.network_busy":
       return e.data?.kind === "networkBusy" && e.data.mixing ? t("settings.updates.busy.mixing") : failureText(e);
     case "stuck_funding":
-      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : e.message;
+      return e.data?.kind === "stuckFunding" ? stuckFundingText(e.data.refusal, e.data.retryLater) : errorMessage(e);
     default:
       return failureText(e);
   }

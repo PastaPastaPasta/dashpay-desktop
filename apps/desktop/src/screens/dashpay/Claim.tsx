@@ -7,11 +7,12 @@
 import { summaryMark } from "../../components/stepSummary";
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useRef, useState } from "react";
-import { errorMessage, hasCode } from "../../api/backend";
+import { hasCode } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { NetworkKind } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { removeErrorText } from "../../app/savedLinks";
-import { CAPTURE_MASK, navigate, ui, useClearTextGuard } from "../../app/ui";
+import { navigate, ui, useClearTextGuard } from "../../app/ui";
 import { device } from "../../app/device";
 import { bytesToBase64 } from "../../app/files";
 import { useCompact } from "../../app/layout";
@@ -20,6 +21,7 @@ import { ActionBar } from "../../components/ActionBar";
 import { PasteButton } from "../../components/PasteButton";
 import { QrSources } from "../../components/qrSources";
 import { CopyValue } from "../../components/detail";
+import { InfoTip } from "../../components/InfoTip";
 import { CredentialPlace, focusIsLost, Sheet } from "../../components/sheet";
 import { CLAIM_COPY, claimErrorText, claimModel, handleOf, recipientLines, type ClaimActionKind, type ClaimEntry, type InviterCard } from "../../dashpay/claim";
 import { dashpayKeys, useClaimQuote, useInvitationStatus, useUsernameCheck, useVoteFor } from "../../dashpay/queries";
@@ -35,7 +37,7 @@ import { Avatar } from "../contacts/Avatar";
 import { useT } from "../../i18n";
 import { useScreenScanMode } from "../../contacts/queries";
 import { holdsImage, imageOf } from "./ConnectAppSheet";
-import { ErrorLine, InstantConfirmation, StepHeader, useFocusFallback } from "./Registration";
+import { ChosenName, ErrorLine, InstantConfirmation, StepHeader, useFocusFallback, VoteLine } from "./Registration";
 
 /** Leaves the claim screen (D3): welcome goes Home, Join stays on the Join page. */
 function leaveClaim(entry: ClaimEntry) {
@@ -160,6 +162,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   useModel(wiz);
   const id = useId();
   const title = useRef<HTMLHeadingElement>(null);
+  const compact = useCompact();
   useFocusFallback(wiz, () => title.current);
   const mode = wiz.mode.kind === "invitation" ? wiz.mode : null;
   const inviter = mode?.inviter ?? null;
@@ -171,20 +174,26 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
   const handle = inviter ? handleOf(inviter) : "";
   const waitingForSync = isWaitingForSync(inputs.status);
   const disabled = waitingForSync || !quote.data || quote.isError || wiz.running !== null;
+  // First on a phone, where the actions could cover it.
+  const vote = contested && <VoteLine text={REG_COPY.confirm.voteFee(voteFor)} />;
   return (
     <section className="registration claim card-l1" data-testid="registration-confirm" data-claim="" aria-labelledby={`${id}-title`}>
       <StepHeader n={2} title={REG_COPY.confirm.title} id={`${id}-title`} titleRef={title} />
-      <p className="registration-line verbatim" {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)}>{REG_COPY.confirm.message(wiz.label)}</p>
+      <ChosenName label={wiz.label} {...summaryMark(CLAIM_COPY.confirm.claim, wiz.label)} />
       <InstantConfirmation label={wiz.temporaryLabel} />
+      {compact && vote}
       <p className="registration-line" data-testid="claim-paid">
         {CLAIM_COPY.paid}
+        <InfoTip label={tr("common.details")} title={tr("common.details")} testId="registration-cost-details">
+          <p className="registration-line">{REG_COPY.confirm.message}</p>
+        </InfoTip>
       </p>
       {quote.isError && (
         <p className="registration-line registration-problem">
           {hasCode(quote.error, "registration.funding_insufficient") ? claimErrorText(quote.error, inputs.amount) : REG_COPY.confirm.quoteFailed}
         </p>
       )}
-      {contested && <p className="registration-line">{REG_COPY.confirm.contested(voteFor)}</p>}
+      {!compact && vote}
       {recipient && (
         <div className="claim-recipient" data-testid="claim-recipient">
           <label className="registration-accept">
@@ -247,7 +256,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
   const [busy, setBusy] = useState<InvitationSource | null>(null);
   const [problem, setProblem] = useState<string | null>(null);
   // The link carries the invitation's key.
-  useClearTextGuard(text !== "");
+  const mask = useClearTextGuard(text !== "");
   // Bumped by each read, by a cancelled one and as the sheet goes: a read that is no longer the latest changes nothing.
   const latest = useRef(0);
   useEffect(() => () => void latest.current++, []);
@@ -328,7 +337,7 @@ export function InvitationPasteSheet({ onClose }: { onClose: () => void }) {
               id={id}
               ref={field}
               type="text"
-              className={`mono ${CAPTURE_MASK}`}
+              className={`mono ${mask}`}
               data-testid="claim-paste-field"
               data-autofocus
               value={text}

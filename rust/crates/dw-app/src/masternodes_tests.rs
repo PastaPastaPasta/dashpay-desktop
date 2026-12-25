@@ -183,6 +183,7 @@ fn wif_address(wif: &str) -> String {
 #[test]
 fn reads_answer_before_the_list_is_synced() {
     let (demo, wallet) = demo_with_wallet();
+    demo.behind_lock_gate();
     let watched = watch_only(&demo, &wallet);
     assert_eq!(
         demo.ok("mn_list_state", json!({})),
@@ -309,6 +310,7 @@ fn tracking_refuses_in_the_contract_order() {
 #[test]
 fn the_keychain_lists_and_reveals_the_same_keys() {
     let (demo, wallet) = demo_with_wallet();
+    demo.behind_lock_gate();
     for (role, sub) in [("voting", 1), ("owner", 2)] {
         let listed = keys(&demo, &wallet, role, 3, 2).unwrap();
         let listed = listed.as_array().unwrap();
@@ -380,6 +382,7 @@ fn a_watch_only_wallet_has_no_keychain() {
 #[test]
 fn a_reveal_needs_its_own_unspent_grant_and_an_unlocked_vault() {
     let (demo, wallet) = demo_with_wallet();
+    demo.behind_lock_gate();
     let other = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"]
         .as_str()
         .unwrap()

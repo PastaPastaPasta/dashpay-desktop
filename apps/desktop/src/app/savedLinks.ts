@@ -3,7 +3,8 @@
 // and at launch the window offers them once ("Links you opened"). Pure: the sheet is
 // screens/SavedLinks.tsx, the offer App.tsx.
 
-import { errorMessage, hasCode } from "../api/backend";
+import { hasCode } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { StashedLinkInfo, StashedLinkKindName } from "../api/generated/types";
 import { messageTable, t } from "../i18n";
 

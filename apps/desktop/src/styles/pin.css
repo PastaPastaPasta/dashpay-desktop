@@ -185,7 +185,9 @@
 }
 
 /* An iPhone can't keep a recording out. While the screen is recorded or shared (`data-captured`, set by the
-   plugin) no press is drawn, and text that is a secret in the clear is masked. */
+   plugin) no press is drawn, and text that is a secret in the clear is masked. Elsewhere such text is masked
+   until its window is kept out of captures (`is-exposed`, app/ui.ts `useClearTextGuard`). */
+.capture-mask.is-exposed,
 :root[data-captured] .capture-mask {
   -webkit-text-security: disc;
 }
@@ -469,6 +471,17 @@ html .lock-screen[data-unlock="pin"] {
   font: inherit;
   font-size: var(--dw-type-footnote-size);
   cursor: pointer;
+}
+
+/* Whose phrase it is, under the link's words and within its height. */
+.pin-choice-name {
+  display: block;
+  max-width: 60vw;
+  overflow: hidden;
+  margin: 0 auto;
+  color: var(--dw-role-text-primary);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* On the lock screen's blue (a PIN the phone dropped, set again) the hero's own white reads. */

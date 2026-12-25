@@ -104,6 +104,19 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
     expect(availabilityLine(check(true), { kind: "unknown" }, false)).toMatchObject({ text: "Could not check availability. You can still continue.", tone: "neutral" });
   });
 
+  it("a voted name never reads as simply available: its vote, how long and about how much, in the one line", () => {
+    const vote = { duration: "2 weeks", fee: "0.25 tDASH" };
+    const free: NameAvailability = { kind: "available", contested: true, votePollMs: null };
+    expect(availabilityLine(check(true), free, false, undefined, vote)).toEqual({ text: "Needs a vote (2 weeks). Fee: about 0.25 tDASH.", tone: "vote" });
+    expect(availabilityLine(check(true), free, false, undefined, { ...vote, fee: null })).toEqual({ text: "Needs a vote (2 weeks).", tone: "vote" });
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, vote)?.text).toBe("Someone else asked for this username. Needs a vote (2 weeks). Fee: about 0.25 tDASH.");
+    const untimed = { ...vote, duration: null };
+    expect(availabilityLine(check(true), { kind: "contestOpen", endsAt: null, contenders: 1 }, false, undefined, untimed)?.text).toBe("Someone else asked for this username. This username goes to a vote. Fee: about 0.25 tDASH.");
+    expect(availabilityLine(check(true), { kind: "unknown" }, false, undefined, { duration: null, fee: null })?.text).toBe("Could not check availability. You can still continue. This username goes to a vote.");
+    expect(availabilityLine(check(true), { kind: "taken", owner: null }, false, undefined, vote)).toMatchObject({ text: "Username taken", tone: "problem" });
+    expect(availabilityLine(check(true), free, true, undefined, vote)).toMatchObject({ tone: "pending" });
+  });
+
   it("D3: Continue on available, an open contest or an unknown answer; never while pending or refused", () => {
     expect(canChoose(check(true), { kind: "available", contested: true, votePollMs: null }, false)).toBe(true);
     expect(canChoose(check(true), { kind: "contestOpen", endsAt: 1, contenders: 2 }, false)).toBe(true);
@@ -118,11 +131,15 @@ describe("IOS-066 step 1: the checklist and availability (F4, D3, D16)", () => {
 });
 
 describe("IOS-067 step 2: the cost (D2, D5)", () => {
-  it("the quote's total in Dash, and the voting line for a contested name", () => {
-    expect(confirmModel(quote(), amount, VOTE)).toEqual({ cost: "0.0300226 tDASH", lines: [], shortfall: null });
-    expect(confirmModel(quote({ contested: true }), amount, VOTE).lines).toEqual([REG_COPY.confirm.contested(VOTE)]);
-    expect(REG_COPY.confirm.contested(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
-    expect(REG_COPY.confirm.contestedCredits(VOTE)).toContain("The network votes on this username for 1 hour 30 minutes.");
+  it("the quote's total in Dash", () => {
+    expect(confirmModel(quote(), amount)).toEqual({ cost: "0.0300226 tDASH", label: "Total", lines: [], shortfall: null });
+  });
+
+  it("a voted name's one line: the vote and what a lost one costs, a new identity's payment or the voting fee alone", () => {
+    expect(REG_COPY.confirm.vote(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the payment isn't returned.");
+    expect(REG_COPY.confirm.voteFee(VOTE)).toBe("Goes to a vote for 1 hour 30 minutes. If someone else gets it or it's blocked, the voting fee isn't returned.");
+    expect(REG_COPY.confirm.vote(null)).toBe("This username goes to a vote. If someone else gets it or it's blocked, the payment isn't returned.");
+    expect(REG_COPY.confirm.voteFee(null)).toBe("This username goes to a vote. If someone else gets it or it's blocked, the voting fee isn't returned.");
   });
 
   it("a phone's card: the name's price, the network fee and the total, and the contact requests its credit pays for", () => {
@@ -131,7 +148,6 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
     expect(phoneOffer(q, undefined)?.requests).toBeNull();
     expect(phoneOffer(q, "0")?.requests).toBeNull();
     expect(phoneOffer(quote({ remainingCredits: "0" }), "500000")?.requests).toBeNull();
-    expect(REG_COPY.confirm.offer.contested(VOTE)).toBe("The network votes on this name for 1 hour 30 minutes. If someone else gets it, the voting fee isn't returned.");
   });
 
   it("a phone's card is for Dash wallet quotes only: Platform and Shielded quotes keep their own lines", () => {
@@ -142,13 +158,13 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
   });
 
   it("D5: a shortfall when what the funding can spend now is below the total, none at exactly the total", () => {
-    expect(confirmModel(quote({ availableDuffs: 3_002_259 }), amount, VOTE).shortfall).toBe("You need at least 0.0300226 tDASH to create this username.");
-    expect(confirmModel(quote({ availableDuffs: 3_002_260 }), amount, VOTE).shortfall).toBeNull();
+    expect(confirmModel(quote({ availableDuffs: 3_002_259 }), amount).shortfall).toBe("You need at least 0.0300226 tDASH to create this username.");
+    expect(confirmModel(quote({ availableDuffs: 3_002_260 }), amount).shortfall).toBeNull();
   });
 
   it("C-funding F9: from the Platform balance, the most that leaves it (the grant's cap, up to), the identity's funding and the fee bound", () => {
     const platform = { fundingCredits: "2000000000", feeCredits: "41500001", feeReserveCredits: "481500001", debitCredits: "2481500001" };
-    const model = confirmModel(quote({ totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE);
+    const model = confirmModel(quote({ totalDuffs: 0, availableDuffs: 0, platform }), amount);
     expect(model).toEqual({
       cost: "0.02481501 tDASH",
       label: "Total, up to",
@@ -156,7 +172,16 @@ describe("IOS-067 step 2: the cost (D2, D5)", () => {
       lines: ["Up to 0.02481501 tDASH leaves your Platform balance, including a fee of up to 0.00481501 tDASH. Your DashPay balance starts at 0.02 tDASH."],
       shortfall: null,
     });
-    expect(confirmModel(quote({ contested: true, totalDuffs: 0, availableDuffs: 0, platform }), amount, VOTE).lines[1]).toBe(REG_COPY.confirm.contested(VOTE));
+  });
+
+  it("a voted name from the Platform balance: Details says what the username takes from the DashPay balance and what stays", () => {
+    const platform = { fundingCredits: "23000000000", feeCredits: "41500000", feeReserveCredits: "481500000", debitCredits: "23481500000" };
+    const lines = (remainingCredits: string) => confirmModel(quote({ contested: true, totalDuffs: 0, availableDuffs: 0, remainingCredits, platform }), amount).lines;
+    expect(lines("500000000")).toEqual([
+      "Up to 0.234815 tDASH leaves your Platform balance, including a fee of up to 0.004815 tDASH. Your DashPay balance starts at 0.23 tDASH.",
+      "The username and profile are paid from 0.23 tDASH. About 0.005 tDASH stays in your DashPay balance for contacts and profile changes.",
+    ]);
+    expect(lines("0")[1]).toBe("The username and profile are paid from 0.23 tDASH.");
   });
 });
 
@@ -166,11 +191,11 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   const shielded = (change: string | null, remainingCredits = "2000000000") =>
     quote({ totalDuffs: 0, availableDuffs: 0, remainingCredits, writesCredits: "700000000", grant: { maxDuffs: 0, maxCredits: "3000000000" }, readiness: readiness(change) });
 
-  it("the denomination leaves, the fee, the start and what stays, and the change returning to this wallet's Shielded balance", () => {
-    expect(confirmModel(shielded("7000000000"), amount, VOTE)).toEqual({
+  it("the denomination is the total; under it the fee, the start and what stays, and the change returning to this wallet's Shielded balance", () => {
+    expect(confirmModel(shielded("7000000000"), amount)).toEqual({
       cost: "0.03 tDASH",
+      label: "Total",
       lines: [
-        "0.03 tDASH leaves your Shielded balance.",
         "Network fee: about 0.003 tDASH.",
         "The username and profile are paid from 0.027 tDASH. About 0.02 tDASH stays in your DashPay balance for contacts and profile changes.",
         "0.07 tDASH returns to your Shielded balance after the next sync.",
@@ -180,21 +205,17 @@ describe("C-funding F20: Confirm from the Shielded balance", () => {
   });
 
   it("no change line at zero change; the whole balance says so", () => {
-    expect(confirmModel(shielded("0"), amount, VOTE, 5_000_000).lines).toHaveLength(3);
-    expect(confirmModel(shielded("0"), amount, VOTE, 3_000_000).lines[3]).toBe("This uses your whole Shielded balance.");
+    expect(confirmModel(shielded("0"), amount, 5_000_000).lines).toHaveLength(2);
+    expect(confirmModel(shielded("0"), amount, 3_000_000).lines[2]).toBe("This uses your whole Shielded balance.");
   });
 
   it("discreet mode tells nothing of the Shielded balance: no change line, no whole-balance line", () => {
-    expect(confirmModel(shielded("7000000000"), amount, VOTE, 10_000_000, true).lines).toHaveLength(3);
-    expect(confirmModel(shielded("0"), amount, VOTE, 3_000_000, true).lines).toHaveLength(3);
+    expect(confirmModel(shielded("7000000000"), amount, 10_000_000, true).lines).toHaveLength(2);
+    expect(confirmModel(shielded("0"), amount, 3_000_000, true).lines).toHaveLength(2);
   });
 
   it("drops the credits-left clause at or below zero", () => {
-    expect(confirmModel(shielded("0", "0"), amount, VOTE).lines[2]).toBe("The username and profile are paid from 0.007 tDASH.");
-  });
-
-  it("a contested name adds the voting line", () => {
-    expect(confirmModel({ ...shielded("0"), contested: true }, amount, VOTE).lines.at(-1)).toBe(REG_COPY.confirm.contested(VOTE));
+    expect(confirmModel(shielded("0", "0"), amount).lines[1]).toBe("The username and profile are paid from 0.007 tDASH.");
   });
 });
 
