@@ -126,6 +126,22 @@ test("a first read of Shielded that hangs keeps a phone waiting for seconds alon
   await expect(page.getByTestId("registration-name-field")).toBeVisible();
 });
 
+test("with the name typed while the wallet synced, a read of Shielded that hangs is waited for for seconds alone too", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { quoteHangs: true });
+  await setSyncing(page, true);
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("alice-77");
+  await setSyncing(page, false);
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "loading");
+  await expect(page.getByTestId("pay-with-shielded-reason")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.getByTestId("pay-with-core").tap();
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+});
+
 test("an earlier answer that Shielded can pay never turns into a public payment, nor any payment while its quote fails", async ({ page }) => {
   await openPhone(page, "dashpay-no-identity-mainnet");
   await tab(page, "contacts");
