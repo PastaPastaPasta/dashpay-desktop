@@ -1811,7 +1811,7 @@ impl NetworkSession {
 /// something else is there, more than [`MAX_FILE_BYTES`], or nothing.
 fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
     match std::fs::symlink_metadata(path) {
-        Ok(meta) if meta.is_file() => {}
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_FILE_BYTES => {}
         Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
         _ => return Ok(None),
     }
@@ -1820,6 +1820,7 @@ fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
         file => file?,
     };
     let mut bytes = Vec::new();
+    // It may grow meanwhile.
     file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
     Ok((bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes))
 }

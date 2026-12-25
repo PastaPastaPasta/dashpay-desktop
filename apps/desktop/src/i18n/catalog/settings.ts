@@ -757,7 +757,7 @@ THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLI
     wipeKeeps:
       "Backups and exports in {dir} are not deleted. An export for Dash Core holds private keys in plain text: delete it yourself if you no longer need it.",
     /** A phone shows no folder: its backups live inside the app. */
-    "wipeKeeps@mobile": "The backups in the app stay on this device. They can restore each wallet with its last passphrase, or one it had before. One made while the wallet had a PIN may not open. Before you give this device away, delete the app: that deletes them too.",
+    "wipeKeeps@mobile": "The backups in the app stay on this device. They can restore only the wallets they were made of, each with its last passphrase, or one it had before. One made while the wallet had a PIN may not open. Before you give this device away, delete the app: that deletes them too.",
     /** `replacedVaultCopies`: a recovery with a recovery phrase kept the vault it replaced, and
      * deleting the vault keeps those copies. Shown only when there is one. */
     wipeKeepsCopies: {

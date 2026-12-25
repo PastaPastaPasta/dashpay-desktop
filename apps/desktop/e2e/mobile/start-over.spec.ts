@@ -86,8 +86,14 @@ const backups = (page: Page, found: "here" | "unknown" | "none") =>
   }, found);
 const said = (page: Page) => page.getByTestId("start-over-backup");
 const LOOK = "Look for an earlier backup under Settings ▸ Backups. A passphrase the wallet had before may open it.";
-/** Back in the app the status is read again, which a page hears from its `visibilitychange`. */
-const readAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+/** Back in the app until the sheet says `text` of an earlier backup, or nothing: the page reads the status again on its
+ * `visibilitychange`, unless a read is under way. */
+const saysOnReturn = (page: Page, text: string | null) =>
+  expect(async () => {
+    await page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
+    if (text === null) await expect(said(page)).toHaveCount(0, { timeout: 1_000 });
+    else await expect(said(page)).toHaveText(text, { timeout: 1_000 });
+  }).toPass();
 
 test("an earlier backup in the app is named before and after a start over", async ({ page }) => {
   await lockLost(page);
@@ -107,12 +113,10 @@ test("without an earlier backup none is named, and one that can't be looked for 
   await lockLost(page);
   await backups(page, "none");
   await entry(page).tap();
-  await readAgain(page);
-  await expect(said(page)).toHaveCount(0);
+  await saysOnReturn(page, null);
   await expect(page.getByTestId("start-over-facts")).toContainText("file, keys or recovery phrase. Without one of them");
   await backups(page, "unknown");
-  await readAgain(page);
-  await expect(said(page)).toHaveText("The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.");
+  await saysOnReturn(page, "The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.");
   await expect(page.getByTestId("start-over-facts")).toContainText("or an earlier backup.");
   await sheet(page).getByRole("button", { name: "Close" }).tap();
   await startOver(page);
@@ -123,11 +127,9 @@ test("the way by hand says that deleting the app deletes the earlier backup", as
   await lockLost(page);
   await page.evaluate(() => void (window.__dwFixture!.world.phone!.osTooOld = true));
   await entry(page).tap();
-  await readAgain(page);
-  await expect(said(page)).toHaveText("There is an earlier backup in the app. Once the app is open again, a passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened. Deleting the app deletes the backup.");
+  await saysOnReturn(page, "There is an earlier backup in the app. Once the app is open again, a passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened. Deleting the app deletes the backup.");
   await backups(page, "none");
-  await readAgain(page);
-  await expect(said(page)).toHaveCount(0);
+  await saysOnReturn(page, null);
   await expect(sheet(page)).toContainText("Don't delete it unless you can bring back every wallet in it.");
 });
 

@@ -99,7 +99,7 @@ test("a wallet with a passphrase still names its backups in Wipe wallet", async 
   await openPhone(page, "funded", "light", "&unlock=passphrase");
   await fromMore(page, "settings-security");
   await page.getByTestId("settings-wipe").tap();
-  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("The backups in the app stay on this device. They can restore each wallet with its last passphrase, or one it had before. One made while the wallet had a PIN may not open. Before you give this device away, delete the app: that deletes them too.");
+  await expect(page.getByTestId("settings-wipe-keeps")).toHaveText("The backups in the app stay on this device. They can restore only the wallets they were made of, each with its last passphrase, or one it had before. One made while the wallet had a PIN may not open. Before you give this device away, delete the app: that deletes them too.");
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, a backup, or the file or keys you added a wallet with, brings them back");
 });
 

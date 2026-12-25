@@ -6743,7 +6743,7 @@
   "settings.security.wipeAcceptPhrase": "我接受如果我不再持有助记词我将失去我的币",
   "settings.security.wipeCard": "删除钱包数据",
   "settings.security.wipeKeeps": "{dir} 中的备份和导出文件不会删除。供 Dash Core 使用的导出文件以明文保存私钥：如果不再需要，请自行删除。",
-  "settings.security.wipeKeeps@mobile": "应用内的备份仍保留在此设备上。这些备份可用来恢复各个钱包，需使用其最后使用的或以前用过的钱包密码。钱包使用 PIN 码期间制作的备份可能无法打开。在将此设备交给他人之前，请删除应用：这样也会删除备份。",
+  "settings.security.wipeKeeps@mobile": "应用内的备份仍保留在此设备上。这些备份只能用来恢复做过备份的那些钱包，每个钱包需使用其最后使用的或以前用过的钱包密码。钱包使用 PIN 码期间制作的备份可能无法打开。在将此设备交给他人之前，请删除应用：这样也会删除备份。",
   "settings.security.wipeKeepsCopies": {"other":"用助记词重置时留下的 {count} 个旧钱包库副本仍保留在这台电脑上。其中的密钥由钱包库的旧钱包密码保护。"},
   "settings.security.wipeKeepsCopies@mobile": {"other":"恢复或重新开始时保留的 {count} 个旧钱包数据副本也会删除。"},
   "settings.security.wipeKeepsEarlier": "应用内较早的备份仍保留在此设备上。这些备份只能用钱包以前的钱包密码打开，无法用 PIN 码打开。钱包使用 PIN 码期间制作的备份无法打开。在将此设备交给他人之前，请删除应用：这样也会删除这些备份。",

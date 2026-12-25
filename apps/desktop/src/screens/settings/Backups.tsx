@@ -494,7 +494,7 @@ function ImportFileSheet({ listed, before, onSaveCopy, onClose }: { listed?: Bac
     setAsking(true);
     const now = await client.fetchQuery({ ...backupsQuery(backend), staleTime: 0 }).catch(() => [from]);
     const own = now.filter((b) => b.walletId === from.walletId);
-    const copy = own.find((b) => b.automatic && before?.includes(b.path) === false) ?? own.find((b) => b.path === from.path) ?? own[0] ?? from;
+    const copy = own.find((b) => b.automatic && before && !before.includes(b.path)) ?? own.find((b) => b.path === from.path) ?? own[0] ?? from;
     onSaveCopy(copy, copy.path === from.path);
   };
   useEffect(() => {
