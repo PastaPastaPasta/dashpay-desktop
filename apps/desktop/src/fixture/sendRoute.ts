@@ -96,10 +96,10 @@ export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unkn
     let own: string;
     if (source === "platform") {
       own = step1(ctx, walletId, source, amountDuffs + ROUTE_STEP2_FEE).to!;
-      call("platform_move_to_core", { walletId, amount: { kind: "credits", credits: withdraw }, to: own, exitOf: null, grant, progressId: null }, ctx);
+      call("platform_move_to_core", { walletId, amount: { kind: "credits", credits: withdraw }, to: own, exitOf: null, grant, progressId: null, purpose: "payment" }, ctx);
     } else {
       own = HANDLERS.current_receive_address!({ walletId }, ctx).address;
-      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded, progressId: null }, ctx);
+      call("unshield_to_core", { walletId, credits: withdraw, to: own, grant, confirmUnrecorded, progressId: null, purpose: "payment" }, ctx);
     }
     const view: SendRouteView = {
       id: `route-${routes.length + 1}`,

@@ -1212,6 +1212,13 @@
   justify-content: center;
 }
 
+/* Why the payment can't be sent yet, where the pad's heading will be. */
+[data-layout="compact"] .confirm-pad-ahead > .confirm-pad-said {
+  position: absolute;
+  inset: 0 0 auto;
+  text-align: center;
+}
+
 [data-layout="compact"] .confirm-credential > .form-problem:empty {
   display: none;
 }

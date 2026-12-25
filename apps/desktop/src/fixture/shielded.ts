@@ -4,11 +4,11 @@
 // with their quotes and grants, and the activity rows. A scenario switches the network off
 // (`active`), makes the next spend end unknown or refused, or the pool too small to withdraw from.
 
-import type { AppError, OutPoint, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
+import type { AppError, MovePurposeName, OutPoint, TopUpIntent, UnshieldToPlatformOutcome, ContactPayQuoteInfo, PayoutStateName, TxCounterparty, PendingShield, ShieldedActivity, ShieldedSyncInfo, ShieldedAccount, ShieldedAddress, ShieldedScanProgress, ShieldedPendingReason, ShieldedSpendOutcome, ShieldedSpendQuote, ShieldedSpendState, ShieldedStatus, UnrecordedSpend, UnresolvedSpend, HeldSpend, ShieldOutcome, ShieldPayee, FundAmount, ShieldQuote, MixedShieldQuote, Utxo, ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "../api/generated/types";
 import { SHIELDED_CODES, withoutPrivateDetails } from "../api/pending";
 import { EXP, experimentalOverride } from "../settings/experimental";
 import { coinJoinAccount, DRAIN_STEP, isCoinJoinCoin, mixerBusy, SHIELD_LOCK_INPUTS, SWEEP_MAX_INPUTS } from "./coinjoin";
-import { checkGrant, HANDLERS, useGrant, wallet, type Ctx } from "./handlers";
+import { checkGrant, HANDLERS, refuseUnsynced, useGrant, wallet, type Ctx } from "./handlers";
 import { shieldedSeam } from "./shieldedSeam";
 import { nextRowAt, type PlatformWorld } from "./pending";
 import type { FixtureWallet, World } from "./scenarios";
@@ -1048,11 +1048,12 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     const rest = kind === "send" ? 0n : wholeAcross(sources, flat, Number.MAX_SAFE_INTEGER, min, cap).credits - whole.credits;
     return { one: String(one.credits), oneEvery: one.every, whole: String(whole.credits), wholeEvery: whole.every, rest: String(rest), spendable: ledgerBalance(s) };
   },
-  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null }, ctx: Ctx): ShieldedMoveOutcome => {
+  shielded_move: ({ walletId, to, credits, grant, confirmUnrecorded, progressId, purpose }: { walletId: string; to: ShieldedMoveTo; credits: string; grant: string; confirmUnrecorded: boolean; progressId: number | null; purpose?: MovePurposeName | null }, ctx: Ctx): ShieldedMoveOutcome => {
+    if (to === "core") refuseUnsynced(ctx.world, purpose);
     refuseSpendsOff(ctx, walletId, "shielded_move");
     const { quote, steps } = moveQuote(ctx, walletId, to, credits, "shielded_move");
     if (!steps) {
-      const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId };
+      const args = { walletId, credits, to: null, grant, confirmUnrecorded, progressId, purpose };
       const o = (to === "core" ? SHIELDED_HANDLERS.unshield_to_core : SHIELDED_HANDLERS.unshield_to_platform)(args as never, ctx) as ShieldedSpendOutcome & { record?: string | null };
       const done = o.state === "done";
       return {
@@ -1218,7 +1219,8 @@ export const SHIELDED_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknow
     refuseSpendsOff(ctx, walletId, "unshield_quote");
     return spendQuote(ctx, walletId, credits, true, "unshield_quote", WITHDRAWAL_DOCUMENT_FEE_CREDITS);
   },
-  unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean }, ctx: Ctx): ShieldedSpendOutcome => {
+  unshield_to_core: ({ walletId, credits, to: payTo, grant, confirmUnrecorded, purpose }: { walletId: string; credits: string; to: string | null; grant: string; confirmUnrecorded: boolean; purpose?: MovePurposeName | null }, ctx: Ctx): ShieldedSpendOutcome => {
+    refuseUnsynced(ctx.world, purpose);
     refuseSpendsOff(ctx, walletId, "unshield_to_core");
     gateUnrecorded(ctx, walletId, "unshield_to_core", confirmUnrecorded);
     const q = spendQuote(ctx, walletId, credits, true, "unshield_to_core", WITHDRAWAL_DOCUMENT_FEE_CREDITS);

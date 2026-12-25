@@ -7,7 +7,7 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
-import type { SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { MovePurposeName, PaymentSyncName, SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
 
@@ -112,7 +112,7 @@ export interface Backend {
   shieldedSend(walletId: string, to: string, credits: string, memo: string | null, grant: string, confirmUnrecorded: boolean, tip?: ShieldPayee | null): Promise<ShieldedSpendOutcome>;
   /** Shielded → Core; `to` null: the wallet's next receive address. */
   unshieldQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
-  unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedSpendOutcome>;
+  unshieldToCore(walletId: string, credits: string, to: string | null, grant: string, confirmUnrecorded: boolean, progressId?: number, purpose?: MovePurposeName): Promise<ShieldedSpendOutcome>;
   /** Shielded → one of the wallet's own Platform addresses; `to` null: its receive address. Off on
    * mainnet (`platform.feature_off`). */
   unshieldToPlatformQuote(walletId: string, credits: string, to: string | null): Promise<ShieldedSpendQuote>;
@@ -123,7 +123,7 @@ export interface Backend {
   shieldedMoveQuote(walletId: string, to: ShieldedMoveTo, credits: string): Promise<ShieldedSpendQuote>;
   /** The most a spend of `kind` moves out of Shielded now: in one transition, and in a move of several. */
   shieldedMost(walletId: string, kind: ShieldedSpendKind): Promise<ShieldedMost>;
-  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number): Promise<ShieldedMoveOutcome>;
+  shieldedMove(walletId: string, to: ShieldedMoveTo, credits: string, grant: string, confirmUnrecorded: boolean, progressId?: number, purpose?: MovePurposeName): Promise<ShieldedMoveOutcome>;
   /** Runs the rest of an unfinished move under a grant of at least what is left of its reviewed total. */
   shieldedMoveFinish(walletId: string, id: string, grant: string, progressId?: number): Promise<ShieldedMoveOutcome>;
   shieldedMoveDismiss(walletId: string, id: string): Promise<ShieldedMoveView>;
@@ -139,7 +139,7 @@ export interface Backend {
   platformMoveToCoreQuote(walletId: string, amount: WithdrawAmount): Promise<MoveToCoreQuote>;
   /** Moves the Platform addresses' credits to `to`, one of the wallet's own receive addresses (the
    * quote's), under `grant`; `exitOf` is the quote's, the held record this move is the exit of. */
-  platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId?: number): Promise<MoveToCoreOutcome>;
+  platformMoveToCore(walletId: string, amount: WithdrawAmount, to: string, exitOf: string | null, grant: string, progressId?: number, purpose?: MovePurposeName): Promise<MoveToCoreOutcome>;
   /** C-routes C1a: what moving `amount` of the Platform addresses' credits into Shielded in one step takes; `all` keeps the fee reserve on the first input. */
   platformShieldQuote(walletId: string, amount: WithdrawAmount): Promise<PlatformShieldQuote>;
   /** Moves `amount` of the Platform addresses' credits into the wallet's own shielded account under the quote's `platformOp` grant. */
@@ -642,6 +642,8 @@ export interface Backend {
   rescanProgress(): Promise<RescanStatus | null>;
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
+  /** Whether a payment that waits for Dash on its way to the Dash wallet can start now. */
+  paymentSync?(): Promise<PaymentSyncName>;
   startSpv(): Promise<null>;
   /** Deletes the headers and filters; SPV must be stopped (`spv_running`). */
   resetChainData(): Promise<null>;

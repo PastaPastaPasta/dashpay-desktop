@@ -27,6 +27,19 @@ const amount = (d: number) => `${d / 1e8} tDASH`;
 const refused = (reason: string) => appError("send.route_refused", { kind: "reason", reason });
 
 describe("two-step payment words", () => {
+  it("says that the sync stopped while the first step is on its way, by what is known of it", () => {
+    const off = (v: SendRouteView) => routeText(v, amount, true, true);
+    const shows = "Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose Resume.";
+    const moving = view({ kind: "moving" }, "shielded");
+    expect(off(moving)).toBe(shows);
+    expect(off({ ...moving, auto: { kind: "armed" } })).toBe(shows);
+    expect(off({ ...moving, step1Known: false })).toBe(shows.replace("Dash is on", "Dash may be on"));
+    expect(routeProgress({ ...moving, auto: { kind: "armed" } }, { credits: String, duffs: String, chain: "Dash", unit: "tDASH" } as never, true)).toEqual({ kind: "stopped", text: shows, resume: false, ended: false });
+    // Once the Dash is there, or the payment is over, the sync has no say.
+    for (const state of [{ kind: "ready" }, { kind: "sent", txid: "ab" }, { kind: "notMoved" }] as const)
+      expect(off({ ...view(state), arrivedDuffs: 25_001_000 })).toBe(routeText({ ...view(state), arrivedDuffs: 25_001_000 }, amount));
+  });
+
   it("says each state, and that a cancel keeps moved funds in the Dash wallet", () => {
     expect(routeText(view({ kind: "moving" }), amount)).toBe("Payment pending. This can take a few minutes.");
     expect(routeText({ ...view({ kind: "ready" }), arrivedDuffs: 25_001_000 }, amount)).toBe("Resume this payment to send it to the recipient.");

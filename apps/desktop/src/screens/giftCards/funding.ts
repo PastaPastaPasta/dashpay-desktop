@@ -22,6 +22,7 @@ import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
 import { failureText, isContact, movedNote, notSentOutcome, PayFundingRefused, type PayFunding } from "../pay/model";
+import { syncStopped } from "../pay/paymentSync";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -196,7 +197,7 @@ export function fundableAmount(spec: DraftSpec): number | null {
 
 export const spendsFrom = (status: ShieldedStatus | null): status is ShieldedStatus => !!status?.active && status.ready && !shieldedSpendsOff(status);
 
-export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos" | "spendUnconfirmedChange">;
+export type FundingApi = Pick<Backend, "shieldedStatus" | "shieldedMoveQuote" | "shieldedMove" | "coinjoinStatus" | "utxos" | "spendUnconfirmedChange" | "paymentSync">;
 
 export const isFinal = (c: Utxo) => c.confirmations > 0 || c.instantLocked || c.chainLocked;
 
@@ -275,7 +276,7 @@ export async function runFunding(
   if (plan.credits !== null && grantId !== null && BigInt(arriving(walletId, first.short.available)) < lacks(first.short)) {
     const credits = plan.credits;
     try {
-      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false)));
+      moveSpend(await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, "payment")));
     } catch (e) {
       // Part of it went, or all of it may have (a hand-off with no answer): that Dash counts as on its
       // way, and this payment does not wait for what may be less than it needs.
@@ -298,6 +299,7 @@ export async function runFunding(
     if ("paid" in now) return { estimate: now.paid, cost };
     // All of it is in and the Dash wallet is still short (a fee above the room moved for it): the next payment brings the rest.
     if (onTheWay.has(walletId) && arriving(walletId, now.short.available) === 0) throw new PayFundingRefused(t("pay.confirm.fundedAgain"), true);
+    if (await syncStopped(api)) throw new PayFundingRefused(`${t("pay.sync.stoppedAfter")} ${moved}`, true);
     if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
     await wait(ARRIVAL_POLL_MS);
   }

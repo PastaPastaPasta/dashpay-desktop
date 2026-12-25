@@ -85,6 +85,7 @@ export const keys = {
   // Under "dashpay" so the settle invalidation (events.ts) re-reads the unfinished locks.
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
+  paymentSync: ["paymentSync"] as const,
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
   sendRouteQuote: (walletId: string, source: string, recipient: string, duffs: number, coins: readonly string[] | null = null) => ["sendRouteQuote", walletId, source, recipient, duffs, coins] as const,
@@ -447,6 +448,23 @@ export function useSendRoutes(walletId: string, watchMs?: number) {
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
     refetchInterval: (q) => watchMs ?? (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
+  });
+}
+
+/** How often a view that waits for the sync asks whether a payment can start. */
+export const PAYMENT_SYNC_POLL_MS = 1_000;
+
+/** Whether a payment that waits for Dash on its way can start, read while `active`: its changes come with no event. */
+export function usePaymentSync(active: boolean) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.paymentSync,
+    enabled: active && b.paymentSync !== undefined,
+    queryFn: () => b.paymentSync!(),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: PAYMENT_SYNC_POLL_MS,
   });
 }
 

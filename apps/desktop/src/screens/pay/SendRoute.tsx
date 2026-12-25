@@ -6,10 +6,10 @@
 import { sendWords } from "../../components/sendWords";
 import { summaryMark } from "../../components/stepSummary";
 import { tipName, type TipRecipient } from "../../dashpay/tips";
-import { useEffect, useRef, useState, type ReactNode } from "react";
+import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQueryClient } from "@tanstack/react-query";
 import type { NetworkInfo, SendRouteView } from "../../api/generated/types";
-import { keys, SEND_ROUTE_WATCH_MS, useBackend, usePlatformAddresses, useSendRoutes, useShieldedStatus } from "../../api/queries";
+import { keys, SEND_ROUTE_WATCH_MS, useBackend, usePaymentSync, usePlatformAddresses, useSendRoutes, useShieldedStatus } from "../../api/queries";
 import { SHIELDED_CODES } from "../../api/pending";
 import { isCode, SHIELDED_COPY } from "../../shielded/flow";
 import { device } from "../../app/device";
@@ -24,6 +24,7 @@ import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
 import { paymentTotal, routeErrorText, routeOpen, routeProgress, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
+import { usePaymentSyncHold } from "./usePaymentSyncHold";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee, walletPayeeSub } from "./WalletPayeeView";
 
@@ -174,7 +175,11 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
   const paidIn = (all: SendRouteView[] | undefined) => known.current === null ? undefined : all?.find((r) => !known.current?.has(r.id) && r.state.kind === "sent" && r.recipient === quote.recipient.trim() && r.amountDuffs === quote.amountDuffs);
   const paidEarly = starting && !started ? paidIn(routes.data) : undefined;
   const route = started ? (routes.data?.find((r) => r.id === started.id) ?? started) : (paidEarly ?? null);
-  const progress: RouteProgress | null = route ? routeProgress(route, format) : starting ? { kind: "sending" } : null;
+  // Step 1 pays the Dash wallet: with the sync off, nothing sees it land and step 2 never runs.
+  const syncHold = usePaymentSyncHold(quote.source !== "core" && result === null && !launching && route === null);
+  const holdId = useId();
+  const syncOff = usePaymentSync(route?.state.kind === "moving").data === "stopped";
+  const progress: RouteProgress | null = route ? routeProgress(route, format, syncOff) : starting ? { kind: "sending" } : null;
   const onItsWay = progress?.kind === "sending";
   const paidNow = progress?.kind === "sent";
   useEffect(() => {
@@ -221,7 +226,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
     after();
   };
   const start = async () => {
-    if (asking.current) return;
+    if (asking.current || syncHold !== null) return;
     // What this press named, taken before the routes are read again.
     const named = flow.grants.pressed();
     asking.current = true;
@@ -311,9 +316,14 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
         {result === "pending" && <p role="status" className="sheet-text">{t("pay.route.pendingNote")}</p>}
         {result === "unknown" && <p role="status" className="sheet-text">{t("pay.route.unknown")}</p>}
         {warning && !result && <p className="sheet-text" role="alert" data-testid="pay-route-unrecorded">{SHIELDED_COPY.unrecorded.text}</p>}
-        {refused && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
+        {refused && refused !== syncHold && !isCode(flow.error?.error, SHIELDED_CODES.unrecordedSpend) && (
           <p className="form-problem" role="alert" data-testid="pay-route-refused">
             {refused}
+          </p>
+        )}
+        {syncHold !== null && (
+          <p id={holdId} className="placeholder-note" role="status" data-testid="pay-sync-hold">
+            {syncHold}
           </p>
         )}
         <div className="sheet-actions">
@@ -340,7 +350,7 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
                 </DashButton>
               )
             ))}
-          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} disabled={launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
+          <DashButton variant="filledBlue" size="large" data-testid="pay-route-go" arm={result === null} why={syncHold} whyId={syncHold !== null ? holdId : undefined} disabled={syncHold !== null || launching || flow.busy !== null} onClick={() => (result ? leaveResult() : void start())}>
             {result ? t("pay.route.card.dismiss") : flow.busy === "start" ? t("pay.route.card.finishing") : warning ? SHIELDED_COPY.unrecorded.go.send : t("pay.confirm.send")}
           </DashButton>
         </div>

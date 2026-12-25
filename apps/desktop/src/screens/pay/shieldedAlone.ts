@@ -13,6 +13,7 @@ import {
   type FundedEstimate, type FundingApi, type FundingPlan, type FundingWords,
 } from "../giftCards/funding";
 import { movedNote, PayFundingRefused } from "./model";
+import { syncStopped } from "./paymentSync";
 import type { DraftSpec } from "./useDraft";
 
 /** Dash moved for a payment that has not spent it: the coins at `address`, `duffs` in all. The engine gives each
@@ -140,7 +141,7 @@ async function moveAside(api: AloneApi, walletId: string, plan: FundingPlan, cre
   const aside: Aside = { address: null, known, credits: BigInt(credits), lost: moved, duffs: plan.arrives, until: Infinity, landed: 0, holder };
   asides.set(walletId, [...kept(walletId), aside]);
   try {
-    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false));
+    const outcome = await outsideShieldedSpend(walletId, () => api.shieldedMove(walletId, "core", credits, grantId, false, undefined, "payment"));
     aside.address = outcome.view.address;
     moveSpend(outcome);
     aside.until = Date.now() + ON_THE_WAY_MS;
@@ -225,6 +226,7 @@ export async function runAlone(
           }
         }
       }
+      if (await syncStopped(api)) throw new PayFundingRefused(`${t("pay.sync.stoppedAfter")} ${moved}`, true);
       if (Date.now() + ARRIVAL_POLL_MS >= end) throw new PayFundingRefused(`${t("giftCards.funding.late")} ${moved}`, true);
       await wait(ARRIVAL_POLL_MS);
     }

@@ -5,7 +5,7 @@ import { test, type Page } from "@playwright/test";
 import type { Route } from "../src/api/generated/types";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { seedExplainerDismissed } from "./coinjoin";
-import { fixtureUrl } from "./helpers";
+import { authorize, fixtureUrl } from "./helpers";
 import { JOIN_STATES } from "./joinStates";
 import { expectLanguagesFit } from "./languageFit";
 import { askToSign, SIGN_STATES } from "./signSheets";
@@ -20,6 +20,24 @@ const stuckAdd = (state: "recorded" | "stopped", then?: (page: Page) => Promise<
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "tools", tab: "repair" }));
     await page.getByTestId("repair-stuck-paddr/0/funding").waitFor();
     await then?.(page);
+  },
+});
+
+/** Send's review of a payment from Shielded to a Dash address, the sync in `state`; `after`: it stops once the Dash moved. */
+const paySync = (state: "checking" | "stopped" | "after"): State => ({
+  scenario: "funded",
+  extra: state === "after" ? "" : `&paymentSync=${state}`,
+  go: async (page) => {
+    await page.getByTestId("sidebar-pay").click();
+    await page.getByTestId("pay-amount").fill("0.1");
+    await page.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await page.getByTestId("pay-from-shielded").getByRole("radio").check();
+    await page.getByTestId("pay-continue").click();
+    if (state !== "after") return page.getByTestId("pay-sync-hold").waitFor();
+    await page.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
+    await authorize(page, page.getByTestId("pay-route-go"));
+    await page.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
+    await page.getByText("Not paid yet. Syncing has stopped.").waitFor();
   },
 });
 
@@ -49,6 +67,9 @@ const STATES: Record<string, State> = {
   "repair-own-payment": stuckAdd("recorded"),
   "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
   "repair-payment-stopped": stuckAdd("stopped"),
+  "sheet-pay-sync-checking": paySync("checking"),
+  "sheet-pay-sync-stopped": paySync("stopped"),
+  "sheet-pay-sync-after": paySync("after"),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   // The status bar's title, DashPay's card and each reason in Sync progress.

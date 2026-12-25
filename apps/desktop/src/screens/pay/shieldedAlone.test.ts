@@ -79,7 +79,7 @@ describe("paying from Shielded alone", () => {
     const landed = coin(0, AMOUNT + FEE_ROOM);
     const w = world([[], [landed]]);
     await expect(run(w)).resolves.toMatchObject({ estimate: paid, cost: 275_000 });
-    expect(w.api.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", plan.credits, "g", false);
+    expect(w.api.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", plan.credits, "g", false, undefined, "payment");
     expect(w.draft.spendOnly).toHaveBeenCalledExactlyOnceWith([landed.outpoint]);
     // Held to its coins before it is estimated.
     expect(w.draft.spendOnly.mock.invocationCallOrder[0]).toBeLessThan(w.draft.estimate.mock.invocationCallOrder[0]);

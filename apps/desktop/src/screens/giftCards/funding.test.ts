@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import type { CoinJoinStatus, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
+import type { CoinJoinStatus, PaymentSyncName, ShieldedMoveOutcome, ShieldedSpendQuote, ShieldedStatus, TxEstimate, Utxo } from "../../api/generated/types";
 import type { Backend } from "../../api/backend";
 import { SHIELDED_CODES } from "../../api/pending";
 import { appError, WALLET_A } from "../../onboarding/testWorld";
@@ -324,7 +324,7 @@ describe("funding a payment", () => {
     const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(feeShort(100)).mockResolvedValue(paid);
     const waits: number[] = [];
     await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "move-grant", Date.now() + 600_000, said, async (ms) => void waits.push(ms))).resolves.toEqual(went);
-    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false);
+    expect(a.shieldedMove).toHaveBeenCalledExactlyOnceWith(WALLET_A, "core", "12545868000", "move-grant", false, undefined, "payment");
     // Asked once before the move, then until it can pay.
     expect(estimate).toHaveBeenCalledTimes(4);
     expect(waits).toEqual([2_000, 2_000]);
@@ -363,6 +363,26 @@ describe("funding a payment", () => {
     const late = runFunding(api(), WALLET_A, estimate, spec(), plan, "g", Date.now() + 1_000, said, noWait);
     await expect(late).rejects.toMatchObject({ text: "The payment could not be sent in time. Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card." });
     expect(estimate).toHaveBeenCalledTimes(2);
+  });
+
+  it("stops waiting once the sync is off, whether it moved the Dash or an earlier payment did", async () => {
+    const after = "Syncing has stopped. Close and reopen DashPay Desktop before you pay again. Nothing was swapped.";
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
+    const a = api({ paymentSync });
+    const estimate = vi.fn().mockRejectedValue(noCoins);
+    await expect(runFunding(a, WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: after, moved: true });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+    expect(paymentSync).toHaveBeenCalledTimes(2);
+    // The next payment counts on that Dash and moves nothing.
+    await expect(runFunding(a, WALLET_A, estimate, spec(), { ...plan, credits: null }, null, Date.now() + 600_000, said, noWait, "Nothing was swapped.")).rejects.toMatchObject({ text: after, moved: true });
+    expect(a.shieldedMove).toHaveBeenCalledOnce();
+  });
+
+  it("waits on while the sync starts, checks its blocks, or can't be asked", async () => {
+    const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("starting").mockResolvedValueOnce("checking").mockRejectedValue(appError("internal"));
+    const estimate = vi.fn<(s: DraftSpec) => Promise<TxEstimate>>().mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockRejectedValueOnce(noCoins).mockResolvedValue(paid);
+    await expect(runFunding(api({ paymentSync }), WALLET_A, estimate, spec(), plan, "g", Date.now() + 600_000, said, noWait)).resolves.toEqual(went);
+    expect(paymentSync).toHaveBeenCalledTimes(3);
   });
 
   it("says where the Dash is in the payment's own words", async () => {

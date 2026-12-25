@@ -4,6 +4,7 @@ import { JOIN_STATES } from "../joinStates";
 import { expectLanguagesFit, LANGS } from "../languageFit";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, settle } from "./phone";
+import { authorize } from "../helpers";
 import { enterPin } from "./pin";
 import { navigate, ROUTES, type Case } from "./routeCases";
 import { SHOTS } from "./shotStates";
@@ -24,11 +25,36 @@ const stuckAdd = (name: string, state: "recorded" | "stopped", then?: (p: Page) 
   },
 });
 
+/** Send's review of a payment from Shielded to a Dash address, the sync in `state`; `after`: it stops once the Dash moved. */
+const paySync = (state: "checking" | "stopped" | "after"): Case => ({
+  name: `pay-sync-${state}`,
+  extra: state === "after" ? "" : `&paymentSync=${state}`,
+  open: async (p) => {
+    await p.getByTestId("tab-money").tap();
+    await p.getByTestId("money-send").tap();
+    await p.getByTestId("pay-from-fold").tap();
+    await p.getByTestId("pay-from-fold-sheet").getByText("Shielded balance", { exact: true }).first().tap();
+    await p.getByTestId("pay-address").fill("yNPbcFfabtNmmxKdGwhHomdYfVs6gikbPf");
+    await p.getByTestId("pay-amount").tap();
+    for (const k of "0.1") await p.getByTestId(`amount-key-${k === "." ? "point" : k}`).tap();
+    await expect(p.getByTestId("pay-continue")).toBeEnabled({ timeout: 15_000 });
+    await p.getByTestId("pay-continue").tap();
+    if (state !== "after") return p.getByTestId("pay-sync-hold").waitFor();
+    await p.evaluate(() => void (window.__dwFixture!.world.sendRoutePaysAfterMs = null));
+    await authorize(p, p.getByTestId("pay-route-go"));
+    await p.evaluate(() => void (window.__dwFixture!.world.paymentSync = "stopped"));
+    await p.getByText("Not paid yet. Syncing has stopped.").waitFor();
+  },
+});
+
 // Sheets with words of their own that no route opens.
 const SHEETS: Case[] = [
   stuckAdd("repair-own-payment", "recorded"),
   stuckAdd("stop-payment", "recorded", async (p) => void (await p.getByTestId("repair-resolve-paddr/0/funding").tap(), await p.getByTestId("repair-confirm").waitFor())),
   stuckAdd("repair-payment-stopped", "stopped"),
+  paySync("checking"),
+  paySync("stopped"),
+  paySync("after"),
   { name: "swap-form", extra: "&network=mainnet", open: async (p) => void (await navigate(p, "swap"), await p.getByTestId("dex-start-buy").tap(), await p.getByText("Enter an amount to get a quote.").first().waitFor()) },
   { name: "sync", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },
   { name: "sync-not-synced", scenario: "shielded-pass-failed", open: async (p) => void (await p.getByTestId("tab-more").tap(), await p.getByTestId("more-sync").tap(), await p.getByTestId("sync-sheet").waitFor()) },

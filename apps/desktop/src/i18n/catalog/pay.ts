@@ -1,6 +1,15 @@
 import type { Tree } from "../core";
 
 export const pay = {
+  /** A payment that waits for Dash on its way to the Dash wallet needs the sync. Said in its review, before anything is approved. */
+  sync: {
+    starting: "The wallet is still starting. You can send this payment in a moment.",
+    late: "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.",
+    checking: "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.",
+    stopped: "Syncing has stopped, so this payment can't be sent. Nothing was paid. Close and reopen DashPay Desktop, then try again.",
+    /** The sync stopped once Dash was moved for the payment. What follows says where that Dash is. */
+    stoppedAfter: "Syncing has stopped. Close and reopen DashPay Desktop before you pay again.",
+  },
   notSelectable: {
     reserved: "Reserved by a payment in progress",
     locked: "Locked",
@@ -767,6 +776,10 @@ export const pay = {
       to: "{amount} from your {source}",
       moving: "Payment pending. This can take a few minutes.",
       movingAuto: "Sending… This can take a few minutes.",
+      /** The sync stopped after the first step went out. `{resume}`: the button that goes on. */
+      movingSyncOff: "Not paid yet. Syncing has stopped. The Dash is on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose {resume}.",
+      /** The same where nothing shows yet that the first step went out. */
+      movingSyncOffUnknown: "Not paid yet. Syncing has stopped. The Dash may be on the way to your Dash wallet. Close and reopen DashPay Desktop, then choose {resume}.",
       ready: "Resume this payment to send it to the recipient.",
       awaitingPassphrase: "Quick unlock didn’t send this payment. Choose {resume} to send now, or unlock with your wallet passphrase to let it send automatically.",
       readyAuto: "Sending… Keep your wallet unlocked and connected.",

@@ -21,6 +21,7 @@ import { forgetShieldMoves, shieldSending } from "./arrivals";
 import { GrantModel, PAYMENT_PROMPT, type NamedRequest } from "../tools/grant";
 import { toastPendingShieldedSpend, toastPendingTransfer, toastTransferFailure } from "../transfer/dispatch";
 import { platformHoldText } from "../api/platformHold";
+import { syncRefusalText } from "../screens/pay/paymentSync";
 import { moveSteps, type MoveProgressEvent, type MoveProgressUpdate, type MoveStep } from "../transfer/progress";
 import { isRescanFirst, RESCAN_HOLD_TEXT } from "../app/rescanHold";
 
@@ -474,6 +475,8 @@ export function shieldedErrorText(e: unknown, credits: (c: string) => string, du
       return tooManyNotesText(e, credits);
     case SHIELDED_CODES.shieldPending:
       return t("transfer.shielded.error.pending");
+    case "platform.sync_not_ready":
+      return syncRefusalText(e)!;
     case "platform.context_unavailable":
       return t("transfer.shielded.error.contextUnavailable");
     case "rescan_interrupted":
@@ -993,10 +996,10 @@ export class ShieldedFlow extends Model {
         return { kind: "spend", outcome: await this.api.shieldedSend(this.walletId, r.to, r.credits, r.memo, grant, confirmUnrecorded, r.tip ? { identity: r.tip.identity, username: r.tip.username } : null) };
       case "out":
         // Pay's send to a Dash address is one transition; Transfer's move to the wallet's own takes as many as it needs.
-        if (r.to) return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to, grant, confirmUnrecorded, this.progressId) };
-        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "core", r.credits, grant, confirmUnrecorded, this.progressId)) };
+        if (r.to) return { kind: "spend", outcome: await this.api.unshieldToCore(this.walletId, r.credits, r.to, grant, confirmUnrecorded, this.progressId, "own") };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "core", r.credits, grant, confirmUnrecorded, this.progressId, "own")) };
       case "toPlatform":
-        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "platform", r.credits, grant, confirmUnrecorded, this.progressId)) };
+        return { kind: "spend", outcome: moveSpend(await this.api.shieldedMove(this.walletId, "platform", r.credits, grant, confirmUnrecorded, this.progressId, "own")) };
     }
   }
 }
