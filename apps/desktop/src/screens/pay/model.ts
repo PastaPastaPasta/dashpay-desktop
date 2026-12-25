@@ -610,8 +610,8 @@ export function fundedPromise(c: Confirmed, fresh: TxEstimate, cost: number): Co
   return { ...c, estimate, total: fresh.totalSent + fresh.fee + (c.changeAddress === null ? 0 : (fresh.change ?? 0)) };
 }
 
-/** The approval was refused because the payees, who bear the fee, would no longer get what the review
- * said: the coins or the fee changed since. Nothing was signed. */
+/** The approval of a payment less its fee was refused: its payees would no longer get what the review said,
+ * as the coins or the fee changed, or the approval ran out. Nothing was signed, and it is reviewed again. */
 export const receivesChanged = (e: unknown, c: Confirmed): boolean => hasCode(e, "send.grant_invalid") && subtractingCount([c.recipient, ...c.more]) > 0;
 
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {

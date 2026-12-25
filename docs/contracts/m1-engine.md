@@ -422,8 +422,8 @@ confirms at once; coinbase Immature/NotAccepted. `counts_toward_balance = false`
   outflow, so a quick-unlock spending limit means the same in Send and PSBT); the fee alone is also bounded by
   `send.absurd_fee` (fee > 0.1 DASH, dash-qt `-maxtxfee`). The host authorizes `max_duffs = Σ recipient amounts +
   estimate.fee` (plus `estimate.change` when the change address is foreign). Should the fee grow between
-  `estimate` and `prepare` (the wallet's coins changed), `prepare` refuses with `send.grant_exceeded` and the
-  host reviews again. Payment grants are single-use (all grants are) and
+  `estimate` and `prepare` (the wallet's coins changed), `prepare` refuses with `send.grant_exceeded`
+  (`send.grant_invalid` when the fee comes out of the amount, as the payee would get less) and the host reviews again. Payment grants are single-use (all grants are) and
   bound to the draft's wallet (review M-6, §2.2).
 - **Max (M-4).** See `max_spendable`.
 - **Coin control and the builder (final review Low).** key-wallet's selector gets exactly the planned inputs,

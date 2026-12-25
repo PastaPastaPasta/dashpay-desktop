@@ -469,25 +469,30 @@ test.describe("Pay", () => {
     await expect(page.getByTestId("pay-result-sent")).toBeVisible();
   });
 
-  test("a payment less its fee is not signed once its payee would get another amount (#2870)", async ({ page }) => {
-    await open(page);
-    await fillPayment(page, PAYEE, "0.5");
-    await page.getByTestId("pay-subtract-fee").check();
-    await review(page);
-    // The coins change after Review: two small ones pay it now, for a larger fee out of the amount.
-    await world(page, (w) => {
-      const c = w.wallets[0].coins.find((u) => u.amount === 2_000_000_000)!;
-      w.wallets[0].coins = [8, 9].map((vout) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount: 30_000_000 }));
+  // Before the approval is asked for, or between it and the signature.
+  for (const [when, held, grants] of [["approved", "authorize", 0], ["signed", "draft_prepare", 1]] as const)
+    test(`a payment less its fee is not ${when} once its payee would get another amount (#2870)`, async ({ page }) => {
+      await open(page);
+      await fillPayment(page, PAYEE, "0.5");
+      await page.getByTestId("pay-subtract-fee").check();
+      await review(page);
+      const release = await page.evaluateHandle((command) => window.__dwFixture!.hold(command), held);
+      await sendWithPassphrase(page);
+      await expect.poll(() => world(page, (w) => [Object.keys(w.send.drafts).length > 0, w.grants.length])).toEqual([true, grants]);
+      // The coins change: two small ones pay it now, for a larger fee out of the amount.
+      await world(page, (w) => {
+        const c = w.wallets[0].coins.find((u) => u.amount === 2_000_000_000)!;
+        w.wallets[0].coins = [8, 9].map((vout) => ({ ...c, outpoint: { ...c.outpoint, vout }, amount: 30_000_000 }));
+      });
+      await release.evaluate((go) => go());
+      await expect(page.getByTestId("pay-result-failed")).toBeVisible();
+      await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
+      expect(await world(page, (w) => [w.send.handles, Object.keys(w.send.prepared).length])).toEqual([0, 0]);
+      await page.getByTestId("pay-result-review").click();
+      await expect(page.getByTestId("pay-confirm")).toBeVisible();
+      await sendWithPassphrase(page);
+      await expect(page.getByTestId("pay-result-sent")).toBeVisible();
     });
-    await sendWithPassphrase(page);
-    await expect(page.getByTestId("pay-result-failed")).toBeVisible();
-    await expect(page.getByTestId("pay-result-text")).toHaveText("The payment changed.");
-    expect(await world(page, (w) => [w.grants.length, w.send.handles, Object.keys(w.send.prepared).length])).toEqual([0, 0, 0]);
-    await page.getByTestId("pay-result-review").click();
-    await expect(page.getByTestId("pay-confirm")).toBeVisible();
-    await sendWithPassphrase(page);
-    await expect(page.getByTestId("pay-result-sent")).toBeVisible();
-  });
 
   test("a rejected broadcast releases the coins and keeps the form", async ({ page }) => {
     await open(page);
