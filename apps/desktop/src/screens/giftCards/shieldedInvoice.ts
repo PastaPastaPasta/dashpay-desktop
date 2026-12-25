@@ -7,6 +7,7 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { Backend } from "../../api/backend";
 import type { CardsRelayNetwork, GiftInvoice, NetworkInfo, ShieldedSpendQuote, ShieldedStatus, TxEstimate } from "../../api/generated/types";
+import { Said } from "../../api/errorText";
 import { CREDITS_PER_DUFF } from "../../api/pending";
 import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/queries";
 import { outsideShieldedSpend, shieldedErrorText, shieldedSettled } from "../../shielded/flow";
@@ -102,7 +103,7 @@ export function useShieldedInvoice(walletId: string, orderId: string, invoice: G
         try {
           return directEstimate(duffs, await b.shieldedSendQuote(walletId, address, creditsOf(BigInt(duffs))));
         } catch (e) {
-          throw new Error(said(e));
+          throw new Said(said(e));
         }
       },
       direct: (estimate: DirectEstimate): DirectPayment | null =>

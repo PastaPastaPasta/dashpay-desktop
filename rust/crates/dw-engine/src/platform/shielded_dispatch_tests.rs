@@ -520,9 +520,15 @@ fn shielded_metadata_locked_dispatch_keeps_commitments_and_hydrates_on_unlock() 
 /// The library keeps Activity rows in memory only, and after a restart a
 /// failed dispatched spend's row is rebuilt from its staging record. So a
 /// spend the journal settles not executed keeps the record: its amount and
-/// fee, never a recipient or memo.
+/// fee, never a recipient or memo. A sync pass settles it, or a failed
+/// invoice payment does at once, and either frees its invoice.
 #[test]
 fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
+    settled_not_executed(false);
+    settled_not_executed(true);
+}
+
+fn settled_not_executed(at_once: bool) {
     let h = Hooked::new();
     let payload = h.staged(1, &[1, 2]);
     let key = pool::dispatch_activity_key(payload.st_hash);
@@ -553,8 +559,13 @@ fn a_spend_settled_not_executed_keeps_its_staged_amount_and_fee() {
     drop(paying);
     let settle = || {
         let (session, wallet) = (Arc::clone(&h.f.session), h.f.wallet);
+        let coordinator = Arc::clone(&h.coordinator);
         h.f.engine.block_on(async move {
-            super::super::shielded_invoice::settle_failed(&session, wallet, INVOICE).await;
+            if at_once {
+                super::super::shielded_invoice::settle_failed(&session, wallet, INVOICE).await;
+            } else {
+                pool::settle_outcomes(&session, &coordinator, wallet).await;
+            }
         });
     };
     settle();

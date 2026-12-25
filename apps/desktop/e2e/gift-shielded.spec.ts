@@ -301,7 +301,7 @@ test("a Shielded order whose quote failed while Shielded synced can be paid once
   await expect(go).toBeEnabled();
   await setReady(false);
   await expect(go).toBeDisabled();
-  await expect(page.getByTestId("gift-order-pane").locator(".form-problem")).toBeVisible();
+  await expect(page.getByTestId("gift-order-pane").locator(".form-problem")).toHaveText("Shielded is still syncing. Try again when it finishes.");
   await setReady(true);
   await expect(go).toBeEnabled({ timeout: 15_000 });
 });
