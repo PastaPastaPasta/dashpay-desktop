@@ -2,6 +2,7 @@ import { mkdirSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
 import { expect, type Locator, type Page, type TestInfo } from "@playwright/test";
 import type { ToolsTab } from "../src/api/generated/types";
+import { motion } from "../src/styles/tokens.generated";
 
 export type Theme = "light" | "dark";
 export const THEMES: Theme[] = ["light", "dark"];
@@ -521,4 +522,12 @@ export async function network(page: Page, online: boolean) {
     Object.defineProperty(navigator, "onLine", { configurable: true, get: () => on });
     window.dispatchEvent(new Event(on ? "online" : "offline"));
   }, online);
+}
+
+/** Keeps the next toasts up until the page is left: one goes after 3 s, and a slow machine needs longer to look at it. */
+export async function keepToasts(page: Page) {
+  await page.evaluate((shown) => {
+    const timeout = window.setTimeout;
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === shown ? 0 : timeout(f, ms, ...rest))) as typeof window.setTimeout;
+  }, motion.toastDuration * 1000);
 }
