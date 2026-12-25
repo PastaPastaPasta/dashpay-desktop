@@ -2,9 +2,9 @@
 // the Stores list (`useGiftCatalog`), a merchant's card starts a purchase (`GiftBuyPane`), and My
 // gift cards (`MyGiftCards`) holds the cards bought and the providers' accounts.
 
+import { companyMessage, orderMessage } from "../../api/errorText";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useEffect, useMemo, useRef, useState, type ReactNode } from "react";
-import { isAppError } from "../../api/backend";
 import type { BitrefillOrder, CardsRelayOrder, CtxOrder, GiftOrder, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { useBackend } from "../../api/queries";
 import { WAITS_FOR_NETWORK } from "../../api/queryDefaults";
@@ -39,9 +39,6 @@ type ActiveOrder = {
   initialCardsRelayOrder?: CardsRelayOrder;
 };
 
-function problem(error: unknown, fallback: string): string {
-  return isAppError(error) ? error.message : fallback;
-}
 
 // ------------------------------------------------------------------ country
 
@@ -143,13 +140,13 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
   );
 
   const failed = [
-    ctxEnabled && isUs && ctxMerchants.isError ? { provider: t("giftCards.ctxName"), message: problem(ctxMerchants.error, t("giftCards.ctx.providerError")), retry: ctxMerchants.refetch } : null,
-    piggySignedIn && isUs && piggyBrands.isError ? { provider: t("giftCards.piggyName"), message: problem(piggyBrands.error, t("giftCards.providerError")), retry: piggyBrands.refetch } : null,
+    ctxEnabled && isUs && ctxMerchants.isError ? { provider: t("giftCards.ctxName"), message: companyMessage(ctxMerchants.error, t("giftCards.ctx.providerError")), retry: ctxMerchants.refetch } : null,
+    piggySignedIn && isUs && piggyBrands.isError ? { provider: t("giftCards.piggyName"), message: companyMessage(piggyBrands.error, t("giftCards.providerError")), retry: piggyBrands.refetch } : null,
     bitrefillSupported && bitrefillMerchants.isError
-      ? { provider: t("giftCards.bitrefillName"), message: problem(bitrefillMerchants.error, t("giftCards.bitrefill.providerError")), retry: bitrefillMerchants.refetch }
+      ? { provider: t("giftCards.bitrefillName"), message: companyMessage(bitrefillMerchants.error, t("giftCards.bitrefill.providerError")), retry: bitrefillMerchants.refetch }
       : null,
     cardsrelaySupported && cardsrelayMerchants.isError
-      ? { provider: t("giftCards.cardsrelayName"), message: problem(cardsrelayMerchants.error, t("giftCards.cardsrelay.providerError")), retry: cardsrelayMerchants.refetch }
+      ? { provider: t("giftCards.cardsrelayName"), message: companyMessage(cardsrelayMerchants.error, t("giftCards.cardsrelay.providerError")), retry: cardsrelayMerchants.refetch }
       : null,
   ].filter((f) => f !== null);
 
@@ -195,10 +192,10 @@ export function useGiftCatalog(wallet: WalletSummary, network: NetworkInfo) {
       (cardsrelaySupported && cardsrelayAccount.isPending) ||
       (piggySignedIn && piggyOrders.isPending) || (ctxSignedIn && ctxOrders.isPending) || (bitrefillSupported && bitrefillOrders.isPending) || (cardsrelaySignedIn && cardsrelayOrders.isPending),
     ordersError:
-      (piggySignedIn && piggyOrders.isError ? problem(piggyOrders.error, t("giftCards.providerError")) : null) ??
-      (ctxSignedIn && ctxOrders.isError ? problem(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
-      (bitrefillSupported && bitrefillOrders.isError ? problem(bitrefillOrders.error, t("giftCards.bitrefill.providerError")) : null) ??
-      (cardsrelaySignedIn && cardsrelayOrders.isError ? problem(cardsrelayOrders.error, t("giftCards.cardsrelay.providerError")) : null),
+      (piggySignedIn && piggyOrders.isError ? orderMessage(piggyOrders.error, t("giftCards.providerError")) : null) ??
+      (ctxSignedIn && ctxOrders.isError ? orderMessage(ctxOrders.error, t("giftCards.ctx.providerError")) : null) ??
+      (bitrefillSupported && bitrefillOrders.isError ? orderMessage(bitrefillOrders.error, t("giftCards.bitrefill.providerError")) : null) ??
+      (cardsrelaySignedIn && cardsrelayOrders.isError ? orderMessage(cardsrelayOrders.error, t("giftCards.cardsrelay.providerError")) : null),
   };
 }
 
@@ -340,17 +337,17 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
       <div className="gift-accounts-sheet">
         {c.piggySupported && c.piggyAccount.data && <PiggyAccountPanel walletId={walletId} status={c.piggyAccount.data} stored={c.piggyStored.data ?? []} />}
         {c.piggySupported && c.piggyAccount.isError && (
-          <AccountReadError name={t("giftCards.piggyName")} message={problem(c.piggyAccount.error, t("giftCards.providerError"))} fetching={c.piggyAccount.isFetching} retry={() => void c.piggyAccount.refetch()} />
+          <AccountReadError name={t("giftCards.piggyName")} message={companyMessage(c.piggyAccount.error, t("giftCards.providerError"))} fetching={c.piggyAccount.isFetching} retry={() => void c.piggyAccount.refetch()} />
         )}
         {c.ctxEnabled && c.ctxAccount.data && <CtxAccountPanel walletId={walletId} status={c.ctxAccount.data} />}
         {c.ctxEnabled && c.ctxAccount.isError && (
-          <AccountReadError name={t("giftCards.ctxName")} message={problem(c.ctxAccount.error, t("giftCards.ctx.providerError"))} fetching={c.ctxAccount.isFetching} retry={() => void c.ctxAccount.refetch()} />
+          <AccountReadError name={t("giftCards.ctxName")} message={companyMessage(c.ctxAccount.error, t("giftCards.ctx.providerError"))} fetching={c.ctxAccount.isFetching} retry={() => void c.ctxAccount.refetch()} />
         )}
         {c.bitrefillSupported && c.bitrefillAccount.data && <BitrefillAccountPanel walletId={walletId} status={c.bitrefillAccount.data} />}
         {c.bitrefillSupported && c.bitrefillAccount.isError && (
           <AccountReadError
             name={t("giftCards.bitrefillName")}
-            message={problem(c.bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}
+            message={companyMessage(c.bitrefillAccount.error, t("giftCards.bitrefill.providerError"))}
             fetching={c.bitrefillAccount.isFetching}
             retry={() => void c.bitrefillAccount.refetch()}
           />
@@ -359,7 +356,7 @@ export function GiftAccountsSheet({ wallet, catalog, onClose, returnFocus }: { w
         {c.cardsrelaySupported && c.cardsrelayAccount.isError && (
           <AccountReadError
             name={t("giftCards.cardsrelayName")}
-            message={problem(c.cardsrelayAccount.error, t("giftCards.cardsrelay.providerError"))}
+            message={companyMessage(c.cardsrelayAccount.error, t("giftCards.cardsrelay.providerError"))}
             fetching={c.cardsrelayAccount.isFetching}
             retry={() => void c.cardsrelayAccount.refetch()}
           />

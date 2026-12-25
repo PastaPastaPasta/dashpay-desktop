@@ -16,7 +16,7 @@ import { useT } from "../../i18n";
 import { canAttach, formatCredits, keyRoles, MnText, mnErrorText, rowName } from "../../masternodes/model";
 import { mnKeys, PLATFORM_REFRESH_MS, useEvonodeCredits } from "../../masternodes/queries";
 import { destinationNote, keySource, payoutUnconfirmedRefusal, withdrawalRequest, withdrawUnverifiedText } from "../../masternodes/withdraw";
-import { CredentialField, useCredential } from "./credential";
+import { CredentialField, CredentialFoot, useCredential } from "./credential";
 import { AddKeySheet } from "./tracking";
 
 const P = "masternodes.withdraw";
@@ -306,11 +306,13 @@ function WithdrawalForm({ quote, retryId, walletId, shown, busy, setBusy, setErr
         </dl>
       </section>
       {owner && <p className="mg-small">{t(`${P}.ownerWarning`)}</p>}
-      <CredentialField c={credential} busy={busy} testId="mn-withdraw" />
-      <footer className="mg-sheet-footer">
-        <DashButton variant="tintedGray" size="medium" disabled={busy} onClick={() => setReview(null)}>{t(`${P}.edit`)}</DashButton>
-        <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-send" disabled={busy || !credential.ready} onClick={() => void send()}>{t(`${P}.confirm`)}</DashButton>
-      </footer>
+      <CredentialFoot c={credential}>
+        <CredentialField c={credential} busy={busy} testId="mn-withdraw" />
+        <footer className="mg-sheet-footer">
+          <DashButton variant="tintedGray" size="medium" disabled={busy} onClick={() => setReview(null)}>{t(`${P}.edit`)}</DashButton>
+          <DashButton variant="filledBlue" size="medium" data-testid="mn-withdraw-send" disabled={busy || !credential.ready} onClick={() => void send()}>{t(`${P}.confirm`)}</DashButton>
+        </footer>
+      </CredentialFoot>
     </>;
   }
   if (busy) return <p role="status">{t(`${P}.sent`)}</p>;

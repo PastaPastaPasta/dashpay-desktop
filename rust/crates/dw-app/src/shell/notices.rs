@@ -52,6 +52,13 @@ pub struct ShellTexts {
     pub shortcut_receive: String,
     pub shortcut_send: String,
     pub shortcut_scan: String,
+    /// The notifications' category in Android's settings.
+    #[serde(default)]
+    pub notifications: String,
+    /// What the desktop's menus and dialogs say, by their English
+    /// ([`super::texts`]); empty on a phone.
+    #[serde(default)]
+    pub native: super::texts::NativeTexts,
 }
 
 static TEXTS: Mutex<Option<ShellTexts>> = Mutex::new(None);
@@ -535,6 +542,8 @@ mod tests {
             shortcut_receive: "Recevoir".into(),
             shortcut_send: "Envoyer".into(),
             shortcut_scan: "Scanner".into(),
+            notifications: "Notifications".into(),
+            native: Default::default(),
         }
     }
 

@@ -287,11 +287,11 @@ export function revealRow(row: Element) {
   if (Math.abs(delta) >= 1) s.scrollTo({ top: s.scrollTop + delta, behavior: "instant" });
 }
 
-/** Brings the focused field and its label (its `.form-field`) into view by the least scrolling of
- * the scrollers around it, inside what each shows less what is pinned over its foot (a form sheet's
- * actions, a page's action bar) or its scroll padding; the field alone when both do not fit. An amount
- * row on the app's own keypad is the one case apart (above). The scrollers are set directly: WebKit's
- * `scrollIntoView` does not reach one inside a fixed sheet. */
+/** Brings the focused field and its label (its `.form-field`) into view, in a sheet with its form down to the
+ * form's own button, by the least scrolling of the scrollers around it, inside what each shows less what is
+ * pinned over its foot (a form sheet's actions, a page's action bar) or its scroll padding; the field alone
+ * when it and its label do not fit. An amount row on the app's own keypad is the one case apart (above). The
+ * scrollers are set directly: WebKit's `scrollIntoView` does not reach one inside a fixed sheet. */
 function revealFocus(doc: Document) {
   if (layoutClass() !== "compact") return;
   const el = doc.activeElement;
@@ -312,6 +312,7 @@ function revealFocus(doc: Document) {
   }
   const label = el.closest(".form-field") ?? el;
   const inSheet = el.closest(".sheet") !== null;
+  const submit = inSheet ? (el.closest("form")?.querySelector<HTMLElement>('button[type="submit"]') ?? null) : null;
   for (const s of scrollersOf(el)) {
     if (s === doc.body || s === doc.documentElement) continue;
     const style = view.getComputedStyle(s);
@@ -335,8 +336,13 @@ function revealFocus(doc: Document) {
     const bottom = Math.min(foot, view.innerHeight);
     const field = el.getBoundingClientRect();
     const whole = label.getBoundingClientRect();
+    // In a sheet, the form down to its own button, or as much of it as fits under the label. That button stands
+    // where a pinned one would, so the scroll padding kept for one is not kept under it.
+    const send = submit && s.contains(submit) && !pinned.some((p) => p.contains(submit)) ? submit.getBoundingClientRect() : null;
+    const end = pinned.length ? bottom : Math.min(box.bottom, view.innerHeight);
+    const rest = send && send.height > 0 ? Math.min(send.bottom + 8 - end, whole.top - top) : 0;
     // The field's foot in view, then its label too if both fit, else the field's top.
-    let delta = field.bottom > bottom ? field.bottom - bottom : 0;
+    let delta = Math.max(field.bottom - bottom, rest, 0);
     if (whole.top - delta < top) delta = field.bottom - (whole.top - top) <= bottom ? whole.top - top : Math.max(delta, field.top - top);
     if (Math.abs(delta) >= 1) s.scrollTop += delta;
   }

@@ -5,7 +5,8 @@
 
 import { useEffect, useId, useLayoutEffect, useRef, useState } from "react";
 import type { ContactSummaryInfo, NetworkInfo } from "../../api/generated/types";
-import { errorMessage, hasCode } from "../../api/backend";
+import { hasCode } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import { useBackend, useLockStatus } from "../../api/queries";
 import { navigate, ui, useUi, type AddContactIntent } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";

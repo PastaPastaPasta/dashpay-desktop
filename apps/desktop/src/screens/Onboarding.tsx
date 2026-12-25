@@ -12,11 +12,12 @@ import { useCompact } from "../app/layout";
 import { createContext, useContext, useEffect, useId, useLayoutEffect, useRef, useState, type FormEvent, type ReactNode } from "react";
 import { canPickFiles, device } from "../app/device";
 import { showToast } from "../components/toast";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { ChosenNetwork, NetworkInfo } from "../api/generated/types";
 import { useQueryClient } from "@tanstack/react-query";
 import { useBackend, useRestored, useWallets } from "../api/queries";
 import { walletReadyToOpen } from "../components/emptyStates";
+import { noteKeepFileRead } from "../app/keepFile";
 import { ui, useSecretScreen } from "../app/ui";
 import { DashButton, DashLogo, NetworkCapsule } from "../components/basics";
 import { NetworkPicker, useNetworkPicker } from "../components/networkPicker";
@@ -29,6 +30,7 @@ import { clearWelcomeIntent, saveWelcomeIntent, takeWelcomeIntent } from "../onb
 import { saysHowToCopy } from "../settings/files";
 import { bip39PassphraseProblem } from "../onboarding/passphrase";
 import { RecoveryText } from "../onboarding/recovery";
+import { MAX_ACCOUNT } from "../onboarding/trezorPath";
 import { chooseFilePath, fileErrorText } from "../app/files";
 import type { WalletFileInfo } from "../api/generated/types";
 import { MethodGlyph, useLockTimer } from "./LockScreen";
@@ -236,10 +238,17 @@ function Step({
         <>
           <Title>{t("onboarding.hardware.title")}</Title>
           <p className="onboarding-text">{t("onboarding.hardware.intro")}</p>
+          <TrezorAccountChoice model={model} />
+          {/* Outside the options, which may be closed over what is wrong in them. */}
+          {model.trezorProblem && (
+            <p id="hardware-account-problem" className="form-problem" role="alert" data-testid="hardware-account-problem">
+              {model.trezorProblem}
+            </p>
+          )}
           <DashButton variant="filledBlue" size="large" fill disabled={model.busy} data-testid="hardware-connect" onClick={() => void model.connectHardware()}>
             {model.busy ? t("onboarding.hardware.waiting") : t("onboarding.hardware.connect")}
           </DashButton>
-          {model.failure && <p role="alert" className="form-problem">{model.failure}</p>}
+          {model.failure && <p role="alert" className="form-problem" data-testid="hardware-failure">{model.failure}</p>}
         </>
       );
     case "choosePassphrase":
@@ -346,11 +355,12 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
   const [opening, setOpening] = useState(false);
   const ready = walletReadyToOpen(model.walletId, wallets.data);
   const listFailed = !ready && wallets.isError;
+  const keepFile = useKeysAreItsBackup(model.restoredIds);
   const open = () => {
     setOpening(true);
+    if (keepFile) noteKeepFileRead(model.restoredIds);
     void Promise.resolve(onDone(model.walletId)).finally(() => setOpening(false));
   };
-  const keepFile = useKeysAreItsBackup(model.restoredIds);
   const goesStraightOn = device.info.mobile && !model.restoredSkipped && keepFile === false;
   const opened = useRef(false);
   useEffect(() => {
@@ -398,6 +408,73 @@ function Done({ model, onDone }: { model: OnboardingModel; onDone: (walletId: st
         {listFailed ? t("onboarding.ready.retry") : t("onboarding.ready.open")}
       </DashButton>
     </>
+  );
+}
+
+/** Which account of the Trezor to add, under Advanced options: the first Dash account unless chosen. */
+function TrezorAccountChoice({ model }: { model: OnboardingModel }) {
+  const t = useT();
+  const id = useId();
+  const [open, setOpen] = useState(false);
+  const byPath = model.trezorBy === "path";
+  const path = model.trezorPath;
+  const custom = !open && path !== model.firstTrezorPath;
+  return (
+    <AdvancedDisclosure testId="hardware-advanced" summary={t(custom ? "onboarding.options.custom" : "onboarding.advanced")} onOpenChange={setOpen}>
+      <form
+        className="secret-form"
+        onSubmit={(e) => {
+          e.preventDefault();
+          void model.connectHardware();
+        }}
+      >
+        <div className="segmented trezor-account-by" role="group" aria-label={t("onboarding.hardware.accounts.choose")}>
+          {(["account", "path"] as const).map((by) => (
+            <button
+              key={by}
+              type="button"
+              className="segment"
+              data-testid={`hardware-by-${by}`}
+              aria-pressed={model.trezorBy === by}
+              disabled={model.busy}
+              onClick={() => model.setTrezorAccount({ trezorBy: by })}
+            >
+              {t(by === "path" ? "onboarding.hardware.accounts.byPath" : "onboarding.hardware.accounts.byNumber")}
+            </button>
+          ))}
+        </div>
+        <div className="form-field">
+          <label htmlFor={`${id}-account`}>{t(byPath ? "onboarding.hardware.accounts.path" : "onboarding.hardware.accounts.number")}</label>
+          <input
+            key={model.trezorBy}
+            id={`${id}-account`}
+            className={byPath ? "mono" : undefined}
+            dir="ltr"
+            inputMode={byPath ? undefined : "numeric"}
+            autoComplete="off"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            placeholder={byPath ? model.firstTrezorPath : undefined}
+            data-testid="hardware-account"
+            disabled={model.busy}
+            aria-invalid={model.trezorProblem !== null || undefined}
+            aria-describedby={model.trezorProblem ? `hardware-account-problem ${id}-hint` : `${id}-hint`}
+            value={byPath ? model.trezorPathText : model.trezorAccountText}
+            onChange={(e) => model.setTrezorAccount(byPath ? { trezorPathText: e.target.value } : { trezorAccountText: e.target.value })}
+          />
+        </div>
+        <p id={`${id}-hint`} className="form-hint">
+          {!byPath && path && (
+            <>
+              <span className="mono" dir="ltr" data-testid="hardware-account-path">{path}</span>
+              <br />
+            </>
+          )}
+          {t(byPath ? "onboarding.hardware.accounts.pathHint" : "onboarding.hardware.accounts.numberHint", { max: MAX_ACCOUNT })}
+        </p>
+      </form>
+    </AdvancedDisclosure>
   );
 }
 

@@ -3,7 +3,8 @@ import { useQueryClient } from "@tanstack/react-query";
 import { useReturnCover } from "./returnCover";
 import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode } from "react";
 import { watchPresses, watchScrolled } from "./press";
-import { errorMessage, hasCode, type Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { TxRow, WalletSummary } from "../api/generated/types";
 import { useLaunch } from "./launch";
 import { askNotificationsOnce } from "./notifyPermission";
@@ -778,7 +779,7 @@ function Shell() {
       )}
       {drawnDialog === "lostPin" && (
         <SheetErrorBoundary scope="sheet:lostPin" onClose={closeLostPin}>
-          <LostPinSheet onClose={closeLostPin} />
+          <LostPinSheet walletId={wallet?.walletId ?? null} onClose={closeLostPin} />
         </SheetErrorBoundary>
       )}
       {drawnDialog === "unsent" && unsent && (

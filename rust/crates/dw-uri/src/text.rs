@@ -75,6 +75,177 @@ pub fn strip_display_controls(raw: &str, max_chars: Option<usize>) -> Option<Str
     }
 }
 
+/// A combining mark: it draws on the character before it.
+fn is_combining(c: char) -> bool {
+    matches!(
+        c,
+        '\u{0300}'..='\u{036F}'
+            | '\u{1AB0}'..='\u{1AFF}'
+            | '\u{1DC0}'..='\u{1DFF}'
+            | '\u{20D0}'..='\u{20FF}'
+            | '\u{3099}'
+            | '\u{309A}'
+            | '\u{FE20}'..='\u{FE2F}'
+    )
+}
+
+/// The joiners and the variation selectors: they change how a neighbour
+/// draws.
+fn is_shaping(c: char) -> bool {
+    matches!(
+        c,
+        '\u{180B}'..='\u{180F}'
+            | '\u{200C}'
+            | '\u{200D}'
+            | '\u{FE00}'..='\u{FE0F}'
+            | '\u{E0100}'..='\u{E01EF}'
+    )
+}
+
+/// Double quotation marks: Unicode's own (`Quotation_Mark`) and those that
+/// look like one (its confusables of `"`, and ornaments). Letters are left
+/// out, and angle and corner marks (`«`, `「`): real names hold them.
+fn is_double_quote(c: char) -> bool {
+    matches!(
+        c,
+        '"' | '\u{02BA}'
+            | '\u{02DD}'
+            | '\u{02EE}'
+            | '\u{02F5}'
+            | '\u{02F6}'
+            | '\u{05F4}'
+            | '\u{1CD3}'
+            | '\u{201C}'..='\u{201F}'
+            | '\u{2033}'
+            | '\u{2034}'
+            | '\u{2036}'
+            | '\u{2037}'
+            | '\u{2057}'
+            | '\u{275D}'
+            | '\u{275E}'
+            | '\u{2760}'
+            | '\u{2E42}'
+            | '\u{3003}'
+            | '\u{301D}'..='\u{301F}'
+            | '\u{FF02}'
+            | '\u{1F676}'..='\u{1F678}'
+    )
+}
+
+/// Single marks, two of which make a double one: Unicode's confusables of
+/// `'`, and those beside them.
+fn is_single_quote(c: char) -> bool {
+    matches!(
+        c,
+        '\'' | '`'
+            | '\u{00B4}'
+            | '\u{02B9}'
+            | '\u{02BB}'..='\u{02BF}'
+            | '\u{02C8}'
+            | '\u{02CA}'
+            | '\u{02CB}'
+            | '\u{02F4}'
+            | '\u{0374}'
+            | '\u{0384}'
+            | '\u{055A}'
+            | '\u{055B}'
+            | '\u{055D}'
+            | '\u{05F3}'
+            | '\u{07F4}'
+            | '\u{07F5}'
+            | '\u{144A}'
+            | '\u{16CC}'
+            | '\u{1FBD}'
+            | '\u{1FBF}'
+            | '\u{1FEF}'
+            | '\u{1FFD}'
+            | '\u{1FFE}'
+            | '\u{2018}'..='\u{201B}'
+            | '\u{2032}'
+            | '\u{2035}'
+            | '\u{275B}'
+            | '\u{275C}'
+            | '\u{2CFF}'
+            | '\u{A78B}'
+            | '\u{A78C}'
+            | '\u{FF07}'
+            | '\u{FF40}'
+            | '\u{16F51}'
+            | '\u{16F52}'
+    )
+}
+
+fn is_kana(c: char) -> bool {
+    matches!(c, '\u{3041}'..='\u{3096}' | '\u{30A1}'..='\u{30FC}' | '\u{FF66}'..='\u{FF9D}')
+}
+
+/// Whether `text` holds a double quotation mark, two single ones side by
+/// side, or a mark that belongs on a letter without one.
+fn holds_double_quote(text: &str) -> bool {
+    let mut before: Option<char> = None;
+    for c in text.chars() {
+        let bare = before.is_none_or(|b| b.is_whitespace() || b == '\u{25CC}');
+        let voiced = matches!(c, '\u{3099}'..='\u{309C}' | '\u{FF9E}' | '\u{FF9F}');
+        if is_double_quote(c)
+            || (is_combining(c) && bare)
+            || (voiced && !before.is_some_and(is_kana))
+        {
+            return true;
+        }
+        before = Some(c);
+    }
+    let drawn = |c: &char| {
+        !(c.is_whitespace()
+            || is_combining(*c)
+            || is_shaping(*c)
+            || is_blank_filler(*c)
+            || is_display_format_control(*c))
+    };
+    let next = text.chars().filter(drawn).skip(1);
+    (text.chars().filter(drawn))
+        .zip(next)
+        .any(|(a, b)| is_single_quote(a) && is_single_quote(b))
+}
+
+/// A name an on-chain contract chose, to stand in quotation marks:
+/// [`clean_untrusted_text`], and `None` too for one that holds a quotation
+/// mark or a character that can't be seen.
+pub fn quotable_name(raw: &str) -> Option<String> {
+    clean_untrusted_text(raw).filter(|name| visible(name) == *name && !holds_double_quote(name))
+}
+
+/// `raw` with a sign for what can't be seen: `↵` for a line break, `�` for a
+/// run of anything else that draws nothing where it stands. A tab is a
+/// space.
+pub fn mark_unseen(raw: &str) -> String {
+    let mut out = String::with_capacity(raw.len());
+    for (c, seen) in sight(&raw.replace("\r\n", "\n")) {
+        match c {
+            '\n' | '\r' | '\u{0085}' | '\u{2028}' | '\u{2029}' => out.push('↵'),
+            '\t' => out.push(' '),
+            _ if seen && !is_display_format_control(c) => out.push(c),
+            _ if out.ends_with('\u{FFFD}') => {}
+            _ => out.push('\u{FFFD}'),
+        }
+    }
+    out
+}
+
+/// JSON text with what can't be seen in it escaped, its line breaks kept.
+pub fn escape_unseen(json: &str) -> String {
+    let mut out = String::with_capacity(json.len());
+    for (c, seen) in sight(json) {
+        if c == '\n' || (seen && !is_display_format_control(c)) {
+            out.push(c);
+            continue;
+        }
+        for unit in c.encode_utf16(&mut [0; 2]) {
+            out.push_str(&format!("\\u{unit:04x}"));
+        }
+    }
+    out
+}
+
 /// Characters outside [`is_display_format_control`] that draw nothing.
 fn is_blank_filler(c: char) -> bool {
     matches!(
@@ -89,6 +260,7 @@ fn is_blank_filler(c: char) -> bool {
             | '\u{3164}'
             | '\u{FFA0}'
             | '\u{FFF0}'..='\u{FFF8}'
+            | '\u{1BCA0}'..='\u{1BCA3}'
             | '\u{1D173}'..='\u{1D17A}'
             | '\u{E0000}'..='\u{E00FF}'
             | '\u{E01F0}'..='\u{E0FFF}'
@@ -118,41 +290,59 @@ fn is_flag_tag(c: char) -> bool {
     matches!(c, '\u{E0020}'..='\u{E007F}')
 }
 
-/// `raw` without what cannot be seen: the format controls, the characters
-/// that draw nothing, and a shaping mark that no neighbour uses (Persian,
-/// the Indic scripts and emoji use them; Latin, Greek and Cyrillic never
-/// do).
-fn visible(raw: &str) -> String {
+/// `raw`'s characters, each with whether it can be seen where it stands. Not
+/// so the format controls, the characters that draw nothing, and a shaping
+/// mark that no neighbour uses (Persian, the Indic scripts and emoji use
+/// them; Latin, Greek and Cyrillic never do).
+fn sight(raw: &str) -> Vec<(char, bool)> {
     let shaped = |c: char| !(c.is_whitespace() || (c < '\u{0590}' && c.is_alphabetic()));
     let joined = |c: char| shaped(c) && !c.is_ascii();
-    let mut chars = (raw.chars())
-        .filter(|&c| {
-            c.is_whitespace()
-                || is_flag_tag(c)
-                || !(is_display_format_control(c) || is_blank_filler(c))
-        })
-        .peekable();
-    let mut out = String::with_capacity(raw.len());
-    while let Some(c) = chars.next() {
-        let before = out.chars().next_back();
-        let used = match c {
-            // The zero-width non-joiner and joiner.
-            '\u{200C}' | '\u{200D}' => {
-                before.is_some_and(is_virama)
-                    || (before.is_some_and(joined)
-                        && chars.peek().is_some_and(|&next| joined(next)))
+    let drawn = |c: char| {
+        c.is_whitespace() || is_flag_tag(c) || !(is_display_format_control(c) || is_blank_filler(c))
+    };
+    let mut rest = raw.chars().filter(|&c| drawn(c)).peekable();
+    let mut before: Option<char> = None;
+    raw.chars()
+        .map(|c| {
+            if !drawn(c) {
+                return (c, false);
             }
-            // The variation selectors.
-            '\u{FE00}'..='\u{FE0F}' | '\u{E0100}'..='\u{E01EF}' => before.is_some_and(shaped),
-            '\u{180B}'..='\u{180D}' | '\u{180F}' => before.is_some_and(joined),
-            _ if is_flag_tag(c) => before.is_some_and(|b| b == '\u{1F3F4}' || is_flag_tag(b)),
-            _ => true,
-        };
-        if used {
-            out.push(c);
-        }
-    }
-    out
+            rest.next();
+            let used = match c {
+                // The zero-width non-joiner and joiner.
+                '\u{200C}' | '\u{200D}' => {
+                    before.is_some_and(is_virama)
+                        || (before
+                            .is_some_and(|b| joined(b) && !matches!(b, '\u{200C}' | '\u{200D}'))
+                            && rest.peek().is_some_and(|&next| joined(next)))
+                }
+                // The variation selectors.
+                '\u{FE00}'..='\u{FE0F}' => before.is_some_and(|b| {
+                    let keycap = matches!(b, '#' | '*' | '0'..='9');
+                    keycap || (joined(b) && !is_shaping(b))
+                }),
+                '\u{E0100}'..='\u{E01EF}' => {
+                    before.is_some_and(|b| b >= '\u{2E80}' && !is_shaping(b))
+                }
+                '\u{180B}'..='\u{180D}' | '\u{180F}' => {
+                    before.is_some_and(|b| joined(b) && !is_shaping(b))
+                }
+                _ if is_flag_tag(c) => before.is_some_and(|b| b == '\u{1F3F4}' || is_flag_tag(b)),
+                _ => true,
+            };
+            if used {
+                before = Some(c);
+            }
+            (c, used)
+        })
+        .collect()
+}
+
+/// `raw` without what cannot be seen.
+fn visible(raw: &str) -> String {
+    (sight(raw).into_iter())
+        .filter_map(|(c, seen)| seen.then_some(c))
+        .collect()
 }
 
 /// The display name another user chose, as it is shown: one line of what can
@@ -317,5 +507,95 @@ mod tests {
                 .as_deref(),
             Some("Team \u{1F468}\u{200D}\u{1F469}\u{200D}\u{1F467}")
         );
+    }
+
+    #[test]
+    fn the_unseen_leaves_a_sign() {
+        for (raw, shown) in [
+            ("Pay\u{202E}0.01", "Pay\u{FFFD}0.01"),
+            ("one\r\ntwo\nthree", "one↵two↵three"),
+            (
+                "a\u{200B}\n\u{200F}b\u{0007}\u{FEFF}",
+                "a\u{FFFD}↵\u{FFFD}b\u{FFFD}",
+            ),
+            ("a\u{E0041}\u{E0042}\n", "a\u{FFFD}↵"),
+            ("a\u{E0100}\u{3164}b", "a\u{FFFD}b"),
+            ("tab\tstop", "tab stop"),
+            ("Rent «May» 👍🏽 ❤️‍🔥", "Rent «May» 👍🏽 ❤️‍🔥"),
+            ("🏴\u{E0067}\u{E0062}\u{E007F}", "🏴\u{FFFD}"),
+            ("漢\u{E0100}\u{E0101}\u{E0102}", "漢\u{E0100}\u{FFFD}"),
+            (
+                "5\u{FE0F}\u{20E3} 5\u{E0105}",
+                "5\u{FE0F}\u{20E3} 5\u{FFFD}",
+            ),
+            ("a\u{1BCA0}\u{1BCA1}", "a\u{FFFD}"),
+            ("漢\u{200D}\u{200D}\u{200D}字", "漢\u{200D}\u{FFFD}字"),
+            ("می\u{200C}خواهم", "می\u{200C}خواهم"),
+        ] {
+            assert_eq!(mark_unseen(raw), shown);
+        }
+        assert_eq!(
+            escape_unseen("{\n  \"a\": \"b\u{202E}c\u{E0041}é\"\n}"),
+            "{\n  \"a\": \"b\\u202ec\\udb40\\udc41é\"\n}"
+        );
+    }
+
+    /// Every `Quotation_Mark` of Unicode 18 (PropList.txt) and every
+    /// confusable of `"` and `'` (confusables.txt), each decided.
+    #[test]
+    fn every_double_quotation_mark_is_known() {
+        let name = |mark: &str| format!("Gold{mark}VIP");
+        let refused = |mark: &str| quotable_name(&name(mark)).is_none();
+        for mark in [
+            '"', '“', '”', '„', '‟', '⹂', '〝', '〞', '〟', '＂', '″', '‶', '‴', '‷', '⁗', '״',
+            '˝', 'ʺ', '˶', 'ˮ', '˵', '〃', '\u{1CD3}', '❝', '❞', '❠', '🙶', '🙷', '🙸',
+        ] {
+            assert!(refused(&mark.to_string()), "{:04X}", mark as u32);
+        }
+        for mark in [
+            '\'', '‘', '’', '‚', '‛', '＇', '՝', '⳿', '׳', '′', '‵', '՚', '՛', '`', '｀', '´', '΄',
+            '᾽', '᾿', '῾', 'ʹ', 'ˈ', 'ˊ', 'ˋ', '˴', 'ʻ', 'ʽ', 'ʼ', 'ʾ', 'ꞌ', 'Ꞌ', 'ߴ', 'ߵ', '❛',
+            '❜', '\u{1FEF}', '\u{1FFD}', 'ᑊ', 'ᛌ', '𖽑', '𖽒',
+        ] {
+            assert!(!refused(&mark.to_string()), "{:04X}", mark as u32);
+            for pair in [format!("{mark}{mark}"), format!("{mark} {mark}")] {
+                assert!(refused(&pair), "{:04X}", mark as u32);
+            }
+        }
+        assert!(refused("’'"));
+        // Angle and corner marks.
+        for mark in [
+            '«', '»', '‹', '›', '「', '」', '『', '』', '﹁', '﹂', '﹃', '﹄', '｢', '｣',
+        ] {
+            assert!(!refused(&format!("{mark}{mark}")), "{:04X}", mark as u32);
+        }
+        // Marks without their letter, and what can't be seen.
+        for text in [
+            "\u{0301}Gold",
+            "Gold \u{0301}",
+            "Gold\u{309B}",
+            "Gold\u{3099}",
+            "Gold\u{FF9E}",
+            "Gold\u{3164}",
+            "Gold\u{200D}",
+            "Gold\u{1BCA0}",
+        ] {
+            assert_eq!(quotable_name(text), None, "{text:?}");
+        }
+        for text in [
+            "Dash Dollar",
+            "L'Or",
+            "D’Or d’Été",
+            "«Or»",
+            "「金」",
+            "5′ run",
+            "zo\u{030B}l",
+            "コ゛ールト",
+            "コ\u{3099}ールト",
+            "ｺﾞｰﾙﾄﾞ",
+            "می\u{200C}خواهم",
+        ] {
+            assert_eq!(quotable_name(text).as_deref(), Some(text));
+        }
     }
 }

@@ -687,7 +687,7 @@ for (const { n, command } of ASKS) {
     await page.evaluate((c) => window.__dwFixture!.fail(c as never, "none"), command);
     await watchLeaving(page);
     await n.remove(page);
-    await expect(n.row(page).locator('[role="alert"]')).toHaveText("fixture: an internal error with no data");
+    await expect(n.row(page).locator('[role="alert"]')).toHaveText("Something went wrong (internal).");
     await expect(n.row(page)).toBeVisible();
     await page.waitForTimeout(400);
     expect(await lefts(page)).toEqual([]);

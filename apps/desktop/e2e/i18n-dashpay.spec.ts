@@ -145,6 +145,7 @@ export const STATES: Record<string, State> = {
       await toJoin(page);
       await page.getByTestId("join-create").click();
       await page.getByTestId("pay-with-core-balance").waitFor();
+      await setShielded(page, { balance: "0", notes: undefined });
       await setDash(page, 0);
       await page.getByTestId("registration-no-funds").waitFor();
     },
@@ -211,8 +212,8 @@ export const STATES: Record<string, State> = {
       await expect(page.getByTestId("registration-name-field")).toHaveAttribute("aria-invalid", "true");
     },
   },
-  "name-available-contested": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "alice", /ok/) },
-  "name-contest-open": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "carol", /neutral/) },
+  "name-available-contested": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "alice", /vote/) },
+  "name-contest-open": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "carol", /vote/) },
   "name-taken": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "b0b", /problem/) },
   confirm: { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => confirm(page, LABEL) },
   "confirm-contested": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => confirm(page, "alice") },

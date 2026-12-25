@@ -141,6 +141,8 @@ export interface World {
   phrases: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
+  /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */
+  phraseBackupsSaved?: Record<string, "verified" | "pending">;
   /** Each wallet's extra word (BIP39 passphrase), by wallet id; none when missing. */
   bip39Passphrases?: Record<string, string>;
   /** dw-app took the renderer's earlier "Later" list (`adopt_phrase_backups`). */
@@ -267,6 +269,8 @@ export interface World {
   swapOrders?: Record<string, DexOrder[]>;
   /** CardsRelay's order read asks more than the card may cost (giftCards.ts); unset: it doesn't. */
   cardsrelayPriceChanged?: boolean;
+  /** CardsRelay's listings now save this much less, in basis points, than when Stores read them (giftCards.ts). */
+  cardsrelayDearerBps?: number;
   /** Why CTX's order read gives no payable invoice (giftCards.ts); unset: it gives one. */
   ctxInvoiceProblem?: CtxInvoiceProblem;
   /** CTX's new orders ask to be paid through a payment request (BIP70, not signed), as live CTX
@@ -280,6 +284,9 @@ export interface World {
   /** dw-app's refusal of a CTX request draft's prepare, read from CTX before signing (giftCards.ts):
    * the message it refuses with. */
   ctxPrepareRefusal?: string;
+  /** How a gift card order, of any company, refuses its payment: as it is read once more before it is signed, while it is
+   * signed, or as it is handed over (giftCards.ts). */
+  giftOrderRefusal?: { at: "check" | "prepare" | "broadcast"; code: AppError["code"]; message: string };
   /** Calls of the CTX `Payment` retry so far (giftCards.ts). */
   ctxRetryCalls?: number;
   /** Why CTX's payment request does not open (giftCards.ts); unset: it opens. */
@@ -288,6 +295,8 @@ export interface World {
   ctxRequestValidSecs?: number;
   /** A delivered Bitrefill card comes with its number and PIN only, no barcode (giftCards.ts). */
   bitrefillNoBarcode?: boolean;
+  /** Bitrefill refuses an order and reading one, with these words of its own (empty: none). */
+  bitrefillRefusal?: string;
   /** PiggyCards refuses the stored password (giftCards.ts), so signing in emails a new code. */
   giftCardPasswordRefused?: boolean;
   /** A paid PiggyCards card carries a code and PIN as long as some issuers' (a window shows them whole). */
@@ -2367,7 +2376,7 @@ const SCENARIOS = {
   /** Hostile labels and names (U6): they must render as text. */
   xss: (t) => base(t, "xss"),
   "dashpay-no-identity": (t) => base(t),
-  /** The same on mainnet: a username paid from the Shielded balance is off there (flag `shielded_registration`). */
+  /** The same on mainnet, where the Platform balance cannot pay for a username (flag `platform_registration`). */
   "dashpay-no-identity-mainnet": (t) => {
     const w = base(t);
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };

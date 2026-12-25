@@ -5,7 +5,8 @@
 
 import { useEffect, useId, useRef, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { errorMessage, hasCode } from "../../api/backend";
+import { hasCode } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { AddressBookEntry, AddressPurposeName, NetworkInfo } from "../../api/generated/types";
 import { useBackend, useQrMatrix } from "../../api/queries";
 import { fileErrorText, saveText } from "../../app/files";

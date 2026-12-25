@@ -83,7 +83,7 @@ export async function stopFrames(page: Page, now = false) {
     .waitForFunction(() => {
       const w = window as unknown as { __f: Frame[]; __t0: number | null };
       return w.__t0 === null || w.__f.at(-1)?.ended;
-    }, undefined, { polling: 50, timeout: 5_000 })
+    }, undefined, { polling: 50, timeout: 15_000 })
     .catch(() => undefined);
   return page.evaluate(() => {
     const w = window as unknown as { __f: Frame[]; __on: boolean };

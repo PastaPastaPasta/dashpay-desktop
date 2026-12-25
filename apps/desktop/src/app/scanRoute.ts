@@ -5,7 +5,7 @@
 // chain's, opens Send with it. Nothing is sent: the review and its confirm still run.
 
 import type { Backend } from "../api/backend";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { detectExternalCrypto, linkRefusal, payableAmong } from "../dex/address";
 import { t } from "../i18n";
 import { applyLink, linkProblem } from "./shellBridge";

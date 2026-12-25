@@ -693,7 +693,7 @@ test.describe("DashPay sheets after the shared sheet rules", () => {
 
 /** Join's fee step: the cost card, its one line, Details, From and Pay, each as a box. */
 const COST_PARTS = {
-  card: "[data-testid=registration-offer], [data-testid=registration-offer-balance]",
+  card: "[data-testid=registration-offer]",
   line: ".registration-offer-line",
   details: "[data-testid=registration-cost-details]",
   from: "[data-testid=registration-source]",
@@ -770,7 +770,7 @@ test.describe("Join's cost card", () => {
     const total = page.locator(".registration-offer-line");
     await expect(total).toBeVisible();
     await expect(total.locator(".registration-offer-label")).toHaveText("Total");
-    await expect(total.getByTestId("registration-total")).toBeVisible();
+    await expect(total.getByTestId("registration-fee")).toBeVisible();
     await page.getByTestId("registration-cost-details").tap();
     const sheet = page.getByTestId("registration-cost-details-sheet");
     await expect(sheet.getByTestId("registration-network-fee")).toBeVisible();

@@ -383,6 +383,8 @@ pub enum UpdateBusyReason {
     rename_all_fields = "camelCase"
 )]
 pub enum ErrorData {
+    /// `vault.locked` from the lock gate (`locked`): the command was refused before it ran.
+    LockGate,
     /// A draft PSBT failed local checks before reaching the broadcaster.
     NotDispatched,
     #[serde(rename = "hardware")]
@@ -756,11 +758,14 @@ pub enum HardwareReason {
     Mismatch,
     PairingExpired,
     Unsupported,
+    InvalidPath,
+    ForbiddenPath,
 }
 
 crate::dto::mirror_enum!(dw_engine::HardwareError => HardwareReason {
     Missing, Multiple, Busy, Usb, Transport, Firmware, Model, Version, Backup, Safety, Universal,
     NotReady, WrongPin, PinTimeout, PassphraseMismatch, InvalidInput, Refused, Cancelled, Protocol, Mismatch, PairingExpired, Unsupported,
+    InvalidPath, ForbiddenPath,
 });
 
 /// Where a restore that stopped the open stands (`storeUpgrade.restore.*`).

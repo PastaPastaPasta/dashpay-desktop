@@ -154,7 +154,7 @@ A reviewer checks that:
   English. It also writes the phones' native texts (`catalog/native.ts`): iOS's permission sentences
   (`InfoPlist.strings`) and the page of a too-old web view.
 - A text a language really writes as English does ("Status" in German) is answered `{"same": true}` and listed
-  in `same.json`; a sentence of four words or more never is.
+  in `same.json`; a sentence never is (five words, or four that end with a mark).
 - `node scripts/i18n.mjs keep <key>` records an English edit that changes no meaning (a typo): its translations
   stay. Run it before any `export`, which drops them. `node scripts/i18n.mjs check` says what is missing or wrong.
 - After a merge or rebase, run `export` again. Both sides' lines of a locale file can be kept: `export` drops a
@@ -244,14 +244,15 @@ Documented English changes (copy fixes made on purpose, not by a conversion):
 
 ## Not translated
 
-- Messages that arrive from the engine or the network as text rather than a code: an `AppError`'s
-  `message`, a node's reject reason, peer and governance text, a proposal's name and URL.
+- Text from the network or a company: a node's reject reason, peer and governance text, a proposal's name and URL, a gift
+  card company's own reason (quoted beside the app's sentence). An `AppError`'s `message` is shown only for an internal error, in Details beside its code: `api/errorText.ts`
+  has the app's words for every code and for the sentences the engine writes, and `errorWords.test.ts` finds new ones.
 - Log text, `debug.log`, and the console under Tools.
 - A sentence about what an app asks to sign that the app doesn't know: it stays as the engine wrote it. The others are
   known by their English (`dashpay/signText.ts`, `catalog/signing.ts`).
 - Data: names, usernames, addresses, transaction ids, paths, currency codes, units, and each language's
   own name in the picker.
-- The native menus, the tray, the file dialogs' titles and the dialogs of a window that cannot draw, which
-  dw-app builds in Rust, and macOS's camera sentence (the desktop's `Info.plist`).
+- macOS's camera sentence (the desktop's `Info.plist`). The menus, the tray, the file dialogs and the dialogs of a launch
+  that cannot go on are translated (`catalog/native.ts`, `shell/texts.rs`), from the second launch on where they come first.
 
 The release notes say the translations are machine-made and that corrections are welcome as pull requests.

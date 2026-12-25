@@ -1,10 +1,22 @@
 use super::*;
 use std::net::UdpSocket;
 use std::str::FromStr;
+use std::sync::{Mutex, PoisonError};
 use std::time::{Duration, Instant};
 use zeroize::Zeroizing;
 
 pub(crate) const ACCOUNT: &str = "tpubDDKn3FtHc74CaRrRbi1WFdJNaaenZkDWqq9NsEhcafnDZ4VuKeuLG2aKHm5SuwuLgAhRkkfHqcCxpnVNSrs5kJYZXwa6Ud431VnevzzzK3U";
+
+pub(crate) fn account() -> Account {
+    Account::new(
+        AccountPath::first(Network::Testnet).unwrap(),
+        ACCOUNT.parse().unwrap(),
+    )
+    .unwrap()
+}
+
+/// The emulator tests share one device.
+static DEVICE: Mutex<()> = Mutex::new(());
 
 pub(crate) struct Emulator {
     channel: UdpSocket,
@@ -19,7 +31,7 @@ impl Emulator {
         if !approve {
             let mut probe = Wire::new(Self::at_port(Self::port()));
             let features: proto::Features = probe.call(55, proto::Empty {}, 17).unwrap();
-            link.reject_on = Some(Model::check(&features, false).unwrap());
+            link.reject_on = Some(Model::check(&features, false, true).unwrap());
         }
         link
     }
@@ -117,26 +129,29 @@ impl Link for Emulator {
 #[test]
 #[ignore = "requires a local T1B1 or T2T1 emulator with the all x12 test mnemonic"]
 fn emulator() {
+    let _device = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+    let first = AccountPath::first(Network::Testnet).unwrap();
     if std::env::var_os("DW_TREZOR_LOCKED_ONE").is_some() {
         for prompt in [Prompt::Pin, Prompt::PairPassphrase] {
             let mut link = Emulator::new(true);
             link.cancel_at = Some(prompt);
             assert_eq!(
-                session(link, Network::Testnet, None, pair_device),
+                session(link, Network::Testnet, &first, None, pair_device),
                 Err(Error::Cancelled)
             );
         }
         let mut hidden = Emulator::new(true);
         hidden.hidden_prompt = Some(Prompt::PairPassphrase);
         let (hidden_key, hidden_address) =
-            session(hidden, Network::Testnet, None, pair_device).unwrap();
-        assert_ne!(hidden_key.to_string(), ACCOUNT);
+            session(hidden, Network::Testnet, &first, None, pair_device).unwrap();
+        assert_ne!(hidden_key.key().to_string(), ACCOUNT);
         let mut reopen = Emulator::new(true);
         reopen.hidden_prompt = Some(Prompt::Passphrase);
         let path = DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap();
         session(
             reopen,
             Network::Testnet,
+            &first,
             Some(&hidden_key),
             |device, key| {
                 message(
@@ -153,48 +168,79 @@ fn emulator() {
             session(
                 Emulator::new(true),
                 Network::Testnet,
+                &first,
                 Some(&hidden_key),
                 pair_device
             ),
             Err(Error::Mismatch)
         );
     }
-    let (main_key, main_address) =
-        session(Emulator::new(true), Network::Mainnet, None, pair_device).unwrap();
+    let main = AccountPath::first(Network::Mainnet).unwrap();
+    let (main_key, main_address) = session(
+        Emulator::new(true),
+        Network::Mainnet,
+        &main,
+        None,
+        pair_device,
+    )
+    .unwrap();
     let main_path = DerivationPath::from_str("m/44'/5'/0'/0/0").unwrap();
     session(
         Emulator::new(true),
         Network::Mainnet,
+        &main,
         Some(&main_key),
         |device, key| message(device, key, &main_path, &main_address, b"Dash fixture"),
     )
     .unwrap();
     let network = Network::Testnet;
-    let (key, address) = session(Emulator::new(true), network, None, pair_device).unwrap();
-    assert_eq!(key.to_string(), ACCOUNT);
+    let (key, address) = session(Emulator::new(true), network, &first, None, pair_device).unwrap();
+    assert_eq!(key, account());
     let path = DerivationPath::from_str("m/44'/1'/0'/0/0").unwrap();
     let next = DerivationPath::from_str("m/44'/1'/0'/0/1").unwrap();
-    let shown = session(Emulator::new(true), network, Some(&key), |device, key| {
-        display(device, key, &next, false)
-    })
+    let shown = session(
+        Emulator::new(true),
+        network,
+        &first,
+        Some(&key),
+        |device, key| display(device, key, &next, false),
+    )
     .unwrap();
     assert_ne!(shown, address);
-    session(Emulator::new(true), network, Some(&key), |device, key| {
-        message(device, key, &path, &address, b"Dash fixture")
-    })
+    session(
+        Emulator::new(true),
+        network,
+        &first,
+        Some(&key),
+        |device, key| message(device, key, &path, &address, b"Dash fixture"),
+    )
     .unwrap();
     assert_eq!(
-        session(Emulator::new(false), network, Some(&key), |device, key| {
-            message(device, key, &path, &address, b"Reject this message")
-        }),
+        session(
+            Emulator::new(false),
+            network,
+            &first,
+            Some(&key),
+            |device, key| { message(device, key, &path, &address, b"Reject this message") }
+        ),
         Err(Error::Cancelled)
     );
-    let wrong = key.derive_pub(&[ChildNumber::from(0)]).unwrap();
+    let wrong = Account::new(
+        "m/44'/1'/0'/0".parse().unwrap(),
+        key.key().derive_pub(&[ChildNumber::from(0)]).unwrap(),
+    )
+    .unwrap();
     assert_eq!(
-        session(Emulator::new(true), network, Some(&wrong), pair_device),
+        session(
+            Emulator::new(true),
+            network,
+            &first,
+            Some(&wrong),
+            pair_device
+        ),
         Err(Error::Mismatch)
     );
-    transaction::tests::emulator_payment();
+    transaction::tests::emulator_payment(&key);
 }
 
 #[test]
@@ -209,28 +255,102 @@ fn message_display_limits() {
 #[test]
 fn account_scope() {
     let drkp = "drkpS19nGNyoAxn6yWnv98rRYwdr3EUnXB1m7KETGH4P1Dts6M3YMPxL9kuCzGrnCyKcsFipEVnUH2Sx1LGhURnJUh4QbSZWsxMXVNj1sQBX4DB";
-    let main = parse_account(drkp, Network::Mainnet).unwrap();
+    let first = |network| AccountPath::first(network).unwrap();
+    let read = |text, network| parse_account(text, network, &first(network));
+    let main = read(drkp, Network::Mainnet).unwrap();
     let (_, public) = derive(&main, &"m/44'/5'/0'/0/0".parse().unwrap()).unwrap();
     assert_eq!(
-        Address::p2pkh(&public, main.network).to_string(),
+        Address::p2pkh(&public, main.network()).to_string(),
         "XdTw4G5AWW4cogGd7ayybyBNDbuB45UpgH"
     );
-    assert_eq!(parse_account(drkp, Network::Testnet), Err(Error::Mismatch));
-    assert_eq!(
-        parse_account(ACCOUNT, Network::Mainnet),
-        Err(Error::Mismatch)
-    );
-    let key = ExtendedPubKey::from_str(ACCOUNT).unwrap();
+    assert_eq!(read(drkp, Network::Testnet), Err(Error::Mismatch));
+    assert_eq!(read(ACCOUNT, Network::Mainnet), Err(Error::Mismatch));
+    let test = account();
     for text in [
         "m/44'/5'/0'/0/1",
         "m/44'/1'/1'/0/1",
         "m/44'/1'/0'/2/0",
         "m/44'/1'/0'/1/1'",
+        "m/44'/1'/0'/1",
+        "m/44'/1'/0'/0/1/2",
         "m/9'/1'/0'/0/1",
     ] {
         assert_eq!(
-            derive(&key, &text.parse().unwrap()),
+            derive(&test, &text.parse().unwrap()),
             Err(Error::Unsupported)
         );
+    }
+}
+
+/// The key a device answers with must be of the path asked for: its depth
+/// and its last step.
+#[test]
+fn an_account_key_must_be_of_its_path() {
+    let of = |path: &str| parse_account(ACCOUNT, Network::Testnet, &path.parse().unwrap());
+    assert_eq!(of("m/44'/1'/0'").unwrap(), account());
+    for path in ["m/44'/1'/1'", "m/44'/1'/0", "m/0'", "m/44'/1'/0'/0"] {
+        assert_eq!(of(path), Err(Error::Mismatch), "{path}");
+    }
+}
+
+/// An account anywhere on the device gives its addresses' whole paths.
+#[test]
+fn addresses_of_a_custom_path_carry_it_to_the_device() {
+    let key = account().key().derive_pub(&[ChildNumber::from(7)]).unwrap();
+    let custom = Account::new("m/44'/1'/0'/7".parse().unwrap(), key).unwrap();
+    let (address_n, public) = derive(&custom, &"m/44'/1'/0'/7/1/9".parse().unwrap()).unwrap();
+    assert_eq!(address_n, [44 | HARD, 1 | HARD, HARD, 7, 1, 9]);
+    let child = [7, 1, 9].map(ChildNumber::from);
+    let expected = account().key().derive_pub(&child).unwrap().public_key;
+    assert_eq!(public.inner, expected);
+    assert_eq!(
+        derive(&custom, &"m/44'/1'/0'/1/9".parse().unwrap()),
+        Err(Error::Unsupported)
+    );
+}
+
+/// Other accounts and paths on a real device: pairing, a message and a
+/// payment with change at each, and the refusal of a custom path while the
+/// device's safety checks are strict.
+#[test]
+#[ignore = "requires a local T1B1 or T2T1 emulator with the all x12 test mnemonic"]
+fn emulator_other_accounts() {
+    let _device = DEVICE.lock().unwrap_or_else(PoisonError::into_inner);
+    let network = Network::Testnet;
+    let strict = {
+        let mut probe = Wire::new(Emulator::at_port(Emulator::port()));
+        let features: proto::Features = probe.call(55, proto::Empty {}, 17).unwrap();
+        features.safety_checks == Some(0)
+    };
+    let paths: &[&str] = if strict {
+        &["m/44'/1'/1'", "m/44'/1'/100'"]
+    } else {
+        &["m/44'/1'/101'", "m/0'", "m/44'/5'/2'/7", "m/1'/2/3'/4/5'/6"]
+    };
+    for text in paths {
+        let path: AccountPath = text.parse().unwrap();
+        let (paired, address) =
+            session(Emulator::new(true), network, &path, None, pair_device).unwrap();
+        assert_eq!(paired.path(), &path);
+        let first: DerivationPath = format!("{text}/0/0").parse().unwrap();
+        session(
+            Emulator::new(true),
+            network,
+            &path,
+            Some(&paired),
+            |device, account| message(device, account, &first, &address, b"Dash fixture"),
+        )
+        .unwrap();
+        transaction::tests::emulator_payment(&paired);
+    }
+    let refused = if strict {
+        (["m/44'/1'/101'", "m/0'"], Error::ForbiddenPath)
+    } else {
+        (["m/44'/1'/0'", "m/44'/1'/1'"], Error::Safety)
+    };
+    for text in refused.0 {
+        let path: AccountPath = text.parse().unwrap();
+        let result = session(Emulator::new(true), network, &path, None, pair_device);
+        assert_eq!(result.unwrap_err(), refused.1, "{text}");
     }
 }

@@ -854,7 +854,7 @@ impl TauriSink {
         observer: Option<EventObserver>,
     ) -> Result<Self, AppError> {
         let mut sink = Self::with_forwarder(QUEUE, memory, move |event| {
-            if let Err(e) = app.emit(EVENT, event) {
+            if let Err(e) = app.emit(EVENT, crate::locked::event(&app, event)) {
                 eprintln!("dw-app: could not forward an engine event: {e}");
             }
         })?;

@@ -13,6 +13,7 @@ import { passphraseProblem } from "../onboarding/passphrase";
 import { t } from "../i18n";
 import { completeBackupReminder } from "../app/backupReminder";
 import { forgetCreatedWallet } from "../app/createdWallet";
+import { forgetKeepFileRead } from "../app/keepFile";
 import { vaultCredential } from "./security";
 import { nameRuleBroken, optionalName } from "./wallets";
 
@@ -137,14 +138,27 @@ export class BackupModel extends Model {
     super();
   }
 
+  #named = 0;
+  /** The time in the next file's name, which tells seconds only: another try within one gets the next. */
+  #nameTime(): Date {
+    this.#named = Math.max(this.now().getTime(), this.#named + 1000);
+    return new Date(this.#named);
+  }
+
   edited() {
     this.error = null;
     this.changed();
   }
 
-  /** A phone's share sheet could not tell whether the backup left (Android's chooser). */
+  /** A phone's share sheet could not tell whether the backup was saved: every way out but iOS's Save to Files. */
   get unsure(): boolean {
     return this.done?.shared === null && device.info.mobile;
+  }
+
+  /** The user did not save it: the sheet offers it again, and the reminder stays. */
+  again() {
+    this.done = null;
+    this.changed();
   }
 
   /** The user says the backup left the phone: the backup reminder is done. */
@@ -164,8 +178,11 @@ export class BackupModel extends Model {
     this.done = null;
     this.changed();
     try {
-      this.done = await this.api.backupWallet(walletId, fileName(name, this.now(), "backup"), passphrase);
-      const shared = this.done.shared;
+      const written = await this.api.backupWallet(walletId, fileName(name, this.#nameTime(), "backup"), passphrase);
+      const shared = written.shared;
+      // The only copy is the one inside the app, which nobody can take out or restore from.
+      if (shared === false) this.error = t("settings.backups.backupNotSaved");
+      else this.done = written;
       if (shared === true || (shared === null && !device.info.mobile)) completeBackupReminder(walletId, Math.floor(this.now().getTime() / 1000));
     } catch (e) {
       this.error = failureText(e);
@@ -434,6 +451,7 @@ export class ImportFileModel extends Model {
         this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       }
       this.done.walletIds.forEach(forgetCreatedWallet);
+      this.done.walletIds.forEach(forgetKeepFileRead);
       this.#go("done");
       this.#forget();
     } catch (e) {
@@ -509,6 +527,7 @@ export class ImportKeysModel extends Model {
       const report = await this.api.importKeyMaterial(material, options(name));
       this.done = { walletIds: [report.walletId], lines: importLines(report), report };
       forgetCreatedWallet(report.walletId);
+      forgetKeepFileRead(report.walletId);
     } catch (e) {
       this.error = failureText(e);
     }
@@ -528,10 +547,12 @@ export class ImportKeysModel extends Model {
  * lower than `current` asks, whatever the list shows: the engine writes automatic backups in the
  * background without telling the renderer, so a list that shows nothing to delete may be out of date
  * (D42). From Off, the backups kept while it was off are pruned at each wallet's next automatic
- * backup, so any count asks unless the list read (`deleted`, from `deletedByKeep`) shows none go. */
-export function keepAsks(current: number, keep: number, deleted: number | null): boolean {
+ * backup, which counts among those kept: any count asks unless `backups`, the list where it is known,
+ * leaves room for that one in every wallet. `current` is `null` where it could not be read again: it
+ * may be Off or higher, so any count asks. */
+export function keepAsks(current: number | null, keep: number, backups: BackupSummary[] | undefined): boolean {
   if (keep === 0) return false;
-  return keep < current || (current === 0 && deleted !== 0);
+  return current === null || keep < current || (current === 0 && deletedByKeep(backups, keep - 1) !== 0);
 }
 
 /** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: each

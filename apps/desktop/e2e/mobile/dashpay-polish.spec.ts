@@ -60,13 +60,18 @@ test.describe("joining", () => {
     await expect(page.getByTestId("registration-pay-with")).toHaveCount(0);
   });
 
-  test("on Mainnet, where only the Dash wallet pays, there is no Pay with row", async ({ page }) => {
+  test("on Mainnet the Pay with row offers Shielded and the Dash wallet", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity-mainnet");
     await tab(page, "contacts");
     await page.getByTestId("join-create").tap();
     await toFee(page, "satoshi42");
-    await expect(page.getByTestId("registration-offer")).toBeVisible();
-    await expect(page.getByTestId("registration-source")).toHaveCount(0);
+    const source = page.getByTestId("registration-source");
+    await expect(source).toContainText("Shielded");
+    await source.tap();
+    const sheet = page.getByTestId("registration-source-sheet");
+    await expect(sheet.getByTestId("pay-with-platform")).toHaveCount(0);
+    await sheet.getByTestId("pay-with-core").tap();
+    await expect(source).toContainText("Dash");
   });
 
   test("the progress screen says it with its stepper; the welcome's one way on is its primary", async ({ page }) => {
@@ -306,7 +311,7 @@ test.describe("accepting a request", () => {
     const row = page.getByTestId("contacts-group-requests").getByTestId("contact-row").filter({ hasText: "Grace Hopper" });
     const accept = row.locator("..").getByTestId("contact-row-accept");
     await authorize(page, accept);
-    await expect(page.getByRole("alert").filter({ hasText: "platform.feature_off" })).toBeVisible();
+    await expect(page.getByRole("alert").filter({ hasText: "This isn't available on this network." })).toBeVisible();
     await expect(accept).toHaveAttribute("data-phase", "idle");
     await expect(accept).toBeEnabled();
     await expect(row).toBeVisible();

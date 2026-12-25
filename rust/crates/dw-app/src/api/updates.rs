@@ -15,7 +15,7 @@ pub(crate) async fn refuse_while_busy(state: &AppState) -> Result<(), AppError> 
     let reason = if matches!(state.engine.build_view(), EngineBuildView::Pending) {
         Some(UpdateBusyReason::Startup)
     } else {
-        let session = state.session_slot().await.clone();
+        let session = state.judged_session_slot().await?.clone();
         match session {
             Some(session) => crate::api::network::running(&session, &state.broadcasts())?,
             None => None,

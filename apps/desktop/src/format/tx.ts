@@ -187,7 +187,7 @@ export function contactLetters(c: TxCounterparty | undefined): string | null {
 export const UNSHIELD_LABEL = "Unshield";
 /** A row's label, the engine's own one in the app's language: on what comes from Platform, not known to be another
  * move. The same word on any other row is the user's. */
-export const isUnshieldLabel = (row: Pick<TxRow, "label" | "txType" | "purpose">) =>
+const isUnshieldLabel = (row: Pick<TxRow, "label" | "txType" | "purpose">) =>
   row.label === UNSHIELD_LABEL && row.txType === "platformTransfer" && (row.purpose === undefined || row.purpose === null || row.purpose.kind === "fromShielded");
 const labelTitle = (row: Pick<TxRow, "label" | "txType" | "purpose">) => (isUnshieldLabel(row) ? TxTitle.unshield : row.label);
 

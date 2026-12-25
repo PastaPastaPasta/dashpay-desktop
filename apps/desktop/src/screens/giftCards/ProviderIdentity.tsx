@@ -125,8 +125,8 @@ export function ProviderOfferPicker({ catalogs, offers, selected, cents, currenc
             />
             <span className="gift-offer-body">
               <ProviderIdentity provider={catalog.provider} />
-              {discountBps !== null && (
-                <span className="gift-offer-discount">
+              {discountBps !== null && !(upTo && discountBps <= 0) && (
+                <span className={`gift-offer-discount${discountBps > 0 ? " is-saving" : discountBps < 0 ? " is-premium" : ""}`}>
                   {discountBps > 0
                     ? t(upTo ? "giftCards.saveUpTo" : "giftCards.saveBadge", { percent: formatDiscountBps(discountBps) })
                     : discountBps < 0

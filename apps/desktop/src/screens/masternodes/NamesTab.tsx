@@ -4,7 +4,7 @@
 // it (MG-09 D31). The D-rows are docs/design/MG-11-contested-voting-ui.md's.
 
 import { useEffect, useId, useMemo, useRef, useState } from "react";
-import { errorMessage } from "../../api/backend";
+import { errorMessage } from "../../api/errorText";
 import type { ContestedName, ContestedNames, NetworkInfo, WalletSummary } from "../../api/generated/types";
 import { DashButton, Icon } from "../../components/basics";
 import { EmptyState, LoadingState } from "../../components/history";

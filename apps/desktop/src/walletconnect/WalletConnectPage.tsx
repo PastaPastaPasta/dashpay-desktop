@@ -1,4 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
+import { errorMessage } from "../api/errorText";
 import { useEffect, useState, type FormEvent } from "react";
 import type { NetworkInfo, WalletConnectProposal, WalletSummary } from "../api/generated/types";
 import { useBackend } from "../api/queries";
@@ -18,7 +19,6 @@ import {
   methodDisplayName,
   peerInitial,
   verifyStatusText,
-  walletConnectError,
   walletConnectNetworkSupported,
 } from "./model";
 import "./walletconnect.css";
@@ -145,7 +145,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       setUri("");
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setPairError(walletConnectError(cause, t("walletconnect.pairFailed")));
+      setPairError(errorMessage(cause, t("walletconnect.pairFailed")));
     } finally {
       setPairing(false);
     }
@@ -160,7 +160,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       setOpenProposalHandle(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
+      setProposalError(errorMessage(cause, t("walletconnect.proposal.actionFailed")));
     } finally {
       setProposalBusy(null);
     }
@@ -175,7 +175,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       setOpenProposalHandle(null);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setProposalError(walletConnectError(cause, t("walletconnect.proposal.actionFailed")));
+      setProposalError(errorMessage(cause, t("walletconnect.proposal.actionFailed")));
     } finally {
       setProposalBusy(null);
     }
@@ -188,7 +188,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       await backend.walletconnectDisconnect(topic);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setSessionError(walletConnectError(cause, t("walletconnect.disconnectFailed")));
+      setSessionError(errorMessage(cause, t("walletconnect.disconnectFailed")));
     } finally {
       setDisconnecting(null);
     }
@@ -201,7 +201,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       await backend.walletconnectRetrySave();
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setSaveAgainError(walletConnectError(cause, t("walletconnect.retrySaveFailed")));
+      setSaveAgainError(errorMessage(cause, t("walletconnect.retrySaveFailed")));
     } finally {
       setSavingAgain(false);
     }
@@ -215,7 +215,7 @@ export function WalletConnectPage({ wallet, network }: { wallet: WalletSummary; 
       setConfirmingReset(false);
       await queryClient.invalidateQueries({ queryKey: ["walletconnect", network.dirName] });
     } catch (cause) {
-      setResetError(walletConnectError(cause, t("walletconnect.resetFailed")));
+      setResetError(errorMessage(cause, t("walletconnect.resetFailed")));
     } finally {
       setResetting(false);
     }

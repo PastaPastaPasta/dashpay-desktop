@@ -92,8 +92,9 @@ pub(crate) struct GiftCards {
     #[cfg(test)]
     cardsrelay_test: OnceLock<Result<cardsrelay::CardsRelay, AppError>>,
     pub(super) cardsrelay_logos: logo::Logos,
-    /// Where each listing of a network's last CardsRelay catalogue works.
-    pub(super) cardsrelay_countries: Mutex<HashMap<DashNetwork, HashMap<String, Vec<String>>>>,
+    /// What a network's last CardsRelay catalogue says of each listing; its
+    /// details don't repeat it.
+    cardsrelay_notes: Mutex<HashMap<DashNetwork, HashMap<String, cardsrelay_commands::CatalogNotes>>>,
     pub(super) cardsrelay_serial: tokio::sync::Mutex<()>,
     /// Invoice keys of CardsRelay drafts, so a prepare is checked against CardsRelay.
     cardsrelay_keys: Mutex<HashSet<[u8; 32]>>,
@@ -148,7 +149,7 @@ impl Default for GiftCards {
             #[cfg(test)]
             cardsrelay_test: OnceLock::new(),
             cardsrelay_logos: logo::Logos::new(logo::CARDSRELAY),
-            cardsrelay_countries: Mutex::default(),
+            cardsrelay_notes: Mutex::default(),
             cardsrelay_serial: tokio::sync::Mutex::new(()),
             cardsrelay_keys: Mutex::new(HashSet::new()),
             #[cfg(test)]
@@ -1067,9 +1068,19 @@ pub enum CardsRelayAccount {
     SignedIn { email: String },
 }
 
-/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
-/// and `max` come with a merchant's details. `discount_bps` is the lowest
-/// saving of its amounts, negative for a card sold above face value.
+/// What a CardsRelay listing saves on the amounts from `min` to `max`, both
+/// included, in US cents; negative above face value.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub struct CardsRelaySaving {
+    pub min: u32,
+    pub max: u32,
+    pub discount_bps: i32,
+}
+
+/// One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+/// `max` and `savings` come with a merchant's details. `discount_bps` is the
+/// lowest saving of its amounts, negative for a card sold above face value.
 #[derive(Serialize, TS)]
 #[serde(rename_all = "camelCase")]
 pub struct CardsRelayMerchant {
@@ -1080,6 +1091,9 @@ pub struct CardsRelayMerchant {
     pub max: Option<u32>,
     pub whole_dollars_only: bool,
     pub discount_bps: i32,
+    /// Each amount's own saving, smallest amounts first: every value's, or
+    /// the whole range's in parts that don't overlap.
+    pub savings: Vec<CardsRelaySaving>,
     pub has_logo: bool,
     /// The card is issued a little after payment, not at once.
     pub delayed: bool,
@@ -1087,6 +1101,11 @@ pub struct CardsRelayMerchant {
     /// The countries the card works in, as two-letter codes; `GLOBAL` for
     /// any. Empty when CardsRelay doesn't say.
     pub countries: Vec<String>,
+    /// The card's terms, or the address of a page with them; only with a
+    /// merchant's details, as `instructions`.
+    pub terms: Option<String>,
+    /// How to redeem the card.
+    pub instructions: Option<String>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize, TS)]
@@ -1188,6 +1207,88 @@ fn cents_text(cents: u32) -> String {
 
 fn fail(message: &'static str) -> AppError {
     AppError::invalid_argument(message)
+}
+
+/// A company's refusal: `message` is the app's sentence, `said` the
+/// company's own, kept apart so nothing takes it for the app's.
+fn declined(message: &'static str, said: Option<String>) -> AppError {
+    let mut error = fail(message);
+    error.data = said.map(|reason| ErrorData::Reason { reason });
+    error
+}
+
+/// What a company says of its refusal, for the app to quote; `None` when it
+/// is nothing a person can use: a code, an HTTP or server phrase, raw data
+/// or anything that looks like a token, a card code or an email address.
+fn company_words(raw: &str) -> Option<String> {
+    const MAX_CHARS: usize = 160;
+    // A company's answer may be megabytes long.
+    const MAX_READ: usize = 4_000;
+    const NOTHING: [&str; 5] = ["", "internal", "internal server", "unknown", "failed"];
+    let spaced: String = raw.chars().take(MAX_READ).map(|c| if c.is_control() { ' ' } else { c }).collect();
+    let one_line = spaced.split_whitespace().collect::<Vec<_>>().join(" ");
+    // The app sets it in quotation marks, which it must not close.
+    let plain = dw_uri::text::strip_display_controls(&one_line, None)?
+        .replace(['"', '“', '”', '„', '«', '»', '「', '」', '『', '』'], "'");
+    let words: Vec<&str> = plain.split(' ').map(|w| w.trim_matches(|c: char| c.is_ascii_punctuation())).collect();
+
+    let coded = |w: &str| {
+        let (letter, digit) = (|c: char| c.is_ascii_alphabetic(), |c: char| c.is_ascii_digit());
+        w.len() > 40
+            || w.contains(['@', '_'])
+            || (w.len() > 11 && w.contains(letter) && w.contains(digit))
+            || (w.len() > 11 && w.contains(letter) && !w.contains(|c: char| c.is_ascii_lowercase()))
+            || w.matches('.').count() > 2
+    };
+    let tag = plain.split('<').skip(1).any(|rest| rest.starts_with(|c: char| c.is_alphabetic() || c == '/' || c == '!'));
+    // A link, or a bare host name, would read as a place to pay.
+    let host = |w: &str| {
+        let labels: Vec<&str> = w.split(['/', ':', '?', '#']).next().unwrap_or_default().split('.').collect();
+        labels.len() > 1
+            && labels.iter().all(|label| !label.is_empty() && label.chars().all(|c| c.is_alphanumeric() || c == '-'))
+            && labels.last().is_some_and(|top| top.chars().count() > 1 && top.chars().all(char::is_alphabetic))
+    };
+    // Each run of ASCII by itself: text in another script may touch it.
+    let runs = plain
+        .split(|c: char| !c.is_ascii() || c == ' ')
+        .map(|run| run.trim_matches(|c: char| c.is_ascii_punctuation()));
+    let raw_data = tag
+        || plain.contains("://")
+        || plain.contains(['{', '}', '|', '\\', '`'])
+        || plain.starts_with('[')
+        || words.iter().any(|w| w.to_lowercase().starts_with("www.") || host(w))
+        || runs.clone().any(|run| coded(run) || host(run));
+
+    let lower = plain.to_lowercase();
+    let not_letter = |c: char| !c.is_alphabetic();
+    let bare = ["mcp", "error", "http", "error"].iter().fold(lower.trim_matches(not_letter), |text, name| {
+        text.strip_prefix(name).unwrap_or(text).trim_matches(not_letter)
+    });
+    let bare = bare.strip_suffix("error").unwrap_or(bare).trim_matches(not_letter);
+    let server = NOTHING.contains(&bare)
+        || lower.starts_with("mcp ")
+        || lower.contains("status code")
+        || (400..600)
+            .filter_map(|code| reqwest::StatusCode::from_u16(code).ok()?.canonical_reason())
+            .any(|phrase| bare == phrase.to_lowercase());
+
+    let word = |w: &&&str| w.chars().count() > 1 && w.chars().all(|c| c.is_alphabetic() || c == '\'' || c == '-');
+    // "Expired", "Minimum: 5": one word, written as a sentence begins. "ErrExpired" is a code.
+    let sentence = |w: &&str| {
+        let mut letters = w.chars();
+        letters.next().is_some_and(char::is_uppercase) && letters.clone().count() > 3 && letters.all(char::is_lowercase)
+    };
+    // Scripts without spaces make one long word.
+    let unspaced = plain.chars().filter(|c| !c.is_ascii() && c.is_alphabetic()).count() > 3;
+    if raw_data || server || !(unspaced || words.iter().filter(word).count() > 1 || words.iter().any(sentence)) {
+        return None;
+    }
+    if plain.chars().count() <= MAX_CHARS {
+        return Some(plain);
+    }
+    let cut: String = plain.chars().take(MAX_CHARS).collect();
+    let end = cut.rfind(' ').filter(|end| *end > cut.len() / 2).unwrap_or(cut.len());
+    Some(format!("{}…", cut[..end].trim_end_matches(|c: char| c.is_ascii_punctuation() || c == ' ')))
 }
 
 fn now() -> u64 {
@@ -2197,8 +2298,8 @@ commands! {
 
     /// Orders one CardsRelay gift card, refunds to this wallet.
     #[facade("NetworkSession::vault", "Vault::status", "NetworkSession::gift_card_rows", "Vault::open_wallet_data", "NetworkSession::write_gift_card_rows", "Vault::seal_wallet_data", "NetworkSession::current_receive_address", "Engine::rates", "Rates::currencies")]
-    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32) -> CardsRelayOrder {
-        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents).await
+    fn cardsrelay_gift_card_purchase(state, wallet_id: String, merchant_id: String, merchant_name: String, cents: u32, discount_bps: i32) -> CardsRelayOrder {
+        cardsrelay_commands::cardsrelay_purchase(&state, &wallet_id, merchant_id, merchant_name, cents, discount_bps).await
     }
 
     /// The wallet's CardsRelay orders, newest first.

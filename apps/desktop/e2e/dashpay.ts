@@ -311,12 +311,12 @@ export async function platformRunFails(page: Page, label: string, outcome: "paid
 }
 
 /** A run paid from the Shielded balance whose create comes to `outcome` (C-funding F12). */
-export async function shieldedRunFails(page: Page, label: string, outcome: "consumed") {
+export async function shieldedRunFails(page: Page, label: string, outcome: "consumed" | "elsewhere" | "notFound") {
   await page.evaluate((o) => (window.__dwFixture!.world.dashpay.shieldedCreates = [o]), outcome);
-  await runFails(page, label, "shielded");
+  await runFails(page, label, "shielded", outcome === "elsewhere" ? "found" : "failed");
 }
 
-async function runFails(page: Page, label: string, source: "shielded" | "platform") {
+async function runFails(page: Page, label: string, source: "shielded" | "platform", kind = "failed") {
   await page.getByTestId("join-create").click();
   await payFrom(page, source);
   await page.getByTestId("registration-name-field").fill(label);
@@ -328,7 +328,7 @@ async function runFails(page: Page, label: string, source: "shielded" | "platfor
     const d = window.__dwFixture!.world.dashpay.registrations.at(-1)!.draft;
     while (window.__dwFixture!.advanceRegistration(d));
   });
-  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", "failed");
+  await expect(page.getByTestId("registration-screen")).toHaveAttribute("data-kind", kind);
   // No step under the pointer.
   await page.mouse.move(0, 0);
 }

@@ -1,4 +1,5 @@
 import { expect, test, type Locator, type Page } from "./base";
+import { LANGS } from "../languageFit";
 import { fromMore, openPhone, settle } from "./phone";
 import { FIXTURE_PIN_DIGITS } from "./pin";
 
@@ -81,3 +82,48 @@ for (const scale of [1, 1.5])
         const opened = await expectEveryChoiceTitle(page, id);
         if (id === "settings-security") expect(opened).toContain("settings-spend-limit");
       });
+
+// The question before fewer backups has a long title: its last two words stay together where they fit the
+// sheet, and where they don't the title breaks between them, never inside a word.
+test("a long title breaks inside no word at 360 wide, and leaves one alone only where two don't fit, in every language", async ({ page }, info) => {
+  test.slow();
+  await page.setViewportSize({ width: 360, height: 740 });
+  await openPhone(page, "funded", "light", "&unlock=passphrase", info.project.name.startsWith("android") ? "android" : "ios");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup-keep").tap();
+  await page.getByTestId("settings-backup-keep-1").tap();
+  await page.getByTestId("settings-backup-keep-confirm").waitFor();
+  await settle(page);
+  const title = page.getByTestId("settings-backup-keep-sheet").locator(".sheet-title");
+  const wrong: string[] = [];
+  for (const lang of ["en", ...LANGS]) {
+    await page.evaluate((tag) => window.__dwFixture!.setLanguage(tag), lang);
+    await expect(page.locator("html")).toHaveAttribute("lang", lang);
+    for (const scale of [1, 1.15, 1.3, 1.5]) {
+      await page.evaluate((s) => document.documentElement.style.setProperty("--compact-text-scale", String(s)), scale);
+      const lines = await titleLines(title);
+      const says = await title.evaluate((h) => {
+        const broken: string[] = [];
+        const walker = document.createTreeWalker(h, NodeFilter.SHOW_TEXT);
+        for (let node = walker.nextNode(); node; node = walker.nextNode())
+          for (const m of node.textContent!.matchAll(/[\p{L}\p{M}]+/gu)) {
+            const range = document.createRange();
+            range.setStart(node, m.index);
+            range.setEnd(node, m.index + m[0].length);
+            const tops = [...range.getClientRects()].filter((r) => r.width > 0.5).map((r) => r.top);
+            // Japanese and Chinese break between any two signs.
+            if (Math.max(...tops) - Math.min(...tops) > 6 && !/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]/u.test(m[0])) broken.push(m[0]);
+          }
+        const end = h.querySelector<HTMLElement>(".sheet-title-end");
+        if (!end) return { broken, fits: false };
+        end.style.whiteSpace = "nowrap";
+        const fits = end.getBoundingClientRect().width <= h.clientWidth - parseFloat(getComputedStyle(h).paddingInlineStart) - parseFloat(getComputedStyle(h).paddingInlineEnd);
+        end.style.whiteSpace = "";
+        return { broken, fits };
+      });
+      for (const word of says.broken) wrong.push(`${lang} ${scale}: "${word}" is broken`);
+      if (lines.length > 1 && lines.flat().length > 2 && lines.at(-1)!.length === 1 && says.fits) wrong.push(`${lang} ${scale}: "${lines.at(-1)![0]}" is alone on the last line`);
+    }
+  }
+  expect(wrong).toEqual([]);
+});

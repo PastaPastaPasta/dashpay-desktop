@@ -15,7 +15,7 @@ import { messageTable, t } from "../i18n";
 import { listed } from "../network/choice";
 import { INSTANT_COPY, type TemporaryOutcome } from "./instantOffer";
 import { PAY_WITH_COPY } from "./payWith";
-import { awaitsContinue, checksAgain, COPY, failureText, heldWithBoth, stepOf, waitLine, withTable, type CardStep } from "./status";
+import { awaitsContinue, checksAgain, COPY, failureText, heldWithBoth, stepOf, waitLine, withTable, type CardStep, type StatusInputs } from "./status";
 import { platformHoldText } from "../api/platformHold";
 import { progressOffer } from "./alerts";
 
@@ -53,21 +53,18 @@ const finishedText = (r: FinishReport): string => {
 const reg = <K extends string>(prefix: string, keys: readonly K[]) => messageTable(`dashpay.registration.${prefix}`, keys);
 const username = (label: string) => ({ username: `@${label}` });
 
+const goesToVote = (duration: string | null) => (duration === null ? t("dashpay.registration.name.contested") : t("dashpay.registration.confirm.vote", { duration }));
+
 export const REG_COPY = {
   header: (n: 1 | 2) => t("dashpay.registration.header", { n }),
   name: reg("name", ["title", "addTitle", "field", "contested", "votingLink", "instantTitle", "instantOnly", "syncWait", "next", "cancel"]),
-  confirm: withTable(reg("confirm", ["title", "addTitle", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
-    message: (label: string) => t("dashpay.registration.confirm.message", username(label)),
-    offer: withTable(reg("confirm.offer", ["networkFee", "total"]), {
-      contested: (duration: string) => t("dashpay.registration.confirm.offer.contested", { duration }),
-    }),
-    contested: (duration: string) => t("dashpay.registration.confirm.contested", { duration }),
-    contestedCredits: (duration: string) => t("dashpay.registration.confirm.contestedCredits", { duration }),
+  confirm: withTable(reg("confirm", ["title", "addTitle", "message", "fee", "quoting", "quoteFailed", "accept", "syncWait", "pay", "register", "back", "sourceEstimate"]), {
+    offer: reg("confirm.offer", ["networkFee", "total"]),
+    vote: (duration: string | null) => `${goesToVote(duration)} ${t("dashpay.registration.confirm.voteLost")}`,
+    voteFee: (duration: string | null) => `${goesToVote(duration)} ${t("dashpay.registration.confirm.voteLostFee")}`,
     shortfall: (amount: string) => t("dashpay.registration.confirm.shortfall", { amount }),
-    fromCredits: (credits: string, amount: (duffs: number) => string) => t("dashpay.registration.confirm.fromCredits", { amount: amount(creditsToDuffs(credits)) }),
     fromPlatform: (total: string, funding: string, fee: string) => t("dashpay.registration.confirm.fromPlatform", { total, funding, fee }),
     shielded: {
-      leaves: (denomination: string) => t("dashpay.registration.confirm.shielded.leaves", { denomination }),
       fee: (fee: string) => t("dashpay.registration.confirm.shielded.fee", { fee }),
       starts: (start: string, left: string | null) =>
         left === null ? t("dashpay.registration.confirm.shielded.startsNoneLeft", { start }) : t("dashpay.registration.confirm.shielded.starts", { start, left }),
@@ -125,23 +122,44 @@ export const REG_COPY = {
 /** Android's checklist rows, plus the engine's double-hyphen rule. */
 export const RULE_TEXT: Readonly<Record<UsernameRuleName, string>> = reg("rule", ["minLength", "maxLength", "allowedCharacters", "noEdgeHyphen", "noDoubleHyphen"]);
 
-export type AvailabilityTone = "pending" | "ok" | "problem" | "neutral";
+export type AvailabilityTone = "pending" | "ok" | "problem" | "neutral" | "vote";
 
 export interface AvailabilityLine {
   text: string;
   tone: AvailabilityTone;
 }
 
+/** What the name step says of a name the network votes on: how long (`null` while unknown), and
+ * about how much (`null` while unknown, or when an invitation pays). */
+export interface VoteTerms {
+  duration: string | null;
+  fee: string | null;
+}
+
+export const voteFeeText = (amount: string) => t("dashpay.registration.availability.voteFee", { amount });
+
+function voteText({ duration, fee }: VoteTerms): string {
+  const vote = duration === null ? REG_COPY.name.contested : t("dashpay.registration.availability.vote", { duration });
+  return fee === null ? vote : `${vote} ${voteFeeText(fee)}`;
+}
+
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
- * not settled or the answer is not in. */
+ * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
+ * never that it is simply available. */
 export function availabilityLine(
   check: UsernameCheck | undefined,
   availability: NameAvailability | undefined,
   pending: boolean,
   ownIdentity?: string,
+  vote: VoteTerms | null = null,
 ): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
+  if (vote !== null) {
+    if (availability.kind === "available") return { text: voteText(vote), tone: "vote" };
+    if (availability.kind === "contestOpen" || availability.kind === "unknown")
+      return { text: `${t(`dashpay.registration.availability.${availability.kind}`)} ${voteText(vote)}`, tone: "vote" };
+  }
   switch (availability.kind) {
     case "available":
       return { text: t("dashpay.registration.availability.available"), tone: "ok" };
@@ -173,22 +191,22 @@ export function canChoose(check: UsernameCheck | undefined, availability: NameAv
 // Step 2: the cost (IOS-067)
 
 export interface ConfirmModel {
-  /** The fee line's amount: the quote's total (lock and fee); from the Platform balance, what the grant
+  /** The total: the quote's total (lock and fee); from the Platform balance, what the grant
    * binds (the funding and the fee bound), rounded up to the duff. */
   cost: string;
-  /** The fee line's label when it is not the username fee: from the Platform balance, "Total, up to". */
-  label?: string;
+  /** "Total", or from the Platform balance "Total, up to". */
+  label: string;
   /** What a PIN step for this registration repeats as the grant's cap ("Total, up to"): the cost of a
    * Platform quote, whose grant binds exactly that. */
   cap?: string;
+  /** What Details says of the parts. */
   lines: string[];
   /** D5: the quote's total above what the funding can spend now. */
   shortfall: string | null;
 }
 
-/** A Shielded quote's lines (C-funding F20): the denomination that leaves the balance, the fee,
- * what the identity starts with and what stays after the names and the profile (that clause only
- * above zero), the change when there is some, and a note when the denomination is the whole
+/** A Shielded quote's lines (C-funding F20): the fee, what the identity starts with and what stays
+ * after the names and the profile (that clause only above zero), the change when there is some, and a note when the denomination is the whole
  * balance. The quote's grant is the denomination, which pays the names and the profile too; its
  * remaining credits the denomination less the fee, the names and the profile. */
 function shieldedLines(quote: RegistrationQuote, denomination: string, change: string | null, amount: (duffs: number) => string, balanceDuffs: number | null, discreet: boolean): string[] {
@@ -198,14 +216,14 @@ function shieldedLines(quote: RegistrationQuote, denomination: string, change: s
   const c = REG_COPY.confirm.shielded;
   const initial = amount(creditsToDuffs(String(start)));
   const balance = start === left ? t("dashpay.identityOnly.starts", { amount: initial }) : c.starts(initial, left > 0n ? amount(creditsToDuffs(String(left))) : null);
-  const lines = [c.leaves(amount(creditsToDuffs(denomination))), c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), balance];
+  const lines = [c.fee(amount(creditsToDuffsUp(d > start ? d - start : 0n))), balance];
   if (discreet) return lines;
   if (change !== null && BigInt(change) > 0n) lines.push(c.change(amount(creditsToDuffs(change))));
   else if (change !== null && balanceDuffs === creditsToDuffs(denomination)) lines.push(c.whole);
   return lines;
 }
 
-/** The phone's cost card for a quote paid from the Dash wallet: the username's price, the network
+/** The parts of a quote paid from the Dash wallet: the username's price, the network
  * fee and the total, and how many contact requests the DashPay balance it starts with pays for
  * (`null` without the cost table). `null` for a Platform or Shielded quote, whose lines say what
  * leaves those balances. */
@@ -240,23 +258,22 @@ const homeActions = (newIdentity: boolean) => (progressOffer(newIdentity) === "o
 export function confirmModel(
   quote: RegistrationQuote,
   amount: (duffs: number) => string,
-  voteFor: string,
   shieldedDuffs: number | null = null,
   discreet = false,
 ): ConfirmModel {
   const r = quote.readiness;
   if (r !== null && r.denomination !== null) {
     const lines = shieldedLines(quote, r.denomination, r.change, amount, shieldedDuffs, discreet);
-    if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
-    return { cost: amount(creditsToDuffs(r.denomination)), lines, shortfall: null };
+    return { cost: amount(creditsToDuffs(r.denomination)), label: REG_COPY.confirm.offer.total, lines, shortfall: null };
   }
   const p = quote.platform;
   const cost = amount(p ? creditsToDuffsUp(p.debitCredits) : quote.totalDuffs);
-  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, amount(creditsToDuffsUp(p.fundingCredits)), amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
-  if (quote.contested) lines.push(REG_COPY.confirm.contested(voteFor));
+  const funding = p && amount(creditsToDuffsUp(p.fundingCredits));
+  const lines = p ? [REG_COPY.confirm.fromPlatform(cost, funding!, amount(creditsToDuffsUp(p.feeReserveCredits)))] : [];
+  if (p && quote.contested) lines.push(REG_COPY.confirm.shielded.starts(funding!, BigInt(quote.remainingCredits) > 0n ? amount(creditsToDuffs(quote.remainingCredits)) : null));
   return {
     cost,
-    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : {}),
+    ...(p ? { label: t("transfer.review.rows.totalAtMost"), cap: cost } : { label: REG_COPY.confirm.offer.total }),
     lines,
     shortfall: !p && quote.availableDuffs < quote.totalDuffs ? REG_COPY.confirm.shortfall(amount(quote.totalDuffs)) : null,
   };
@@ -345,6 +362,8 @@ export interface ScreenInputs {
   receivedName?: string | null;
   /** The main identity's username, for a registration that stopped at one it found. */
   mainName?: string | null;
+  /** The wallet holds an identity. Not told: it does. */
+  hasIdentity?: boolean;
   /** A contest for the row's label is open (the status's `contestPending`). */
   contestPending: boolean;
   /** When the contest ends (UNIX s), if known. */
@@ -355,6 +374,9 @@ export interface ScreenInputs {
   /** What became of the row's temporary name (instantOffer.ts `temporaryOutcome`). */
   temporary?: TemporaryOutcome;
 }
+
+/** The wallet holds an identity: its summary is there, still to be read, or could not be read. */
+export const holdsIdentity = (i: Pick<StatusInputs, "main" | "mainUnread" | "mainFailed">) => i.main !== undefined || i.mainUnread === true || i.mainFailed === true;
 
 const act = (kind: ScreenActionKind, label: string): ScreenAction => ({ kind, label });
 
@@ -435,6 +457,10 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
       : failureText(f, i.amount, i.discreet, row.fromPlatform, row.fromShielded, row.identityOnly);
     // The identity found is the wallet's: it is shown, and no new one is offered.
     if (f.code === "registration.identity_found") return foundModel(i.mainName ?? null);
+    // The search may not have found the one another device registered: nothing to show, and still
+    // no new one is offered (the engine refuses its start too, C-funding F12).
+    if (f.code === "registration.registered_elsewhere")
+      return i.hasIdentity === false ? base("failed", REG_COPY.failed.title, [why], [act("wallet", REG_COPY.done.action)]) : foundModel(i.mainName ?? null, why);
     if (row.identityOnly && f.code === "invitation.already_has_identity")
       return base("failed", REG_COPY.failed.title, [why], [act("profile", t("dashpay.identityOnly.profile"))]);
     const recovery = row.fundsCommitted ? [REG_COPY.recovery] : [];
@@ -483,9 +509,10 @@ export function pendingModel(readFailed = false, identityOnly = false): ScreenMo
   };
 }
 
-/** The start's look before paying found the phrase's identity, whose username is `name`. */
-export function foundModel(name: string | null): ScreenModel {
-  const lines = [...(name === null ? [] : [t("dashpay.registration.found.name", { name })]), t("dashpay.registration.found.text")];
+/** The start's look before paying found the phrase's identity, whose username is `name`, or
+ * another device made it with this registration's own payment (`text` says so). */
+export function foundModel(name: string | null, text = t("dashpay.registration.found.text")): ScreenModel {
+  const lines = [...(name === null ? [] : [t("dashpay.registration.found.name", { name })]), text];
   return { kind: "found", label: name ?? "", title: t("dashpay.registration.found.title"), lines, step: null, busy: false, actions: [act("profile", t("dashpay.identityOnly.profile"))] };
 }
 
@@ -589,6 +616,8 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
   }
   if (hasCode(e, "registration.identity_found")) return t("dashpay.registration.startError.identityFound");
   if (hasCode(e, "registration.identity_out_of_reach")) return t("dashpay.registration.startError.identityOutOfReach");
+  // Known to exist, not found by this wallet: a start pays for no other (C-funding F12).
+  if (hasCode(e, "registration.registered_elsewhere")) return t("dashpay.failure.registeredElsewhere");
   if (hasCode(e, "registration.identity_unchecked")) return t("dashpay.registration.startError.identityUnchecked");
   if (hasCode(e, "registration.already_has_username")) return t("dashpay.registration.startError.hasUsername");
   if (hasCode(e, "registration.in_progress")) return t("dashpay.registration.startError.inProgress");

@@ -55,6 +55,8 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 
   test(`Settings ▸ About opens the third-party licenses, ${theme}`, async ({ page }, info) => {
+    // The accessibility check reads the whole long notice: 12 s on a quick machine.
+    test.setTimeout(120_000);
     const errors = trackPageErrors(page);
     await showSettingsView(page, "about", theme);
     const row = page.getByTestId("settings-third-party-licenses");

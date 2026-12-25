@@ -110,10 +110,10 @@ describe("openLinkText with only: appConnect", () => {
     }
   });
 
-  it("returns the backend error message if routeLink rejects", async () => {
+  it("says a refused link is not accepted, not the engine's words", async () => {
     const api = makeApi({ routeLink: vi.fn(async () => Promise.reject(appError("invalid_argument", null, "bad network"))) });
     const why = await openLinkText(api, "testnet", FIXTURE_CONNECT_URI, { only: "appConnect" });
-    expect(why).toBe("bad network");
+    expect(why).toBe("This isn't accepted. Check it and try again.");
   });
 });
 

@@ -70,6 +70,7 @@ vi.mock("../dashpay/queries", async (original) => ({
   useUsernameQuote: () => mockState.quote,
   useUsernameQuoteRead: () => ({ data: mockState.quote, isError: false }),
   useVoteFor: () => "1 hour 30 minutes",
+  useVotePrice: () => null,
 }));
 
 function captureTree<P extends object>(Component: (props: P) => ReactNode, props: P): { tree: ReactNode; html: string } {

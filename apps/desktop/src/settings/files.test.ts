@@ -66,9 +66,10 @@ describe("back up", () => {
     const model = new BackupModel(b, () => AT);
     await model.backup(A, "Main", null, null);
     expect(model.done).toMatchObject({ path: `${FIXTURE_BACKUP_DIR}/Main-2026-10-06-09-05-00.dwbackup`, walletId: A, automatic: false });
-    // The same second again: the engine never writes over a file.
-    await model.backup(A, "Main", null, null);
-    expect(model.error).toMatch(/a file with that name exists/);
+    // Another sheet in the same second: the engine never writes over a file.
+    const other = new BackupModel(b, () => AT);
+    await other.backup(A, "Main", null, null);
+    expect(other.error).toMatch(/a file with that name exists/);
   });
 
   it("QT110_backupOfAnUnencryptedVaultNeedsAPassphrase", async () => {
@@ -413,22 +414,28 @@ describe("backups to keep (D30)", () => {
   it("QT110_everyLowerCountAsksEvenWhenTheListShowsNothingToDelete", () => {
     // D42: by this list keeping 3 deletes nothing, but a backup written since may go.
     expect(deletedByKeep(list, 3)).toBe(0);
-    expect(keepAsks(5, 3, 0)).toBe(true);
-    expect(keepAsks(5, 1, null)).toBe(true);
-    expect(keepAsks(5, 5, 0)).toBe(false);
-    expect(keepAsks(5, 8, 0)).toBe(false);
+    expect(keepAsks(5, 3, list)).toBe(true);
+    expect(keepAsks(5, 1, undefined)).toBe(true);
+    expect(keepAsks(5, 5, list)).toBe(false);
+    expect(keepAsks(5, 8, list)).toBe(false);
     // D47: off makes no backup, so it deletes none and asks nothing.
-    expect(keepAsks(5, 0, 4)).toBe(false);
-    expect(keepAsks(0, 0, 4)).toBe(false);
+    expect(keepAsks(5, 0, list)).toBe(false);
+    expect(keepAsks(0, 0, list)).toBe(false);
   });
 
   it("D47: a count chosen while backups are off asks when the backups kept meanwhile would go", () => {
-    expect(keepAsks(0, 1, deletedByKeep(list, 1))).toBe(true);
-    expect(keepAsks(0, 2, deletedByKeep(list, 2))).toBe(true);
+    expect(keepAsks(0, 1, list)).toBe(true);
+    expect(keepAsks(0, 2, list)).toBe(true);
     // An unread list may hold backups the count prunes.
-    expect(keepAsks(0, 10, null)).toBe(true);
-    // Every listed backup stays: nothing to ask.
-    expect(keepAsks(0, 3, deletedByKeep(list, 3))).toBe(false);
+    expect(keepAsks(0, 10, undefined)).toBe(true);
+    // As many as A has: its next automatic backup counts too, so its oldest goes.
+    expect(keepAsks(0, 3, list)).toBe(true);
+    // Every listed backup stays beside the next one: nothing to ask.
+    expect(keepAsks(0, 4, list)).toBe(false);
+    expect(keepAsks(0, 1, [])).toBe(false);
+    // The present count could not be read again: it may be Off, or higher. Off still asks nothing.
+    expect(keepAsks(null, 10, list)).toBe(true);
+    expect(keepAsks(null, 0, undefined)).toBe(false);
     expect(FilesText.keepTitle).toBe("Keep fewer automatic backups?");
     expect(FilesText.keepConfirm(1)).toBe("Keep 1");
     expect(FilesText.keepConfirm(3)).toBe("Keep 3");

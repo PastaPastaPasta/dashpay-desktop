@@ -1026,6 +1026,7 @@ select.verbatim,
 
 .form-problem {
   color: var(--dw-role-danger);
+  overflow-wrap: anywhere;
 }
 
 .tabs {
@@ -1250,6 +1251,24 @@ select.verbatim,
 
 .add-contact-identity,
 .add-contact-link-text {
+  overflow-wrap: anywhere;
+}
+
+.settings-wipe-trezors > :is(p, ul) {
+  margin: 0;
+}
+
+.settings-wipe-trezors > ul {
+  padding: 0;
+  list-style: none;
+}
+
+.settings-wipe-trezors li {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: space-between;
+  column-gap: var(--dw-space-m);
+  margin-top: var(--dw-space-xs);
   overflow-wrap: anywhere;
 }
 
@@ -5303,7 +5322,7 @@ select.verbatim,
 }
 
 /* The last part of a window's sheet, its passphrase and actions, stays in view while the rest scrolls behind it
-   (components/pinnedFoot.ts). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
+   (components/pinnedFoot.tsx). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
    before. */
 .pinned-foot {
   display: flex;
@@ -5312,6 +5331,41 @@ select.verbatim,
   gap: var(--dw-space-l);
   margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
   padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+}
+
+/* Not pinned, its parts are the sheet's own. */
+.sheet-foot:not(.pinned-foot) {
+  display: contents;
+}
+
+.form-stack > .sheet-foot > .form-problem {
+  margin: 0;
+}
+
+/* A masternode sheet's parts stand closer than a payment's. */
+.mg-sheet-body .pinned-foot {
+  gap: var(--dw-layout-form-field-gap);
+  margin-top: calc(-1 * var(--dw-layout-form-field-gap));
+  padding-top: var(--dw-layout-form-field-gap);
+}
+
+/* A small window needs the room its footer leaves empty under the buttons. */
+@media (max-height: 700px) {
+  .mg-sheet-body .pinned-foot > .mg-sheet-footer {
+    padding-bottom: 0;
+  }
+}
+
+/* What follows it (a list of earlier withdrawals) keeps its own place, the form's gap below: at the end of the review
+   it stands right below the sheet's edge. */
+.mg-sheet-body .pinned-foot:not(:last-child) {
+  bottom: calc(var(--dw-layout-form-field-gap) - var(--dw-layout-page-padding-h));
+  margin-bottom: 0;
+  padding-bottom: 0;
+}
+
+.mg-sheet-body .pinned-foot[data-over]:not(:last-child) {
+  box-shadow: 0 -1px 0 var(--dw-role-separator), 0 var(--dw-layout-form-field-gap) 0 var(--dw-role-card);
 }
 
 /* Not in a window so low that it would leave the rest no room. */
@@ -6303,7 +6357,9 @@ select.verbatim,
 }
 
 .onboarding-text,
-.sheet-text {
+.sheet-text,
+.recovery-of,
+.recovery-keys {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
@@ -6420,6 +6476,10 @@ select.verbatim,
   background: var(--dw-role-field-fill);
   border-radius: var(--dw-radius-standard);
   font-size: var(--dw-type-body-size);
+}
+
+.trezor-account-by .segment {
+  flex: 1;
 }
 
 .sheet-small:has(.trezor-pin) {
@@ -8474,7 +8534,7 @@ button.bell-row-open:focus-visible {
 .registration-live,
 .registration-form,
 .registration-cost,
-.registration-contested {
+.registration-status {
   display: flex;
   flex-direction: column;
   gap: var(--dw-space-s);
@@ -8484,8 +8544,8 @@ button.bell-row-open:focus-visible {
   gap: var(--dw-space-m);
 }
 
-/* A contested name: one line under its availability, with the ⓘ that explains voting. */
-.registration-contested {
+/* The name's one status line, with the ⓘ that explains voting for a voted name. */
+.registration-status {
   flex-direction: row;
   align-items: center;
   gap: var(--dw-space-xs);
@@ -8540,7 +8600,13 @@ button.bell-row-open:focus-visible {
   min-height: var(--dw-type-footnote-line);
 }
 
-.registration-availability[data-tone="ok"] {
+/* A voted name's fee keeps its room until it is known, so its arrival moves nothing. */
+.registration-availability[data-fee-room]::after {
+  content: attr(data-fee-room);
+  visibility: hidden;
+}
+
+.registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }
 
@@ -8583,8 +8649,59 @@ button.bell-row-open:focus-visible {
   content: "✗";
 }
 
-.registration-contested .dash-button {
-  align-self: flex-start;
+/* It adds no height to the text line it sits on. */
+:where(.registration) .info-sheet-tip {
+  min-width: 24px;
+  min-height: 24px;
+  margin-block: calc((24px - var(--dw-type-footnote-line)) / -2);
+  margin-inline-start: var(--dw-space-xxs);
+}
+
+/* The name a Confirm is about. */
+.registration-chosen {
+  margin: 0;
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-title2-size);
+  font-weight: var(--dw-type-title2-weight);
+  line-height: var(--dw-type-title2-line);
+  overflow-wrap: anywhere;
+}
+
+/* The vote and what a lost one costs: the one line that can cost money, never behind the ⓘ. */
+.registration-vote {
+  margin: 0;
+  padding: var(--dw-space-sm) var(--dw-space-m);
+  border-radius: var(--dw-radius-small);
+  background: var(--dw-role-warning-tint);
+  color: var(--dw-role-text-primary);
+  font-size: var(--dw-type-callout-size);
+  line-height: var(--dw-type-callout-line);
+  overflow-wrap: anywhere;
+}
+
+.registration-cost-details {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
+.registration-offer-rows {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+  margin: 0;
+}
+
+.registration-offer-row {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 0 var(--dw-space-m);
+}
+
+.registration-offer-row > dd {
+  grid-column: 2;
+  margin: 0;
+  text-align: end;
 }
 
 .registration-fee {
@@ -9534,6 +9651,17 @@ details[open]:not(.row-menu) > summary::before,
   font-size: var(--dw-type-headline-size);
   font-weight: var(--dw-type-headline-weight);
   line-height: var(--dw-type-headline-line);
+}
+
+.keep-file-wallet {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--dw-space-s);
+}
+
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
 }
 
 .history-gap-actions {
@@ -11382,6 +11510,13 @@ details[open]:not(.row-menu) > summary::before,
   background: var(--dw-role-card);
 }
 
+/* Down to the sheet's edge: nothing shows below it. A tablet draws the PIN step there. */
+:root:not([data-layout="compact"], [data-os="ios"], [data-os="android"]) .sheet .mg-sheet-footer-sticky {
+  bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  margin-bottom: calc(-1 * var(--dw-layout-page-padding-h));
+  padding-bottom: calc(2 * var(--dw-layout-page-padding-h));
+}
+
 /* The passphrase, with the step's messages, rides in the sticky footer, on its own row above the
    note and the actions. */
 .mg-sheet-footer-credential {
@@ -12452,21 +12587,28 @@ details[open]:not(.row-menu) > summary::before,
   scroll-padding-block: var(--dw-space-xxl);
 }
 
-.mg-step:has(> .mg-create-credential) .detail-row {
+.mg-step:is(:has(> .mg-create-credential), .mg-create-review) .detail-row {
   grid-template-columns: minmax(0, 1fr) minmax(0, 3fr);
   padding-block: var(--dw-space-s);
 }
 
-.mg-step:has(> .mg-create-credential) .mg-json {
+.mg-step:is(:has(> .mg-create-credential), .mg-create-review) .mg-json {
   padding: 0 var(--dw-space-l) var(--dw-space-l);
 }
 
-.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer {
+.mg-sheet-body:has(.mg-create-credential) > .mg-sheet-footer,
+.mg-sheet-body:has(.mg-create-credential, .mg-create-review) > .sheet-foot > .mg-sheet-footer {
   padding: var(--dw-space-m) 0 0;
 }
 
-.mg-create-credential {
+.mg-create-credential,
+.mg-create-field {
   max-width: 320px;
+}
+
+/* Under the review, past the list of steps (`.mg-wizard`). */
+.mg-create-field {
+  margin-inline-start: calc(188px + var(--dw-space-xl));
 }
 
 /* "Copied" on the copy button itself (DEC-1058 #3). */

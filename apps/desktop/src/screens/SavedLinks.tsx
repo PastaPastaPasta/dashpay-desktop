@@ -5,7 +5,7 @@
 
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
-import { errorMessage } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import { useBackend } from "../api/queries";
 import { removeErrorText, savedLinkRows, SavedLinksText } from "../app/savedLinks";
 import { applyLink } from "../app/shellBridge";
