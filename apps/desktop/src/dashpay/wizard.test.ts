@@ -154,7 +154,7 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ step: "confirm", draft: null, error: null });
   });
 
-  it("a retry cancelled at the passphrase brings back that the press before it may have paid; a result replaces it, and leaving Confirm ends it", async () => {
+  it("that a press may have paid outlives a retry cancelled or refused before it paid; one that ends well, another such error and leaving Confirm end it", async () => {
     const { wiz, api } = setup({ encrypted: true });
     const maySent = appError("platform.broadcast_unknown");
     /** Pressed again after `error`, until the passphrase is asked for. */
@@ -166,30 +166,48 @@ describe("IOS-067 Confirm & pay", () => {
       const done = wiz.registerName("ID", { maxDuffs: 0, maxCredits: "2000000000" });
       await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
       // Not said while the retry runs, but not taken back either.
-      expect(wiz).toMatchObject({ error: null, mayHavePaid: error === maySent });
+      expect(wiz).toMatchObject({ error: null, sent: error === maySent ? maySent : null });
       return { done };
     };
     let retry = await again(maySent);
     wiz.grants.cancel();
     await retry.done;
-    expect(wiz).toMatchObject({ step: "confirm", running: null, error: maySent, mayHavePaid: true });
+    expect(wiz).toMatchObject({ step: "confirm", running: null, error: maySent, sent: maySent });
     // Refused before anything was paid: nothing to bring back.
     retry = await again(appError("platform.insufficient_credits"));
     wiz.grants.cancel();
     await retry.done;
-    expect(wiz).toMatchObject({ step: "confirm", error: null, mayHavePaid: false });
+    expect(wiz).toMatchObject({ step: "confirm", error: null, sent: null });
     for (const leave of [() => wiz.back(), () => wiz.chooseAnother(), () => wiz.close()]) {
       retry = await again(maySent);
       leave();
       await retry.done;
-      expect(wiz).toMatchObject({ error: null, mayHavePaid: false });
+      expect(wiz).toMatchObject({ error: null, sent: null });
     }
-    const refused = appError("name.contest_open");
-    api.registerName.mockRejectedValueOnce(refused);
-    retry = await again(maySent);
-    expect(await wiz.grants.submit("pw")).toBe(true);
-    await retry.done;
-    expect(wiz).toMatchObject({ error: refused, mayHavePaid: false });
+    const ends = async (how: () => void) => {
+      how();
+      retry = await again(maySent);
+      expect(await wiz.grants.submit("pw")).toBe(true);
+      await retry.done;
+    };
+    for (const code of ["name.contest_open", "name.taken", "name.locked", "platform.insufficient_credits", "platform.grant_exceeded"] as const) {
+      const refused = appError(code);
+      await ends(() => api.registerName.mockRejectedValueOnce(refused));
+      expect(wiz, code).toMatchObject({ error: refused, sent: maySent });
+      // Over, it leaves what stood before it.
+      wiz.clearError();
+      expect(wiz, code).toMatchObject({ error: maySent, sent: maySent });
+    }
+    // Cleared itself, it is shown no more, but not taken back.
+    wiz.clearError();
+    expect(wiz).toMatchObject({ error: null, sent: maySent });
+    wiz.clearError();
+    expect(wiz).toMatchObject({ error: null, sent: maySent });
+    const lost = appError("platform.timeout");
+    await ends(() => api.registerName.mockRejectedValueOnce(lost));
+    expect(wiz).toMatchObject({ error: lost, sent: lost });
+    await ends(() => undefined);
+    expect(wiz).toMatchObject({ named: { label: "bob-77" }, error: null, sent: null });
   });
 
   it("a refusal is kept for the screen, and its unused grant is revoked", async () => {

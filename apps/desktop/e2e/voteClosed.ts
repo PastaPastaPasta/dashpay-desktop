@@ -413,6 +413,19 @@ export async function mayBeSentStays(page: Page, press: Press, pay: () => Promis
     await expect(page.getByTestId("registration-pay")).toBeEnabled();
     await expect(error).toHaveText(MAY_BE_SENT);
   }
+  // Tried again, and refused for the closed vote: that says nothing of the press before it.
+  for (const [now, text] of [["closed", CLOSED], ["taken", TAKEN]] as const) {
+    await voteIs(page, "wilma", now);
+    await pay();
+    await expect(closed).toHaveText(text);
+    await expect(error).toHaveText(MAY_BE_SENT);
+    await expect(confirm).not.toContainText("Nothing was paid");
+    await expect(confirm.getByRole("alert")).toHaveCount(1);
+    await becomes("open");
+    await expect(closed).toHaveCount(0);
+    await expect(page.getByTestId("registration-pay")).toBeEnabled();
+    await expect(error).toHaveText(MAY_BE_SENT);
+  }
   await becomes("closed");
   await expect(closed).toHaveText(CLOSED);
   await go(page, "home");

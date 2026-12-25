@@ -222,7 +222,7 @@ export function ClaimConfirmStep({ wiz, walletId, inputs, network }: { wiz: Regi
           {REG_COPY.confirm.syncWait}
         </p>
       )}
-      {(!closed || wiz.mayHavePaid) && <ErrorLine wiz={wiz} inputs={inputs} />}
+      <ErrorLine wiz={wiz} inputs={inputs} error={closed ? wiz.sent : wiz.error} />
       {closed ? (
         <VoteClosedActions wiz={wiz} />
       ) : (

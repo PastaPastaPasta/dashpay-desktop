@@ -704,7 +704,7 @@ export function useStepVote(wiz: RegistrationWizard, walletId: string, network: 
  * stays the one alert. */
 export function VoteClosedLine({ wiz, inputs, closed }: { wiz: RegistrationWizard; inputs: StatusInputs; closed: GoneCode }) {
   const refusal = { code: closed, message: "", data: null } satisfies AppError;
-  if (!wiz.mayHavePaid) return <ErrorLine wiz={wiz} inputs={inputs} error={refusal} />;
+  if (wiz.sent === null) return <ErrorLine wiz={wiz} inputs={inputs} error={refusal} />;
   return (
     <p className="registration-error" role="status" data-testid="registration-vote-closed">
       {closed === "name.contest_open" ? t("dashpay.registration.availability.voteClosed") : startErrorText(refusal, inputs.amount)}
@@ -802,7 +802,7 @@ function ConfirmStep({ wiz, walletId, inputs, network }: { wiz: RegistrationWiza
           {wiz.identityOnly ? t("dashpay.identityOnly.sync") : REG_COPY.confirm.syncWait}
         </p>
       )}
-      {shortfall === null && (!closed || wiz.mayHavePaid) && <ErrorLine wiz={wiz} inputs={inputs} />}
+      {(closed || shortfall === null) && <ErrorLine wiz={wiz} inputs={inputs} error={closed ? wiz.sent : wiz.error} />}
       {closed ? (
         <VoteClosedActions wiz={wiz} />
       ) : (

@@ -4,7 +4,7 @@
 import { createElement } from "react";
 import { renderToStaticMarkup } from "react-dom/server";
 import { beforeEach, describe, expect, it, vi } from "vitest";
-import type { RegistrationQuote } from "../../api/generated/types";
+import type { AppError, RegistrationQuote } from "../../api/generated/types";
 import type { StatusInputs } from "../../dashpay/status";
 import { RegistrationWizard, type WizardMode } from "../../dashpay/wizard";
 import { ClaimConfirmStep } from "./Claim";
@@ -64,13 +64,17 @@ const LOST_PAYMENT = "Goes to a vote for 2 weeks. If someone else gets it or it&
 const LOST_FEE = "Goes to a vote for 2 weeks. If someone else gets it or it&#x27;s blocked, the voting fee isn&#x27;t returned.";
 const CREDITS: WizardMode = { kind: "credits", identity: "ID1", extra: true };
 
-function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null, running: RegistrationWizard["running"] = null) {
+function confirm(mode: WizardMode, source: "core" | "shielded" | "platform" = "core", error: unknown = null, temporary: string | null = null, running: RegistrationWizard["running"] = null, before: unknown = null) {
   const wiz = new RegistrationWizard({} as never, "w");
   wiz.begin(mode);
   if (mode.kind === "core") wiz.setSource(source);
   wiz.setLabel("alice");
   wiz.temporaryLabel = temporary;
   wiz.step = "confirm";
+  if (before !== null) {
+    wiz.error = before;
+    wiz.clearError();
+  }
   wiz.error = error;
   wiz.running = running;
   const network = { kind: "testnet" as const, dirName: "testnet", unitName: "tDASH" };
@@ -181,6 +185,26 @@ describe.each([{ layout: "window", compact: false }, { layout: "phone", compact:
         const unpaid = confirm(mode, source, { code: "vault.locked", message: "", data: null });
         expect(unpaid.match(/data-testid="registration-(error|vote-closed)"/g)).toEqual(['data-testid="registration-error"']);
         expect(unpaid.includes("Nothing was paid")).toBe(closed === "name.contest_open");
+      }
+  });
+
+  it("a retry refused before it paid takes nothing back of a press before it: said beside a closed vote, and not as nothing paid", () => {
+    const refusal = (code: AppError["code"]): AppError => ({ code, message: "", data: null });
+    for (const { mode, source, quote } of [...CASES, { mode: { kind: "invitation", linkId: "l", contestedAllowed: true, inviter: null }, source: "core", quote: QUOTE } as const])
+      for (const [code, text] of [["name.contest_open", "The vote on this username is closed. Choose another one."], ["name.taken", "Username taken. Choose another one."], ["name.locked", "This username is blocked. Choose another one."]] as const) {
+        // By the refusal itself, as the network says it since, and after a refusal of another kind.
+        for (const [last, voteClosed] of [[code, null], [code, code], ["platform.grant_exceeded", code]] as const) {
+          Object.assign(mock, { quote, voteClosed });
+          const html = confirm(mode, source, refusal(last), null, null, refusal("platform.broadcast_unknown"));
+          expect(html).toContain(`>${text}<`);
+          expect(html).toContain(`>${SENT}<`);
+          expect(html).not.toContain("Nothing was paid");
+          expect(html.match(/role="alert"/g)).toHaveLength(1);
+        }
+        Object.assign(mock, { quote, voteClosed: null });
+        const other = confirm(mode, source, refusal("platform.grant_exceeded"), null, null, refusal("platform.broadcast_unknown"));
+        expect(other.match(/role="alert"/g)).toHaveLength(1);
+        expect(other).not.toContain(SENT);
       }
   });
 
