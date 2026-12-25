@@ -39,14 +39,14 @@ printf 'changed\n' > apps/desktop/e2e/home.spec.ts
 printf 'new\n' > apps/desktop/e2e/new.spec.ts
 git add .
 git commit -qm change
-targeted=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 1 1)
+targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 1)
 [[ "$targeted" == $'e2e/scenarios.spec.ts\ne2e/screens.spec.ts\ne2e/a11y.spec.ts\ne2e/home.spec.ts\ne2e/new.spec.ts' ]] || {
   echo "FAIL: targeted set was '$targeted'" >&2
   exit 1
 }
 echo "ok: targeted specs plus smoke from apps/desktop"
-targeted_one=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 1 2)
-targeted_two=$(cd apps/desktop && ../../ci/github/playwright-files.sh targeted 2 2)
+targeted_one=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 1 2)
+targeted_two=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh targeted 2 2)
 [[ "$targeted_one" == *e2e/scenarios.spec.ts* && "$targeted_one" == *e2e/screens.spec.ts* && "$targeted_two" != *e2e/scenarios.spec.ts* ]] || {
   echo "FAIL: two-shard targeted split did not keep smoke on shard 1" >&2
   exit 1
@@ -60,7 +60,7 @@ printf 'readable\n' > "$work/fail/apps/desktop/e2e/z-good.spec.ts"
 chmod 000 "$work/fail/apps/desktop/e2e/a-bad.spec.ts"
 cd "$work/fail"
 git init -q
-if (cd apps/desktop && ../../ci/github/playwright-files.sh full 1 1) > "$work/fail-output" 2> /dev/null; then
+if (cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright-files.sh full 1 1) > "$work/fail-output" 2> /dev/null; then
   echo "FAIL: unreadable Playwright spec did not fail selection" >&2
   exit 1
 fi

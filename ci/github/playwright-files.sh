@@ -16,9 +16,12 @@ if [[ $mode == smoke ]]; then
 fi
 
 if [[ $mode == targeted ]]; then
-  mapfile -t specs < <(git -c safe.directory="$repo" -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts' |
-    sed -n 's#^apps/desktop/##p' |
-    grep -vE '^(e2e/mobile/|e2e/layout-sweep\.spec\.ts$)' || true)
+  changed_specs=$(git -c safe.directory="$repo" -C "$repo" diff --no-renames --name-only HEAD^1 HEAD -- 'apps/desktop/e2e/*.spec.ts') || {
+    echo "::error::targeted Playwright spec listing failed" >&2
+    exit 2
+  }
+  mapfile -t specs < <(sed -n 's#^apps/desktop/##p' <<< "$changed_specs" |
+    grep -vE '^(e2e/(scenarios|screens|a11y)\.spec\.ts|e2e/mobile/|e2e/layout-sweep\.spec\.ts)$' || true)
   if (( shard == 1 )); then
     printf '%s\n' e2e/scenarios.spec.ts e2e/screens.spec.ts e2e/a11y.spec.ts
   fi
