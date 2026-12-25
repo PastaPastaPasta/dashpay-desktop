@@ -72,6 +72,11 @@ class SecretArgs {
 }
 
 @InvokeArg
+class ConfirmArgs {
+  var prompt: PromptText = PromptText()
+}
+
+@InvokeArg
 class ProbeArgs {
   var label: String = ""
   var write: Boolean = false
@@ -217,6 +222,23 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
+  /** The screen lock or a strong biometric, asked for a yes alone: no key, no entry, nothing written. */
+  @Command
+  fun confirm(invoke: Invoke) {
+    val args = invoke.parseArgs(ConfirmArgs::class.java)
+    worker.execute {
+      try {
+        refuseUnavailable(false)
+        prompt(invoke, args.prompt, null, false, onError = {}) {
+          Log.i(TAG, "confirmed")
+          invoke.resolve(JSObject())
+        }
+      } catch (e: Throwable) {
+        reject(invoke, e)
+      }
+    }
+  }
+
   @Command
   fun delete(invoke: Invoke) {
     val args = invoke.parseArgs(LabelArgs::class.java)
@@ -342,10 +364,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     }
   }
 
-  /**
-   * Shows the system prompt for `cipher`; `then` runs on the worker with the authorized cipher.
-   * One prompt at a time. A biometric-only prompt offers no screen lock: its button cancels.
-   */
+  /** [prompt] for `cipher`: `then` gets it authorized, or the call is refused. */
   private fun authenticate(
     invoke: Invoke,
     text: PromptText,
@@ -353,6 +372,21 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
     biometricOnly: Boolean,
     onError: () -> Unit,
     then: (Cipher) -> Unit,
+  ) = prompt(invoke, text, BiometricPrompt.CryptoObject(cipher), biometricOnly, onError) { authorized ->
+    then(authorized ?: throw Refused("failed", "the prompt returned no cipher"))
+  }
+
+  /**
+   * Shows the system prompt; `then` runs on the worker with the cipher of `crypto` authorized. One
+   * prompt at a time. A biometric-only prompt offers no screen lock: its button cancels.
+   */
+  private fun prompt(
+    invoke: Invoke,
+    text: PromptText,
+    crypto: BiometricPrompt.CryptoObject?,
+    biometricOnly: Boolean,
+    onError: () -> Unit,
+    then: (Cipher?) -> Unit,
   ) {
     main.post {
       val host = activity as? FragmentActivity
@@ -380,7 +414,6 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
           val authorized = result.cryptoObject?.cipher
           worker.execute {
             try {
-              if (authorized == null) throw Refused("failed", "the prompt returned no cipher")
               then(authorized)
             } catch (e: Throwable) {
               onError()
@@ -408,7 +441,7 @@ class SecureStorePlugin(private val activity: Activity) : Plugin(activity) {
       val prompt = BiometricPrompt(host, ContextCompat.getMainExecutor(activity), callback)
       self = prompt
       active = prompt
-      prompt.authenticate(info, BiometricPrompt.CryptoObject(cipher))
+      if (crypto == null) prompt.authenticate(info) else prompt.authenticate(info, crypto)
     }
   }
 

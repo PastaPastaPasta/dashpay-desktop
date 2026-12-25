@@ -197,6 +197,11 @@ fn commands_ts(cfg: &Config, imports: &Imports) -> String {
         let _ = writeln!(ts, "  {:?},", code.as_str());
     }
     ts.push_str("];\n");
+    ts.push_str("\n/** The commands a locked wallet answers (dw-app `locked::ALLOWED` gives each one's reason); it refuses every other. */\nexport const LOCKED_COMMANDS: readonly CommandName[] = [\n");
+    for name in crate::locked::ALLOWED.iter().flat_map(|(_, names)| *names) {
+        let _ = writeln!(ts, "  {name:?},");
+    }
+    ts.push_str("];\n");
     ts
 }
 

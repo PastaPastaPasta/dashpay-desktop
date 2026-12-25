@@ -66,6 +66,7 @@ type Api = Pick<
   | "authorize"
   | "revokeGrant"
   | "revealMnemonic"
+  | "revealLostPhrase"
   | "recoverWithMnemonic"
   | "phraseBackups"
   | "checkNewPhrase"
@@ -108,6 +109,10 @@ export class FakeWorld implements Api {
   authorizations: { kind: string; walletId: string | null; credential: string }[] = [];
   revoked: string[] = [];
   revealErrors: AppError[] = [];
+  /** `revealLostPhrase` calls: the phone's lock asked. */
+  phonePrompts: string[] = [];
+  /** The backup record can't be written. */
+  recordFull = false;
   /** Holds `revealMnemonic` until it settles (a sheet closing mid-reveal). */
   revealGate: Promise<void> | null = null;
   /** dw-app's backup record by wallet (src/phrase_backup.rs), the generated phrases (true once
@@ -144,7 +149,7 @@ export class FakeWorld implements Api {
     if (words.length !== check.positions.length || check.positions.some((p, i) => all[p] !== words[i])) throw appError("invalid_argument");
     if (check.walletId) this.backups.set(check.walletId, "verified");
     else this.generatedPhrases.set(check.phrase, true);
-    return null;
+    return !this.recordFull;
   };
 
   now = () => this.clock;
@@ -254,6 +259,11 @@ export class FakeWorld implements Api {
     const phrase = this.phrases.get(walletId);
     if (!phrase) throw appError("vault.no_secret");
     return { phrase, bip39Passphrase: "", check: this.#issue(phrase, walletId) };
+  };
+
+  revealLostPhrase = async (walletId: string) => {
+    this.phonePrompts.push(walletId);
+    return this.revealMnemonic(walletId);
   };
 
   recoverWithMnemonic = async (walletId: string, mnemonic: string, bip39Passphrase: string, newPassphrase: string) => {

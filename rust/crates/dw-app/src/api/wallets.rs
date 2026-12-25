@@ -11,7 +11,7 @@ use ts_rs::TS;
 use zeroize::Zeroizing;
 
 use crate::api::vault::adding_wallet;
-use crate::dto::{Balances, WalletSummary, mirror_enum};
+use crate::dto::{Balances, WalletName, WalletSummary, mirror_enum};
 use crate::error::AppError;
 use crate::ipc::commands;
 use crate::phrase_backup;
@@ -403,6 +403,8 @@ pub struct WalletLoadStatus {
     pub load_on_startup: bool,
     pub watch_only: bool,
     pub trezor: bool,
+    /// Where the Trezor keeps the account, such as `m/44'/5'/0'`.
+    pub trezor_path: Option<String>,
 }
 
 impl From<WalletLoadState> for WalletLoadStatus {
@@ -416,6 +418,7 @@ impl From<WalletLoadState> for WalletLoadStatus {
             load_on_startup,
             watch_only,
             trezor,
+            trezor_path,
         } = w;
         WalletLoadStatus {
             wallet_id: wallet_id.to_string(),
@@ -426,6 +429,7 @@ impl From<WalletLoadState> for WalletLoadStatus {
             load_on_startup,
             watch_only,
             trezor,
+            trezor_path,
         }
     }
 }
@@ -558,6 +562,14 @@ commands! {
         Ok(infos.into_iter().map(WalletSummary::from).collect())
     }
 
+    /// The wallets' ids and names, also while the wallet is locked: for Forgot passphrase, and for a
+    /// notification that names one.
+    #[facade("NetworkSession::wallet_infos")]
+    fn wallet_names(state) -> Vec<WalletName> {
+        let infos = state.session().await?.wallet_infos()?;
+        Ok(infos.into_iter().map(WalletName::from).collect())
+    }
+
     /// One registered wallet.
     #[facade("NetworkSession::wallet_info")]
     fn wallet_info(state, wallet_id: String) -> WalletSummary {
@@ -635,9 +647,10 @@ commands! {
         Ok(id)
     }
 
+    /// `path` is the account's on the device, such as `m/44'/5'/1'`; `null` the first Dash account's.
     #[facade("NetworkSession::trezor_account")]
-    fn trezor_account(state, operation_id: String) -> TrezorAccount {
-        let (xpub, first_address) = state.session().await?.trezor_account(operation_id).await?;
+    fn trezor_account(state, operation_id: String, path: Option<String>) -> TrezorAccount {
+        let (xpub, first_address) = state.session().await?.trezor_account(operation_id, path).await?;
         Ok(TrezorAccount { xpub, first_address })
     }
 
@@ -1122,9 +1135,11 @@ mod tests {
             load_on_startup: true,
             watch_only: true,
             trezor: true,
+            trezor_path: Some("m/44'/5'/2'".into()),
         });
         assert_eq!(s.wallet_id, "22".repeat(32));
         assert_eq!(s.custom_name.as_deref(), Some("W"));
         assert!(!s.loaded && s.load_on_startup && s.watch_only && s.trezor);
+        assert_eq!(s.trezor_path.as_deref(), Some("m/44'/5'/2'"));
     }
 }

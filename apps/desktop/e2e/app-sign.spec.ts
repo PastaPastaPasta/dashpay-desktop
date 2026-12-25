@@ -2,7 +2,7 @@ import { expect, test, type Page } from "@playwright/test";
 import { seriousAxeViolations } from "./axe";
 import { authorize, fixtureUrl, fontsReady, trackPageErrors, type Theme } from "./helpers";
 import { SIGN_APP_ID, SIGN_HOST, SIGN_LINKS, SIGN_TX_ID, type EngineSignSheet, type SignOutcome } from "../src/fixture/sign";
-import { askToSign, KEY_LIMITS_SHEET, OWN_SHEETS, SIGN_SHEETS } from "./signSheets";
+import { askToSign, KEY_LIMITS_SHEET, OWN_SHEETS, SIGN_SHEETS, TOKEN_NOTE_SHEET } from "./signSheets";
 
 // `dashpay://sign` ("Review signing request") on the fixture backend:
 // review sheet, MASTER/fee/moves-funds/partial warnings, decoded fields, passphrase approval,
@@ -125,6 +125,20 @@ for (const theme of ["light", "dark"] as const) {
       expect(await seriousAxeViolations(page)).toEqual([]);
     });
   }
+
+  test(`says how much of a long note it shows, and opens the raw fields for the rest (${theme})`, async ({ page }) => {
+    await openEngineSheet(page, TOKEN_NOTE_SHEET, theme);
+    const rows = page.getByTestId("sign-item-fields-0").locator(".detail-row");
+    await expect(rows.last()).toHaveText("Characters shown256 of 412");
+    await expect(rows.filter({ hasText: "Token position" })).toHaveText("Token position0");
+    await expect(page.getByTestId("sign-warning-partialDescription")).toBeVisible();
+    await expect(page.getByTestId("sign-raw")).toHaveAttribute("open", "");
+    await page.evaluate(() => window.__dwFixture!.setLanguage("de"));
+    await expect(rows.last()).toHaveText("Angezeigte Zeichen256 von 412");
+    await maybeShot(page, `token-note-${theme}`);
+    await fontsReady(page);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+  });
 
   test(`says what a key that gets new limits can do (${theme})`, async ({ page }) => {
     await openEngineSheet(page, KEY_LIMITS_SHEET, theme);

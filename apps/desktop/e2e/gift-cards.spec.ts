@@ -921,6 +921,11 @@ test("Bitrefill multi-country guest checkout works in EUR and shows provider fee
   await expect(giftRow(page, "amazon de")).toBeVisible();
   await openGift(page, "amazon de");
 
+  // How to use the card can be read before it is paid.
+  await page.getByTestId("gift-buy-how").click();
+  await expect(page.getByTestId("gift-buy-how-sheet")).toContainText("amazon.de/einloesen");
+  await page.keyboard.press("Escape");
+
   // Select €25 — shows €26.25 total (+5% provider fee) and guest receipt email field.
   await page.getByTestId("gift-amount-2500").click();
   await expect(page.getByTestId("gift-fee-row")).toContainText("+5%");

@@ -25,6 +25,9 @@ mod ipc;
 #[cfg(test)]
 mod ipc_tests;
 pub mod launch;
+mod locked;
+#[cfg(test)]
+mod locked_tests;
 mod log_line;
 pub mod logfile;
 #[cfg(test)]

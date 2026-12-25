@@ -471,6 +471,8 @@ export function NewPin({
   busy = false,
   onPin,
   onPassphrase,
+  onPhrase,
+  phraseOf,
 }: {
   testId: string;
   /** The first entry's heading, where the sheet's own title already says "Set a PIN". */
@@ -481,6 +483,9 @@ export function NewPin({
   onPin: (pin: string) => void | Promise<void | boolean>;
   /** A passphrase instead, where the step can set one. */
   onPassphrase?: () => void;
+  /** See `PinChoices`, both. */
+  onPhrase?: () => void;
+  phraseOf?: string;
 }) {
   const t = useT();
   const { entry, confirming, mismatch, choose } = useNewPin({ disabled: busy, onPin });
@@ -493,7 +498,7 @@ export function NewPin({
         disabled={busy}
         status={mismatch ? t("lock.pin.mismatch") : error}
       />
-      <PinChoices testId={testId} length={entry.length} disabled={busy} onLength={choose} onPassphrase={onPassphrase} />
+      <PinChoices testId={testId} length={entry.length} disabled={busy} onLength={choose} onPassphrase={onPassphrase} onPhrase={onPhrase} phraseOf={phraseOf} />
     </>
   );
 }

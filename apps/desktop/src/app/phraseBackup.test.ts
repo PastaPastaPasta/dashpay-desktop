@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import type { PhraseBackup, WalletSummary } from "../api/generated/types";
-import { forgetPhraseBackup, migratePhraseBackups, phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, resetPhraseBackupCache } from "./phraseBackup";
+import { forgetPhraseBackup, migratePhraseBackups, phraseBackupRowShown, phraseNotBackedUp, putOffPhraseBackupRow, resetPhraseBackupCache, unwrittenPhrase } from "./phraseBackup";
 import { forgetWalletLocalState } from "./walletLocalState";
 
 const A = "a1".repeat(32);
@@ -33,6 +33,17 @@ function rowFor(walletId: string) {
 }
 
 describe("a wallet's phrase not yet backed up (dw-app's record)", () => {
+  it("still to be written down: the window's wallet first, never one without a phrase", () => {
+    const summaries = [wallet(A, { hasMnemonic: false }), wallet(B)] as WalletSummary[];
+    const both = facts([[A, "pending"], [B, "pending"]]);
+    // A holds only imported keys: it reads as pending for good, and there is nothing to show of it.
+    expect(unwrittenPhrase(both, summaries, A)).toBe(B);
+    expect(unwrittenPhrase(both, [wallet(A), wallet(B)] as WalletSummary[], B)).toBe(B);
+    expect(unwrittenPhrase(both, [wallet(A), wallet(B)] as WalletSummary[], null)).toBe(A);
+    expect(unwrittenPhrase(facts([[A, "pending"], [B, "verified"]]), summaries, A)).toBeNull();
+    expect(unwrittenPhrase(undefined, summaries, B)).toBeNull();
+  });
+
   it("is only a pending wallet that holds its phrase", () => {
     const record = facts([[A, "pending"], [B, "verified"]]);
     expect(phraseNotBackedUp(record, wallet(A))).toBe(true);

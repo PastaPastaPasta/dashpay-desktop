@@ -112,7 +112,7 @@ async function connect(): Promise<{ backend: IpcBackend; fixturePassphrase: stri
   if (inTauri()) return { backend: guardWhileLocked(new IpcBackend("tauri")), fixturePassphrase: null };
   if (__DW_FIXTURES__) {
     const { installFixture, fixtureOptionsFromUrl } = await import("./fixture");
-    const fixture = installFixture(fixtureOptionsFromUrl(location.search));
+    const fixture = installFixture({ ...fixtureOptionsFromUrl(location.search), lockGate: true });
     window.__dwFixture = fixture;
     const backend = new IpcBackend("fixture", () => fixture.now, fixture.locale, fixture.pinSupported);
     // The fixture's phone and its wallet kind (device-protected, passphrase, biometric) are the

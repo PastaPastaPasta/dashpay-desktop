@@ -164,6 +164,10 @@ export const dashpay = {
      * line claims no refund. */
     consumedShielded:
       "DashPay Desktop couldn't register the username. The Shielded funds chosen to pay for it have been spent, but no username was registered. Either this payment spent them, and Dash Platform kept a penalty and sent the rest to your Platform balance, or another device using this recovery phrase spent them. Check your Platform balance before you start a new registration.",
+    /** The coins a registration from the Shielded balance chose made an identity on another device
+     * with the same recovery phrase (C-funding F12): one payment, for that identity. */
+    registeredElsewhere:
+      "Another device with your recovery phrase used the same Shielded funds to create your DashPay identity first. You paid only once.",
     /** A Shielded-funded run whose readiness no longer held when it was about to pay. */
     shieldedNotReady: "Your Shielded balance can't pay right now. Nothing was spent. Try again in a moment.",
     /** A Shielded payment that was refused before it was sent. */

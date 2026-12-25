@@ -510,11 +510,16 @@ redeemChallenge: string | null, barcodeValue: string | null,
 barcodeFormat: string | null, };
 
 /**
- * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`
- * and `max` come with a merchant's details. `discount_bps` is the lowest
- * saving of its amounts, negative for a card sold above face value.
+ * One CardsRelay listing. The catalogue gives no amounts: `values`, `min`,
+ * `max` and `savings` come with a merchant's details. `discount_bps` is the
+ * lowest saving of its amounts, negative for a card sold above face value.
  */
-export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number, hasLogo: boolean,
+export type CardsRelayMerchant = { id: string, name: string, values: Array<number>, min: number | null, max: number | null, wholeDollarsOnly: boolean, discountBps: number,
+/**
+ * Each amount's own saving, smallest amounts first: every value's, or
+ * the whole range's in parts that don't overlap.
+ */
+savings: Array<CardsRelaySaving>, hasLogo: boolean,
 /**
  * The card is issued a little after payment, not at once.
  */
@@ -523,7 +528,16 @@ delayed: boolean, range: boolean,
  * The countries the card works in, as two-letter codes; `GLOBAL` for
  * any. Empty when CardsRelay doesn't say.
  */
-countries: Array<string>, };
+countries: Array<string>,
+/**
+ * The card's terms, or the address of a page with them; only with a
+ * merchant's details, as `instructions`.
+ */
+terms: string | null,
+/**
+ * How to redeem the card.
+ */
+instructions: string | null, };
 
 export type CardsRelayOrder = { id: string, merchantId: string, merchantName: string,
 /**
@@ -570,6 +584,12 @@ sent: boolean, txid: string | null, duffs: number | null, address: string | null
  * For a partial refund, how many of the cards ordered it covers.
  */
 cards: number | null, };
+
+/**
+ * What a CardsRelay listing saves on the amounts from `min` to `max`, both
+ * included, in US cents; negative above face value.
+ */
+export type CardsRelaySaving = { min: number, max: number, discountBps: number, };
 
 export type ChainLock = { height: number, blockHash: string, blockTime: number | null, };
 
@@ -838,7 +858,11 @@ change: number, changeToFee: boolean,
 /**
  * "Insufficient funds!".
  */
-insufficientFunds: boolean, feeTolerancePerInput: number,
+insufficientFunds: boolean,
+/**
+ * Why the coins cannot pay when more of them would not help.
+ */
+refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
  * Selected coins that are spent or gone (QT-074).
  */
@@ -1848,7 +1872,7 @@ export type ErrorCode = AppCode | EngineCode | VaultCode | SignerCode | SendCode
  * Fields some codes carry. Credit amounts are decimal strings (see
  * `dto::credits`); duff amounts are numbers.
  */
-export type ErrorData = { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
+export type ErrorData = { "kind": "lockGate" } | { "kind": "notDispatched" } | { "kind": "hardware", reason: HardwareReason, } | { "kind": "dexSellLimit", duffs: number, minimum: boolean, } | { "kind": "retryAfter", secs: number, } | { "kind": "networkBusy",
 /**
  * The Platform flows holding a lease.
  */
@@ -2195,7 +2219,7 @@ maxCredits: string, };
  */
 export type HapticKind = "selection" | "light" | "success" | "warning" | "error";
 
-export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported";
+export type HardwareReason = "missing" | "multiple" | "busy" | "usb" | "transport" | "firmware" | "model" | "version" | "backup" | "safety" | "universal" | "notReady" | "wrongPin" | "pinTimeout" | "passphraseMismatch" | "invalidInput" | "refused" | "cancelled" | "protocol" | "mismatch" | "pairingExpired" | "unsupported" | "invalidPath" | "forbiddenPath";
 
 export type HeldShares = { held: number, of: number, };
 
@@ -4420,7 +4444,7 @@ export type RegistrarCapabilityName = { "kind": "available", signer: RegistrarSi
 
 export type RegistrarSignerName = "keychain" | "attached";
 
-export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed";
+export type RegistrationCode = "registration.in_progress" | "registration.funding_insufficient" | "registration.coins_locked" | "registration.islock_timeout" | "registration.recoverable" | "registration.already_has_username" | "registration.identity_found" | "registration.identity_out_of_reach" | "registration.identity_unchecked" | "registration.unsupported" | "registration.funded_elsewhere" | "registration.funding_cancelled" | "registration.not_synced" | "registration.funding_unknown_recent" | "registration.shielded_not_ready" | "registration.quote_changed" | "registration.refunded" | "registration.payment_consumed" | "registration.registered_elsewhere";
 
 export type RegistrationFacts = { registeredHeight: number | null, collateral: CollateralStateName, ownerAddress: string | null, votingAddress: string | null, payoutAddress: string | null, payoutScript: string | null,
 /**
@@ -5831,6 +5855,11 @@ export type SummaryRecipient = {
  */
 address: string | null, amount: number, subtractFee: boolean, };
 
+/**
+ * Why a payment from the chosen coins is refused, other than for too little Dash.
+ */
+export type SummaryRefusal = "tooSmallAfterFee" | "txTooLarge";
+
 export type SuperblockDate = { height: number, estimatedTime: number, budget: number,
 /**
  * The height votes count to for this superblock (MG-06 D13).
@@ -6880,7 +6909,24 @@ dpnsUsername: string | null, loaded: boolean,
 /**
  * Loaded when the network opens.
  */
-loadOnStartup: boolean, watchOnly: boolean, trezor: boolean, };
+loadOnStartup: boolean, watchOnly: boolean, trezor: boolean,
+/**
+ * Where the Trezor keeps the account, such as `m/44'/5'/0'`.
+ */
+trezorPath: string | null, };
+
+/**
+ * What a wallet is called, and nothing else of it.
+ */
+export type WalletName = { walletId: string, name: string,
+/**
+ * As in `WalletSummary`.
+ */
+customName: string | null,
+/**
+ * As in `WalletSummary`.
+ */
+dpnsUsername: string | null, };
 
 export type WalletSummary = { walletId: string, name: string,
 /**

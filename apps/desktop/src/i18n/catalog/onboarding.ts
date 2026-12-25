@@ -11,9 +11,9 @@ export const onboarding = {
     addTitle: "Add a wallet",
     restoreOnly: "Restore your wallet with its recovery phrase.",
     restoreOnlyAdd: "For now, you can add a wallet only from its recovery phrase.",
-    /** As `restoreOnly`, where a Trezor can be connected (a computer). */
-    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here.",
-    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here.",
+    /** As `restoreOnly`, where a Trezor can be connected (a computer). "Use a hardware wallet" is the button below (`hardware.start`); "Advanced options" is a section on the step it opens. */
+    restoreOnlyHardware: "Reconnect your hardware wallet or restore your wallet with its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
+    restoreOnlyAddHardware: "For now, reconnect your hardware wallet or add a wallet from its recovery phrase. Never enter hardware wallet recovery words here. If your Trezor funds weren't in account 1, choose Use a hardware wallet, then the same account number or path under Advanced options.",
     create: "Create a new wallet",
     restore: "Restore from recovery phrase",
     "restore@mobile": "I already have a wallet",
@@ -37,6 +37,26 @@ export const onboarding = {
     noPassphrase: "Anyone with access to your computer account can see your balance and history. Spending still requires your Trezor.",
     readyTitle: "Your Trezor is ready",
     ready: "You can view your balance and history anytime. Connect your Trezor when you want to send Dash.",
+    accounts: {
+      /** Read by screen readers for the two buttons below: which account of the Trezor to add. */
+      choose: "Trezor account",
+      /** A button of that pair: pick an ordinary Dash account by its number. */
+      byNumber: "Dash account",
+      /** The other button: type a derivation path. */
+      byPath: "Custom path",
+      /** Label of the field under "Dash account". */
+      number: "Account number",
+      /** Under that field. {max} is the highest account number, 101. */
+      numberHint: "The number Trezor Suite shows, from 1 to {max}. Each account you add is its own wallet.",
+      /** The error for a number the field does not take. {max} is 101. */
+      numberProblem: "Enter an account number from 1 to {max}.",
+      /** Label of the field under "Custom path". */
+      path: "Derivation path",
+      /** Under that field. /0 and /1 are the ends of a path. "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
+      pathHint: "DashPay receives at /0 and sends change to /1 under this path. For a path outside the Dash accounts, set safety checks to Prompt in Trezor Suite. Your Trezor then warns you each time. Write the path down: your recovery words alone don't show where these funds are.",
+      /** A Trezor wallet's account in a list: {number} is its number in Trezor Suite. */
+      named: "Account {number}",
+    },
     verify: "Verify on Trezor",
     verified: "Address verified on Trezor",
     sign: "Sign on Trezor",
@@ -62,7 +82,13 @@ export const onboarding = {
       protocol: "DashPay could not verify the Trezor response. Check your device and reconnect it.",
       mismatch: "This account does not match. Check the device and hidden wallet you selected.",
       pairingExpired: "Pairing expired. Reconnect your Trezor and confirm the account again.",
-      unsupported: "Use the first Dash account on a Model One or Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
+      /** After connecting a Trezor whose account DashPay already has, as a Trezor wallet or a watch-only one. */
+      alreadyAdded: "This account is already in DashPay. If it's a watch-only wallet, remove it in Settings, then add it from your Trezor.",
+      /** Under "Derivation path". A step is one part of the path between slashes. */
+      invalidPath: "Enter a path of 1 to 6 steps, such as m/44'/5'/0'.",
+      /** "Safety checks" and "Prompt" are Trezor Suite's own setting and value. */
+      forbiddenPath: "Your Trezor's strict safety checks don't allow this path. Set them to Prompt in Trezor Suite, close Suite, then try again.",
+      unsupported: "Use a Dash account on a Model One or Model T. Sign only standard Core payments or plain ASCII messages up to 1,024 characters.",
     },
     prompt: {
       pinTitle: "Enter your Trezor PIN",
@@ -311,6 +337,8 @@ export const onboarding = {
     whichWallet: "Which wallet's recovery phrase do you want to see?",
     show: "Show recovery phrase",
     backedUp: "Backed up",
+    /** In the recovery phrase's sheet, after its word check: the words were right, but that could not be saved. */
+    unsaved: "Your recovery phrase counts as backed up, but that couldn't be saved. You may be asked to back it up again later.",
     bip39: "This wallet also uses a BIP39 passphrase. You need it with the recovery phrase to restore the wallet.",
     "bip39@mobile": "This wallet also needs your extra word. You need it with your recovery phrase to restore the wallet.",
   },

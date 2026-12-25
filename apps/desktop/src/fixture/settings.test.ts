@@ -49,8 +49,8 @@ describe("fixture settings engine", () => {
     await expect(cmd.balance(W2)).rejects.toMatchObject({ code: "wallet_not_found" });
     await cmd.setLoadOnStartup(W2, false);
     expect(await cmd.walletLoadStates()).toEqual([
-      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false },
-      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false, trezor: false },
+      { walletId: W, name: "Main", customName: "Main", dpnsUsername: null, loaded: true, loadOnStartup: true, watchOnly: false, trezor: false, trezorPath: null },
+      { walletId: W2, name: "Savings", customName: "Savings", dpnsUsername: null, loaded: false, loadOnStartup: false, watchOnly: false, trezor: false, trezorPath: null },
     ]);
     await cmd.loadWallet(W2);
     await cmd.loadWallet(W2);
@@ -100,7 +100,7 @@ describe("fixture settings engine", () => {
   });
 
   it("pairs a loaded account in place without replacing its name or adding keys", async () => {
-    const account = cmd.trezorAccount("test");
+    const account = cmd.trezorAccount("test", null);
     const prompt = await cmd.trezorPrompt("test");
     expect(prompt?.kind).toBe("pairAddress");
     await cmd.trezorReply("test", prompt!.promptId, "", null);
@@ -109,6 +109,16 @@ describe("fixture settings engine", () => {
     expect(await cmd.importTrezorAccount(xpub)).toBe(id);
     expect(await cmd.walletInfo(id)).toMatchObject({ name: "Travel", watchOnly: true, trezor: true, hasMnemonic: false });
     expect(await cmd.listWallets()).toHaveLength(2);
+  });
+
+  it("does not pair a watch-only wallet of a later account in place", async () => {
+    const account = cmd.trezorAccount("test", "m/44'/1'/2'");
+    const prompt = await cmd.trezorPrompt("test");
+    await cmd.trezorReply("test", prompt!.promptId, "", null);
+    const { xpub } = await account;
+    const id = await cmd.importWatchOnly(xpub, { name: "Travel", birthHeight: null, lookahead: null });
+    await expect(cmd.importTrezorAccount(xpub)).rejects.toMatchObject({ code: "wallet_already_exists" });
+    expect(await cmd.walletInfo(id)).toMatchObject({ watchOnly: true, trezor: false });
   });
 
   it("takes the same bare file names as the backend", async () => {

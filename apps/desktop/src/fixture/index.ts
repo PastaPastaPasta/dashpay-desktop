@@ -11,7 +11,7 @@ import { mockIPC } from "@tauri-apps/api/mocks";
 import { agreeToServices } from "../services/agreed";
 import { grantActivity } from "../tools/grant";
 import { emit } from "@tauri-apps/api/event";
-import { COMMANDS, ENGINE_EVENT, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
+import { COMMANDS, ENGINE_EVENT, LOCKED_COMMANDS, SHELL_EVENT, type AppError, type AppEvent, type CommandName, type ShellEvent } from "../api/generated/commands";
 import type { ConnectStep, ConnectStepStatus, LinkRoute, MoveProgressStatus, MoveStage, MoveToCoreOutcome, PlatformFundOutcome, ShieldOutcome, ShieldedMoveOutcome, ShieldedSpendOutcome, ShellCommand, ThemeName, NetworkKind, UpdatePhase } from "../api/generated/types";
 import { NOT_PRIVATE_REASONS, type NotPrivateReason } from "../api/storeOpen";
 import { startingPhase, UPDATE_FAULTS, type UpdateFault, type UpdatesWorld } from "./updates";
@@ -60,6 +60,9 @@ export interface FixtureOptions {
   /** The fixture phone (`device=ios|android` with `phoneLock=`, `unlock=`, `prompt=`, `promptMs=`;
    * fixture/phone.ts): its lock, the vault's kind and the system prompt's answers. */
   phone?: PhoneOptions;
+  /** The page runs behind dw-app's lock gate (`locked.rs`), as in the app: `main.tsx` asks for it. A
+   * test of the handlers alone reaches the engine behind it. */
+  lockGate?: boolean;
   /** `coinjoin=on|off`: a phone's CoinJoin option, which is off by default. */
   coinjoin?: "on" | "off";
   /** `spendUnconfirmed=off`: Settings ▸ Spend unconfirmed funds starts off. */
@@ -223,6 +226,9 @@ const notImplemented = (call: string): AppError => ({
   message: `the fixture backend has no handler for ${call}`,
   data: { kind: "call", call },
 });
+
+/** As dw-app's `REFUSED_AFTER`. */
+const REFUSED_AFTER_MS = 2_000;
 
 const UPDATE_AVAILABILITIES: UpdatesWorld["availability"][] = ["available", "notInThisBuild", "flatpak", "packageManager", "notInstalled", "moveToApplications"];
 const UPDATE_PHASES: UpdatePhase["kind"][] = ["idle", "checking", "upToDate", "found", "downloaded", "downloading", "installing", "installed", "restartRequired"];
@@ -410,6 +416,10 @@ export function installFixture(opts: FixtureOptions): FixtureHandle {
       // A move out of Shielded of one transition is the ordinary spend: it is booked as that command.
       const key = moveAlias(world, cmd, payload) ?? cmd;
       calls.push(key);
+      if (opts.lockGate && world.lock.state === "locked" && !LOCKED_COMMANDS.includes(cmd as CommandName) && cmd in COMMANDS) {
+        await new Promise((r) => setTimeout(r, REFUSED_AFTER_MS));
+        throw { code: "vault.locked", message: "the wallet is locked", data: { kind: "lockGate" } } satisfies AppError;
+      }
       // `delay` is a slow engine; the launch reads are dw-app's own, before any engine (U-04 D29).
       if (opts.delayMs && !UNDELAYED.has(cmd)) await new Promise((r) => setTimeout(r, opts.delayMs));
       const cls = failures.get(key as CommandName);

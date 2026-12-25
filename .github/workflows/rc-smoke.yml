@@ -9,6 +9,8 @@
 #
 #   gh workflow run rc-smoke.yml -f tag=v1.0.0-rc.27 -f sha=<commit the tag points at> [-f theme=dark]
 name: RC installed-app smoke
+# promotion-gate.sh finds the run by this title.
+run-name: ${{ inputs.sums && format('Windows app test of {0}, SHA256SUMS {1}', inputs.tag, inputs.sums) || format('Windows installed-app smoke of {0}', inputs.tag) }}
 
 on:
   workflow_dispatch:
@@ -21,6 +23,10 @@ on:
         description: Commit the tag must point at
         type: string
         required: true
+      sums:
+        description: SHA-256 of the release's SHA256SUMS. promotion-gate.sh counts only a run that names it (docs/release/STABLE-SIGNING.md)
+        type: string
+        default: ""
       theme:
         description: App theme for the run
         type: choice
@@ -30,9 +36,10 @@ on:
 permissions:
   contents: read
 
-# Deduplicate concurrent dispatches for the same ref, tag, commit and theme; light and dark stay distinct.
+# Deduplicate concurrent dispatches for the same ref, tag, commit, files and theme; light and dark stay distinct, and a run
+# without `sums` never cancels the app test that promotion-gate.sh waits for.
 concurrency:
-  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.theme }}
+  group: rc-smoke-${{ github.ref }}-${{ inputs.tag }}-${{ inputs.sha }}-${{ inputs.sums }}-${{ inputs.theme }}
   cancel-in-progress: true
 
 defaults:
@@ -42,6 +49,7 @@ defaults:
 env:
   TAG: ${{ inputs.tag }}
   EXPECTED_SHA: ${{ inputs.sha }}
+  EXPECTED_SUMS: ${{ inputs.sums }}
   REPO: ${{ github.repository }}
   GH_TOKEN: ${{ github.token }}
 
@@ -65,6 +73,8 @@ jobs:
           pattern='*-windows-x64-setup.exe'
           cd "$RUNNER_TEMP/assets"
           gh release download "$TAG" -R "$REPO" -p "$pattern" -p SHA256SUMS
+          got=$(sha256sum < SHA256SUMS | cut -d' ' -f1)
+          [[ -z "$EXPECTED_SUMS" || "$got" == "$EXPECTED_SUMS" ]] || { echo "::error::this release's SHA256SUMS is $got, not $EXPECTED_SUMS"; exit 1; }
           file=$(ls $pattern)
           line=$(grep -E "^[0-9a-f]{64}  $file\$" SHA256SUMS) || { echo "::error::$file is not in SHA256SUMS"; exit 1; }
           echo "$line" | sha256sum -c - | tee "$out/checksum.txt"

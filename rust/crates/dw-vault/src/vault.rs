@@ -1531,8 +1531,8 @@ impl Vault {
     }
 
     /// For the app's quit, right before its lock: an unlock that is still deriving its key ends
-    /// `Locked`, as does any later one, for as long as this process has the vault open. An unencrypted
-    /// vault has nothing to unlock and works on.
+    /// `Locked`, as does any later one, for as long as this process has the vault open. No grant is
+    /// issued any more either. An unencrypted vault has nothing to unlock and works on.
     pub fn end_unlocks(&self) {
         self.inner().ended = true;
     }
@@ -2086,7 +2086,9 @@ impl Vault {
     /// Stores one new grant per purpose, dropping expired ones; each gets
     /// its own copy of `key`. `from_window` marks the credential-free
     /// payment grants of the set, so closing the window drops them; another
-    /// purpose in the same set is not the window's.
+    /// purpose in the same set is not the window's. `Locked` once an
+    /// encrypted vault ended ([`Self::end_unlocks`]): a grant issued after
+    /// that lock would keep a copy of the key until the process ends.
     fn issue(
         &self,
         inner: &mut Inner,
@@ -2095,6 +2097,9 @@ impl Vault {
         key: Option<&Key32>,
         from_window: bool,
     ) -> Result<Vec<AuthGrant>, VaultError> {
+        if inner.ended && inner.file.as_ref().is_some_and(|f| f.slot_p.is_some()) {
+            return Err(VaultError::Locked);
+        }
         let now = self.now();
         inner.drop_expired_grants(now);
         let expires_at = now.saturating_add(self.shared.config.grant_ttl_secs);
@@ -2844,17 +2849,37 @@ impl Vault {
     ) -> Result<RevealedMnemonic, VaultError> {
         let token = self.redeem_grant(grant_id, GrantKind::RevealSecret, Some(wallet))?;
         self.gated(VaultError::Locked, |op| {
-            let dek = self.key_for(op, &token)?;
-            let phrase = self
-                .read_record(&dek, &record_id(wallet, REC_MNEMONIC))?
-                .ok_or(VaultError::NoSecret)?;
-            let bip39_passphrase = self
-                .read_record(&dek, &record_id(wallet, REC_PASSPHRASE))?
-                .unwrap_or_default();
-            Ok(RevealedMnemonic {
-                phrase,
-                bip39_passphrase,
-            })
+            self.read_mnemonic(&self.key_for(op, &token)?, wallet)
+        })
+    }
+
+    /// [`Self::reveal_mnemonic`] for a vault whose passphrase nobody can give
+    /// any more (a phone lost the key it was kept under), with the key of the
+    /// open vault. Refused while locked or open for mixing only. It proves
+    /// nothing about who asks: the caller decides that first.
+    pub fn reveal_open_mnemonic(&self, wallet: &WalletId) -> Result<RevealedMnemonic, VaultError> {
+        if self.unencrypted() {
+            return Err(VaultError::NotEncrypted);
+        }
+        self.gated(VaultError::Locked, |op| {
+            self.read_mnemonic(&self.gated_dek(op)?, wallet)
+        })
+    }
+
+    fn read_mnemonic(
+        &self,
+        dek: &Key32,
+        wallet: &WalletId,
+    ) -> Result<RevealedMnemonic, VaultError> {
+        let phrase = self
+            .read_record(dek, &record_id(wallet, REC_MNEMONIC))?
+            .ok_or(VaultError::NoSecret)?;
+        let bip39_passphrase = self
+            .read_record(dek, &record_id(wallet, REC_PASSPHRASE))?
+            .unwrap_or_default();
+        Ok(RevealedMnemonic {
+            phrase,
+            bip39_passphrase,
         })
     }
 
@@ -4250,6 +4275,55 @@ mod tests {
         assert!(v.inner().backup_kek.is_none());
     }
 
+    /// The quit's lock while an approval's passphrase is being checked: no grant is issued, by the
+    /// passphrase or by a quick unlock, so none keeps a copy of the key. The next start approves again.
+    #[test]
+    fn an_approval_under_way_at_the_quits_lock_is_refused() {
+        let dir = tempfile::tempdir().unwrap();
+        let pw: &[u8] = b"correct horse";
+        let os_store = Arc::new(crate::MemoryOsStore::new());
+        let v = vault_with_wallet_in(dir.path(), &os_store, Some(pw), 3);
+        let change = v
+            .authorize(
+                GrantPurpose::ChangeCredential,
+                None,
+                Credential::Passphrase(pw),
+            )
+            .unwrap();
+        let quick = v.enroll_quick_unlock(&change.id).unwrap();
+        v.lock();
+        let spend = |v: &Vault, credential: Credential<'_>| {
+            v.authorize(
+                GrantPurpose::Spend { max_duffs: 1 },
+                Some(&[1; 32]),
+                credential,
+            )
+            .map(drop)
+        };
+        let ran = std::rc::Rc::new(std::cell::Cell::new(false));
+        let hook = std::rc::Rc::clone(&ran);
+        PERSIST_HOOK.with(|h| {
+            *h.borrow_mut() = Some(Box::new(move |v: &Vault| {
+                v.end_unlocks();
+                v.lock();
+                hook.set(true);
+            }))
+        });
+        assert_eq!(
+            spend(&v, Credential::Passphrase(pw)),
+            Err(VaultError::Locked)
+        );
+        assert!(ran.get(), "the lock came while the passphrase was checked");
+        assert_eq!(
+            spend(&v, Credential::QuickUnlock(&quick)),
+            Err(VaultError::Locked)
+        );
+        assert!(v.inner().grants.is_empty());
+        drop(v);
+        let again = open_in(dir.path(), &os_store);
+        assert_eq!(spend(&again, Credential::Passphrase(pw)), Ok(()));
+    }
+
     /// App Connect needs the passphrase even with a valid quick unlock in
     /// range: the keys it hands out carry more than its fee.
     #[test]
@@ -5104,6 +5178,52 @@ mod tests {
         let open = vault_with_wallet(dir.path(), None, 0x5a);
         assert!(matches!(
             open.check_lost_passphrase_change(b"new-pw"),
+            Err(VaultError::NotEncrypted)
+        ));
+    }
+
+    /// The open vault's key shows a wallet's phrase as a grant would, only while the vault is open in
+    /// full.
+    #[test]
+    fn the_open_vaults_key_shows_a_phrase_only_while_it_is_open_in_full() {
+        let dir = tempfile::tempdir().unwrap();
+        let v = vault_with_wallet(dir.path(), Some(b"pw"), 0x5a);
+        let w = [1u8; 32];
+        let grant = v
+            .authorize(
+                GrantPurpose::RevealSecret,
+                Some(&w),
+                Credential::Passphrase(b"pw"),
+            )
+            .unwrap();
+        let expected = v.reveal_mnemonic(&w, &grant.id);
+        let open = v.reveal_open_mnemonic(&w);
+        match (&expected, &open) {
+            (Ok(expected), Ok(open)) => {
+                assert_eq!(expected.phrase, open.phrase);
+                assert_eq!(expected.bip39_passphrase, open.bip39_passphrase);
+            }
+            other => panic!("{:?}", (other.0.is_ok(), other.1.is_ok())),
+        }
+        assert!(matches!(
+            v.reveal_open_mnemonic(&[2u8; 32]),
+            Err(VaultError::NoSecret)
+        ));
+        v.lock();
+        assert!(matches!(
+            v.reveal_open_mnemonic(&w),
+            Err(VaultError::Locked)
+        ));
+        v.unlock(b"pw", UnlockScope::MixingOnly).unwrap();
+        assert!(matches!(
+            v.reveal_open_mnemonic(&w),
+            Err(VaultError::MixingOnly)
+        ));
+
+        let dir = tempfile::tempdir().unwrap();
+        let open = vault_with_wallet(dir.path(), None, 0x5a);
+        assert!(matches!(
+            open.reveal_open_mnemonic(&w),
             Err(VaultError::NotEncrypted)
         ));
     }

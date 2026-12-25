@@ -8,6 +8,7 @@
   "local": true,
   "permissions": [
     "allow-list-wallets",
+    "allow-wallet-names",
     "allow-wallet-info",
     "allow-balance",
     "allow-wallet-scan-height",

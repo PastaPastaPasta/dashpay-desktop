@@ -45,7 +45,7 @@ View your Dash wallet, Shielded balance and Platform balance together with sync 
 
 Send to a Dash address, a Platform address, a DashPay contact, a `dash:` payment link or a QR code read from an image or your screen. Review fees, InstantSend, change, coin control and multi-recipient payments before signing.
 
-For a Trezor Model One or Model T, see [hardware wallet setup and limitations](docs/hardware-wallets.md). View your first Dash account while disconnected. To pay, review the payment in Send and approve it on your Trezor. You can also verify receive addresses and sign messages on the device.
+For a Trezor Model One or Model T, see [hardware wallet setup and limitations](docs/hardware-wallets.md). View your Trezor accounts while disconnected. To pay, review the payment in Send and approve it on your Trezor. You can also verify receive addresses and sign messages on the device.
 
 <p><img src="docs/screenshots/readme/pay-dark.png" alt="Send screen in the dark theme" width="900"></p>
 
@@ -57,7 +57,7 @@ Register a username, set your profile and avatar, top up or withdraw your identi
 
 ### Shielded
 
-Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. Moves between Shielded and Platform addresses work on mainnet and testnet. (Shielded-funded username registration remains on testnet only in 1.0.)
+Move Dash between your Dash wallet and the Shielded pool—including Transfer Max across your Dash wallet and DashPay contact coins—receive privately with a shielded address and send shielded payments on mainnet and testnet. Moves between Shielded and Platform addresses work on mainnet and testnet. You can also pay for your DashPay username from Shielded, which keeps it apart from where your funds came from.
 
 <p><img src="docs/screenshots/readme/shielded-dark.png" alt="Shielded receive address and QR code in the dark theme" width="900"></p>
 
