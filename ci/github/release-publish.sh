@@ -459,27 +459,17 @@ publish_rc_feed() {
 phone_notes() {
   local base="https://github.com/$repo/releases/download/$tag"
   printf '\n## Phone test builds\n\n'
-  echo "Test builds of DashPay for Android and iOS, for testers only: a release candidate, not reviewed for real funds."
-  echo "Like the desktop app it opens mainnet unless you choose testnet when you set it up (or later in Settings): use"
-  echo "testnet, or only amounts you can afford to lose, and keep your recovery phrase written down. Check a download"
-  echo "against SHA256SUMS, or with \`gh attestation verify <file> --repo $repo\`. More: docs/release/MOBILE-CANDIDATES.md."
+  echo "Test builds of DashPay for Android and iOS, for testers only: a release candidate, not reviewed for real funds. Like the desktop app it opens mainnet unless you choose testnet when you set it up (or later in Settings): use testnet, or only amounts you can afford to lose, and keep your recovery phrase written down. Check a download against SHA256SUMS, or with \`gh attestation verify <file> --repo $repo\`. More: docs/release/MOBILE-CANDIDATES.md."
   echo
   if ((has_apk)); then
-    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 10 or later. Open the file on the phone"
-    echo "  and allow your browser or file manager to install unknown apps (or \`adb install -r $apk_name\`). It is signed"
-    echo "  with the candidate key, certificate SHA-256 \`$android_cert\`: every candidate is, so a later one installs"
-    echo "  over this one and keeps your wallet. Do not uninstall to update: uninstalling deletes the wallet."
+    echo "- **Android** ([$apk_name]($base/$apk_name)): 64-bit ARM phones, Android 10 or later. Open the file on the phone and allow your browser or file manager to install unknown apps (or \`adb install -r $apk_name\`). It is signed with the candidate key, certificate SHA-256 \`$android_cert\`: every candidate is, so a later one installs over this one and keeps your wallet. Do not uninstall to update: uninstalling deletes the wallet."
   elif [[ "$android_missing" == unconfigured ]]; then
-    echo "- **Android**: no APK in this candidate. The candidate signing key is not configured in CI yet, and an APK signed"
-    echo "  with any other key could not be updated in place."
+    echo "- **Android**: no APK in this candidate. The candidate signing key is not configured in CI yet, and an APK signed with any other key could not be updated in place."
   elif [[ "$android_missing" == failed ]]; then
     echo "- **Android**: no APK in this candidate: its build or signing job failed."
   fi
   if ((has_ipa)); then
-    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 18 or later, **unsigned**. Install it by"
-    echo "  re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app"
-    echo "  stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data."
-    echo "  On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."
+    echo "- **iOS** ([$ipa_name]($base/$ipa_name)): iPhone and iPad, iOS 18 or later, **unsigned**. Install it by re-signing it with your own Apple ID in AltStore, SideStore, Sideloadly or Xcode. With a free Apple ID the app stops opening after 7 days until you re-sign it, and re-signing with the same tool and Apple ID keeps its data. On iOS a wallet needs a passphrase (there is no keychain or Face ID unlock yet). Not yet run on a device."
   elif [[ -n "$ios_missing" ]]; then
     echo "- **iOS**: no IPA in this candidate: its build job failed."
   fi
@@ -503,20 +493,21 @@ stable_notes() {
 }
 
 # What merged since the candidate or stable release before this candidate, one line per feature or fix and a count of the
-# rest, so that a candidate can go out before its notes file is up to date. Nothing without an earlier one.
+# rest, so that a candidate can go out before its notes file is up to date. Collapsed, so that the notes and the download
+# table stay at the top of the page. Nothing without an earlier one.
 changes_since() {
   local prev subjects shown n
   prev=$(git tag --merged "$sha^" --sort=-creatordate 2>/dev/null | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+(-rc\.[0-9]+)?$' | head -n 1 || true)
   [[ -n "$prev" ]] || return 0
-  subjects=$(git log --first-parent --format=%s "$prev..$sha" | sed -E 's/^merge: //')
+  subjects=$(git log --first-parent --format=%s "$prev..$sha" | tr '\r' ' ' | sed -E 's/^merge: //')
   shown=$(grep -E '^(feat|fix|perf|revert)(\([^)]*\))?!?: ' <<<"$subjects" | sort -s -t: -k1,1 | head -n 150 || true)
   n=$(($(grep -c . <<<"$subjects" || true) - $(grep -c . <<<"$shown" || true)))
-  printf '## Changes since %s\n\n' "$prev"
+  printf '<details>\n<summary><strong>Changes since %s</strong></summary>\n\n' "$prev"
   # A pull request's title is its author's text: it is no markup here, and mentions nobody. Only a
   # zero-width space (8203) stops GitHub's mentions and math.
   [[ -z "$shown" ]] || sed -E 's/&/\&amp;/g; s/[][<>`!*_~\]/\\&/g; s/@/@\&#8203;/g; s/[$]/\&#8203;$\&#8203;/g; s/^/- /' <<<"$shown"
   ((n == 0)) || printf -- '- and %s more\n' "$n"
-  printf '\n[Every commit](https://github.com/%s/compare/%s...%s)\n' "$repo" "$prev" "$tag"
+  printf '\n[Every commit](https://github.com/%s/compare/%s...%s)\n\n</details>\n' "$repo" "$prev" "$tag"
 }
 
 # A tag's release body: a candidate's changes, its notes file (or one line), then the Flatpak line and the phone section
