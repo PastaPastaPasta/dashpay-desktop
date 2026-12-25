@@ -30,6 +30,10 @@ struct LabelArgs: Decodable {
   var label: String
 }
 
+struct ConfirmArgs: Decodable {
+  var prompt: PromptText
+}
+
 struct ProbeArgs: Decodable {
   var label: String
   var write: Bool
@@ -151,6 +155,12 @@ class SecureStorePlugin: Plugin {
       if !delivered { throw Refused(code: "failed", message: "nothing waits for the secret any more") }
       invoke.resolve()
     }
+  }
+
+  /// Face ID, Touch ID or the passcode, asked for a yes alone: no item is read or written.
+  @objc public func confirm(_ invoke: Invoke) throws {
+    let args = try invoke.parseArgs(ConfirmArgs.self)
+    authenticate(invoke, args.prompt, false) { _ in invoke.resolve() }
   }
 
   @objc public func delete(_ invoke: Invoke) throws {

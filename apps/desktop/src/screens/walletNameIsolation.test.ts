@@ -56,6 +56,6 @@ describe("a wallet name with bidi controls", () => {
 
   it("sits in an isolated element in the Recovery phrase dialog", () => {
     const html = render(createElement(RecoveryPhraseSheet, { walletId: null, onClose: () => {} }));
-    expect(html).toContain(`<p class="sheet-text"><bdi>${SPOOF}</bdi></p>`);
+    expect(html).toContain(`<p class="recovery-of" data-testid="recovery-of"><bdi>${SPOOF}</bdi></p>`);
   });
 });

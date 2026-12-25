@@ -6356,7 +6356,9 @@ select.verbatim,
 }
 
 .onboarding-text,
-.sheet-text {
+.sheet-text,
+.recovery-of,
+.recovery-keys {
   color: var(--dw-role-text-secondary);
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
