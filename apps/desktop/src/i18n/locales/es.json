@@ -1374,6 +1374,7 @@
   "dashpay.failure.refundedPlatform": "No se pudo crear el nombre de usuario. Se cobraron una comisión y una penalización de tu saldo de Platform; el resto no se ha tocado.",
   "dashpay.failure.refundedShielded": "No se pudo registrar el nombre de usuario. Una parte del pago se retuvo como penalización y el resto fue a tu saldo de Platform.",
   "dashpay.failure.registeredElsewhere": "Otro dispositivo con tu frase de recuperación creó primero tu identidad de DashPay con los mismos fondos blindados. Solo pagaste una vez.",
+  "dashpay.failure.registeredElsewhereMissing": "Otro dispositivo con tu frase de recuperación creó primero tu identidad de DashPay con los mismos fondos blindados. Solo pagaste una vez. DashPay Desktop aún no puede encontrar esa identidad. Vuelve a buscarla más tarde o, por ahora, usa DashPay en el otro dispositivo.",
   "dashpay.failure.shieldedNotReady": "Tu saldo blindado no puede pagar ahora mismo. No se gastó nada. Inténtalo de nuevo en un momento.",
   "dashpay.failure.shieldedRefused": "El pago desde tu saldo blindado no se realizó, así que no se gastó nada. Puedes volver a intentarlo.",
   "dashpay.failure.stoppedWith": "Se detuvo con {code}.",

@@ -1374,6 +1374,7 @@
   "dashpay.failure.refundedPlatform": "bbf4aaa9ba",
   "dashpay.failure.refundedShielded": "b166383eb2",
   "dashpay.failure.registeredElsewhere": "98df40fc4c",
+  "dashpay.failure.registeredElsewhereMissing": "3d8dea9a7e",
   "dashpay.failure.shieldedNotReady": "0a9c8fba59",
   "dashpay.failure.shieldedRefused": "7d4618752f",
   "dashpay.failure.stoppedWith": "4c82bb5634",

@@ -1374,6 +1374,7 @@
   "dashpay.failure.refundedPlatform": "사용자 이름을 만들 수 없었습니다. Platform 잔액에서 수수료와 페널티가 차감되었고 나머지는 그대로입니다.",
   "dashpay.failure.refundedShielded": "사용자 이름을 등록할 수 없었습니다. 결제 금액의 일부는 페널티로 차감되었고 나머지는 Platform 잔액으로 보내졌습니다.",
   "dashpay.failure.registeredElsewhere": "내 복원 문구를 사용하는 다른 기기에서 같은 보호 잔액의 자금으로 내 DashPay 아이덴티티를 먼저 만들었습니다. 결제는 한 번만 이루어졌습니다.",
+  "dashpay.failure.registeredElsewhereMissing": "내 복원 문구를 사용하는 다른 기기에서 같은 보호 잔액의 자금으로 내 DashPay 아이덴티티를 먼저 만들었습니다. 결제는 한 번만 이루어졌습니다. DashPay Desktop이 아직 그 아이덴티티를 찾지 못합니다. 나중에 다시 찾아보거나, 당분간은 다른 기기에서 DashPay를 사용하세요.",
   "dashpay.failure.shieldedNotReady": "지금은 보호 잔액으로 결제할 수 없습니다. 지출된 금액은 없습니다. 잠시 후 다시 시도하세요.",
   "dashpay.failure.shieldedRefused": "보호 잔액에서 한 결제가 처리되지 않아 지출된 금액이 없습니다. 다시 시도할 수 있습니다.",
   "dashpay.failure.stoppedWith": "{code} 코드로 중단되었습니다.",

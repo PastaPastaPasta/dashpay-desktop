@@ -1374,6 +1374,7 @@
   "dashpay.failure.refundedPlatform": "Kullanıcı adı oluşturulamadı. Platform bakiyenizden bir ücret ve ceza alındı; kalanına dokunulmadı.",
   "dashpay.failure.refundedShielded": "Kullanıcı adı kaydettirilemedi. Ödemenin bir kısmı ceza olarak tutuldu, kalanı Platform bakiyenize geçti.",
   "dashpay.failure.registeredElsewhere": "Kurtarma sözcük grubunuzu kullanan başka bir cihaz, aynı korumalı parayla DashPay kimliğinizi bu cihazdan önce oluşturdu. Yalnızca bir kez ödeme yaptınız.",
+  "dashpay.failure.registeredElsewhereMissing": "Kurtarma sözcük grubunuzu kullanan başka bir cihaz, aynı korumalı parayla DashPay kimliğinizi bu cihazdan önce oluşturdu. Yalnızca bir kez ödeme yaptınız. DashPay Desktop uygulaması bu kimliği henüz bulamıyor. Daha sonra tekrar arayın veya şimdilik DashPay’i diğer cihazda kullanın.",
   "dashpay.failure.shieldedNotReady": "Korumalı bakiyeniz şu anda ödeme yapamıyor. Hiçbir şey harcanmadı. Birazdan tekrar deneyin.",
   "dashpay.failure.shieldedRefused": "Korumalı bakiyenizden yapılan ödeme gerçekleşmedi, bu yüzden hiçbir şey harcanmadı. Tekrar deneyebilirsiniz.",
   "dashpay.failure.stoppedWith": "Durma kodu: {code}.",

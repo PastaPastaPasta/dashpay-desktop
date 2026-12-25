@@ -179,6 +179,7 @@ export function identitiesHandlers(d: IdentitiesDeps): Handlers {
       const found = s.discoverable;
       s.discoverable = [];
       dp.identities = [...dp.identities, ...found];
+      if (dp.status.kind === "noIdentity" && found[0]) dp.status = { kind: "ready", main: found[0].identity };
       if (found.length > 0) changed(ctx, walletId);
       return found.length;
     },
