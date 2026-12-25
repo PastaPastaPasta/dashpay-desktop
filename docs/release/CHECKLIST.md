@@ -285,10 +285,9 @@ jq -r '.metadata.component.name, (.components | length)' dashpay-desktop-X.Y.Z-s
 A published release cannot be made unpublished for people who downloaded it, and its attestations stay valid for its
 bytes. So:
 
-- [ ] A bad release: mark it at once with `gh release edit vX.Y.Z --repo dashpay/dashpay-desktop
-      --prerelease --latest=false` and a warning at the top of its notes (`--notes-file`). Make the previous release
-      Latest again, explicitly: `gh release edit v<previous> --repo dashpay/dashpay-desktop --latest`,
-      and check the Releases page. Then ship the fix as `vX.Y.(Z+1)`, with a candidate if time allows.
+- [ ] A bad release: take it back at once with `ci/release/promote.sh --take-back vX.Y.Z --reason "<what is wrong>"
+      --repo dashpay/dashpay-desktop`. It becomes a prerelease again with a warning at the top of its page, and the
+      release before it, if there is one, is Latest. Check the Releases page. Then ship the fix as `vX.Y.(Z+1)`.
 - [ ] The bad release is also what stable copies are offered while it is Latest. Marking it as a prerelease (above)
       takes it out at once: the app reads the Latest release's `stable-update.json`. Copies that already installed it
       stay on it (no downgrade is ever offered), so the fix ships as a newer version. If the release made Latest again
