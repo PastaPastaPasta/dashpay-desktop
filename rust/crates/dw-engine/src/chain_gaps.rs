@@ -61,7 +61,8 @@ const CHECKSUM: usize = 32;
 /// dw-appdb setting (global scope): the look is done.
 pub(crate) const LOOKED: &str = "chain_gaps.looked";
 /// As [`LOOKED`]: an open wallet goes back, and the user has not heard of it.
-/// The look after a repair that failed finds the wallet back already.
+/// The look after a repair that failed finds the wallet back already, and SPV
+/// can fail to start, or be stopped, after one that worked.
 const UNTOLD: &str = "chain_gaps.untold";
 
 /// The heights of the first and the last item missing below a stored one.
@@ -416,9 +417,6 @@ impl NetworkSession {
         if stores.iter().any(|found| !found.gaps.is_empty()) {
             self.repair_gaps(manager, look).await?;
         }
-        if let Err(e) = self.tell_of_missed_blocks().await {
-            tracing::warn!(error = %e, "could not note that the user knows of missed blocks");
-        }
         self.chain_looked.store(true, Ordering::SeqCst);
         if unknown {
             // dash-spv converts such a file, or deletes all chain data file by
@@ -435,8 +433,10 @@ impl NetworkSession {
         Ok(())
     }
 
-    /// Once the repair has worked, whichever look found them.
-    async fn tell_of_missed_blocks(&self) -> Result<(), EngineError> {
+    /// Once SPV runs, so that they are being fetched, whichever look found
+    /// them. After an error the next start tells.
+    pub(crate) async fn tell_of_missed_blocks(&self) -> Result<(), EngineError> {
+        crate::chain_files::cut(self.data_dir(), "chain_gaps.untold")?;
         let untold = self.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, UNTOLD));
         if untold.await?.is_none() {
             return Ok(());
