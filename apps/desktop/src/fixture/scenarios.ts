@@ -141,6 +141,8 @@ export interface World {
   phone?: PhoneWorld;
   /** The recovery phrase of each wallet whose secrets the vault holds (U-02). */
   phrases: Record<string, string>;
+  /** Those of wallets left without keys by a start over: typed again, each gives its own wallet its keys back. */
+  sealedPhrases?: Record<string, string>;
   /** Each wallet's recovery-phrase backup (dw-app's phrase-backup.json); a wallet not here has none yet. */
   phraseBackups?: Record<string, "verified" | "pending">;
   /** The backups as they are on the disk, while it did not take all of them (`phone.recordFull`): what a restart reads. */

@@ -6,7 +6,9 @@
 import { useCallback, useId, useState, type ReactNode } from "react";
 import type { NetworkInfo } from "../../api/generated/types";
 import { useBackend, useWallets } from "../../api/queries";
+import { device as platform } from "../../app/device";
 import { useCompact } from "../../app/layout";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { DashButton } from "../../components/basics";
 import { CopyDashButton } from "../../components/copy";
 import { useT } from "../../i18n";
@@ -31,7 +33,9 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
   const compact = useCompact();
   const b = useBackend();
   const wallet = useWallets().data?.find((row) => row.walletId === walletId);
-  const device = wallet?.watchOnly === true && (network.kind === "mainnet" || network.kind === "testnet");
+  // A phone opens no Trezor.
+  const device = !platform.info.mobile && wallet?.watchOnly === true && (network.kind === "mainnet" || network.kind === "testnet");
+  const keysFirst = useKeysFirst(walletId);
   const [model] = useState(() => new SignVerifyModel(b, grants, walletId, network.dirName));
   useModel(model);
   const [signAddress, setSignAddress] = useState("");
@@ -105,7 +109,7 @@ export function SignVerifyTab({ grants, walletId, network }: { grants: GrantMode
             )}
           </Field>
           <div className="tool-actions ph-footer">
-            <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "small"} data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === "" || (device && !signMessage)}>
+            <DashButton type="submit" variant="filledBlue" size={compact ? "large" : "small"} data-testid="sign-sign" disabled={!wallet || model.signing || signAddress.trim() === "" || (device ? !signMessage : keysFirst !== null)} why={device ? null : keysFirst}>
               {device ? t(model.signing ? "onboarding.hardware.waiting" : "onboarding.hardware.sign") : t(model.signing ? "tools.signVerify.signing" : "tools.signVerify.signButton")}
             </DashButton>
             <DashButton

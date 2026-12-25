@@ -1314,6 +1314,21 @@ mod tests {
         assert_eq!(tracker.snapshot().checking, None, "the next start");
     }
 
+    /// A run that failed shows as one that is off, until it is started again.
+    #[test]
+    fn a_failed_run_reads_stopped_until_the_next_start() {
+        let mut t = running();
+        assert!(t.snapshot().running);
+        assert!(t.set_failed(), "the snapshot changed");
+        assert!(!t.set_failed(), "told once");
+        let failed = t.snapshot();
+        assert!(!failed.running && !failed.caught_up);
+        assert_eq!((failed.connected_peers, failed.active_phase), (0, None));
+        t.set_running(false);
+        assert!(t.set_running(true) && t.snapshot().running);
+        assert!(!t.failed());
+    }
+
     #[test]
     fn snapshot_omits_tip_time_when_height_advances_before_lookup() {
         let mut t = running();

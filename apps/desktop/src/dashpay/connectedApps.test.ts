@@ -271,3 +271,9 @@ describe("Disconnect confirm with fee, passphrase, success and errors", () => {
     );
   });
 });
+
+describe("a wallet without its keys", () => {
+  it("is told what it needs, not to try again", () => {
+    expect(disconnectErrorText({ code: "signer.no_secret", message: "", data: null })).toBe("Add this wallet's keys first.");
+  });
+});

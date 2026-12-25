@@ -279,6 +279,12 @@ export function useWallets(enabled = true) {
   return useQuery({ queryKey: keys.wallets, queryFn: () => b.listWallets(), enabled });
 }
 
+/** The wallet's keys are not on this device: a watch-only wallet, or one whose vault gave way to another (a
+ * restore of another wallet, a start over). What its keys sealed or must sign waits for them. A Trezor signs. */
+export function useKeyless(walletId: string): boolean {
+  return useWallets(false).data?.some((w) => w.walletId === walletId && w.watchOnly && !w.trezor) === true;
+}
+
 /** `null` while the wallet is catching up, for a reading that must not count a partial balance. */
 export const settledBalance = (balances: Balances | null): Balances | null => (balances?.catchingUp ? null : balances);
 

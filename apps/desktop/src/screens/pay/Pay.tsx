@@ -1170,7 +1170,7 @@ export function Pay({
             {external && (
               <>
                 <section className="pay-section">
-                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={fundsRows(externalFunds, externalRow, externalHeld, externalAmount.duffs)} source={externalFunds.offered ? externalFunds.choice : "core"} onChange={setExternalFunds} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 </section>
                 {phoneForm ? <ExternalPayRows amount={externalAmount} choices={external.evmChoices} assetId={externalAssetId} assetLabel={externalChoice?.label} onAsset={setExternalAssetId} /> : external.isEvm && (
                   <section className="pay-section">
@@ -1201,7 +1201,7 @@ export function Pay({
                     <Chip tone="info">{t("onboarding.hardware.name")}</Chip>
                   </div>
                 ) : (
-                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={freeCoinJoin.run} />
+                  <FromStep rows={rows} source={source} onChange={selectSource} chosenForYou={!moveFirst && !platformPay && chosenForYou} onNext={moveFirst ? openNext : undefined} held={shieldedActive ? shielded.held : null} disabled={sheets.held} onFreeCoinJoin={watchOnly ? undefined : freeCoinJoin.run} />
                 )}
               </section>
             )}

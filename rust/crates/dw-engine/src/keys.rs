@@ -786,8 +786,44 @@ impl NetworkSession {
         bip39_passphrase: Zeroizing<Vec<u8>>,
         new_passphrase: Zeroizing<Vec<u8>>,
     ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
+        let recovery = self.replace_vault(move |v| {
+            v.recover_with_mnemonic(&wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
+        });
+        self.changing_passphrase(recovery).await
+    }
+
+    /// Start over (`Vault::start_over`): [`Self::recover_vault`] with no
+    /// wallet carried over. The caller has made sure who may ask, and that
+    /// nothing opens the vault any more. A vault that locked but goes on mixing
+    /// locks first, and every wallet's mixing stops: its keys go.
+    pub async fn start_over(
+        self: &Arc<Self>,
+        new_passphrase: Zeroizing<Vec<u8>>,
+    ) -> Result<Vec<dw_vault::WalletId>, EngineError> {
+        let start = async {
+            // An open vault is refused below.
+            if self.vault().lock_state() != dw_vault::LockState::Unlocked {
+                self.lock_vault().await?;
+                self.stop_all_mixing().await?;
+            }
+            self.replace_vault(move |v| v.start_over(&new_passphrase))
+                .await
+        };
+        self.changing_passphrase(start).await
+    }
+
+    /// The callers hold [`Self::changing_passphrase`] around it.
+    async fn replace_vault<F>(
+        self: &Arc<Self>,
+        replace: F,
+    ) -> Result<Vec<dw_vault::WalletId>, EngineError>
+    where
+        F: FnOnce(&dw_vault::Vault) -> Result<Vec<dw_vault::WalletId>, dw_vault::VaultError>
+            + Send
+            + 'static,
+    {
         let this = Arc::clone(self);
-        let recovery = self.on_runtime(async move {
+        self.on_runtime(async move {
             let _auth = this.payment_auth.lock().await;
             let old_id = this.vault().vault_id();
             let asks = match &old_id {
@@ -795,9 +831,7 @@ impl NetworkSession {
                 None => true,
             };
             let lost = this
-                .revoking_vault_op(crate::platform::RevokeCause::Lock, move |v| {
-                    v.recover_with_mnemonic(&wallet, &mnemonic, &bip39_passphrase, &new_passphrase)
-                })
+                .revoking_vault_op(crate::platform::RevokeCause::Lock, replace)
                 .await?;
             let new_id = this
                 .vault()
@@ -806,11 +840,11 @@ impl NetworkSession {
             if let Some(new_id) = new_id
                 && let Err(e) = this.carry_payment_authentication(&new_id, asks).await
             {
-                tracing::warn!(error = %e, "the recovered vault's payment setting was not stored; every payment asks");
+                tracing::warn!(error = %e, "the new vault's payment setting was not stored; every payment asks");
             }
             Ok(lost)
-        });
-        self.changing_passphrase(recovery).await
+        })
+        .await
     }
 
     /// dash-qt "Encrypt Wallet" (QT-111) and the payment choice it leaves.

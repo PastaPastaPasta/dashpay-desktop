@@ -79,10 +79,24 @@ impl PaymentSync {
     }
 }
 
+/// dash-spv's own loop, which ends by itself while its client stays started:
+/// for good when it fails, which it reports (`SessionHub::on_error`), and for
+/// a moment to follow a fork or to fetch damaged data again.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SyncLoop {
     Runs,
     Failed,
     Recovers,
+}
+
+impl SyncLoop {
+    fn of(running: bool, failed: bool) -> Self {
+        match (running, failed) {
+            (true, _) => Self::Runs,
+            (false, true) => Self::Failed,
+            (false, false) => Self::Recovers,
+        }
+    }
 }
 
 impl NetworkSession {
@@ -173,22 +187,13 @@ impl NetworkSession {
         })
     }
 
-    /// dash-spv's own loop, which ends by itself while its client stays
-    /// started: for good when it fails, which it reports
-    /// (`SessionHub::on_error`), and for a moment to follow a fork or to
-    /// fetch damaged data again. With no peer it runs.
+    /// [`SyncLoop`] now. With no peer it runs.
     fn sync_loop(&self, manager: &Manager) -> SyncLoop {
         #[cfg(test)]
         if (self.platform.spv_state_in_tests.lock().unwrap()).is_some() {
             return SyncLoop::Runs;
         }
-        if manager.spv().is_running() {
-            SyncLoop::Runs
-        } else if self.hub.tracker().failed() {
-            SyncLoop::Failed
-        } else {
-            SyncLoop::Recovers
-        }
+        SyncLoop::of(manager.spv().is_running(), self.hub.tracker().failed())
     }
 
     /// What a start says, or a restart, which holds the guard while it looks
@@ -234,5 +239,20 @@ impl NetworkSession {
         };
         let info = wm.get_wallet_info_mut(&wallet.0).unwrap();
         crate::events::set_checkpoint(&mut info.core_wallet, height);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::SyncLoop;
+
+    /// Only a reported error ends the loop for good: a client that stays
+    /// started without one is about to run again.
+    #[test]
+    fn a_loop_that_ended_without_an_error_recovers() {
+        assert_eq!(SyncLoop::of(true, false), SyncLoop::Runs);
+        assert_eq!(SyncLoop::of(true, true), SyncLoop::Runs);
+        assert_eq!(SyncLoop::of(false, true), SyncLoop::Failed);
+        assert_eq!(SyncLoop::of(false, false), SyncLoop::Recovers);
     }
 }

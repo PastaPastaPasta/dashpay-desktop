@@ -4262,7 +4262,7 @@ fn a_payments_move_is_refused_once_the_syncs_own_run_failed() {
     let grant = fx.grant(DASH);
     let says = |said| {
         let asked = Instant::now();
-        while fx.s.payment_sync().unwrap() != said {
+        while payment_sync(&fx) != said {
             assert!(asked.elapsed() < Duration::from_secs(20), "{said:?}");
             std::thread::sleep(Duration::from_millis(20));
         }
@@ -4285,9 +4285,9 @@ fn a_payments_move_is_refused_once_the_syncs_own_run_failed() {
     let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
     not_ready(refused, PaymentSync::Stopped);
 
+    // The wallet itself is gone with the library's own: the sync alone is asked.
     fx.engine.block_on(fx.s.rotate_peers()).unwrap();
-    says(PaymentSync::Ready);
-    assert!(fx.s.sync_snapshot().unwrap().running);
+    assert!(manager.spv().is_running() && fx.s.sync_snapshot().unwrap().running);
     fx.engine.block_on(fx.s.stop_spv()).unwrap();
     says(PaymentSync::Stopped);
 }

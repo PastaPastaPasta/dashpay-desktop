@@ -251,7 +251,9 @@ test("a rescan that starts after the Dash moved says where it is, and the next p
 test("Send waits for the wallet's first answer, says why when there is none, and comes back with one", async ({ page }) => {
   await reviewSend(page, "light", "shielded", "ready", async () => {
     await page.evaluate(() => {
-      (window as unknown as { answer: () => void }).answer = window.__dwFixture!.hold("payment_sync", undefined, true);
+      const f = window.__dwFixture!;
+      (window as unknown as { answer: () => void }).answer = f.hold("payment_sync", undefined, true);
+      f.world.paymentSync = "unread";
     });
   });
   const go = page.getByTestId("pay-route-go");
@@ -260,9 +262,19 @@ test("Send waits for the wallet's first answer, says why when there is none, and
   // A second without an answer is told as one that failed is.
   await expect(hold(page)).toHaveText(UNREAD);
   await expect(go).toBeDisabled();
-  await sync(page, "unread");
   await page.evaluate(() => (window as unknown as { answer: () => void }).answer());
-  await page.waitForTimeout(1_300);
+  // It is asked again every second, and the failure takes a moment each time: the sentence stands meanwhile.
+  const gone = await page.evaluate(async () => {
+    const slow = setInterval(() => void setTimeout(window.__dwFixture!.hold("payment_sync", undefined, true), 200), 220);
+    let gone = 0;
+    const seen = new MutationObserver(() => void (gone += document.querySelector('[data-testid="pay-sync-hold"]') ? 0 : 1));
+    seen.observe(document.body, { childList: true, subtree: true });
+    await new Promise((r) => setTimeout(r, 3_300));
+    seen.disconnect();
+    clearInterval(slow);
+    return gone;
+  });
+  expect(gone).toBe(0);
   await expect(hold(page)).toHaveText(UNREAD);
   await expect(go).toBeDisabled();
   expect(await moves(page)).toEqual([]);

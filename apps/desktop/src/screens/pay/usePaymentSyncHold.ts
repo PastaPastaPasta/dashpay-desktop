@@ -21,7 +21,9 @@ const FREE: SyncHold = { held: false, text: null };
  * Nothing is approved or moved meanwhile, and the review closes as ever. */
 export function usePaymentSyncHold(walletId: string, waits: boolean): SyncHold {
   const asks = useBackend().paymentSync !== undefined;
-  const { data: state, isError } = usePaymentSync(walletId, waits);
+  const { data: state, isError, errorUpdateCount } = usePaymentSync(walletId, waits);
+  // Each new try takes the last one's error back until there was an answer: it stays failed until then.
+  const failed = isError || (state === undefined && errorUpdateCount > 0);
   const starting = waits && state === "starting";
   const [late, setLate] = useState(false);
   useEffect(() => {
@@ -32,7 +34,7 @@ export function usePaymentSyncHold(walletId: string, waits: boolean): SyncHold {
       setLate(false);
     };
   }, [starting]);
-  const pending = waits && asks && state === undefined && !isError;
+  const pending = waits && asks && state === undefined && !failed;
   const [silent, setSilent] = useState(false);
   useEffect(() => {
     if (!pending) return;
@@ -43,7 +45,7 @@ export function usePaymentSyncHold(walletId: string, waits: boolean): SyncHold {
     };
   }, [pending]);
   if (!waits || !asks) return FREE;
-  if (isError || silent) return { held: true, text: t("pay.sync.unread") };
+  if (failed || silent) return { held: true, text: t("pay.sync.unread") };
   if (state === undefined) return { held: true, text: null };
   const text = paymentSyncText(state, late);
   return { held: text !== null, text };

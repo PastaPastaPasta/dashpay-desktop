@@ -835,6 +835,10 @@
   font-weight: var(--dw-type-subhead-medium-weight);
 }
 
+[data-layout="compact"] .coinjoin-free:disabled .coinjoin-free-label {
+  color: var(--dw-role-text-secondary);
+}
+
 [data-layout="compact"] .coinjoin-free-chevron {
   flex: none;
   width: 18px;

@@ -220,7 +220,7 @@ export const DETAILS: readonly [RegExp, Known | "dex.address.enter" | "dex.sell.
   [/WalletConnect is available on mainnet and testnet only/, "errors.walletconnect.mainnetAndTestnet"],
   [/Enable experimental WalletConnect/, "errors.walletconnect.enableFirst"],
   [/Unlock the wallet to use WalletConnect/, "errors.walletconnect.unlock"],
-  [/A watch-only wallet cannot connect to apps/, "errors.walletconnect.watchOnly"],
+  [/This wallet is watch-only\. Add its file, keys or recovery phrase to connect it to apps/, "errors.walletconnect.watchOnly"],
   [/Session has no approved wallet/, "errors.walletconnect.reconnect"],
   // Swaps.
   [/Could not reach NEAR Intents to check swap status|Could not read NEAR Intents status|Unexpected status payload/, "errors.swap.statusUnread"],

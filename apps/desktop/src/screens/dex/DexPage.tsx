@@ -4,7 +4,7 @@ import { useCallback, useEffect, useId, useLayoutEffect, useMemo, useRef, useSta
 import { hasCode, type Backend } from "../../api/backend";
 import type { DexAsset, DexOrder, DexQuote, NetworkInfo, OutPoint, WalletSummary } from "../../api/generated/types";
 import { lockGeneration } from "../../api/lockGate";
-import { BackendContext, keys, useBackend, useDexAssets, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
+import { BackendContext, keys, useBackend, useDexAssets, useKeyless, useLockStatus, usePaymentPending, usePlainSpendable, useSellEstimate } from "../../api/queries";
 import { closeSendDraft } from "../../api/send";
 import { openActivity, ui, useUi, type DexPrefill } from "../../app/ui";
 import { useDebounced } from "../../app/useDebounced";
@@ -407,6 +407,8 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
   }, [mode.kind, chosenBuyAsset, defaultBuy]);
   const buyableCount = useMemo(() => assets.filter((a) => a.supportsBuy).length, [assets]);
   const orders = ordersQuery.data ?? [];
+  const keyless = useKeyless(walletId);
+  const sealed = keyless && (ordersQuery.isError || orders.length > 0);
 
   useEffect(() => {
     if (!dexPrefill) return;
@@ -673,7 +675,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         // A phone: the two ways as two rows of one group, no title repeating its button.
         <ul className="ph-group dex-portal-rows" role="list" data-testid="dex-portal-rows">
           <li>
-            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
+            <ActionOnPhone variant="tintedBlue" icon="buyDash" tone="blue" data-testid="dex-start-buy" disabled={keyless || (agreed && buyableCount === 0)} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </ActionOnPhone>
           </li>
@@ -689,7 +691,7 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
             <div className="dex-portal-copy">
               <h2>{t("dex.portal.buyTitle")}</h2>
             </div>
-            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={agreed && buyableCount === 0} onClick={() => ask(startBuy)}>
+            <DashButton variant="filledBlue" fill data-testid="dex-start-buy" disabled={keyless || (agreed && buyableCount === 0)} onClick={() => ask(startBuy)}>
               {t("dex.portal.buyAction")}
             </DashButton>
           </section>
@@ -712,8 +714,15 @@ function DexMainnet({ wallet, network, ask, preview = false }: { wallet: WalletS
         </div>
       )}
 
+      {/* The wallet's keys sealed them: the read fails only where there are some, and those read before it lost them
+          can't be opened. A swap to Dash is saved under those keys too: Buy waits for them. */}
+      {keyless && (
+        <p className="field-hint" role="status" data-testid="dex-orders-sealed">
+          {t(sealed ? "dex.portal.keysFirst" : "home.keysFirst")}
+        </p>
+      )}
       {/* Nothing until there is a swap: the list is the page's last block, so it moves nothing. */}
-      {orders.length > 0 && (
+      {orders.length > 0 && !sealed && (
         <section className="card-l1 dex-panel" data-testid="dex-orders">
           <div className="dex-panel-head">
             <h2>{t("dex.portal.activeSwaps")}</h2>
