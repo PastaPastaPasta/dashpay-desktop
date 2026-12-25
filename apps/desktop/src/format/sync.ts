@@ -128,6 +128,6 @@ export const isSyncing = (s: SyncStatus) => s.running && !s.caughtUp;
  * region that changed with every percent would make screen readers repeat it. */
 export function syncState(s: SyncStatus | undefined): string {
   if (!s) return t("shell.status.connecting");
-  if (!s.running) return t("shell.status.notSyncing");
+  if (!s.running) return t(s.checking ? "shell.status.checkingData" : "shell.status.notSyncing");
   return s.caughtUp ? t("shell.status.upToDate") : t("shell.status.synchronizing");
 }

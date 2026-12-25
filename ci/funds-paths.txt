@@ -17,9 +17,16 @@ ci/github/funds-gate-test.py
 .github/workflows/release*.yml
 ci/release/**
 ci/github/release-*
+ci/github/stable-feed.sh
 ci/github/webkitgtk-*
 ci/github/webkitgtk.pin
 scripts/sign-stable-release*.sh
+
+# The installed-app tests a release must pass to become Latest.
+.github/workflows/macos-qa.yml
+.github/workflows/rc-smoke.yml
+ci/macos-qa/**
+ci/rc-smoke/**
 
 # What decides that a commit is tested: stable signing relies on these runs, and on the Platform fee tests.
 .github/workflows/ci.yml

@@ -188,6 +188,31 @@ test("the facts scroll behind the buttons, and a scroll of the user's stays", as
   await expect.poll(() => paint(page), "nothing is behind the foot").toBe("clear");
 });
 
+test("back at the end in the same instant a line comes, the review shows that line", async ({ page }) => {
+  await page.setViewportSize({ width: 920, height: 600 });
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("toolbar").waitFor();
+  await (await request(page)).click();
+  await expect(page.getByTestId("pay-confirm-passphrase")).toBeFocused();
+  await expect.poll(() => paint(page)).toBe("clear");
+  const body = page.locator('[data-testid="pay-confirm"] .sheet-body');
+  await body.hover();
+  await page.mouse.wheel(0, -2000);
+  await expect.poll(() => paint(page)).toBe("solid");
+  // Drawn again, and longer, after the scroll and before the browser tells of it.
+  const left = await body.evaluate(async (b) => {
+    const field = b.querySelector<HTMLInputElement>('input[type="password"]')!;
+    b.scrollTop = b.scrollHeight;
+    b.querySelector<HTMLElement>(".detail-list")!.style.paddingBottom = "48px";
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, "value")!.set!.call(field, "d");
+    field.dispatchEvent(new InputEvent("input", { bubbles: true }));
+    await new Promise((r) => setTimeout(r, 300));
+    return b.scrollHeight - b.clientHeight - b.scrollTop;
+  });
+  expect(left, "px behind the buttons").toBeLessThanOrEqual(1);
+  expect(await paint(page)).toBe("clear");
+});
+
 test("a window made smaller and larger again under an open review keeps its buttons and Total in view", async ({ page }) => {
   await page.setViewportSize({ width: 1280, height: 1000 });
   await page.goto(fixtureUrl("funded", "light"));

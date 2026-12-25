@@ -20,7 +20,7 @@ import { isPlatformRefusal, type PaySource, type PayWithInputs } from "./payWith
 import { AVAILABILITY_DEBOUNCE_MS, isRunning } from "./registration";
 import { AvailabilityChecker, needsAvailability, suggest } from "./instantName";
 import { canShowName, contestRow, voteDuration, needsTemporaryLookup, registrationOffered, rereadAfterSecond, rowSecond, shownName, temporaryOutcome, type AskedTemporary, type InstantInputs, type NamesRead } from "./instantOffer";
-import { QUOTE_REQUEST, READINESS_FAILED, type StatusInputs } from "./status";
+import { QUOTE_REQUEST, READINESS_FAILED, SHIELDED_NOT_OFFERED, type StatusInputs } from "./status";
 import { identityRequest, invitationRequest, platformRequest, shieldedRequest, type RegistrationWizard } from "./wizard";
 import { noteShieldedRegistrations } from "../shielded/flow";
 
@@ -184,11 +184,14 @@ export interface ReadinessRead {
   takenAt: number;
 }
 
+const READINESS_AGAIN_MS = 15_000;
+
 export const shieldedReadinessKey = (walletId: string, identityOnly: boolean) => (identityOnly ? identityReadKey(walletId, "shielded") : dashpayKeys.shieldedReadiness(walletId));
 
 /** The "Pay with" step's Shielded row (C-funding F16): the quote's readiness, for the label the
  * Join page quotes (the denomination covers a plain name; the engine ignores the request's). A
- * read that failed is not offered, unless an earlier one answered; `null` while unread. */
+ * read that failed is `READINESS_FAILED`, unless an earlier one answered, and is made again while
+ * the page is open: no event may come that asks for it. `null` while unread. */
 export function useShieldedReadiness(walletId: string, enabled = true, identityOnly = false) {
   const b = useBackend();
   const read = useQuery({
@@ -198,13 +201,14 @@ export function useShieldedReadiness(walletId: string, enabled = true, identityO
       return b.registrationQuote(walletId, identityOnly ? identityRequest("shielded") : shieldedRequest(QUOTE_REQUEST.label)).then(
         (quote): ReadinessRead => ({ readiness: quote.readiness, takenAt }),
         (e: unknown): ReadinessRead => {
-          if (hasCode(e, "platform.feature_off")) return { readiness: READINESS_FAILED, takenAt };
+          if (hasCode(e, "platform.feature_off")) return { readiness: SHIELDED_NOT_OFFERED, takenAt };
           throw e;
         },
       );
     },
     enabled,
     retry: false,
+    refetchInterval: (q) => (q.state.status === "error" ? READINESS_AGAIN_MS : false),
   });
   if (!enabled) return null;
   return read.data === undefined && read.isFetched ? READINESS_FAILED : (read.data?.readiness ?? null);

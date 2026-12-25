@@ -3,7 +3,7 @@
 import { useQueryClient } from "@tanstack/react-query";
 import { useEffect, useId, useState } from "react";
 import type { CoreExportFormatName, WalletSummary } from "../../api/generated/types";
-import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useBackupDirectory, useBackupPolicy, useLockStatus, useRestored, useWallets } from "../../api/queries";
+import { keys, useAutomaticBackupFailures, useAutomaticBackups, useBackend, useBackupDirectory, useBackupPolicy, useKnownBackups, useLockStatus, useRestored, useWallets } from "../../api/queries";
 import { useLaunch } from "../../app/App";
 import { chooseFilePath, fileErrorText } from "../../app/files";
 import { noteKeepFileRead } from "../../app/keepFile";
@@ -180,6 +180,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   const policy = useBackupPolicy();
   const directory = useBackupDirectory();
   const backups = useAutomaticBackups();
+  const known = useKnownBackups();
   const [problem, setProblem] = useState<string | null>(null);
   const t = useT();
   const [folderProblem, setFolderProblem] = useState<string | null>(null);
@@ -213,10 +214,11 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
   const choose = (keep: number) => {
     // A count that may delete backups asks first: every count lower than the current one, even when
     // the list shows nothing to delete (D42), and from Off any count the list doesn't show deletes
-    // none (D47). Off itself deletes nothing. A list still being read is not counted (D30).
-    const deleted = deletedByKeep(backups.isFetching ? undefined : backups.data, keep);
-    if (!keepAsks(policy.data?.keep ?? 0, keep, deleted)) return void setKeep(keep);
-    setAsking({ keep, deleted });
+    // none (D47). Off itself deletes nothing. A list still being read is not counted (D30), nor is
+    // an old one after a failed read.
+    const list = backups.isFetching ? undefined : known;
+    if (!keepAsks(policy.isError ? null : (policy.data?.keep ?? 0), keep, list)) return void setKeep(keep);
+    setAsking({ keep, deleted: deletedByKeep(list, keep) });
   };
   return (
     <SettingsCard title={t("settings.backups.cardAutomaticTitle")} testId="settings-automatic-backups">
@@ -256,7 +258,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
       {asking && (
         <Sheet title={FilesText.keepTitle} width="small" testId="settings-backup-keep-sheet" closable={!saving} onClose={() => setAsking(null)}>
           <p className="sheet-warning" role="note">
-            {FilesText.keepDeletes(asking.keep, asking.deleted, directory.data ?? null)}
+            {FilesText.keepDeletes(asking.keep, asking.deleted, (paths && directory.data) || null)}
           </p>
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-autofocus disabled={saving} onClick={() => setAsking(null)}>
@@ -284,7 +286,7 @@ function AutomaticBackupsCard({ names, own, onBackUp }: { names: Map<string, str
           <Problem text={folderProblem} testId="settings-show-folder-error" />
         </>
       )}
-      {backups.data && backups.data.length === 0 && <Hint>{t("settings.backups.noAutomaticYet")}</Hint>}
+      {known?.length === 0 && <Hint>{t("settings.backups.noAutomaticYet")}</Hint>}
       {backups.data && backups.data.length > 0 && (
         <ul className="settings-backup-list" data-testid="settings-backup-list">
           {backups.data.map((b) => {

@@ -76,8 +76,14 @@ describe("the support report", () => {
 
   it("says how far a look through past blocks is, and how long it has run", () => {
     const scan = { fromHeight: 2_167_092, height: 2_249_405, targetHeight: 2_593_147, blocksRead: 20_805, wentBack: false, runningSecs: 2_122 };
-    const sync = { running: true, activePhase: "filters", tipHeight: 2_593_147, connectedPeers: 8, caughtUp: false, secondsSinceProgress: 2, phases: [], scan } as SupportFacts["sync"];
+    const sync = { running: true, checking: null, activePhase: "filters", tipHeight: 2_593_147, connectedPeers: 8, caughtUp: false, secondsSinceProgress: 2, phases: [], scan } as SupportFacts["sync"];
     expect(supportReport({ ...facts, sync })).toContain("Sync: syncing (filters), scan 216… to 224… for 2122 s, 20805 blocks read, 8 peers, tip 2593147");
+  });
+
+  it("says that the stored data is checked before the sync runs, not that it stopped", () => {
+    const sync = { ...facts.sync!, running: false, checking: { percent: 43 } };
+    expect(supportReport({ ...facts, sync })).toContain("Sync: checking stored data,");
+    expect(supportReport({ ...facts, sync: { ...sync, checking: null } })).toContain("Sync: stopped,");
   });
 
   it("says where the logs are, and whether a phone's goes along", () => {

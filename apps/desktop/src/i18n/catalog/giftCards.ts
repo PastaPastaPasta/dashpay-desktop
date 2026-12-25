@@ -129,6 +129,8 @@ export const giftCards = {
   countryLabel: "Country",
   bitrefillName: "Bitrefill",
   howToUse: "How to use",
+  /** A row on a gift card's purchase, and the title of the sheet it opens: the card seller's terms for this card. */
+  cardTerms: "Terms and conditions",
   redeemOnline: "Redeem online",
   redeemBarcode: "Barcode",
   redeemQr: "QR",

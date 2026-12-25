@@ -280,6 +280,8 @@ export function failureText(failure: RegistrationFailure, amount: (duffs: number
       return fromPlatform ? t("dashpay.failure.refundedPlatform") : t("dashpay.failure.stoppedWith", { code: failure.code });
     case "registration.payment_consumed":
       return identityOnly ? t("dashpay.identityOnly.consumed") : t("dashpay.failure.consumedShielded");
+    case "registration.registered_elsewhere":
+      return t("dashpay.failure.registeredElsewhere");
     case "registration.shielded_not_ready":
       return identityOnly ? t("dashpay.identityOnly.shieldedNotReady") : t("dashpay.failure.shieldedNotReady");
     case "shielded.spend_refused":
@@ -597,9 +599,12 @@ export interface Shortfall {
 /** The checks that say the network takes no Shielded registration. */
 export const NOT_OFFERED: readonly ShieldedCheckName[] = ["poolActive", "featureOn", "denomination"];
 
-/** A Shielded readiness quote that failed: the Shielded balance is not offered, so the source
- * step offers the Dash wallet and Join says the plain shortfall, rather than waiting on it. */
-export const READINESS_FAILED: ShieldedReadiness = { denomination: null, checks: [{ check: "poolActive", ready: false }], readyAt: null, poolNotes: null, poolRequired: 0, change: null };
+/** A network that takes no Shielded registration (`platform.feature_off`). */
+export const SHIELDED_NOT_OFFERED: ShieldedReadiness = { denomination: null, checks: [{ check: "poolActive", ready: false }], readyAt: null, poolNotes: null, poolRequired: 0, change: null };
+
+/** A readiness quote that failed: this one object, compared as itself. The source step then offers the Dash wallet
+ * when it can pay, rather than waiting on it. It says nothing of the balance, which may be enough. */
+export const READINESS_FAILED: ShieldedReadiness = { ...SHIELDED_NOT_OFFERED };
 
 /** Why a Shielded balance that reads too small may still have enough: an earlier payment's hold
  * covers the rest, Dash on its way there does (`arrivingDuffs`), the first scan has not found its
@@ -618,6 +623,7 @@ export function shieldedWaits(readiness: ShieldedReadiness, hold: ShieldedHold |
  * network's set fits and the notes cover it, whether or not they may be spent yet. */
 export function shieldedFunds(readiness: ShieldedReadiness | null, hold: ShieldedHold | null = null, balanceDuffs: number | null = null, arrivingDuffs: number | null = null): Funds {
   if (readiness === null) return "unread";
+  if (readiness === READINESS_FAILED) return "unknown";
   if (readiness.denomination === null || readiness.checks.some((c) => !c.ready && NOT_OFFERED.includes(c.check))) return "no";
   if (readiness.checks.some((c) => c.check === "balance" && c.ready)) return "yes";
   return shieldedWaits(readiness, hold, balanceDuffs, arrivingDuffs) === null ? "no" : "unknown";

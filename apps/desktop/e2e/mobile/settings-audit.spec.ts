@@ -103,6 +103,16 @@ test("a wallet with a passphrase still names its backups in Wipe wallet", async 
   await expect(page.locator(".settings-wipe-warning")).toContainText("only the recovery phrase, a backup you saved outside the app, or the file or keys you added a wallet with, brings them back");
 });
 
+test("the question before fewer backups names no folder on a phone", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&unlock=passphrase");
+  await fromMore(page, "settings-backups");
+  await page.getByTestId("settings-backup-keep").tap();
+  await page.getByTestId("settings-backup-keep-1").tap();
+  const sheet = page.getByTestId("settings-backup-keep-sheet");
+  await expect(sheet).toContainText("each wallet's newest automatic backup on this device");
+  await expect(sheet).not.toContainText("/");
+});
+
 test("Remove wallet says a passphrase wallet's automatic backups stay", async ({ page }) => {
   await openPhone(page, "two-wallets", "light", "&unlock=passphrase");
   await fromMore(page, "settings-wallets");

@@ -62,6 +62,8 @@ export interface ShieldedWorld {
   scan?: ShieldedScanProgress;
   /** The last pass failed. */
   lastPassFailed?: boolean;
+  /** The quote of a registration paid from Shielded fails. */
+  quoteFails?: boolean;
   /** `shielded_sync_info` fails (the status bar's read of it). */
   syncInfoFails?: boolean;
   /** When the last completed pass ended (Unix seconds); 20 s before the fixture's now if unset. */

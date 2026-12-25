@@ -38,6 +38,10 @@ export const home = {
     /** A phone's sync pill for `syncing`: the least text, never cut. */
     syncingShort: "Syncing",
     stopped: "Sync stopped",
+    /** The start reads through the blocks stored on this device before it connects. */
+    checking: "Checking blocks",
+    /** A phone's sync pill for `checking`, beside a bar: the least text, never cut. */
+    checkingShort: "Checking",
     notStarted: "Not synced yet",
     unreadable: "Can't check sync",
     unknownSyncing: "Syncing balance",

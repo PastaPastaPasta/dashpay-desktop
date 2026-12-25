@@ -1165,6 +1165,14 @@ pub(in crate::platform) struct World {
     to: String,
 }
 
+impl Drop for World {
+    /// The fixture's shutdown waits, seconds, for a reference to the app
+    /// database that this `net` would hold past it.
+    fn drop(&mut self) {
+        *(self.net.store.lock()).unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
 impl World {
     pub(crate) fn new() -> Self {
         Self::over(Fixture::new(0))
@@ -1638,6 +1646,7 @@ fn a_record_stored_before_the_rule_keeps_rule_0() {
     stored.as_object_mut().unwrap().remove("rule");
     db.set_setting_durable(&scope, &key, Some(&stored.to_string()))
         .unwrap();
+    drop(db);
     w.reopen();
 
     let second = w.move_to(one, &w.to.clone(), &w.f.grant(3 * DASH)).unwrap();
@@ -1788,6 +1797,19 @@ pub(crate) async fn set_record_state(
         .unwrap();
 }
 
+type Meanwhile = Box<dyn FnOnce(&dw_appdb::AppDb) + Send>;
+
+/// What runs once between the two reads of [`published_fallbacks`], by the
+/// database read.
+static BETWEEN_READS: Mutex<BTreeMap<usize, Meanwhile>> = Mutex::new(BTreeMap::new());
+
+pub(crate) fn between_reads(db: &dw_appdb::AppDb) {
+    let run = (BETWEEN_READS.lock().unwrap()).remove(&(std::ptr::from_ref(db) as usize));
+    if let Some(run) = run {
+        run(db);
+    }
+}
+
 static FAILING_ARMS: Mutex<BTreeSet<usize>> = Mutex::new(BTreeSet::new());
 
 /// The next arming of a `FromShielded` record of the session's wallets
@@ -1811,6 +1833,8 @@ impl World {
     /// Closes the session and opens it again over the same `app.sqlite`,
     /// `wallet.sqlite` and journal (a restart).
     pub(crate) fn reopen(&mut self) {
+        // The close waits, seconds, for the app database's last reference.
+        *self.net.store.lock().unwrap() = None;
         (self.f.engine)
             .block_on(self.f.engine.close_network(crate::DashNetwork::Regtest))
             .unwrap();
@@ -2737,6 +2761,113 @@ fn a_published_or_named_fallback_is_never_given_again() {
     let third = new_fallback(&w);
     assert_eq!(index_of(&w, third.clone()), Some(5));
     assert!(third != published && third != named);
+}
+
+/// C-funding F13: a restored wallet has a published fallback's mark but no
+/// record of its index, and the account's own marks are lost at a restart. It
+/// is still never given again, by a new registration or as the receive address,
+/// even past what a reload derived. Mutants: retire recorded fallbacks only;
+/// look among the derived addresses only.
+#[test]
+fn a_published_fallback_with_no_record_is_never_given_again() {
+    let w = World::new();
+    let published = published_fallback(&w);
+    assert_eq!(index_of(&w, published.clone()), Some(1));
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let record = dw_appdb::dp_registration_fallback(&published);
+    (w.f.engine)
+        .block_on((w.f.s).appdb_op(move |db| db.set_setting_durable(&scope, &record, None)))
+        .unwrap();
+    forget_marks(&w, 0..=1);
+    assert_eq!(w.receive_address().index, 0);
+    let next = new_fallback(&w);
+    assert_eq!(index_of(&w, next), Some(2), "0 shown, 1 published");
+
+    let deep = w
+        .call(|_, _, wallet, _| async move {
+            let (mut pool, source) =
+                with_payment_pool(&wallet, |pool, source| Ok((pool.clone(), source.clone())))
+                    .await?;
+            let held = pool.highest_generated().unwrap();
+            pool.generate_addresses(40, &source).unwrap();
+            let address = pool.address_at_index(held + 40).unwrap();
+            Ok((held + 40, PlatformAddress::try_from(address).unwrap()))
+        })
+        .unwrap();
+    let address = bech32m(&deep.1, w.network());
+    assert_eq!(index_of(&w, address.clone()), None, "not derived");
+    mark_published(&w, &address);
+    w.receive_address();
+    let used = w.call(move |_, _, wallet, _| async move {
+        Ok(with_payment_pool(&wallet, |pool, _| Ok(pool.addresses()[&deep.0].is_used())).await?)
+    });
+    assert!(used.unwrap());
+}
+
+/// A restored row marked and deleted, or given another fallback, between the
+/// two reads of what to read alone: its old fallback is still read alone.
+/// Mutant: read the marks before the rows.
+#[test]
+fn a_fallback_taken_out_of_its_row_meanwhile_is_still_read_alone() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let old = bech32m(&addresses[1], w.network());
+    let draft = insert_shielded_row(&w, &old, "keys_prepared", false);
+    let (id, mark) = (w.f.wallet, dw_appdb::dp_registration_published(&old));
+    let appdb = w.f.s.live().unwrap().appdb;
+    let row = (appdb.registration_row(&id.to_string(), draft).unwrap()).unwrap();
+    BETWEEN_READS.lock().unwrap().insert(
+        Arc::as_ptr(&appdb) as usize,
+        Box::new(move |db| {
+            let wallet = id.to_string();
+            db.set_setting_durable(&dw_appdb::local_scope(&wallet), &mark, Some("1"))
+                .unwrap();
+            assert!(
+                db.delete_registration(&wallet, draft, row.owner, &row.phase, None)
+                    .unwrap()
+            );
+        }),
+    );
+    let alone = |w: &World| {
+        w.call(|_, s, _, id| async move { Ok(published_fallbacks(&s, id).await?) })
+            .unwrap()
+    };
+    let during = alone(&w);
+    assert!(
+        (BETWEEN_READS.lock().unwrap())
+            .get(&(Arc::as_ptr(&appdb) as usize))
+            .is_none()
+    );
+    assert!((appdb.registration_row(&id.to_string(), draft).unwrap()).is_none());
+    assert_eq!(during, BTreeSet::from([addresses[1]]));
+    assert_eq!(alone(&w), during);
+}
+
+/// F13: the fallback of a restored row that names no identity may be published
+/// by a create sent after the backup was made: it too is read alone. One this
+/// install gave, unnamed, never left it. Mutant: go by the name only.
+#[test]
+fn a_restored_unnamed_rows_fallback_is_read_alone() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let network = w.network();
+    let (restored, given) = (
+        bech32m(&addresses[1], network),
+        bech32m(&addresses[2], network),
+    );
+    insert_shielded_row(&w, &restored, "keys_prepared", false);
+    insert_shielded_row(&w, &given, "keys_prepared", false);
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let record = dw_appdb::dp_registration_fallback(&given);
+    (w.f.engine)
+        .block_on((w.f.s).appdb_op(move |db| db.set_setting_durable(&scope, &record, Some("2"))))
+        .unwrap();
+    w.activity();
+    let reads = w.net.read_sets.lock().unwrap().clone();
+    let with = |a: &PlatformAddress| reads.iter().filter(|r| r.contains(a)).collect::<Vec<_>>();
+    assert!(!with(&addresses[1]).is_empty());
+    assert!(with(&addresses[1]).iter().all(|r| r.len() == 1));
+    assert!(with(&addresses[2]).iter().any(|r| r.len() > 1));
 }
 
 /// Q3: a P2SH Platform address of this network is a recipient, as a
@@ -5795,7 +5926,9 @@ fn requests_proved_at_different_heights_are_never_mixed() {
     let all: BTreeSet<_> = addresses.into_iter().collect();
     let asked = all.clone();
     let (height, infos) = w
-        .call(move |net, _, _, _| async move { Ok(read_at_one_height(&*net, asked).await?) })
+        .call(move |net, _, _, _| async move {
+            Ok(read_at_one_height(&*net, &read_batches(asked, &BTreeSet::new())).await?)
+        })
         .unwrap();
 
     assert_eq!(height, w.height());
@@ -5806,6 +5939,54 @@ fn requests_proved_at_different_heights_are_never_mixed() {
         .map(BTreeSet::len)
         .collect();
     assert_eq!(reads, [100, 70, 100], "only the one left behind again");
+}
+
+/// #1119: an address a registration published beside its username is never
+/// named in a request with the wallet's other addresses, or with another
+/// such address, by the Activity or by a quote. Its balance still counts,
+/// and both read at one height. One not published goes with the rest.
+/// Mutant: read them together.
+#[test]
+fn a_published_fallback_is_read_in_a_request_of_its_own() {
+    let w = World::new();
+    let addresses = use_addresses(&w, 4);
+    let network = w.f.s.vault.network();
+    let (published, given) = ([addresses[1], addresses[3]], addresses[2]);
+    let scope = dw_appdb::local_scope(&w.f.wallet.to_string());
+    let keys: Vec<String> = (published.iter())
+        .map(|a| dw_appdb::dp_registration_published(&bech32m(a, network)))
+        .collect();
+    (w.f.engine)
+        .block_on(w.f.s.appdb_op(move |db| {
+            for key in &keys {
+                db.set_setting_durable(&scope, key, Some("1"))?;
+            }
+            Ok(())
+        }))
+        .unwrap();
+    w.net.fund(addresses[0], 3 * DASH);
+    w.net.fund(published[0], 2 * DASH);
+
+    w.activity();
+    let quote = w.quote(WithdrawAmount::All).unwrap();
+    assert_eq!(
+        quote.credits,
+        5 * DASH,
+        "a fallback's balance is the wallet's"
+    );
+
+    let reads = w.net.read_sets.lock().unwrap().clone();
+    assert!(
+        !reads.is_empty() && reads.len().is_multiple_of(3),
+        "{}",
+        reads.len()
+    );
+    for address in published {
+        let naming: Vec<_> = reads.iter().filter(|r| r.contains(&address)).collect();
+        assert_eq!(naming.len(), reads.len() / 3);
+        assert!(naming.iter().all(|r| r.len() == 1));
+    }
+    assert!(reads.iter().any(|r| r.contains(&given) && r.len() > 1));
 }
 
 /// Blocks that keep coming between the requests: the move is refused with

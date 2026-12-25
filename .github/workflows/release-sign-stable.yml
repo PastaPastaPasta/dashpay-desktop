@@ -13,8 +13,15 @@
 #
 # Nothing is published here. release-publish-signed.yml, dispatched on the tag, checks every signature again against the
 # identities pinned at the tag: once with dry_run=true, then to publish.
+#
+# With route=prerelease (docs/release/STABLE-SIGNING.md, "Ship a version") only `sign` runs, with the gate inside it, so
+# the approver has only the title to go by: it names the commit, the build and the Windows signature, and the job refuses
+# if the tag names another commit when it starts or right before the key. GitHub cuts long titles in lists, so the commit
+# comes first; the page of the run shows all of it, and the gate's summary repeats it.
+# release-publish-signed.yml takes the signatures from this run (sign_run_id). It publishes a pre-release under test.
+# The signatures never reach detached-sigs/<tag>, from which the other route publishes straight to Latest.
 name: Sign stable release
-run-name: Sign ${{ inputs.tag }}
+run-name: Sign ${{ inputs.tag }}${{ inputs.route == 'prerelease' && format(' at {0} for a pre-release, build {1}, Windows signature {2}', inputs.tag_sha, inputs.release_run_id, inputs.windows_sig_ref) || '' }}
 
 on:
   workflow_dispatch:
@@ -30,6 +37,17 @@ on:
       windows_sig_ref:
         description: "Full 40-hex commit, the tip of detached-sigs/<tag>, holding the installer's Windows signature"
         required: true
+        type: string
+      route:
+        description: "candidate: a soaked candidate of the same commit, published straight to Latest. prerelease: published as a pre-release, tested, then promoted"
+        required: false
+        default: candidate
+        type: choice
+        options: [candidate, prerelease]
+      tag_sha:
+        description: "route=prerelease: the full commit the tag names. It is in the run's title, and the job signs no other"
+        required: false
+        default: ""
         type: string
       expedite_reason:
         description: "Security fix, broken stable or first release only: why the candidate may soak 2 hours instead of 48"
@@ -51,6 +69,7 @@ concurrency:
 jobs:
   gate:
     name: May this tag be signed?
+    if: ${{ inputs.route != 'prerelease' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -80,6 +99,7 @@ jobs:
   sign:
     name: Sign SHA256SUMS and the stable update manifest
     needs: gate
+    if: ${{ !cancelled() && (needs.gate.result == 'success' || inputs.route == 'prerelease' && needs.gate.result == 'skipped') }}
     environment: stable-signing
     runs-on: macos-15
     timeout-minutes: 45
@@ -94,11 +114,15 @@ jobs:
           INPUT_TAG: ${{ inputs.tag }}
           INPUT_WIN_REF: ${{ inputs.windows_sig_ref }}
           GATE_SHA: ${{ needs.gate.outputs.tag_sha }}
+          ROUTE: ${{ inputs.route }}
+          INPUT_SHA: ${{ inputs.tag_sha }}
         run: |
           [[ "$GITHUB_REF" == refs/heads/main ]] || { echo "::error::not on main" >&2; exit 1; }
           [[ "$INPUT_TAG" =~ ^v[0-9]+\.[0-9]+\.[0-9]+$ ]] || { echo "::error::tag must be vX.Y.Z" >&2; exit 1; }
           [[ "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::windows_sig_ref must be a full 40-hex commit" >&2; exit 1; }
-          [[ "$GATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::the gate named no commit" >&2; exit 1; }
+          # Without a gate job before the approval, the commit is the one in the run's title, which the approver saw.
+          [[ "$ROUTE" != prerelease ]] || GATE_SHA=$INPUT_SHA
+          [[ "$GATE_SHA" =~ ^[0-9a-f]{40}$ ]] || { echo "::error::no commit to sign: the gate named none, or route=prerelease has no tag_sha" >&2; exit 1; }
           {
             echo "TAG=$INPUT_TAG"
             echo "VERSION=${INPUT_TAG#v}"
@@ -113,11 +137,11 @@ jobs:
           fetch-depth: 0
           persist-credentials: false
       # The approval can come long after the gate: the tag must still name the commit the gate passed.
-      - name: The tag still names the commit the gate passed
+      - name: The tag names the commit that was approved
         run: |
           git fetch --quiet origin "+refs/tags/$TAG:refs/tags/$TAG"
           now=$(git rev-parse "refs/tags/$TAG^{commit}")
-          [[ "$now" == "$TAG_SHA" ]] || { echo "::error::$TAG names $now, but the gate passed $TAG_SHA" >&2; exit 1; }
+          [[ "$now" == "$TAG_SHA" ]] || { echo "::error::$TAG names $now, but $TAG_SHA was approved" >&2; exit 1; }
           if grep -qx -- '-----BEGIN CERTIFICATE-----' docs/release/windows-ca.pem; then
             echo "WIN_CA=docs/release/windows-ca.pem" >> "$GITHUB_ENV"
           fi
@@ -128,7 +152,8 @@ jobs:
           RUN_ID: ${{ inputs.release_run_id }}
           EXPEDITE: ${{ inputs.expedite_reason }}
           WIN_REF: ${{ inputs.windows_sig_ref }}
-        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE"
+          ROUTE: ${{ inputs.route }}
+        run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE" --route "$ROUTE" --sha "$TAG_SHA"
       - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
         run: bash ci/github/install-signing-tools.sh
       - name: Download and attestation-verify the unsigned build and CI's macOS signature
@@ -159,6 +184,12 @@ jobs:
           for suffix in linux-x86_64.AppImage linux-amd64.deb linux-x86_64.flatpak sbom-rust.cdx.json sbom-npm.cdx.json; do
             cp "$UNSIGNED/dashpay-desktop-$VERSION-$suffix" "$OUT/dist/"
           done
+      # The checks above take a while, and the gate fetches the tag again.
+      - name: The tag still names the approved commit, right before the key
+        run: |
+          git fetch --quiet origin "+refs/tags/$TAG:refs/tags/$TAG"
+          now=$(git rev-parse "refs/tags/$TAG^{commit}")
+          [[ "$now" == "$TAG_SHA" ]] || { echo "::error::$TAG names $now, but $TAG_SHA was approved" >&2; exit 1; }
       - name: Import the stable release key
         env:
           STABLE_PGP_PRIVATE_KEY: ${{ secrets.STABLE_PGP_PRIVATE_KEY }}
@@ -186,11 +217,12 @@ jobs:
           name: stable-signed-${{ inputs.tag }}
           path: ${{ runner.temp }}/stable-signed/
           if-no-files-found: error
-          retention-days: 3
+          retention-days: 14
 
   stage:
     name: Stage the signatures for publishing
     needs: sign
+    if: ${{ inputs.route != 'prerelease' && needs.sign.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:

@@ -547,10 +547,12 @@ export class ImportKeysModel extends Model {
  * lower than `current` asks, whatever the list shows: the engine writes automatic backups in the
  * background without telling the renderer, so a list that shows nothing to delete may be out of date
  * (D42). From Off, the backups kept while it was off are pruned at each wallet's next automatic
- * backup, so any count asks unless the list read (`deleted`, from `deletedByKeep`) shows none go. */
-export function keepAsks(current: number, keep: number, deleted: number | null): boolean {
+ * backup, which counts among those kept: any count asks unless `backups`, the list where it is known,
+ * leaves room for that one in every wallet. `current` is `null` where it could not be read again: it
+ * may be Off or higher, so any count asks. */
+export function keepAsks(current: number | null, keep: number, backups: BackupSummary[] | undefined): boolean {
   if (keep === 0) return false;
-  return keep < current || (current === 0 && deleted !== 0);
+  return current === null || keep < current || (current === 0 && deletedByKeep(backups, keep - 1) !== 0);
 }
 
 /** How many of `backups` (newest first, as `automaticBackups` lists them) `keep` deletes: each

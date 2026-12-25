@@ -76,7 +76,7 @@ pub(crate) enum Model {
 }
 
 impl Model {
-    pub fn check(state: &proto::Features, resumed: bool) -> Result<Self> {
+    pub fn check(state: &proto::Features, resumed: bool, strict: bool) -> Result<Self> {
         let version = (
             state.major_version,
             state.minor_version,
@@ -114,7 +114,14 @@ impl Model {
         if resumed && !state.unlocked() {
             return Err(Error::Cancelled);
         }
-        if (model == Self::One || state.unlocked()) && state.safety_checks != Some(0) {
+        // Strict (0), or prompt until unplugged or for good (2, 1): the
+        // device warns of a path that is not a Dash account's.
+        let safe = match state.safety_checks {
+            Some(0) => true,
+            Some(1 | 2) => !strict,
+            _ => false,
+        };
+        if (model == Self::One || state.unlocked()) && !safe {
             return Err(Error::Safety);
         }
         if state.no_backup()
@@ -182,7 +189,7 @@ mod tests {
 
     #[test]
     fn legacy_features_without_an_internal_name_still_require_signed_universal_firmware() {
-        let check = |state| Model::check(&state, false);
+        let check = |state| Model::check(&state, false, true);
         assert_eq!(check(one()), Ok(Model::One));
         let mut state = one();
         state.patch_version = 0;
@@ -228,6 +235,28 @@ mod tests {
             }),
             Err(Error::Safety)
         );
+        for (level, allowed) in [
+            (Some(0), true),
+            (Some(1), true),
+            (Some(2), true),
+            (Some(3), false),
+            (None, false),
+        ] {
+            let state = proto::Features {
+                safety_checks: level,
+                ..one()
+            };
+            assert_eq!(
+                Model::check(&state, true, false).is_ok(),
+                allowed,
+                "{level:?}"
+            );
+            assert_eq!(
+                Model::check(&state, true, true).is_ok(),
+                level == Some(0),
+                "{level:?}"
+            );
+        }
         for state in [
             proto::Features {
                 backup_availability: Some(1),
@@ -246,7 +275,7 @@ mod tests {
                 ..one()
             },
         ] {
-            assert_eq!(Model::check(&state, true), Err(Error::Backup));
+            assert_eq!(Model::check(&state, true, true), Err(Error::Backup));
         }
     }
 
@@ -269,14 +298,14 @@ mod tests {
                 ..one()
             };
             if matches!(minor_version, 8 | 14) {
-                assert_eq!(Model::check(&state, false), Err(Error::Version));
+                assert_eq!(Model::check(&state, false, true), Err(Error::Version));
                 continue;
             }
-            assert_eq!(Model::check(&state, true), Ok(Model::Touch));
+            assert_eq!(Model::check(&state, true, true), Ok(Model::Touch));
             state.unlocked = Some(false);
             state.safety_checks = None;
-            assert_eq!(Model::check(&state, false), Ok(Model::Touch));
-            assert_eq!(Model::check(&state, true), Err(Error::Cancelled));
+            assert_eq!(Model::check(&state, false, true), Ok(Model::Touch));
+            assert_eq!(Model::check(&state, true, true), Err(Error::Cancelled));
         }
     }
 

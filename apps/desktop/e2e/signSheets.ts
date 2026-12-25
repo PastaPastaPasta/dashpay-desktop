@@ -280,6 +280,21 @@ export async function askToSign(page: Page, sheet: EngineSignSheet) {
   await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
 }
 
+/** A transfer of a token with a quotation mark in its name, shown as base units, with a note too long to show whole. */
+export const TOKEN_NOTE_SHEET: EngineSignSheet = (() => {
+  const { items, ...sheet } = signed("Transfer 500 base units", null, "", [
+    { label: "Contract ID", value: "7YpprPostsCntrctAq3vK8tQ11111111111111111111", mono: true },
+    { label: "Token ID", value: "87EaxM7M6MCvLa8fsASf2epnBayXshBjYTquPtjGAfEy", mono: true },
+    { label: "Token position", value: "0", mono: true },
+    { label: "Contract nonce", value: "3", mono: true },
+    { label: "Amount", value: "500 base units", mono: false },
+    { label: "Recipient identity", value: "CiSEwh7YJgLpZigfNoV2LGyrzk3s6m2W7Yb56fQP2ofh", mono: true },
+    { label: "Public note", value: "Rent for January↵Paid in full, as agreed on the phone on the 12th. The deposit stays with you until the end of the lease, and the key to the cellar comes with the next post. Please tell the neighbours about the works on the roof, which start on Monday morn", mono: false },
+    { label: "Characters shown", value: "256 of 412", mono: false },
+  ], false);
+  return { ...sheet, items: [{ ...items[0], warning: null }] };
+})();
+
 /** The sheets with the longest sentences, and one of every kind of row, for the languages' fit. */
 export const SIGN_STATES: Record<string, EngineSignSheet> = {
   "sign-address": {
@@ -291,4 +306,5 @@ export const SIGN_STATES: Record<string, EngineSignSheet> = {
   "sign-token-sale": OWN_SHEETS.tokenSale,
   "sign-key-limits": KEY_LIMITS_SHEET,
   "sign-voting-fee": SIGN_SHEETS.charterElected,
+  "sign-token-note": TOKEN_NOTE_SHEET,
 };

@@ -80,6 +80,7 @@ describe("wallets list", () => {
       loadWallet: (id: string) => b.loadWallet(id),
       unloadWallet: (id: string) => b.unloadWallet(id),
       setLoadOnStartup: (id: string, on: boolean) => b.setLoadOnStartup(id, on),
+      accountXpub: (id: string, account: number) => b.accountXpub(id, account),
       renameWallet: (id: string, name: string) => b.renameWallet(id, name),
     };
     const model = new WalletsModel(api);
@@ -166,6 +167,20 @@ describe("wallets list", () => {
     expect(model.fallback).toBe(true);
     expect(model.rows.map((r) => r.name)).toEqual(["Main", "Savings"]);
     expect(model.canClose(model.rows[0])).toBe(false);
+  });
+
+  it("the list without load states still says where a Trezor keeps its account, unless that can't be read", async () => {
+    install("trezor");
+    const id = fixture.world.wallets[0].summary.walletId;
+    fixture.world.settings.trezorPaths = { [id]: "m/0'/7" };
+    fixture.fail("wallet_load_states", "call");
+    const model = new WalletsModel(b);
+    await model.load();
+    expect(model.fallback).toBe(true);
+    expect(model.rows[0]).toMatchObject({ trezor: true, trezorPath: "m/0'/7" });
+    fixture.fail("account_xpub", "call");
+    await model.load();
+    expect(model.rows[0]).toMatchObject({ trezor: true, trezorPath: null });
   });
 
   it("IOS110_renameTrimsAndClears", async () => {

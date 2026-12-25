@@ -19,10 +19,14 @@ import { FavoriteStar } from "./FavoriteStar";
 import { comingCovers, coveredWith, useShieldedReach } from "./funding";
 import { InsufficientNote } from "./InsufficientNote";
 import { MerchantLogo } from "./MerchantLogo";
+import { TextRow } from "./RedeemCard";
 import { MerchantProviders, ProviderIdentity, ProviderOfferPicker, QuoteProviderRow, useProviderName, WorksIn } from "./ProviderIdentity";
 import {
   amountProblem,
   cardCountry,
+  CARDSRELAY_PRICE_CHANGED,
+  cardsrelayBySaving,
+  cardsrelayTexts,
   chipMoney,
   chooseOffer,
   computeDiscountBreakdown,
@@ -79,7 +83,7 @@ export async function placeGiftOrder(
     return { provider: "ctx", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCtxOrder: order };
   }
   if (chosen.provider === "cardsrelay") {
-    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents);
+    const order = await b.cardsrelayGiftCardPurchase(walletId, chosen.merchantId, merchantName, cents, chosen.discountBps);
     return { provider: "cardsrelay", id: order.id, preview: { merchantName, cents, currency: "USD" }, initialCardsRelayOrder: order };
   }
   if (chosen.provider === "bitrefill") {
@@ -239,7 +243,7 @@ export function PurchasePane({
       merchant.cardsrelayOffers.flatMap((listing, idx) => {
         const q = cardsrelayDetailQueries[idx];
         if (q?.isError) return [];
-        return [q?.data ? { ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries } : listing];
+        return q?.data ? cardsrelayBySaving({ ...q.data, hasLogo: listing.hasLogo, delayed: listing.delayed, countries: listing.countries }) : [listing];
       }),
     [merchant.cardsrelayOffers, cardsrelayDetailQueries],
   );
@@ -374,6 +378,13 @@ export function PurchasePane({
   const chosen = chooseOffer(offers, preferredProvider);
   const pickedProvider =
     chosen?.provider ?? catalogs.find((c) => c.provider === preferredProvider)?.provider ?? catalogs[0]?.provider ?? null;
+  // What the seller says of the card before it is paid: how to use it, its terms.
+  const said =
+    pickedProvider === "cardsrelay"
+      ? cardsrelayTexts(cardsrelayOffers, chosen?.provider === "cardsrelay" ? chosen.merchantId : null, cardsrelayDetailQueries.some((q) => q.isPending))
+      : pickedProvider === "bitrefill" && effectiveBitrefill
+        ? { instructions: effectiveBitrefill.instructions, terms: null }
+        : null;
   // Bitrefill's product says where it works; the catalogue may only repeat the country it was asked for.
   const worksIn =
     pickedProvider === null
@@ -441,6 +452,7 @@ export function PurchasePane({
       onOrderCreated(await placeGiftOrder(b, wallet.walletId, chosen, cents, merchant.name, guestEmail));
     } catch (err) {
       if (chosen.provider !== "bitrefill") refreshAccountOnRefusal(chosen.provider, err);
+      if (chosen.provider === "cardsrelay" && isAppError(err) && err.message === CARDSRELAY_PRICE_CHANGED) void client.invalidateQueries({ queryKey: ["cardsrelayGiftCards", networkDir, "merchant", chosen.merchantId] });
       const lacking = quotedShortfall(err);
       if (lacking) {
         setQuotedShort(lacking);
@@ -848,6 +860,13 @@ export function PurchasePane({
           {wallet.watchOnly && <p className="field-hint">{t("giftCards.watchOnly")}</p>}
           {short && !busy && <InsufficientNote short={short} network={network} />}
           {error && <p className="form-problem" role="alert">{error}</p>}
+
+          {(said?.instructions || said?.terms) && (
+            <div className="gift-card-texts" data-testid="gift-card-texts">
+              {said.instructions && <TextRow label={t("giftCards.howToUse")} text={said.instructions} testId="gift-buy-how" sheetTestId="gift-buy-how-sheet" />}
+              {said.terms && <TextRow label={t("giftCards.cardTerms")} text={said.terms} testId="gift-buy-terms" sheetTestId="gift-buy-terms-sheet" />}
+            </div>
+          )}
 
           <ActionBar className="action-bar-inline">
           <DashButton
