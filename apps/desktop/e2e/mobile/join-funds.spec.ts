@@ -98,7 +98,7 @@ test("a phone that asked keeps asking once Shielded is read again, and after an 
 });
 
 test("a new read of Shielded that hangs keeps a phone waiting for seconds alone, and then it asks", async ({ page }) => {
-  await openPhone(page, "dashpay-no-identity-mainnet");
+  await openPhone(page, "dashpay-no-identity");
   await setShielded(page, { balance: "0", notes: ["0"] });
   await tab(page, "contacts");
   await expect(page.getByTestId("join-create")).toBeEnabled();
