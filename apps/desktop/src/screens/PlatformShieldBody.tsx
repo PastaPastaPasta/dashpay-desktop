@@ -34,7 +34,7 @@ export function PlatformShieldReview({ quote: q, amount, remember, balance }: { 
       takenId="platform-shield-quote-taken"
       takenBound="atMost"
       takenFrom={balance !== undefined ? BigInt(balance) : undefined}
-      binds={false}
+      binds
       duffs={amount}
       fees={[{ label: tr("transfer.review.platformFeeAtMost"), credits: figures.fees, testId: "platform-shield-quote-fee", bound: "atMost" }]}
     />
