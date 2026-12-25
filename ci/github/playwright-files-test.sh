@@ -48,7 +48,7 @@ targeted=$(cd apps/desktop && env -u GITHUB_WORKSPACE ../../ci/github/playwright
   exit 1
 }
 echo "ok: targeted specs plus smoke from apps/desktop"
-workspace_targeted=$(cd "$work/repo/apps/desktop" && GITHUB_WORKSPACE="$work/repo" "$work/repo/ci/github/playwright-files.sh" targeted 1 1)
+workspace_targeted=$(cd "$work/repo/apps/desktop" && GITHUB_WORKSPACE="$repo" "$work/repo/ci/github/playwright-files.sh" targeted 1 1)
 [[ "$workspace_targeted" == "$targeted" ]] || {
   echo "FAIL: explicit temporary GITHUB_WORKSPACE changed targeted selection" >&2
   exit 1
