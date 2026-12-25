@@ -1653,8 +1653,9 @@ fn a_spend_stored_at_the_same_tip_is_seen() {
     // Above the ChainLock it is not final, and nothing says it is not spent.
     let next = (TIP + 1, dashcore::BlockHash::from_byte_array([2; 32]));
     note_spend(&session, id, a, next, foreign().txid());
-    assert!(look().is_empty());
+    assert!(!told(&engine, &session, id, &[a]));
     let reads = store_reads(&session);
+    assert!(look().is_empty());
     assert!(!told(&engine, &session, id, &[a]));
     assert_eq!(store_reads(&session), reads, "read again for it");
     note_spend(&session, id, a, block, foreign().txid());
