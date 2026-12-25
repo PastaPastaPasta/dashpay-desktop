@@ -13,7 +13,7 @@
 // wiring in `nativeBridge`, and a no-op-safe wrapper on `device`.
 
 import * as cmd from "../api/generated/commands";
-import type { DeviceInfo as NativeInfo, PastePlace, ScannerStart, ShellTexts } from "../api/generated/types";
+import type { DeviceInfo as NativeInfo, PastePlace, ScannerStart, ShareOutcome, ShellTexts } from "../api/generated/types";
 import { overOwnSurface } from "./appPresence";
 
 export type DeviceOs = "macos" | "windows" | "linux" | "ios" | "android" | "web";
@@ -121,7 +121,7 @@ export type NotificationPermission = "granted" | "denied" | "prompt";
 export interface DeviceBridge {
   info: DeviceInfo;
   haptic?(kind: HapticKind): Promise<void>;
-  share?(content: ShareContent): Promise<"shared" | "cancelled">;
+  share?(content: ShareContent): Promise<ShareOutcome>;
   /** Starts the native live QR scanner preview behind the transparent web view; decoded codes
    * arrive as the shell event `scanned`. */
   scannerStart?(): Promise<ScannerStart>;
@@ -577,7 +577,7 @@ export const device = {
   async share(content: ShareContent): Promise<boolean> {
     if (!bridge.info.capabilities.share) return false;
     try {
-      if (bridge.share) return (await overOwnSurface(() => bridge.share!(content))) === "shared";
+      if (bridge.share) return (await overOwnSurface(() => bridge.share!(content))) !== "cancelled";
       await overOwnSurface(() => nav!.share!(content));
       return true;
     } catch {

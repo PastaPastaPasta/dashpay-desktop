@@ -14,6 +14,8 @@ import { LockModel } from "../onboarding/lock";
 import { failureText, Model } from "../onboarding/model";
 import { vaultCredential } from "./security";
 
+export { needsItsKeys } from "../app/needsItsKeys";
+
 export const WalletsText = withTable(
   messageTable("settings.wallets", [
     "openAnotherFirst",
@@ -58,9 +60,6 @@ export function removeQuestionKey({ watchOnly, trezor, hasMnemonic, legacyIssued
   if (hasMnemonic && legacyIssued === false) return "settings.wallets.removeQuestion" as const;
   return "settings.wallets.removeBackupQuestion" as const;
 }
-
-/** Whether a recovery phrase does not bring all of it back: keys were added, or addresses came from an old Dash Core file. */
-export const needsItsKeys = (w: Pick<WalletRow, "watchOnly" | "hasMnemonic" | "legacyIssued">): boolean => !w.watchOnly && (w.hasMnemonic === false || w.legacyIssued === true);
 
 const FUNDED_KEY = {
   "settings.wallets.removeTrezorQuestion": "settings.wallets.removeFundedTrezor",

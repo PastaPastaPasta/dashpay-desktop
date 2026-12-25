@@ -66,9 +66,10 @@ describe("back up", () => {
     const model = new BackupModel(b, () => AT);
     await model.backup(A, "Main", null, null);
     expect(model.done).toMatchObject({ path: `${FIXTURE_BACKUP_DIR}/Main-2026-10-06-09-05-00.dwbackup`, walletId: A, automatic: false });
-    // The same second again: the engine never writes over a file.
-    await model.backup(A, "Main", null, null);
-    expect(model.error).toMatch(/a file with that name exists/);
+    // Another sheet in the same second: the engine never writes over a file.
+    const other = new BackupModel(b, () => AT);
+    await other.backup(A, "Main", null, null);
+    expect(other.error).toMatch(/a file with that name exists/);
   });
 
   it("QT110_backupOfAnUnencryptedVaultNeedsAPassphrase", async () => {
