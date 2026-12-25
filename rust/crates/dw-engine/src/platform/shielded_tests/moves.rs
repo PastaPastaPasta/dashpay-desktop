@@ -3971,7 +3971,15 @@ fn a_payments_move_waits_for_the_sync_and_keeps_its_grant() {
         ] {
             sync_is(&fx, state);
             assert_eq!(fx.s.payment_sync().unwrap(), said);
+            let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let reads = Arc::clone(&read);
+            *lib.on_sources.lock().unwrap() = Some(Box::new(move || {
+                reads.store(true, std::sync::atomic::Ordering::SeqCst);
+            }));
             not_ready(start_payment(&fx, &lib, To::Core, credits, &grant), said);
+            lib.on_sources.lock().unwrap().take();
+            let read = read.load(std::sync::atomic::Ordering::SeqCst);
+            assert!(!read, "refused at once, before any note is chosen");
         }
         assert!(records(&fx).is_empty(), "nothing was planned");
         // A start, a stop or a restart is under way.

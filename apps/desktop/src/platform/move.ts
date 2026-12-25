@@ -5,6 +5,7 @@
 // wallet, kept while the app runs, so the sheet can close while the call runs and reopen to its
 // result (as withdraw does).
 
+import { detailText } from "../api/errorText";
 import type { Backend } from "../api/backend";
 import { hasCode, isAppError } from "../api/backend";
 import type { AuthGrant, MoveToCoreOutcome, MoveToCoreQuote, PlatformActivity, WithdrawAmount } from "../api/generated/types";
@@ -282,10 +283,9 @@ export function moveBlock(waiting: boolean, read: { isPending: boolean; isError:
 export type MoveStep = "confirm" | "running" | "done" | "refused";
 
 /** An `invalid_argument` refusal says what is wrong in words a person can act on (for example
- * "consolidate coins first"): show that detail, not the code. */
-export function invalidArgumentText(e: { message: string; data: { kind: string; reason?: string } | null }): string {
-  const detail = e.data?.kind === "reason" && e.data.reason ? e.data.reason : e.message;
-  return detail.trim() === "" ? t("transfer.move.notAccepted") : /[.!?]$/.test(detail) ? detail : `${detail}.`;
+ * "combine coins first"): show that, not the code. */
+export function invalidArgumentText(e: { message: string }): string {
+  return detailText(e.message) ?? t("transfer.move.notAccepted");
 }
 
 /** Platform's structure pre-check refused a move, a send or a top-up before signing. Its consensus

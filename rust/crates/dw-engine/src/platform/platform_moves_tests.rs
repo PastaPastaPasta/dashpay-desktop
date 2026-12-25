@@ -6061,10 +6061,19 @@ fn a_payments_move_to_the_dash_wallet_waits_for_the_sync_and_keeps_its_grant() {
         assert!(w.moves().is_empty(), "nothing was recorded");
     };
     let grant = w.f.grant(3 * DASH);
+    let read = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let reads = Arc::clone(&read);
+    let noted: AfterRead = Box::new(move |_| {
+        reads.store(true, std::sync::atomic::Ordering::SeqCst);
+    });
+    w.net.after_reads.lock().unwrap().push_back(noted);
     sync(Stopped);
     refused(pay(&grant), PaymentSync::Stopped);
     sync(Starting);
     refused(pay(&grant), PaymentSync::Starting);
+    let read = read.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(!read, "refused at once, before Platform is asked");
+    w.net.after_reads.lock().unwrap().clear();
     sync(Running);
     let s = Arc::clone(&w.f.s);
     let stops: AfterRead = Box::new(move |_| {

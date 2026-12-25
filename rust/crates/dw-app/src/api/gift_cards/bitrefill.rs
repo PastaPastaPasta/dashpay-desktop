@@ -15,8 +15,8 @@ use tokio::sync::watch;
 use zeroize::Zeroizing;
 
 use super::{
-    BitrefillMerchant, BitrefillMerchantDetails, BitrefillPackage, GiftBarcode, GiftCardField, fail,
-    logo,
+    BitrefillMerchant, BitrefillMerchantDetails, BitrefillPackage, GiftBarcode, GiftCardField,
+    company_words, declined, fail, logo,
 };
 use crate::error::AppError;
 
@@ -26,7 +26,6 @@ const OAUTH_ISSUER: &str = "https://api.bitrefill.com/oauth/mcp";
 const USER_AGENT: &str = concat!("DashPayDesktop/", env!("CARGO_PKG_VERSION"));
 const MAX_RESPONSE: usize = 8 * 1024 * 1024;
 const MAX_ERROR_RESPONSE: usize = 64 * 1024;
-const MAX_ERROR_LEN: usize = 160;
 const MAX_SEARCH_PAGES: usize = 3;
 const SEARCH_PER_PAGE: usize = 250;
 const MAX_TOON_DEPTH: usize = 32;
@@ -443,13 +442,8 @@ impl Bitrefill {
 
         let rpc_val = parse_mcp_envelope(&text)?;
         if let Some(err) = rpc_val.get("error") {
-            let msg = err
-                .get("message")
-                .and_then(Value::as_str)
-                .map(sanitize_msg)
-                .filter(|s| !s.is_empty())
-                .unwrap_or_else(|| "Bitrefill rejected the request.".to_owned());
-            return Err(ApiError::App(AppError::invalid_argument(msg)));
+            let said = err.get("message").and_then(Value::as_str).and_then(company_words);
+            return Err(ApiError::App(refused(said)));
         }
         let result = rpc_val
             .get("result")
@@ -850,17 +844,20 @@ async fn read_json_response(resp: reqwest::Response) -> Result<Value, ApiError> 
 }
 
 fn provider_http_error(status: StatusCode, body: &str) -> AppError {
-    if let Ok(v) = serde_json::from_str::<Value>(body) {
-        for key in ["error_description", "message", "error"] {
-            if let Some(msg) = v.get(key).and_then(Value::as_str) {
-                let clean = sanitize_msg(msg);
-                if !clean.is_empty() {
-                    return AppError::invalid_argument(format!("Bitrefill: {clean}"));
-                }
-            }
-        }
+    let said = serde_json::from_str::<Value>(body).ok().and_then(|v| {
+        ["error_description", "message", "error"]
+            .iter()
+            .find_map(|key| company_words(v.get(key)?.as_str()?))
+    });
+    match said {
+        Some(said) => refused(Some(said)),
+        None => AppError::invalid_argument(format!("Bitrefill request failed (HTTP {}).", status.as_u16())),
     }
-    AppError::invalid_argument(format!("Bitrefill request failed (HTTP {}).", status.as_u16()))
+}
+
+/// Bitrefill's refusal and its own words for it.
+fn refused(said: Option<String>) -> AppError {
+    declined("Bitrefill declined the request. Check the details and try again.", said)
 }
 
 fn parse_tool_error(text: &str) -> AppError {
@@ -889,38 +886,9 @@ fn parse_tool_error(text: &str) -> AppError {
             }
             _ => {}
         }
-        if let Some(msg) = v.get("error").and_then(Value::as_str) {
-            let clean = sanitize_msg(msg);
-            if !clean.is_empty() {
-                return AppError::invalid_argument(clean);
-            }
-        }
+        return refused(v.get("error").and_then(Value::as_str).and_then(company_words));
     }
-    let clean = sanitize_msg(text);
-    if clean.is_empty() {
-        fail("Bitrefill could not complete this request.")
-    } else {
-        AppError::invalid_argument(clean)
-    }
-}
-
-fn sanitize_msg(raw: &str) -> String {
-    let single: String = raw
-        .chars()
-        .map(|c| if c.is_control() { ' ' } else { c })
-        .collect();
-    let trimmed = single.split_whitespace().collect::<Vec<_>>().join(" ");
-    if trimmed.len() <= MAX_ERROR_LEN {
-        trimmed
-    } else {
-        let end = trimmed
-            .char_indices()
-            .take_while(|(i, _)| *i < MAX_ERROR_LEN)
-            .last()
-            .map(|(i, c)| i + c.len_utf8())
-            .unwrap_or(0);
-        format!("{}…", &trimmed[..end])
-    }
+    refused(company_words(text))
 }
 
 fn parse_mcp_envelope(raw: &str) -> Result<Value, ApiError> {
@@ -2232,6 +2200,7 @@ pub(crate) mod toon {
 #[cfg(test)]
 mod tests {
     use super::*;
+    use crate::error::ErrorData;
 
     #[test]
     fn toon_parses_live_search_products_response() {
@@ -2803,5 +2772,26 @@ payment_methods:
         );
         assert_eq!(cards[1].code.as_deref(), Some("A-1"));
         assert_eq!((cards[2].code.as_deref(), cards[2].pin.as_deref()), (Some("A-2"), Some("0007")));
+    }
+
+    #[test]
+    fn a_refusal_keeps_bitrefills_words_apart_from_the_apps() {
+        let said = |e: &AppError| match &e.data {
+            Some(ErrorData::Reason { reason }) => Some(reason.clone()),
+            _ => None,
+        };
+        const DECLINED: &str = "Bitrefill declined the request. Check the details and try again.";
+        let http = provider_http_error(StatusCode::BAD_REQUEST, r#"{"error":"bad_amount","message":"Amount too low"}"#);
+        assert_eq!((http.message.as_str(), said(&http).as_deref()), (DECLINED, Some("Amount too low")));
+        // Even words that are the app's own say nothing for it.
+        for e in [
+            parse_tool_error(r#"{"error":"This swap was already sent."}"#),
+            parse_tool_error("This swap was already sent."),
+        ] {
+            assert_eq!((e.message.as_str(), said(&e).as_deref()), (DECLINED, Some("This swap was already sent.")));
+        }
+        let coded = provider_http_error(StatusCode::BAD_GATEWAY, r#"{"error":"upstream_down"}"#);
+        assert_eq!((coded.message.as_str(), said(&coded)), ("Bitrefill request failed (HTTP 502).", None));
+        assert_eq!(said(&parse_tool_error(r#"{"details":{"status":"other"}}"#)), None);
     }
 }

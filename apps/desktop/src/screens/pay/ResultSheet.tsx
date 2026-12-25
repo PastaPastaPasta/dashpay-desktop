@@ -16,7 +16,7 @@ import { useUi } from "../../app/ui";
 import { FiatLine, useFiat } from "../../fiat/rates";
 import { useDisplay } from "../../format/display";
 import { messageTable, useT } from "../../i18n";
-import { broadcastFailure, type Outcome, type Sending } from "./model";
+import { broadcastFailure, paysGiftOrder, type Outcome, type Sending } from "./model";
 import type { DraftApi } from "./useDraft";
 
 const TITLE: Readonly<Record<Outcome["kind"], string>> = messageTable("pay.result.title", ["sent", "unknown", "failed"]);
@@ -45,7 +45,7 @@ export function ResultSheet({
   outcome: Outcome;
   network: NetworkInfo;
   /** Repeats an unknown payment's broadcast; `null` where it is never tried again. */
-  draft: Pick<DraftApi, "broadcast" | "sentNote"> | null;
+  draft: Pick<DraftApi, "broadcast" | "sentNote" | "giftOrder" | "giftOrderId"> | null;
   returnFocus: () => HTMLElement | null;
   /** A Try again is running, perhaps from before a lock. */
   retrying: boolean;
@@ -86,7 +86,7 @@ export function ResultSheet({
       const { txid } = await draft.broadcast(d, prepared);
       settle({ kind: "sent", txid, amount, fee, note: draft.sentNote?.(prepared) ?? note, waits: w });
     } catch (e) {
-      settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note, waits: w }, false, shown.amountUnit));
+      settle(broadcastFailure(e, shown.chain, { txid: held, draft: d, prepared, amount, fee, note, waits: w }, false, shown.amountUnit, false, paysGiftOrder(draft)));
     } finally {
       setRunning(false);
       setTries((n) => n + 1);

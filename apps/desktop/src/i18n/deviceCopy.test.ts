@@ -141,7 +141,7 @@ describe("the catalogs", () => {
     const missing = [...english.entries()]
       // The store-upgrade refusals are MG's copy, word for word with copy.rs: their phone wording
       // waits on that decision (their "data folder" is the app's sandbox on a phone).
-      .filter(([key, m]) => variantBase(key) === null && !(key in DESKTOP_ONLY) && !key.startsWith("storeUpgrade.") && texts(m).some((x) => desktopish.test(x)))
+      .filter(([key, m]) => variantBase(key) === null && !(key in DESKTOP_ONLY) && !key.startsWith("storeUpgrade.") && !key.startsWith("native.desktop.") && texts(m).some((x) => desktopish.test(x)))
       .filter(([key]) => !english.has(`${key}@mobile`) && !(english.has(`${key}@ios`) && english.has(`${key}@android`)))
       .map(([key]) => key);
     expect(missing).toEqual([]);

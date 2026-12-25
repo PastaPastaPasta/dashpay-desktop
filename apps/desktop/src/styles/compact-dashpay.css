@@ -963,6 +963,19 @@
   box-shadow: none;
 }
 
+/* The smallest phones: a voted name's line shows whole above the actions in more languages. */
+@media (max-height: 600px) {
+  [data-layout="compact"] .page-joinDashPay .registration:has(.registration-vote) {
+    gap: var(--dw-space-s);
+    padding-top: 0;
+  }
+
+  [data-layout="compact"] .page-joinDashPay .registration-cost:has(.registration-vote),
+  [data-layout="compact"] .page-joinDashPay .registration-vote {
+    padding: var(--dw-space-s);
+  }
+}
+
 /* A screen with nothing to press draws no action bar (its hairline would cut the page). */
 [data-layout="compact"] .registration-actions:empty {
   display: none;
@@ -1057,7 +1070,7 @@
   display: none;
 }
 
-[data-layout="compact"] .registration-rules:has(li) + .registration-availability {
+[data-layout="compact"] .registration-rules:has(li) + .registration-status {
   display: none;
 }
 
@@ -1097,7 +1110,15 @@
   mask: var(--rc-glyph-cross) center / 14px no-repeat;
 }
 
-[data-layout="compact"] .registration-contested {
+[data-layout="compact"] .registration-availability[data-tone="vote"] {
+  display: block;
+}
+
+[data-layout="compact"] .registration-availability[data-tone="vote"]::before {
+  display: none;
+}
+
+[data-layout="compact"] .registration-status {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
 }
@@ -1215,14 +1236,14 @@
   font-size: var(--dw-type-footnote-size);
 }
 
-[data-layout="compact"] .registration-offer-contested {
-  margin: var(--dw-space-l) 0 0;
+[data-layout="compact"] .registration-vote {
   padding: var(--dw-space-m);
   border-radius: var(--dw-radius-standard);
-  background: var(--dw-role-warning-tint);
-  color: var(--dw-role-text-primary);
-  font-size: var(--dw-type-footnote-size);
   text-align: start;
+}
+
+[data-layout="compact"] .registration-offer > .registration-vote {
+  margin-bottom: var(--dw-space-l);
 }
 
 [data-layout="compact"] .registration-accept {
@@ -1907,6 +1928,11 @@
   margin-top: calc(var(--ph-group-gap) - var(--dw-space-l));
 }
 
+/* What pays is said whole beside its short title, past the 55% a value has elsewhere. */
+[data-layout="compact"] .registration-pay-with-row.ph-group .ph-item-value {
+  max-width: none;
+}
+
 [data-layout="compact"] .registration-cost:has(+ .registration-pay-with-row) {
   padding-bottom: 0;
 }
@@ -1947,12 +1973,6 @@
   border-radius: 0;
   background: transparent;
   box-shadow: none;
-}
-
-[data-layout="compact"] .registration-cost-details {
-  display: flex;
-  flex-direction: column;
-  gap: var(--dw-space-s);
 }
 
 /* A row whose only chip is that hidden one reads as a row with none. */

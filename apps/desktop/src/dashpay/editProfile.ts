@@ -4,7 +4,8 @@
 // wallet, kept while the app runs (D1): a save goes on when the page is left. Plain TypeScript;
 // the sheet is screens/dashpay/EditProfileSheet.tsx.
 
-import { errorMessage, hasCode, type Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { AvatarCandidateInfo, AvatarSourceArgs, DashPayProfile, DashPayProfileLimits, ProfileEditArgs } from "../api/generated/types";
 import { base64ToBytes, bytesToBase64 } from "../app/files";
 import { messageTable, t } from "../i18n";

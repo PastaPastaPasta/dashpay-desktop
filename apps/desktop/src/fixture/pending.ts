@@ -48,7 +48,7 @@ const UNLOCK_FEE_DUFFS = 226;
  * held top-up, send, move or payment that executed in its place (`lost`: the move is `failed` and moves
  * nothing). Beside a held cancel, `lost` is the cancelled move or payment going through, `lostToCancel`
  * the cancel. */
-export type MoveResult = "done" | "pending" | "broadcast" | "refused" | "unproved" | "tooManyCoins" | "lost" | "lostToCancel";
+export type MoveResult = "done" | "pending" | "broadcast" | "refused" | "unproved" | "notAccepted" | "lost" | "lostToCancel";
 
 /** What the next `platform_fund` comes to: applied, locked with its proof still missing, locked and
  * possibly already applied (`checking`), locked and refused by Platform (`notApplied`), or locked
@@ -1172,7 +1172,7 @@ const buildPendingHandlers = (): Record<string, PendingHandler> => ({
     if (BigInt(g.grant.purpose.maxCredits) < BigInt(q.credits))
       throw fail("platform.grant_exceeded", "grant exceeded", { kind: "budget", purpose: "credits", needed: q.credits, remaining: g.grant.purpose.maxCredits });
     useGrant(world, grant);
-    if (p.nextMove === "tooManyCoins") throw fail("invalid_argument", "more than 50 separate balances", { kind: "reason", reason: "Your Platform addresses hold too many separate balances to move at once. Consolidate coins first" });
+    if (p.nextMove === "notAccepted") throw fail("invalid_argument", "a refused argument");
     ctx.moveStage?.("platformSubmission");
     if (p.nextMove === "refused") throw fail("platform.unavailable", "the fixture refuses the move");
     ctx.moveStage?.("confirmPlatformWithdrawal");

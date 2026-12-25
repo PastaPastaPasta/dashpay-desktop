@@ -4,7 +4,8 @@
 // when the vault needs it. One action runs at a time. After a refusal the name is read again, so
 // the screen shows what Platform holds now.
 
-import { errorMessage, hasCode, type Backend } from "../api/backend";
+import { hasCode, type Backend } from "../api/backend";
+import { errorMessage } from "../api/errorText";
 import type { AuthGrant } from "../api/generated/types";
 import type { ErrorCode } from "../api/generated/commands";
 import type { GrantAction, MarketplaceName } from "../api/generated/types";

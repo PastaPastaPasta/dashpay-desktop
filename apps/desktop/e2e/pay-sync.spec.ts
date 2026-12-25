@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { authorize, fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
-import { cardsrelayOrder, reaches } from "./giftShielded";
+import { windowCheckout } from "./giftCheckout";
+import { CHECKOUT_KINDS } from "./giftCheckoutUnit";
+import { cardsrelayOrder, dashWalletHolds, reaches } from "./giftShielded";
 
 // A payment that first moves Dash to the Dash wallet needs the sync: without it nothing sees that Dash land. Its
 // review says so before anything is approved, and a sync that stops after the move ends the wait with the reason.
@@ -10,6 +12,7 @@ const STARTING = "The wallet is still starting. You can send this payment in a m
 const LATE = "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.";
 const CHECKING = "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.";
 const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. To start the sync again, restart the app.";
+const MOVED = "Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
 type State = "ready" | "starting" | "checking" | "stopped";
@@ -89,7 +92,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect.poll(() => moves(page)).toEqual(["authorize_set", "unshield_to_core"]);
     await sync(page, "stopped");
     const refused = page.getByRole("dialog", { name: "Payment not sent" });
-    await expect(refused.getByRole("alert")).toHaveText("Nothing was paid. The Dash for this payment is in your Dash wallet or on its way there. It shows once the sync runs. Then pay again. To start the sync again, restart the app.", { timeout: 15_000 });
+    await expect(refused.getByRole("alert")).toHaveText(MOVED, { timeout: 15_000 });
     await refused.getByRole("button", { name: "Back to payment" }).click();
     await page.getByRole("button", { name: "Continue to Pay" }).click();
     // The next review counts on that Dash: it waits for the sync too, and moves nothing again.
@@ -114,6 +117,21 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(sheet.getByRole("heading", { name: "Payment pending" })).toBeVisible();
   });
 }
+
+// An order's own refusals say to check the order first. A sync that stopped refused nothing at the seller: its words
+// stand alone, whichever company's order it is.
+for (const kind of CHECKOUT_KINDS)
+  test(`a ${kind} order whose sync stops after the move says where the Dash is, and nothing else`, async ({ page }) => {
+    await windowCheckout(page, kind, "dash");
+    await dashWalletHolds(page, 0);
+    await page.getByRole("button", { name: "Continue to Pay" }).click();
+    await page.getByTestId("pay-confirm-passphrase").fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect.poll(() => moves(page)).toEqual(["authorize_set", "unshield_to_core"]);
+    await sync(page, "stopped");
+    await expect(page.getByRole("dialog", { name: "Payment not sent" }).getByRole("alert")).toHaveText(MOVED, { timeout: 15_000 });
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "draft_prepare" || c.endsWith("broadcast")))).toEqual([]);
+  });
 
 test("a start that takes longer than usual says so after a minute", async ({ page }) => {
   await page.clock.install();
