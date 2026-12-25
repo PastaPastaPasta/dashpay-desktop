@@ -42,6 +42,7 @@ import {
   platformRefusalText,
   REG_COPY,
   RULE_TEXT,
+  SIGNED_ACTIONS,
   startErrorText,
   voteFeeText,
   type ScreenActionKind,
@@ -1090,6 +1091,7 @@ export function RegistrationScreen({
   waiting,
   claim = false,
   fromPlatform = false,
+  unsigned = false,
   onAction,
   inputs,
   share = null,
@@ -1102,6 +1104,8 @@ export function RegistrationScreen({
   claim?: boolean;
   /** The row is paid from the Platform balance: its refusals in that balance's words. */
   fromPlatform?: boolean;
+  /** Its Continue asks for no approval (`continuesUnsigned`). */
+  unsigned?: boolean;
   onAction: (kind: ScreenActionKind) => void;
   inputs: StatusInputs;
   /** Whose username the welcome's Share my username shows, once known. */
@@ -1123,6 +1127,7 @@ export function RegistrationScreen({
     if (!sheetOpen) setSharing(false);
   }, [sheetOpen]);
   const { step } = model;
+  const keyless = (kind: ScreenActionKind) => inputs.keyless === true && SIGNED_ACTIONS.has(kind) && !(unsigned && kind === "continue");
   const welcome = model.kind === "done";
   const compact = useCompact();
   // A phone's stepper says the payment is confirming and the run goes on without the screen.
@@ -1244,6 +1249,11 @@ export function RegistrationScreen({
           onStep={(kind) => (kind === "share" ? setSharing(true) : onAction(kind))}
         />
       )}
+      {model.actions.some((a) => keyless(a.kind)) && (
+        <p className="registration-line" id={`${id}-keyless`} data-testid="registration-keyless">
+          {tr("home.keysFirst")}
+        </p>
+      )}
       <ActionBar className="registration-actions">
         {model.actions.map((a, i) => (
           <DashButton
@@ -1251,7 +1261,9 @@ export function RegistrationScreen({
             // A window's welcome leads with its next steps; a phone's one way on is its primary.
             variant={i === 0 && (!welcome || compact) ? "filledBlue" : "tintedBlue"}
             data-testid={`registration-${a.kind}`}
-            disabled={wiz.running !== null}
+            disabled={wiz.running !== null || keyless(a.kind)}
+            why={keyless(a.kind) ? tr("home.keysFirst") : null}
+            whyId={`${id}-keyless`}
             onClick={() => (a.kind === "votingInfo" ? setVotingInfo(true) : onAction(a.kind))}
           >
             {wiz.running !== null && i === 0 && <span className="spinner" aria-hidden="true" />}

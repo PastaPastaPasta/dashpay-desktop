@@ -12,6 +12,7 @@ import { budgetOf, CHECK_STEP, checkMore, checkState, isSearch, marketplaceList,
 import { useDisplay } from "../../format/display";
 import { useCompact } from "../../app/layout";
 import { useSubPage } from "../../app/navigation";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { useT } from "../../i18n";
 import { Avatar } from "../contacts/Avatar";
 import { Page } from "../Routes";
@@ -93,6 +94,7 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
   const status = useQuery({ queryKey: keys.dashpayStatus(walletId), queryFn: () => b.dashpayStatus(walletId) });
   const main = mainIdentityOf(status.data);
   const identities = useIdentityList(walletId);
+  const keysFirst = useKeysFirst(walletId);
   const owners = new Set(identities.data?.map((i) => i.identity));
   if (main) owners.add(main);
   const owns = (name: MarketplaceName) => owners.has(name.ownerId);
@@ -229,6 +231,8 @@ export function MarketplacePage({ walletId, network }: { walletId: string; netwo
       variant="filledBlue"
       fill={compact}
       data-testid="marketplace-sell"
+      disabled={keysFirst !== null}
+      why={keysFirst}
       onClick={() => {
         trade?.clear();
         setSelling(true);

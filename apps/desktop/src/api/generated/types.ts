@@ -1699,7 +1699,13 @@ pinUnknown: boolean,
  * recovery phrase was never backed up: a new PIN can be set now
  * (`replaceLostPin`), and after the next lock nothing opens it.
  */
-newPinDue?: boolean, };
+newPinDue?: boolean,
+/**
+ * The wallet is locked, the phone lost its PIN's key, and no recovery
+ * phrase in it is backed up: the vault can give way to an empty one
+ * (`startOverWithPin`).
+ */
+startOverDue?: boolean, };
 
 export type DexAsset = {
 /**

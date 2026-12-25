@@ -16,6 +16,7 @@ import { showToast } from "../../components/toast";
 import { Leaving, markRemoved, unmarkRemoved, useLeavingRows } from "../../components/leavingRows";
 import { addErrorText, addProblem, feeInDash, amountSeparators, balanceText, formatTokenAmount, MAX_TOKEN_TRANSFERS, rowName, tokenName, useAddToken, useLeaveAdd, useRemoveToken, useTokenBalances, useTokenHistory, type TokenAddRequest } from "../../dashpay/tokens";
 import { localId } from "../../app/localId";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { useT } from "../../i18n";
 import { useBackend } from "../../api/queries";
 export interface TokenShow {
@@ -377,6 +378,7 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
   const token = row.token;
   const history = useTokenHistory(walletId, identity, token ? token.tokenId : null);
   const remove = useRemoveToken(walletId);
+  const keysFirst = useKeysFirst(walletId);
   const [sending, setSending] = useState(false);
   const [sendLocked, setSendLocked] = useState(false);
   const sendToken = useRef(token);
@@ -462,7 +464,7 @@ function TokenSheet({ walletId, identity, row, rowGone = false, show, onSendActi
       )}
       <div className="sheet-actions">
         {sendable && (
-          <DashButton variant={compact ? "filledBlue" : "tintedBlue"} size="large" data-testid="token-send" disabled={remove.isPending} onClick={() => setSending(true)}>
+          <DashButton variant={compact ? "filledBlue" : "tintedBlue"} size="large" data-testid="token-send" disabled={remove.isPending || keysFirst !== null} why={keysFirst} onClick={() => setSending(true)}>
             {t("tokens.detail.send")}
           </DashButton>
         )}

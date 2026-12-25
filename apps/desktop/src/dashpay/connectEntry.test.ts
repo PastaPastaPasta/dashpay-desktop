@@ -20,6 +20,7 @@ vi.mock("../contacts/queries", async (original) => ({
   useMyUserLink: () => ({ data: "dashpay://user?username=alice", error: null, isError: false, isFetching: false, refetch: () => undefined }),
   useScreenScanMode: () => ({ data: "picker" as const, isPending: false, isError: false }),
 }));
+vi.mock("../api/queries", async (original) => ({ ...(await original<typeof import("../api/queries")>()), useKeyless: () => false }));
 vi.mock("../dashpay/profileQueries", async (original) => ({
   ...(await original<typeof import("../dashpay/profileQueries")>()),
   useAvatar: () => null,
