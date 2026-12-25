@@ -93,6 +93,7 @@ for file in withdrawal credit_transfer shielded_pool; do
 done
 expect "another engine file does not" "crates=dw-engine fees=false" $engine/src/platform/dashpay.rs 's/x/y/'
 expect "a bound in platform_moves.rs does" "fees=true" "$moves" 's/(1, 2)/(1, 3)/'
+expect "a shield fee reserve in platform_moves.rs does" "fees=true" "$moves" 's/bound: (1, 2)/reserve: (1, 3)/'
 expect "its other code does not" "fees=false" "$moves" 's/fn label/fn name/'
 expect "nor does a comment about a bound" "fees=false" "$moves" 's/the band/a band/'
 expect "the fee-meter feature does" "fees=true" $engine/Cargo.toml 's/drive.full/drive/'

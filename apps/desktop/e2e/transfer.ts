@@ -898,8 +898,8 @@ export const TRANSFER_STATES: TransferState[] = [
       await page.getByTestId("transfer-continue").click();
       await view(page, "platformToShielded", "steps");
       // Taken less the fees is what arrives, exactly.
-      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10002 tDASH");
-      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00002 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-taken")).toHaveText("0.10006 tDASH");
+      await expect(page.getByTestId("platform-shield-quote-fee")).toHaveText("0.00006 tDASH");
       await expect(page.getByTestId("platform-shield-quote-receive")).toHaveText("0.10 tDASH");
       await expect(page.getByTestId("platform-shield-go")).toBeEnabled();
     },

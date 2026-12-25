@@ -16,7 +16,7 @@ version_only() { [[ $1 == apps/desktop/package.json ]] && ! grep -qvE '^[-+]  "v
 fee_lines() {
   case $1 in
     rust/crates/dw-engine/src/platform/platform_moves.rs)
-      grep -qE '(^|[^A-Za-z0-9_])(metered|bound|band|keep|metered_for|Limits)([^A-Za-z0-9_]|$)|_metered_bound|FEE_BAND' \
+      grep -qE '(^|[^A-Za-z0-9_])(metered|bound|band|keep|metered_for|Limits|reserve|shield_fee_reserve)([^A-Za-z0-9_]|$)|_metered_bound|FEE_BAND' \
         <<< "$(lines "$1" | grep -vE '^[-+][[:space:]]*//')" ;;
     rust/crates/dw-engine/Cargo.toml) grep -q 'fee-meter' <<< "$(lines "$1")" ;;
     *) return 1 ;;
