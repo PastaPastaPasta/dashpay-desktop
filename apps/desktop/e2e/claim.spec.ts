@@ -4,6 +4,7 @@ import { IDENTITY } from "../src/fixture/dashpay";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../src/fixture/vault";
 import { seriousAxeViolations } from "./axe";
+import { payFromDashWallet } from "./dashpay";
 import { armed, authorize, fixtureUrl, fontsReady, THEMES, trackPageErrors, type Theme } from "./helpers";
 
 // DP5-03: the invitation claim screen on the fixture backend. Both entries (welcome: the link
@@ -142,6 +143,29 @@ async function toContestedOffer(page: Page) {
   await page.getByTestId("registration-next").click();
 }
 
+test("a voted name paid by an invitation shows no fee, though the Dash wallet's was shown for the same name", async ({ page }) => {
+  await open(page, "invitation-contested");
+  await page.getByTestId("saved-links-later").click();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" }));
+  await page.getByTestId("join-create").click();
+  await payFromDashWallet(page);
+  await page.getByTestId("registration-name-field").fill("diana");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes). Fee: about 0.25 tDASH.");
+  await page.getByTestId("registration-back").click();
+  await page.getByTestId("registration-cancel").click();
+  await page.evaluate(() => {
+    const w = window.__dwFixture!.world;
+    const { id } = w.stash[0].info;
+    // A link opened again is kept under the next id.
+    w.invitations = { [id]: w.invitations![id], [(parseInt(id, 16) + 1).toString(16).padStart(32, "0")]: w.invitations![id] };
+    window.__dwFixture!.deliverLinks([{ kind: "invitation", linkId: id }]);
+  });
+  await page.getByTestId("claim-accept").click();
+  await page.getByTestId("registration-name-field").fill("diana");
+  await expect(page.getByTestId("registration-availability")).toHaveText("Needs a vote (1 hour 30 minutes).");
+  await expect(page.getByTestId("registration-availability")).not.toHaveAttribute("data-fee-room");
+});
+
 test("contested invitation offers an instant username by default and pays for both", async ({ page }) => {
   await open(page, "invitation-contested");
   await toContestedOffer(page);
@@ -159,6 +183,7 @@ test("contested invitation offers an instant username by default and pays for bo
 
   await expect(page.getByTestId("claim-paid")).toBeVisible();
   await expect(page.getByTestId("registration-confirm-instant")).toContainText("@diana2");
+  await expect(page.getByTestId("registration-confirm-contested")).toHaveText(/^Goes to a vote for .+\. If someone else gets it or it's blocked, the voting fee isn't returned\.$/);
   await expect(page.getByTestId("registration-pay")).toBeEnabled();
   await authorize(page, page.getByTestId("registration-pay"));
   const row = await lastRow(page);

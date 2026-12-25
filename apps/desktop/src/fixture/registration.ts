@@ -330,7 +330,8 @@ export function shieldedReadiness(
   };
 }
 
-function shieldedNameCost(label: string, temporaryLabel: string | null) {
+/** What the names take from a new identity: a voted one its contest fund too. */
+export function newNamesCost(label: string, temporaryLabel: string | null = null) {
   const { contested, credits } = costs(label, temporaryLabel);
   return { contested, credits: contested ? credits + CONTEST_FUND : credits };
 }
@@ -343,7 +344,7 @@ function shieldedDenomination(credits: bigint): bigint {
  * denomination, which pays the names too. */
 export function shieldedQuote(label: string, s: ShieldedWorld | null | undefined, temporaryLabel: string | null = null): RegistrationQuote {
   if (s?.quoteFails) throw fail("platform.unavailable", "the Shielded balance could not be read");
-  const { contested, credits } = shieldedNameCost(label, temporaryLabel);
+  const { contested, credits } = newNamesCost(label, temporaryLabel);
   const readiness = shieldedReadiness(s, shieldedDenomination(credits));
   const denomination = readiness.denomination === null ? 0n : BigInt(readiness.denomination);
   const held = denomination > CREATE_CREDITS ? denomination - CREATE_CREDITS : 0n;
@@ -404,14 +405,15 @@ const short = (needed: bigint, available: bigint) =>
   fail("platform.insufficient_credits", "insufficient credits", { kind: "credits", needed: String(needed), available: String(available) });
 
 /** input0.rs `plan` for `funding` with input 0 keeping `reserve`: the first funded address above
- * the reserve, then the later ones that hold at least an input's minimum. */
-function input0Plan(addresses: [string, bigint][], funding: bigint, reserve: bigint): PlanInput[] {
+ * the reserve, then the later ones that hold at least an input's minimum. A refusal says what the quote
+ * would: `funding` and the fee's `bound`. */
+function input0Plan(addresses: [string, bigint][], funding: bigint, reserve: bigint, bound: bigint): PlanInput[] {
   const funded = addresses.filter(([, c]) => c > 0n);
   const first = funded.findIndex(([, c]) => c > reserve);
   const usable = first < 0 ? [] : [funded[first], ...funded.slice(first + 1).filter(([, c]) => c >= MIN_INPUT)].slice(0, MAX_INPUTS);
   const held = usable.reduce((n, [, c]) => n + c, 0n);
   if (usable.length === 0 || funding > held - reserve) {
-    throw short(funding + reserve, usable.length === 0 ? funded.reduce((n, [, c]) => (c > n ? c : n), 0n) : held);
+    throw short(funding + bound, usable.length === 0 ? funded.reduce((n, [, c]) => (c > n ? c : n), 0n) : held);
   }
   const inputs: PlanInput[] = [];
   let left = funding;
@@ -437,7 +439,7 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
   const wanted = funding > MIN_IDENTITY_FUNDING ? funding : MIN_IDENTITY_FUNDING;
   const planned = (from: [string, bigint][], inputs: number) => {
     const reserve = FEE_BAND * registerFee(inputs);
-    const taken = input0Plan(from, wanted, reserve);
+    const taken = input0Plan(from, wanted, reserve, registerBound(inputs));
     return { taken, reserve };
   };
   // The grant covers the create's fee bound.
@@ -465,7 +467,7 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
     if (plan.taken.length < inputs) candidates = candidates.filter(([a]) => a >= plan.taken[0].address);
     const key = `${inputs}:${candidates.length}`;
     if (tried.has(key)) {
-      refusal = short(wanted + plan.reserve, ordered.reduce((n, [, c]) => n + c, 0n));
+      refusal = short(wanted + registerBound(inputs), ordered.reduce((n, [, c]) => n + c, 0n));
       break;
     }
     tried.add(key);
@@ -489,24 +491,24 @@ function registerPlan(addresses: PlatformWorld["addresses"], funding: bigint): P
 const creating = (r: RegistrationStatus) => r.fromPlatform && r.phase === "keysPrepared" && r.fundsCommitted;
 
 /** registration_platform.rs `register_quote`: the plan of a Platform-funded registration of
- * `label`, whose identity receives the name's credits, at least dpp's minimum, from one or more
+ * `label` and the temporary name beside it, whose identity receives the names' credits, at least dpp's minimum, from one or more
  * addresses. Refused while a move, or a registration's create, holds the addresses, and off on
  * mainnet (registration_platform.rs `FEATURE`). */
-function platformPlan(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
+function platformPlan(label: string, temporaryLabel: string | null, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): PlatformRegisterPlan {
   if (label) validLabel(label);
   if (mainnet) throw platformOff();
   if (p === null) throw fail("platform.feature_off", "platform", { kind: "feature", feature: "platform" });
   if (p.quoteFails) throw fail("platform.unavailable", "DAPI did not answer");
   const held = p.activity.find(isHeldOp)?.id ?? dp.registrations.find(creating)?.draft;
   if (held !== undefined) throw fail("credits.move_pending", "a move is pending", { kind: "artifact", artifact: held });
-  return registerPlan(p.addresses, costs(label).credits);
+  return registerPlan(p.addresses, newNamesCost(label, temporaryLabel).credits);
 }
 
 /** A Platform-funded quote: nothing in duffs; the grant is the debit (the funding and the fee's
  * cover), which pays the names too. */
-export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld): RegistrationQuote {
-  const plan = platformPlan(label, p, mainnet, dp);
-  const { contested, credits } = costs(label);
+export function platformQuote(label: string, p: PlatformWorld | null, mainnet: boolean, dp: DashPayWorld, temporaryLabel: string | null = null): RegistrationQuote {
+  const plan = platformPlan(label, temporaryLabel, p, mainnet, dp);
+  const { contested, credits } = newNamesCost(label, temporaryLabel);
   const debit = plan.funding + plan.reserve;
   return {
     contested,
@@ -526,7 +528,7 @@ export function platformQuote(label: string, p: PlatformWorld | null, mainnet: b
  * scenario's row without a stored plan, one input's. */
 function platformDebit(dp: DashPayWorld, row: RegistrationStatus) {
   const stored = dp.platformPlans?.[row.draft];
-  const { credits } = costs(row.label);
+  const { credits } = newNamesCost(row.label, row.temporaryLabel);
   const funding = stored?.funding ?? (credits > MIN_IDENTITY_FUNDING ? credits : MIN_IDENTITY_FUNDING);
   const reserve = stored?.reserve ?? registerBound(1);
   return { funding, reserve, debit: funding + reserve };
@@ -613,7 +615,7 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
     if (request.funding.kind === "shielded") return startFromShielded(ctx, walletId, request, grantId, request.funding.denomination);
     let plan: PlatformRegisterPlan | null = null;
     if (request.funding.kind === "platformAddresses") {
-      plan = platformPlan(request.label, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
+      plan = platformPlan(request.label, request.temporaryLabel, world.pending.platform, !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration), dp);
       // F4: the numbers the quote showed, or nothing is written.
       if (String(plan.funding) !== request.funding.fundingCredits || String(plan.reserve) !== request.funding.feeReserveCredits)
         throw fail("registration.quote_changed", "the quote changed");
@@ -894,11 +896,11 @@ export function registrationHandlers(d: RegistrationDeps): Handlers {
       if (row.fromPlatform && !isExperimentalEnabled(world.settings.ui, world.launch.network, EXP.platformRegistration)) throw platformOff();
       const at = PHASE_ORDER.indexOf(row.phase === "failed" ? row.failure!.phase : row.phase);
       let credits = row.identity ? 0n : row.fromPlatform ? platformDebit(d.dashpay(world, walletId), row).debit
-        : row.fromShielded ? shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
+        : row.fromShielded ? shieldedDenomination(newNamesCost(row.label, row.temporaryLabel).credits) : IDENTITY_CREDITS;
       // A Platform- or Shielded-funded identity still to be created pays its names out of its funding.
       if (!row.identity && (row.fromPlatform || row.fromShielded)) return { maxDuffs: 0, maxCredits: String(credits) };
       if (!row.identityOnly && at < PHASE_ORDER.indexOf("nameRegistered")) {
-        credits += row.fromPlatform ? NAME_CREDITS : registerNameCredits(row.label);
+        credits += registerNameCredits(row.label);
         if (row.temporaryLabel !== null) credits += registerNameCredits(row.temporaryLabel);
       }
       if (row.invitation?.inviter && at < PHASE_ORDER.indexOf("done")) credits += REQUEST_CREDITS;
@@ -1063,7 +1065,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         row.waiting = "network";
         break;
       }
-      const denomination = shieldedDenomination(shieldedNameCost(row.label, row.temporaryLabel).credits);
+      const denomination = shieldedDenomination(newNamesCost(row.label, row.temporaryLabel).credits);
       const outcome = dp.shieldedCreates?.shift() ?? "registered";
       // A named create's check spends nothing again.
       if (s && !row.fundsCommitted) {
@@ -1113,16 +1115,15 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
       }
       row.phase = "nameRequested";
       break;
-    case "nameRequested":
-      if (costs(row.label).contested) {
+    case "nameRequested": {
+      const contested = costs(row.label).contested;
+      const temp = contested ? row.temporaryLabel : null;
+      const paid = registerNameCredits(row.label) + (temp !== null && !dp.temporaryRefused ? registerNameCredits(temp) : 0n);
+      dp.identities = dp.identities.map((i) => (i.identity === row.identity ? { ...i, balance: String(BigInt(i.balance ?? "0") - paid) } : i));
+      ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
+      if (contested) {
         Object.assign(row, { phase: "contested", contestEndsAt: now + CONTEST_SECS });
-        const temp = row.temporaryLabel;
         if (temp !== null) row.temporaryNameOutcome = dp.temporaryRefused ? "name.taken" : "registered";
-        if (existing) {
-          const paid = registerNameCredits(row.label) + (temp !== null && !dp.temporaryRefused ? registerNameCredits(temp) : 0n);
-          dp.identities = dp.identities.map((i) => i.identity === row.identity ? { ...i, balance: String(BigInt(i.balance ?? "0") - paid) } : i);
-          ctx.emit({ kind: "platform", network, walletId, change: { domain: "identities" } });
-        }
         if (temp !== null && !dp.temporaryRefused && row.identity !== null) {
           dp.identities = dp.identities.map((i) => (i.identity === row.identity ? { ...i, names: [...i.names, temp], mainName: existing ? (i.mainName ?? temp) : temp } : i));
           rememberRegisteredName(dp, row.identity, temp);
@@ -1134,6 +1135,7 @@ export function advance(ctx: Ctx, walletId: string, draft: string, d: Pick<Regis
         ctx.emit({ kind: "platform", network, walletId, change: { domain: "names" } });
       }
       break;
+    }
     case "nameRegistered":
     case "contested":
     case "profileCreated":
