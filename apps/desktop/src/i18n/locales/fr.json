@@ -1370,6 +1370,7 @@
   "dashpay.failure.refundedPlatform": "Impossible de créer le nom d’utilisateur. Des frais et une pénalité ont été prélevés sur votre solde Platform ; le reste est intact.",
   "dashpay.failure.refundedShielded": "Impossible d’inscrire le nom d’utilisateur. Une partie du paiement a été conservée à titre de pénalité et le reste a été versé sur votre solde Platform.",
   "dashpay.failure.registeredElsewhere": "Un autre appareil avec votre phrase de récupération a été le premier à créer votre identité DashPay avec les mêmes fonds blindés. Vous n’avez payé qu’une fois.",
+  "dashpay.failure.registeredElsewhereMissing": "Un autre appareil avec votre phrase de récupération a été le premier à créer votre identité DashPay avec les mêmes fonds blindés. Vous n’avez payé qu’une fois. DashPay Desktop ne trouve pas encore cette identité. Recherchez-la à nouveau plus tard ou, pour l’instant, utilisez DashPay sur l’autre appareil.",
   "dashpay.failure.shieldedNotReady": "Votre solde blindé ne peut pas payer pour le moment. Rien n’a été dépensé. Réessayez dans un instant.",
   "dashpay.failure.shieldedRefused": "Le paiement depuis votre solde blindé n’a pas abouti : rien n’a donc été dépensé. Vous pouvez réessayer.",
   "dashpay.failure.stoppedWith": "Arrêt avec le code {code}.",

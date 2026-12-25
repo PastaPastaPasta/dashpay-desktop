@@ -1370,6 +1370,7 @@
   "dashpay.failure.refundedPlatform": "Nie udało się utworzyć nazwy użytkownika. Z salda Platform pobrano opłatę i karę; reszta pozostaje nietknięta.",
   "dashpay.failure.refundedShielded": "Nie udało się zarejestrować nazwy użytkownika. Część płatności zatrzymano jako karę, a resztę przekazano na Twoje saldo Platform.",
   "dashpay.failure.registeredElsewhere": "Inne urządzenie z Twoją frazą odzyskiwania jako pierwsze utworzyło Twoją tożsamość DashPay za te same środki osłonięte. Płatność była tylko jedna.",
+  "dashpay.failure.registeredElsewhereMissing": "Inne urządzenie z Twoją frazą odzyskiwania jako pierwsze utworzyło Twoją tożsamość DashPay za te same środki osłonięte. Płatność była tylko jedna. DashPay Desktop nie może jeszcze znaleźć tej tożsamości. Poszukaj jej ponownie później lub na razie korzystaj z DashPay na tamtym urządzeniu.",
   "dashpay.failure.shieldedNotReady": "Z salda osłoniętego nie można teraz zapłacić. Nic nie wydano. Spróbuj ponownie za chwilę.",
   "dashpay.failure.shieldedRefused": "Płatność z salda osłoniętego nie przeszła, więc nic nie wydano. Możesz spróbować ponownie.",
   "dashpay.failure.stoppedWith": "Zatrzymano z kodem {code}.",

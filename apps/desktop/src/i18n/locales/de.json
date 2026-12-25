@@ -1370,6 +1370,7 @@
   "dashpay.failure.refundedPlatform": "Der Benutzername konnte nicht erstellt werden. Eine Gebühr und eine Strafe wurden von deinem Platform-Guthaben abgezogen; der Rest ist unberührt.",
   "dashpay.failure.refundedShielded": "Der Benutzername konnte nicht registriert werden. Ein Teil der Zahlung wurde als Strafe einbehalten, der Rest ging in dein Platform-Guthaben.",
   "dashpay.failure.registeredElsewhere": "Ein anderes Gerät mit deiner Wiederherstellungsphrase hat schon vorher mit demselben abgeschirmten Guthaben deine DashPay-Identität erstellt. Du hast nur einmal bezahlt.",
+  "dashpay.failure.registeredElsewhereMissing": "Ein anderes Gerät mit deiner Wiederherstellungsphrase hat schon vorher mit demselben abgeschirmten Guthaben deine DashPay-Identität erstellt. Du hast nur einmal bezahlt. DashPay Desktop kann diese Identität noch nicht finden. Suche später erneut danach oder nutze DashPay vorerst auf dem anderen Gerät.",
   "dashpay.failure.shieldedNotReady": "Mit deinem abgeschirmten Guthaben kann gerade nicht bezahlt werden. Es wurde nichts ausgegeben. Versuche es gleich noch einmal.",
   "dashpay.failure.shieldedRefused": "Die Zahlung aus deinem abgeschirmten Guthaben ist nicht durchgegangen, es wurde also nichts ausgegeben. Du kannst es erneut versuchen.",
   "dashpay.failure.stoppedWith": "Abgebrochen mit {code}.",
