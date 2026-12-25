@@ -845,7 +845,7 @@ export type CoinJoinUnavailable = { "kind": "disabled" } | { "kind": "watchOnly"
  */
 export type CoinSelectionSummary = {
 /**
- * Selected coins that are still unspent and selectable.
+ * Selected coins that count: all but the `unavailable` ones.
  */
 quantity: number, amount: number, bytes: number, fee: number,
 /**
@@ -865,7 +865,9 @@ insufficientFunds: boolean,
  */
 refusal: SummaryRefusal | null, feeTolerancePerInput: number,
 /**
- * Selected coins that are spent or gone (QT-074).
+ * Selected coins that are spent or gone (QT-074), and for a payment those
+ * it refuses now: locked, reserved, immature, or a CoinJoin account's.
+ * Those can become available again.
  */
 unavailable: Array<OutPoint>, };
 
@@ -5258,7 +5260,7 @@ export type ShieldRepairBlocked = { reason: ShieldRepairBlockedReason,
  */
 retryLater: boolean, };
 
-export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
+export type ShieldRepairBlockedReason = "notReady" | "spendUnsettled" | "ownLockUnfinalized" | "ownLockUnconfirmed" | "coinsChecked" | "lockInputsSpent" | "coinsUncounted" | "unattributedLock" | "noKnownLock" | "coinsHeld" | "mixing" | "noCoins" | "other";
 
 /**
  * Repair's payment of every coin of a stuck move back to the wallet.
@@ -5812,7 +5814,7 @@ hint: StoreHint | null, };
  * Why Repair refused a stuck funding step (E0-04 §6.5; the engine's
  * `StuckFundingRefusal`). Txids are display hex.
  */
-export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
+export type StuckFundingRefusalName = { "kind": "rowsUnknown" } | { "kind": "notStuck", status: DispatchStateName | null, } | { "kind": "noMarker" } | { "kind": "callRunning" } | { "kind": "journalUnavailable" } | { "kind": "spendUnsettled", txid: string, } | { "kind": "lockInputsSpent", txid: string, } | { "kind": "lockCoinsUncounted", txid: string, } | { "kind": "lockAbandoned", txid: string, } | { "kind": "missesSignedLock", txid: string, } | { "kind": "unattributedLock", txid: string, } | { "kind": "noKnownLock" };
 
 /**
  * A move into Shielded (a shield or a move of mixed coins) or an "Add

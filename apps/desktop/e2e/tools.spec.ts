@@ -232,6 +232,15 @@ test.describe("Repair", () => {
     await expect(row.getByRole("button")).toBeDisabled();
   });
 
+  test("a stopped move whose coins the wallet doesn't count yet names the restart, not that they are spent", async ({ page }) => {
+    await open(page, "coinjoin-move");
+    await page.evaluate(() => void (window.__dwFixture!.world.pending.platform!.fundUnknown = "uncounted"));
+    await tools(page, "repair");
+    const row = page.getByTestId("repair-stuck-paddr/0/funding");
+    await expect(row).toContainText("Repair can't send these coins back yet: The wallet doesn't count one or more of them yet. Restart DashPay Desktop so that it does. Check again later.");
+    await expect(row.getByRole("button")).toBeDisabled();
+  });
+
   test("DP109_D10: Finish transfers resumes stranded asset locks under a platformOp grant and reports them", async ({ page }) => {
     await open(page, "tools-stuck-funding");
     await tools(page, "repair");
@@ -611,6 +620,18 @@ test.describe("Coin Selection", () => {
     await tools(page, "coinSelection");
     await expect(page.getByTestId("coins-mode-tree")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("coin-summary")).toContainText("Quantity4");
+  });
+
+  // The summary asks what a payment takes only once there is one: the payment refuses CoinJoin's coins.
+  test("a chosen CoinJoin coin stays chosen and counts", async ({ page }) => {
+    await open(page, "tools-coinjoin");
+    await tools(page, "coinSelection");
+    await page.getByTestId("coins-coinjoin").click();
+    const mixed = page.getByTestId("coin-table").locator("tbody tr").filter({ hasText: "Mixing rounds" }).first();
+    await mixed.locator("input").check();
+    await expect(page.getByTestId("coin-summary")).toContainText("Quantity1");
+    await expect(mixed.locator("input")).toBeChecked();
+    await expect(page.getByTestId("coins-unselected")).toHaveCount(0);
   });
 
   test("QT070: lock and unlock from a row's menu and with Toggle lock state; copy the outpoint", async ({ page }) => {

@@ -87,8 +87,8 @@ account. Do (a) to (c) before the candidate's tag; (d) is the cut itself. The re
 
 In the same Settings visit (section 1 lists it too): open the `release` environment (**Settings ▸ Environments ▸
 release**). Neither workflow reads `TAURI_SIGNING_PRIVATE_KEY` or `TAURI_SIGNING_PRIVATE_KEY_PASSWORD`. If either
-secret is listed, delete it: a key that can sign updates for 0.3.x should not stay in GitHub. If you are not a
-required reviewer there, add yourself. The candidate doesn't wait on this.
+secret is listed, delete it: a key that can sign updates for 0.3.x should not stay in GitHub. The environment has
+no required reviewer. The candidate doesn't wait on this.
 
 The release signer signs a release candidate `vX.Y.Z-rc.N` on their own Mac, the same way as a stable release
 ([`SIGNING.md`](SIGNING.md), the Dash Core detached-signatures model). CI builds and attests the unsigned files. The
@@ -160,7 +160,7 @@ lands by pull request before the tag.
 Once, in GitHub (the signer, with admin rights on the repository):
 
 - [ ] Environment `release` (Settings ▸ Environments): **zero secrets**, deployment rule limited to tags `v*` (this
-      covers `-rc.N`), the signer as required reviewer. If `TAURI_SIGNING_*`, `APPLE_*`, `AZURE_*` or `RELEASE_PGP_*`
+      covers `-rc.N`), no required reviewer. If `TAURI_SIGNING_*`, `APPLE_*`, `AZURE_*` or `RELEASE_PGP_*`
       secrets are still there from before #780, delete them ([`SIGNING.md`](SIGNING.md) item 6). Neither workflow
       reads them.
 - [ ] Opt candidates in: `gh variable set DW_SIGN_RC --body 1 --repo dashpay/dashpay-desktop`. Check it
@@ -478,7 +478,7 @@ only the commit's hash.
 
 ## 6. Publish: verify, attach, attest (`release-publish-signed.yml`)
 
-Credential: `gh` login with Actions write on the repository, and approval of the `release` environment.
+Credential: `gh` login with Actions write on the repository. The `release` environment asks for no approval.
 
 Stage the signed `.dmg` in a draft release, which the workflow downloads and deletes only after a successful publish:
 
@@ -496,7 +496,7 @@ sleep 15; gh run list --repo "$REPO" --workflow release-publish-signed.yml --eve
 gh run watch "<the newest run's ID from the list above>" --repo "$REPO" --exit-status
 ```
 
-Approve the `release` environment when GitHub asks. A green rehearsal ends with the notice
+A green rehearsal ends with the notice
 `dry_run=true on v1.0.0-rc.1 (…): all unsigned-input attestations, detached signatures, pinned identities, …
 succeeded`. Its log shows `release-attach: all 7 final release files match SHA256SUMS` and
 `release-attach: verified PGP signature SHA256SUMS.asc (GOODSIG + pinned primary key …)`.

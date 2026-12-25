@@ -324,6 +324,12 @@ impl WalletCoin {
         self.utxo.is_spendable(height) && !self.user_locked && !self.reserved
     }
 
+    /// Whether a payment takes the coin when it is picked by hand, but for
+    /// Repair's exemptions ([`Self::self_spend_selectable`]).
+    pub(crate) fn payment_may_choose(&self, height: u32) -> bool {
+        self.send_account && self.chosen_selectable(height)
+    }
+
     /// Eligible for Repair's self-spend when the draft exempts it (E0-04
     /// §6.5): as when picked by hand, except that a tracked asset lock's
     /// reservation does not hold it back.

@@ -513,7 +513,7 @@ export function Pay({
     : null;
 
   const discreet = useUi((s) => s.discreet);
-  const availableRead = useAvailableRead(walletId, advanced, sheets.held);
+  const availableRead = useAvailableRead(walletId, advanced, sheets.held, address?.route === "shielded");
   const available = availableRead.duffs;
   const pools = usePoolBalances(walletId);
   const walletBalanceRead = useBalance(walletId);
@@ -607,11 +607,13 @@ export function Pay({
     if (!found || !payable || !shieldedRead || tip) return;
     const duffsOf = (r: PoolReading) => (typeof r === "number" ? r : r === "loading" ? undefined : 0);
     const kind = startKind(payable, {
-      core: coreRowFigure === undefined || !mixedRead ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
+      // Coins the user chose pay it, whatever they hold now: their figure decides nothing, so nothing waits for it.
+      core: advanced.coins === "selected" ? 1 : coreRowFigure === undefined || !mixedRead ? (walletBalanceRead.isError ? 0 : undefined) : coreRowFigure + (mixedAvailable ?? 0),
       // A Shielded balance still being scanned cannot pay yet: the start does not wait for it.
       shielded: spendsOff || typeof pools.shielded !== "number" ? 0 : pools.shielded,
       platform: duffsOf(pools.platform),
-    });
+      // Mixed can be the form's own pick, so it moves no payment to another address than their balances decide.
+    }, advanced.coins === "selected" ? "core" : null);
     if (!kind) return;
     // The address the form paid is gone: what was filled for it does not carry to another kind of payment.
     if (userKind?.identity === found.identity) {
@@ -1052,7 +1054,7 @@ export function Pay({
           {platformPay ? null : shieldedActive ? (
             <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} max={shielded.max} error={shielded.maxError} line={amountLine} noticeId="pay-amount-notice" />
           ) : balance.active || routed || moveFirst ? <BalanceAmount shown={shown} amount={amount} inputRef={bindAmountField} line={amountLine} noticeId="pay-amount-notice" /> : (
-            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
+            <AmountFields shown={shown} amount={amount} max={max} error={fieldError("amount")} available={advanced.coins === "selected" && available === 0 ? undefined : plainOffer(available, advanced.coins, core?.core, coinjoin?.state)} pending={advanced.coins === "any" ? pendingCore : 0} coins={advanced.coins} subtractFee={subtractFee} onSubtractFee={setSubtractFee} inputRef={bindAmountField} dock={address !== null && !scanReview && amount.text === ""} maxOn={maxOn} line={amountLine} noticeId="pay-amount-notice" />
           )}
           {(coreForm || routeSource === "core") && !balance.active && rescanHeld && <RescanHoldAction text={(fieldError("amount") ?? max.error) === null} />}
         </section>

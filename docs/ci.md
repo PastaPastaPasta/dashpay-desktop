@@ -13,6 +13,7 @@ failure issues (`issues: write`: the nightly's `report`, `main-result.yml` and `
 | [`ui.yml`](../.github/workflows/ui.yml) | pull requests: opened, pushed, reopened, marked ready for review | the Chromium UI tests when the changed files need them, never on a draft (see "Drafts") |
 | [`base-change.yml`](../.github/workflows/base-change.yml) | a pull request's base branch changes | blocks the merge until a push tests the new base (see "Changing the base branch") |
 | [`nightly.yml`](../.github/workflows/nightly.yml) | 05:17 UTC daily (default branch only), manual | T1 regtest suites; MG-04b/mix-shield/invite-create release checks; the Platform fee bounds (#2687); fuzzing (H-02); kill -9 matrix (H-03) and the shielded prover warm-up; Playwright WebKit + visual baselines + fixture guard negative control; 3-OS deep links; macOS and Windows engine suites |
+| [`linux-smoke.yml`](../.github/workflows/linux-smoke.yml), [`macos-qa.yml`](../.github/workflows/macos-qa.yml), [`rc-smoke.yml`](../.github/workflows/rc-smoke.yml) | manual, or `ci/release/ship.sh` | the app of a published release, installed and driven on testnet on Linux, macOS and Windows; a version becomes Latest only when all three passed ([`STABLE-SIGNING.md`](release/STABLE-SIGNING.md)) |
 | [`main-result.yml`](../.github/workflows/main-result.yml) | a `ci.yml` or `release.yml` run on `main` finishing | opens, updates or closes the red-main issue (see "A red main is a stop") |
 | [`release.yml`](../.github/workflows/release.yml) | release tags `v*`, 02:47 UTC daily, manual; path-gated `script-tests` on pull requests | unsigned/signed desktop and mobile release bundles, SBOMs, SHA256SUMS, and release script tests |
 | [`phone-ui.yml`](../.github/workflows/phone-ui.yml) | called by `ci.yml` (`main` and dispatches) and `nightly.yml`; manual | the phone layout's Playwright suite, in shards (see "The phone app") |
@@ -74,6 +75,8 @@ organization variable `DASH_LIGHT_RUNNER`, with `ubuntu-24.04` as the default.
   overrides the organization's; delete it to return to the pool). Jobs already queued for the pool must be cancelled
   and run again.
 - A fork's pull request always takes the hosted runner: the expression checks the head repository.
+- `linux-smoke.yml` runs on `ubuntu-24.04`, or on the runner that the repository variable `DW_LINUX_SMOKE_RUNNER` names
+  (`dash-x64-build` is our pool of single-use VMs). It is only dispatched, and no secret is in its reach.
 - Every job of the release, signing and publishing workflows, and every job in an environment, with a secret (the admin
   half of `settings-drift.yml`) or with a release write permission, names its GitHub-hosted runner literally.
 - `ci/github/workflow-lint.py` (rule 6) accepts only a known hosted label, a literal matrix map of them, a variable

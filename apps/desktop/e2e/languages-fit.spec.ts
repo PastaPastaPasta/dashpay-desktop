@@ -13,7 +13,7 @@ import { STATES as SWEPT, type State } from "./sweepStates";
 import { TREZOR_STATES } from "./trezorStates";
 
 /** Tools ▸ Repair with an "Add from Dash wallet" whose own payment is recorded and in no block, or stopped. */
-const stuckAdd = (state: "recorded" | "stopped", then?: (page: Page) => Promise<void>): State => ({
+const stuckAdd = (state: "recorded" | "stopped" | "uncounted", then?: (page: Page) => Promise<void>): State => ({
   scenario: "coinjoin-move",
   go: async (page) => {
     await page.evaluate((s) => void (window.__dwFixture!.world.pending.platform!.fundUnknown = s), state);
@@ -49,6 +49,7 @@ const STATES: Record<string, State> = {
   "repair-own-payment": stuckAdd("recorded"),
   "sheet-stop-payment": stuckAdd("recorded", async (page) => (await page.getByTestId("repair-resolve-paddr/0/funding").click(), await page.getByTestId("repair-confirm").waitFor())),
   "repair-payment-stopped": stuckAdd("stopped"),
+  "repair-coins-uncounted": stuckAdd("uncounted"),
   "sheet-swap-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await navigate(page, "swap"), await page.getByTestId("dex-start-buy").click(), await page.getByTestId("swap-services").waitFor()) },
   "sheet-gift-services": { scenario: "funded", extra: "&network=mainnet&services=ask", go: async (page) => (await page.getByTestId("sidebar-explore").click(), await page.getByTestId("gift-services").waitFor()) },
   // The status bar's title, DashPay's card and each reason in Sync progress.

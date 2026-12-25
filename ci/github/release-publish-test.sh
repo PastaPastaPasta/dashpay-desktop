@@ -3612,6 +3612,16 @@ check "release-sign-stable.yml: main only, one keyed job, everything verified be
 if [[ $stable_rc -ne 0 ]]; then cat "$work/sign-stable.out" >&2; fi
 check "stable-gate.sh: its own tests pass" '"$here/../release/stable-gate-test.sh" > "$work/gate-test.out" 2>&1 || { cat "$work/gate-test.out" >&2; false; }'
 check "from the signed files to Latest and back: promotion-test.sh passes" '"$here/../release/promotion-test.sh" > "$work/promotion-test.out" 2>&1 || { cat "$work/promotion-test.out" >&2; false; }'
+check "ship.sh: its own tests pass" '"$here/../release/ship-test.sh" > "$work/ship-test.out" 2>&1 || { cat "$work/ship-test.out" >&2; false; }'
+cat > "$work/flaky" <<'SH'
+#!/usr/bin/env bash
+echo x >> "$1"; [[ $(wc -l < "$1") -ge $2 ]] || exit 7
+SH
+chmod +x "$work/flaky"
+check "retry.sh: a second attempt that works is a success, and the command is not run again" \
+  'DW_RETRY_SECONDS=0 "$here/retry.sh" 3 "$work/flaky" "$work/tries-a" 2 2> /dev/null && [[ $(wc -l < "$work/tries-a") -eq 2 ]]'
+check "retry.sh: gives up after N attempts, with the exit code of the last" \
+  'rrc=0; DW_RETRY_SECONDS=0 "$here/retry.sh" 3 "$work/flaky" "$work/tries-b" 9 2> /dev/null || rrc=$?; [[ $rrc -eq 7 && $(wc -l < "$work/tries-b") -eq 3 ]]'
 check "release-publish-signed.yml: signatures of a signing run are published under test, never through the route to Latest" \
   '[[ $(grep -cF "DW_UNDER_TEST: \${{ inputs.sign_run_id && '"'1' || ''"' }}" "$here/../../.github/workflows/release-publish-signed.yml") -eq 2 ]] && grep -qF "Sign \$TAG at \$TAG_SHA for a pre-release, build \$BUILD_RUN, Windows signature " "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "inputs.route == '"'prerelease' && format(' at {0} for a pre-release, build {1}, Windows signature {2}', inputs.tag_sha, inputs.release_run_id, inputs.windows_sig_ref)"'" "$here/../../.github/workflows/release-sign-stable.yml"'
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
