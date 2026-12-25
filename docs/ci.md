@@ -728,6 +728,15 @@ as `release-v<version>`.
 `ci/github/release-version.sh` names the files: the tag's version for a tag (a plain `vX.Y.Z` must equal
 `tauri.conf.json`), else `<version>-dev.<run>.g<short sha>`.
 
+**The daily candidate.** `ci/release/cut-candidate.sh` tags it (what it picks and when it doesn't:
+the script's header; tests: `cut-candidate-test.sh`, in `script-tests`). It does not run in Actions: only an account in the
+bypass list of the ruleset `release-tags` may create a `v*` tag, a tag pushed with a workflow's `GITHUB_TOKEN` starts no run,
+and GitHub starts scheduled runs hours late. The systemd user timer `dashpay-daily-candidate` on the maintainer's build box runs it every hour from
+`main` in a clone of its own, and most runs find that the day's candidate exists. By hand, in a full clone:
+`ci/release/cut-candidate.sh --dry-run`. To pause it, stop the timer. Nothing on GitHub says when
+that machine is off or signed out; `journalctl --user -u dashpay-daily-candidate` there does. The tag's run makes the 02:47 UTC build defer
+(below), so a day has one set of release builds, not two; without a candidate that build still tests the packaging.
+
 **Triggers and publishing (DEC-1058).** The workflow runs on tags `v*` (no longer on pushes to `main`; the
 `main`-push publishing path below stays in the script but is historical), on pull requests that touch the release paths,
 on its schedule and on `workflow_dispatch`; all but pull requests build and upload CI artifacts with `contents: read`. Only the `publish` job
