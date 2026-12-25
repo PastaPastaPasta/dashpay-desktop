@@ -1258,7 +1258,7 @@ fn a_stopped_payments_uncounted_coin_is_not_called_spent() {
     db.execute_batch("ALTER TABLE core_block_spends RENAME TO away")
         .unwrap();
     session.hub.final_spends.lock().unwrap().clear();
-    assert_eq!(listed(), StuckFundingRefusal::LockInputsSpent(lock.txid()));
+    assert_eq!(listed(), StuckFundingRefusal::RowsUnknown);
     db.execute_batch("ALTER TABLE away RENAME TO core_block_spends")
         .unwrap();
     assert_eq!(listed(), uncounted);
@@ -1650,6 +1650,13 @@ fn a_spend_stored_at_the_same_tip_is_seen() {
     chain_lock(&engine, &session, id, block.0, block.1);
     let look = || engine.block_on(finally_spent(&session, id, &[a]));
     assert!(look().is_empty());
+    // Above the ChainLock it is not final, and nothing says it is not spent.
+    let next = (TIP + 1, dashcore::BlockHash::from_byte_array([2; 32]));
+    note_spend(&session, id, a, next, foreign().txid());
+    assert!(look().is_empty());
+    let reads = store_reads(&session);
+    assert!(!told(&engine, &session, id, &[a]));
+    assert_eq!(store_reads(&session), reads, "read again for it");
     note_spend(&session, id, a, block, foreign().txid());
     assert_eq!(look(), [a]);
 }

@@ -242,7 +242,7 @@ impl NetworkSession {
     /// (`remove_tracked_asset_locks_for_swept`). It no longer holds a stopped
     /// one, or one of an earlier run, and would keep the lock, which refuses
     /// the next, for good.
-    async fn drop_overtaken_locks(&self, wallet: WalletId) -> Result<(), EngineError> {
+    pub(crate) async fn drop_overtaken_locks(&self, wallet: WalletId) -> Result<(), EngineError> {
         let unproved = |l: &TrackedAssetLock| {
             l.proof.is_none()
                 && matches!(

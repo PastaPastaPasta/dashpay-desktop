@@ -7,7 +7,23 @@ use platform_wallet::AssetLockFundingType;
 
 use super::*;
 
-const STEP: &str = "paddr/0/funding";
+/// A kind of move: its step, flow and funding type.
+type Kind = (&'static str, FlowKind, AssetLockFundingType);
+const ADD: Kind = (
+    "paddr/0/funding",
+    FlowKind::PlatformAddressFund,
+    AssetLockFundingType::AssetLockAddressTopUp,
+);
+const SHIELD: Kind = (
+    "shield/0/funding",
+    FlowKind::Shield,
+    AssetLockFundingType::AssetLockShieldedAddressTopUp,
+);
+const TOP_UP: Kind = (
+    "topup/0-0/funding",
+    FlowKind::TopUp,
+    AssetLockFundingType::IdentityTopUp,
+);
 
 struct Move {
     _dir: Option<tempfile::TempDir>,
@@ -17,6 +33,7 @@ struct Move {
     paid: Transaction,
     funded: dashcore::BlockHash,
     lock: Transaction,
+    step: &'static str,
     a: OutPoint,
     b: OutPoint,
     /// The last block the wallet scanned.
@@ -24,11 +41,11 @@ struct Move {
 }
 
 impl Move {
-    /// Its payment of `a` and `b` is recorded, `row`: with its lock tracked for
-    /// `funding_type`. Started again since.
-    fn new(row: bool, funding_type: AssetLockFundingType) -> Self {
+    /// Its payment of `a` and `b` is recorded, `row`: with its lock tracked.
+    /// Started again since.
+    fn new(row: bool, kind: Kind) -> Self {
         let (dir, engine, session, id, paid) = wallet_funded_unmined();
-        let mut made = Self::of(engine, session, (id, paid), row, funding_type);
+        let mut made = Self::of(engine, session, (id, paid), row, kind);
         made._dir = Some(dir);
         made
     }
@@ -39,18 +56,17 @@ impl Move {
         session: Arc<NetworkSession>,
         (id, paid): (WalletId, Transaction),
         row: bool,
-        funding_type: AssetLockFundingType,
+        kind: Kind,
     ) -> Self {
         let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
         let funded = final_at_tip(&engine, &session, id, vec![paid.clone()]).1;
         let session = reopened(&engine, session);
-        let built = AssetLockFundingType::AssetLockAddressTopUp;
-        let lock = asset_lock(&engine, &session, id, &[a, b], built);
+        let (step, _, funding_type) = kind;
+        let lock = asset_lock(&engine, &session, id, &[a, b], ADD.2);
         mempool(&engine, &session, id, &lock);
         wait_stored(&session, id, &[lock.txid()]);
-        if funding_type == built {
-            let call = (STEP, FlowKind::PlatformAddressFund, built);
-            signed_by(&engine, &session, id, &lock, call);
+        if !step.is_empty() {
+            signed_by(&engine, &session, id, &lock, kind);
         }
         if row {
             track(&engine, &session, id, &lock, funding_type);
@@ -63,6 +79,7 @@ impl Move {
             paid,
             funded,
             lock,
+            step,
             a,
             b,
             tip: TIP.into(),
@@ -132,7 +149,7 @@ impl Move {
     }
 
     fn status(&self) -> Option<DispatchState> {
-        status(&self.session, self.id, STEP)
+        status(&self.session, self.id, self.step)
     }
 
     fn spendable(&self, coin: OutPoint) -> bool {
@@ -150,16 +167,22 @@ fn reopened(engine: &Engine, session: Arc<NetworkSession>) -> Arc<NetworkSession
     session
 }
 
-const ADD: AssetLockFundingType = AssetLockFundingType::AssetLockAddressTopUp;
-
 /// Once the other payment is ChainLocked the move ends, its payment is given up
 /// and its other coin comes back with nothing asked of the user, whether its
 /// lock is tracked or not, after two starts in a row, and with one between the
 /// giving up and the rescan.
 #[test]
 fn it_ends_and_brings_its_other_coin_back() {
-    for (row, starts) in [(true, 0), (false, 0), (true, 1), (true, 2)] {
-        let mut m = Move::new(row, ADD);
+    let rows = [
+        (true, 0, ADD),
+        (false, 0, ADD),
+        (true, 1, ADD),
+        (true, 2, ADD),
+        (true, 0, SHIELD),
+        (true, 0, TOP_UP),
+    ];
+    for (row, starts, kind) in rows {
+        let mut m = Move::new(row, kind);
         if starts > 0 {
             m = m.started_again();
         }
@@ -180,7 +203,7 @@ fn it_ends_and_brings_its_other_coin_back() {
         assert!(!m.spendable(m.b));
         m.chain_lock(at);
         m.look();
-        assert_eq!(m.state(), (false, true), "{row} {starts}");
+        assert_eq!(m.state(), (false, true), "{row} {starts} {}", m.step);
         assert_eq!(m.status(), Some(DispatchState::NotSent));
         if starts > 1 {
             m = m.started_again();
@@ -276,7 +299,7 @@ fn a_registration_or_an_invitation_keeps_its_lock() {
         AssetLockFundingType::IdentityRegistration,
         AssetLockFundingType::IdentityInvitation,
     ] {
-        let m = Move::new(true, funding_type);
+        let m = Move::new(true, ("", FlowKind::Registration, funding_type));
         let at = m.mined(TIP + 1, vec![m.rival(m.a)]);
         m.headers(&[at]);
         m.chain_lock(at);
@@ -292,7 +315,7 @@ fn a_registration_or_an_invitation_keeps_its_lock() {
 fn it_waits_for_the_start_that_counts_its_other_coin() {
     let (_dir, engine, session, id, paid) = wallet_funded_unmined();
     let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
-    let lock = asset_lock(&engine, &session, id, &[a, b], ADD);
+    let lock = asset_lock(&engine, &session, id, &[a, b], ADD.2);
     mempool(&engine, &session, id, &lock);
     wait_stored(&session, id, &[lock.txid()]);
     let session = super::super::reopen(&engine, session);
@@ -314,22 +337,7 @@ fn it_waits_for_the_start_that_counts_its_other_coin() {
     mined(&engine, &session, id, block.0, txs.clone());
     wait_spend_stored(&session, id, a);
     chain_lock(&engine, &session, id, block.0, block.1);
-    // As where a claim kept the coin out of the balance.
-    let s = Arc::clone(&session);
-    let uncounted = session.on_runtime(async move {
-        let w = s.wallet(&id).await?;
-        for account in w
-            .state_mut()
-            .await
-            .core_wallet
-            .accounts
-            .all_funding_accounts_mut()
-        {
-            account.utxos.remove(&b);
-        }
-        Ok(())
-    });
-    engine.block_on(uncounted).unwrap();
+    uncount(&engine, &session, id, b);
     let given_up = |session: &Arc<NetworkSession>, tip: u32| {
         settle_at_tip(&engine, session, id, tip);
         engine.block_on(session.settle_every_unsent());
@@ -352,6 +360,65 @@ fn it_waits_for_the_start_that_counts_its_other_coin() {
     );
     assert!(spendable(&engine, &session, id, b), "B is missing");
     assert!(!spendable(&engine, &session, id, a), "A was spent");
+}
+
+/// So it does while such a coin was spent by a payment built on its change, which
+/// goes with it.
+#[test]
+fn it_waits_for_the_other_coin_of_what_is_built_on_its_change() {
+    let m = Move::new(false, ADD);
+    let to = fresh_address(&m.engine, &m.session, m.id);
+    let late = super::super::own_spend_disk_tests::funding(8, std::slice::from_ref(&to), COIN);
+    mempool(&m.engine, &m.session, m.id, &late);
+    super::super::instant_lock(&m.engine, &m.session, m.id, &late);
+    let own = own_scripts(&m.engine, &m.session, m.id);
+    let change = (m.lock.output.iter()).position(|o| own.contains(&o.script_pubkey));
+    let change = change.unwrap();
+    let from = &m.lock.output[change].script_pubkey;
+    let from = dashcore::Address::from_script(from, dashcore::Network::Regtest).unwrap();
+    let change = OutPoint::new(m.lock.txid(), change as u32);
+    let c = OutPoint::new(late.txid(), 0);
+    let child = Transaction {
+        input: [change, c]
+            .map(|previous_output| dashcore::TxIn {
+                previous_output,
+                ..Default::default()
+            })
+            .to_vec(),
+        ..foreign()
+    };
+    let owners = [from, to];
+    let child = super::super::signed_by_wallet_each(&m.engine, &m.session, m.id, &owners, child);
+    mempool(&m.engine, &m.session, m.id, &child);
+    wait_stored(&m.session, m.id, &[child.txid()]);
+    let m = m.started_again();
+    let txs = vec![late, m.rival(m.a)];
+    let at = m.mined(TIP + 1, txs.clone());
+    m.headers(&[at]);
+    m.chain_lock(at);
+    uncount(&m.engine, &m.session, m.id, c);
+    m.look();
+    assert_eq!(m.state(), (false, false));
+    let m = m.started_again();
+    m.headers(&[at]);
+    m.look();
+    assert_eq!(m.state(), (false, true));
+    m.scanned_again(vec![txs]);
+    assert!(m.spendable(c) && m.spendable(m.b));
+}
+
+/// Takes `coin` out of the balance, as a claim restored at the start would.
+fn uncount(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId, coin: OutPoint) {
+    let s = Arc::clone(session);
+    let uncounted = session.on_runtime(async move {
+        let w = s.wallet(&id).await?;
+        let mut state = w.state_mut().await;
+        for account in state.core_wallet.accounts.all_funding_accounts_mut() {
+            account.utxos.remove(&coin);
+        }
+        Ok(())
+    });
+    engine.block_on(uncounted).unwrap();
 }
 
 /// A refused Abandon is not asked for again at the same tip.
@@ -382,9 +449,9 @@ pub(super) const PASS: &[u8] = b"kill9 overtaken move";
 const ROW: &str = "overtaken_move";
 const CHILD: &str = "mempool_sync_tests::stuck_lock_repair_tests::older_coins::overtaken_child";
 
-/// Run by the row in a child process: the move is overtaken, and held once it
-/// ended (`ended`), or once its payment is given up and before the rescan
-/// (`given_up`). Reports the transactions.
+/// Run by the row in a child process: the move is overtaken, and held once its
+/// lock is dropped (`dropped`), once it ended (`ended`), or once its payment is
+/// given up and before the rescan (`given_up`). Reports the transactions.
 #[test]
 #[ignore = "a child process of the H-03 kill -9 matrix"]
 fn overtaken_child() {
@@ -407,6 +474,11 @@ fn overtaken_child() {
     m.chain_lock(at);
     let pause = Arc::new(crate::coins::TestPause::default());
     let _task = match child.point.as_str() {
+        "dropped" => {
+            let dropped = m.session.drop_overtaken_locks(m.id);
+            m.engine.block_on(dropped).unwrap();
+            None
+        }
         "ended" => {
             settle_at_tip(&m.engine, &m.session, m.id, TIP + 1);
             None
@@ -428,12 +500,13 @@ fn overtaken_child() {
     crate::kill9::reached(&child, &serde_json::to_string(&report).unwrap());
 }
 
-/// Killed between the end of the move, the giving up of its payment and the
-/// rescan that frees its other coin: the next start does the rest, once.
+/// Killed between the drop of its lock, the end of the move, the giving up of its
+/// payment and the rescan that frees its other coin: the next start does the
+/// rest, once.
 #[test]
 #[ignore = "H-03 kill -9 matrix (nightly): cargo test -p dw-engine --lib kill9 -- --ignored --skip kill9_finding"]
 fn kill9_an_overtaken_move_killed_on_its_way_brings_its_coin_back() {
-    for point in ["ended", "given_up"] {
+    for point in ["dropped", "ended", "given_up"] {
         let (dir, report) = crate::kill9::killed_at(CHILD, ROW, point);
         let txs: [String; 3] = serde_json::from_str(&report).unwrap();
         let [paid, lock, rival] = txs.map(|hex| -> Transaction {
@@ -450,6 +523,7 @@ fn kill9_an_overtaken_move_killed_on_its_way_brings_its_coin_back() {
             id,
             paid,
             lock,
+            step: ADD.0,
             a,
             b,
             tip: (TIP + 1).into(),
@@ -460,7 +534,8 @@ fn kill9_an_overtaken_move_killed_on_its_way_brings_its_coin_back() {
         m.headers(&[(TIP + 1, block)]);
         m.look();
         assert_eq!(m.state(), (false, true), "{point}");
-        assert_ne!(m.status(), Some(DispatchState::MaybeSent), "{point}");
+        let ended = matches!(m.status(), None | Some(DispatchState::NotSent));
+        assert!(ended, "{point}: {:?}", m.status());
         m.scanned_again(vec![vec![rival.clone()]]);
         assert!(m.session.hub.rescan_held(&m.id).is_empty(), "{point}");
         let (s, id) = (Arc::clone(&m.session), m.id);

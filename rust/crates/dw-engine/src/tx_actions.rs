@@ -2248,6 +2248,8 @@ pub(crate) struct FinalSpends {
     at: ChainTip,
     asked: HashSet<OutPoint>,
     spent: HashMap<OutPoint, Txid>,
+    /// Those with a stored spend above the ChainLock.
+    pending: HashSet<OutPoint>,
 }
 
 /// What [`NetworkSession::finally_spent`] found.
@@ -2256,7 +2258,8 @@ pub(crate) struct SpentCoins {
     /// Each coin a final block spent, with its spender.
     pub(crate) by: HashMap<OutPoint, Txid>,
     /// Whether it could tell for every coin asked about: `false` where the
-    /// store or the headers could not be read, or lack the block of a spend.
+    /// store or the headers could not be read, or lack the block of a spend,
+    /// and while a stored spend is above the ChainLock.
     pub(crate) complete: bool,
 }
 
@@ -6309,6 +6312,7 @@ impl NetworkSession {
                     (inputs.iter()).map(move |i| (i.previous_output, block, *txid))
                 })
                 .filter(|(coin, ..)| coins.contains(coin))
+                .filter(|(_, block, _)| block.0 <= at.chain_lock_height)
                 .collect()
         });
         let mut asked = coins.clone();
@@ -6318,7 +6322,8 @@ impl NetworkSession {
                 let has = |(coin, ..): &Spend| known.spent.contains_key(coin);
                 if coins.is_subset(&known.asked) && spends.iter().all(has) {
                     let by = spent_of(&known.spent, coins);
-                    return SpentCoins { by, complete: true };
+                    let complete = known.pending.is_disjoint(coins);
+                    return SpentCoins { by, complete };
                 }
                 asked.extend(&known.asked);
             }
@@ -6327,16 +6332,26 @@ impl NetworkSession {
         (self.hub.final_spend_reads).fetch_add(1, std::sync::atomic::Ordering::SeqCst);
         let persister = Arc::clone(&live.persister);
         let read = tokio::task::spawn_blocking(move || {
-            persister.flush(wallet.0).ok()?;
-            persister.block_spent_outpoints(&wallet.0).ok()
+            persister.flush(wallet.0).map_err(|e| e.to_string())?;
+            (persister.block_spent_outpoints(&wallet.0)).map_err(|e| e.to_string())
         });
-        let Ok(Some(stored)) = read.await else {
-            return SpentCoins::default();
+        let stored = match read.await.map_err(|e| e.to_string()).flatten() {
+            Ok(stored) => stored,
+            Err(error) => {
+                tracing::warn!(%wallet, error, "could not read which coins blocks spent");
+                return SpentCoins::default();
+            }
         };
         spends.extend(
             (stored.into_iter()).map(|(coin, s)| (coin, (s.height, s.block_hash), s.spender_txid)),
         );
-        spends.retain(|(coin, block, _)| asked.contains(coin) && block.0 <= at.chain_lock_height);
+        spends.retain(|(coin, ..)| asked.contains(coin));
+        let final_yet = |(_, block, _): &Spend| block.0 <= at.chain_lock_height;
+        let mut pending: HashSet<OutPoint> = (spends.iter())
+            .filter(|s| !final_yet(s))
+            .map(|(coin, ..)| *coin)
+            .collect();
+        spends.retain(final_yet);
         let mut spent = HashMap::new();
         // Spent by a block the headers don't hold yet, or no longer: ask again.
         let mut unsure = HashSet::new();
@@ -6357,7 +6372,7 @@ impl NetworkSession {
         }
         let answer = SpentCoins {
             by: spent_of(&spent, coins),
-            complete: unsure.is_disjoint(coins),
+            complete: unsure.is_disjoint(coins) && pending.is_disjoint(coins),
         };
         // A slow look must not replace what a later one read at a newer tip.
         if chain_tip(handle, &live.store).await == Some(at) {
@@ -6365,9 +6380,16 @@ impl NetworkSession {
             if let Some(other) = known.remove(&wallet).filter(|other| other.at == at) {
                 asked.extend(other.asked);
                 spent.extend(other.spent);
+                pending.extend(other.pending);
             }
             asked.retain(|coin| spent.contains_key(coin) || !unsure.contains(coin));
-            known.insert(wallet, FinalSpends { at, asked, spent });
+            let found = FinalSpends {
+                at,
+                asked,
+                spent,
+                pending,
+            };
+            known.insert(wallet, found);
         }
         answer
     }
