@@ -501,8 +501,28 @@ test("C-funding F12: that identity not found, the page says so and offers no reg
   await expect(page.getByTestId("registration-lines")).toContainText("You paid only once.");
   await expect(page.getByTestId("registration-another")).toHaveCount(0);
   await expect(page.getByTestId("registration-profile")).toHaveCount(0);
+  await expect(page.getByTestId("registration-lines")).toContainText("can't find that identity yet");
   await page.getByTestId("registration-wallet").click();
   await expect(page.getByTestId("page-home")).toBeVisible();
+  // With no Dash left, the Join page still says so: Dash added would buy nothing, as every start is refused.
+  await setDash(page, 0);
+  await setShielded(page, { balance: "0" });
+  await toJoin(page);
+  await expect(screen(page)).toHaveAttribute("data-kind", "failed");
+  for (const id of ["join-receive", "join-create", "join-shortfall"]) await expect(page.getByTestId(id)).toHaveCount(0);
+  const starts = await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_registration").length);
+  await authorize(page, page.getByTestId("registration-findIdentity"));
+  await expect(page.getByTestId("registration-search-result")).toHaveText("No new identities found");
+  await expect(screen(page)).toHaveAttribute("data-kind", "failed");
+  expect(await seriousAxeViolations(page)).toEqual([]);
+  await page.evaluate(() => {
+    const dp = window.__dwFixture!.world.dashpay;
+    dp.identityState!.discoverable = [{ identity: "4EfA9Jrvv3nnCFdSf7fad59851iiTRZ6Wcu6YVJ4iSeF", index: 0, names: ["alice-phone"], mainName: "alice-phone", namesUpdating: false, namesCheck: null, credits: "1000000000", profile: null, isMain: true } as never];
+  });
+  await authorize(page, page.getByTestId("registration-findIdentity"));
+  await expect(screen(page)).toHaveAttribute("data-kind", "found");
+  await expect(screen(page)).toContainText("Your username is @alice-phone.");
+  expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "start_registration").length)).toBe(starts);
   expect(errors).toEqual([]);
 });
 
