@@ -1,0 +1,47 @@
+#!/usr/bin/env bash
+# Tests the Playwright file selector's smoke, affected and full-suite invariants without a browser or network.
+set -euo pipefail
+here=$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)
+repo=$(git -C "$here/../.." rev-parse --show-toplevel)
+work=$(mktemp -d)
+trap 'rm -rf "$work"' EXIT
+
+cd "$repo/apps/desktop"
+selector="$here/playwright-files.sh"
+smoke=$("$selector" smoke 1 1)
+[[ "$smoke" == $'e2e/scenarios.spec.ts\ne2e/screens.spec.ts\ne2e/a11y.spec.ts' ]] || {
+  echo "FAIL: smoke set changed" >&2
+  exit 1
+}
+echo "ok: smoke set"
+
+find e2e -type f -name '*.spec.ts' ! -path 'e2e/mobile/*' ! -name 'layout-sweep.spec.ts' | sort > "$work/expected"
+for shard in 1 2 3 4; do
+  "$selector" full "$shard" 4 | sort > "$work/shard-$shard"
+done
+cat "$work"/shard-* | sort > "$work/all"
+[[ -z $(sort "$work/all" | uniq -d) ]] || { echo "FAIL: full shards overlap" >&2; exit 1; }
+diff -u "$work/expected" "$work/all"
+echo "ok: full shards cover each desktop spec once"
+
+mkdir -p "$work/repo/apps/desktop/e2e/mobile" "$work/repo/ci/github"
+cp "$selector" "$work/repo/ci/github/playwright-files.sh"
+cd "$work/repo"
+git init -q
+git config user.name selector-test
+git config user.email selector-test@example.invalid
+printf 'base\n' > apps/desktop/e2e/home.spec.ts
+printf 'base\n' > apps/desktop/e2e/other.spec.ts
+printf 'phone\n' > apps/desktop/e2e/mobile/phone.spec.ts
+git add .
+git commit -qm base
+printf 'changed\n' > apps/desktop/e2e/home.spec.ts
+printf 'new\n' > apps/desktop/e2e/new.spec.ts
+git add .
+git commit -qm change
+affected=$(cd apps/desktop && ../../ci/github/playwright-files.sh affected 1 1)
+[[ "$affected" == $'e2e/home.spec.ts\ne2e/new.spec.ts' ]] || {
+  echo "FAIL: affected set was '$affected'" >&2
+  exit 1
+}
+echo "ok: affected specs from apps/desktop"

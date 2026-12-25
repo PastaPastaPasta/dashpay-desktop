@@ -37,7 +37,7 @@ jobs:
           fetch-depth: 2
           persist-credentials: false
       - id: jobs
-        run: ci/github/pr-jobs.sh | grep '^ui=' | tee -a "$GITHUB_OUTPUT"
+        run: ci/github/pr-jobs.sh | tee -a "$GITHUB_OUTPUT"
 
   ui-playwright-suite:
     name: Playwright

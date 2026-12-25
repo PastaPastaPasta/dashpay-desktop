@@ -68,8 +68,10 @@ set_ui_mode() {
   ui=true
   case $1 in
     full) ui_mode=full ;;
-    affected) [[ $ui_mode == none || $ui_mode == smoke || $ui_mode == affected ]] && ui_mode=affected ;;
-    smoke) [[ $ui_mode == none ]] && ui_mode=smoke ;;
+    affected)
+      if [[ $ui_mode == none || $ui_mode == smoke || $ui_mode == affected ]]; then ui_mode=affected; fi ;;
+    smoke)
+      if [[ $ui_mode == none ]]; then ui_mode=smoke; fi ;;
   esac
 }
 ui_path_mode() {
