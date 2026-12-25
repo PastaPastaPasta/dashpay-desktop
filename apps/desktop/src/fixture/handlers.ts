@@ -1512,7 +1512,7 @@ export const HANDLERS: Handlers = {
   import_wallet: ({ mnemonic, options }, ctx) => importWallet(ctx, mnemonic, options.name),
   sync_status: (_, { world }) => world.sync,
   payment_sync: (_, { world }) => {
-    if (world.paymentSync === "unread") throw fail("internal", "no answer");
+    if (world.paymentSync === "unread") throw fail("internal", "[fixture engine] the sync could not be asked");
     return world.paymentSync ?? "ready";
   },
   history_page: ({ walletId, request }, { world }) => historyPage(wallet(world, walletId).rows, request),
