@@ -11,7 +11,7 @@ import type { AppError, AutomaticBackupFailure, BackupFileHeader, BackupSummary,
 import { hasRefusedNameCharacter } from "../format/walletName";
 import { defaultAutoLockSecs } from "../settings/autoLock";
 import { noIdentity } from "./dashpay";
-import { refuseWithoutWayBack } from "./phone";
+import { deviceUnlockStatus, refuseWithoutWayBack } from "./phone";
 import { fixtureTrezorAddress, type FixtureTrezor } from "./trezor";
 import type { Ctx, Handlers } from "./handlers";
 import { emptyWallet, type FixtureGrant, type FixtureWallet, type World } from "./scenarios";
@@ -110,7 +110,7 @@ export interface FixtureFile {
   /** A backup's or an encrypted wallet.dat's passphrase. */
   passphrase?: string;
   /** A backup's wallets and their phrases (`null`: watch-only). */
-  wallets?: { walletId: string; name: string; phrase: string | null }[];
+  wallets?: { walletId: string; name: string; phrase: string | null; hasMnemonic?: boolean }[];
   automatic?: boolean;
   /** A wallet.dat read and refused on purpose: inspecting it fails with this code. */
   refusal?: "compat.not_flushed" | "compat.too_many_plain_keys" | "compat.wallet_too_large" | "compat.extra_hd_account" | "compat.no_hd_chain";
@@ -134,6 +134,8 @@ export interface SettingsWorld {
   /** What a phone's share sheet did with a backup or Core export (`shared`). Unset: as the platform
    * answers when the user shares (iOS `true`, Android `null`, a computer `null`). */
   shareOutcome?: boolean | null;
+  /** Paths of backups another vault wrote. */
+  foreign?: string[];
   /** `<data root>/settings.json` (U-04 D2). */
   ui: UiSettings;
   /** Registered wallets `unload_wallet` closed: still in `World.wallets`, but every
@@ -509,6 +511,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       const createdAt = secs(FIXTURE_NOW);
       world.settings.files[destPath] = backupFile([{ walletId, name: w.summary.name, phrase: world.phrases[walletId] ?? null }], passphrase, createdAt, false);
       recordListedBackup(world, destPath);
+      world.settings.backups.push({ path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: null });
       return { path: destPath, walletId, createdAt, sizeBytes: 3_204, automatic: false, shared: sharedAnswer(world) };
     },
     restore_backup: ({ path, passphrase }, ctx) => {
@@ -522,9 +525,17 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       needKey(world);
       if (passphrase === null) throw fail("backup.passphrase_required", "the backup needs its passphrase");
       if (passphrase !== f.passphrase) throw fail("backup.wrong_passphrase", "wrong backup passphrase");
-      const known = f.wallets.find((b) => world.wallets.some((x) => x.summary.walletId === b.walletId));
+      // An open wallet without its keys here takes them.
+      const holds = (id: string) => world.wallets.some(({ summary: s }) => s.walletId === id && (!s.watchOnly || world.settings.closed.includes(id)));
+      const known = f.wallets.find((b) => holds(b.walletId));
       if (known) throw fail("backup.already_exists", "the wallet already exists", { kind: "wallet", walletId: known.walletId });
-      return f.wallets.map((b) => register(ctx, b.walletId, b.name, b.phrase));
+      return f.wallets.map((b) => {
+        const open = world.wallets.find((w) => w.summary.walletId === b.walletId);
+        if (!open) return register(ctx, b.walletId, b.name, b.phrase, false, b.hasMnemonic);
+        open.summary = { ...open.summary, watchOnly: false, hasMnemonic: b.hasMnemonic !== false };
+        ctx.emit({ kind: "walletCreated", network: network(world), walletId: b.walletId });
+        return b.walletId;
+      });
     },
     automatic_backups: ({ walletId }, { world }) => {
       const listed = world.settings.backups
@@ -532,6 +543,19 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
         .toSorted((a, b) => b.createdAt - a.createdAt);
       for (const b of listed) recordListedBackup(world, b.path);
       return listed;
+    },
+    backups: (_, { world }) => {
+      const listed = world.settings.backups.toSorted((a, b) => b.createdAt - a.createdAt);
+      for (const b of listed) recordListedBackup(world, b.path);
+      return listed;
+    },
+    share_backup: ({ path }, { world }) => {
+      if (world.lock.state !== "unlocked") throw fail("vault.locked", "the vault is locked");
+      const there = world.settings.backups.some((b) => b.path === path);
+      if (!there || !world.tools.files.listedBackups.includes(path)) throw fail("invalid_argument", "path must be chosen through the file dialog");
+      const { passphrase } = world.settings.files[path] ?? world;
+      const pin = deviceUnlockStatus(world).protected;
+      return { shared: sharedAnswer(world), opensWith: pin || world.settings.foreign?.includes(path) ? "own" : passphrase === world.passphrase ? "today" : "earlier" };
     },
     automatic_backup_failures: (_, { world }) =>
       world.settings.backupFailures.filter((f) => world.wallets.some((w) => w.summary.walletId === f.walletId)),

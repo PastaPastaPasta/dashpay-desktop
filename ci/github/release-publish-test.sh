@@ -463,7 +463,7 @@ refused "no Flatpak, signed release candidate (DW_SIGN_RC=1): refused"
 fs_reset
 DIST=$work/tagdist DW_FLATPAK_MISSING=1 run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "seven files (DW_FLATPAK_MISSING=1 or not): 8 assets with the Flatpak, notes file as it is, no warning" \
-  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 && ! -e "$OUT/release-notes.md" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$FP" && log_has "--notes-file $here/../../docs/release/0.1.0-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
+  '[[ $status -eq 0 && $(ls "$OUT/attest" | wc -l) -eq 8 && -f "$OUT/release-notes.md" ]] && log_has "release create v0.1.0-rc.1 " && log_has "$FP" && log_has "--notes-file $OUT/release-notes.md" && cmp -s "$OUT/release-notes.md" "$here/../../docs/release/0.1.0-notes.md" && ! grep -qF "::warning::" "$work/prep.out"'
 tag_bundles 0.1.0; no_flatpak "$work/tagdist" "$work/nofp"; fs_reset
 DIST=$work/nofp DW_FLATPAK_MISSING=1 DW_ALLOW_UNSIGNED_STABLE=1 run push refs/tags/v0.1.0 "$c2" 0.1.0
 refused "no Flatpak, stable tag (even with DW_ALLOW_UNSIGNED_STABLE=1): refused, the Flatpak stays required"
@@ -660,7 +660,7 @@ big_notes() { python3 -I -c 'import sys; open(sys.argv[1], "w", encoding="utf-8"
 big_notes "$body_limit"; fs_reset
 publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/tagdist run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "a notes file of exactly 125,000 characters (250,000 bytes) and nothing added: published with it" \
-  '[[ $status -eq 0 ]] && log_has "release create v0.1.0-rc.1 " && log_has "--notes-file $bigroot/ci/github/../../docs/release/0.1.0-notes.md"'
+  '[[ $status -eq 0 ]] && log_has "release create v0.1.0-rc.1 " && cmp "$OUT/release-notes.md" "$bigroot/docs/release/0.1.0-notes.md"'
 fs_reset
 publish_sh=$bigroot/ci/github/release-publish.sh DIST=$work/ph-nofp DW_FLATPAK_MISSING=1 DW_ANDROID_CERT_SHA256=$APK_CERT run push refs/tags/v0.1.0-rc.1 "$c2" 0.1.0-rc.1
 check "the same notes with the Flatpak line and the phone section: prepare refuses it before anything is staged or written, naming the size" \
@@ -1255,6 +1255,49 @@ PY
 check "the candidate overlay carries only the two pinned feed URLs of updates.rs" '[[ $rc_conf -eq 0 ]]'
 if [[ $rc_conf -ne 0 ]]; then cat "$work/rc-conf.out" >&2; fi
 export GITHUB_SHA=$c2
+
+# --- changes_since: a candidate's page lists what merged since the tag before it
+ch=$work/changes
+git init -q "$ch"
+ch_git() { git -C "$ch" -c user.name=t -c user.email=t@example.com "$@"; }
+ch_commit() { ch_git commit -q --allow-empty -m "$1"; }
+# The dates set the order of the tags.
+ch_tag() { GIT_COMMITTER_DATE="2026-01-0$2T00:00:00Z" ch_git tag -a "$1" -m x; }
+changes() { # changes <tag>: runs the function by itself, as publish does
+  (cd "$ch" && tag=$1 sha=$(git rev-parse "$1^{commit}") repo=o/r &&
+    eval "$(sed -n '/^changes_since() {/,/^}/p' "$here/release-publish.sh")" && changes_since) > "$work/changes.out"
+}
+ch_commit one; ch_tag v1.0.0 1
+ch_commit "merge: fix(send): a (#2)"; ch_commit "merge: docs: b (#3)"; ch_tag v1.0.1-rc.1 2
+ch_commit "merge: feat(pay): c (#4)"; ch_commit "merge: test(pay): d (#5)"; ch_tag v0.0.0-rel1 3; ch_commit "fix: e (#6)"; ch_tag v1.0.1-rc.2 4
+ch_tag v1.0.1-rc.3 5
+printf '## Changes since v1.0.0\n\n- fix(send): a (#2)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.0...v1.0.1-rc.1)\n' > "$work/changes-rc1"
+check "changes: the first candidate of a version lists what merged since the last stable release" \
+  'changes v1.0.1-rc.1 && cmp "$work/changes.out" "$work/changes-rc1"'
+printf '## Changes since v1.0.1-rc.1\n\n- feat(pay): c (#4)\n- fix: e (#6)\n- and 1 more\n\n[Every commit](https://github.com/o/r/compare/v1.0.1-rc.1...v1.0.1-rc.2)\n' > "$work/changes-rc2"
+check "changes: the next one lists features, then fixes, since the candidate before it, whatever other tags lie between" \
+  'changes v1.0.1-rc.2 && cmp "$work/changes.out" "$work/changes-rc2"'
+check "changes: a second tag on one commit lists the same" \
+  'changes v1.0.1-rc.3 && sed "s/rc\.3)/rc.2)/" "$work/changes.out" | cmp - "$work/changes-rc2"'
+check "changes: nothing without an earlier tag" 'changes v1.0.0 && [[ ! -s "$work/changes.out" ]]'
+for i in $(seq 160); do ch_commit "fix: number $i"; done; ch_tag v1.0.1-rc.4 6
+check "changes: 150 lines at most, and the rest counted" \
+  'changes v1.0.1-rc.4 && [[ $(grep -c "^- fix" "$work/changes.out") -eq 150 ]] && grep -qxF -- "- and 10 more" "$work/changes.out"'
+ch_commit 'fix(x)!: [a](https://b) ![c](d) <s> `e` @f &#64;h \g *i* _j_ ~~k~~ $l$ (#7)'; ch_tag v1.0.1-rc.5 7
+cat > "$work/changes-odd" <<'ODD'
+- fix(x)\!: \[a\](https://b) \!\[c\](d) \<s\> \`e\` @&#8203;f &amp;#64;h \\g \*i\* \_j\_ \~\~k\~\~ &#8203;$&#8203;l&#8203;$&#8203; (#7)
+ODD
+check "changes: a title makes no link, image, tag, code, emphasis, math or mention" \
+  'changes v1.0.1-rc.5 && grep "^- " "$work/changes.out" | cmp - "$work/changes-odd"'
+page() ( # page <limit>: a candidate's page of a list, notes and a phone section
+  tag=v1.0.1-rc.2 under_test=0 body_limit=$1
+  changes_since() { printf 'list\n'; }
+  release_text() { printf 'notes\n\nphone\n'; }
+  eval "$(sed -n '/^tag_body() {/,/^}/p' "$here/release-publish.sh")"
+  tag_body
+)
+check "changes: above the notes when the page has room, to the last character" '[[ "$(page 19)" == list$'"'\\n\\n'"'notes$'"'\\n\\n'"'phone ]]'
+check "changes: left out when the page would be too long" '[[ "$(page 18)" == notes$'"'\\n\\n'"'phone ]]'
 
 # --- stable_notes: one notes file, a candidate's wording and a stable release's
 sn() { # sn FILE: stable_notes from release-publish.sh, alone; output in $work/sn.out, sets $sn_rc

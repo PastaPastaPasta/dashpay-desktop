@@ -67,7 +67,7 @@ beforeEach(() => {
   engine = { balance: 0, syncing: false, lastPassFailed: false, ready: true, shields: [], fails: false };
   said = [];
   held = null;
-  const sync = () => ({ active: true, account: "bound", syncing: engine.syncing, lastPassFailed: engine.lastPassFailed });
+  const sync = () => ({ active: true, spendsAvailable: true, account: "bound", syncing: engine.syncing, lastPassFailed: engine.lastPassFailed });
   backend = {
     listWallets: async () => [],
     platformAddresses: async () => null,

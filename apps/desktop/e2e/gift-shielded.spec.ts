@@ -209,6 +209,27 @@ test("a PiggyCards card is quoted and paid from a Shielded-only wallet, with no 
   await noMoveSheet(page);
 });
 
+test("a card Shielded would pay waits for a restored wallet's first scan, and says so", async ({ page }) => {
+  await piggy(page, "light");
+  await dashWalletHolds(page, 0);
+  const scanBehind = (behind: number) =>
+    page.evaluate((behind) => {
+      const { world, emit } = window.__dwFixture!;
+      world.wallets[0].scanHeight = world.sync.tipHeight! - behind;
+      emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+    }, behind);
+  await scanBehind(2_000);
+  await pricesOn(page, "190");
+  await openGift(page, "hudson market");
+  await page.getByTestId("gift-amount-2500").click();
+  await expect(page.getByTestId("gift-syncing")).toHaveText("The wallet is still syncing. Try again once it has finished.");
+  await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeDisabled();
+  await scanBehind(0);
+  await expect(page.getByTestId("gift-syncing")).toHaveCount(0);
+  await expect(page.getByTestId("gift-quote-submit")).toBeEnabled();
+});
+
 test("a Dash wallet that holds part of the price takes only the rest from Shielded", async ({ page }) => {
   await cardsrelayOrder(page, "light", 5_000_000);
   await page.getByRole("button", { name: "Continue to Pay" }).click();

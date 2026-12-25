@@ -1011,9 +1011,9 @@ a backup. So:
   vault, which can't open it, and a wipe deletes the key. They start again once
   the wallet has a typed passphrase.
 - Automatic backups from before the PIN or device lock stay as they are and open
-  with what they were made under. Remove and Wipe say in one line that such files
-  stay, not as a way back. They follow the next typed passphrase
-  (`dwbackup-v1.md` §2).
+  with what they were made under. Settings, Backups lists them, to restore a
+  removed wallet or to save a copy outside the app, and Remove and Wipe say that
+  such files stay. They follow the next typed passphrase (`dwbackup-v1.md` §2).
 - Settings, Backups shows the recovery phrase in the place of the backup files,
   Home offers no file backup, and Remove and Wipe name the phrase as the only way
   back; for a wallet a phrase doesn't restore whole, the file or keys it was added

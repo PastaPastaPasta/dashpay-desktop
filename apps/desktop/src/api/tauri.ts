@@ -454,6 +454,8 @@ export class IpcBackend implements Backend {
   backupWallet = cmd.backupWallet;
   restoreBackup = cmd.restoreBackup;
   automaticBackups = cmd.automaticBackups;
+  backups = () => cmd.backups();
+  shareBackup = cmd.shareBackup;
   automaticBackupFailures = () => cmd.automaticBackupFailures();
   backupDirectory = () => cmd.backupDirectory();
   openBackupDirectory = () => cmd.openBackupDirectory();
