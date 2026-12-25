@@ -888,15 +888,19 @@ pub(super) async fn cardsrelay_purchase(
         ),
     };
     // One key per network: a refused order made nothing, and a key names one request.
-    let keys = [idempotency_key()?, idempotency_key()?];
+    let (core_key, shielded_key) = (idempotency_key()?, idempotency_key()?);
     let asked = tokio::time::Instant::now();
     let client = context.client;
-    let (merchant, refund, keys) = (merchant_id.as_str(), refund_address.as_str(), &keys);
+    let (merchant, refund) = (merchant_id.as_str(), refund_address.as_str());
+    let (core_key, shielded_key) = (core_key.as_str(), shielded_key.as_str());
     let created = context
         .with_access(|access| async move {
             let (mut tries, mut network) = (0, network);
             loop {
-                let key = &keys[network as usize];
+                let key = match network {
+                    CardsRelayNetwork::Core => core_key,
+                    CardsRelayNetwork::Shielded => shielded_key,
+                };
                 let result = client.create_order(&access, key, merchant, cents, refund, network).await;
                 let wait = match &result {
                     Err(refused) if network == CardsRelayNetwork::Shielded && refused.refuses_network() => {
