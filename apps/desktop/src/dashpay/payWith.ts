@@ -8,15 +8,13 @@ import type { RegistrationQuote, ShieldedReadiness } from "../api/generated/type
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import type { ShieldedHold } from "../api/queries";
 import { formatLocale, messageTable, t } from "../i18n";
-import { NOT_OFFERED, shieldedWaits, withTable, type Funds } from "./status";
+import { NOT_OFFERED, READINESS_FAILED, shieldedWaits, withTable, type Funds } from "./status";
 
 export type PaySource = "core" | "platform" | "shielded";
 
 /** The sources this build's engine can register from: Dash wallet, Shielded, and Platform (off on
  * mainnet by the engine's flag, which refuses its quote). */
 export const LIVE_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core", "platform", "shielded"]);
-
-export const MAINNET_SOURCES: ReadonlySet<PaySource> = new Set<PaySource>(["core"]);
 
 const P = "dashpay.registration.privacy.tip";
 
@@ -91,6 +89,7 @@ export function shieldedReason(
   arrivingDuffs: number | null = null,
 ): string | null {
   if (readiness === null) return null;
+  if (readiness === READINESS_FAILED) return t("transfer.move.error.unavailable");
   const failed = readiness.checks.find((c) => !c.ready)?.check;
   if (failed === undefined) return null;
   if (NOT_OFFERED.includes(failed)) return PAY_WITH_COPY.notOffered;
@@ -211,8 +210,8 @@ export function privacyTip(i: Pick<PayWithInputs, "readiness" | "shieldedDuffs" 
  * Dash wallet always, Platform behind Advanced only when its quote covers the cost (its quote is
  * refused on mainnet). While Shielded cannot pay, a tip card replaces the sources; "Shield your
  * funds first" waits while the funds rest or are on their way, or the pool is too small. With neither the Dash wallet
- * nor Shielded holding enough, Platform is the one source, or nothing can pay; a Platform balance
- * that could not be read, or waits for another move, is listed with that. */
+ * nor Shielded holding enough, Platform is the one source, or nothing can pay; a balance that
+ * could not be read, or a Platform one that waits for another move, is listed with that. */
 export function privacyStep(i: PayWithInputs): PrivacyStep {
   const live = i.live ?? LIVE_SOURCES;
   const [core, platform, shielded] = payWithRows(i);
@@ -225,8 +224,11 @@ export function privacyStep(i: PayWithInputs): PrivacyStep {
   if (!corePays && shielded.reason !== null && !shieldedWaits) {
     const funds = live.has("platform") ? platformFunds(i.platform) : "no";
     if (funds === "unread") return { kind: "loading", platform: null };
-    if (funds === "no") return { kind: "short", platform: null };
-    return { kind: "sources", rows: funds === "yes" ? [platform] : [core, platform], preselect: null, platform: null };
+    const unread = shieldedLive && i.readiness === READINESS_FAILED ? [shielded] : [];
+    if (funds === "no" && unread.length === 0) return { kind: "short", platform: null };
+    const rows = funds === "yes" ? [platform] : funds === "unknown" ? [core, platform] : [core];
+    // Shielded first, where it stays once it is read: rows that trade places lose one in Chromium.
+    return { kind: "sources", rows: [...unread, ...rows], preselect: null, platform: null };
   }
   if (!shieldedLive) return { kind: "sources", rows: [core], preselect: null, platform: advanced };
   if (tip) return { kind: "tip", tip, corePays, shieldFirst: tip.kind !== "resting" && tip.kind !== "arriving" && tip.kind !== "pool", platform: advanced };

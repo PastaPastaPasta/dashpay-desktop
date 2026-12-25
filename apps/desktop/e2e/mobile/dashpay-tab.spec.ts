@@ -39,6 +39,15 @@ async function toFee(page: Page, label: string) {
   await expect(page.getByTestId("registration-cost-details")).toBeVisible();
 }
 
+/** The fee screen's Pay with row, moved from Shielded, which pays by default, to the Dash wallet. */
+async function payFromDashWallet(page: Page) {
+  const source = page.getByTestId("registration-source");
+  await expect(source).toContainText("Shielded");
+  await source.tap();
+  await page.getByTestId("registration-source-sheet").getByTestId("pay-with-core").tap();
+  await expect(source).toContainText("Dash");
+}
+
 /** The cost card's Details, open: the parts under its one line. */
 async function costDetails(page: Page) {
   await page.getByTestId("registration-cost-details").tap();
@@ -132,11 +141,12 @@ test("Notifications name a waiting request once, under Contact requests", async 
   await noOverflow(page);
 });
 
-test.describe("the join price", () => {
+test.describe("the join price from the Dash wallet", () => {
   test("an ordinary name: the total with its value, and under Details its price and the network fee; no vote, no I accept", async ({ page }) => {
     const errors = trackPageErrors(page);
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi42");
+    await payFromDashWallet(page);
     await expect(page.getByTestId("registration-confirm")).toContainText("@satoshi42 can't be changed once it's registered.");
     await expect(page.getByTestId("registration-offer")).not.toContainText("Friends find you");
     await expect(page.getByTestId("registration-offer-includes")).toHaveCount(0);
@@ -158,6 +168,7 @@ test.describe("the join price", () => {
   test("a contested name: its higher price and the vote in one sentence; Pay is the acceptance", async ({ page }) => {
     await openPhone(page, "dashpay-no-identity", "light", PRICED);
     await toFee(page, "satoshi-fan");
+    await payFromDashWallet(page);
     await expect(page.getByTestId("registration-total")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await expect((await costDetails(page)).getByTestId("registration-fee")).toHaveText(/^0\.(1|2)\d* DASH$/);
     await page.getByTestId("registration-cost-details-sheet").locator(".sheet-close").tap();

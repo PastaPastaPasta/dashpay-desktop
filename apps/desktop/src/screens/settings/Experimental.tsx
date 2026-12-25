@@ -27,7 +27,6 @@ const MAINNET_RISK_KEYS = {
   coinjoinConversions: "settings.experimental.risks.coinjoinConversions",
   identityToPlatformAddresses: "settings.experimental.risks.identityToPlatformAddresses",
   platformRegistration: "settings.experimental.risks.platformRegistration",
-  shieldedRegistration: "settings.experimental.risks.shieldedRegistration",
   platformContactPayment: "settings.experimental.risks.platformContactPayment",
   shieldedRemainderRecover: "settings.experimental.risks.shieldedRemainderRecover",
   ctxRequestPay: "settings.experimental.risks.ctxRequestPay",

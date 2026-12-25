@@ -2374,7 +2374,7 @@ const SCENARIOS = {
   /** Hostile labels and names (U6): they must render as text. */
   xss: (t) => base(t, "xss"),
   "dashpay-no-identity": (t) => base(t),
-  /** The same on mainnet: a username paid from the Shielded balance is off there (flag `shielded_registration`). */
+  /** The same on mainnet, where the Platform balance cannot pay for a username (flag `platform_registration`). */
   "dashpay-no-identity-mainnet": (t) => {
     const w = base(t);
     w.launch = { ...w.launch, network: { kind: "mainnet", dirName: "mainnet", unitName: "DASH" } };

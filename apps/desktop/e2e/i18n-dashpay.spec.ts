@@ -145,6 +145,7 @@ export const STATES: Record<string, State> = {
       await toJoin(page);
       await page.getByTestId("join-create").click();
       await page.getByTestId("pay-with-core-balance").waitFor();
+      await setShielded(page, { balance: "0", notes: undefined });
       await setDash(page, 0);
       await page.getByTestId("registration-no-funds").waitFor();
     },
