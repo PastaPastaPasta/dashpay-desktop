@@ -246,6 +246,24 @@ describe("fixtureSafeAreas", () => {
   });
 });
 
+describe("device.share", () => {
+  it.each([
+    ["saved", true],
+    ["shared", true],
+    ["failed", false],
+    ["cancelled", false],
+  ] as const)("a share that ended as %s went out: %s", async (outcome, sent) => {
+    const before = device.info;
+    const info = webDeviceInfo(IPHONE, "", { share: async () => undefined });
+    installDeviceBridge({ info, share: async () => outcome });
+    try {
+      expect(await device.share({ text: "x" })).toBe(sent);
+    } finally {
+      installDeviceBridge({ info: before });
+    }
+  });
+});
+
 describe("<html data-share>", () => {
   it("is set while the device has a share sheet and gone once it has none", () => {
     const before = device.info;

@@ -21,8 +21,8 @@ Work through it top to bottom and tick each box in the release's tracking issue 
       publishes); for an older commit, tag a release candidate, or push a temporary branch at it and run
       release.yml on that branch (`--ref` takes a branch or tag, not a SHA). Nightly's latest run on `main` is green, or each red job has an issue that says
       why it doesn't block. UI gate and Tauri selftest run only by hand (`workflow_dispatch`): run both on the
-      commit and have them green. A release candidate waits for none of this: tag it first (section 5) and run these on
-      its tag, before the final release.
+      commit and have them green. A release candidate waits only for the full CI run (section 5); run the rest on its
+      tag, before the final release.
 - [ ] No open blocker or critical issue is tagged for this version.
 
 ## 2. Bump the version (one pull request)
@@ -45,7 +45,9 @@ first candidate.
 ## 3. Write the notes
 
 `release-publish.sh` uses `docs/release/X.Y.Z-notes.md` as the GitHub release body for `vX.Y.Z` and every
-`vX.Y.Z-rc.N`; without the file the release gets a one-line body. Follow
+`vX.Y.Z-rc.N`; without the file the release gets a one-line body. A candidate's page starts with a generated list of
+the features and fixes merged since the last tag, so it doesn't wait for this file (a page over GitHub's limit goes
+without the list). Follow
 [`0.1.0-notes.md`](0.1.0-notes.md):
 
 - [ ] Title `# DashPay Desktop X.Y.Z`, one paragraph on what the app is, and the bold warning while there is no
@@ -117,16 +119,20 @@ The workflow screenshots only Linux: on the hosted macOS and Windows runners the
 
 ## 5. Tag
 
-- [ ] A release candidate is tagged as soon as its commit is on `main`. It waits for no build or manual test first,
-      and `main` stays open for merges the whole time. If its build fails, skip that candidate: fix the problem on
-      `main` and tag the next number.
+- **The daily candidate.** `ci/release/cut-candidate.sh` tags one release candidate a day, with nobody's help: from
+      02:30 UTC, the newest commit of `main` whose full CI run is green, as the next `vX.Y.Z-rc.N`. It waits for no
+      Nightly, notes or manual test, and `main` stays open for merges the whole time. If a candidate's build fails, the
+      next one gets the next number. The open issue "Nightly failure: the daily candidate" says when a day has none
+      and why. Never delete a candidate's tag: the same number would be used again. How it runs: [`docs/ci.md`](../ci.md), "The daily candidate".
+- [ ] After a stable release, bump the version (section 2) at once: no candidate is tagged until `main` has a new one.
 - [ ] Linux testnet smoke (DEC-1806): on the published candidate's AppImage, and always before the final tag, on the
       candidate whose commit gets that tag. A fresh install and an upgrade from the previous release; create, restore,
       sync, receive and send, and each of the release's headline features once. The evidence goes in the release pull
       request and the release text, never key material (no phrase, no private key, no passphrase).
 - [ ] Optional dry run of the whole build without publishing: `git tag v0.0.0-rel<N> <sha> && git push origin
       v0.0.0-rel<N>`. A tag that is not `vX.Y.Z[-rc.N]` builds and never starts the publish job. Delete it after.
-- [ ] Release candidate: `git tag -a vX.Y.Z-rc.N <sha> -m "DashPay Desktop X.Y.Z-rc.N"`, push it. It becomes a
+- [ ] An extra release candidate by hand: `git tag -a vX.Y.Z-rc.N <sha> -m "DashPay Desktop X.Y.Z-rc.N"`, push it. It
+      counts as that day's. It becomes a
       prerelease, never Latest. Its `.dmg` is signed, notarized and stapled in CI with no step of yours
       ([`RC-SIGNING.md`](RC-SIGNING.md), first section). To have the candidate signed by the release signer instead,
       Windows installer and `SHA256SUMS.asc` included, set the repository variable `DW_SIGN_RC=1` **before** pushing the tag and follow [`RC-SIGNING.md`](RC-SIGNING.md)

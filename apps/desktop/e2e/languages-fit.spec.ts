@@ -101,7 +101,7 @@ const STATES: Record<string, State> = {
   "sheet-invitation": { scenario: "dashpay-no-identity", go: async (page) => (await navigate(page, "joinDashPay"), await page.getByTestId("join-invitation").click(), await page.getByTestId("claim-paste-field").waitFor()) },
   "sheet-remove-backups-unread": { scenario: "two-wallets", extra: "&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-wallets").click(), await page.locator(".settings-wallet").first().getByRole("button", { name: "Remove wallet" }).click(), await page.getByTestId("settings-remove-keeps").waitFor()) },
   // A tablet with a PIN: this layout names no backups folder there.
-  "sheet-wipe-tablet-backups-unread": { scenario: "funded", extra: "&device=ios&fail=automatic_backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-security").click(), await page.getByTestId("settings-wipe").click(), await page.getByTestId("settings-wipe-keeps").getByText("Backup files may stay behind.").waitFor()) },
+  "sheet-wipe-tablet-backups-unread": { scenario: "funded", extra: "&device=ios&fail=backups:rpc", go: async (page) => (await navigate(page, "settings"), await page.getByTestId("settings-tabs-security").click(), await page.getByTestId("settings-wipe").click(), await page.getByTestId("settings-wipe-keeps").getByText("Backup files may stay behind.").waitFor()) },
   "sheet-withdraw-all-newer-platform": {
     scenario: "mn-evonodes-keys",
     clock: true,
