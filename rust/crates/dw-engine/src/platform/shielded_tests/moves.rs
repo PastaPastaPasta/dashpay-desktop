@@ -10,6 +10,8 @@ use std::time::Instant;
 use dpp::shielded::compute_shielded_unshield_fee;
 use dpp::shielded::compute_shielded_withdrawal_fee;
 
+use platform_wallet::key_wallet_manager::WalletManager;
+
 use super::super::PaymentSync;
 use super::super::incoming::PurchaseIntent;
 use super::super::shielded::ShieldedSpendQuote;
@@ -4133,6 +4135,47 @@ fn a_sync_that_stops_while_a_payments_move_waits_refuses_it() {
         sync_is(&fx, crate::SpvState::Running);
         start_payment(&fx, &lib, To::Core, credits, &grant).unwrap();
     }
+}
+
+/// dash-spv's loop fails while its client stays started, here because the
+/// library's wallet events end, and a payment's move is refused as with the
+/// sync stopped: nothing would see its Dash come in. Without a peer the sync
+/// runs, and after a change of peers, which also starts a failed one again.
+#[test]
+fn a_payments_move_is_refused_once_the_syncs_own_run_failed() {
+    let fx = Fixture::new(0);
+    let lib = wallet_of(nine());
+    let grant = fx.grant(DASH);
+    let says = |said| {
+        let asked = Instant::now();
+        while fx.s.payment_sync().unwrap() != said {
+            assert!(asked.elapsed() < Duration::from_secs(20), "{said:?}");
+            std::thread::sleep(Duration::from_millis(20));
+        }
+    };
+    fx.engine.block_on(fx.s.start_spv()).unwrap();
+    says(PaymentSync::Ready);
+    fx.engine.block_on(fx.s.rotate_peers()).unwrap();
+    says(PaymentSync::Ready);
+    assert!(fx.s.sync_snapshot().unwrap().running);
+
+    let manager = fx.s.manager().unwrap();
+    let ended = WalletManager::new(Network::Regtest);
+    let wallets = fx.engine.block_on(async {
+        std::mem::replace(&mut *manager.wallet_manager_arc().write().await, ended)
+    });
+    drop(wallets);
+    says(PaymentSync::Stopped);
+    assert!(manager.spv().is_started() && !manager.spv().is_running());
+    assert!(!fx.s.sync_snapshot().unwrap().running, "Home says so too");
+    let refused = start_payment(&fx, &lib, To::Core, DASH / 2, &grant);
+    not_ready(refused, PaymentSync::Stopped);
+
+    fx.engine.block_on(fx.s.rotate_peers()).unwrap();
+    says(PaymentSync::Ready);
+    assert!(fx.s.sync_snapshot().unwrap().running);
+    fx.engine.block_on(fx.s.stop_spv()).unwrap();
+    says(PaymentSync::Stopped);
 }
 
 /// A payment's move of several transitions runs to its end when the sync stops

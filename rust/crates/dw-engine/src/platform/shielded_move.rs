@@ -2183,7 +2183,7 @@ pub(crate) async fn start(
     (confirmed, purpose): (bool, MovePurpose),
 ) -> Result<ShieldedMoveOutcome, ShieldedError> {
     if to == ShieldedMoveTo::Core {
-        drop(session.admit_move(purpose)?);
+        session.check_move(purpose)?;
     }
     pool::unhooked(lib).await?;
     let ceiling = grant_ceiling(session, wallet, grant).await;

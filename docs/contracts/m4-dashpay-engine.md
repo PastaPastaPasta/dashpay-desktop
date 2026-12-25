@@ -6397,7 +6397,8 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     wallet, then pays from there. With SPV off the wallet never sees that Dash come in, so the payment can never
     follow. `unshield_to_core` and `move_to_core` take a `MovePurpose`, `shielded_move` to the Dash wallet a `MoveFor`,
     whose `Purchase` (a gift card order's, #2688) is a payment too: its order is linked only after that answer. For
-    `Payment` each is `platform.sync_not_ready{state}` unless SPV runs, with or without peers. That is asked at once
+    `Payment` each is `platform.sync_not_ready{state}` unless SPV runs, with or without peers, and dash-spv's own loop
+    with it: that can fail while its client stays started (`stopped`; Home shows it too). That is asked at once
     and again as the grant is redeemed: the grant is kept, nothing is recorded, proved or signed. A move of several
     transitions is asked with its first one alone and then runs to its end, as the user's own would. From the second
     answer until the grant is redeemed nothing stops SPV (`platform.lifecycle`, held for the redeeming alone, never
