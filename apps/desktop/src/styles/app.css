@@ -9523,6 +9523,10 @@ details[open]:not(.row-menu) > summary::before,
   gap: var(--dw-space-s);
 }
 
+.protocol-advisory-body > .keep-file-wallet + .keep-file-wallet {
+  margin-top: var(--dw-space-s);
+}
+
 .history-gap-actions {
   display: flex;
   flex-wrap: wrap;
