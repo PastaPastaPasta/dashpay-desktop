@@ -46,6 +46,7 @@ import {
 } from "../recovery/model";
 import { SHIELDED_COPY as S, shieldedErrorText, shieldedFor, type ShieldedFlow } from "../shielded/flow";
 import { shieldedSyncing, shieldedWait, shieldedWaitText } from "../shielded/syncing";
+import { hidePaymentLine, paymentLineHidden } from "../transfer/hiddenPayments";
 import { inFlightDuffs, LATE_MS, paysOther, pendingFinisherFor, type PendingKind, type PendingTransfer, type UserFinish } from "../transfer/pendingFinish";
 import { moveFinisherFor } from "../transfer/moveFinish";
 import { NoticeRow, useNoticeAmount } from "./HomeNotice";
@@ -74,6 +75,13 @@ const ATTENTION = {
 };
 
 const asksAttention = (p: PendingTransfer): p is PendingTransfer & { state: keyof typeof ATTENTION } => p.state === "failed" || p.state === "checking" || p.state === "late";
+
+/** A name in a sentence: isolated, so a right-to-left language keeps its `@` in place. */
+const nameIn = (name: string) => <bdi className="verbatim" dir="ltr">{name}</bdi>;
+
+/** What to do about a payment nothing confirms, for `who` it names, or the recipient of an address. */
+export const unconfirmedAdvice = (tr: ReturnType<typeof useT>, name: string | undefined): ReactNode =>
+  name ? tr.rich("transfer.pending.unconfirmed.advice", { name: nameIn(name) }) : tr("transfer.pending.unconfirmed.adviceAddress");
 
 function useFlows(walletId: string) {
   const backend = useBackend();
@@ -245,7 +253,7 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
               <span className="pending-transfer-amount">{t("pay.route.recipientUnavailable")}</span>
             ) : p.recipient ? (
               <span className="pending-transfer-amount">
-                {tr.rich("pay.route.pendingTo", {
+                {tr.rich(p.state === "unconfirmed" ? "transfer.pending.unconfirmed.to" : "pay.route.pendingTo", {
                   recipient: recipientName(p) ? <bdi className="verbatim pending-transfer-name" dir="ltr">{recipientName(p)}</bdi> : compact ? <AddressLine address={p.recipient} /> : <bdi className="withdraw-to" dir="ltr">{p.recipient}</bdi>,
                 })}
               </span>
@@ -258,6 +266,11 @@ export function PendingTransfersPart({ walletId, network, pool, onFinishing }: {
               <DashButton variant="tintedBlue" size="small" data-testid="pending-finish" arm disabled={why !== null} why={why} onClick={() => finishOwn(p)}>
                 {p.recipient ? t("pay.route.card.finish") : S.card.finish}
               </DashButton>
+            )}
+            {p.state === "unconfirmed" && (
+              <span className="pending-transfer-unconfirmed" data-testid="pending-unconfirmed-note">
+                <strong>{t("transfer.pending.unconfirmed.status")}</strong> {unconfirmedAdvice(tr, recipientName(p))}
+              </span>
             )}
           </p>
         );
@@ -357,6 +370,7 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const brief = useFormats(network, "brief");
   const fmt = useFormats(network);
   const [details, setDetails] = useState(false);
+  const [, setHidden] = useState(0);
   const [review, setReview] = useState<UnfinishedLock[] | null>(null);
   const reviewed = (locks: UnfinishedLock[], go: () => void) => (locks.some((l) => l.recoveryPlan) ? setReview(locks) : go());
   const status = useShieldedStatus(walletId);
@@ -383,6 +397,19 @@ export function TransferAttention({ walletId, network }: { walletId: string; net
   const lines: AttentionLine[] = [];
   const syncing = shieldedWaitText(s);
   for (const p of transfers) {
+    if (p.state === "unconfirmed" && !paymentLineHidden(walletId, p.txid)) {
+      const [name, amount] = [recipientName(p), amountOf(p.duffs)];
+      lines.push({
+        key: `unconfirmed:${p.txid}`,
+        id: "pending-unconfirmed",
+        text: name ? tr.rich("transfer.pending.unconfirmed.line", { name: nameIn(name), amount }) : tr.rich("transfer.pending.unconfirmed.lineAddress", { amount }),
+        action: t("transfer.pending.unconfirmed.hide"),
+        run: () => {
+          hidePaymentLine(walletId, p.txid);
+          setHidden((n) => n + 1);
+        },
+      });
+    }
     if (!asksAttention(p)) continue;
     const why = finishWhy(p.kind, shielded, fund, syncing);
     lines.push({

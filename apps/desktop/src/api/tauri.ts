@@ -507,6 +507,8 @@ export class IpcBackend implements Backend {
   marketplaceDelist = cmd.marketplaceDelist;
   marketplacePurchase = cmd.marketplacePurchase;
   marketplaceTransfer = cmd.marketplaceTransfer;
+  oldIdentityCheck = cmd.oldIdentityCheck;
+  oldIdentityTransfer = cmd.oldIdentityTransfer;
   tokenBalances = cmd.tokenBalances;
   tokenHistory = cmd.tokenHistory;
   tokenAdd = cmd.tokenAdd;
