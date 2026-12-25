@@ -688,25 +688,27 @@ mod tests {
         assert!(read(d.path()).is_err());
     }
 
-    /// A read while the check is being saved never sees it neither in the file nor in memory.
+    /// The save writes the file and then drops what it took along. A read that began before it sees both
+    /// as they are after it, never the file from before with nothing beside it.
     #[test]
     fn a_read_during_the_save_of_a_check_still_counts_it() {
         let d = dir();
-        for _ in 0..200 {
-            record(d.path(), "w1", PhraseBackup::Pending, &held()).unwrap();
-            unsaved()
-                .entry(d.path().to_owned())
-                .or_default()
-                .insert("w1".into());
-            std::thread::scope(|scope| {
-                let reads = scope.spawn(|| {
-                    (0..40)
-                        .all(|_| read(d.path()).unwrap().of("w1") == Some(PhraseBackup::Verified))
-                });
-                save_unsaved(d.path(), &held()).unwrap();
-                assert!(reads.join().unwrap(), "read as pending meanwhile");
-            });
-        }
+        record(d.path(), "w1", PhraseBackup::Pending, &held()).unwrap();
+        let pending = std::fs::read_to_string(path(d.path())).unwrap();
+        let mut waiting = unsaved();
+        waiting
+            .entry(d.path().to_owned())
+            .or_default()
+            .insert("w1".into());
+        std::thread::scope(|scope| {
+            let read = scope.spawn(|| read(d.path()).unwrap().of("w1"));
+            // It has read the file by now, unless it waits for its turn.
+            std::thread::sleep(Duration::from_millis(300));
+            std::fs::write(path(d.path()), pending.replace("pending", "verified")).unwrap();
+            waiting.remove(d.path());
+            drop(waiting);
+            assert_eq!(read.join().unwrap(), Some(PhraseBackup::Verified));
+        });
     }
 
     #[test]
