@@ -1,5 +1,5 @@
 import { expect, test, type Locator, type Page } from "@playwright/test";
-import { authorize, fixtureUrl, keepToasts, openTransfer, FUNCTIONAL_THEMES, transferSourceNotOffered, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
+import { authorize, fixtureUrl, keepToast, openTransfer, FUNCTIONAL_THEMES, transferSourceNotOffered, trackPageErrors, type Theme, type TransferRoute } from "./helpers";
 import { checkArea, PSEUDO } from "./pseudo";
 import { hold } from "./transfer";
 
@@ -82,7 +82,7 @@ async function maxBelow(page: Page, route: "coreToShielded" | "coreToPlatform", 
 /** Confirm, the passphrase, and the route's result. */
 async function run(page: Page, route: Exclude<TransferRoute, "coreToMixing">, toast = false) {
   await confirm(page, route);
-  if (toast) await keepToasts(page);
+  if (toast) await keepToast(page);
   await authorize(page, page.getByTestId(GO[route]));
   if (toast) {
     await expect(page.getByTestId("toast")).toBeVisible();

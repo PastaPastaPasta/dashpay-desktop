@@ -524,10 +524,16 @@ export async function network(page: Page, online: boolean) {
   }, online);
 }
 
-/** Keeps the next toasts up until the page is left: one goes after 3 s, and a slow machine needs longer to look at it. */
-export async function keepToasts(page: Page) {
+/** Keeps the next toast up until the page is left: it goes after 3 s, and a slow machine needs longer to look at it. Only
+ * its timer is dropped, the first of that length from here on. */
+export async function keepToast(page: Page) {
   await page.evaluate((shown) => {
-    const timeout = window.setTimeout;
-    window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => (ms === shown ? 0 : timeout(f, ms, ...rest))) as typeof window.setTimeout;
+    const own = window.setTimeout;
+    const timeout = own.bind(window) as typeof own;
+    window.setTimeout = ((f: TimerHandler, ms?: number, ...rest: unknown[]) => {
+      if (ms !== shown) return timeout(f, ms, ...rest);
+      window.setTimeout = own;
+      return 0;
+    }) as typeof window.setTimeout;
   }, motion.toastDuration * 1000);
 }
