@@ -685,7 +685,7 @@ describe("a payment whose app closed while its Dash moved", () => {
   describe("with the sync off", () => {
     const off = (state: PaymentSyncName) => vi.fn(async () => state);
     const RESTART = "To start the sync again, restart the app.";
-    const MAY = `Nothing was paid. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card. ${RESTART}`;
+    const MAY = `Nothing was paid from this wallet. The Dash for this card may be on its way to your Dash wallet. If it is, it shows once the sync runs. Look there before you pay for the card. ${RESTART}`;
 
     it("ends the wait for the move made before the restart, and says where that Dash may be", async () => {
       const { a } = await closedOnItsMove();
@@ -734,7 +734,7 @@ describe("a payment whose app closed while its Dash moved", () => {
     it("says of a move this session saw go that its Dash is there or on its way", async () => {
       const { a } = engine();
       const paymentSync = vi.fn<() => Promise<PaymentSyncName>>().mockResolvedValueOnce("ready").mockResolvedValue("stopped");
-      const known = `Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. ${RESTART}`;
+      const known = `Nothing was paid from this wallet. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. ${RESTART}`;
       for (const p of [plan, { ...plan, credits: null }])
         await expect(runFunding({ ...a, paymentSync }, WALLET_A, vi.fn().mockRejectedValue(noCoins), spec(), p, "g", soon(), said, noWait, undefined, ORDER)).rejects.toMatchObject({ text: known, moved: true });
       expect(a.shieldedMove).toHaveBeenCalledOnce();
