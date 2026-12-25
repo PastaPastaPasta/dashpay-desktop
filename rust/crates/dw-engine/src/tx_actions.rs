@@ -2270,21 +2270,29 @@ fn spent_of(spent: &HashMap<OutPoint, Txid>, coins: &HashSet<OutPoint>) -> HashM
         .collect()
 }
 
+/// Whether `coin`, once free, is counted only after the next start: key-wallet
+/// credits none of a payment that became final since the wallet was loaded.
+pub(crate) fn waits_for_a_start(core: &ManagedWalletInfo, coin: &OutPoint) -> bool {
+    let funds = core.accounts.all_funding_accounts();
+    !(funds.iter()).any(|a| a.utxos.contains_key(coin))
+        && (core.accounts.all_accounts().iter()).any(|a| a.transaction_is_finalized(&coin.txid))
+}
+
 /// `None` before the wallet's first ChainLock.
 pub(crate) async fn chain_tip(
     handle: &platform_wallet::PlatformWallet,
     store: &crate::store::WalletStore,
-) -> Option<ChainTip> {
+) -> Result<Option<ChainTip>, EngineError> {
     let spend_writes = store.spend_writes();
-    let info = crate::wallet_read::info_of(handle).await.ok()?;
+    let info = crate::wallet_read::info_of(handle).await?;
     let core = &info.core_wallet;
-    let chain_lock = core.metadata.last_applied_chain_lock.as_ref()?;
-    Some(ChainTip {
+    let chain_lock = core.metadata.last_applied_chain_lock.as_ref();
+    Ok(chain_lock.map(|chain_lock| ChainTip {
         chain_lock_height: chain_lock.block_height,
         chain_lock_hash: chain_lock.block_hash,
         processed_height: core.last_processed_height(),
         spend_writes,
-    })
+    }))
 }
 
 fn lock_known(
@@ -3598,6 +3606,18 @@ impl NetworkSession {
         wallet: WalletId,
         txid: Txid,
     ) -> Result<(), EngineError> {
+        self.abandon_or_wait(wallet, txid, None).await.map(drop)
+    }
+
+    /// [`Self::abandon_admitted`], or `false` and nothing stored where it would
+    /// free a coin other than those of `taken` that is counted only after the
+    /// next start ([`waits_for_a_start`]), judged under the lock that applies it.
+    pub(crate) async fn abandon_or_wait(
+        self: &Arc<Self>,
+        wallet: WalletId,
+        txid: Txid,
+        taken: Option<&HashMap<OutPoint, Txid>>,
+    ) -> Result<bool, EngineError> {
         self.refuse_tx_action_while_restored()?;
         // Not while a wallet loads: its spend claims are read before
         // they are restored.
@@ -3616,21 +3636,23 @@ impl NetworkSession {
         // Remove Unconfirmed batch's does: a sync commit meanwhile
         // would otherwise delete it, and a stop then lose the scan.
         let _batch = self.hub.abandon_batch(wallet);
-        self.abandon_inner(&manager, wallet, txid).await?;
-        Ok(())
+        let gone =
+            (self.abandon_inner_funding(&manager, wallet, txid, &BTreeSet::new(), taken)).await?;
+        Ok(!gone.is_empty())
     }
 
     /// Abandons `root` and its recorded descendants (checks done by the
     /// caller). Returns the abandoned txids. An InstantSend-locked root goes
     /// only by [`Self::lock_override`], and loses its lock in the history
     /// too, as the store's sweep drops it.
+    #[cfg(test)]
     pub(crate) async fn abandon_inner(
         &self,
         manager: &Manager,
         wallet: WalletId,
         root: Txid,
     ) -> Result<BTreeSet<Txid>, EngineError> {
-        self.abandon_inner_funding(manager, wallet, root, &BTreeSet::new())
+        self.abandon_inner_funding(manager, wallet, root, &BTreeSet::new(), None)
             .await
     }
 
@@ -3644,12 +3666,16 @@ impl NetworkSession {
         wallet: WalletId,
         root: Txid,
         own: &BTreeSet<Txid>,
+        taken: Option<&HashMap<OutPoint, Txid>>,
     ) -> Result<BTreeSet<Txid>, EngineError> {
         let mut recorded = None;
         let result = self
-            .abandon_unrewound(manager, wallet, root, None, own, &mut recorded)
+            .abandon_unrewound(manager, wallet, root, None, own, taken, &mut recorded)
             .await;
         let abandoned = result.as_ref().ok().cloned().unwrap_or_default();
+        if taken.is_some() && result.is_ok() && abandoned.is_empty() {
+            return result;
+        }
         #[cfg(test)]
         if (self.hub.quit_before_rescan).swap(false, std::sync::atomic::Ordering::SeqCst) {
             return Err(EngineError::Internal("quit before the rescan".into()));
@@ -3700,6 +3726,7 @@ impl NetworkSession {
     /// abandon drops transactions that can never confirm (#739). `own`:
     /// tracked locks whose funding it may abandon
     /// ([`Self::abandon_inner_funding`]).
+    #[expect(clippy::too_many_arguments, reason = "one abandon's bounds")]
     async fn abandon_unrewound(
         &self,
         manager: &Manager,
@@ -3707,6 +3734,7 @@ impl NetworkSession {
         root: Txid,
         dead_drop: Option<&DeadDrop>,
         own: &BTreeSet<Txid>,
+        taken: Option<&HashMap<OutPoint, Txid>>,
         recorded: &mut Option<u32>,
     ) -> Result<BTreeSet<Txid>, EngineError> {
         #[cfg(test)]
@@ -3927,6 +3955,16 @@ impl NetworkSession {
                     info.core_wallet.observed_spent_outpoints(),
                 )
             });
+            // Nothing is recorded yet, so the payment stays as it is. Judged
+            // before the history's word on each coin's own payment, which may
+            // not have heard that it is final.
+            if let Some(taken) = taken
+                && (released.iter())
+                    .filter(|o| !taken.contains_key(o) && !still_spent.contains(o))
+                    .any(|o| waits_for_a_start(&info.core_wallet, o))
+            {
+                return Ok(BTreeSet::new());
+            }
             (self.hub.history).read(&wallet, |txs| {
                 released.retain(|o| {
                     !still_spent.contains(o)
@@ -6300,8 +6338,13 @@ impl NetworkSession {
         let Ok(live) = self.live() else {
             return SpentCoins::default();
         };
-        let Some(at) = chain_tip(handle, &live.store).await else {
-            return SpentCoins::default();
+        let at = match chain_tip(handle, &live.store).await {
+            Ok(Some(at)) => at,
+            Ok(None) => return SpentCoins::default(),
+            Err(error) => {
+                tracing::warn!(%wallet, %error, "could not read the tip to look for spent coins");
+                return SpentCoins::default();
+            }
         };
         type Spend = (OutPoint, (u32, BlockHash), Txid);
         let mut spends: Vec<Spend> = self.hub.history.read(&wallet, |txs| {
@@ -6343,9 +6386,10 @@ impl NetworkSession {
             }
         };
         spends.extend(
-            (stored.into_iter()).map(|(coin, s)| (coin, (s.height, s.block_hash), s.spender_txid)),
+            (stored.into_iter())
+                .filter(|(coin, _)| asked.contains(coin))
+                .map(|(coin, s)| (coin, (s.height, s.block_hash), s.spender_txid)),
         );
-        spends.retain(|(coin, ..)| asked.contains(coin));
         let final_yet = |(_, block, _): &Spend| block.0 <= at.chain_lock_height;
         let mut pending: HashSet<OutPoint> = (spends.iter())
             .filter(|s| !final_yet(s))
@@ -6375,7 +6419,7 @@ impl NetworkSession {
             complete: unsure.is_disjoint(coins) && pending.is_disjoint(coins),
         };
         // A slow look must not replace what a later one read at a newer tip.
-        if chain_tip(handle, &live.store).await == Some(at) {
+        if (chain_tip(handle, &live.store).await).is_ok_and(|now| now == Some(at)) {
             let mut known = lock_known(&self.hub.final_spends);
             if let Some(other) = known.remove(&wallet).filter(|other| other.at == at) {
                 asked.extend(other.asked);
@@ -7031,7 +7075,15 @@ impl NetworkSession {
                         continue;
                     }
                     match this
-                        .abandon_unrewound(&manager, id, txid, None, &BTreeSet::new(), &mut lowest)
+                        .abandon_unrewound(
+                            &manager,
+                            id,
+                            txid,
+                            None,
+                            &BTreeSet::new(),
+                            None,
+                            &mut lowest,
+                        )
                         .await
                     {
                         Ok(set) => done.extend(set),
@@ -7067,7 +7119,15 @@ impl NetworkSession {
                     .collect();
                 for txid in damaged.into_iter().filter(|_| failed.is_none()) {
                     match this
-                        .abandon_unrewound(&manager, id, txid, None, &BTreeSet::new(), &mut lowest)
+                        .abandon_unrewound(
+                            &manager,
+                            id,
+                            txid,
+                            None,
+                            &BTreeSet::new(),
+                            None,
+                            &mut lowest,
+                        )
                         .await
                     {
                         Ok(set) => {
@@ -7399,6 +7459,7 @@ impl NetworkSession {
                 root,
                 Some(&drop),
                 &BTreeSet::new(),
+                None,
                 &mut lowest,
             ))
             .await

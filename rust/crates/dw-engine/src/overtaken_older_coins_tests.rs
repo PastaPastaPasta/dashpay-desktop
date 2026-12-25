@@ -362,6 +362,116 @@ fn it_waits_for_the_start_that_counts_its_other_coin() {
     assert!(!spendable(&engine, &session, id, a), "A was spent");
 }
 
+/// So it does where the coin becomes such a one between the look and the abandon:
+/// nothing is stored, no later look of the session gets as far as an abandon, and
+/// the next start gives it up and counts the coin.
+#[test]
+fn it_waits_where_the_coin_becomes_final_just_before_the_abandon() {
+    for heard in [true, false] {
+        a_coin_final_just_before_the_abandon(heard);
+    }
+}
+
+/// `heard`: the history knows already that the coin's own payment is final.
+fn a_coin_final_just_before_the_abandon(heard: bool) {
+    let (_dir, engine, session, id, paid) = wallet_funded_unmined();
+    let [a, b] = [0, 1].map(|vout| OutPoint::new(paid.txid(), vout));
+    let lock = asset_lock(&engine, &session, id, &[a, b], ADD.2);
+    mempool(&engine, &session, id, &lock);
+    wait_stored(&session, id, &[lock.txid()]);
+    let session = super::super::reopen(&engine, session);
+    start_spv(&engine, &session);
+    let rival = Transaction {
+        input: vec![dashcore::TxIn {
+            previous_output: a,
+            ..Default::default()
+        }],
+        ..foreign()
+    };
+    let funding = paid.txid();
+    let txs = vec![paid, rival];
+    let block = (TIP + 1, block_with(txs.clone()).block_hash());
+    let next = (TIP + 2, block_with(vec![foreign()]).block_hash());
+    let first = (TIP, dashcore::BlockHash::from_byte_array([1; 32]));
+    let chain = [first, block, next];
+    header_chain(&session, &chain);
+    chain_lock(&engine, &session, id, first.0, first.1);
+    mined(&engine, &session, id, block.0, txs.clone());
+    wait_spend_stored(&session, id, a);
+    chain_lock(&engine, &session, id, block.0, block.1);
+    settle_at_tip(&engine, &session, id, block.0);
+    let given_up = |session: &Arc<NetworkSession>| {
+        (session.hub.history.get(&id, &lock.txid())).is_some_and(|e| e.is_abandoned())
+    };
+    let stored = || {
+        let rows = move |db: &dw_appdb::AppDb| db.settings_with_prefix_lossy(&id.to_string(), "");
+        engine.block_on(session.appdb_op(rows)).unwrap()
+    };
+    let arm = || {
+        let pause = Arc::new(crate::coins::TestPause::default());
+        *session.hub.pause_abandon.lock().unwrap() = Some(Arc::clone(&pause));
+        pause
+    };
+    let (pause, before) = (arm(), stored());
+    let looks = Arc::clone(&session);
+    let task = (session.rt).spawn(async move { looks.settle_every_unsent().await });
+    eventually("the abandon", || {
+        pause.reached.load(std::sync::atomic::Ordering::SeqCst)
+    });
+    uncount(&engine, &session, id, b);
+    if !heard {
+        session.hub.history.with_wallet(id, |h| {
+            let entry = h.txs.get_mut(&funding).unwrap();
+            entry.context = key_wallet::transaction_checking::TransactionContext::Mempool;
+            entry.instant_locked = false;
+        });
+    }
+    pause.release.notify_one();
+    engine.block_on(task).unwrap();
+    assert!(
+        !given_up(&session),
+        "B would be missing until the next start: {heard}"
+    );
+    assert_eq!(stored(), before, "it stored something: {heard}");
+    assert!(session.hub.rescan_held(&id).is_empty());
+    assert!(!session.hub.abandon_batch_pending(&id));
+    let refused = session
+        .hub
+        .refused_abandons
+        .lock()
+        .unwrap()
+        .get(&id)
+        .cloned();
+    assert!(refused.is_some_and(|(_, stays)| stays.contains(&lock.txid())));
+    let pause = arm();
+    pause.release.notify_one();
+    for tip in [block, next] {
+        chain_lock(&engine, &session, id, tip.0, tip.1);
+        engine.block_on(session.settle_every_unsent());
+    }
+    let reached = pause.reached.load(std::sync::atomic::Ordering::SeqCst);
+    assert!(
+        !reached && !given_up(&session),
+        "tried again in the session: {heard}"
+    );
+
+    let session = super::super::reopen(&engine, session);
+    start_spv(&engine, &session);
+    header_chain(&session, &chain);
+    mined(&engine, &session, id, next.0, vec![foreign()]);
+    chain_lock(&engine, &session, id, next.0, next.1);
+    settle_at_tip(&engine, &session, id, next.0);
+    engine.block_on(session.settle_every_unsent());
+    assert!(given_up(&session), "the next start: {heard}");
+    rescanned(
+        &engine,
+        &session,
+        id,
+        vec![vec![foreign()], txs, vec![foreign()]],
+    );
+    assert!(spendable(&engine, &session, id, b), "B is back: {heard}");
+}
+
 /// So it does while such a coin was spent by a payment built on its change, which
 /// goes with it.
 #[test]
