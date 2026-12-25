@@ -113,7 +113,7 @@ commands! {
         {
             let _ = purpose;
             let shared = crate::api::device::share_file(&state, &suggested_name, &data, false).await?;
-            return Ok(shared.then_some(suggested_name));
+            return Ok((shared != crate::shell::device::ShareOutcome::Cancelled).then_some(suggested_name));
         }
         #[cfg_attr(mobile, allow(unreachable_code))]
         let Some(path) = choose(&state, purpose, true, Some(suggested_name)).await? else {

@@ -726,7 +726,7 @@ const REGISTRATION: Record<string, { scenario: string; reach: (page: Page) => Pr
       await page.getByTestId("join-create").click();
       await payFromDashWallet(page);
       await page.getByTestId("registration-name-field").fill("alice");
-      await expect(page.getByTestId("registration-availability")).toHaveText("Username available");
+      await expect(page.getByTestId("registration-availability")).toHaveText(/Fee: about/);
     },
   },
   confirm: {

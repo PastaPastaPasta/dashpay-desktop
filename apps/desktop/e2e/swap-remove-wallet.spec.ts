@@ -83,7 +83,7 @@ test("Remove wallet names neither phrase nor backup for a wallet that only watch
 test("Remove wallet names a backup alone for a wallet only a backup brings back", async ({ page }) => {
   await open(page, "wallets", ["sell-swapping"], undefined, { summary: { hasMnemonic: false } });
   await removeButton(page).click();
-  await expect(page.getByTestId("unfinished-swaps")).toContainText("needs a backup made before.");
+  await expect(page.getByTestId("unfinished-swaps")).toContainText("needs a backup made before, or the file or keys you added its wallet with.");
 });
 
 test("Delete all wallet data names the unfinished swaps, and copying them leaves its form alone", async ({ page }) => {

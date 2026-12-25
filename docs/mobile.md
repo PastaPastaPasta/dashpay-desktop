@@ -473,6 +473,14 @@ which stops a computer's import, so a phone says to close Dash Core before copyi
 iOS's own copy goes as soon as it is open. The picker filters by type only for pictures: neither OS
 knows a type for `.dwbackup` or `.dat`, and what a file is its content tells.
 
+A wallet such a file or keys added without a recovery phrase: the page that ends
+the import says to keep them, and does not close before that is known. Home says
+it too until someone has closed that line (`src/app/keepFile.ts`), whatever opens
+the wallet: with a PIN or the phone's lock no backup file is made, and the
+automatic ones of a typed passphrase cannot be restored on the phone. The app keeps on
+the phone for which wallets it was closed, not for which it is owed, so an import
+that a lock, a link or the end of the app cut off owes it all the same.
+
 ### Shared files
 
 A file for the share sheet (an export: a CSV, a backup, a plaintext key
@@ -492,16 +500,20 @@ A Dash Core export (plaintext private keys) is written straight into that
 publishes it there (its staging file is recorded and deleted at the next start
 if left), dw-app reads it into memory and deletes it, and the plugin writes the
 sheet's copy into the same directory, which goes as above. Its report and a
-backup's carry what the sheet can tell (`shared`): on iOS whether an activity
-completed (`true`/`false`); on Android nothing certain (`null`: the chooser
-reports only a picked target, may hear of one late, and never whether the
-target kept the file); `false` on both when the sheet could not be shown. An
+backup's carry what the sheet can tell (`shared`): `true` only for iOS's Save
+to Files, `false` when iOS's sheet was closed, and `null` for the rest: a
+completed Copy, Print, AirDrop or message on iOS, and everything on Android,
+whose chooser reports only a picked target, may hear of one late, and never
+whether the target kept the file. `false` on both when the sheet could not be
+shown. iOS names the activity (`ShareReply` in the plugin); UIKit has no
+constant for Save to Files, and under another name it counts as `null`. An
 export the sheet surely did not send goes back to its choice and leaves no
-copy; one it may have sent shows the line to keep any copy safe. Only a backup
-surely sent (`true`) completes the backup reminder on a phone (the file stays
-in the app's backups either way); on Android, where the sheet can't tell, the
-backup's done screen asks "I saved it", which completes the reminder, and its ×
-leaves the reminder open.
+copy; one it may have sent shows the line to keep any copy safe. A backup it
+surely did not send says so and can be tried again. Only a backup surely saved
+(`true`) completes the backup reminder on a phone (the file stays in the app's
+backups either way); where the sheet can't tell, the backup's last screen asks
+whether it was saved: "I saved it" completes the
+reminder, "Try again" and its × leave it open.
 
 A plaintext key export is shared without copy actions where the platform
 allows it (`holds_keys`). iOS leaves out Copy (the pasteboard and Universal
