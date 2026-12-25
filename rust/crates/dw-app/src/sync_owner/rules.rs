@@ -1,0 +1,384 @@
+//! What the owner of the sync decides, without the engine, a file or a clock:
+//! whether the sync runs, when an answer to "Wait for Wi-Fi?" has done its
+//! work, and what is shown.
+
+use serde::{Deserialize, Serialize};
+
+/// A download this small is not asked about, and holds no sync back (the
+/// renderer's `LARGE_DOWNLOAD`).
+pub(crate) const SMALL_DOWNLOAD: u64 = 100_000_000;
+
+/// How many looks in a row must find that the connection charges before a
+/// running sync stops: a phone changes networks for a moment all the time.
+pub(crate) const CHARGED_LOOKS: u8 = 3;
+
+/// The answer to "Wait for Wi-Fi?". It counts until the download it was given
+/// for is through ([`Answer::done`]).
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct Answer {
+    pub choice: Choice,
+    /// Given for an import that has not succeeded yet.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub import: Option<OpenImport>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub(crate) enum Choice {
+    Wait,
+    Now,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+pub(crate) struct OpenImport {
+    /// The wallets that were stored when the answer was given.
+    wallets: Vec<String>,
+    /// The answer this one took the place of: another wallet may still wait.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    replaced: Option<Choice>,
+}
+
+/// How far the sync is, as far as an answer cares.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Progress {
+    /// This run of the sync began after the answer was given.
+    pub began_after: bool,
+    /// Every wallet's own scan has reached its target.
+    pub scanned: bool,
+    /// What is left to download, in bytes, once that is known.
+    pub left: Option<u64>,
+}
+
+impl Answer {
+    /// The answer for an import that is about to begin, with `wallets` stored.
+    pub(crate) fn for_import(choice: Choice, wallets: Vec<String>, before: Option<&Self>) -> Self {
+        // An import that never ended leaves what it had replaced.
+        let replaced = before.and_then(|b| match &b.import {
+            Some(open) => open.replaced,
+            None => Some(b.choice),
+        });
+        Self {
+            choice,
+            import: Some(OpenImport { wallets, replaced }),
+        }
+    }
+
+    pub(crate) fn settled(choice: Choice) -> Self {
+        Self {
+            choice,
+            import: None,
+        }
+    }
+
+    /// The import succeeded, or, `failed`, ended without a wallet.
+    pub(crate) fn after_import(self, failed: bool) -> Option<Self> {
+        match (self.import, failed) {
+            (Some(open), true) => open.replaced.map(Self::settled),
+            _ => Some(Self::settled(self.choice)),
+        }
+    }
+
+    /// At a launch, with `wallets` stored (`None`: they could not be read). An
+    /// import that was open when the app ended has failed if it added none.
+    pub(crate) fn at_launch(self, wallets: Option<&[String]>) -> Option<Self> {
+        let Some(wallets) = wallets else {
+            return Some(self);
+        };
+        if wallets.is_empty() {
+            return None;
+        }
+        let Some(open) = &self.import else {
+            return Some(self);
+        };
+        let added = wallets.iter().any(|w| !open.wallets.contains(w));
+        self.after_import(!added)
+    }
+
+    /// Its download is through, or so little is left that nobody would be
+    /// asked about it.
+    pub(crate) fn done(&self, sync: Progress) -> bool {
+        let little = sync.left.is_some_and(|left| left < SMALL_DOWNLOAD);
+        self.import.is_none() && sync.began_after && (sync.scanned || little)
+    }
+}
+
+/// What the connection costs, by the looks at it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Connection {
+    /// It charges for nothing. A computer's always counts as that.
+    Free,
+    /// It may charge, or there is none, or nobody can say: for this many looks.
+    Charged(u8),
+}
+
+/// All that decides whether the sync runs.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Facts {
+    /// The network is chosen and syncs at a launch, or the user started it.
+    pub allowed: bool,
+    pub has_wallet: bool,
+    pub answer: Option<Choice>,
+    /// The answer came after the sync was last started.
+    pub answered: bool,
+    pub connection: Connection,
+    /// The chain data is being reset.
+    pub resetting: bool,
+    /// The sync is starting or running.
+    pub on: bool,
+    /// Something is on its way that a stop would cut.
+    pub busy: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Act {
+    Start,
+    Stop,
+    /// A stop that waits until nothing is on its way.
+    StopLater,
+}
+
+impl Facts {
+    /// Why the sync does not run, if it is the connection's cost.
+    fn held(&self) -> bool {
+        let free = self.connection == Connection::Free;
+        match self.answer {
+            Some(Choice::Now) => false,
+            Some(Choice::Wait) => !free,
+            // Nobody was asked yet, and the chain is hundreds of megabytes.
+            None => !self.has_wallet && !free,
+        }
+    }
+
+    pub(crate) fn act(&self) -> Option<Act> {
+        if !self.allowed {
+            return None;
+        }
+        let wanted = !self.resetting && !self.held();
+        if wanted == self.on {
+            return None;
+        }
+        if wanted {
+            return Some(Act::Start);
+        }
+        // Wi-Fi may be gone for a moment only. An answer or a reset is meant.
+        let sure = self.resetting
+            || self.answered
+            || matches!(self.connection, Connection::Charged(looks) if looks >= CHARGED_LOOKS);
+        match (sure, self.busy) {
+            (false, _) => None,
+            (true, true) => Some(Act::StopLater),
+            (true, false) => Some(Act::Stop),
+        }
+    }
+
+    /// What Home, Repair and a payment say: the sync is off, and stays so
+    /// until the connection is free. Not that there is an answer.
+    pub(crate) fn waits(&self) -> bool {
+        self.allowed && !self.on && !self.resetting && self.held()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    const ON: Facts = Facts {
+        allowed: true,
+        has_wallet: true,
+        answer: None,
+        answered: false,
+        connection: Connection::Free,
+        resetting: false,
+        on: true,
+        busy: false,
+    };
+    const OFF: Facts = Facts { on: false, ..ON };
+    const CHARGED: Connection = Connection::Charged(CHARGED_LOOKS);
+
+    fn wallets(ids: &[&str]) -> Vec<String> {
+        ids.iter().map(|id| (*id).to_owned()).collect()
+    }
+
+    #[test]
+    fn waiting_holds_the_sync_only_while_the_connection_charges() {
+        let wait = Some(Choice::Wait);
+        let off = Facts {
+            answer: wait,
+            connection: CHARGED,
+            ..OFF
+        };
+        assert_eq!(off.act(), None);
+        assert!(off.waits());
+        let free = Facts {
+            connection: Connection::Free,
+            ..off
+        };
+        assert_eq!(free.act(), Some(Act::Start));
+        // An answer alone is no wait: the download runs on Wi-Fi.
+        let running = Facts { on: true, ..free };
+        assert_eq!(running.act(), None);
+        assert!(!running.waits());
+        let now = Facts {
+            answer: Some(Choice::Now),
+            ..off
+        };
+        assert_eq!(now.act(), Some(Act::Start));
+        assert!(!now.waits());
+    }
+
+    #[test]
+    fn wifi_that_goes_for_a_moment_stops_nothing() {
+        let after = |looks| Facts {
+            answer: Some(Choice::Wait),
+            connection: Connection::Charged(looks),
+            ..ON
+        };
+        assert_eq!(after(CHARGED_LOOKS - 1).act(), None);
+        assert_eq!(after(CHARGED_LOOKS).act(), Some(Act::Stop));
+        // The user just asked for it.
+        let answered = Facts {
+            answered: true,
+            ..after(1)
+        };
+        assert_eq!(answered.act(), Some(Act::Stop));
+        // "Download now" goes on without Wi-Fi.
+        let now = Facts {
+            answer: Some(Choice::Now),
+            ..after(CHARGED_LOOKS)
+        };
+        assert_eq!(now.act(), None);
+    }
+
+    #[test]
+    fn nothing_on_its_way_is_cut() {
+        let gone = Facts {
+            answer: Some(Choice::Wait),
+            connection: CHARGED,
+            busy: true,
+            ..ON
+        };
+        assert_eq!(gone.act(), Some(Act::StopLater));
+        assert!(!gone.waits(), "it still runs");
+        let done = Facts {
+            busy: false,
+            ..gone
+        };
+        assert_eq!(done.act(), Some(Act::Stop));
+    }
+
+    #[test]
+    fn a_reset_stops_the_sync_and_nothing_starts_in_it() {
+        let reset = Facts {
+            resetting: true,
+            ..ON
+        };
+        assert_eq!(reset.act(), Some(Act::Stop));
+        let stopped = Facts { on: false, ..reset };
+        assert_eq!(stopped.act(), None);
+        assert!(!stopped.waits());
+        assert_eq!(OFF.act(), Some(Act::Start), "and after it");
+    }
+
+    #[test]
+    fn before_there_is_a_wallet_only_a_free_connection_syncs() {
+        let first = Facts {
+            has_wallet: false,
+            connection: Connection::Charged(1),
+            ..OFF
+        };
+        assert_eq!(first.act(), None);
+        let free = Facts {
+            connection: Connection::Free,
+            ..first
+        };
+        assert_eq!(free.act(), Some(Act::Start));
+        let wallet = Facts {
+            has_wallet: true,
+            ..first
+        };
+        assert_eq!(wallet.act(), Some(Act::Start), "nobody asked to wait");
+    }
+
+    #[test]
+    fn a_network_that_does_not_sync_is_left_alone() {
+        for on in [true, false] {
+            let facts = Facts {
+                allowed: false,
+                answer: Some(Choice::Wait),
+                connection: CHARGED,
+                on,
+                ..ON
+            };
+            assert_eq!(facts.act(), None);
+            assert!(!facts.waits());
+        }
+    }
+
+    #[test]
+    fn an_answer_is_done_with_the_download_it_was_given_for() {
+        let through = Progress {
+            began_after: true,
+            scanned: true,
+            left: Some(0),
+        };
+        let answer = Answer::settled(Choice::Wait);
+        assert!(answer.done(through));
+        // An earlier wallet is caught up, the import has not even begun.
+        let open = Answer::for_import(Choice::Wait, wallets(&["a"]), None);
+        assert!(!open.done(through));
+        let earlier = Progress {
+            began_after: false,
+            ..through
+        };
+        assert!(!answer.done(earlier));
+        let left = |bytes| Progress {
+            scanned: false,
+            left: bytes,
+            ..through
+        };
+        assert!(!answer.done(left(None)));
+        assert!(!answer.done(left(Some(SMALL_DOWNLOAD))));
+        assert!(answer.done(left(Some(SMALL_DOWNLOAD - 1))));
+    }
+
+    #[test]
+    fn a_failed_import_gives_back_the_answer_before_it() {
+        let earlier = Answer::settled(Choice::Wait);
+        let now = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
+        assert_eq!(now.clone().after_import(true), Some(earlier.clone()));
+        assert_eq!(
+            now.clone().after_import(false),
+            Some(Answer::settled(Choice::Now))
+        );
+        // Tried again after one that never ended.
+        let again = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&now));
+        assert_eq!(again.after_import(true), Some(earlier));
+        let first = Answer::for_import(Choice::Wait, wallets(&[]), None);
+        assert_eq!(first.after_import(true), None);
+    }
+
+    #[test]
+    fn a_launch_settles_an_import_that_was_cut() {
+        let earlier = Answer::settled(Choice::Now);
+        let cut = Answer::for_import(Choice::Wait, wallets(&["a"]), Some(&earlier));
+        let at = |ids: &[&str]| cut.clone().at_launch(Some(&wallets(ids)));
+        assert_eq!(at(&["a"]), Some(earlier));
+        assert_eq!(at(&["a", "b"]), Some(Answer::settled(Choice::Wait)));
+        assert_eq!(at(&[]), None, "nothing to download for");
+        assert_eq!(cut.clone().at_launch(None), Some(cut.clone()), "not known");
+        // One given for a reset, or whose import succeeded, stays.
+        let settled = Answer::settled(Choice::Wait);
+        let same = settled.clone().at_launch(Some(&wallets(&["a"])));
+        assert_eq!(same, Some(settled));
+    }
+
+    #[test]
+    fn an_answer_survives_its_file() {
+        let earlier = Answer::settled(Choice::Wait);
+        let open = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
+        for answer in [earlier, open] {
+            let text = serde_json::to_string(&answer).unwrap();
+            assert_eq!(serde_json::from_str::<Answer>(&text).unwrap(), answer);
+        }
+    }
+}
