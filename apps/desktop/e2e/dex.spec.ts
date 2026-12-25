@@ -244,6 +244,39 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.locator(".dex-order-row").first()).toContainText("Expired");
   });
 
+  test(`A swap page that can't be opened says so, for Buy and for Sell (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
+    await page.getByTestId("sidebar-swap").click();
+    await page.evaluate(() => window.__dwFixture!.fail("dex_open_explorer", "none"));
+    await page.getByTestId("dex-start-buy").click();
+    await chooseCoin(page, "dex-asset-BTC.BTC", "btc");
+    await page.getByTestId("dex-buy-amount").fill("0.01");
+    await expect(page.getByTestId("dex-buy-dry-quote")).toBeVisible();
+    await page.getByTestId("dex-buy-next-refund").click();
+    await page.getByTestId("dex-buy-refund").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-buy-create-order").click();
+    const open = page.getByRole("button", { name: "View on explorer" });
+    const problem = page.getByText("Could not open the explorer.");
+    await open.click();
+    await expect(problem).toBeVisible();
+    await expect(problem).toHaveCount(0, { timeout: 15_000 });
+
+    await page.getByRole("button", { name: "Back" }).click();
+    await page.getByTestId("dex-start-sell").click();
+    await page.getByTestId("dex-sell-amount").fill("1.5");
+    await page.getByTestId("dex-sell-next-dest").click();
+    await page.getByTestId("dex-sell-address").fill("bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4");
+    await page.getByTestId("dex-sell-next-review").click();
+    await page.getByTestId("dex-sell-confirm").click();
+    const pass = page.getByTestId("pay-confirm-passphrase");
+    if (await pass.isVisible()) await pass.fill("demo");
+    await page.getByTestId("pay-confirm-send").click();
+    await expect(page.getByTestId("dex-sell-progress")).toBeVisible();
+    await open.click();
+    await expect(problem).toBeVisible();
+    await shot(page, `dex-explorer-failed-${theme}`);
+  });
+
   test(`Buy refund field rejects a Bitcoin address with a mistyped character (${theme})`, async ({ page }) => {
     await page.goto(fixtureUrl("funded", theme, "&network=mainnet"));
     await page.getByTestId("sidebar-swap").click();
@@ -300,7 +333,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("pay-unit-asset")).toHaveAttribute("aria-pressed", "true");
     const ctaBoxBefore = (await page.getByTestId("pay-continue-dex").boundingBox())!;
     await page.getByTestId("pay-amount").fill("32.5");
-    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02615695 DASH");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02 DASH");
     await expect(page.getByTestId("pay-external-available")).toContainText("USDC");
     await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
     const ctaBoxAfter = (await page.getByTestId("pay-continue-dex").boundingBox())!;
@@ -312,7 +345,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-unit-fiat").click();
     await expect(page.getByTestId("pay-unit-fiat")).toHaveAttribute("aria-pressed", "true");
     await expect(page.getByTestId("pay-amount")).toHaveValue("33.35");
-    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02615695 DASH");
+    await expect(page.getByTestId("pay-amount-other")).toContainText("1.02 DASH");
     await expect(page.getByTestId("pay-amount-other")).toContainText("USDC");
 
     await page.getByTestId("pay-unit-asset").click();
@@ -322,7 +355,7 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-unit-asset").click();
     await expect(page.getByTestId("pay-continue-dex")).toBeEnabled();
     await page.getByTestId("pay-unit-dash").click();
-    await expect(page.getByTestId("pay-amount")).toHaveValue("1.00000000");
+    await expect(page.getByTestId("pay-amount")).toHaveValue("1.00");
     await page.getByTestId("pay-continue-dex").click();
     await expect(page.getByTestId("dex-sell-review")).toBeVisible();
     await expect(page.getByTestId("dex-sell-dest-shown")).toHaveText("0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA");
@@ -591,9 +624,9 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("dex-sell-next-review").click();
     await page.getByTestId("dex-sell-confirm").click();
     const sheet = page.getByTestId("pay-confirm");
-    await expect(sheet.locator(".confirm-amount")).toContainText("1.50000000");
+    await expect(sheet.locator(".confirm-amount")).toContainText("1.50");
     const debit = await sheet.getByTestId("pay-confirm-total").locator(".amount-number").textContent();
-    expect(debit).not.toBe("1.50000000");
+    expect(debit).not.toBe("1.50");
     expect((await sheet.innerText()).split(debit!)).toHaveLength(2);
     const release = await page.evaluateHandle(() => window.__dwFixture!.hold("dex_sell_broadcast"));
     const pass = page.getByTestId("pay-confirm-passphrase");
@@ -1030,7 +1063,7 @@ test("A fixed USDC payment uses the quoted DASH deposit through refresh and send
   await expect(page.getByTestId("dex-sell-next-dest")).toBeDisabled();
   await expect(page.getByRole("alert")).toContainText("USDC has at most 6 decimal places.");
   await receive.fill("10");
-  await expect(page.getByTestId("dex-sell-amount-other")).toContainText("0.31574060 DASH");
+  await expect(page.getByTestId("dex-sell-amount-other")).toContainText("0.3157 DASH");
   await expect(page.getByTestId("dex-sell-dry-quote")).toContainText("NEAR Intents");
   await reviewArbitrumSell(page);
   await page.getByRole("button", { name: "Refresh quote" }).click();

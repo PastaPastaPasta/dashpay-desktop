@@ -951,9 +951,29 @@ select.verbatim,
   display: flex;
   align-items: center;
   gap: var(--dw-space-l);
+  white-space: nowrap;
+}
+
+/* In a narrow window the progress beside a long text gives way first: the text loses nothing (not even a
+   part of a pixel, which would cut it) until the progress is at its least. */
+.status-left,
+.status-sync-trigger,
+.status-state {
+  min-width: 0;
+}
+
+.status-state {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.status-right {
+  flex: none;
 }
 
 .status-progress {
+  flex: 0 100000 auto;
+  min-width: var(--dw-space-xl);
   width: var(--dw-layout-status-progress-width);
   height: 4px;
   accent-color: var(--dw-role-accent);
@@ -5282,6 +5302,40 @@ select.verbatim,
   gap: var(--dw-space-l);
 }
 
+/* The last part of a window's sheet, its passphrase and actions, stays in view while the rest scrolls behind it
+   (components/pinnedFoot.ts). Its padding is the sheet's own and the gap above it, so a sheet that fits is drawn as
+   before. */
+.pinned-foot {
+  display: flex;
+  flex-direction: column;
+  flex-shrink: 0;
+  gap: var(--dw-space-l);
+  margin: calc(-1 * var(--dw-space-l)) calc(-1 * var(--dw-layout-page-padding-h)) calc(-1 * var(--dw-layout-page-padding-h));
+  padding: var(--dw-space-l) var(--dw-layout-page-padding-h) var(--dw-layout-page-padding-h);
+}
+
+/* Not in a window so low that it would leave the rest no room. */
+@media (min-height: 480px) {
+  .pinned-foot {
+    position: sticky;
+    /* From inside the sheet's padding, which it covers. */
+    bottom: calc(-1 * var(--dw-layout-page-padding-h));
+    z-index: var(--z-raised);
+  }
+
+  /* Something is behind it. */
+  .pinned-foot[data-over] {
+    background: var(--dw-role-card);
+    box-shadow: 0 -1px 0 var(--dw-role-separator);
+  }
+
+  /* There is more above: it fades out under the title. */
+  .sheet-body[data-above] {
+    -webkit-mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+    mask-image: linear-gradient(transparent, black var(--dw-space-xxxl));
+  }
+}
+
 .confirm-summary,
 .result {
   align-items: center;
@@ -8358,8 +8412,19 @@ button.bell-row-open:focus-visible {
   line-height: var(--dw-type-footnote-line);
 }
 
+/* The line, over the wordings it may change to: it keeps the longest one's room. */
 .join-shortfall {
-  color: var(--dw-role-danger);
+  display: grid;
+}
+
+.join-shortfall > span {
+  grid-area: 1 / 1;
+  align-self: center;
+}
+
+.join-shortfall-room,
+.join-shortfall[data-empty] {
+  visibility: hidden;
 }
 
 .join-actions {
@@ -8368,6 +8433,12 @@ button.bell-row-open:focus-visible {
   align-items: center;
   gap: var(--dw-space-m);
   margin-top: var(--dw-space-s);
+}
+
+/* Off while the wallet waits for Dash that is there or on its way: it keeps its focus, and looks disabled. */
+:is(.join-actions, .registration-actions) > .dash-button-filledBlue[aria-disabled="true"]:not([data-arming]) {
+  background: var(--dw-c-button-tinted-gray-background);
+  color: var(--dw-role-text-tertiary);
 }
 
 .join-actions .dashpay-card-note {
@@ -12833,6 +12904,7 @@ details[open]:not(.row-menu) > summary::before,
 
 .sign-item-heading {
   margin: 0;
+  overflow-wrap: anywhere;
   font-size: var(--dw-type-subhead-medium-size);
   font-weight: var(--dw-type-subhead-medium-weight);
   line-height: var(--dw-type-subhead-medium-line);

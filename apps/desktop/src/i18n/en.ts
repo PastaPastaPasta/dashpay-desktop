@@ -30,6 +30,7 @@ import { routes } from "./catalog/routes";
 import { services } from "./catalog/services";
 import { settings } from "./catalog/settings";
 import { shell } from "./catalog/shell";
+import { signing } from "./catalog/signing";
 import { storeUpgrade } from "./catalog/storeUpgrade";
 import { tokens } from "./catalog/tokens";
 import { tools } from "./catalog/tools";
@@ -59,6 +60,7 @@ export const en = {
   pay,
   coins,
   platform,
+  signing,
   contacts,
   dashpay,
   coinjoin,

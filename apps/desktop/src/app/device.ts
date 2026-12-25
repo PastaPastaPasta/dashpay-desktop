@@ -40,8 +40,7 @@ export interface DeviceCapabilities {
   /** A file manager the app can show a folder in, and folders the user browses (a computer). */
   fileManager: boolean;
   /** The OS's open dialog hands back a file the app can read. A computer's does; a phone's document
-   * picker gives a content URL the shell cannot read yet, so a phone says so when its shell can
-   * (`canPickFiles`). */
+   * picker names a document, which the shell copies in, so a phone says so (`canPickFiles`). */
   filePicker?: boolean;
   /** The app can start with the user's session (a computer's login items). */
   launchAtLogin: boolean;
@@ -83,6 +82,9 @@ export interface DeviceInfo {
   /** The OS's text size as a factor of its default (1.3 at 130 %), where the shell reads one. The
    * phone layout's type scales by it. */
   textScale?: number;
+  /** The system's region (`DE`), where the shell reads it: WebKit names the page another one for a
+   * language it ships no such locale of. Read through `regionLocale` (i18n). */
+  region?: string;
   capabilities: DeviceCapabilities;
 }
 
@@ -202,8 +204,8 @@ export function webDeviceInfo(agent: string, search: string, nav?: Partial<Pick<
       screenCapture: !mobile,
       pasteText: typeof nav?.clipboard?.readText === "function",
       fileManager: !mobile,
-      // The fixture build's phone can pick a file (`&filePicker=1`).
-      ...(mobile && params.get("filePicker") === "1" ? { filePicker: true } : {}),
+      // The fixture build's phone picks files as the shells do (`&filePicker=0`: one that cannot).
+      ...(mobile && forced !== null && params.get("filePicker") !== "0" ? { filePicker: true } : {}),
       launchAtLogin: !mobile,
       selfUpdate: !mobile,
       screenProtection: false,
@@ -229,7 +231,8 @@ export function fromNative(info: NativeInfo, nav?: Partial<Pick<Navigator, "clip
   const pasteText = info.capabilities.pasteText ?? typeof nav?.clipboard?.readText === "function";
   const textScale = info.textScale ? { textScale: info.textScale } : {};
   const biometricKind = info.biometricKind ? { biometricKind: info.biometricKind } : {};
-  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
+  const region = info.region ? { region: info.region } : {};
+  return { os: info.os, mobile: info.mobile, ...textScale, ...biometricKind, ...region, capabilities: { biometrics: false, ...info.capabilities, pasteText } };
 }
 
 /** The calls dw-app's `device_*` commands make. */

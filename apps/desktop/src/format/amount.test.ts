@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { compact, exact, floorWithUnit, format, formatAmount, formatWithUnit, masked, MINUS, short, shortDuffs, THIN_SP, trimDecimals, type Unit } from "./amount";
+import { exact, floorWithUnit, format, formatAmount, formatWithUnit, masked, MINUS, short, shortDuffs, THIN_SP, trimDecimals, type Unit } from "./amount";
 
 // The dash-qt oracle vectors rust/crates/dw-units is tested against.
 const vectors = JSON.parse(readFileSync(resolve(__dirname, "../../../../testdata/amount_format.json"), "utf8"));
@@ -35,13 +35,13 @@ describe("dash-qt golden vectors (testdata/amount_format.json)", () => {
 });
 
 describe("UX-SPEC §5.2 styles", () => {
-  it("compact keeps every significant duff and at least two decimals", () => {
-    expect(compact(20_000_000, false)).toBe("0.20");
-    expect(compact(3_039_698_287, false)).toBe("30.39698287");
-    expect(compact(-50_000_226, true)).toBe("-0.50000226");
-    expect(compact(125_000_000, true)).toBe("+1.25");
-    expect(compact(0, true)).toBe("0.00");
-    expect(compact(1_234_567_800_000_000, false)).toBe("12 345 678.00");
+  it("exact keeps every significant duff and at least two decimals", () => {
+    expect(exact(20_000_000, false)).toBe("0.20");
+    expect(exact(3_039_698_287, false)).toBe("30.39698287");
+    expect(exact(-50_000_226, true)).toBe(`${MINUS}0.50000226`);
+    expect(exact(125_000_000, true)).toBe("+1.25");
+    expect(exact(0, true)).toBe("0.00");
+    expect(exact(1_234_567_800_000_000, false)).toBe("12 345 678.00");
   });
 
   it("trims only after the decimal mark", () => {
@@ -113,7 +113,7 @@ describe("UX-SPEC §5.2 styles", () => {
 
   it("the dash-qt format keeps its hyphen-minus: only drawn figures change", () => {
     expect(format("DASH", -20_000_000, false, "standard", false)).toBe("-0.20000000");
-    expect(compact(-20_000_000, false)).toBe("-0.20");
+    expect(exact(-20_000_000, false)).toBe(`${MINUS}0.20`);
   });
 
   it("masks with the floored width", () => {

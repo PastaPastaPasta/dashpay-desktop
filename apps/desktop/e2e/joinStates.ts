@@ -1,0 +1,69 @@
+import { expect, type Page } from "@playwright/test";
+import { setDash, setShielded, setSyncing, shieldForUsername } from "./dashpay";
+
+// Join DashPay and its payment step without the Dash for a username, for the window's and the phone's languages-fit.
+
+const NO_SHIELDED = { balance: "0", notes: undefined };
+const press = (page: Page) => (id: string) => page.getByTestId(id).click();
+const go = (page: Page, route: "home" | "joinDashPay") => page.evaluate((r) => window.__dwFixture!.shellCommand({ kind: "navigate", route: r }), route);
+
+async function join(page: Page) {
+  await go(page, "joinDashPay");
+  await page.getByTestId("join-intro").waitFor();
+}
+
+/** The Join page's line, with `duffs` in the Dash wallet. */
+const line = (says: string | RegExp, duffs: number, how?: "confirming" | "locked") => async (page: Page) => {
+  await join(page);
+  await setDash(page, duffs, how);
+  await expect(page.getByTestId("join-shortfall")).toHaveText(says);
+};
+
+/** The payment step with nothing to pay from, reached with the name typed first (a phone skips it otherwise). */
+async function step(page: Page) {
+  await join(page);
+  await setSyncing(page, true);
+  await page.getByTestId("join-waiting").waitFor();
+  await press(page)("join-create");
+  await page.getByTestId("registration-name-field").fill("sunny");
+  await setSyncing(page, false);
+  await press(page)("registration-next");
+  await page.getByTestId("registration-receive").waitFor();
+}
+
+export const JOIN_STATES: Record<string, { scenario: string; extra?: string; go: (page: Page) => Promise<unknown> }> = {
+  "join-short": { scenario: "empty-activity", go: line(/^Add about 0\.031 tDASH to/, 0) },
+  "join-short-of-some": { scenario: "empty-activity", go: line(/^Add about 0\.016 tDASH more/, 1_500_000) },
+  "join-short-hidden": {
+    scenario: "empty-activity",
+    go: async (page) => {
+      await page.locator("[data-testid=toolbar-discreet], [data-testid=compact-discreet]").first().click();
+      await line(/^You need about 0\.031 tDASH/, 1_500_000)(page);
+    },
+  },
+  "join-arriving": { scenario: "empty-activity", go: line(/^Your Dash is arriving/, 3_100_000, "confirming") },
+  "join-locked": { scenario: "empty-activity", go: line(/yet: 0\.05 tDASH locked\.$/, 5_000_000, "locked") },
+  "join-step-short": { scenario: "empty-activity", extra: "&network=mainnet", go: step },
+  "join-step-arriving": { scenario: "empty-activity", extra: "&network=mainnet", go: async (page) => (await step(page), await setDash(page, 3_100_000, "confirming"), await expect(page.getByTestId("registration-no-funds")).toHaveText(/^Your Dash is arriving/)) },
+  "join-step-locked": { scenario: "empty-activity", extra: "&network=mainnet", go: async (page) => (await step(page), await setDash(page, 5_000_000, "locked"), await expect(page.getByTestId("registration-no-funds")).toHaveText(/yet: 0\.05 DASH locked\.$/)) },
+  "join-step-to-shielded": {
+    scenario: "empty-activity",
+    go: async (page) => {
+      await go(page, "home");
+      await shieldForUsername(page, "applied", press(page));
+      if (await page.locator("html:not([data-layout=compact])").count()) await page.keyboard.press("Escape");
+      await join(page);
+      await press(page)("join-create");
+      await expect(page.getByTestId("privacy-tip")).toHaveAttribute("data-kind", "arriving");
+    },
+  },
+  "join-step-public": {
+    scenario: "empty",
+    go: async (page) => {
+      await setShielded(page, NO_SHIELDED);
+      await join(page);
+      await press(page)("join-create");
+      await expect(page.getByTestId("pay-with-platform-note")).toHaveText("This payment will be public");
+    },
+  },
+};

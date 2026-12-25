@@ -1165,6 +1165,14 @@ pub(in crate::platform) struct World {
     to: String,
 }
 
+impl Drop for World {
+    /// The fixture's shutdown waits, seconds, for a reference to the app
+    /// database that this `net` would hold past it.
+    fn drop(&mut self) {
+        *(self.net.store.lock()).unwrap_or_else(|p| p.into_inner()) = None;
+    }
+}
+
 impl World {
     pub(crate) fn new() -> Self {
         Self::over(Fixture::new(0))
@@ -1638,6 +1646,7 @@ fn a_record_stored_before_the_rule_keeps_rule_0() {
     stored.as_object_mut().unwrap().remove("rule");
     db.set_setting_durable(&scope, &key, Some(&stored.to_string()))
         .unwrap();
+    drop(db);
     w.reopen();
 
     let second = w.move_to(one, &w.to.clone(), &w.f.grant(3 * DASH)).unwrap();
@@ -1811,6 +1820,8 @@ impl World {
     /// Closes the session and opens it again over the same `app.sqlite`,
     /// `wallet.sqlite` and journal (a restart).
     pub(crate) fn reopen(&mut self) {
+        // The close waits, seconds, for the app database's last reference.
+        *self.net.store.lock().unwrap() = None;
         (self.f.engine)
             .block_on(self.f.engine.close_network(crate::DashNetwork::Regtest))
             .unwrap();

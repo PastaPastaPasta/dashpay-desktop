@@ -133,8 +133,8 @@ export function sendProblem(f: { source: SendSource; recipient: string; amount: 
 }
 
 /** A Platform fee shown in the user's Dash display unit, as the Shielded sheets show theirs. */
-export function feeInDash(shown: Pick<Display, "full" | "name" | "masked">, discreet: boolean): (credits: string) => string {
-  return (credits) => (discreet ? shown.masked() : `${shown.full(creditsToDuffs(credits))} ${shown.name}`);
+export function feeInDash(shown: Pick<Display, "withUnit" | "masked">, discreet: boolean): (credits: string) => string {
+  return (credits) => (discreet ? shown.masked() : shown.withUnit(creditsToDuffs(credits)));
 }
 
 /** What a failed quote or send says. Engine detail text is never shown. */

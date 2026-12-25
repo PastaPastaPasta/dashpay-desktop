@@ -78,6 +78,7 @@ import {
   ScanScreen,
   SettingsPage,
   SourceDetailSheet,
+  StartOverSheet,
   SyncSheet,
   ToolsPage,
   Transactions,
@@ -104,6 +105,7 @@ import { useCtxPaymentRetry } from "../screens/giftCards/useCtxPaymentRetry";
 const closeDialog = () => ui.set({ dialog: null, recoveryWallet: null, recoveryBackup: false, mnKeysRole: null });
 const closeOnboarding = () => ui.set({ onboarding: false });
 const closeForgot = () => ui.set({ forgotPassphrase: false });
+const closeStartOver = () => ui.set({ startOver: false });
 const closeConnect = () => {
   const { appConnectQueue, appSign, appSignQueue } = ui.get();
   const [nextConnect = null, ...restConnect] = appConnectQueue;
@@ -519,7 +521,9 @@ function Shell() {
   const discreet = useUi((s) => s.discreet);
   const addWallet = useUi((s) => s.onboarding);
   const wiping = useUi((s) => s.wiping);
-  const forgot = useUi((s) => s.forgotPassphrase);
+  const startOver = useUi((s) => s.startOver);
+  // Either sheet that starts on the lock screen.
+  const forgot = useUi((s) => s.forgotPassphrase || s.startOver);
   const secretShown = useCapturesOff();
   // The first-run notice stays up until it is dismissed; the save that keeps it dismissed may
   // fail (the notice then shows again next start), so it does not wait for it.
@@ -834,6 +838,7 @@ function Shell() {
             if (epoch === gateOpens.current && walletGateClosed()) setOpening((o) => o ?? { at: performance.now(), open: false });
           }}
           onForgot={() => ui.set({ forgotPassphrase: true })}
+          onStartOver={() => ui.set({ startOver: true })}
         />
       )}
       {shown === "about" && (
@@ -842,7 +847,12 @@ function Shell() {
         </SheetErrorBoundary>
       )}
       {/* Over the lock screen, and still open once the recovery unlocked the vault (U-02 D11). */}
-      {forgot && !onboarding && !notice && (
+      {startOver && !onboarding && !notice && (
+        <SheetErrorBoundary scope="sheet:startOver" onClose={closeStartOver}>
+          <StartOverSheet onClose={closeStartOver} />
+        </SheetErrorBoundary>
+      )}
+      {forgot && !startOver && !onboarding && !notice && (
         <SheetErrorBoundary scope="sheet:forgotPassphrase" onClose={closeForgot}>
           <ForgotPassphraseSheet onClose={closeForgot} />
         </SheetErrorBoundary>

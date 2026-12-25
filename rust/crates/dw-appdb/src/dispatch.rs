@@ -1209,7 +1209,9 @@ pub fn standing(log: &[StepLogRow]) -> Vec<StepRow> {
 /// stands exactly while the marker row it was written with stands, and a
 /// `self_spend`, `signed_lock`, `funding_tombstone` or `funding_release`
 /// row while the marker it answers does. A row whose marker is gone, or
-/// names another step, does not stand.
+/// names another step, does not stand. Of a step funded again after a lock
+/// that was never sent, the signed locks are the last marker's: its `Sent`
+/// row makes the earlier marker stand, not the lock.
 pub fn standing_calls(
     log: &[StepLogRow],
     funding: &[FundingRow],
@@ -1229,6 +1231,11 @@ pub fn standing_calls(
             _ => None,
         })
         .collect();
+    let mut last: HashMap<(&[u8; 32], &[u8; 32], &str), u64> = HashMap::new();
+    for (seq, step) in &stands {
+        let latest = last.entry(*step).or_default();
+        *latest = (*latest).max(*seq);
+    }
     let of = |seq: u64, wallet: &[u8; 32], artifact: &[u8; 32], step: &str| {
         stands.get(&seq) == Some(&(wallet, artifact, step))
     };
@@ -1246,6 +1253,7 @@ pub fn standing_calls(
         signed_locks: signed_locks
             .iter()
             .filter(|s| of(s.marker, &s.wallet, &s.artifact, &s.step_id))
+            .filter(|s| last.get(&(&s.wallet, &s.artifact, s.step_id.as_str())) == Some(&s.marker))
             .cloned()
             .collect(),
         tombstones: tombstones
@@ -4326,6 +4334,26 @@ mod tests {
         j.resolve(&W, &T, Resolution::NotSent, 7).unwrap();
         assert_eq!(j.erase_wallet(&W, false).unwrap(), vec![T]);
         assert!(j.signed_lock_rows().unwrap().is_empty());
+    }
+
+    /// A step funded again after a lock that was never sent has the second
+    /// lock only, also once its `Sent` row makes every marker stand.
+    #[test]
+    fn a_step_funded_again_keeps_the_last_lock_only() {
+        let j = journal();
+        let step = "registration/d/funding";
+        let input = [StoredOutPoint {
+            txid: [8; 32],
+            vout: 0,
+        }];
+        for (n, end) in [(1, Resolution::NotSent), (2, Resolution::Sent)] {
+            j.insert_funding_step(&W, step, &T, &KEY, 1).unwrap();
+            j.insert_signed_lock(&W, step, &T, &[n; 32], &input, 1)
+                .unwrap();
+            j.resolve(&W, &T, end, 1).unwrap();
+        }
+        let locks = j.load_calls().unwrap().signed_locks;
+        assert_eq!(locks.iter().map(|l| l.txid).collect::<Vec<_>>(), [[2; 32]]);
     }
 
     /// A `Sent` row keeps the step's signed locks standing.

@@ -1,7 +1,7 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_NOW } from "../src/fixture/wallet";
 import { STATES as COINJOIN, pressStart, seedExplainerDismissed } from "./coinjoin";
-import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, setShielded, shieldedRunFails } from "./dashpay";
+import { CARDS, payFrom, payFromDashWallet, platformRunFails, privacyTip, shieldedRunFails } from "./dashpay";
 import { openConnect, quoted } from "./connect";
 import { contrast } from "./contrast";
 import type { ConnectOutcome } from "../src/fixture/connect";
@@ -584,11 +584,11 @@ for (const theme of THEMES) {
 // readiness states, the voting info and the FAQ.
 const SHOT = { animations: "disabled", caret: "hide" } as const;
 
-const JOIN: Record<string, { scenario: string; ready: string; shielded?: Record<string, unknown> }> = {
+const JOIN: Record<string, { scenario: string; ready: string }> = {
   joined: { scenario: "dashpay-registered", ready: "join-share" },
   join: { scenario: "dashpay-no-identity", ready: "join-create" },
-  // C-funding F16: neither balance can pay.
-  "join-shortfall": { scenario: "empty", ready: "join-shortfall", shielded: { balance: "0", notes: undefined } },
+  // C-funding F16: no balance can pay.
+  "join-shortfall": { scenario: "empty-activity", ready: "join-shortfall" },
   "join-waiting": { scenario: "dashpay-waiting-for-sync", ready: "join-waiting" },
   "join-watch-only": { scenario: "dashpay-watch-only", ready: "join-watch-only" },
   "join-voting": { scenario: "dashpay-contest-pending", ready: "dashpay-card" },
@@ -863,10 +863,9 @@ for (const theme of THEMES) {
     await fontsReady(page);
     await expect(page).toHaveScreenshot(`${theme}-wallet-switcher-open.png`, { ...SHOT, clip: { x: 0, y: 0, width: 1000, height: 340 } });
   });
-  for (const [name, { scenario, ready, shielded }] of Object.entries(JOIN)) {
+  for (const [name, { scenario, ready }] of Object.entries(JOIN)) {
     test(`visual dashpay-${name} ${theme}`, async ({ page }) => {
       await openJoin(page, scenario, theme);
-      if (shielded) await setShielded(page, shielded);
       if (name === "joined") await expect(page.getByTestId(ready)).toBeEnabled();
       else await page.getByTestId(ready).waitFor();
       await shoot(page, `dashpay-${name}`, theme);
@@ -1038,7 +1037,7 @@ for (const theme of THEMES) {
     await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "pay" }));
     await page.getByTestId("pay-address").fill("dashpay://user?id=MALLoRyCRFtBn7r9fqD4ZcVaxu3Rx1oEkJ38EN6Hbnm&username=mallory");
     await expect(page.getByTestId("pay-from-core").getByRole("radio")).toBeChecked();
-    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00000000 tDASH");
+    await expect(page.getByTestId("pay-from-shielded-balance")).toHaveText("0.00 tDASH");
     await page.getByTestId("pay-amount").fill("0.01");
     await page.getByTestId("pay-continue").and(page.locator(":enabled")).waitFor();
     await page.mouse.move(0, 0);
@@ -2069,7 +2068,7 @@ for (const theme of THEMES) {
     await page.goto(fixtureUrl("coinjoin-move", theme));
     await page.getByTestId("shortcut-send").click();
     const from = page.getByTestId("pay-from");
-    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.20000200 tDASH");
+    await expect(from.getByTestId("pay-from-mixed-balance")).toHaveText("0.20 tDASH");
     await from.getByTestId("pay-from-mixed").getByRole("radio").check();
     await fontsReady(page);
     await expect(from).toHaveScreenshot(`${theme}-pay-mixed-sources.png`, SHOT);

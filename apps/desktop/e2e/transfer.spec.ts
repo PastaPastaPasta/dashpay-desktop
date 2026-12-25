@@ -114,7 +114,7 @@ test("To shows its own balance, then what arrives, then its balance again, witho
 
   await amount.fill("0.001");
   await expect(page.getByTestId("transfer-fee")).toContainText("Fee about");
-  await expect(received).toHaveText(/^\+\d\.\d{8} tDASH$/);
+  await expect(received).toHaveText(/^\+0\.0009 tDASH$/);
   expect(await boxes()).toEqual(initial);
 
   await amount.clear();
@@ -174,13 +174,13 @@ for (const route of ["coreToShielded", "coreToPlatform"] as const) {
     await openTransfer(page, route);
     const from = page.getByTestId("transfer-from");
     const hint = page.getByTestId("transfer-fee");
-    await expect(from).toContainText("0.50000000");
+    await expect(from).toContainText("0.50");
     await page.getByTestId("transfer-max").click();
     await expect(page.getByTestId("transfer-continue")).toBeEnabled();
     await page.getByTestId("transfer-amount").clear();
 
     await setCoin("change");
-    await expect(from).toContainText("0.00000000");
+    await expect(from).toContainText("0.00");
     await expect(hint).toHaveText("Your Dash is still confirming. You can move it in a moment.");
 
     await setCoin("mixed");
@@ -365,10 +365,9 @@ test.describe("Live transfer steps", () => {
       await expect(shielded).not.toContainText("Syncing", { timeout: 20_000 });
       const after = await amount.textContent();
       if (route === "shieldedToCore") {
-        // The v13 withdrawal fee (275,191,200 credits) has a 200-credit sub-duff remainder, so the
-        // duff-floored estimate during refresh can sit 1 duff above the credit-floored settled balance.
-        expect(during).toBe("0.74724809 tDASH");
-        expect(after).toBe("0.74724808 tDASH");
+        // 1.25 less the 0.5 moved and its 0.00275191 fee, in the short form.
+        expect(during).toBe("0.7472 tDASH");
+        expect(after).toBe("0.7472 tDASH");
       } else {
         expect(after).toBe(during);
       }
@@ -470,7 +469,7 @@ test.describe("Transfer grants", () => {
     // v13 two-action base 162,851,200 + address surcharge 6,082,800 = 168,934,000 credits.
     expect(await grantOf(page, "shielded-go")).toEqual({ kind: "platformOp", maxDuffs: 0, maxCredits: "50168934000" });
     await expect(page.getByTestId("shielded-outcome-title")).toHaveText("Unshielded");
-    await expect(page.getByTestId("shielded-outcome-text")).toHaveText("0.50000000 tDASH was added to your Platform balance.");
+    await expect(page.getByTestId("shielded-outcome-text")).toHaveText("0.50 tDASH was added to your Platform balance.");
     expect(await callsOf(page, "unshield_to_platform")).toBe(1);
     expect(await callsOf(page, "unshield_to_core")).toBe(0);
     // Platform's balance follows: Home's breakdown shows the 0.5 the move added.
@@ -788,9 +787,9 @@ test("Transfer lists CoinJoin as a separate source and reviews its move to Core"
   await open(page, "coinjoin-move");
   await openTransfer(page, "shieldedToCore");
   await page.getByTestId("transfer-from").click();
-  await expect(page.getByTestId("transfer-picker-core")).toContainText("30.19698287 tDASH");
-  await expect(page.getByTestId("transfer-picker-mixed")).toContainText("0.20000200 tDASH");
-  await expect(page.getByTestId("transfer-picker-mixed-moves")).toHaveText("Takes all 0.30000300 tDASH in CoinJoin, coins still mixing included. The fee comes out of it.");
+  await expect(page.getByTestId("transfer-picker-core")).toContainText("30.19 tDASH");
+  await expect(page.getByTestId("transfer-picker-mixed")).toContainText("0.20 tDASH");
+  await expect(page.getByTestId("transfer-picker-mixed-moves")).toHaveText("Takes all 0.30 tDASH in CoinJoin, coins still mixing included. The fee comes out of it.");
   await page.getByTestId("transfer-picker-mixed").click();
   await expect(page.getByTestId("transfer-from")).toHaveAttribute("data-pool", "mixed");
   await page.getByTestId("transfer-continue").click();
@@ -815,7 +814,7 @@ test("Transfer mixes an amount: Dash wallet to Mixing sets the default target to
   await expect(page.getByTestId("transfer-picker-mixing")).toHaveCount(0);
   await page.getByTestId("transfer-from").click();
   await page.getByTestId("mix-amount-amount").fill("2");
-  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 2.00000000 tDASH is fully mixed.");
+  await expect(page.getByTestId("mix-amount-line")).toContainText("Mixes until 2.00 tDASH is fully mixed.");
   await page.getByTestId("mix-amount-start").click();
   // The wallet's first start explains CoinJoin first.
   await page.getByTestId("coinjoin-explainer-start").click();
@@ -861,16 +860,16 @@ test("Platform withdrawal keeps the reserve out of the network fee", async ({ pa
   await open(page, "platform-move-reserve");
   await openTransfer(page, "platformToCore");
   // The form's line counts the reserve as the confirmation does, so it adds up to the 0.4 moved.
-  await expect(page.getByTestId("transfer-fee")).toHaveText("Fee about 0.00010190 tDASH · You receive about 0.39989810 tDASH");
+  await expect(page.getByTestId("transfer-fee")).toHaveText("Fee about 0.0001 tDASH · You receive about 0.3998 tDASH");
   await page.getByTestId("transfer-continue").click();
 
   const review = page.getByTestId("platform-move-quote");
-  await expect(review.getByTestId("platform-move-quote-core-fee")).toHaveText("0.00000190 tDASH");
-  await expect(review.getByTestId("platform-move-quote-fee")).toHaveText("0.00010000 tDASH");
-  await expect(review.getByTestId("platform-move-quote-duffs")).toHaveText("0.39989810 tDASH");
-  await expect(review.getByTestId("platform-move-quote-total")).toHaveText("0.40000000 tDASH");
+  await expect(review.getByTestId("platform-move-quote-core-fee")).toHaveText("0.0000019 tDASH");
+  await expect(review.getByTestId("platform-move-quote-fee")).toHaveText("0.0001 tDASH");
+  await expect(review.getByTestId("platform-move-quote-duffs")).toHaveText("0.3998981 tDASH");
+  await expect(review.getByTestId("platform-move-quote-total")).toHaveText("0.40 tDASH");
   await expect(review.locator("dt")).toHaveText(["From", "To", "Fees, about", "Platform fee, up to", "Network fee, about", "Total, up to"]);
-  await expect(review.getByTestId("platform-move-quote-fees-total")).toHaveText("0.00010190 tDASH");
+  await expect(review.getByTestId("platform-move-quote-fees-total")).toHaveText("0.0001019 tDASH");
   await reconciles(review);
 });
 

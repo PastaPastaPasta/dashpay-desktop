@@ -9,7 +9,7 @@ import { CopyValue, DetailRow } from "../../components/detail";
 import { LoadingState } from "../../components/history";
 import { useDisplay } from "../../format/display";
 import { useT } from "../../i18n";
-import { ProviderIdentity } from "./ProviderIdentity";
+import { ProviderIdentity, WorksIn } from "./ProviderIdentity";
 import { expiryText, OrderDetails, OrderNextStep, RedeemCard, type RedeemCardProps } from "./RedeemCard";
 import { BitrefillCheckout } from "./BitrefillCheckout";
 import { Checkout } from "./Checkout";
@@ -142,6 +142,7 @@ function OrderHeader({
   title,
   cents,
   currency = "USD",
+  country,
   statusLabel,
   statusTone,
   onClose,
@@ -155,6 +156,8 @@ function OrderHeader({
   title: string;
   cents: number | null;
   currency?: string;
+  /** Where the card works, when the order says. */
+  country: string | null;
   statusLabel: string | null;
   statusTone: StatusTone;
   onClose: () => void;
@@ -186,7 +189,10 @@ function OrderHeader({
               {formatMoney(cents, currency)}
             </span>
           )}
-          <ProviderIdentity provider={provider} context="soldBy" />
+          <span className="gift-provider-list">
+            <ProviderIdentity provider={provider} context="soldBy" />
+            <WorksIn country={country} />
+          </span>
           {statusLabel && (
             <span className={`gift-status-badge is-${statusTone}`} role="status">
               <span className="gift-status-badge-dot" aria-hidden="true" />
@@ -498,6 +504,7 @@ function PiggyOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country="US"
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -744,6 +751,7 @@ function CtxOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country="US"
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -1025,6 +1033,7 @@ function BitrefillOrderPane({
         title={title}
         cents={cents}
         currency={currency}
+        country={details?.order.country ?? null}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}
@@ -1285,7 +1294,9 @@ function CardsRelayOrderPane({
   const displayRawName = details ? details.order.merchantName || preview?.merchantName || details.order.id : preview?.merchantName ?? "";
   const title = displayRawName ? cleanOrderMerchantName(displayRawName) : t("giftCards.order");
   const cents = details ? details.order.cents : preview?.cents ?? null;
-  const matchedMerchant = displayRawName ? findMerchantForOrder(displayRawName, merchants) : null;
+  const merchantId = details?.order.merchantId;
+  const matchedMerchant =
+    merchants.find((m) => m.cardsrelayOffers.some((o) => o.id === merchantId)) ?? (displayRawName ? findMerchantForOrder(displayRawName, merchants) : null);
   const delayed = matchedMerchant?.cardsrelayOffers.some((o) => o.delayed) ?? false;
   const expiryNow = useExpiryClock(details?.order.expiresAt);
   const isExpiredUnpaid =
@@ -1337,6 +1348,7 @@ function CardsRelayOrderPane({
         merchant={matchedMerchant}
         title={title}
         cents={cents}
+        country={details?.order.country ?? null}
         statusLabel={statusLabel}
         statusTone={statusTone}
         onClose={onClose}

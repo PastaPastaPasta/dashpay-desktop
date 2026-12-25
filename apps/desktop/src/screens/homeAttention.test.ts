@@ -145,7 +145,7 @@ describe("Home asks for attention only for what needs the user", () => {
     expect(html).toContain('data-testid="transfer-attention"');
     expect(html).toContain('data-testid="pending-checking"');
     // Its amount as the balances write it: the Dash mark, its unit's name for screen readers.
-    expect(spoken(html)).toContain("Can't confirm 0.50000000 tDASH reached Shielded");
+    expect(spoken(html)).toContain("Can't confirm 0.50 tDASH reached Shielded");
     expect(html).toContain('class="glyph"');
     expect(html).toContain('data-testid="pending-checking-action"');
     expect(html).toContain("Check again");
@@ -156,7 +156,7 @@ describe("Home asks for attention only for what needs the user", () => {
     reads.funds = [{ txid: "fund", duffs: 50_000_000, proved: true, consumptionUnknown: true, state: "checking" }];
     const html = home();
     // Its amount as the balances write it: the Dash mark, its unit's name for screen readers.
-    expect(spoken(html)).toContain("Can't confirm 0.50000000 tDASH reached Platform");
+    expect(spoken(html)).toContain("Can't confirm 0.50 tDASH reached Platform");
     expect(html).toContain('class="glyph"');
     expect(html).toContain("Check again");
   });
@@ -203,7 +203,7 @@ describe("a two-step payment asks on Home only when in trouble", () => {
     reads.routes = [route({ state: { kind: "notMoved" } })];
     const html = home();
     expect(html).toContain('data-testid="route-notMoved"');
-    expect(html).toContain("Payment of 0.25000000 tDASH didn&#x27;t go through");
+    expect(html).toContain("Payment of 0.25 tDASH didn&#x27;t go through");
     expect(html).toContain('data-testid="route-notMoved-action"');
     expect(html).not.toMatch(/two-step|unfinished/i);
   });

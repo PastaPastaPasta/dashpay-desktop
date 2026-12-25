@@ -157,6 +157,9 @@ describe("credits (IOS-069, AND-078)", () => {
       ["cc", PROFILE_COPY.pending.unknown, true],
       ["ee", PROFILE_COPY.pending.unknown, true],
     ]);
+    // Proved unused since, the answer is out of date.
+    const later = creditsModel(alice(), credits({ pending: [lock({ txid: "ee", proved: true, provedUnused: true })], answeredUnknown: new Set(["ee"]) }));
+    expect(later.pending.map((p) => [p.line, p.arrived])).toEqual([[PROFILE_COPY.pending.proved, false]]);
     expect(m.pending[0].title).toBe("Top-up of 0.05 tDASH pending");
     expect(m.topUp).toEqual({ disabled: true, reason: PROFILE_COPY.credits.pendingFirst, primary: false });
   });
@@ -197,7 +200,7 @@ describe("the Home card's credits states (S19, S20, D8)", () => {
     expect(homeCard(statusInputs({}))).toBeNull();
     // Names not known yet: no card (DP1-08 D23).
     expect(homeCard(statusInputs({ main: alice({ creditLevel: "low", mainName: null, namesUpdating: true }) }))).toBeNull();
-    expect(joinModel(statusInputs({ main: alice({ creditLevel: "low" }) }), null, null)).toEqual({ kind: "joined", username: "alice" });
+    expect(joinModel(statusInputs({ main: alice({ creditLevel: "low" }) }), null, null, { shielded: "no", platform: "no" }, undefined, true)).toEqual({ kind: "joined", username: "alice" });
   });
 });
 

@@ -117,7 +117,7 @@ test("a block announced before its header keeps the CoinJoin tiles and Resume mi
     }, { phase, tip });
     await expect.poll(reads).toBeGreaterThan(before);
     expect(await resume.evaluate((button) => button.isConnected)).toBe(true);
-    await expect(page.getByTestId("breakdown-mixed")).toContainText("0.200002");
+    await expect(page.getByTestId("breakdown-mixed")).toContainText("0.20");
     await expect(page.getByTestId("hero-sync-line")).toHaveText("");
   }
   expect(errors).toEqual([]);
@@ -162,7 +162,7 @@ test("scanning past CoinJoin rounds does not offer Resume mixing until the walle
     delete fixture.world.wallets[0].scanHeight;
     fixture.emit({ kind: "sync", network: fixture.world.launch.network.dirName, status: fixture.world.sync });
   });
-  await expect(mixed).toContainText("0.200002");
+  await expect(mixed).toContainText("0.20");
   await expect(tileResume(page)).toBeVisible();
   await expect(total).toHaveText(initial);
   expect(errors).toEqual([]);
