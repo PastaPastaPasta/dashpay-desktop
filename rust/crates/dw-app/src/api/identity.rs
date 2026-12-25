@@ -864,6 +864,7 @@ commands! {
     /// quote's caps). Refused when step 1 would now take more than
     /// `step1_credits`, or while another two-step payment is unfinished.
     #[facade(
+        "NetworkSession::payment_sync",
         "NetworkSession::route_refuse_off",
         "NetworkSession::route_records",
         "NetworkSession::route_views",

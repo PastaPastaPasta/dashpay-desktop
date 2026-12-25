@@ -457,12 +457,12 @@ pub(crate) async fn start(
     grant: String,
     confirm_unrecorded: bool,
 ) -> Result<SendRouteView, AppError> {
-    session.route_refuse_off(wallet)?;
     // Before anything of the payment is recorded; the move asks again.
     match session.payment_sync()? {
         engine::PaymentSync::Ready => {}
         state => return Err(engine::PlatformError::SyncNotReady { state }.into()),
     }
+    session.route_refuse_off(wallet)?;
     let evidence = evidence(session, dashpay, wallet).await?;
     if (session.route_views(wallet, &evidence).await?.iter()).any(|v| v.state.open()) {
         return Err(refused("open"));
