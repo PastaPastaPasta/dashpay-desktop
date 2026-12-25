@@ -65,7 +65,10 @@ export const giftCards = {
   /** A card paid with the Shielded balance whose payment did not go out (funding.ts). */
   funding: {
     late: "The payment could not be sent in time.",
-    moved: "Nothing was paid. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** Before a payment is sent, the seller is asked whether the order still waits for one. */
+    moved: "Nothing was paid from this wallet. The DASH for this card is in your Dash wallet now, or on its way there. Pay again to buy the card.",
+    /** DASH may have moved for this card before; the wallet could not read whether it did. */
+    unchecked: "The wallet couldn't check whether DASH already moved for this card, so nothing was moved or paid now. Try again.",
     /** Under an order that expired or was cancelled unpaid (MovedNote.tsx). */
     coming: "The DASH moved for this card is on its way to your Dash wallet.",
     arrived: "The DASH moved for this card went to your Dash wallet.",

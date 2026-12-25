@@ -303,6 +303,7 @@ export const errors = {
     unavailable: "{provider} isn't available right now. Try again later.",
     declined: "{provider} declined the request. Check the details and try again.",
     /** `said`: the company's own words, in the language it wrote them in, such as "Out of stock". */
+    // In every language the marks around {said} are “ and ” (in Arabic, from the right, ” and “), as around an app's name in `dashpay.connect.app.claim`.
     declinedSaying: "{provider} declined the request. The company says: “{said}”",
     unreadable: "{provider} gave an answer DashPay Desktop can't read. Try again later.",
     signIn: "Sign in to {provider} again.",

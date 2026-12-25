@@ -21,7 +21,7 @@ import { keys, useBackend, useShieldedMost, useShieldedStatus } from "../../api/
 import { t } from "../../i18n";
 import { moveSpend, outsideShieldedSpend, shieldedErrorText, ShieldedMoveStopped, shieldedSettled } from "../../shielded/flow";
 import { shieldedSpendsOff } from "../../shielded/spends";
-import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, paysGiftOrder, type PayFunding } from "../pay/model";
+import { failureText, isContact, movedNote, notSentOutcome, orderNotSent, orderNotSentOutcome, PayFundingRefused, PayFundingUnread, paysGiftOrder, type PayFunding } from "../pay/model";
 import type { DraftApi, DraftSpec } from "../pay/useDraft";
 import { useFormats } from "../ShieldedSheet";
 import { shortfall, type Shortfall } from "./model";
@@ -128,10 +128,19 @@ function sent(who: string, duffs: number, available: bigint) {
 
 type OrderApi = Pick<Backend, "purchaseMoves" | "stopPurchaseMoves">;
 
+/** Refusals that say themselves what to do, where trying again would not help. */
+const OWN_WORDS = ["vault.locked", "platform.signer_unavailable", "network_not_open", "shielded.store_closed"] as const;
+
+/** An order's earlier moves could not be read or given up, before this payment moved or paid anything. */
+function unchecked(e: unknown): never {
+  if (OWN_WORDS.some((c) => hasCode(e, c))) throw e;
+  throw new PayFundingUnread(t("giftCards.funding.unchecked"), false, isAppError(e) ? e.code : undefined);
+}
+
 /** The moves made for `purchase`, as the engine keeps them: one an earlier run of the app made is found by
- * its order and amount. Unread, it throws, and nothing moves. */
+ * its order and amount. Unread, it throws (`unchecked`), and nothing moves. */
 async function madeFor(api: Pick<Backend, "purchaseMoves">, walletId: string, purchase: PurchaseIntent): Promise<PurchaseMove[]> {
-  const moves = await api.purchaseMoves(walletId, purchase.provider, purchase.order);
+  const moves = await api.purchaseMoves(walletId, purchase.provider, purchase.order).catch(unchecked);
   return moves.filter((m) => m.duffs === purchase.duffs);
 }
 
@@ -302,8 +311,14 @@ export async function estimateFunded(api: FundingApi, walletId: string, spec: Dr
   return fundedEstimate(amount, short, move, mixed, onWay, ofOrder);
 }
 
+/** What a read of the wallet's Shielded status fails with when its records can't be read: whether a move is on its way
+ * is not known then. With Platform off, or on a network without Shielded, it answers that it is not active instead. */
+const PASSING = ["storage", "internal", "platform.unavailable"] as const;
+
 /** `estimate`'s answer, or where the Dash wallet falls short and Shielded covers it, the payment as the review
- * shows it (`estimateFunded`). `purchase`: the order paid, whose moves count. */
+ * shows it (`estimateFunded`). `purchase`: the order paid, whose moves count. Where they can't be read, a Dash wallet
+ * that falls short may still have Dash of theirs on its way: that is said, not the shortfall, unless
+ * Shielded is not active, so that nothing can have moved from it. */
 export async function estimateWithShielded(api: FundingApi & OrderApi, walletId: string, estimate: (spec: DraftSpec) => Promise<TxEstimate>, spec: DraftSpec, purchase?: PurchaseIntent): Promise<FundedEstimate> {
   let refusal: unknown;
   const ask = async (): Promise<{ paid: TxEstimate } | { refused: true }> => {
@@ -314,7 +329,12 @@ export async function estimateWithShielded(api: FundingApi & OrderApi, walletId:
       return { refused: true };
     }
   };
-  const read = await withMoves(api, walletId, purchase, ask).catch(() => null);
+  const read = await withMoves(api, walletId, purchase, ask).catch(async (unread: unknown) => {
+    const amount = fundableAmount(spec);
+    const short = amount !== null && paymentShortfall(refusal, amount) !== null;
+    if (short && (await api.shieldedStatus(walletId).then((s) => s?.active === true, (e: unknown) => PASSING.some((c) => hasCode(e, c))))) throw unread;
+    return null;
+  });
   if (read && "paid" in read.answer) return read.answer.paid;
   const funded = read && (await estimateFunded(api, walletId, spec, refusal, purchase && { purchase, made: read.made }));
   if (!funded) throw refusal;
@@ -377,7 +397,7 @@ export async function runFunding(
       // A move cut off part way is finished on its own once the app is open again: this payment moves what is
       // left of it, so that finish is given up first. One that ran since was not in the review, whether or
       // not the Dash of either is in by now.
-      await api.stopPurchaseMoves(walletId, purchase.provider, purchase.order);
+      await api.stopPurchaseMoves(walletId, purchase.provider, purchase.order).catch(unchecked);
       if (brings(await madeFor(api, walletId, purchase)) !== plan.made) throw new PayFundingRefused(t("pay.error.changed"));
     }
     try {
