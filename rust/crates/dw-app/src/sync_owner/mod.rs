@@ -10,18 +10,25 @@
 
 mod answers;
 mod rules;
+mod session;
 
 use std::future::Future;
+use std::path::Path;
 use std::pin::Pin;
 use std::sync::{Arc, Mutex, MutexGuard, PoisonError};
 use std::time::Duration;
 
+use tauri::{AppHandle, Manager as _, Runtime};
 use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
+use crate::bridge::{AppEvent, NoticeCodeName};
 use crate::error::AppError;
+use crate::shell::ShellEvent;
+use crate::state::AppState;
 use answers::Answers;
 pub(crate) use rules::Choice;
+use session::Session;
 use rules::{Act, Answer, Connection, Facts, Progress};
 
 type Doing<'a> = Pin<Box<dyn Future<Output = Result<(), AppError>> + Send + 'a>>;
@@ -83,6 +90,8 @@ struct Wanted {
     /// The change that asked for the sync last.
     asked_at: u64,
     charged_looks: Option<u8>,
+    /// No wallet was stored when that was last seen.
+    empty: bool,
     resets: u32,
     /// The change the sync was last started for.
     started: u64,
@@ -200,17 +209,38 @@ fn lock<T>(of: &Mutex<T>) -> MutexGuard<'_, T> {
     of.lock().unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The chain data is being reset until this is let go, whatever way that is;
-/// then the sync goes on.
-struct Reset<'a> {
-    owner: &'a SyncOwner,
-    network: String,
+/// The owner for `app`'s window, with its worker.
+pub(crate) fn of<R: Runtime>(app: &AppHandle<R>, root: &Path) -> Arc<SyncOwner> {
+    let from = app.clone();
+    let current: Current = Box::new(move || {
+        let state = from.try_state::<AppState>()?;
+        Some(Arc::new(Session {
+            session: state.session_for_lock()?,
+            broadcasts: state.broadcasts(),
+        }))
+    });
+    let to = app.clone();
+    let show = Box::new(move |_: &Shown| {
+        if let Some(shell) = crate::shell::shell(&to) {
+            shell.send(ShellEvent::SyncWait);
+        }
+    });
+    let owner = SyncOwner::new(cfg!(mobile), root.to_owned(), current, show);
+    tauri::async_runtime::spawn(Arc::clone(&owner).work());
+    owner
 }
+
+/// The chain data is being reset until this is let go, whatever way that is;
+/// then the sync goes on as it was asked to.
+struct Reset<'a>(&'a SyncOwner);
 
 impl Drop for Reset<'_> {
     fn drop(&mut self) {
-        lock(&self.owner.wanted).resets -= 1;
-        self.owner.ask(&self.network);
+        self.0.change(|w| {
+            w.resets -= 1;
+            w.asked_at = w.number + 1;
+            w.tried = None;
+        });
     }
 }
 
@@ -345,6 +375,12 @@ impl SyncOwner {
         Ok(())
     }
 
+    /// Whether a look at the phone's connection could change anything.
+    pub(crate) fn asks_connection(&self) -> bool {
+        let w = lock(&self.wanted);
+        self.phone && w.asked == Some(true) && (w.answer.is_some() || w.empty)
+    }
+
     /// What a look at the phone's connection found. `front`: the app came back
     /// to the front, so an older look says nothing.
     pub(crate) fn looked(&self, free: bool, front: bool) {
@@ -372,17 +408,14 @@ impl SyncOwner {
     /// Stops the sync, resets the chain data and lets the sync go on, on every
     /// way out: an error, a page that dies.
     pub(crate) async fn reset(&self) -> Result<(), AppError> {
-        let chain = (self.current)();
-        let Some((chain, seen)) = chain.and_then(|c| c.see().map(|s| (c, s))) else {
+        let Some(chain) = (self.current)() else {
             return Ok(());
         };
-        let network = seen.network;
-        lock(&self.wanted).resets += 1;
-        let reset = Reset {
-            owner: self,
-            network,
-        };
-        let number = self.ask(&reset.network);
+        let number = self.change(|w| {
+            w.resets += 1;
+            w.tried = None;
+        });
+        let _reset = Reset(self);
         self.settled(number).await?;
         chain.reset().await
     }
@@ -394,6 +427,30 @@ impl SyncOwner {
             Ok(done) => done.failed.clone().map_or(Ok(()), Err),
             // The worker went with the app.
             Err(_) => Ok(()),
+        }
+    }
+
+    /// [`Self::settled`] for an open, whose session is in its slot by now: the
+    /// sync is starting when it returns, unless that takes long.
+    pub(crate) async fn settled_soon(&self) {
+        let number = lock(&self.wanted).number;
+        let _ = tokio::time::timeout(Duration::from_secs(1), self.settled(number)).await;
+    }
+
+    /// The engine's events that may change what is wanted. Called on its event
+    /// thread.
+    pub(crate) fn hear(&self, event: &AppEvent) {
+        let wakes = match event {
+            AppEvent::WalletCreated { .. }
+            | AppEvent::WalletRemoved { .. }
+            | AppEvent::SpvStateChanged { .. } => true,
+            AppEvent::Notice { code, .. } => *code == NoticeCodeName::SpvError,
+            // Up to four a second: only an answer ends with the scan.
+            AppEvent::Sync { .. } => lock(&self.wanted).answer.is_some(),
+            _ => false,
+        };
+        if wakes {
+            self.wake();
         }
     }
 
@@ -458,6 +515,7 @@ impl SyncOwner {
         let mut w = lock(&self.wanted);
         let number = w.number;
         let facts = seen.and_then(|s| w.facts(s, self.phone));
+        w.empty = facts.is_none_or(|f| !f.has_wallet);
         let act = facts.and_then(|f| f.act());
         let waits = facts.is_some_and(|f| f.waits());
         let shown = Shown {

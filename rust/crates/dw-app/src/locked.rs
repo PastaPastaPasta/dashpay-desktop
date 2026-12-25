@@ -96,8 +96,8 @@ pub(crate) const ALLOWED: &[(&str, &[&str])] = &[
         ],
     ),
     (
-        "sync goes on: a chain reset under way starts it again even if the wallet locked meanwhile",
-        &["start_spv"],
+        "sync goes on: a chain reset under way starts it again, and a restore's answer about its download holds or is taken back, even if the wallet locked meanwhile",
+        &["start_spv", "sync_wait", "answer_wifi", "wifi_import_ended"],
     ),
     (
         "links and the menus: a link is held until the unlock",

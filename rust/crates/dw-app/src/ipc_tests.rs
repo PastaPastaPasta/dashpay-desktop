@@ -3189,12 +3189,10 @@ fn a_first_start_lets_the_screen_go_off_over_the_new_recovery_phrase() {
     demo.open();
     let session = demo.state().session_for_lock().expect("a session");
     let mut keeper = Keeper::new();
-    let mut now = std::time::Instant::now();
     let mut syncs_on_wifi = || {
-        now += std::time::Duration::from_secs(5);
         keeper.hear(&quiet_for(1));
-        let question = keeper.asks(now).expect("a long catch-up");
-        keeper.allow(question, locks_itself(&session, Some(60)));
+        assert!(keeper.wants(), "a long catch-up");
+        keeper.allow(locks_itself(&session, Some(60)));
         keeper.on()
     };
     demo.ok(

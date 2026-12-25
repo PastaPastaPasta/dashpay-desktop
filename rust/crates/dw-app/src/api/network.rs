@@ -25,6 +25,10 @@ use crate::launch::LaunchOptions;
 use crate::state::AppState;
 
 pub(crate) const EXCLUDED: &[(&str, &str)] = &[
+    (
+        "NetworkSession::wallets_scanned",
+        "internal: the owner of the sync reads it (sync_owner)",
+    ),
     ("Engine::new", "internal: the app creates the engine at start-up"),
     ("Engine::config", "internal: the data root is the launch's"),
     ("Engine::network_dir", "internal: a path the engine resolves; `nodeInfo.dataDir` shows the active network's"),
@@ -377,7 +381,7 @@ commands! {
             Some(s) if *s.network() == target => {
                 // Opened before any choice (its read failed), so not syncing yet.
                 if !chosen {
-                    start_window_spv(&state, &s, &target).await;
+                    start_window_spv(&state, &target);
                 }
                 s
             }
@@ -463,6 +467,8 @@ commands! {
         if let Err(e) = network_choice::write_network_choice(&state.data_root, network.into()) {
             eprintln!("dw-app: the network choice was not saved: {e}");
         }
+        drop(slot);
+        state.sync.settled_soon().await;
         Ok(NetworkSwitch {
             opened: Some(OpenedNetwork::of(
                 &session,
@@ -785,6 +791,8 @@ pub(crate) async fn open_network_for(
             s
         }
     };
+    drop(slot);
+    state.sync.settled_soon().await;
     Ok(OpenedNetwork::of(&session, NetworkInfo::opened(&session)))
 }
 
@@ -838,22 +846,21 @@ async fn open_window_network(
         .await?;
     apply_session_settings(state, &s);
     if chosen {
-        start_window_spv(state, &s, network).await;
+        start_window_spv(state, network);
     }
     Ok(s)
 }
 
-/// Starts SPV on the window's `network` as the launch starts it there; a
-/// failed start leaves the network open, readable offline.
-async fn start_window_spv(state: &AppState, s: &Arc<NetworkSession>, network: &DashNetwork) {
+/// Asks for SPV on the window's `network` as the launch starts it there. It
+/// starts once the session is in its slot; a failed start leaves the network
+/// open, readable offline.
+fn start_window_spv(state: &AppState, network: &DashNetwork) {
     if !state.launch.starts_spv_on(network) {
         return;
     }
     #[cfg(test)]
     state.spv_started.lock().unwrap().push(network.clone());
-    if let Err(e) = s.start_spv().await {
-        eprintln!("dw-app: SPV did not start: {e}");
-    }
+    state.sync.ask(&network.dir_name());
 }
 
 /// How long a switch waits for the operations admitted before it to
@@ -908,6 +915,11 @@ fn busy_of(leases: &[LeaseView], mixing: bool, broadcast: bool) -> Option<Busy> 
     busy.mixing = mixing;
     busy.broadcast = broadcast;
     (!busy.flows.is_empty() || busy.mixing || busy.broadcast).then_some(busy)
+}
+
+/// Whether one of `leases` is at work.
+pub(crate) fn flows_run(leases: &[LeaseView]) -> bool {
+    busy_of(leases, false, false).is_some()
 }
 
 /// What runs on `session` that closing the engine for an update would cut

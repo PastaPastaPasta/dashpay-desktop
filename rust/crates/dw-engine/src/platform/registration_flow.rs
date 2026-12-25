@@ -4735,6 +4735,16 @@ impl RegistrationLib for PwLib {
     }
 }
 
+impl NetworkSession {
+    /// SPV and every loaded wallet's scan have caught up.
+    pub fn wallets_scanned(&self) -> bool {
+        let Ok(states) = self.wallet_load_states() else {
+            return false;
+        };
+        (states.iter().filter(|w| w.loaded)).all(|w| wallet_synced(self, w.wallet_id))
+    }
+}
+
 /// SPV and `wallet`'s scan have caught up, as the session's hub saw them
 /// (a replay; `fence` reads it live, 0.1.x-bal §1).
 pub(crate) fn wallet_synced(session: &NetworkSession, wallet: WalletId) -> bool {

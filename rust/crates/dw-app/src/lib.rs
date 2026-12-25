@@ -44,6 +44,7 @@ mod quit_tests;
 pub mod settings;
 pub mod shell;
 pub mod state;
+mod sync_owner;
 pub mod updates;
 #[cfg(test)]
 mod upgrade_path_tests;
