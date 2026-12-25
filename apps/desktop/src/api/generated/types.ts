@@ -1713,8 +1713,6 @@ startOverDue?: boolean,
  */
 earlierBackup?: EarlierBackup, };
 
-export type EarlierBackup = "here" | "unknown";
-
 export type DexAsset = {
 /**
  * Canonical identifier, e.g. `"BTC.BTC"`, `"ARB.USDC-0xaf88..."`, `"THOR.RUNE"`.
@@ -1869,6 +1867,8 @@ export type DroppedNoticeRow = { txid: string, recordIndex: number,
  * What it paid this payee, in duffs, without the fee.
  */
 amount: number, timestamp: number | null, address: string | null, label: string | null, counterparty: TxCounterparty | null, };
+
+export type EarlierBackup = "here" | "unknown";
 
 /**
  * Whether an identity may send a contact request to another.
