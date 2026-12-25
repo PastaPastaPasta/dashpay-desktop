@@ -147,6 +147,10 @@ enum Unread {
 fn load(dir: &Path) -> Result<Facts, Unread> {
     let unsaved = unsaved();
     let mut facts = load_saved(dir)?;
+    #[cfg(test)]
+    if let Some(then) = tests::AFTER_READ.take() {
+        then();
+    }
     for wallet in unsaved.get(dir).into_iter().flatten() {
         facts.wallets.insert(wallet.clone(), PhraseBackup::Verified);
     }
@@ -688,27 +692,45 @@ mod tests {
         assert!(read(d.path()).is_err());
     }
 
-    /// The save writes the file and then drops what it took along. A read that began before it sees both
-    /// as they are after it, never the file from before with nothing beside it.
+    thread_local! {
+        /// Runs once in this thread's next [`load`], right after it read the file.
+        pub(super) static AFTER_READ: std::cell::Cell<Option<Box<dyn FnOnce()>>> =
+            const { std::cell::Cell::new(None) };
+    }
+
+    /// Nothing can be saved between a read's look at the file and its look at what waits to be saved: the
+    /// save would take its entry out of both.
     #[test]
     fn a_read_during_the_save_of_a_check_still_counts_it() {
         let d = dir();
         record(d.path(), "w1", PhraseBackup::Pending, &held()).unwrap();
-        let pending = std::fs::read_to_string(path(d.path())).unwrap();
-        let mut waiting = unsaved();
-        waiting
+        unsaved()
             .entry(d.path().to_owned())
             .or_default()
             .insert("w1".into());
-        std::thread::scope(|scope| {
-            let read = scope.spawn(|| read(d.path()).unwrap().of("w1"));
-            // It has read the file by now, unless it waits for its turn.
-            std::thread::sleep(Duration::from_millis(300));
-            std::fs::write(path(d.path()), pending.replace("pending", "verified")).unwrap();
-            waiting.remove(d.path());
-            drop(waiting);
-            assert_eq!(read.join().unwrap(), Some(PhraseBackup::Verified));
-        });
+        let at = d.path().to_owned();
+        AFTER_READ.set(Some(Box::new(move || {
+            // Other tests hold it for a moment only; this read must hold it all along.
+            let free = (0..200).any(|_| {
+                let free = UNSAVED.try_lock().is_ok();
+                std::thread::sleep(Duration::from_millis(1));
+                free
+            });
+            if free {
+                save_unsaved(&at, &held()).unwrap();
+            }
+        })));
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
+        assert!(AFTER_READ.take().is_none(), "the read never got there");
+        save_unsaved(d.path(), &held()).unwrap();
+        assert!(!has_unsaved(d.path()));
+        assert_eq!(
+            read(d.path()).unwrap().of("w1"),
+            Some(PhraseBackup::Verified)
+        );
     }
 
     #[test]
