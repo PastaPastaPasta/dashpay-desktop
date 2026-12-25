@@ -31,7 +31,7 @@ import { ListedBackupsCard, ListedBackupSheet } from "./ListedBackups";
 import { Done, Hint, pendingText, Problem, SettingsCard } from "./parts";
 import { canPickFiles, device } from "../../app/device";
 
-type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "listed"; backup: BackupSummary; restored?: boolean } | { kind: "importFile"; listed?: BackupSummary; opened?: number } | { kind: "importKeys" } | null;
+type BackupsSheet = { kind: "backup" | "export"; wallet: WalletSummary } | { kind: "listed"; backup: BackupSummary; restored?: boolean } | { kind: "importFile"; listed?: BackupSummary; before?: string[] } | { kind: "importKeys" } | null;
 
 /** A sheet whose file was being written or read, or whose result was up, when the vault locked:
  * it opens again with the same model after the unlock, so where the file went, or why it failed,
@@ -126,7 +126,7 @@ export function CoreExportCard({ activeWalletId }: { activeWalletId: string | nu
 }
 
 export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }) {
-  const backend = useBackend();
+  const client = useQueryClient();
   const t = useT();
   const wallets = useWallets();
   const [sheet, setSheet] = useState<BackupsSheet>(() => keptAcrossLock<Kept<unknown>>(SLOT)?.sheet ?? null);
@@ -155,8 +155,8 @@ export function BackupsTab({ activeWalletId }: { activeWalletId: string | null }
         </SettingsCard>
       )}
       {sheet?.kind === "backup" && <BackupSheet wallet={sheet.wallet} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "listed" && <KeptListedSheet key={sheet.backup.path} backup={sheet.backup} restored={sheet.restored} canRestore={!restoreOnly} onRestore={() => setSheet({ kind: "importFile", listed: sheet.backup, opened: Math.floor(backend.now().getTime() / 1000) })} onClose={() => setSheet(null)} />}
-      {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet listed={sheet.listed} opened={sheet.opened} onSaveCopy={openListed} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "listed" && <KeptListedSheet key={sheet.backup.path} backup={sheet.backup} restored={sheet.restored} canRestore={!restoreOnly} onRestore={() => setSheet({ kind: "importFile", listed: sheet.backup, before: client.getQueryData<BackupSummary[]>(keys.backups)?.map((b) => b.path) })} onClose={() => setSheet(null)} />}
+      {sheet?.kind === "importFile" && !restoreOnly && <ImportFileSheet listed={sheet.listed} before={sheet.before} onSaveCopy={openListed} onClose={() => setSheet(null)} />}
       {sheet?.kind === "importKeys" && !restoreOnly && <ImportKeysSheet onClose={() => setSheet(null)} />}
     </>
   );
@@ -439,13 +439,13 @@ function KeptListedSheet({ backup, restored, ...props }: Omit<ComponentProps<typ
   return <ListedBackupSheet backup={backup} restored={restored} model={model} {...props} />;
 }
 
-/** `listed`: a backup from the app's own list, opened at once (at `opened`, in seconds); there is no other file to choose
- * then. */
-function ImportFileSheet({ listed, opened = 0, onSaveCopy, onClose }: { listed?: BackupSummary; opened?: number; onSaveCopy: (backup: BackupSummary, restored: boolean) => void; onClose: () => void }) {
+/** `listed`: a backup from the app's own list, opened at once; there is no other file to choose then. `before`: the paths
+ * of all in that list at the time. */
+function ImportFileSheet({ listed, before, onSaveCopy, onClose }: { listed?: BackupSummary; before?: string[]; onSaveCopy: (backup: BackupSummary, restored: boolean) => void; onClose: () => void }) {
   const backend = useBackend();
   const client = useQueryClient();
   const { network } = useLaunch();
-  const model = useKeptSheet({ kind: "importFile", listed, opened }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
+  const model = useKeptSheet({ kind: "importFile", listed, before }, () => new ImportFileModel(backend, network.dirName), (m) => m.step === "working" || m.step === "done", (m) => m.reset());
   useModel(model);
   const [path, setPath] = useState("");
   const [passphrase, setPassphrase] = useState("");
@@ -494,7 +494,7 @@ function ImportFileSheet({ listed, opened = 0, onSaveCopy, onClose }: { listed?:
     setAsking(true);
     const now = await client.fetchQuery({ ...backupsQuery(backend), staleTime: 0 }).catch(() => [from]);
     const own = now.filter((b) => b.walletId === from.walletId);
-    const copy = own.find((b) => b.automatic && b.createdAt >= opened) ?? own.find((b) => b.path === from.path) ?? own[0] ?? from;
+    const copy = own.find((b) => b.automatic && before?.includes(b.path) === false) ?? own.find((b) => b.path === from.path) ?? own[0] ?? from;
     onSaveCopy(copy, copy.path === from.path);
   };
   useEffect(() => {

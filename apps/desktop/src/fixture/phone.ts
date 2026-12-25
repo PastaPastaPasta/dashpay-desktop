@@ -192,8 +192,8 @@ export function startOverDue(world: World): boolean {
 }
 
 /** dw-app `earlier_backup`: of a locked wallet whose key is lost. */
-function earlierBackup({ phone, lock, settings, wallets }: World): Pick<DeviceUnlockStatus, "earlierBackup"> {
-  if (lock.state === "unlocked" || !(phone?.pinInvalidated || phone?.pinDestroyed || phone?.keyLost)) return {};
+function earlierBackup({ lock, settings, wallets }: World, keyLost: boolean): Pick<DeviceUnlockStatus, "earlierBackup"> {
+  if (lock.state === "unlocked" || !keyLost) return {};
   if (settings.backupsUnread) return { earlierBackup: "unknown" };
   return settings.backups.some((b) => wallets.some((w) => w.summary.walletId === b.walletId)) ? { earlierBackup: "here" } : {};
 }
@@ -214,6 +214,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
   if (!phone) return { available: false, reason: "notSupported", biometrics: false, protected: false, keyLost: false, biometricUnlock, pin: false, pinWaitSecs: null, pinAttemptsLeft: null, pinUnknown: false };
   const secure = phone.lock !== "none" && !phone.noHardware && !phone.osTooOld;
   const pin = phone.pin && world.lock.encrypted;
+  const keyLost = (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock)));
   // `protected` stays true for a PIN wallet (docs/design/MOBILE-UNLOCK.md "App PIN (contract)"); the
   // fixture reads a destroyed PIN as `keyLost`, as nothing else in the status says so.
   return {
@@ -221,7 +222,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     reason: phone.noHardware ? "noHardware" : phone.osTooOld ? "osTooOld" : secure ? null : "noSecureLockScreen",
     biometrics: phone.lock === "biometric",
     protected: (phone.protected || pin) && world.lock.encrypted,
-    keyLost: (phone.protected && phone.keyLost) || (pin && (phone.pinDestroyed || (phone.pinInvalidated === true && !biometricUnlock))),
+    keyLost,
     biometricUnlock,
     pin,
     pinWaitSecs: pin ? pinWait(world) : null,
@@ -229,7 +230,7 @@ export function deviceUnlockStatus(world: World): DeviceUnlockStatus {
     ...(pin ? pinLengthRead(world) : {}),
     ...(newPinDue(world) ? { newPinDue: true } : {}),
     ...(startOverDue(world) ? { startOverDue: true } : {}),
-    ...earlierBackup(world),
+    ...earlierBackup(world, keyLost),
     // Only what the probe already answered: a status never starts it.
     pinUnknown: phone.pinProbed !== true,
     ...(phone.pinProbed && phone.noHardware ? { pinReason: "noHardware" as const } : {}),

@@ -975,7 +975,7 @@ pub struct DeviceUnlockStatus {
 #[serde(rename_all = "camelCase")]
 pub enum EarlierBackup {
     Here,
-    /// The backups can't be read.
+    /// The backup folder can't be read.
     Unknown,
 }
 

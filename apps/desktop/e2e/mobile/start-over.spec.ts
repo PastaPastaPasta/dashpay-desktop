@@ -85,22 +85,18 @@ const backups = (page: Page, found: "here" | "unknown" | "none") =>
     settings.backupsUnread = found === "unknown";
   }, found);
 const said = (page: Page) => page.getByTestId("start-over-backup");
-/** Back in the app until the sheet says `text` of an earlier backup, or nothing: a return during a read starts no other. */
-const saysOnReturn = (page: Page, text: string | null) =>
-  expect(async () => {
-    await leaveAndReturn(page);
-    if (text === null) await expect(said(page)).toHaveCount(0, { timeout: 1_000 });
-    else await expect(said(page)).toHaveText(text, { timeout: 1_000 });
-  }).toPass({ timeout: 15_000 });
+const LOOK = "Look for an earlier backup under Settings ▸ Backups. A passphrase the wallet had before may open it.";
+/** Back in the app the status is read again, which a page hears from its `visibilitychange`. */
+const readAgain = (page: Page) => page.evaluate(() => document.dispatchEvent(new Event("visibilitychange", { bubbles: true })));
 
 test("an earlier backup in the app is named before and after a start over", async ({ page }) => {
   await lockLost(page);
   await entry(page).tap();
   await expect(page.getByTestId("start-over-facts")).toContainText("recovery phrase, or an earlier backup. Without one of them, nobody can move the Dash.");
-  await expect(said(page)).toHaveText("There is an earlier backup in the app. It opens with a passphrase the wallet had before, never with a PIN.");
+  await expect(said(page)).toHaveText("There is an earlier backup in the app. A passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened.");
   await sheet(page).getByRole("button", { name: "Close" }).tap();
   await startOver(page);
-  await expect(page.getByTestId("start-over-done-backup")).toHaveText("The earlier backup is under Settings ▸ Backups. Restore it with a passphrase the wallet had before.");
+  await expect(page.getByTestId("start-over-done-backup")).toHaveText(LOOK);
   await page.getByTestId("start-over-later").tap();
   await fromMore(page, "settings-backups");
   await page.getByTestId("listed-backup").first().tap();
@@ -111,20 +107,27 @@ test("without an earlier backup none is named, and one that can't be looked for 
   await lockLost(page);
   await backups(page, "none");
   await entry(page).tap();
-  await saysOnReturn(page, null);
+  await readAgain(page);
+  await expect(said(page)).toHaveCount(0);
   await expect(page.getByTestId("start-over-facts")).toContainText("file, keys or recovery phrase. Without one of them");
   await backups(page, "unknown");
-  await saysOnReturn(page, "The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.");
+  await readAgain(page);
+  await expect(said(page)).toHaveText("The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.");
   await expect(page.getByTestId("start-over-facts")).toContainText("or an earlier backup.");
+  await sheet(page).getByRole("button", { name: "Close" }).tap();
+  await startOver(page);
+  await expect(page.getByTestId("start-over-done-backup")).toHaveText(LOOK);
 });
 
 test("the way by hand says that deleting the app deletes the earlier backup", async ({ page }) => {
   await lockLost(page);
   await page.evaluate(() => void (window.__dwFixture!.world.phone!.osTooOld = true));
   await entry(page).tap();
-  await saysOnReturn(page, "There is an earlier backup in the app. It opens with a passphrase the wallet had before, never with a PIN, and only once the app is open again. Deleting the app deletes it.");
+  await readAgain(page);
+  await expect(said(page)).toHaveText("There is an earlier backup in the app. Once the app is open again, a passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened. Deleting the app deletes the backup.");
   await backups(page, "none");
-  await saysOnReturn(page, null);
+  await readAgain(page);
+  await expect(said(page)).toHaveCount(0);
   await expect(sheet(page)).toContainText("Don't delete it unless you can bring back every wallet in it.");
 });
 

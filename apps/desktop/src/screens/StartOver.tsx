@@ -112,7 +112,7 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           <p className="sheet-text" role="status" data-testid="start-over-done">
             {t("onboarding.startOver.done")}
           </p>
-          {earlier === "here" && (
+          {earlier && (
             <p className="sheet-text" data-testid="start-over-done-backup">
               {t("onboarding.startOver.doneBackup")}
             </p>

@@ -547,6 +547,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       return listed;
     },
     backups: (_, { world }) => {
+      if (world.settings.backupsUnread) throw fail("io", "fixture: the backup folder can't be read");
       const listed = world.settings.backups.toSorted((a, b) => b.createdAt - a.createdAt);
       for (const b of listed) recordListedBackup(world, b.path);
       return listed;

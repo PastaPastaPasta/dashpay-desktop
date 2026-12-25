@@ -857,7 +857,8 @@ keys or phrase is added again; the same id gets its keys back, any other file is
 An earlier backup in the app, from before the wallet had a PIN, brings the keys back too (Settings ▸
 Backups ▸ Restore). The sheet names it, as deleting the app deletes it. The locked app gives out no list:
 `DeviceUnlockStatus.earlierBackup`, set only while a wallet is locked and its key is lost, says `here` or,
-where the folder can't be read, `unknown`, which the sheet never takes for none.
+where the folder can't be read, `unknown`, which the sheet never takes for none. A backup of an earlier
+vault doesn't tell whether a passphrase or a PIN sealed it, so the sheet says only that one may open it.
 
 **When.** `api::vault::start_over_allowed`, read before the phone's prompt and again after it, under the
 PIN limit's lock. All of it must hold, and whatever can't be read means the recovery phrase only:

@@ -669,7 +669,7 @@ commands! {
     /// "Save a copy": hands a backup that `backups` listed to a
     /// phone's share sheet. Needs the vault unlocked (`vault.locked`).
     /// `app.device_unsupported` on a computer, which shows the folder instead.
-    #[facade("NetworkSession::backup_opens_with")]
+    #[facade("NetworkSession::backup_to_share")]
     fn share_backup(state, path: String) -> SharedBackup {
         let session = state.session().await?;
         use dw_vault::LockState;
@@ -680,14 +680,17 @@ commands! {
             return Err(unchosen_path_error());
         }
         let path = authorize_backup_path(&state, Some(&session), &path).await?;
+        let Some((data, opens_with)) = session.backup_to_share(path.clone()).await? else {
+            return Err(unchosen_path_error());
+        };
         #[cfg(mobile)]
         return Ok(SharedBackup {
-            opens_with: session.backup_opens_with(path.clone()).await.into(),
-            shared: share_written(&state, &path, false).await,
+            opens_with: opens_with.into(),
+            shared: share_data(&state, &path, &data, false).await,
         });
         #[cfg(not(mobile))]
         {
-            let _ = path;
+            let _ = (path, data, opens_with);
             Err(crate::shell::device::DeviceError::Unsupported.into())
         }
     }
@@ -902,10 +905,6 @@ async fn share_destination(file_name: &str) -> Result<PathBuf, AppError> {
 /// every launch), and the sheet offers no copy, print or contact.
 #[cfg(mobile)]
 async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) -> Option<bool> {
-    let name = path
-        .file_name()
-        .map(|n| n.to_string_lossy().into_owned())
-        .unwrap_or_default();
     let read = path.to_owned();
     let data = tauri::async_runtime::spawn_blocking(move || {
         let data = std::fs::read(&read).map(Zeroizing::new);
@@ -922,8 +921,18 @@ async fn share_written(state: &crate::state::AppState, path: &Path, keys: bool) 
         eprintln!("dw-app: the written file could not be read to share");
         return Some(false);
     };
+    share_data(state, path, &data, keys).await
+}
+
+/// `data`, read from the file at `path`, handed to the share sheet under its name.
+#[cfg(mobile)]
+async fn share_data(state: &crate::state::AppState, path: &Path, data: &[u8], keys: bool) -> Option<bool> {
+    let name = path
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default();
     shared_of(
-        crate::api::device::share_file(state, &name, &data, keys).await,
+        crate::api::device::share_file(state, &name, data, keys).await,
         !cfg!(target_os = "android"),
     )
 }
