@@ -905,6 +905,9 @@ fn a_purchase_dearer_than_the_price_shown_is_refused_and_not_kept() {
         (500, "25.00", false),
         (500, "250.00", false),
         (500, "1,250.00", false),
+        (500, "-1", false),
+        (500, "-inf", false),
+        (500, "NaN", false),
         (500, "", true),
         (-150, "25.38", true),
         (-150, "25.39", false),
@@ -1469,6 +1472,12 @@ fn a_card_in_pounds_is_bought_and_priced_in_pounds() {
     assert_eq!((&asked["fiatCurrency"], &asked["fiatAmount"]), (&json!("GBP"), &json!("50.00")));
 }
 
+/// The window shows the same rounded-up price: `cardsrelay.test.ts` has the same cards.
+#[test]
+fn a_part_of_a_cent_is_rounded_up() {
+    assert_eq!([(1025, 300), (2303, 72), (5000, 500), (1000, -50)].map(|(cents, bps)| price_at(cents, bps)), [995, 2287, 4750, 1005]);
+}
+
 /// Every way CardsRelay can leave the price in pounds unclear, or above the one shown, keeps no order.
 #[test]
 fn a_card_in_pounds_without_its_price_in_pounds_is_refused() {
@@ -1477,6 +1486,9 @@ fn a_card_in_pounds_without_its_price_in_pounds_is_refused() {
         json!({ "paymentLocalAmount": null }),
         json!({ "paymentLocalAmount": " " }),
         json!({ "paymentLocalAmount": "about 47" }),
+        json!({ "paymentLocalAmount": "-1" }),
+        json!({ "paymentLocalAmount": "-inf" }),
+        json!({ "paymentLocalAmount": "47.504" }),
         json!({ "paymentLocalCurrency": "EUR" }),
         json!({ "paymentLocalCurrency": null }),
         json!({ "paymentFiatCurrency": "GBP" }),
@@ -1496,6 +1508,8 @@ fn a_kept_order_in_pounds_is_paid_only_for_its_price_in_pounds() {
         (pounds(json!({})), true),
         (pounds(json!({ "paymentLocalAmount": "47.51", "paymentFiatAmount": "47.00" })), false),
         (pounds(json!({ "paymentLocalAmount": null })), false),
+        (pounds(json!({ "paymentLocalAmount": "-1" })), false),
+        (pounds(json!({ "paymentLocalAmount": "47.504" })), false),
         (pounds(json!({ "paymentLocalCurrency": "EUR" })), false),
     ];
     let answers = reads.iter().flat_map(|(read, _)| [read; 2]).map(|read| ok(order_json("unpaid", read.clone())));

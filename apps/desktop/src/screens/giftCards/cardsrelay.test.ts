@@ -180,6 +180,12 @@ describe("CardsRelay in the merchant list", () => {
     expect(ranked.map((o) => o.provider)).toEqual(["bitrefill", "cardsrelay"]);
   });
 
+  it("shows a price with a part of a cent rounded up, as the wallet limits the order", () => {
+    const price = (cents: number, discountBps: number) =>
+      pickOffersForAmount(cents, [], null, null, { ctx: false, piggy: false }, null, [listing({ values: [cents], discountBps })])[0].paymentCents;
+    expect([price(1025, 300), price(2303, 72), price(5000, 500), price(1000, -50)]).toEqual([995, 2287, 4750, 1005]);
+  });
+
   it("reads the amounts of loaded listings only", () => {
     const loaded = [listing({ values: [1000, 2500] }), listing({ id: "cr-1-range", range: true, min: 500, max: 10_000 })];
     expect(resolveAmountOptions(null, null, null, loaded)).toMatchObject({ fixedValues: [1000, 2500], range: { min: 500, max: 10_000 } });

@@ -671,7 +671,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
         merchantName,
         cents,
         currency,
-        paymentCents: Math.round((cents * (10_000 - discountBps)) / 10_000),
+        paymentCents: Math.ceil((cents * (10_000 - discountBps)) / 10_000),
         discountBps,
         status: "unpaid",
         reason: null,

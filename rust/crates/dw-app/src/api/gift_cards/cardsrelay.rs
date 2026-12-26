@@ -471,9 +471,12 @@ impl OrderResponse {
     /// amount that cannot be read is held against it, and one CardsRelay leaves
     /// out too, except for a card in USD.
     pub fn costs_at_most(&self, limit_cents: u32, currency: &str) -> bool {
+        if currency != USD {
+            return self.price_cents(currency).is_some_and(|paid| paid <= limit_cents);
+        }
         let limit = f64::from(limit_cents) / 100.0 + 0.005;
         self.price(currency)
-            .map_or(currency == USD, |raw| raw.parse::<f64>().is_ok_and(|paid| paid < limit))
+            .is_none_or(|raw| raw.parse::<f64>().is_ok_and(|paid| (0.0..limit).contains(&paid)))
     }
 
     /// The UNIX second `expiresAt` names, when it parses.

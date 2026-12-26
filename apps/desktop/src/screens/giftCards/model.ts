@@ -688,7 +688,7 @@ export function pickOffersForAmount(
       currency: relayed.currency,
       shielded: relayed.shielded,
       discountBps: relayed.discountBps,
-      paymentCents: discountedCents(cents, relayed.discountBps),
+      paymentCents: discountedCents(cents, relayed.discountBps, Math.ceil),
       instantDelivery: !relayed.delayed,
       signedIn: Boolean(signedIn.cardsrelay),
     });
@@ -880,10 +880,10 @@ export function amountProblem(
   return null;
 }
 
-export function discountedCents(cents: number, discountBps: number): number {
+export function discountedCents(cents: number, discountBps: number, round = Math.round): number {
   const clamped = Math.max(-9_999, Math.min(9_999, Math.round(discountBps)));
   if (clamped === 0) return cents;
-  return Math.round((cents * (10_000 - clamped)) / 10_000);
+  return round((cents * (10_000 - clamped)) / 10_000);
 }
 
 export function savingsCents(cents: number, discountBps: number): number {
