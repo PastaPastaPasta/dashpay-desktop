@@ -235,6 +235,7 @@
 18 e2e/username-calt.spec.ts
 19 e2e/username-optout.spec.ts
 15 e2e/username-transfer.spec.ts
+640 e2e/username-vote-closed.spec.ts
 211 e2e/username-vote-fit.spec.ts
 0 e2e/visual.spec.ts
 217 e2e/voter-rows.spec.ts
