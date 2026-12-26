@@ -1272,10 +1272,12 @@ fn a_mined_payment_is_not_older_than_its_move_by_a_wrong_clock() {
     };
     let read = |session: &Arc<NetworkSession>| payments_moves(&engine, session, id).remove(0);
     let made = read(&session);
+    assert!(!made.arriving, "its Dash is in");
     assert!(dated(&session) + 7_200 < made.at, "the clock was ahead");
     assert!(made.maybe_paid);
     session = reopen(&engine, session);
-    assert!(read(&session).maybe_paid, "after a restart");
+    let made = read(&session);
+    assert!(made.maybe_paid && !made.arriving, "after a restart");
 }
 
 /// A removed wallet's moves go with it, also when it is added again.

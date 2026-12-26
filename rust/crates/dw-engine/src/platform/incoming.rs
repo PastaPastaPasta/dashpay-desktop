@@ -162,11 +162,18 @@ pub(crate) struct Outgoing {
 }
 
 /// Whether a transaction in the block at `height` may be later than a move
-/// recorded with the wallet scanned to `scanned`. By the chain, never by the
+/// recorded with the chain settled to `scanned`. By the chain, never by the
 /// clock: this device's may be hours off a block's time. Where either is not
 /// known, it may.
 fn may_follow(height: Option<u32>, scanned: Option<u32>) -> bool {
     height.zip(scanned).is_none_or(|(h, s)| h > s)
+}
+
+/// The height no later payment can be mined at or below: how far the wallet
+/// is scanned, but no further than the best ChainLock, as a reorg may mine
+/// one in place of a block above it. `None` while either is not known.
+fn settled_height(scanned: Option<u32>, chainlock: Option<u32>) -> Option<u32> {
+    scanned.zip(chainlock).map(|(s, c)| s.min(c))
 }
 
 impl Outgoing {
@@ -184,7 +191,7 @@ impl Outgoing {
             && may_follow(self.height, scanned)
     }
 
-    /// Those that a move recorded with the wallet scanned to `scanned` or
+    /// Those that a move recorded with the chain settled to `scanned` or
     /// further ([`may_follow`]) may have been made for:
     /// of `view`'s history, and of the payments `marked` as sent before they
     /// were handed to the network, which the history does not have yet.
@@ -247,8 +254,8 @@ pub(crate) struct PurchaseLink {
     script: String,
     credits: u64,
     at: u64,
-    /// How far the wallet was scanned then: a payment made since is in a
-    /// later block, or in none yet. An earlier version wrote none.
+    /// The [`settled_height`] then: a payment made since is in a later
+    /// block, or in none yet. An earlier version wrote none.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     scanned: Option<u32>,
 }
@@ -652,7 +659,10 @@ impl<'a> PurchaseSlot<'a> {
             script: hex::encode(to.script_pubkey().as_bytes()),
             credits,
             at: unix_now(),
-            scanned: session.wallet_scan_height(&wallet),
+            scanned: settled_height(
+                session.wallet_scan_height(&wallet),
+                session.hub.best_chainlock().map(|(height, _)| height),
+            ),
         };
         match guard(&session.platform.purchase_intents).entry(wallet) {
             Entry::Occupied(_) => Err(PlatformError::Internal {
@@ -896,7 +906,8 @@ async fn read_purchase(
 /// One is arriving until the coin list may spend its payout:
 /// an unlock paired to it ([`shielded_kept::pairs`]) is settled, or one of
 /// `own`, the unmined unlocks spent as the wallet's own (none with "Spend
-/// unconfirmed funds" off).
+/// unconfirmed funds" off). A linked one pays an address issued for it alone,
+/// so its payout is known by that, whatever this device's clock said.
 pub(crate) fn purchase_moves<'a>(
     moves: &[MoveRecord],
     withdrawals: &[OwnWithdrawal],
@@ -909,7 +920,13 @@ pub(crate) fn purchase_moves<'a>(
         .collect();
     let to_core = to_core(&moves);
     let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
-    awaited.extend(withdrawals.iter().map(OwnWithdrawal::awaited));
+    awaited.extend(withdrawals.iter().map(|w| {
+        let mut awaited = w.awaited();
+        if links.contains_key(&w.id) {
+            awaited.at = 0;
+        }
+        awaited
+    }));
     let spendable: HashSet<dashcore::OutPoint> = (unlocks.iter())
         .filter(|(u, s)| *s == Standing::Settled || own.contains(&u.outpoint.txid))
         .map(|(u, _)| u.outpoint)

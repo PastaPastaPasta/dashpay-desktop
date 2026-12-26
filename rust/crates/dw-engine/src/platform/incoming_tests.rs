@@ -909,33 +909,47 @@ fn a_purchase_move_arrives_once_its_payout_can_be_spent() {
     assert_eq!(read(settled, &[]), of([false, true]));
     let both = vec![(paid(1), Standing::Settled), (paid(2), Standing::Settled)];
     assert_eq!(read(both, &[]), of([false, false]));
+    // Mined, by its block's time, a day before this device said it was made.
+    let mut early = paid(1);
+    early.time = Some(AT - 86_400);
+    let settled = vec![(early, Standing::Settled)];
+    assert_eq!(read(settled, &[]), of([false, true]));
 }
 
-/// A payment of the same amount in a later block than the wallet was scanned
+/// A block above the best ChainLock may still be replaced.
+#[test]
+fn a_moves_height_is_no_higher_than_the_best_chainlock() {
+    assert_eq!(settled_height(Some(1_000), Some(998)), Some(998));
+    assert_eq!(settled_height(Some(1_000), Some(1_001)), Some(1_000));
+    assert_eq!(settled_height(Some(1_000), None), None);
+    assert_eq!(settled_height(None, Some(1_000)), None);
+}
+
+/// A payment of the same amount in a later block than the chain was settled
 /// to when the move was recorded, or in none, may be the one it was made for:
 /// to one payee or to several in all. Whatever this device's clock said.
 #[test]
 fn a_moves_payment_may_have_been_sent() {
-    const SCANNED: u32 = 1_000;
+    const SETTLED: u32 = 1_000;
     let sent = |out: u64, outputs: &[u64], height: Option<u32>| Outgoing {
         out: Some(out),
         outputs: outputs.to_vec(),
         height,
     };
     for (sent, may) in [
-        (sent(1_000, &[1_000, 50], Some(SCANNED + 1)), true),
-        (sent(1_000, &[400, 600, 50], Some(SCANNED + 1)), true),
+        (sent(1_000, &[1_000, 50], Some(SETTLED + 1)), true),
+        (sent(1_000, &[400, 600, 50], Some(SETTLED + 1)), true),
         // To an address of the wallet's own.
-        (sent(0, &[1_000], Some(SCANNED + 1)), true),
+        (sent(0, &[1_000], Some(SETTLED + 1)), true),
         (sent(1_000, &[1_000], None), true),
-        (sent(1_000, &[1_000], Some(SCANNED)), false),
-        (sent(1_001, &[1_001], Some(SCANNED + 1)), false),
+        (sent(1_000, &[1_000], Some(SETTLED)), false),
+        (sent(1_001, &[1_001], Some(SETTLED + 1)), false),
         (sent(1_001, &[1_001], None), false),
     ] {
-        assert_eq!(sent.may_be(1_000, Some(SCANNED)), may, "{sent:?}");
+        assert_eq!(sent.may_be(1_000, Some(SETTLED)), may, "{sent:?}");
     }
     // Recorded with no height: any payment of the amount may be it.
     assert!(sent(1_000, &[1_000], Some(1)).may_be(1_000, None));
     assert!(!sent(1_001, &[1_001], Some(1)).may_be(1_000, None));
-    assert!(Outgoing::unread().may_be(1_000, Some(SCANNED)));
+    assert!(Outgoing::unread().may_be(1_000, Some(SETTLED)));
 }
