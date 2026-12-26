@@ -318,6 +318,7 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
     let session_notifications = [
         json!({ "kind": "sessionOpened", "network": "regtest" }),
         json!({ "kind": "masternodes", "network": "regtest" }),
+        json!({ "kind": "backups", "network": "regtest" }),
     ];
     let receive = || {
         for event in &events {
@@ -402,7 +403,17 @@ fn a_payment_queued_before_lock_waits_for_unlock() {
         network: DashNetwork::Testnet,
         running,
     };
-    let receive = || seen.recv_timeout(Duration::from_secs(10)).unwrap();
+    // The next marker, or event of a payment: the demo session sends others at any time.
+    let receive = || loop {
+        let event = seen.recv_timeout(Duration::from_secs(10)).unwrap();
+        let text = event.to_string();
+        if event["network"] == "testnet"
+            || text.contains(&txid.to_string())
+            || text.contains("ransactions")
+        {
+            return event;
+        }
+    };
     sink.emit(marker(true));
     assert_eq!(receive()["running"], true);
     sink.emit(EngineEvent::NewTransactions {
