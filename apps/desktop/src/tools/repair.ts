@@ -402,9 +402,10 @@ export class RepairModel extends Model {
   async #askRescan(from: RescanStart) {
     const [wallets, gap, settings] = await Promise.all([this.api.listWallets().catch(() => []), this.api.historyGap?.().catch(() => null), this.api.uiSettings?.().catch(() => null)]);
     const births = wallets.flatMap((w) => w.birthHeight ?? []);
-    const earliest = births.length > 0 ? Math.min(...births) : 0;
+    // `Infinity`: nobody can say, so it is asked.
+    const earliest = Math.min(...births);
     const stored = gap?.startHeight ?? earliest;
-    const height = from.kind === "genesis" ? 0 : from.kind === "height" ? from.height : earliest;
+    const height = from.kind === "genesis" ? 0 : from.kind === "height" ? from.height : births.length > 0 ? earliest : 0;
     return height >= stored ? null : askDownload(this.api, { height, stored: settings?.retainBlockFilters ? stored : undefined, holds: true });
   }
 

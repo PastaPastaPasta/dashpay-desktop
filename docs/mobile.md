@@ -843,8 +843,8 @@ kept (`retainBlockFilters`).
   on, for every wallet, and a failure puts the answer before it back.
 - **While it waits** the sync is off on a connection that may charge and runs on a
   free one. Wi-Fi that goes away during the download stops it after three looks in
-  a row, 15 s, in the background too where Android lets the app run on there (not while the
-  system takes the network from it, which costs nothing), or at once when the app comes back to the front; never during a
+  a row, 15 s, or at the first look in the background, where Android lets the app run on
+  there (not while the system takes the network from it, which costs nothing), or at once when the app comes back to the front; never during a
   broadcast, a username's registration, a top-up or a Shielded call. "Download now"
   on Home goes on without Wi-Fi until that download is through.
 - **A payment that waits for Dash on its way** (from the Shielded or the Platform

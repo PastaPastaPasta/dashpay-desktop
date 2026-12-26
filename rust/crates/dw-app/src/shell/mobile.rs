@@ -586,11 +586,12 @@ async fn watch_connection(app: AppHandle<Wry>) {
                 seen = look(app.clone()).await;
             }
             // In the background the system may take the network from the app: that
-            // costs nothing, and a stop would only have the sync start again.
+            // costs nothing, and a stop would only have the sync start again. One
+            // that charges stops it at the first look: nobody sees a short change.
             if let Some(owner) = owner
                 && (front || !seen.none)
             {
-                owner.looked(seen.free, back);
+                owner.looked(seen.free, back || !front);
             }
             if front {
                 change_keeper(|keeper| keeper.allow(seen.stays_on));

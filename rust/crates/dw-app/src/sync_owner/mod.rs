@@ -465,17 +465,17 @@ impl SyncOwner {
         self.phone && w.asked == Some(true) && (w.answer.is_some() || w.empty)
     }
 
-    /// What a look at the phone's connection found. `front`: the app came back
-    /// to the front, so an older look says nothing.
+    /// What a look at the phone's connection found. `sure`: it counts by itself,
+    /// as the app came back to the front or is behind it.
     #[cfg(any(mobile, test))]
-    pub(crate) fn looked(&self, free: bool, front: bool) {
+    pub(crate) fn looked(&self, free: bool, sure: bool) {
         let changed = {
             let mut w = lock(&self.wanted);
             w.meant &= !free;
             let was = w.charged_looks;
             w.charged_looks = match (free, was) {
                 (true, _) => None,
-                (false, _) if front => Some(rules::CHARGED_LOOKS),
+                (false, _) if sure => Some(rules::CHARGED_LOOKS),
                 (false, looks) => Some(looks.unwrap_or(0).saturating_add(1)),
             };
             let changed = was.map(|l| l.min(rules::CHARGED_LOOKS))

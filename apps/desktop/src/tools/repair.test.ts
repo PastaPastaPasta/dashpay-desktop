@@ -246,6 +246,12 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     const gap = new RepairModel({ ...asks, listWallets: wallets, historyGap: async () => ({ startHeight: 2_300_000, walletIds: [WALLET_A] }) } as never, grants, WALLET_A);
     expect(await asksFor(gap, { kind: "walletBirth" }, "now")).toBe(403);
     expect(api.rescan).toHaveBeenLastCalledWith({ kind: "walletBirth" }, "downloadNow");
+    // Where the stored chain begins can't be said: asked, for the most it may be.
+    for (const listWallets of [async () => Promise.reject(new Error("no")), async () => [{ walletId: WALLET_A, birthHeight: null }]]) {
+      const unknown = new RepairModel({ ...asks, listWallets } as never, grants, WALLET_A);
+      expect(await asksFor(unknown, { kind: "walletBirth" }, null)).toBe(1_763);
+      expect(await asksFor(unknown, { kind: "height", height: 1_900_000 }, null)).toBe(471);
+    }
   });
 
   it("a reset says the sync waits where a phone's download waits for Wi-Fi", async () => {
