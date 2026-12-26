@@ -373,7 +373,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
     return (
       <Page route="joinDashPay" title={pageTitle}>
         {wiz.step === "confirm" && wiz.mode.kind === "invitation" ? (
-          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network.kind} />
+          <ClaimConfirmStep wiz={wiz} walletId={walletId} inputs={inputs} network={network} />
         ) : (
           <WizardSteps wiz={wiz} walletId={walletId} inputs={inputs} network={network} onCore={continueFromCore} />
         )}
@@ -471,7 +471,7 @@ export function JoinDashPayPage({ walletId, network }: { walletId: string; netwo
               >
                 <SlotLabel label={receives ? receiveDash : JOIN_COPY.create} other={receives ? JOIN_COPY.create : receiveDash} />
               </DashButton>
-              {model.waiting && inputs.status && (
+              {waitingForSync && (
                 <button
                   type="button"
                   className="dashpay-card-note"

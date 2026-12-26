@@ -174,13 +174,13 @@ A new Rust test that reads another path adds it to `readers()` in `ci/github/pr-
 in `lint`, fails when Rust code names a file outside its package, as one string, that would not run its tests. It does not see
 a path put together from several strings.
 
-`ui-playwright` runs on pull requests that change a stylesheet (`apps/desktop/src/styles/`), the desktop dependency manifest, lockfile, or pnpm
-workspace configuration (unless the app's version is all that changed in `package.json`), or the UI tests themselves (`apps/desktop/e2e/` and
-`playwright.config.ts`, but not the phone specs, `e2e/mobile/*.spec.ts`, or the screenshot baselines, which this suite does not read). Otherwise it runs only when `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) is
-`"true"` and a funds path changed: any `.rs` file, `rust/`, any renderer file but i18n catalogs, or a path whose lower-cased
-name contains a funds word (`send`, `sign`, `psbt`, `coin`, `fee`, `key`, `seed`, `phrase`, `wallet`, `lock`,
-`pay`, `tx` and the others listed there). Such a pull request then runs all four required jobs. **Restore full
-per-PR CI on funds paths before RC (11-30) / 1.0** by setting it to `"true"`.
+`ui-playwright` uses a targeted one-shard run for styles, fixture code, screens and changed desktop specs. The targeted
+run includes the smoke specs and the changed specs, and uses two shards when four or more desktop specs changed.
+Ordinary renderer changes use the one-shard smoke run. The full four-shard run is reserved for the shared harness
+(`playwright.config.ts`, `vite.config.ts`, dependencies, shared `e2e/` helpers, the UI and Playwright workflows, the
+classifier and selector scripts, or a removed or renamed spec). Phone specs and screenshot baselines do not trigger
+this desktop suite. A pull request that changes no UI still runs none. **Restore full per-PR CI on funds paths before RC
+(11-30) / 1.0** by setting `FUNDS_FULL_SUITE` (in `ci/github/pr-jobs.sh`) to `"true"`.
 The result job, "Rust tests (Linux)", runs on every pull request, last and on a light runner. It fails unless each of
 the other required `ci.yml` jobs that the change needs passed, so it is red too when only `changes`, `lint` or
 `desktop-renderer` is. "Drafts" says why.
@@ -254,7 +254,7 @@ also ends as cancelled.
 
 | Job | Runner | Steps |
 |---|---|---|
-| Rust lint | the build pool or `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `ci/release/stored-formats.sh check` ([`STABLE-SIGNING.md`](release/STABLE-SIGNING.md)); `main-suite-test.sh`, `main-result-test.sh`, `nightly-result-test.sh`, `pr-jobs-test.sh` and `build-pool-test.sh`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then again with dw-app's `selftest` and dwcli's `mix-shield-test` and `platform-addr-fund` features; `apps/desktop/scripts/licenses.mjs --check-cargo` and `ci/github/third-party-licenses-test.py` ([third-party licenses](third-party-licenses.md)); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
+| Rust lint | the build pool or `ubuntu-24.04` | `ci/github/windows-paths.py` and `windows-paths-test.py`; `funds-gate-test.py`; `ci/release/stored-formats.sh check` ([`STABLE-SIGNING.md`](release/STABLE-SIGNING.md)); `main-suite-test.sh`, `main-result-test.sh`, `nightly-result-test.sh`, `pr-jobs-test.sh`, `playwright-files-test.sh` and `build-pool-test.sh`; `tools/drive-disconnect-fee-probe/check-pin.py`; `cargo fmt --all --check`; `cargo clippy --workspace --all-targets --locked -- -D warnings`, then again with dw-app's `selftest` and dwcli's `mix-shield-test` and `platform-addr-fund` features; `apps/desktop/scripts/licenses.mjs --check-cargo` and `ci/github/third-party-licenses-test.py` ([third-party licenses](third-party-licenses.md)); `cargo install cargo-deny --version 0.20.2 --locked`, then `cargo deny --locked check advisories bans` (BL-151, `rust/deny.toml`) |
 | Rust tests (Linux) | `ubuntu-24.04`; the library shards also on the build pool | `ci/github/rust-tests.sh`, in three kinds of job. **Library build** compiles every package's library tests once, and dw-app's again with its `selftest` feature, and uploads them as nextest archives (two build jobs to avoid the OOM in #1312; `ci/github/rustc-one-large.sh` compiles dw-engine and dw-app one at a time); on `main` it saves the `ci-Linux` cache. **Library shards** run the archives without a compiler or the Rust cache: three, or one when a pull request tests neither the whole workspace nor dw-engine; shard 1 also regenerates the Tauri bindings and compares them. **Binaries, integration, docs and features** has a build of its own, because its 108 test programs are too large to hand over: `--bins --test '*'`, Cargo's doc tests, then the dwcli, dw-engine and dw-app tests that need a debug feature. A pull request that changes the pinned Platform revision or the fee bounds (`credit_costs.rs`, `credit_transfer.rs`, `withdrawal.rs`, `shielded_pool.rs`, `fee_bound_tests.rs`, `keys_policy.rs`, `registration_platform.rs`, `platform_fund*`, a line about `Limits`' bounds in `platform_moves.rs`, the masternode withdrawal's `drive.rs` or its tests, or the `fee-meter` feature, in dw-engine) also runs `ci/github/fee-bounds.sh` (#2687): what Platform charges, metered by Drive's own storage, against the fees the app shows. The required `Rust tests (Linux)` check aggregates the jobs' results on a light runner, and on a pull request those of the lint and the renderer job. |
 | Tauri renderer | the build pool or `ubuntu-24.04`, Node 24, pnpm | `apps/desktop`: `pnpm install --frozen-lockfile`, `pnpm tokens:check`, `pnpm typecheck`, `pnpm test` (vitest), `pnpm e2e:load-order`, `pnpm build` and `pnpm build:fixture` (checked by `scripts/check-bundle.mjs`), `scripts/guard-negative-control.sh` (on a dispatch, or on PRs touching the guard/Vite config/`src/fixture/`; nightly for `main`), `selftest-judge-test.sh`, and `dw-protx` `no_operator_signing` on renderer-only PRs |
 | UI tests (Playwright, axe) | `ubuntu-24.04` in `mcr.microsoft.com/playwright:v1.65.2-noble` | no Rust and no engine: `pnpm build:fixture`, then `playwright test --project=chromium` on the fixture backend in four shards; a light runner merges the HTML report, without the image (both in `playwright.yml`, which `ci.yml` calls on `main` and `ui.yml` on pull requests). WebKit and visual baselines run in `nightly.yml` |
@@ -502,11 +502,16 @@ xvfb-run -a pnpm e2e:tauri        # the tauri-driver smoke (or DISPLAY from `age
 scripts/atspi-walk-docker.sh OUT  # the screen-reader check (AT-SPI names), built and run in Docker
 ```
 
-**Four Chromium shards in `playwright.yml`, WebKit + visual in `nightly.yml`.** The Chromium suite runs across four shards
-(`Playwright / shard 1 of 4` .. `4 of 4`, `timeout-minutes: 60` each), and `Playwright / report` merges the blob reports
-into the one HTML report of the `ui-playwright` artifact, with all shards' `test-results/`. The required check
-`UI tests (Playwright, axe)` fails unless the whole suite passed: a shard that failed, was cancelled or was skipped fails
-it. On a pull request that changes no UI it passes without running them.
+**Four Chromium shards in `playwright.yml`, WebKit + visual in `nightly.yml`.** Full Chromium runs assign desktop spec
+files by descending size to the currently lightest shard, then run four shards (`Playwright / shard 1 of 4` .. `4 of
+4`, `timeout-minutes: 60` each). `Playwright / report` merges their blob reports into the one HTML report of the
+`ui-playwright` artifact, with all shards' `test-results/`. The required check `UI tests (Playwright, axe)` fails unless
+the selected suite passed. On a pull request, targeted changes run the smoke specs (`scenarios`, `screens`, `a11y`) plus
+the changed desktop specs, ordinary renderer changes run the smoke specs alone, and shared harness changes run all four
+shards. A pull request that changes no UI passes without running them. Main runs that select Playwright and
+dispatches call the full four-shard suite, and the four-hourly main schedule keeps post-merge coverage when no merge
+follows. WebKit
+and visual baselines remain nightly coverage.
 In `nightly.yml`, `ui-playwright-webkit` runs the WebKit suite in two shards (`--project=webkit`), plus the
 Chromium visual baselines (`DW_VISUAL=1 e2e/visual.spec.ts`, blocking) and `scripts/guard-negative-control.sh`
 on shard 1.

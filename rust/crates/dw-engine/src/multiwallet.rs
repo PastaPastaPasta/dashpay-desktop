@@ -422,6 +422,7 @@ impl NetworkSession {
                 tracing::warn!(wallet = %id, %error, "could not index all closed-wallet InstantSend targets");
             }
             this.hub.unload_wallet(&id);
+            this.clear_coinjoin_rounds_history(id);
             this.hub.restore.forget_wallet_checks(id, false);
             this.spends.forget_wallet(&id);
             this.coin_fences.forget(&id);

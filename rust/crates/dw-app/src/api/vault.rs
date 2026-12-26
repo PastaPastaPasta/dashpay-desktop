@@ -16,7 +16,7 @@ use std::sync::Arc;
 use std::sync::atomic::Ordering;
 use std::time::Duration;
 
-use dw_engine::{EngineError, NetworkSession};
+use dw_engine::{EngineError, NetworkSession, SendFailure};
 use dw_engine::platform::RevokeCause;
 use dw_vault::mnemonic::{Checksum, Language};
 use dw_vault::{Credential, GrantPurpose, MnemonicError, UnlockScope};
@@ -28,7 +28,7 @@ use crate::dto::platform::LockOutcome;
 use crate::payment_words::PaymentWords;
 use crate::dto::{LockStatus, mirror_enum};
 use crate::device_unlock::{
-    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, KeptWay, PinLimit,
+    DeviceKeyState, DevicePrompt, DeviceSecret, DeviceStoreError, DeviceUnavailableReason, DeviceUnlockStatus, EarlierBackup, KeptWay, PinLimit,
     PinMark, PinProbeStatus, Slot, SlotKind,
 };
 use crate::error::{AppCode, AppError, EngineCode, VaultCode};
@@ -430,15 +430,19 @@ const MAX_RELOCK_SECS: u64 = 100_000_000;
 #[serde(tag = "kind", rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum PaymentTarget {
     /// The open draft `draft`, as it stands when the grant is asked for.
-    Draft { draft: u64 },
+    /// `received_duffs`: what its review says the payees get in all
+    /// (`TxEstimate.totalSent`). One that pays another amount by now, as the
+    /// fee taken out of it changed, is `send.grant_invalid`: review it again.
+    Draft { draft: u64, received_duffs: u64 },
     /// Signing exactly this PSBT (base64).
     Psbt { psbt: String },
     /// One address, before a draft of it exists: a two-step payment's second
-    /// step, or a console send.
+    /// step, or a console send. `received_duffs`: with the fee taken out of
+    /// the amount, what the payee then gets; `null`: the fee is on top.
     Address {
         address: String,
         amount_duffs: u64,
-        subtract_fee: bool,
+        received_duffs: Option<u64>,
     },
 }
 
@@ -617,13 +621,27 @@ impl From<GrantPurposeSpec> for GrantPurpose {
     }
 }
 
-impl From<GrantPurpose> for GrantPurposeSpec {
-    fn from(p: GrantPurpose) -> Self {
+/// A payment's grant on its own does not say whom it pays: the vault keeps
+/// the payment's id, not its [`PaymentTarget`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct UnnamedPayment;
+
+impl From<UnnamedPayment> for AppError {
+    fn from(_: UnnamedPayment) -> Self {
+        AppError::new(EngineCode::Internal, "a payment's approval does not say whom it pays")
+    }
+}
+
+/// A payment is refused, never made a `spend`, which is bound to none: its
+/// caller says the target it asked for ([`AuthGrant::of`]).
+impl TryFrom<GrantPurpose> for GrantPurposeSpec {
+    type Error = UnnamedPayment;
+
+    fn try_from(p: GrantPurpose) -> Result<Self, UnnamedPayment> {
         use GrantPurpose as P;
-        match p {
-            // The vault keeps a payment's id, not whom it pays: a caller that
-            // has the target says it (`AuthGrant::of`).
-            P::Spend { max_duffs } | P::Payment { max_duffs, .. } => Self::Spend { max_duffs },
+        Ok(match p {
+            P::Payment { .. } => return Err(UnnamedPayment),
+            P::Spend { max_duffs } => Self::Spend { max_duffs },
             P::ShieldPayment { max_duffs, plan } => Self::ShieldPayment { max_duffs, plan },
             P::RevealSecret => Self::RevealSecret,
             P::SignMessage => Self::SignMessage,
@@ -679,7 +697,7 @@ impl From<GrantPurpose> for GrantPurposeSpec {
                     destination_hash: destination.map(|bound| bound.to_bytes()),
                 }
             }
-        }
+        })
     }
 }
 
@@ -1681,6 +1699,15 @@ async fn device_unlock_status_of(
     if status.state != dw_vault::LockState::Unlocked && device.key_lost && device.pin {
         device.start_over_due = start_over_allowed(state, session).await.is_ok().then_some(true);
     }
+    if status.state != dw_vault::LockState::Unlocked && device.key_lost {
+        device.earlier_backup = match session.has_earlier_backup().await {
+            Ok(here) => here.then_some(EarlierBackup::Here),
+            Err(e) => {
+                tracing::warn!(error = %e, "whether there is an earlier backup was not read");
+                Some(EarlierBackup::Unknown)
+            }
+        };
+    }
     if status.state == dw_vault::LockState::Unlocked && asks {
         // Whatever can't be read here leaves the rest of the status as it is.
         match way_back_in(state, session).await {
@@ -1797,12 +1824,18 @@ async fn bound_purposes(
         };
         let wallet = wallet.ok_or_else(|| AppError::invalid_argument("a payment needs its wallet"))?;
         let terms = match to {
-            PaymentTarget::Draft { draft } => state.sends.draft(*draft)?.terms().await?,
+            PaymentTarget::Draft { draft, received_duffs } => {
+                let terms = state.sends.draft(*draft)?.terms().await?;
+                if terms.amount != *received_duffs {
+                    return Err(SendFailure::GrantInvalid.into());
+                }
+                terms
+            }
             PaymentTarget::Psbt { psbt } => {
                 session.psbt_terms(wallet, crate::api::send::parse_psbt(psbt)?).await?
             }
-            PaymentTarget::Address { address, amount_duffs, subtract_fee } => {
-                session.address_terms(wallet, address.trim(), *amount_duffs, *subtract_fee)?
+            PaymentTarget::Address { address, amount_duffs, received_duffs } => {
+                session.address_terms(wallet, address.trim(), *amount_duffs, *received_duffs)?
             }
         };
         if terms.wallet != wallet || words.is_some() {
@@ -2024,27 +2057,19 @@ pub struct AuthGrant {
 }
 
 impl AuthGrant {
-    /// The grant as it was asked for: a payment's purpose keeps its target.
+    /// The grant as it was asked for: a payment's purpose keeps its target,
+    /// which the vault's own does not have.
     fn of(grant: dw_vault::AuthGrant, asked: GrantPurposeSpec) -> Self {
-        Self {
-            purpose: asked,
-            ..grant.into()
-        }
-    }
-}
-
-impl From<dw_vault::AuthGrant> for AuthGrant {
-    fn from(g: dw_vault::AuthGrant) -> Self {
         let dw_vault::AuthGrant {
             id,
-            purpose,
+            purpose: _,
             wallet,
             expires_at,
             single_use,
-        } = g;
+        } = grant;
         AuthGrant {
             id,
-            purpose: purpose.into(),
+            purpose: asked,
             wallet_id: wallet.map(hex::encode),
             expires_at,
             single_use,
@@ -2472,10 +2497,11 @@ commands! {
         let dashpay = session.dashpay(wallet);
         let cap = dashpay.platform_send_grant(operation.clone()).await?;
         let credential = credential.resolve(&state, &session, &[], None).await?;
-        let purpose = GrantPurpose::PlatformOp {
+        let asked = GrantPurposeSpec::PlatformOp {
             max_duffs: cap.max_duffs,
             max_credits: cap.max_credits,
         };
+        let purpose = GrantPurpose::from(asked.clone());
         let grant = issue_grants(&state, Arc::clone(&session), &[purpose], credential, move |v, credential| {
             v.authorize(purpose, Some(&wallet.0), credential)
                 .map(|g| vec![g])
@@ -2499,7 +2525,7 @@ commands! {
                 return Err(e.into());
             }
         }
-        Ok(grant.into())
+        Ok(AuthGrant::of(grant, asked))
     }
 
     /// One credential check for several grants (E0-04 §3.3), one Argon2id
@@ -3768,8 +3794,28 @@ mod tests {
             GrantPurposeSpec::IdentityScan,
         ];
         for p in all {
-            assert_eq!(GrantPurposeSpec::from(GrantPurpose::from(p.clone())), p);
+            assert_eq!(GrantPurposeSpec::try_from(GrantPurpose::from(p.clone())), Ok(p));
         }
+    }
+
+    /// The vault's purpose of a payment has its id and not its target: it is
+    /// no `spend`, whose grant would be bound to no payment.
+    #[test]
+    fn a_payments_purpose_never_becomes_an_unbound_spend() {
+        let payment = GrantPurpose::Payment { max_duffs: 7, payment: [9; 32] };
+        assert_eq!(GrantPurposeSpec::try_from(payment), Err(UnnamedPayment));
+        let asked = GrantPurposeSpec::Payment {
+            max_duffs: 7,
+            to: PaymentTarget::Draft { draft: 3, received_duffs: 6 },
+        };
+        let issued = dw_vault::AuthGrant {
+            id: "g1".into(),
+            purpose: payment,
+            wallet: Some([0xab; 32]),
+            expires_at: 99,
+            single_use: true,
+        };
+        assert_eq!(AuthGrant::of(issued, asked.clone()).purpose, asked);
     }
 
     fn owned(c: CredentialSpec) -> OwnedCredential {
@@ -3818,13 +3864,14 @@ mod tests {
     #[test]
     fn a_grant_maps_every_field() {
         let wallet = dw_engine::WalletId([0xab; 32]);
-        let grant = AuthGrant::from(dw_vault::AuthGrant {
+        let issued = dw_vault::AuthGrant {
             id: "g1".into(),
             purpose: GrantPurpose::Wipe,
             wallet: Some(wallet.0),
             expires_at: 99,
             single_use: true,
-        });
+        };
+        let grant = AuthGrant::of(issued, GrantPurposeSpec::Wipe);
         assert_eq!(grant.wallet_id.as_deref(), Some("ab".repeat(32).as_str()));
         assert_eq!(grant.purpose, GrantPurposeSpec::Wipe);
         assert_eq!((grant.expires_at, grant.single_use), (99, true));

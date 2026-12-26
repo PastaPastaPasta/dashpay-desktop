@@ -206,18 +206,20 @@ for (const textScale of ["1", "1.3"])
     expect(cut, "names cut on one line").toEqual([]);
   });
 
-test("B-58: each tile opens its own screen titled by its name; More's Spend & buy lists the same four; back returns there", async ({ page }) => {
+test("B-58: each tile opens its own screen titled by its name", async ({ page }) => {
   await phone(page);
   for (const [id, title] of [["stores", "Stores"], ["atms", "ATMs"], ["buy", "Buy Dash"]] as const) {
     await tile(page, id);
     await expect(page.getByTestId("compact-title")).toHaveText(title);
     await expect(page.getByTestId("explore-tabs")).toBeHidden();
     await expect(page.locator(".page-explore .segmented")).toHaveCount(id === "buy" ? 0 : 1);
+    if (id === "atms") await expect(page.getByTestId("explore-atm-filter").getByRole("button")).toHaveText(["All", "Buy", "Sell"]);
     await page.getByTestId("compact-back").tap();
   }
-  await tile(page, "atms");
-  await expect(page.getByTestId("explore-atm-filter").getByRole("button")).toHaveText(["All", "Buy", "Sell"]);
-  await page.getByTestId("compact-back").tap();
+});
+
+test("B-58: More's Spend & buy lists the same four as the money sheet; back returns there", async ({ page }) => {
+  await phone(page);
   await page.getByTestId("tab-money").tap();
   const money = await page.getByTestId("money-products").locator(".money-product-title").allTextContents();
   await page.getByTestId("money-sheet").locator(".sheet-close").tap();
@@ -231,7 +233,12 @@ test("B-58: each tile opens its own screen titled by its name; More's Spend & bu
   await expect(page.getByTestId("compact-title")).toHaveText("ATMs");
   await page.getByTestId("compact-back").tap();
   await expect(page.getByTestId("more-list-spend")).toBeVisible();
-  // Buy Dash's Find ATMs opens ATMs over it: back is Buy Dash.
+});
+
+test("B-58: Buy Dash's Find ATMs opens ATMs over it: back is Buy Dash", async ({ page }) => {
+  await phone(page);
+  await tab(page, "more");
+  await page.getByTestId("more-explore").tap();
   await page.getByTestId("more-explore-buy").tap();
   await page.getByTestId("explore-buy-atms-open").tap();
   await expect(page.getByTestId("compact-title")).toHaveText("ATMs");

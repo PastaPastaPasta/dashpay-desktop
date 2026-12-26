@@ -25,7 +25,7 @@ use super::errors::{NameError, PlatformError, RegistrationError};
 use super::flows::{BudgetPurpose, FlowKind};
 use super::lease::mode_b::{TrackedRow, TrackedStatus, index_trusted};
 use super::lease::{CallPermit, FundingKey, Lease, StoredLock};
-use super::names::NameOutcome;
+use super::names::{self, Lookup, NameAvailability, NameOutcome, UsernameCheck};
 use super::recovery::{BoxedFuture, MockPlatform};
 use super::registration::{
     self, InitialProfile, RegistrationFunding, RegistrationPhase, RegistrationRequest,
@@ -78,8 +78,11 @@ struct Fixture {
 }
 
 /// An engine over a new data folder, its regtest session open and its vault
-/// made, with no wallet.
-fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
+/// made, with no wallet; `before_sync`: before masternode sync.
+fn new_folder(
+    encrypted: bool,
+    before_sync: bool,
+) -> (tempfile::TempDir, Engine, Arc<NetworkSession>) {
     let dir = dw_testutil::private_tempdir();
     let engine = Engine::new(
         EngineConfig {
@@ -101,6 +104,7 @@ fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession
                 dapi_addresses: vec!["http://127.0.0.1:1".into()],
                 quorum_url: Some("http://127.0.0.1:1".into()),
                 spv_peers: vec!["127.0.0.1:1".into()],
+                before_masternode_sync: before_sync,
                 ..Default::default()
             },
         ))
@@ -113,7 +117,12 @@ fn new_folder(encrypted: bool) -> (tempfile::TempDir, Engine, Arc<NetworkSession
 }
 
 fn fixture(encrypted: bool) -> Fixture {
-    let (dir, engine, session) = new_folder(encrypted);
+    fixture_at(encrypted, false)
+}
+
+/// [`fixture`]; `before_sync`: before masternode sync.
+fn fixture_at(encrypted: bool, before_sync: bool) -> Fixture {
+    let (dir, engine, session) = new_folder(encrypted, before_sync);
     let wallet = engine
         .block_on(session.import_wallet(
             Zeroizing::new(PHRASE.as_bytes().to_vec()),
@@ -139,7 +148,7 @@ fn fixture(encrypted: bool) -> Fixture {
 impl Fixture {
     /// The wallet backed up now and restored into another data folder.
     fn restored_elsewhere(&self) -> Self {
-        let (dir, engine, session) = new_folder(false);
+        let (dir, engine, session) = new_folder(false, false);
         let path = dir.path().join("wallet.dwbackup");
         let pass = || Some(Zeroizing::new(b"bk".to_vec()));
         self.engine
@@ -493,6 +502,8 @@ enum FundScript {
     Rejected,
     /// Failed before anything was tracked (coin selection).
     FailUntracked,
+    /// An input signed, then the vault locked: no lock was built.
+    LockedMidway,
     /// Tracked, then untracked as swept, with an unknown outcome.
     Swept,
     /// Failed with an unknown outcome and no tracked row (the wallet
@@ -574,6 +585,10 @@ struct World {
     mainnet: bool,
     /// Settings turned the registration from the Shielded balance off.
     shielded_registration_off: bool,
+    /// What Platform says of a contested name; `None`: free, with no vote.
+    lookup: Option<Result<Lookup, PlatformError>>,
+    /// How often a registration asked, apart from its name step.
+    lookups: u32,
     /// Name lookups fail as DAPI unreachable would.
     names_offline: bool,
     /// Each write charges the run's lease what it costs, as the library's
@@ -970,6 +985,11 @@ impl RegistrationLib for Fake {
                     detail: "no coins".into(),
                 }));
             }
+            FundScript::LockedMidway => {
+                permit.note_signed([0xfe; 32]);
+                permit.signatures().note_refused();
+                return Err(FundError::NotSent(PlatformError::SignerUnavailable));
+            }
             FundScript::LostUntracked => {
                 // Signed, then lost with the wallet closing under the call.
                 permit.note_signed([0xfe; 32]);
@@ -1054,6 +1074,7 @@ impl RegistrationLib for Fake {
                 Err(FundError::Failed(PlatformError::Unavailable))
             }
             FundScript::FailUntracked
+            | FundScript::LockedMidway
             | FundScript::LostUntracked
             | FundScript::RemovedBeforeSend
             | FundScript::OverInputCap => unreachable!(),
@@ -1235,6 +1256,15 @@ impl RegistrationLib for Fake {
             return Err(e);
         }
         let contested = self.w().contested.contains(label);
+        let found = self.w().lookup.clone().filter(|_| contested);
+        if let Some(found) = found {
+            // As the engine's own: the contest's deadline itself, no margin.
+            let found = found?;
+            let version = self.platform_version().await;
+            let until = names::join_until(&found, &self.network(), version);
+            let me = flow::parse_identity(identity).ok();
+            names::registration_step(&found, me.as_ref(), until, found.read_at)?;
+        }
         {
             let mut w = self.w();
             let name = (identity.to_owned(), label.to_owned());
@@ -1317,6 +1347,21 @@ impl RegistrationLib for Fake {
         }
         w.profile_updates += 1;
         Ok(())
+    }
+
+    async fn name_lookup(&self, check: &UsernameCheck) -> Result<Lookup, PlatformError> {
+        let mut w = self.w();
+        w.lookups += 1;
+        w.lookup.clone().unwrap_or_else(|| {
+            Ok(Lookup {
+                availability: NameAvailability::Available {
+                    contested: check.contested,
+                    vote_poll_ms: None,
+                },
+                contenders: Vec::new(),
+                read_at: 0,
+            })
+        })
     }
 
     async fn name_credits(&self, _: &str) -> Result<u64, NameError> {
@@ -1652,6 +1697,15 @@ impl RegistrationLib for Fake {
 /// funding statuses from what is durable. With `journal`, the dispatch
 /// journal is that copy, as a crash left it.
 fn reopen_with(f: &mut Fixture, journal: Option<&std::path::Path>) {
+    reopen_on(f, journal);
+    assert!(
+        f.engine
+            .block_on(f.session.leases.refresh_funding(f.wallet))
+    );
+}
+
+/// [`reopen_with`], whatever becomes of a journal that cannot be read.
+fn reopen_on(f: &mut Fixture, journal: Option<&std::path::Path>) {
     f.engine
         .block_on(f.engine.close_network(DashNetwork::Regtest))
         .unwrap();
@@ -1676,10 +1730,16 @@ fn reopen_with(f: &mut Fixture, journal: Option<&std::path::Path>) {
             },
         ))
         .unwrap();
-    assert!(
-        f.engine
-            .block_on(f.session.leases.refresh_funding(f.wallet))
-    );
+}
+
+/// A copy of the dispatch journal as it is now.
+fn journal_now(f: &Fixture) -> std::path::PathBuf {
+    let copy = f._dir.path().join("kept-dispatch.sqlite");
+    rusqlite::Connection::open(f.session.data_dir().join("dispatch.sqlite"))
+        .unwrap()
+        .execute("VACUUM INTO ?1", [copy.to_str().unwrap()])
+        .unwrap();
+    copy
 }
 
 /// The process dies while the run's funding call waits before its
@@ -1691,11 +1751,7 @@ fn crash_before_the_funding_signature(f: &mut Fixture) -> (Arc<Fake>, i64) {
     let draft = f.insert(core_row(PLAIN));
     f.spawn(&lib, draft, Some(f.lease()));
     eventually("the funding call runs", || lib.hung.load(Ordering::SeqCst));
-    let crashed = f._dir.path().join("crashed-dispatch.sqlite");
-    rusqlite::Connection::open(f.session.data_dir().join("dispatch.sqlite"))
-        .unwrap()
-        .execute("VACUUM INTO ?1", [crashed.to_str().unwrap()])
-        .unwrap();
+    let crashed = journal_now(f);
     f.kill(draft);
     reopen_with(f, Some(&crashed));
     let lib = f.fake();
@@ -5226,6 +5282,7 @@ mod platform;
 mod rules;
 mod shielded;
 mod step2;
+mod vote_closed;
 
 /// Review r2 R2-m3: the funding of a registration or top-up (one
 /// `PwLib::fund_lock`, `topup.rs`'s `fund` too) spends at most 50 coins. A

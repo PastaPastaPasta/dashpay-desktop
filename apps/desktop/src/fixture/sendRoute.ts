@@ -76,7 +76,7 @@ function quote(ctx: Ctx, walletId: string, source: SendRouteSource, recipient: s
   };
 }
 
-const step2Terms = (ctx: Ctx, walletId: string, address: string, amountDuffs: number) => paymentTerms(ctx.world, walletId, { kind: "address", address, amountDuffs, subtractFee: false });
+const step2Terms = (ctx: Ctx, walletId: string, address: string, amountDuffs: number) => paymentTerms(ctx.world, walletId, { kind: "address", address, amountDuffs, receivedDuffs: null });
 
 export const SEND_ROUTE_HANDLERS: Record<string, (args: never, ctx: Ctx) => unknown> = {
   send_route_quote: ({ walletId, source, recipient, amountDuffs }: { walletId: string; source: SendRouteSource; recipient: string; amountDuffs: number }, ctx: Ctx) =>

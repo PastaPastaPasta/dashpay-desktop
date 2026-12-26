@@ -555,7 +555,7 @@ fn vault_failure(e: VaultError) -> EngineError {
 }
 
 /// Which passphrase a backup file takes by itself
-/// ([`NetworkSession::backup_opens_with`]).
+/// ([`NetworkSession::backup_to_share`]).
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum OpensWith {
     /// The vault's passphrase of today.
@@ -1087,6 +1087,7 @@ impl NetworkSession {
         self.platform.recovery.fence_names(&id);
         removal?;
         self.hub.forget_wallet(&id);
+        self.clear_coinjoin_rounds_history(id);
         self.coin_fences.forget(&id);
         let (persister, appdb) = (Arc::clone(&live.persister), Arc::clone(&live.appdb));
         #[cfg(test)]
@@ -1197,17 +1198,17 @@ impl NetworkSession {
         .await
     }
 
-    /// What opens the backup at `path` on another device, where this vault's
-    /// key does not help. A file that can't be read is `Earlier`.
-    pub async fn backup_opens_with(self: &Arc<Self>, path: PathBuf) -> OpensWith {
+    /// The backup at `path`, read once, and what opens these very bytes on
+    /// another device, where this vault's key does not help: `Earlier` where
+    /// they can't tell. `None` when no backup file is there any more.
+    pub async fn backup_to_share(
+        self: &Arc<Self>,
+        path: PathBuf,
+    ) -> Result<Option<(Vec<u8>, OpensWith)>, EngineError> {
         let typed = !self.vault_is_device_bound().await;
         let vault = self.vault.clone();
-        let read = move || -> Result<OpensWith, EngineError> {
-            if std::fs::metadata(&path)?.len() > MAX_FILE_BYTES {
-                return Ok(OpensWith::Earlier);
-            }
-            let bytes = std::fs::read(&path)?;
-            let (_, _, body) = split_header(&bytes)?;
+        let opens_with = move |bytes: &[u8]| -> Result<OpensWith, EngineError> {
+            let (_, _, body) = split_header(bytes)?;
             let body: Body = parse_body(body)?;
             let all = |of: &dyn Fn(&WalletBackupBundle) -> bool| body.bundles.iter().all(of);
             Ok(if typed && all(&|b| vault.takes_current_passphrase(b)) {
@@ -1218,8 +1219,43 @@ impl NetworkSession {
                 OpensWith::Earlier
             })
         };
-        let read = tokio::task::spawn_blocking(read).await;
-        read.ok().and_then(Result::ok).unwrap_or(OpensWith::Earlier)
+        let read = move || {
+            let Some(bytes) = read_file(&path)? else {
+                return Ok(None);
+            };
+            let opens = opens_with(&bytes).unwrap_or(OpensWith::Earlier);
+            Ok(Some((bytes, opens)))
+        };
+        tokio::task::spawn_blocking(read).await?
+    }
+
+    /// Whether the backup folder holds a backup of a wallet that is here, with
+    /// or without its keys, that an earlier passphrase may open: one with a
+    /// passphrase slot that does not take what opens the vault now. For a
+    /// locked vault whose device lost its key: none that this key alone opens.
+    pub async fn has_earlier_backup(&self) -> Result<bool, EngineError> {
+        let wallets = self.wallet_load_states()?;
+        let vault = self.vault.clone();
+        let (dir, network) = (self.backup_directory(), self.network.dir_name());
+        let look = move || -> Result<bool, EngineError> {
+            for backup in list_all(&dir, &network)? {
+                if !wallets.iter().any(|w| w.wallet_id == backup.wallet_id) {
+                    continue;
+                }
+                let Some(bytes) = read_file(&backup.path)? else {
+                    continue;
+                };
+                let (_, _, body) = split_header(&bytes)?;
+                let earlier = |b: &WalletBackupBundle| {
+                    b.has_passphrase_slot() && !vault.takes_current_passphrase(b)
+                };
+                if parse_body(body)?.bundles.iter().all(earlier) {
+                    return Ok(true);
+                }
+            }
+            Ok(false)
+        };
+        tokio::task::spawn_blocking(look).await?
     }
 
     pub fn backup_policy(&self) -> Result<BackupPolicy, EngineError> {
@@ -1772,6 +1808,24 @@ impl NetworkSession {
     }
 }
 
+/// The bytes of the regular file at `path`, never through a link. `None` when
+/// something else is there, more than [`MAX_FILE_BYTES`], or nothing.
+fn read_file(path: &Path) -> std::io::Result<Option<Vec<u8>>> {
+    match std::fs::symlink_metadata(path) {
+        Ok(meta) if meta.is_file() && meta.len() <= MAX_FILE_BYTES => {}
+        Err(e) if e.kind() != std::io::ErrorKind::NotFound => return Err(e),
+        _ => return Ok(None),
+    }
+    let file = match dw_fs::open_regular_read(path) {
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => return Ok(None),
+        file => file?,
+    };
+    let mut bytes = Vec::new();
+    // It may grow meanwhile.
+    file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
+    Ok((bytes.len() as u64 <= MAX_FILE_BYTES).then_some(bytes))
+}
+
 /// An automatic backup file as read: the lines before its body, kept byte
 /// for byte, and its one bundle.
 struct OwnBackup {
@@ -1787,20 +1841,7 @@ impl OwnBackup {
     /// does not say automatic), a damaged one or one of a later version.
     /// `Err` when it could not be read.
     fn read(path: &Path, id: WalletId, network: &str) -> Result<Option<Self>, EngineError> {
-        if !std::fs::symlink_metadata(path)?.is_file() {
-            return Ok(None);
-        }
-        let file = dw_fs::open_regular_read(path)?;
-        if file.metadata()?.len() > MAX_FILE_BYTES {
-            return Ok(None);
-        }
-        let mut bytes = Vec::new();
-        // It may grow meanwhile.
-        file.take(MAX_FILE_BYTES + 1).read_to_end(&mut bytes)?;
-        if bytes.len() as u64 > MAX_FILE_BYTES {
-            return Ok(None);
-        }
-        Ok(Self::parse(bytes, id, network))
+        Ok(read_file(path)?.and_then(|bytes| Self::parse(bytes, id, network)))
     }
 
     fn parse(bytes: Vec<u8>, id: WalletId, network: &str) -> Option<Self> {

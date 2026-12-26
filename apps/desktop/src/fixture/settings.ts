@@ -136,6 +136,8 @@ export interface SettingsWorld {
   shareOutcome?: boolean | null;
   /** Paths of backups another vault wrote. */
   foreign?: string[];
+  /** The backup folder can't be read. */
+  backupsUnread?: boolean;
   /** `<data root>/settings.json` (U-04 D2). */
   ui: UiSettings;
   /** Registered wallets `unload_wallet` closed: still in `World.wallets`, but every
@@ -545,6 +547,7 @@ export function settingsHandlers({ wallet, grant, useGrant, dpnsOf }: SettingsDe
       return listed;
     },
     backups: (_, { world }) => {
+      if (world.settings.backupsUnread) throw fail("io", "fixture: the backup folder can't be read");
       const listed = world.settings.backups.toSorted((a, b) => b.createdAt - a.createdAt);
       for (const b of listed) recordListedBackup(world, b.path);
       return listed;

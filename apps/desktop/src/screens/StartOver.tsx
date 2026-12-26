@@ -5,6 +5,7 @@
 
 import { useQueryClient } from "@tanstack/react-query";
 import { useState } from "react";
+import type { EarlierBackup } from "../api/generated/types";
 import { useBackend, useLockStatus } from "../api/queries";
 import { device } from "../app/device";
 import { ui } from "../app/ui";
@@ -28,6 +29,9 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
   // and so may a status not read yet, or one that can't say now whether the key is lost.
   const due = unlock?.startOverDue === true;
   const byHand = step === "what" && unlock != null && (due ? unlock.available === false && unlock.reason === "osTooOld" : unlock.keyLost);
+  // The locked app says only whether one is there; once the app is open, that is no longer asked.
+  const [backup, setBackup] = useState<EarlierBackup | undefined>();
+  const earlier = step === "what" ? unlock?.earlierBackup : backup;
   // The wallet may lock again before the last step is answered: adding one waits for the PIN.
   const lock = useLockStatus().data;
   const open = lock?.state === "unlocked";
@@ -52,6 +56,11 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
       {byHand && (
         <>
           <p className="sheet-text">{t("onboarding.startOver.needs")}</p>
+          {earlier && (
+            <p className="sheet-text" data-testid="start-over-backup">
+              {t(earlier === "here" ? "onboarding.startOver.backupByHand" : "onboarding.startOver.backupUnknown")}
+            </p>
+          )}
           {/* A vault that holds no wallet's keys takes no phrase. */}
           {lock?.walletsWithSecrets.length !== 0 && <p className="sheet-text">{t("onboarding.startOver.byPhrase")}</p>}
           <p className="sheet-text">{t("onboarding.startOver.how")}</p>
@@ -68,7 +77,8 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           <p className="sheet-text">{t("onboarding.startOver.lead")}</p>
           <ul className="sheet-text start-over-facts" data-testid="start-over-facts">
             <li>{t("onboarding.startOver.safe")}</li>
-            <li>{t("onboarding.startOver.keys")}</li>
+            <li>{t(earlier ? "onboarding.startOver.keysOrBackup" : "onboarding.startOver.keys")}</li>
+            {earlier && <li data-testid="start-over-backup">{t(earlier === "here" ? "onboarding.startOver.backupHere" : "onboarding.startOver.backupUnknown")}</li>}
             <li>{t("onboarding.startOver.gone")}</li>
             <li>{t("onboarding.startOver.kept")}</li>
           </ul>
@@ -77,7 +87,10 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
               {t(unlock?.reason === "noSecureLockScreen" ? "onboarding.startOver.lockFirst" : "onboarding.startOver.notNow")}
             </p>
           )}
-          <DashButton variant="filledBlue" size="large" fill disabled={!(phoneLock && due)} data-testid="start-over-continue" onClick={() => setStep("pin")}>
+          <DashButton variant="filledBlue" size="large" fill disabled={!(phoneLock && due)} data-testid="start-over-continue" onClick={() => {
+            setBackup(unlock?.earlierBackup);
+            setStep("pin");
+          }}>
             {t("onboarding.continue")}
           </DashButton>
         </>
@@ -99,6 +112,11 @@ export function StartOverSheet({ onClose }: { onClose: () => void }) {
           <p className="sheet-text" role="status" data-testid="start-over-done">
             {t("onboarding.startOver.done")}
           </p>
+          {earlier && (
+            <p className="sheet-text" data-testid="start-over-done-backup">
+              {t("onboarding.startOver.doneBackup")}
+            </p>
+          )}
           <div className="sheet-actions">
             <DashButton variant="tintedGray" data-testid="start-over-later" onClick={onClose}>
               {t("onboarding.startOver.later")}

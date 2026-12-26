@@ -963,6 +963,20 @@ pub struct DeviceUnlockStatus {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     #[ts(optional)]
     pub start_over_due: Option<bool>,
+    /// The wallet is locked and the phone lost its key: whether the app holds a
+    /// backup of it that a passphrase from before may open. Absent: none, or
+    /// nothing is lost. The locked window learns no more of the backups.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    #[ts(optional)]
+    pub earlier_backup: Option<EarlierBackup>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum EarlierBackup {
+    Here,
+    /// The backup folder can't be read.
+    Unknown,
 }
 
 /// The store entry of a vault, the vault it was read for, and the data
@@ -1389,6 +1403,7 @@ impl DeviceUnlock {
                     pin_unknown,
                     new_pin_due: None,
                     start_over_due: None,
+                    earlier_backup: None,
                 });
             }
         }
@@ -1428,6 +1443,7 @@ impl DeviceUnlock {
             pin_unknown,
             new_pin_due: None,
             start_over_due: None,
+            earlier_backup: None,
         })
     }
 

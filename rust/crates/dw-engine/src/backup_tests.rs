@@ -1155,6 +1155,51 @@ fn change(engine: &Engine, session: &Arc<NetworkSession>, new: &[u8]) {
         .unwrap();
 }
 
+/// An earlier backup is one of a wallet that is here which what opens the
+/// vault now does not open. The automatic ones follow a change; those the
+/// user saved don't. A folder that can't be read is no answer.
+#[test]
+fn an_earlier_backup_is_one_that_only_a_passphrase_from_before_opens() {
+    let dir = dw_testutil::private_tempdir();
+    let (engine, session, ids) = relaunched_locked(
+        &dir.path().join("a"),
+        &[PHRASE, OTHER_PHRASE],
+        10,
+        Arc::new(Notices::default()),
+    );
+    unlock(&engine, &session);
+    wait_for_runs(&session, 1);
+    let folder = session.backup_directory();
+    let saved = ["one", "two"].map(|name| folder.join(name).with_extension(EXTENSION));
+    for (id, path) in ids.iter().zip(&saved) {
+        let made = session.backup_wallet(*id, path.clone(), None);
+        engine.block_on(made).unwrap();
+    }
+    let earlier = || engine.block_on(session.has_earlier_backup());
+    assert!(!earlier().unwrap(), "all take today's");
+
+    change(&engine, &session, b"new pw");
+    wait_for_runs(&session, 2);
+    assert!(earlier().unwrap());
+    std::fs::remove_file(&saved[0]).unwrap();
+    assert!(earlier().unwrap(), "the other wallet's");
+    let v = session.vault();
+    let wipe = v.authorize(
+        GrantPurpose::Wipe,
+        Some(&ids[1].0),
+        Credential::Passphrase(b"new pw"),
+    );
+    engine
+        .block_on(session.remove_wallet(ids[1], wipe.unwrap().id))
+        .unwrap();
+    assert!(!earlier().unwrap(), "its wallet is gone");
+
+    std::fs::rename(&folder, dir.path().join("moved")).unwrap();
+    assert!(!earlier().unwrap());
+    std::fs::write(&folder, b"no folder").unwrap();
+    assert!(earlier().is_err());
+}
+
 /// A passphrase change makes every automatic backup over for the new
 /// passphrase, a removed wallet's included, with the content it had. A
 /// backup the user saved keeps every byte, and a file that does not open is
@@ -1202,7 +1247,15 @@ fn automatic_backups_follow_a_passphrase_change() {
     bytes.extend(serde_json::to_vec(&cut).unwrap());
     std::fs::write(&broken, &bytes).unwrap();
 
-    let opens = |path: &Path| engine.block_on(session.backup_opens_with(path.into()));
+    let shared = |path: &Path| {
+        let read = engine.block_on(session.backup_to_share(path.into()));
+        read.unwrap()
+    };
+    let opens = |path: &Path| {
+        let (bytes, opens) = shared(path).unwrap();
+        assert_eq!(bytes, std::fs::read(path).unwrap());
+        opens
+    };
     assert_eq!(opens(&saved), OpensWith::Today);
     assert_eq!(opens(&old(ids[0])), OpensWith::Today);
 
@@ -1224,10 +1277,11 @@ fn automatic_backups_follow_a_passphrase_change() {
     assert_eq!(opens(&old(ids[0])), OpensWith::Today, "made over");
     // Today's passphrase restores it here, but opens no copy of it elsewhere.
     assert_eq!(opens(&saved), OpensWith::Earlier);
-    let missing = dir.path().join("none.dwbackup");
-    assert_eq!(opens(&missing), OpensWith::Earlier);
+    assert!(shared(&dir.path().join("none.dwbackup")).is_none());
+    assert_eq!(opens(&broken), OpensWith::Earlier, "damaged");
     let (other, elsewhere) = open(dir.path().join("b"), Arc::new(Notices::default()));
-    let there = other.block_on(elsewhere.backup_opens_with(saved.clone()));
+    let there = other.block_on(elsewhere.backup_to_share(saved.clone()));
+    let (_, there) = there.unwrap().unwrap();
     assert_eq!(there, OpensWith::Own, "another vault's");
     session.set_device_bound(Arc::new(|_| true));
     assert_eq!(

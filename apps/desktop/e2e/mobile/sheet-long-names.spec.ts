@@ -123,7 +123,7 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
   });
 
 
-  test(`on an engine without overflow: clip (iOS 15) ${at}: a long host and wallet still end in the button with its focus ring, and a short or 30-odd-character one keeps main's box`, async ({ page }, info) => {
+  test(`on an engine without overflow: clip (iOS 15) ${at}: a long host still ends in the button with its focus ring`, async ({ page }, info) => {
     await open(page, info.project.name, width, height, scale, lang);
     await signLong(page, "ok");
     await authorize(page, page.getByTestId("sign-approve"));
@@ -132,6 +132,9 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
     await fits(page, "end", [LONG_HOST]);
     await cutButton(page, "sign-return", LONG_HOST, "sign-returns-to");
     await ringShown(page, "sign-return");
+  });
+
+  test(`on an engine without overflow: clip (iOS 15) ${at}: a long wallet name still ends in the button with its focus ring`, async ({ page }, info) => {
     await open(page, info.project.name, width, height, scale, lang, "two-wallets");
     await nameWallet(page, 1, LONG_WALLET);
     await signLong(page, "wrongWallet");
@@ -140,16 +143,18 @@ for (const [width, height, scale] of [[360, 640, "1.3"], [390, 844, "1"]] as con
     await fits(page, "wrong wallet", [LONG_WALLET]);
     await cutButton(page, "sign-switch-wallet", LONG_WALLET, "sign-wrong-wallet");
     await ringShown(page, "sign-switch-wallet");
-    for (const host of MAIN_HOSTS) {
-      await open(page, info.project.name, width, height, scale, lang);
-      await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: l, returnsTo: h }]), [SIGN_LINKS.ok, host] as const);
-      await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
-      await authorize(page, page.getByTestId("sign-approve"));
-      await page.getByTestId("sign-return").waitFor();
-      await withoutClip(page);
-      const sign = await boxWithAndWithoutRule(page, "sign-return");
-      expect(sign.on, host).toBe(sign.off);
-    }
+  });
+
+  for (const host of MAIN_HOSTS)
+  test(`on an engine without overflow: clip (iOS 15) ${at}: the ${host.length}-character host ${host} keeps main's box`, async ({ page }, info) => {
+    await open(page, info.project.name, width, height, scale, lang);
+    await page.evaluate(([l, h]) => window.__dwFixture!.deliverLinks([{ kind: "appSign", linkId: l, returnsTo: h }]), [SIGN_LINKS.ok, host] as const);
+    await page.locator("[data-testid=sign-body]:not([data-phase=loading])").waitFor();
+    await authorize(page, page.getByTestId("sign-approve"));
+    await page.getByTestId("sign-return").waitFor();
+    await withoutClip(page);
+    const sign = await boxWithAndWithoutRule(page, "sign-return");
+    expect(sign.on, host).toBe(sign.off);
   });
 
   test(`Disconnect for an app that returns to a long host ${at}: the host stays inside`, async ({ page }, info) => {

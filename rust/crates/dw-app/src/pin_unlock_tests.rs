@@ -3263,16 +3263,16 @@ fn a_payments_prompt_says_the_payment_it_approves() {
             json!({ "draft": draft, "recipients": to }),
         );
     };
-    let purpose = |max: u64| json!({ "kind": "payment", "maxDuffs": max, "to": { "kind": "draft", "draft": draft } });
-    let ask = |max: u64, language: Option<&str>| {
+    let purpose = |gets: u64, max: u64| json!({ "kind": "payment", "maxDuffs": max, "to": { "kind": "draft", "draft": draft, "receivedDuffs": gets } });
+    let ask = |gets: u64, max: u64, language: Option<&str>| {
         demo.call(
             "authorize",
-            json!({ "purpose": purpose(max), "walletId": wallet, "credential": { "kind": "biometric", "prompt": words(language) } }),
+            json!({ "purpose": purpose(gets, max), "walletId": wallet, "credential": { "kind": "biometric", "prompt": words(language) } }),
         )
     };
     pay(150_000_000, json!([]));
-    let grant = ask(150_010_000, None).unwrap();
-    assert_eq!(grant["purpose"], purpose(150_010_000));
+    let grant = ask(150_000_000, 150_010_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(150_000_000, 150_010_000));
     assert_eq!(
         said(),
         (
@@ -3281,7 +3281,7 @@ fn a_payments_prompt_says_the_payment_it_approves() {
             "Use PIN".into()
         )
     );
-    ask(150_010_000, Some("de")).unwrap();
+    ask(150_000_000, 150_010_000, Some("de")).unwrap();
     assert_eq!(said().0, "1.50 tDASH senden");
     // The payment changed: the grant is no longer for it, and stays unused.
     pay(
@@ -3294,7 +3294,7 @@ fn a_payments_prompt_says_the_payment_it_approves() {
         "send.grant_invalid",
     );
     // Over the biometric's own prompt it says the first payee and how many more.
-    ask(155_010_000, None).unwrap();
+    ask(155_000_000, 155_010_000, None).unwrap();
     let (title, to, _) = said();
     assert_eq!(
         (title.as_str(), to.as_str()),
@@ -3307,8 +3307,8 @@ fn a_payments_prompt_says_the_payment_it_approves() {
         "draft_set_change",
         json!({ "draft": draft, "change": { "kind": "address", "address": own["address"] } }),
     );
-    let grant = ask(500_000_000, None).unwrap();
-    assert_eq!(grant["purpose"], purpose(165_000_000));
+    let grant = ask(155_000_000, 500_000_000, None).unwrap();
+    assert_eq!(grant["purpose"], purpose(155_000_000, 165_000_000));
     assert_eq!(said().0, "Send 1.55 tDASH");
 }
 
@@ -3361,9 +3361,28 @@ fn a_payments_prompt_says_what_its_review_says_the_payee_gets() {
     let gets = review["totalSent"].as_u64().unwrap();
     assert!(gets < 150_000_000, "{review}");
     assert_eq!(
-        said(json!({ "kind": "draft", "draft": d }), 150_000_000),
+        said(
+            json!({ "kind": "draft", "draft": d, "receivedDuffs": gets }),
+            150_000_000
+        ),
         words(gets)
     );
+    // The fee is another than the one reviewed, and so is what the payee
+    // gets: refused before anything is asked for.
+    demo.ok(
+        "draft_set_fee",
+        json!({ "draft": d, "fee": { "kind": "perKb", "duffsPerKb": 200_000 } }),
+    );
+    demo.err(
+        "authorize",
+        json!({
+            "purpose": { "kind": "payment", "maxDuffs": 150_000_000, "to": { "kind": "draft", "draft": d, "receivedDuffs": gets } },
+            "walletId": wallet,
+            "credential": { "kind": "biometric", "prompt": prompt() },
+        }),
+        "send.grant_invalid",
+    );
+    assert!(store.last_prompt.lock().unwrap().is_none());
 
     let d = draft(150_000_000, false);
     let psbt = demo.ok("draft_create_unsigned", json!({ "draft": d }));
@@ -6177,6 +6196,66 @@ fn a_start_over_keeps_the_wallet_and_the_old_vault_until_a_wipe() {
     assert_eq!(status["walletsWithSecrets"].as_array().unwrap().len(), 2);
     assert_eq!(wipe(&demo, OTHER)["replacedVaultCopies"], Value::Null);
     assert!(kept_vaults(&demo).is_empty());
+}
+
+/// A backup from before the PIN brings a wallet back whose key the phone lost: the locked app says that
+/// one is there, a start over leaves it, and its passphrase restores the keys. After a second start over,
+/// with the wallet still without its keys, it says so again.
+#[test]
+fn a_backup_from_before_the_pin_gives_the_keys_back_after_a_start_over() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let demo = phone(&store, &clock);
+    demo.ok("create_vault", json!({ "passphrase": "before" }));
+    let wallet = demo.ok("create_wallet", json!({ "wordCount": 12 }))["walletId"].clone();
+    demo.ok("adopt_phrase_backups", json!({ "later": [] }));
+    crate::device_unlock_tests::wait_for_a_backup(&demo);
+    let told = || demo.ok("device_unlock_status", json!({}))["earlierBackup"].clone();
+    demo.ok(
+        "passphrase_to_pin",
+        json!({ "passphrase": "before", "newPin": PIN }),
+    );
+    demo.ok("lock", json!({}));
+    assert_eq!(told(), Value::Null, "the PIN works");
+    lose_pin_key(&store);
+    assert_eq!(told(), "here");
+    demo.err("backups", json!({}), "vault.locked");
+
+    start_over(demo.caller(), SHORT).unwrap();
+    assert_eq!(told(), Value::Null, "open: the list says it");
+    demo.ok("lock", json!({}));
+    lose_new_pin_key(&store);
+    assert_eq!(told(), "here");
+    start_over(demo.caller(), OTHER).unwrap();
+
+    let listed = demo.ok("backups", json!({}));
+    let of = |b: &&Value| b["walletId"] == wallet;
+    let path = listed.as_array().unwrap().iter().find(of).unwrap()["path"].clone();
+    let restore = |passphrase: &str| json!({ "path": path, "passphrase": passphrase });
+    demo.err(
+        "restore_backup",
+        restore("wrong"),
+        "backup.wrong_passphrase",
+    );
+    assert_eq!(
+        demo.ok("restore_backup", restore("before")),
+        json!([wallet])
+    );
+    let status = demo.ok("lock_status", json!({}));
+    assert_eq!(status["walletsWithSecrets"], json!([wallet]));
+}
+
+/// A wallet that never had a passphrase has no backup to name, and a folder that can't be read is never
+/// taken for an empty one.
+#[test]
+fn a_locked_app_names_no_backup_that_is_not_there_and_says_when_it_cannot_tell() {
+    let (store, clock) = (FakeStore::new(), FakeClock::new());
+    let (demo, _, _) = locked_with_a_lost_key(&store, &clock);
+    let told = || demo.ok("device_unlock_status", json!({}))["earlierBackup"].clone();
+    assert_eq!(told(), Value::Null);
+    let folder = session_dir(&demo).join("backups");
+    let _ = std::fs::remove_dir_all(&folder);
+    std::fs::write(&folder, b"no folder").unwrap();
+    assert_eq!(told(), "unknown");
 }
 
 /// Wherever it can't be told that the phone lost the key, only the recovery phrase is taken, and

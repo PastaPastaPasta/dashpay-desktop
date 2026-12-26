@@ -6,7 +6,7 @@
 // Copy follows Android `strings-dashpay.xml` (v11.9.1), adapted where the desktop differs.
 
 import { errorMessage } from "../api/errorText";
-import { hasCode } from "../api/backend";
+import { hasCode, isAppError } from "../api/backend";
 import { FLOW_NAME } from "../api/lockReport";
 import { creditsToDuffs, creditsToDuffsUp } from "../api/pending";
 import type { NameAvailability, FinishReport, LockKind, NameOutcome, RegistrationQuote, RegistrationStatus, UsernameCheck, UsernameRuleName } from "../api/generated/types";
@@ -143,22 +143,45 @@ function voteText({ duration, fee }: VoteTerms): string {
   return fee === null ? vote : `${vote} ${voteFeeText(fee)}`;
 }
 
+/** Whether a voted name can be asked for, as the engine's start decides it before anything is paid:
+ * `closed` when its vote takes no one new or is over, `unchecked` when that could not be read
+ * (`contested`: a name nobody could look up may need a vote); `open` for any other name. */
+export function voteEntry(availability: NameAvailability | undefined, contested: boolean): "open" | "closed" | "unchecked" {
+  if (availability?.kind === "contestOpen") return availability.joinable === null ? "unchecked" : availability.joinable ? "open" : "closed";
+  return availability?.kind === "unknown" && contested ? "unchecked" : "open";
+}
+
+export type GoneCode = "name.contest_open" | "name.taken" | "name.locked";
+
+/** Why nobody new gets a name that needs a vote, as a start refuses it: its vote takes no one new, it is another's than
+ * `identity`'s, or it is blocked. `null` while it can be had, and while that is not known. */
+export function goneCode(availability: NameAvailability | undefined, identity: string | null = null): GoneCode | null {
+  if (availability?.kind === "taken") return identity !== null && availability.owner === identity ? null : "name.taken";
+  if (availability?.kind === "locked") return "name.locked";
+  return voteEntry(availability, true) === "closed" ? "name.contest_open" : null;
+}
+
 /** The line under the checklist: `null` until the label is valid. `pending` while the typing has
  * not settled or the answer is not in. With `vote`, a name that can be chosen says its vote, and
- * never that it is simply available. */
+ * never that it is simply available. `ownVote`: the name as this wallet asked for it, while the
+ * network votes on it: that vote is its own, and asking again costs nothing. */
 export function availabilityLine(
   check: UsernameCheck | undefined,
   availability: NameAvailability | undefined,
   pending: boolean,
   ownIdentity?: string,
   vote: VoteTerms | null = null,
+  ownVote: string | null = null,
 ): AvailabilityLine | null {
   if (!check?.valid) return null;
   if (pending || !availability) return { text: t("dashpay.registration.availability.checking"), tone: "pending" };
+  const entry = voteEntry(availability, check.contested);
+  if (entry !== "open") return { text: t(`dashpay.registration.availability.${entry === "closed" ? "voteClosed" : "voteUnchecked"}`), tone: "problem" };
+  if (availability.kind === "contestOpen" && ownVote !== null) return { text: t("dashpay.alerts.votingBody", { username: `@${ownVote}` }), tone: "vote" };
   if (vote !== null) {
     if (availability.kind === "available") return { text: voteText(vote), tone: "vote" };
-    if (availability.kind === "contestOpen" || availability.kind === "unknown")
-      return { text: `${t(`dashpay.registration.availability.${availability.kind}`)} ${voteText(vote)}`, tone: "vote" };
+    if (availability.kind === "contestOpen")
+      return { text: `${t("dashpay.registration.availability.contestOpen")} ${voteText(vote)}`, tone: "vote" };
   }
   switch (availability.kind) {
     case "available":
@@ -181,10 +204,11 @@ export function availabilityLine(
   }
 }
 
-/** D3: Continue on a valid label the network did not refuse. */
+/** D3: Continue on a valid label the network did not refuse; for one it votes on, only while the vote
+ * was read and can be joined. */
 export function canChoose(check: UsernameCheck | undefined, availability: NameAvailability | undefined, pending: boolean): boolean {
   if (!check?.valid || pending || !availability) return false;
-  return availability.kind === "available" || availability.kind === "contestOpen" || availability.kind === "unknown";
+  return (availability.kind === "available" || availability.kind === "contestOpen" || availability.kind === "unknown") && voteEntry(availability, check.contested) === "open";
 }
 
 // ---------------------------------------------------------------------------------------------
@@ -389,13 +413,21 @@ export const holdsIdentity = (i: Pick<StatusInputs, "main" | "mainUnread" | "mai
 
 const act = (kind: ScreenActionKind, label: string): ScreenAction => ({ kind, label });
 
+/** What paid for the row's identity, which holds it, less the fees, as its DashPay balance once its
+ * name is refused (the vote's fund is only taken with the name); `null` when the row paid for none. */
+export function paidBy(row: RegistrationStatus): "wallet" | "invitation" | null {
+  if (row.invitation) return "invitation";
+  return row.txid !== null || row.fromPlatform || row.fromShielded ? "wallet" : null;
+}
+
 /** R10: why a name step refused for good (m4 §2.2 "Settled after the identity"). */
-export function nameFailureText(code: string): string {
+export function nameFailureText(code: string, paid: ReturnType<typeof paidBy> = null): string {
   switch (code) {
     case "name.taken":
       return t("dashpay.registration.nameFailure.taken");
     case "name.contest_open":
-      return t("dashpay.registration.nameFailure.contestOpen");
+      if (paid === null) return t("dashpay.registration.nameFailure.contestOpen");
+      return t(paid === "invitation" ? "dashpay.registration.nameFailure.contestOpenInvitation" : "dashpay.registration.nameFailure.contestOpenPaid");
     case "name.locked":
       return t("dashpay.registration.nameFailure.locked");
     case "name.invalid":
@@ -414,6 +446,14 @@ export const onlyLocalCompletionRemains = (row: RegistrationStatus): boolean =>
 
 export const isExistingNamePair = (row: RegistrationStatus): boolean =>
   row.temporaryLabel !== null && row.identity !== null && row.txid === null && !row.invitation && !row.fromPlatform && !row.fromShielded;
+
+/** Why the identity still has no username, where its registration was paid for and the vote on its name closed first;
+ * `null` once another registration asked for a name for it. */
+export function closedVoteLine(rows: RegistrationStatus[] | undefined, identity: string | null): string | null {
+  const row = rows?.findLast((r) => r.identity === identity);
+  if (row?.phase !== "done" || row.nameFailure !== "name.contest_open" || paidBy(row) === null) return null;
+  return REG_COPY.nameFailed.message(row.label, nameFailureText(row.nameFailure, paidBy(row)));
+}
 
 /** The screen for `row` (the design's R1–R11). */
 export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenModel {
@@ -442,7 +482,7 @@ export function screenModel(row: RegistrationStatus, i: ScreenInputs): ScreenMod
     if (row.nameFailure) {
       const actions = [act("another", REG_COPY.nameFailed.another)];
       if (row.nameFailure === "platform.insufficient_credits" && row.identity) actions.unshift(act("reviewName", REG_COPY.nameFailed.review));
-      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure))], actions, {
+      return base("nameFailed", REG_COPY.nameFailed.title, [REG_COPY.nameFailed.message(label, nameFailureText(row.nameFailure, paidBy(row)))], actions, {
         step: null,
       });
     }
@@ -598,6 +638,25 @@ export function platformRefusalText(e: unknown, amount: (duffs: number) => strin
   return null;
 }
 
+/** Refusals that come before anything is signed and speak of no earlier payment, beside those of a name, an invitation or a
+ * locked wallet. */
+const UNPAID: readonly string[] = [
+  "platform.insufficient_credits", "platform.grant_exceeded", "platform.feature_off", "platform.restored", "signer.no_secret",
+  "registration.funding_insufficient", "registration.coins_locked", "registration.not_synced", "registration.quote_changed", "registration.shielded_not_ready",
+  "registration.already_has_username", "registration.identity_found", "registration.identity_out_of_reach", "registration.identity_unchecked",
+];
+/** Questions the network did not answer: a start asks them before it pays, but a name paid from the DashPay balance also ends
+ * so when nobody can say what became of it. */
+const UNANSWERED: readonly string[] = ["platform.unavailable", "platform.timeout", "platform.context_unavailable"];
+
+/** Whether something may have been paid where a start (`registersName`: a name paid from the DashPay balance) ended with
+ * `e`: true for every error not known to say otherwise. */
+export function mayHavePaid(e: unknown, registersName: boolean): boolean {
+  if (e === null) return false;
+  if (!isAppError(e)) return true;
+  return !(/^(name|invitation|vault)\./.test(e.code) || UNPAID.includes(e.code) || (!registersName && UNANSWERED.includes(e.code)));
+}
+
 /** Why a start, resume or name registration was refused, as the wizard says it; `fromPlatform`: it
  * was paid from the Platform balance, whose refusals say so first. */
 export function startErrorText(e: unknown, amount: (duffs: number) => string, discreet = false, fromPlatform = false, identityOnly = false): string {
@@ -637,7 +696,8 @@ export function startErrorText(e: unknown, amount: (duffs: number) => string, di
   if (hasCode(e, "name.taken")) return t("dashpay.registration.startError.taken");
   if (hasCode(e, "name.locked")) return t("dashpay.registration.startError.locked");
   if (hasCode(e, "name.invalid")) return t("dashpay.registration.startError.invalid");
-  if (hasCode(e, "name.contest_open")) return t("dashpay.registration.startError.contestOpen");
+  // No word of money: no window knows every press before this one, or what an identity it reviews was paid for.
+  if (hasCode(e, "name.contest_open")) return t("dashpay.registration.availability.voteClosed");
   if (hasCode(e, "platform.unavailable") || hasCode(e, "platform.timeout")) return t("dashpay.registration.startError.unreachable");
   if (hasCode(e, "platform.context_unavailable")) return t("dashpay.registration.startError.notSynced");
   if (hasCode(e, "vault.locked") || hasCode(e, "vault.mixing_only") || hasCode(e, "platform.signer_unavailable")) return t("dashpay.registration.startError.unlock");

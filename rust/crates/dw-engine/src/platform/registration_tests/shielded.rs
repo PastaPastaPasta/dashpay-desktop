@@ -33,7 +33,7 @@ fn now() -> u64 {
 
 /// A wallet whose Shielded balance can pay: Platform on, the tree scanned,
 /// 1 DASH in two notes, nothing unsettled, the notes rested.
-fn ready() -> ShieldedFacts {
+pub(super) fn ready() -> ShieldedFacts {
     ShieldedFacts {
         platform_enabled: true,
         synced: true,
@@ -254,7 +254,7 @@ fn notes_rest_three_hours_restored_ones_once_synced_and_none_unknown() {
 
 const DENOMINATION: u64 = 3 * DASH / 100;
 
-fn shielded_row(identity: Option<String>) -> NewRegistration {
+pub(super) fn shielded_row(identity: Option<String>) -> NewRegistration {
     NewRegistration {
         identity_index: Some(0),
         funding: Funding::Shielded {
@@ -278,7 +278,7 @@ fn named(row: &RegistrationRow) -> Option<String> {
     }
 }
 
-fn created() -> String {
+pub(super) fn created() -> String {
     flow::b58(&dpp::prelude::Identifier::from([0x61u8; 32]))
 }
 

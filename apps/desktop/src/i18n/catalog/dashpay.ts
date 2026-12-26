@@ -152,6 +152,9 @@ export const dashpay = {
     notSynced: "The wallet had not finished syncing.",
     grantExceeded: "The fee went above what you approved.",
     insufficientCredits: "The DashPay balance does not cover the username.",
+    /** A registration that waited, and whose name was gone when it was about to pay. */
+    nameTaken: "This username was taken. Nothing was paid.",
+    nameLocked: "This username is blocked. Nothing was paid.",
     unavailable: "The Dash network did not answer.",
     /** A paid failure of a registration from the Platform balance (C-funding F10): the engine
      * reports no amount, so the line names none. */
@@ -477,6 +480,10 @@ export const dashpay = {
       checking: "Checking…",
       available: "Username available",
       contestOpen: "Someone else asked for this username.",
+      /** A name the network votes on whose vote takes no one new any more, or is over. */
+      voteClosed: "The vote on this username is closed. Choose another one.",
+      /** A name the network votes on, when the vote could not be read; a "Try again" button is under it. */
+      voteUnchecked: "The vote on this username couldn't be checked. Try again.",
       taken: "Username taken",
       alreadyOwned: "You already own this username",
       locked: "This username is blocked",
@@ -574,7 +581,13 @@ export const dashpay = {
     /** Why a name was refused for good. */
     nameFailure: {
       taken: "Username was taken by another user.",
-      contestOpen: "Another user requested it, and the network is voting on it.",
+      /** The vote on the name, which the sentence before names. */
+      contestOpen: "The vote closed before your request arrived.",
+      /** The same after a payment for the new identity, whose DashPay balance it went to. Home still says it once some
+       * of it was spent, so never that it is there now. */
+      contestOpenPaid: "The vote closed before your request arrived. Your payment, less fees, went to your DashPay balance.",
+      /** The same when an invitation paid for the new identity. */
+      contestOpenInvitation: "The vote closed before your request arrived. What the invitation paid, less fees, went to your DashPay balance.",
       locked: "The network blocked this username.",
       invalid: "This username is not valid.",
       credits: "The DashPay balance did not cover it.",
@@ -618,7 +631,8 @@ export const dashpay = {
       taken: "Username taken. Choose another one.",
       locked: "This username is blocked. Choose another one.",
       invalid: "This username is not valid.",
-      contestOpen: "The network is already voting on this username, and it can no longer be joined.",
+      /** Only for a registration that waited and stopped before it paid, by its own record. */
+      contestOpen: "The vote on this username is closed. Nothing was paid. Choose another one.",
       unreachable: "Could not reach the Dash network. Try again.",
       unlock: "Unlock the wallet and try again.",
       quoteChanged: "The fee changed. Review it and confirm again. Nothing was paid.",

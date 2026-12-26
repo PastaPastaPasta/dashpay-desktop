@@ -214,7 +214,7 @@ export function nameHandlers({
           kind: "contestLabel",
           label,
         });
-      if (NOW >= contest.endsAt) throw fail("governance.contest_closed", `the contest for ${label} is closed`, { kind: "contestLabel", label });
+      if (NOW >= contest.endsAt) throw fail("governance.contest_closed", `fixture: the contest for ${label} takes no more votes`, { kind: "contestLabel", label });
       if (choice.kind === "towardsIdentity" && !contest.contenders.some((c) => c.identity === choice.identity))
         throw fail("governance.not_a_contender", `${choice.identity} is not a contender`, { kind: "contender", identity: choice.identity });
       wallet(world, walletId);

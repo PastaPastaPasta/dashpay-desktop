@@ -1719,7 +1719,13 @@ newPinDue?: boolean,
  * phrase in it is backed up: the vault can give way to an empty one
  * (`startOverWithPin`).
  */
-startOverDue?: boolean, };
+startOverDue?: boolean,
+/**
+ * The wallet is locked and the phone lost its key: whether the app holds a
+ * backup of it that a passphrase from before may open. Absent: none, or
+ * nothing is lost. The locked window learns no more of the backups.
+ */
+earlierBackup?: EarlierBackup, };
 
 export type DexAsset = {
 /**
@@ -1875,6 +1881,8 @@ export type DroppedNoticeRow = { txid: string, recordIndex: number,
  * What it paid this payee, in duffs, without the fee.
  */
 amount: number, timestamp: number | null, address: string | null, label: string | null, counterparty: TxCounterparty | null, };
+
+export type EarlierBackup = "here" | "unknown";
 
 /**
  * Whether an identity may send a contact request to another.
@@ -3186,7 +3194,7 @@ lastError: string | null, };
  */
 export type MyProposalState = { "kind": "feeUnsent" } | { "kind": "feePaid", confirmations: number, } | { "kind": "readyToSubmit", reason: SubmitWaitName, } | { "kind": "confirming", confirmations: number, } | { "kind": "public", status: ProposalStatusName | null, } | { "kind": "feeFailed" } | { "kind": "expired" };
 
-export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, } | { "kind": "locked" } | { "kind": "unknown" };
+export type NameAvailability = { "kind": "invalid", rules: Array<UsernameRuleName>, } | { "kind": "available", contested: boolean, votePollMs: number | null, } | { "kind": "taken", owner: string | null, } | { "kind": "contestOpen", endsAt: number | null, contenders: number, joinable: boolean | null, } | { "kind": "locked" } | { "kind": "unknown" };
 
 /**
  * A masternode's choice in a contested DPNS name's poll (MG-07 §1): the
@@ -3516,7 +3524,7 @@ export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "r
  * how much from here, binds the grant to that (`dw_engine::PaymentTerms`),
  * and words the phone's own prompt with it.
  */
-export type PaymentTarget = { "kind": "draft", draft: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, subtractFee: boolean, };
+export type PaymentTarget = { "kind": "draft", draft: number, receivedDuffs: number, } | { "kind": "psbt", psbt: string, } | { "kind": "address", address: string, amountDuffs: number, receivedDuffs: number | null, };
 
 /**
  * A `dash:` URI as dash-qt reads it, extended to Platform and Shielded addresses.
