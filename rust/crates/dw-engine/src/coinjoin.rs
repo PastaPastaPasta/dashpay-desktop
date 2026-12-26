@@ -5412,6 +5412,26 @@ mod tests {
     use super::*;
 
     #[test]
+    fn rolling_back_a_registered_wallet_evicts_its_rounds_history() {
+        let f = crate::platform::lease::session_tests::fixture(false);
+        let session = &f.session;
+        let cached = || {
+            session
+                .coinjoin
+                .rounds_history
+                .lock()
+                .unwrap()
+                .contains_key(&f.wallet)
+        };
+        session.coinjoin_status(f.wallet).unwrap();
+        assert!(cached());
+        f.engine
+            .block_on(session.remove_registered(f.wallet))
+            .unwrap();
+        assert!(!cached());
+    }
+
+    #[test]
     fn late_verified_lock_restores_a_forked_out_coinjoins_rounds() {
         use crate::history::ForkRestorations;
         use key_wallet::transaction_checking::BlockInfo;
