@@ -2277,6 +2277,31 @@ fn a_failed_spv_start_is_tried_again_until_spv_is_stopped() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A close ends the wish before it waits for anything: a start that failed is
+/// not tried again meanwhile.
+#[test]
+fn a_failed_spv_start_is_not_tried_again_while_the_session_closes() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    let spv = session.data_dir().join(crate::session::SPV_DIR);
+    std::fs::write(&spv, b"").unwrap();
+    engine.block_on(session.start_spv()).unwrap_err();
+    assert!(session.spv_is_wanted());
+    let op = engine.block_on(session.enter()).unwrap();
+    let close = session.rt.spawn({
+        let session = Arc::clone(&session);
+        async move { session.close().await }
+    });
+    wait_until("the wish to end", Duration::from_secs(20), || {
+        !session.spv_is_wanted()
+    });
+    assert!(!close.is_finished(), "it waits for an operation");
+    drop(op);
+    engine.block_on(close).unwrap();
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// A sync that is off for Wi-Fi stays off: what starts a failed one again must
 /// not use mobile data. Let go, it is started again by who held it, and kept
 /// going as before.
