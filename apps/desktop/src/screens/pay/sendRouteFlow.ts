@@ -8,7 +8,7 @@
 import { earlierText, TipChanged, TipPending, verifyNoEarlier, verifyTip, type TipRecipient } from "../../dashpay/tips";
 import type { Backend } from "../../api/backend";
 import { isAppError } from "../../api/backend";
-import type { AuthGrant, OutPoint, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
+import type { AppError, AuthGrant, OutPoint, ShieldOutcome, SendRouteQuote, SendRouteSource, SendRouteView } from "../../api/generated/types";
 import { t } from "../../i18n";
 import type { Chain, Unit } from "../../format/amount";
 import { failureText, Model } from "../../onboarding/model";
@@ -44,6 +44,18 @@ export type PaymentQuote = SendRouteQuote | {
 /** What the payment takes in all, in duffs: a route's step 1 rounds up to the duff (never below what its grant
  * binds), and reads the source's balance shown when it takes all of it (`balance`, credits). */
 export const paymentTotal = (quote: PaymentQuote, balance?: bigint) => quote.source === "core" ? quote.totalDuffs : Number(takenDuffs(BigInt(quote.step1Credits), balance));
+
+/** Refusals of the figures that were confirmed, and of the Dash wallet's coins behind them. */
+const OF_FIGURES: ReadonlySet<string> = new Set<AppError["code"]>([
+  "platform.grant_invalid", "platform.grant_exceeded", "send.grant_invalid", "send.grant_exceeded", "shielded.coins_changed",
+  "shielded.funding_insufficient", "shielded.coins_locked", "shielded.too_many_inputs",
+]);
+
+/** Whether a payment refused with `e` is to be worked out again. After any other refusal (the network, the sync,
+ * another payment on its way) that could replace good figures by a refusal nothing takes back. So it could after too
+ * little in Platform or Shielded: only the Dash wallet's quote is asked for again when its balance changes. */
+export const refusesFigures = (e: unknown): boolean =>
+  isAppError(e) && (OF_FIGURES.has(e.code) || (e.code === "send.route_refused" && e.data?.kind === "reason" && e.data.reason === "changed"));
 
 /** A route still to finish or cancel. */
 export const routeOpen = (v: SendRouteView): boolean => v.state.kind === "moving" || v.state.kind === "ready";

@@ -23,7 +23,7 @@ import { useT } from "../../i18n";
 import { useModel } from "../../onboarding/model";
 import { useFormats } from "../ShieldedSheet";
 import { sourceLabel } from "./fromBalance";
-import { paymentTotal, routeErrorText, routeOpen, routeProgress, routeWaitsForSync, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
+import { paymentTotal, refusesFigures, routeErrorText, routeOpen, routeProgress, routeWaitsForSync, sendRouteFor, type PaymentQuote, type RouteProgress } from "./sendRouteFlow";
 import { usePaymentSyncHold } from "./usePaymentSyncHold";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee, walletPayeeSub } from "./WalletPayeeView";
@@ -260,7 +260,11 @@ export function RouteConfirmSheet({ tip, quote, wallet, walletId, network, onClo
       flow.clearError();
       return setStarted(paid);
     }
-    if (view === null) return;
+    if (view === null) {
+      // The form asks for them again once this sheet is closed.
+      if (refusesFigures(flow.error?.error)) void client.invalidateQueries({ queryKey: ["sendRouteQuote", walletId] });
+      return;
+    }
     if (view === "unknown") setResult("unknown");
     else if ("txid" in view) {
       void client.invalidateQueries({ queryKey: keys.shieldedStatus(walletId) });
