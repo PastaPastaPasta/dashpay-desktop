@@ -66,8 +66,8 @@ and iOS the region is the one set in the system (`device_info`'s `region`): WebK
 locales it ships, `en-GB` for English in Germany. Elsewhere, and where the system names no country, it is
 the one the webview reports (its first language with a region, else its default locale), which can differ
 from the system's own setting. The distance unit follows the same region, and so does the country whose gift
-cards Stores lists (the US where no seller sells there), until one is chosen in its filters. Currency names, prices and dates use the display
-locale.
+cards Stores lists (the US where no seller sells there), until one is chosen in its filters. Currency
+names, prices and dates use the display locale.
 
 ## Adding a string
 
