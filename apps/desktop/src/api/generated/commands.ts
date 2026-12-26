@@ -7995,6 +7995,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.passphrase_required",
   "compat.wrong_passphrase",
   "compat.no_hd_chain",
+  "compat.no_private_keys",
+  "compat.unsupported_hd_material",
   "compat.network_mismatch",
   "compat.invalid_key_material",
   "compat.watch_only",
