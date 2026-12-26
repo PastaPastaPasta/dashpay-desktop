@@ -20,7 +20,7 @@ assert "azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc" in dry
 assert "azure/artifact-signing-action@c7ab2a863ab5f9a846ddb8265964877ef296ee82" in dry
 assert all(name in dry for name in ("AZURE_TEST_CLIENT_ID", "AZURE_TEST_TENANT_ID", "AZURE_TEST_SUBSCRIPTION_ID",
                                    "AZURE_TEST_SIGNING_ENDPOINT", "AZURE_TEST_SIGNING_ACCOUNT", "AZURE_TEST_SIGNING_PROFILE"))
-assert "gh run view" in dry and "workflowName" in dry and "headBranch" in dry and "completed" in dry
+assert "gh api" in dry and "head_repository.full_name" in dry and "schedule" in dry and "workflow_dispatch" in dry
 assert "Get-AuthenticodeSignature" in dry
 assert "gh release" not in dry and "contents: write" not in dry
 assert "JSIGN_VERSION: \"7.6\"" in stable
