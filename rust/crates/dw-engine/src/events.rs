@@ -2604,6 +2604,12 @@ impl SessionHub {
         let shown = rt.spawn(async move {
             tokio::time::sleep(CHECK_QUIET).await;
             hub.pump.mark_sync();
+            // One that no longer moves says nothing by itself: the host hears
+            // for how long.
+            loop {
+                tokio::time::sleep(std::time::Duration::from_secs(60)).await;
+                hub.pump.mark_sync();
+            }
         });
         CheckingData {
             hub: Arc::clone(self),
@@ -2616,7 +2622,7 @@ impl SessionHub {
     pub(crate) fn data_checked(&self, done: u64, size: u64) {
         let percent = (done.min(size) * 100).checked_div(size).unwrap_or(100);
         let percent = u8::try_from(percent).ok().filter(|p| *p < 100);
-        self.tracker().set_checking(Some(DataCheck { percent }));
+        self.tracker().check_moved(DataCheck { percent });
         self.pump.mark_sync();
     }
 

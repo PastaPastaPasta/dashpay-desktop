@@ -6048,7 +6048,13 @@ fn missing_filters_among_those_of_an_older_release_are_found() {
         let to = spv.join(format!("filters/segment_{number:06}.dat"));
         std::fs::copy(of_release("v0.3.0", "filters"), to).unwrap();
     }
+    use crate::{chain_files::opening, sync::Opening};
+    assert_eq!(opening(&data), Opening::Rewrite);
     start_offline_spv(&engine, &session);
+    assert_eq!(opening(&data), Opening::Read, "dash-spv's own form");
+    std::fs::write(spv.join("migration_in_progress"), []).unwrap();
+    assert_eq!(opening(&data), Opening::Rewrite, "one was cut short");
+    std::fs::remove_file(spv.join("migration_in_progress")).unwrap();
     let record = replay_record(&engine, &session, id);
     assert_eq!(record, Some((105, 4_050)));
     assert_eq!(numbers(&data), [0; 0]);
@@ -6062,7 +6068,8 @@ fn missing_filters_among_those_of_an_older_release_are_found() {
 #[test]
 fn a_filter_file_missing_at_a_later_start_is_found() {
     use crate::chain_gaps::tests::{numbers, write_unchecked};
-    for start in ["reopened", "restarted", "peers", "rebuilt"] {
+    use std::sync::atomic::Ordering::SeqCst;
+    for start in ["reopened", "restarted", "peers", "rebuilt", "revived"] {
         let dir = tempfile::tempdir().unwrap();
         let told = Arc::new(Told::default());
         let (engine, mut session) =
@@ -6079,7 +6086,7 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
             engine.block_on(session.stop_spv()).unwrap();
         }
 
-        let running = matches!(start, "peers" | "rebuilt");
+        let running = matches!(start, "peers" | "rebuilt" | "revived");
         if running {
             start_offline_spv(&engine, &session);
         }
@@ -6095,6 +6102,8 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
                 .expect("the restart ends")
                 .unwrap(),
             "rebuilt" => session.request_rebroadcast_rebuild(),
+            // The sync's own loop ended, and it starts again by itself.
+            "revived" => session.spv_ended.store(true, SeqCst),
             _ => {}
         }
         if !running {
@@ -6105,6 +6114,7 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
             assert!(std::time::Instant::now() < deadline, "{start}: not told");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        session.spv_ended.store(false, SeqCst);
         let back = Some((1_999, 7_000));
         assert_eq!(replay_record(&engine, &session, id), back, "{start}");
         engine.block_on(session.stop_spv()).unwrap();
@@ -6396,6 +6406,62 @@ fn hold_the_look(engine: &Engine, session: &Arc<NetworkSession>) -> crate::chain
     let check = session.sync_snapshot().unwrap().checking.unwrap();
     assert!((1..100).contains(&check.percent.unwrap()), "{check:?}");
     hold
+}
+
+/// The watch that starts SPV again when it is down (`spv_watch`) leaves a
+/// start alone that looks through the stored blocks, however long it stays at
+/// one file, and hosts see for how long. A stop and a quit wait for no file:
+/// a system that never answers would hold them up.
+#[test]
+fn a_look_that_hangs_is_not_started_again_and_holds_up_no_stop_or_quit() {
+    use crate::chain_gaps::{LOOKED, tests::numbers};
+    let limit = std::time::Duration::from_secs(20);
+    let (_dir, engine, session, id) = engine_wallet();
+    store_checkpoint(&engine, &session, id, 9_000);
+    let hold = hold_the_look(&engine, &session);
+    let cancelled = session.platform.stopping().unwrap();
+    let at = session.sync_snapshot().unwrap().checking;
+    // Several times what the watch waits before it starts SPV again.
+    std::thread::sleep(std::time::Duration::from_secs(1));
+    let revived = &session.spv_revived;
+    assert_eq!(revived.load(std::sync::atomic::Ordering::SeqCst), 0);
+    assert!(!*cancelled.borrow());
+    assert_eq!(session.spv_state().unwrap(), crate::SpvState::Starting);
+    let snapshot = session.sync_snapshot().unwrap();
+    assert_eq!(snapshot.checking, at);
+    assert!(snapshot.seconds_since_progress.unwrap() >= 3);
+    assert!(!session.start_hangs());
+
+    let stop = async { tokio::time::timeout(limit, session.stop_spv()).await };
+    engine.block_on(stop).expect("the stop waits").unwrap();
+    assert_eq!(session.spv_state().unwrap(), crate::SpvState::Stopped);
+    // What that look still reads is no check any more, and what it finds says
+    // nothing of any file: the gap is still there, and still to be found.
+    drop(hold);
+    std::thread::sleep(crate::sync::CHECK_QUIET);
+    let untouched = |engine: &Engine, session: &Arc<NetworkSession>| {
+        assert_eq!(session.sync_snapshot().unwrap().checking, None);
+        assert_eq!(synced_height(engine, session, id), 9_000);
+        assert_eq!(replay_record(engine, session, id), None);
+        assert_eq!(numbers(session.data_dir()), [0, 1, 2, 3]);
+        assert_eq!(set_aside(session.data_dir()), [""; 0]);
+        let looked = session.appdb_op(|db| db.setting(dw_appdb::GLOBAL_SCOPE, LOOKED));
+        assert_eq!(engine.block_on(looked).unwrap(), None);
+    };
+    untouched(&engine, &session);
+
+    let hold = hold_the_look(&engine, &session);
+    let quit = async { tokio::time::timeout(limit, engine.shutdown()).await };
+    engine.block_on(quit).expect("the quit waits").unwrap();
+    // The next start meets the files while that read still goes on.
+    drop(session);
+    let session = engine
+        .block_on(engine.open_network(DashNetwork::Regtest, offline()))
+        .unwrap();
+    untouched(&engine, &session);
+    drop(hold);
+    start_offline_spv(&engine, &session);
+    assert_eq!(replay_record(&engine, &session, id), Some((99, 9_000)));
 }
 
 /// A file that cannot be read ends the start: hosts no longer see the check,

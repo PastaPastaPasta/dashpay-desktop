@@ -632,6 +632,14 @@ pub struct NetworkSession {
     /// timeout (60 s), and SPV's stop waits for the write lock
     /// (rs-platform-wallet spv/runtime.rs:321-330, :446).
     pub(crate) resends: Mutex<Vec<tokio::task::AbortHandle>>,
+    /// SPV was started and not stopped since (`spv_watch`).
+    pub(crate) spv_wanted: std::sync::atomic::AtomicBool,
+    /// Test seam: the sync loop counts as ended.
+    #[cfg(test)]
+    pub(crate) spv_ended: std::sync::atomic::AtomicBool,
+    /// Tests: how often SPV was started again by itself.
+    #[cfg(test)]
+    pub(crate) spv_revived: AtomicU64,
     /// The replacement client's run that needs pending-send replay, or zero.
     pub(crate) rebroadcast_replay: AtomicU64,
     pub(crate) rebroadcast_replay_gate: tokio::sync::Mutex<()>,
@@ -1263,6 +1271,11 @@ impl NetworkSession {
             #[cfg(all(debug_assertions, feature = "test-support"))]
             payment_auth_fault: Default::default(),
             resends: Mutex::new(Vec::new()),
+            spv_wanted: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            spv_ended: std::sync::atomic::AtomicBool::new(false),
+            #[cfg(test)]
+            spv_revived: AtomicU64::new(0),
             rebroadcast_replay: AtomicU64::new(0),
             rebroadcast_replay_gate: tokio::sync::Mutex::new(()),
             coinjoin: crate::coinjoin::CoinJoinRuntime::new(coinjoin_settings),
@@ -1330,6 +1343,7 @@ impl NetworkSession {
         session.attach_dead_claims();
         session.attach_sweep_resend();
         session.attach_rebroadcast_rebuild(rebuild_requests);
+        session.attach_spv_watch();
         session.attach_balance_reread();
         session.attach_defeat_resweep();
         session.attach_held_refresh();
@@ -1826,12 +1840,14 @@ impl NetworkSession {
     async fn open_spv(&self, manager: &Manager) -> Result<(), EngineError> {
         let config = self.spv_config()?;
         let dir = self.data_dir.clone();
-        blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
-            create_owned_dir(&dir, Path::new(SPV_DIR))
+        let opening = blocking_io(&self.rt, &self.data_dir, "SPV directory", move || {
+            create_owned_dir(&dir, Path::new(SPV_DIR))?;
+            std::io::Result::Ok(crate::chain_files::opening(&dir))
         })
         .await??;
         let spv = manager.spv_arc();
         self.live()?.replay.scan_starts(manager).await;
+        self.hub.tracker().check_opens(opening);
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
             .last()

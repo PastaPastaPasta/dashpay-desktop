@@ -7024,6 +7024,7 @@
   "shell.status.upToDate": "À jour",
   "shell.sync.blocksRead": "Blocs lus",
   "shell.sync.chainlock": "Dernier bloc verrouillé par ChainLock",
+  "shell.sync.checkStuck": "L’analyse des blocs enregistrés n’avance plus. Fermez l’application et rouvrez-la. Si cela ne suffit pas, redémarrez cet appareil.",
   "shell.sync.done": "Terminé",
   "shell.sync.items.contacts": {"one":"Configuration des contacts ({count} restant)","other":"Configuration des contacts ({count} restants)"},
   "shell.sync.items.contactsPaused": {"one":"{count} contact n’est pas encore configuré. Nouvel essai dans quelques minutes.","other":"{count} contacts ne sont pas encore configurés. Nouvel essai dans quelques minutes."},

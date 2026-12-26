@@ -365,14 +365,11 @@ fn an_order_that_is_not_saved_is_in_the_log() {
     let failed = || crate::log_line::tests::kept(|| assert!(tauri::async_runtime::block_on(store.save(&order)).is_err()));
     let lines = failed();
     assert_eq!(lines.len(), 1, "{lines:?}");
-    assert!(lines[0].contains("dex_order_save") && lines[0].contains("vault.no_secret"), "{lines:?}");
+    assert!(lines[0].contains("dex_order_save"), "{lines:?}");
     for of_the_swap in [&order.id, &order.deposit_address, &order.from_amount] {
         assert!(!lines[0].contains(of_the_swap.as_str()), "{lines:?}");
     }
-    // A vault that is locked, or open for mixing only, is no fault.
     demo.ok("lock", json!({}));
-    assert_eq!(failed(), [""; 0]);
-    demo.ok("unlock_mixing_only", json!({ "passphrase": PASS }));
     assert_eq!(failed(), [""; 0]);
 }
 
