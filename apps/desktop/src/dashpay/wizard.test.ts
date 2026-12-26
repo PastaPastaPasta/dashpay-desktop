@@ -154,6 +154,99 @@ describe("IOS-067 Confirm & pay", () => {
     expect(wiz).toMatchObject({ step: "confirm", draft: null, error: null });
   });
 
+  it("that a press may have paid outlives a retry cancelled or refused before it paid; one that ends well, another such error and leaving Confirm end it", async () => {
+    const { wiz, api } = setup({ encrypted: true });
+    const maySent = appError("platform.broadcast_unknown");
+    /** Pressed again after `error`, until the passphrase is asked for. */
+    const again = async (error: unknown) => {
+      wiz.begin({ kind: "credits", identity: "ID", extra: true });
+      wiz.setLabel("bob-77");
+      wiz.next();
+      wiz.error = error;
+      const done = wiz.registerName("ID", { maxDuffs: 0, maxCredits: "2000000000" });
+      await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+      // Not said while the retry runs, but not taken back either.
+      expect(wiz).toMatchObject({ error: null, sent: error === maySent ? maySent : null });
+      return { done };
+    };
+    let retry = await again(maySent);
+    wiz.grants.cancel();
+    await retry.done;
+    expect(wiz).toMatchObject({ step: "confirm", running: null, error: maySent, sent: maySent });
+    // Refused before anything was paid: nothing to bring back.
+    retry = await again(appError("platform.insufficient_credits"));
+    wiz.grants.cancel();
+    await retry.done;
+    expect(wiz).toMatchObject({ step: "confirm", error: null, sent: null });
+    for (const leave of [() => wiz.back(), () => wiz.chooseAnother(), () => wiz.close()]) {
+      retry = await again(maySent);
+      leave();
+      await retry.done;
+      expect(wiz).toMatchObject({ error: null, sent: null });
+    }
+    const ends = async (how: () => void) => {
+      how();
+      retry = await again(maySent);
+      expect(await wiz.grants.submit("pw")).toBe(true);
+      await retry.done;
+    };
+    for (const code of ["name.contest_open", "name.taken", "name.locked", "platform.insufficient_credits", "platform.grant_exceeded"] as const) {
+      const refused = appError(code);
+      await ends(() => api.registerName.mockRejectedValueOnce(refused));
+      expect(wiz, code).toMatchObject({ error: refused, sent: maySent });
+      // Over, it leaves what stood before it.
+      wiz.clearError();
+      expect(wiz, code).toMatchObject({ error: maySent, sent: maySent });
+    }
+    // Cleared itself, it is shown no more, but not taken back.
+    wiz.clearError();
+    expect(wiz).toMatchObject({ error: null, sent: maySent });
+    wiz.clearError();
+    expect(wiz).toMatchObject({ error: null, sent: maySent });
+    const lost = appError("platform.timeout");
+    await ends(() => api.registerName.mockRejectedValueOnce(lost));
+    expect(wiz).toMatchObject({ error: lost, sent: lost });
+    await ends(() => undefined);
+    expect(wiz).toMatchObject({ named: { label: "bob-77" }, error: null, sent: null });
+  });
+
+  it("a start that shows another screen leaves behind that one before it may have paid", async () => {
+    const maySent = appError("platform.broadcast_unknown");
+    const other = appError("registration.in_progress", { kind: "draft", draft: "reg-1" });
+    for (const refused of [other, appError("registration.identity_found")]) {
+      const { wiz, api, setRows } = setup({ encrypted: true });
+      setRows([row({ draft: "reg-1", label: "alice-77" })]);
+      api.startRegistration.mockRejectedValueOnce(maySent).mockRejectedValueOnce(refused);
+      atConfirm(wiz, "alice-77");
+      for (const [said, sent] of [[maySent, maySent], [null, null]]) {
+        const pressed = wiz.confirm(quote("x"));
+        await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+        expect(await wiz.grants.submit("pw")).toBe(true);
+        await pressed;
+        expect(wiz).toMatchObject({ step: said === null ? null : "confirm", error: said, sent });
+      }
+      if (refused !== other) continue;
+      // Its own Continue, cancelled, has nothing to bring back.
+      const resumed = wiz.resume(row({ draft: "reg-1" }));
+      await vi.waitFor(() => expect(wiz.grants.pending).not.toBeNull());
+      wiz.grants.cancel();
+      await resumed;
+      expect(wiz).toMatchObject({ draft: "reg-1", error: null, sent: null });
+    }
+  });
+
+  it("a quote without the chosen source's numbers starts nothing, and takes nothing back of a press before it", async () => {
+    const { wiz, api } = setup();
+    const maySent = appError("platform.broadcast_unknown");
+    for (const source of ["platform", "shielded"] as const) {
+      viaSource(wiz, source);
+      wiz.error = maySent;
+      await wiz.confirm(quote("alice-77"));
+      expect(api.startRegistration).not.toHaveBeenCalled();
+      expect(wiz).toMatchObject({ step: "confirm", error: { code: "registration.quote_changed" }, sent: maySent });
+    }
+  });
+
   it("a refusal is kept for the screen, and its unused grant is revoked", async () => {
     const { wiz, api, vault } = setup();
     api.startRegistration.mockRejectedValueOnce(appError("registration.funding_insufficient", { kind: "duffs", needed: 3_002_260, available: 1 }));
@@ -695,10 +788,14 @@ describe("the source step (C-funding F18, F19, mobile parity)", () => {
     wiz.next(false);
     expect(wiz).toMatchObject({ step: "source", label: "alice-77", source: null, sourceDeferred: true, offer: false });
 
-    // Back from the deferred source step returns to the name step, keeping the label and dropping any unconfirmed radio pick.
-    wiz.setSource("core");
-    wiz.back();
-    expect(wiz).toMatchObject({ step: "name", label: "alice-77", source: null, sourceDeferred: true, picked: false });
+    // Back from the deferred source step returns to the name step, keeping the label and dropping any unconfirmed radio pick,
+    // and so does "Choose another username".
+    for (const leave of [() => wiz.chooseAnother(), () => wiz.back()]) {
+      if (wiz.step === "name") wiz.next(false);
+      wiz.setSource("core");
+      leave();
+      expect(wiz).toMatchObject({ step: "name", label: "alice-77", source: null, sourceDeferred: true, picked: false });
+    }
 
     // Contested labels also route to the source step first rather than opening the instant offer before a source is picked.
     wiz.setLabel("alice");

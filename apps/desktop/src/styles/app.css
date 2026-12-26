@@ -8765,6 +8765,41 @@ button.bell-row-open:focus-visible {
   visibility: hidden;
 }
 
+/* "Try again", no wider than its words. */
+.registration-recheck {
+  flex: none;
+}
+
+/* In a window the answer about a name that breaks no rule has the rule's line for a second one of its own, and for "Try
+   again" beside it: whatever arrives, the actions under it stay where they are. */
+:where(:root:not([data-layout="compact"])) .registration-rules:not(:has(li)) + .registration-status {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  justify-content: start;
+  align-content: end;
+  min-height: calc(2 * var(--dw-type-footnote-line));
+  margin-top: calc(-1 * var(--dw-type-footnote-line));
+}
+
+:where(:root:not([data-layout="compact"])) .registration-status > .registration-recheck {
+  margin-inline-start: var(--dw-space-s);
+}
+
+/* A button that asks the network before it goes on: its spinner stands over its label, so its box stays. */
+.registration-asks[data-busy] {
+  position: relative;
+}
+
+.registration-asks[data-busy] > .dash-button-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.registration-asks[data-busy] > :not(.dash-button-spinner) {
+  opacity: 0;
+}
+
 .registration-availability:is([data-tone="ok"], [data-tone="vote"]) {
   color: var(--dw-role-text-primary);
 }

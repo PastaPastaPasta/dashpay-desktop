@@ -235,7 +235,7 @@ fn a_platform_row_is_run_by_this_build() {
 const FUNDING: u64 = 25_000_000;
 const RESERVE: u64 = 64_500_000;
 
-fn platform_row(plan: Option<PlatformPlan>) -> NewRegistration {
+pub(super) fn platform_row(plan: Option<PlatformPlan>) -> NewRegistration {
     NewRegistration {
         identity_index: Some(0),
         funding: Funding::PlatformAddresses {

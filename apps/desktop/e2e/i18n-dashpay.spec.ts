@@ -214,6 +214,8 @@ export const STATES: Record<string, State> = {
   },
   "name-available-contested": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "alice", /vote/) },
   "name-contest-open": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "carol", /vote/) },
+  "name-vote-closed": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "nina", /problem/) },
+  "name-vote-unchecked": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "oscar", /problem/) },
   "name-taken": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => typed(page, "b0b", /problem/) },
   confirm: { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => confirm(page, LABEL) },
   "confirm-contested": { scenario: "dashpay-no-identity", roots: ["page-joinDashPay"], go: (page) => confirm(page, "alice") },

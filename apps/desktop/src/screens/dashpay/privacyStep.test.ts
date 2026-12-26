@@ -38,6 +38,7 @@ vi.mock("../../dashpay/queries", async (original) => ({
   useShieldedRead: () => ({ readiness: state.readiness, latest: "read" }),
   useShieldedClosed: () => false,
   usePlatformSource: () => state.platform,
+  useVote: () => ({ left: null, closed: null }),
 }));
 
 const CHECKS: ShieldedCheckName[] = ["poolActive", "featureOn", "denomination", "balance", "noUnsettledSpend", "synced", "rested", "poolSize"];
@@ -51,6 +52,7 @@ const readiness = (failed: ShieldedCheckName | null, readyAt: number | null = nu
 });
 
 const wiz = {
+  mode: { kind: "core" },
   step: "source",
   source: null,
   setSource: () => undefined,

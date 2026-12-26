@@ -497,11 +497,14 @@ export function FoldOnPhone({
   icon,
   tone,
   rowRef,
+  returnFocus,
   children,
 }: {
   title: string;
   /** The row itself, for focus to come back to. */
   rowRef?: Ref<HTMLElement>;
+  /** Where focus goes instead as the choice closes (`Sheet`). */
+  returnFocus?: () => HTMLElement | null;
   /** What is chosen now, on the row's end. */
   value?: ReactNode;
   /** A line under the row's title (what the options hold). */
@@ -542,7 +545,7 @@ export function FoldOnPhone({
         <Chevron className="fold-row-chevron ph-item-chevron" />
       </button>
       {open && (
-        <Sheet title={title} width="small" testId={`${testId}-sheet`} onClose={close}>
+        <Sheet title={title} width="small" testId={`${testId}-sheet`} returnFocus={returnFocus} onClose={close}>
           <div className="fold-sheet">{body}</div>
         </Sheet>
       )}

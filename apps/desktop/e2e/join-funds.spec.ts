@@ -297,10 +297,8 @@ for (const [what, change, why] of [
   test(`a Shielded balance ${what} is named beside a Dash wallet that can pay, and nothing is picked`, async ({ page }) => {
     await page.goto(fixtureUrl("dashpay-no-identity-mainnet", "light"));
     await page.getByTestId("toolbar").waitFor();
-    await page.evaluate((c) => {
-      Object.assign(window.__dwFixture!.world.pending.shielded!, c);
-      return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
-    }, change);
+    await setShielded(page, change);
+    await joinPage(page);
     await create(page).click();
     await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText(why);
     await expect(page.getByTestId("registration-next")).toBeDisabled();
@@ -324,10 +322,8 @@ test("a Shielded balance whose read hangs is waited for for seconds alone, then 
 test("Shielded spends turned off read as a balance this build does not offer: the Dash wallet alone", async ({ page }) => {
   await page.goto(fixtureUrl("dashpay-no-identity-mainnet", "light"));
   await page.getByTestId("toolbar").waitFor();
-  await page.evaluate(() => {
-    window.__dwFixture!.world.pending.shielded!.spendsAvailable = false;
-    return window.__dwFixture!.shellCommand({ kind: "navigate", route: "joinDashPay" });
-  });
+  await setShielded(page, { spendsAvailable: false });
+  await joinPage(page);
   await create(page).click();
   await expect(page.getByTestId("pay-with-core")).toBeVisible();
   await expect(page.getByTestId("pay-with-shielded")).toHaveCount(0);
