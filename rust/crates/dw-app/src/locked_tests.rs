@@ -19,15 +19,6 @@ use crate::ipc_tests::Demo;
 use crate::locked::{self, ALLOWED};
 use crate::state::{AppState, SessionSlot};
 
-/// The demo session can send these network-only events on its own queue at any time.
-fn of_the_demo_session(event: &Value) -> bool {
-    [
-        json!({ "kind": "sessionOpened", "network": "regtest" }),
-        json!({ "kind": "masternodes", "network": "regtest" }),
-    ]
-    .contains(event)
-}
-
 /// A wallet with a passphrase, open.
 fn unlocked() -> (Demo, String) {
     let demo = Demo::new();
@@ -323,6 +314,12 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
             .unwrap();
     });
     let sink = TauriSink::new(demo.handle().clone(), Arc::clone(&state.memory)).unwrap();
+    // The demo session can also send these network-only events on its own queue.
+    let session_notifications = [
+        json!({ "kind": "sessionOpened", "network": "regtest" }),
+        json!({ "kind": "masternodes", "network": "regtest" }),
+        json!({ "kind": "backups", "network": "regtest" }),
+    ];
     let receive = || {
         for event in &events {
             sink.emit(event.clone());
@@ -340,7 +337,7 @@ fn renderer_receives_only_safe_wallet_signals_through_a_lock() {
             if !matches!(
                 event["kind"].as_str(),
                 Some("vaultLockState" | "lockProgress")
-            ) && !of_the_demo_session(&event)
+            ) && !session_notifications.contains(&event)
             {
                 batch.push(event);
             }
@@ -406,9 +403,14 @@ fn a_payment_queued_before_lock_waits_for_unlock() {
         network: DashNetwork::Testnet,
         running,
     };
+    // The next marker, or event of a payment: the demo session sends others at any time.
     let receive = || loop {
         let event = seen.recv_timeout(Duration::from_secs(10)).unwrap();
-        if !of_the_demo_session(&event) {
+        let text = event.to_string();
+        if event["network"] == "testnet"
+            || text.contains(&txid.to_string())
+            || text.contains("ransactions")
+        {
             return event;
         }
     };
