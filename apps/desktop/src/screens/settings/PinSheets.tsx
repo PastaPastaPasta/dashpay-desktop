@@ -90,6 +90,8 @@ export function PinChangeSheet({ mode, onClose }: { mode: PinChange; onClose: (s
       setProblem(failureText(e));
       if (hasCode(e, "vault.change_unclear")) {
         old.current = null;
+        // The wallet may ask for the new one from here on.
+        credentialChanged(queryClient);
         setStep("unclear");
         return true;
       }

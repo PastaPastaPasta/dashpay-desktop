@@ -1340,7 +1340,7 @@ async fn pin_secret(
     let slot = pin_slot(state, session).await?.ok_or_else(pin_not_protected)?;
     // Its vault write failed: only a new session, which reads the vault from disk, tells whether it
     // takes this secret. Refused here it would be counted, and that write could undo the one before.
-    if state.device.is_unproven(session, &slot) {
+    if state.device.is_unproven(session, &slot) || state.device.is_untried(session, &slot) {
         settled(state, session).await?;
     }
     if !crate::pin_unlock::well_formed(&pin) {
@@ -1795,11 +1795,29 @@ fn may_have_written(e: &AppError) -> bool {
         .any(|c| e.code_str() == c.as_str())
 }
 
-/// A passphrase change may be in force although it failed ([`dw_vault::VaultError::ChangeUnclear`],
-/// or the change stopped somewhere): no slot goes, old or new, until a restart reads the vault. Any
-/// other error of a change left the vault as it was.
+/// The error of a change of what opens the vault. One that stopped somewhere may be in force too, so it
+/// counts as [`dw_vault::VaultError::ChangeUnclear`]. Any other error left the vault as it was.
+fn change_error(e: EngineError) -> AppError {
+    let e = AppError::from(e);
+    if e.code_str() == EngineCode::Internal.as_str() {
+        return AppError::new(VaultCode::ChangeUnclear, e.to_string());
+    }
+    e
+}
+
+/// The change may be in force: no slot goes, old or new, and nothing changes what opens the vault again
+/// ([`crate::device_unlock::DeviceUnlock::hold_unsettled`]) until a restart reads it.
 fn change_unclear(e: &AppError) -> bool {
-    e.code_str() == VaultCode::ChangeUnclear.as_str() || e.code_str() == EngineCode::Internal.as_str()
+    e.code_str() == VaultCode::ChangeUnclear.as_str()
+}
+
+/// A change of a typed passphrase has no slot to keep. A second one while the first is in doubt would
+/// name the wrong passphrases to keep, so it waits for the restart as well.
+fn hold_if_unclear(state: &AppState, session: &Arc<NetworkSession>, e: AppError) -> AppError {
+    if change_unclear(&e) {
+        state.device.hold_unsettled(session);
+    }
+    e
 }
 
 /// The OS invalidated the biometric key read from `slot`, or it no longer
@@ -2421,8 +2439,12 @@ commands! {
     fn encrypt_vault(state, new_passphrase: String, grant_id: String) -> LockStatus {
         let new_passphrase = self::new_passphrase(new_passphrase)?;
         let session = state.session().await?;
-        let status = session.encrypt_vault(new_passphrase, grant_id).await?;
-        Ok(status.into())
+        let _changes = state.device.changes().await;
+        settled(&state, &session).await?;
+        match session.encrypt_vault(new_passphrase, grant_id).await.map_err(change_error) {
+            Ok(status) => Ok(status.into()),
+            Err(e) => Err(hold_if_unclear(&state, &session, e)),
+        }
     }
 
     /// Re-wraps the data key under a new passphrase; the seed is unchanged
@@ -2439,8 +2461,12 @@ commands! {
         let session = state.session().await?;
         refuse_typed(&state, &session).await?;
         let _changes = state.device.changes().await;
+        settled(&state, &session).await?;
         let had_quick_unlock = session.vault().status().quick_unlock_enrolled;
-        let status = session.change_passphrase(old, new).await?;
+        let status = match session.change_passphrase(old, new).await.map_err(change_error) {
+            Ok(status) => status,
+            Err(e) => return Err(hold_if_unclear(&state, &session, e)),
+        };
         if had_quick_unlock && !status.quick_unlock_enrolled {
             forget_device(&state, &session, &[SlotKind::Biometric]).await;
         }
@@ -2958,7 +2984,7 @@ commands! {
         let status = match session.change_passphrase(old, new).await {
             Ok(status) => status,
             Err(e) => {
-                let e = AppError::from(e);
+                let e = change_error(e);
                 if change_unclear(&e) {
                     state.device.await_new_pin(&session, false);
                     state.device.hold_unsettled(&session);
@@ -3390,7 +3416,7 @@ commands! {
         let mut status = match session.change_passphrase(old, new).await {
             Ok(status) => status,
             Err(e) => {
-                let e = AppError::from(e);
+                let e = change_error(e);
                 if change_unclear(&e) {
                     state.device.await_new_pin(&session, true);
                     state.device.hold_unsettled(&session);
@@ -3448,9 +3474,10 @@ commands! {
         let status = match session.change_to_device_secret(old, secret.passphrase()).await {
             Ok(status) => status,
             Err(e) => {
-                let e = AppError::from(e);
+                let e = change_error(e);
                 if change_unclear(&e) {
                     tracing::warn!(error = %e, "the passphrase change failed; its PIN slot stays pending");
+                    state.device.hold_untried(label);
                     state.device.hold_unsettled(&session);
                 } else {
                     state.device.abandon(&dir, SlotKind::Pin, label).await;

@@ -68,6 +68,7 @@ for (const [name, change] of Object.entries(CHANGES))
     await expect(said).toContainText("Keep both the old and the new PIN or passphrase. Close and reopen the app. If it doesn't accept one, use the other.");
     await expect(page.locator("[data-testid$=pin-keys]")).toHaveCount(0);
     await expect(page.getByTestId(`${change.sheet}-sheet`).locator("input")).toHaveCount(0);
+    await expect(page.getByTestId(`${change.sheet}-unclear-close`)).toBeFocused();
     await page.getByTestId(`${change.sheet}-unclear-close`).tap();
     await expect(page.getByTestId(`${change.sheet}-sheet`)).toHaveCount(0);
   });

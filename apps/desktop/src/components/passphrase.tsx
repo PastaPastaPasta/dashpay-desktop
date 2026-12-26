@@ -156,12 +156,13 @@ export function PinGone({ testId, closes = false }: { testId: string; closes?: b
 export function ChangeUnclear({ testId, text }: { testId: string; text: string }) {
   const t = useT();
   const closeSheet = useContext(SheetClose);
+  const id = useId();
   return (
     <div className="secret-form" data-testid={`${testId}-unclear`}>
-      <p className="sheet-text" role="alert">
+      <p className="sheet-text" role="alert" id={id}>
         {text}
       </p>
-      <DashButton variant="filledBlue" size="large" fill data-testid={`${testId}-unclear-close`} onClick={() => closeSheet?.()}>
+      <DashButton variant="filledBlue" size="large" fill data-testid={`${testId}-unclear-close`} data-result-action aria-describedby={id} onClick={() => closeSheet?.()}>
         {t("components.sheet.close")}
       </DashButton>
     </div>

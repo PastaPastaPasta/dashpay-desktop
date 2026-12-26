@@ -1027,9 +1027,9 @@ impl Vault {
             file::remove_unfinished(dir);
             match file::read(dir) {
                 Ok(Some(there)) if there.slot_p == next.slot_p => {}
-                // The first try alone can say so: a later one follows a write that landed.
+                // This write never landed, nor did one before it: the file would hold the new way.
                 Ok(Some(there)) if there.slot_p == before.slot_p => return Err(e),
-                // A failed move changes nothing on Windows, and trying again there takes long.
+                // The file can't be read, so nothing is certain. On Windows each try more takes long.
                 _ if cfg!(windows) => return Err(VaultError::ChangeUnclear(e.to_string())),
                 _ => {}
             }
