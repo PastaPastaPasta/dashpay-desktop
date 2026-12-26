@@ -403,10 +403,7 @@ fn dump_hd_seed(hex_seed: &str) -> Result<Option<Zeroizing<[u8; 64]>>, EngineErr
         ))
         .into()),
         64 => Ok(Some(Zeroizing::new(raw[..].try_into().unwrap()))),
-        length => Err(CompatFailure::Corrupt(format!(
-            "HD seed length {length}"
-        ))
-        .into()),
+        length => Err(CompatFailure::Corrupt(format!("HD seed length {length}")).into()),
     }
 }
 
