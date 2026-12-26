@@ -2635,7 +2635,7 @@ fn a_finish_that_is_refused_ends_the_payments_wait() {
     f.syncs();
     let waits = |on: bool| {
         if on {
-            let waits = f.session.payment_waits(f.wallet, route.clone());
+            let waits = f.session.payment_waits(f.wallet, route);
             f.engine.block_on(waits).unwrap();
         }
         f.session.payment_is_waiting()
