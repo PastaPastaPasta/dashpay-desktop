@@ -8277,7 +8277,6 @@ export const LOCKED_COMMANDS: readonly CommandName[] = [
   "dispatch_status",
   "end_flow",
   "revoke_grant",
-  "draft_waits",
   "draft_abandon",
   "close_draft",
   "trezor_cancel",

@@ -447,9 +447,7 @@ async fn view_of(
 /// Step 1 of the payment: what the source's own record of it is, or `None` where it
 /// moved nothing.
 async fn step1(
-    session: &Arc<NetworkSession>,
     dashpay: &DashPay,
-    wallet: WalletId,
     source: SendRouteSource,
     (q, own): (Step1Quote, String),
     grant: String,
@@ -531,7 +529,7 @@ pub(crate) async fn start(
     // From here on nothing but the user stops the sync before step 2 is sent.
     let waits = engine::Waiting::route(wallet, &id);
     let moved = match session.payment_waits(wallet, waits).await {
-        Ok(()) => step1(session, dashpay, wallet, source, (q, own), grant, confirm_unrecorded).await,
+        Ok(()) => step1(dashpay, source, (q, own), grant, confirm_unrecorded).await,
         Err(e) => Err(e.into()),
     };
     let may_come = match &moved {

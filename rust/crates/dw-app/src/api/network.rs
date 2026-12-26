@@ -30,6 +30,30 @@ pub(crate) const EXCLUDED: &[(&str, &str)] = &[
         "internal: the owner of the sync reads it (sync_owner)",
     ),
     (
+        "NetworkSession::hold_sync",
+        "internal: the owner of the sync stops it so (sync_owner)",
+    ),
+    (
+        "NetworkSession::set_sync_on_hold",
+        "internal: the owner of the sync says it (sync_owner)",
+    ),
+    (
+        "NetworkSession::payment_is_waiting",
+        "internal: the owner of the sync reads it (sync_owner)",
+    ),
+    (
+        "NetworkSession::payment_waits",
+        "internal: `draft_waits` and `send_route_start` say it",
+    ),
+    (
+        "NetworkSession::payment_waits_no_more",
+        "internal: `draft_waits` and `send_route_start` say it",
+    ),
+    (
+        "NetworkSession::no_draft_waits",
+        "internal: a page load says it",
+    ),
+    (
         "NetworkSession::shielded_call_runs",
         "internal: the owner of the sync reads it (sync_owner)",
     ),
