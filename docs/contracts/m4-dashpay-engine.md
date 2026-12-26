@@ -6433,7 +6433,7 @@ section. The choice is kept in `<data root>/network.json` (`dw_engine::network_c
     guard. The wait ends when the draft's broadcast has answered, whatever it said, when its prepare fails, it is
     abandoned or closed (`TxDraft` ends it by itself), when Send's second step has answered (not with an answer that a
     later pass tries again) or only the user can send it, when the vault locks, when the page is loaded again
-    (`no_draft_waits`), and ten minutes after its move went out, by the clock that goes on while a phone sleeps. A
+    (`no_draft_waits`), and eleven minutes after its move went out, by the clock that goes on while a phone sleeps. A
     payment being handed to the network counts by itself, through a lock and past that time. `hold_sync` takes
     `platform.lifecycle`, looks and stops in one step, or answers `false`. From its first moment until
     `set_sync_on_hold(false)` no other payment begins, of the same wallet either

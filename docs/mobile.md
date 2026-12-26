@@ -841,7 +841,7 @@ unasked, as the next one may charge.
   on Home goes on without Wi-Fi until that download is through.
 - **A payment that waits for Dash on its way** (from the Shielded or the Platform
   balance; also one that counts on Dash moved earlier) holds that stop back, on
-  mobile data, until it is sent or given up, and for ten minutes at most once its Dash
+  mobile data, until it is sent or given up, and for eleven minutes at most once its Dash
   was moved, asleep or not. A lock and a page load end the hold, but not one that is
   just being sent. One payment does, never a chain: while the
   stop waits, the next one is refused before anything moves ("Syncing waits for

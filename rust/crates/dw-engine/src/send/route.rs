@@ -884,7 +884,8 @@ impl NetworkSession {
                 }
             }
         }
-        if !state.open() {
+        // Not one that reads as sent: its hand-off ends that, and may fail yet.
+        if matches!(state, RouteState::NotMoved | RouteState::Cancelled { .. }) {
             self.payment_waits_no_more(Waiting::route(wallet, &record.id));
         }
         let auto = match self.route_auto.state(&(wallet, record.id.clone())) {

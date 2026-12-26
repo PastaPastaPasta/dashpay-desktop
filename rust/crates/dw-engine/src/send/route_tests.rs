@@ -2580,16 +2580,18 @@ fn a_payment_keeps_a_sync_on_for_ten_minutes_at_most() {
         f.session.set_sync_on_hold(false);
         f.engine.block_on(draft.waits()).unwrap();
         f.session
-            .payments_waited_in_tests(Duration::from_secs(590), slept);
+            .payments_waited_in_tests(Duration::from_secs(650), slept);
         assert!(!f.hold(), "{slept}");
         // From the moment its Dash was moved.
         (f.session).payment_moved(f.wallet, MovePurpose::Own);
         f.session
-            .payments_waited_in_tests(Duration::from_secs(600), slept);
+            .payments_waited_in_tests(Duration::from_secs(660), slept);
+        assert!(!f.session.payment_is_waiting(), "{slept}");
+        // Its move took that long: the time begins as it returns.
         f.session.payment_moved(f.wallet, MovePurpose::Payment);
         assert!(!f.hold(), "{slept}");
         f.session
-            .payments_waited_in_tests(Duration::from_secs(600), slept);
+            .payments_waited_in_tests(Duration::from_secs(660), slept);
         assert!(f.hold(), "{slept}");
     }
 }
@@ -2678,19 +2680,26 @@ fn a_payment_and_a_stop_at_the_same_moment_never_both_go() {
     }
     assert!(paid > 0 && stopped > 0, "{paid} let in, {stopped} stopped");
 
-    // Let in, its grant not redeemed yet: the stop waits for that and then sees it.
+    // Let in, its grant not redeemed yet: the stop answers at once, and leaves the
+    // guard alone.
     f.session.set_sync_on_hold(false);
     draft.waits_no_more();
     f.engine.block_on(draft.waits()).unwrap();
     let admitted = f.session.admit_move(f.wallet, MovePurpose::Payment);
     let guard = f.engine.block_on(admitted).unwrap();
-    let session = Arc::clone(&f.session);
-    let stop = f
-        .session
-        .rt
-        .spawn(async move { session.hold_sync(|| false).await.unwrap() });
+    assert!(!f.hold());
+
+    // Something begins while the stop waits for that guard: it is seen under it.
+    draft.waits_no_more();
+    let began = Arc::new(std::sync::atomic::AtomicBool::new(false));
+    let (session, begins) = (Arc::clone(&f.session), Arc::clone(&began));
+    let stop = f.session.rt.spawn(async move {
+        let busy = move || begins.load(Ordering::SeqCst);
+        session.hold_sync(busy).await.unwrap()
+    });
     std::thread::sleep(Duration::from_millis(50));
     assert!(!stop.is_finished());
+    began.store(true, Ordering::SeqCst);
     drop(guard);
     assert!(!f.engine.block_on(stop).unwrap());
 }

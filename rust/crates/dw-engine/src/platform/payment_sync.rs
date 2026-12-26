@@ -96,8 +96,9 @@ impl PaymentSync {
 }
 
 /// How long a payment may wait for its Dash, once that was moved, and keep a sync
-/// that is to stop running: as long as the page waits at most.
-const LONGEST_WAIT: Duration = Duration::from_secs(600);
+/// that is to stop running: as long as the page waits at most, and a minute to
+/// sign it.
+const LONGEST_WAIT: Duration = Duration::from_secs(660);
 
 /// A payment that waits for Dash on its way to the Dash wallet.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -283,9 +284,8 @@ impl NetworkSession {
 
     fn waiting(&self, of: impl Fn(&Wait) -> bool) -> bool {
         let (now, at) = (Instant::now(), SystemTime::now());
-        let mut waits = waits(self);
-        waits.retain(|w| !w.over(now, at));
-        waits.iter().any(of)
+        // One that is over stays: its move may return yet ([`Self::payment_moved`]).
+        waits(self).iter().any(|w| !w.over(now, at) && of(w))
     }
 
     /// A lock ends every wait: nobody signs the payment without the user.
