@@ -203,8 +203,12 @@ Every call's status today: **stub**, except §2.10, BL-153's `status` (§2.1), D
 | `sync_status()` | sync | Tools ▸ Information's DashPay card (F23): startup status, last pass, pending contact crypto, loops, quorum source, `platform_enabled` and `addresses` (the wallet's last Platform-address pass, `AddressSync`). **works** (E0-10b): `last_pass` is `None` until sync passes report one. | `PlatformError` |
 | `NetworkSession.protocol_compatibility()` | sync | Platform protocol compatibility of the open network (1.0 C2): `ProtocolCompatibility{network_version, supported_version}`. `supported_version` is `PlatformVersion::latest().protocol_version` (highest version this build knows); `network_version` is the highest active version proved on this session under SPV-verified quorum keys only (`ExtendedEpochInfo::fetch_current`'s unclamped epoch version, when every quorum key its proofs used was SPV-verified; #855): a version proved under a key the trusted service served (Degraded mode), or ratcheted by another response's metadata, is logged and never reported, so it neither shows the upgrade notice nor makes a pre-check refusal `credits.rules_unsupported`. `None` before such a read has answered or with `no_platform`. Refreshed in the background when the Platform loops start and every 60 s while SPV runs, and whenever `refresh_protocol_version` runs (invitations, shielded pool, platform fund); never blocks any action (`refresh_protocol_version` stays clamped at `<= supported_version`). Signalled on each loaded wallet's `Platform{Startup}` when `network_version` advances. **Implemented (1.0 C2).** | `PlatformError` |
 | `NetworkSession.payment_sync(wallet)` | async | Whether a payment of the wallet that waits for Dash on its way can start now (§7 item 117): `PaymentSync` `Ready`, `Starting`, `Checking`, `Stopped`, `Rescanning`, `RescanInterrupted`, `RescanFirst` or `OnHold`. It comes with no event: a host asks while a review waits for it. | `EngineError` |
-| `NetworkSession.payment_waits(wallet, what)` | async | `what` (a draft, or Send's payment in two steps) waits from here on for Dash on its way (§7 item 118); refused as its move would be. `payment_waits_no_more(what)`, `no_draft_waits()` and `payment_is_waiting()` answer at once. | `PlatformError` |
-| `NetworkSession.hold_sync(busy)` | async | Stops SPV for a host that waits for a connection that costs nothing, or answers `false` while a payment waits or `busy` says so (§7 item 118). `set_sync_on_hold(on)` sets or ends the hold alone. | `EngineError` |
+| `NetworkSession.payment_waits(wallet, what)` | async | `what` (a draft, or Send's payment in two steps) waits from here on for Dash on its way (§7 item 118); refused as its move would be. | `PlatformError` |
+| `NetworkSession.payment_waits_no_more(what)` | sync | `what` is sent, or is not going to be. | — |
+| `NetworkSession.no_draft_waits()` | sync | The page went: no payment signed from a draft waits any more. | — |
+| `NetworkSession.payment_is_waiting()` | sync | Whether a payment waits, or is being handed to the network. From memory. | — |
+| `NetworkSession.hold_sync(busy)` | async | Stops SPV for a host that waits for a connection that costs nothing, or answers `false` while a payment waits or `busy` says so (§7 item 118). | `EngineError` |
+| `NetworkSession.set_sync_on_hold(on)` | sync | Sets or ends the hold alone; it starts and stops nothing. | — |
 | `sync_now()` | async | Runs one DashPay pass now and reports it. | `PlatformError` |
 | `identities()` | sync | The wallet's identities by index: names (the library's order), main name, credit balance (`None` = unknown) with `balance_as_of` (the Platform block time, ms, of the balance shown, once a refresh read it) and `balance_stale` (it may be behind: spent by a write since its refresh, or neither refreshed by this process nor stored by Platform in the last ten minutes; the engine refreshes it in the background and sends `Platform{Identities}` when the flag may have changed, §7 item 44), and its `credit_level` against the cost table (`None` while the balance is unknown; DP1-06), whether the DashPay keys 4–5 exist, profile. `is_main` marks the `dp_main_identity` choice while the wallet still has that identity, else the lowest index. `names` and `main_name` are as `main_name(identity)` (§2.3) has them: names the identity owns by Platform's evidence (not a label in a contest or one whose write may be in flight), and its pick while owned, else the temporary or won contested name, else the name acquired first; `None` while it owns none. Read from the library's memory, or the last snapshot while a sync pass writes it; which names show comes from the app database's main-name rows, read in one statement on each call (a failed read fails the call), never from a cache. From the live list, a label whose write may be in flight or that Platform refused is hidden. From the older snapshot, `names` is empty, `main_name` is `None` and `names_updating` is `true` (show "updating", not "no name"); the other fields still come from it. `names_updating` is `false` on a live read. `names_check` (item 51) is `Pending` or `Failed` while `main_name` is `None` and Platform has not said this session that the identity owns no name: it may still own one. **Implemented (DP1-05).** | `PlatformError` |
 | `set_main_identity(identity)` | async | Writes `dp_main_identity`; one of the wallet's identities, else `identity.not_found`. Signalled `Platform{Identities}` and `Platform{Startup}` (the list's `is_main`, `status`'s main; DP6-01). **Implemented (DP1-05).** | `PlatformError` (`identity.not_found`) |
@@ -2576,14 +2580,30 @@ pub enum PaymentSync {
     Rescanning,
     RescanInterrupted,
     RescanFirst,
+    OnHold,
 }
 impl PaymentSync {
     pub fn as_str(self) -> &'static str;
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Waiting {
+    Draft(u64),
+    Route([u8 ; 32]),
+}
+impl Waiting {
+    pub fn route(wallet: WalletId, id: &str) -> Self;
+}
 impl NetworkSession {
     pub async fn payment_sync(&self, wallet: WalletId) -> Result<PaymentSync, EngineError>;
+    pub async fn payment_waits(&self, wallet: WalletId, what: Waiting) -> Result<(), PlatformError>;
+    pub fn payment_waits_no_more(&self, what: Waiting);
+    pub fn no_draft_waits(&self);
+    pub fn payment_is_waiting(&self) -> bool;
+    pub async fn hold_sync(self: &Arc<Self>, busy: impl Fn() -> bool + Send + 'static) -> Result<bool, EngineError>;
+    pub fn set_sync_on_hold(&self, on: bool);
 }
 impl Drop for MoveSlot<'_>;
+impl Drop for Broadcasting<'_>;
 // src/platform/payments.rs
 #[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
 pub struct PaymentLock {
