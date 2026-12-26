@@ -81,6 +81,8 @@ expect "no pool" false
 pools "$now" "$(pool 12 2)"
 queue "$now" "\"online[\$(touch\${IFS}$work/ran)]\"" 90
 expect "a command in place of a number" false
+queue "$now" 0 9999999999999999999
+expect "a number too large to compute with" false
 if [[ -e $work/ran ]]; then echo "FAIL: a command from the board ran"; fail=1; fi
 queue "$now" 0
 echo '<html>' > "$work/pools"
