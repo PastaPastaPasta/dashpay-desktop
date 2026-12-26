@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Stattdessen Passphrase verwenden",
   "onboarding.device.useWith": "Mit {method} schützen",
   "onboarding.done": "Fertig",
+  "onboarding.download.holds": "Bis das fertig ist, kannst du nicht aus deinem Dash-Guthaben senden.",
   "onboarding.download.notKept": "Deine Auswahl konnte nicht gespeichert werden, deshalb wurde nichts unternommen. Versuche es erneut.",
   "onboarding.download.now": "Jetzt laden",
   "onboarding.download.text": "Dabei können bis zu {size} heruntergeladen werden. Für die Daten können Kosten anfallen.",

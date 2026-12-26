@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Натомість парольна фраза",
   "onboarding.device.useWith": "Захистити через {method}",
   "onboarding.done": "Готово",
+  "onboarding.download.holds": "Доки це не завершиться, відправляти з балансу Dash не можна.",
   "onboarding.download.notKept": "Не вдалося зберегти ваш вибір, тому нічого не зроблено. Спробуйте ще раз.",
   "onboarding.download.now": "Завантажити зараз",
   "onboarding.download.text": "Під час цього може завантажитися до {size}. За трафік може стягуватися плата.",

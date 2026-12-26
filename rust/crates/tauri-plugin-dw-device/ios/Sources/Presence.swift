@@ -217,7 +217,8 @@ extension DevicePlugin {
       monitor.cancel()
       // It holds the monitor that holds it.
       monitor.pathUpdateHandler = nil
-      invoke.resolve(["metered": path.status != .satisfied || path.isExpensive])
+      let none = path.status != .satisfied
+      invoke.resolve(["metered": none || path.isExpensive, "none": none])
     }
     monitor.start(queue: DispatchQueue(label: "dw-metered"))
   }

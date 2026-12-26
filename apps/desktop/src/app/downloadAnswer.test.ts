@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetworkInfo } from "../api/generated/types";
 import { resetWalletGate } from "../api/lockGate";
-import { answerPending, askDownload, downloadFailureText, importAfterQuestion, pendingDownload, type DownloadApi } from "./downloadAnswer";
+import { answerPending, askDownload, downloadFailureText, importAfterQuestion, pendingDownload, pendingHolds, type DownloadApi } from "./downloadAnswer";
 import { device } from "./device";
 
 const NOW = new Date("2026-12-21T00:00:00Z");
@@ -73,9 +73,22 @@ describe("a large download outside the first screens", () => {
     expect(go).not.toHaveBeenCalled();
   });
 
+  it("asks without a connection too where wallets that are there can't send meanwhile, and says that", async () => {
+    const { api } = setup(null);
+    const run = askDownload(api, { holds: true });
+    await asked();
+    expect(pendingHolds()).toBe(true);
+    answerPending("wait");
+    expect(await run).toBe("wait");
+    const { api: charged } = setup(true);
+    void askDownload(charged);
+    await asked();
+    expect(pendingHolds()).toBe(false);
+  });
+
   it("counts only the blocks from the height on", async () => {
     const { api } = setup(null);
-    expect([await askDownload(api, 900_000), await askDownload(api, 2_490_000)]).toEqual(["wait", null]);
+    expect([await askDownload(api, { height: 900_000 }), await askDownload(api, { height: 2_490_000 })]).toEqual(["wait", null]);
   });
 
   it("waits unasked without a connection", async () => {

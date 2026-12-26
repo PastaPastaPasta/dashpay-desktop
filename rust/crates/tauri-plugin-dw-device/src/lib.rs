@@ -229,6 +229,15 @@ pub struct ScreenKept {
     pub change: u64,
 }
 
+/// What the network costs ([`DwDevice::connection`]).
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+pub struct Connection {
+    /// It may charge for data, or there is none.
+    pub metered: bool,
+    /// There is none, or none for this app now.
+    pub none: bool,
+}
+
 /// Whether the user is in the app (the plugin's `presence` event).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
 #[serde(rename_all = "camelCase")]
@@ -646,11 +655,11 @@ impl<R: Runtime> DwDevice<R> {
 
     /// Whether the connection may charge for data; `true` without one.
     pub fn metered(&self) -> Result<bool> {
-        #[derive(Deserialize)]
-        struct Reply {
-            metered: bool,
-        }
-        self.call::<Reply>("metered", ()).map(|r| r.metered)
+        self.connection().map(|c| c.metered)
+    }
+
+    pub fn connection(&self) -> Result<Connection> {
+        self.call("metered", ())
     }
 
     /// Where the device is, asked of the OS on every call (its permission

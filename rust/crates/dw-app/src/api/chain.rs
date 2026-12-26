@@ -523,9 +523,9 @@ commands! {
     }
 
     /// Schedules a compact-filter rescan of every wallet of the network.
-    /// Returns once scheduled; progress arrives as `sync` events. The rewind
-    /// is not persisted: after a restart, call it again. `answer`: to "Wait for
-    /// Wi-Fi?", where it has older blocks downloaded.
+    /// Returns once scheduled; progress arrives as `sync` events. It goes on
+    /// after a restart, and the wallets' Dash is held until it is through.
+    /// `answer`: to "Wait for Wi-Fi?", where it has blocks downloaded.
     #[facade("NetworkSession::rescan")]
     fn rescan(state, from: RescanStart, answer: Option<WifiAnswer>) -> () {
         let session = state.session().await?;

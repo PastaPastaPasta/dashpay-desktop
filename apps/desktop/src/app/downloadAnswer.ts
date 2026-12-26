@@ -21,7 +21,7 @@ export class AnswerNotKept extends Error {}
 /** Why `importAfterQuestion` ended in an error. */
 export const downloadFailureText = (e: unknown, other: (e: unknown) => string = failureText): string => (e instanceof AnswerNotKept ? t("onboarding.download.notKept") : other(e));
 
-let pending: { bytes: number; done: (answer: Download | null) => void } | null = null;
+let pending: { bytes: number; holds: boolean; done: (answer: Download | null) => void } | null = null;
 const listeners = new Set<() => void>();
 
 function set(next: typeof pending) {
@@ -31,6 +31,8 @@ function set(next: typeof pending) {
 
 /** The question on screen (components/DownloadQuestion.tsx), if any. */
 export const pendingDownload = () => pending?.bytes ?? null;
+/** Its wallets can't send from the Dash balance until it is done. */
+export const pendingHolds = () => pending?.holds ?? false;
 export const watchDownload = (listener: () => void) => {
   listeners.add(listener);
   return () => void listeners.delete(listener);
@@ -43,19 +45,20 @@ export function answerPending(answer: Download | null) {
   asked?.done(answer);
 }
 
-function ask(bytes: number): Promise<Download | null> {
+function ask(bytes: number, holds: boolean): Promise<Download | null> {
   answerPending(null);
   // It locked while the connection was read: as closed, so nothing typed waits behind the lock.
   if (walletGateClosed()) return Promise.resolve(null);
-  return new Promise((done) => set({ bytes, done }));
+  return new Promise((done) => set({ bytes, holds, done }));
 }
 
 export type DownloadApi = Partial<Pick<Backend, "activeNetwork" | "answerWifi" | "wifiImportEnded" | "syncWait" | "now">>;
 
 /** Asks a phone before a download from block `height` on that is large, over a connection that may charge for it.
  * `null`: nothing to ask. Without a connection it waits unasked, as the next one may charge. `stored`: the block
- * from which on they are there already. */
-export async function askDownload(api: DownloadApi, height = 0, stored?: number): Promise<WifiAnswer | "closed" | null> {
+ * from which on they are there already. `holds`: wallets that are there have their Dash held until it is done, so
+ * the question says that, and is asked without a connection too. */
+export async function askDownload(api: DownloadApi, { height = 0, stored, holds = false }: { height?: number; stored?: number; holds?: boolean } = {}): Promise<WifiAnswer | "closed" | null> {
   if (!device.info.mobile || !api.answerWifi) return null;
   const [network, wait, metered] = await Promise.all([api.activeNetwork?.().catch(() => null), api.syncWait?.().catch(() => null), device.metered()]);
   // It waits already, for this download too.
@@ -63,7 +66,7 @@ export async function askDownload(api: DownloadApi, height = 0, stored?: number)
   const from = (block: number) => scanDownload(block, network.kind, api.now?.() ?? new Date());
   const bytes = from(height) - (stored === undefined ? 0 : from(stored));
   if (bytes < LARGE_DOWNLOAD) return null;
-  const answer = metered === null ? "wait" : await ask(bytes);
+  const answer = metered === null && !holds ? "wait" : await ask(bytes, holds);
   return answer === null ? "closed" : answer === "wait" ? "wait" : "downloadNow";
 }
 

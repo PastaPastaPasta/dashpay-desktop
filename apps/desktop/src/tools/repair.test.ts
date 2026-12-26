@@ -4,7 +4,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import type { NetworkInfo } from "../api/generated/types";
 import { resetWalletGate } from "../api/lockGate";
-import { answerPending, pendingDownload } from "../app/downloadAnswer";
+import { answerPending, pendingDownload, pendingHolds } from "../app/downloadAnswer";
 import { device } from "../app/device";
 import type { FeePolicy, IdentitySummary, RegistrationQuote, RegistrationStatus, RescanStart, RescanStatus, StuckShieldFunding, StuckTopUpFunding } from "../api/generated/types";
 import { feedSync, shownSync } from "../api/syncDisplay";
@@ -213,21 +213,39 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     await model.setBirthHeight("2000001");
     expect(api.setBirthHeight, "a later start downloads nothing").toHaveBeenLastCalledWith(WALLET_A, 2_000_001, null);
 
-    // A rescan downloads only what is not stored: the blocks before the earliest wallet.
-    await answered(model.rescan({ kind: "genesis" }), null);
+    // A rescan of what is stored downloads nothing.
+    const rescans = async (m: RepairModel, from: Parameters<RepairModel["rescan"]>[0]) => {
+      await m.rescan(from);
+      expect(api.rescan).toHaveBeenLastCalledWith(from, null);
+      await m.cancelRescan();
+    };
+    await rescans(model, { kind: "walletBirth" });
+    await rescans(model, { kind: "height", height: 2_000_000 });
+    // One from before that begins the filters anew: all up to the tip, however little is missing.
+    const asksFor = async (m: RepairModel, from: Parameters<RepairModel["rescan"]>[0], answer: "now" | "wait" | null) => {
+      const run = m.rescan(from);
+      await vi.waitFor(() => expect(pendingDownload()).not.toBeNull());
+      const bytes = pendingDownload()!;
+      expect(pendingHolds()).toBe(true);
+      answerPending(answer);
+      await run;
+      return Math.round(bytes / 1e6);
+    };
+    api.rescan.mockClear();
+    expect(await asksFor(model, { kind: "genesis" }, null)).toBe(1_763);
     expect(api.rescan).not.toHaveBeenCalled();
-    await answered(model.rescan({ kind: "genesis" }), "wait");
-    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "genesis" }, "wait");
+    expect(await asksFor(model, { kind: "height", height: 1_900_000 }, "wait")).toBe(471);
+    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "height", height: 1_900_000 }, "wait");
     await model.cancelRescan();
-    for (const from of [{ kind: "walletBirth" }, { kind: "height", height: 2_000_000 }, { kind: "height", height: 1_900_000 }] as const) {
-      await model.rescan(from);
-      expect(api.rescan, "stored, or little").toHaveBeenLastCalledWith(from, null);
-      await model.cancelRescan();
-    }
-    // A wallet older than the stored chain: what comes before it isn't there either.
-    const gap = new RepairModel({ ...asks, historyGap: async () => ({ startHeight: 2_300_000, walletIds: [WALLET_A] }) } as never, grants, WALLET_A);
-    await answered(gap.rescan({ kind: "height", height: 2_000_000 }), "now");
-    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "height", height: 2_000_000 }, "downloadNow");
+    // Kept filters stay: only what is missing.
+    const keeps = new RepairModel({ ...asks, uiSettings: async () => ({ retainBlockFilters: true }) } as never, grants, WALLET_A);
+    await rescans(keeps, { kind: "height", height: 1_900_000 });
+    expect(await asksFor(keeps, { kind: "genesis" }, null)).toBe(1_360);
+    // A wallet older than the stored chain: its own start is before that. One whose start isn't known says nothing.
+    const wallets = async () => [{ walletId: WALLET_A, birthHeight: 2_000_000 }, { walletId: "b2".repeat(32), birthHeight: null }];
+    const gap = new RepairModel({ ...asks, listWallets: wallets, historyGap: async () => ({ startHeight: 2_300_000, walletIds: [WALLET_A] }) } as never, grants, WALLET_A);
+    expect(await asksFor(gap, { kind: "walletBirth" }, "now")).toBe(403);
+    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "walletBirth" }, "downloadNow");
   });
 
   it("a reset says the sync waits where a phone's download waits for Wi-Fi", async () => {

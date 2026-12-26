@@ -816,9 +816,13 @@ A phone that sleeps suspends the app, and a scan of the whole chain (about
 Before a restore, an import in Settings, a reset of the chain data, an earlier
 start date of a wallet or a rescan from before the stored blocks that would download 100 MB or more on a connection that may charge for it, a phone asks once:
 "Wait for Wi-Fi" or "Download now" (`app/downloadAnswer.ts`; the first screens ask
-in `onboarding.ts`). Closing the question does nothing. Without a connection it waits
-unasked, as the next one may charge; so does a restore whose Wi-Fi went while the PIN
-was chosen, looked at once more right before the import.
+in `onboarding.ts`). Closing the question does nothing. Without a connection a restore or an import
+waits unasked, as the next one may charge; so does a restore whose Wi-Fi went while
+the PIN was chosen, looked at once more right before the import. A reset, an earlier
+start and a rescan hold the wallets' Dash until they are through: the question says
+so, and is asked without a connection too. A rescan of what is stored asks nothing;
+one from before that has dash-spv fetch all filters from there on, unless they are
+kept (`retainBlockFilters`).
 
 - **One owner.** `sync_owner` alone starts and stops SPV: a launch, a network
   switch, Repair's reset, the user's answers and the looks at the connection only
@@ -839,8 +843,8 @@ was chosen, looked at once more right before the import.
   on, for every wallet, and a failure puts the answer before it back.
 - **While it waits** the sync is off on a connection that may charge and runs on a
   free one. Wi-Fi that goes away during the download stops it after three looks in
-  a row, 15 s, in the background too where Android lets the app run on there, or at
-  once when the app comes back to the front; never during a
+  a row, 15 s, in the background too where Android lets the app run on there (not while the
+  system takes the network from it, which costs nothing), or at once when the app comes back to the front; never during a
   broadcast, a username's registration, a top-up or a Shielded call. "Download now"
   on Home goes on without Wi-Fi until that download is through.
 - **A payment that waits for Dash on its way** (from the Shielded or the Platform

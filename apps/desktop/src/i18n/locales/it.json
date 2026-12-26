@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Usa una passphrase",
   "onboarding.device.useWith": "Proteggi con {method}",
   "onboarding.done": "Fatto",
+  "onboarding.download.holds": "Non puoi inviare dal saldo Dash finché non è finito.",
   "onboarding.download.notKept": "Impossibile salvare la tua scelta, quindi non è stato fatto nulla. Riprova.",
   "onboarding.download.now": "Scarica ora",
   "onboarding.download.text": "L’operazione può scaricare fino a {size}. La tua connessione potrebbe far pagare i dati.",

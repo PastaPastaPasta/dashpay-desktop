@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "代わりにパスフレーズを使う",
   "onboarding.device.useWith": "{method}で保護",
   "onboarding.done": "完了",
+  "onboarding.download.holds": "完了するまで、Dash残高から送金できません。",
   "onboarding.download.notKept": "選択を保存できなかったため、何も実行されませんでした。もう一度お試しください。",
   "onboarding.download.now": "今すぐダウンロード",
   "onboarding.download.text": "この操作では最大{size}をダウンロードすることがあります。ご利用の接続ではデータ通信料がかかる場合があります。",

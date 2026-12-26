@@ -283,7 +283,7 @@ export function resetChainAndResync(api: ResyncApi): Promise<boolean> {
 const resets = new WeakMap<object, Promise<boolean>>();
 
 async function runReset(api: ResyncApi): Promise<boolean> {
-  const answer = await askDownload(api);
+  const answer = await askDownload(api, { holds: true });
   if (answer === "closed") return false;
   await api.resetChainData(answer);
   return true;
@@ -320,7 +320,7 @@ type Api = Pick<
   | "listWallets"
 > &
   DownloadApi &
-  Partial<Pick<Backend, "historyGap">>;
+  Partial<Pick<Backend, "historyGap" | "uiSettings">>;
 
 export class RepairModel extends Model {
   state: RepairState = { kind: "idle" };
@@ -396,18 +396,22 @@ export class RepairModel extends Model {
     this.changed();
   }
 
-  /** The first block of the stored chain, as the wallets say: it begins with the earliest of them, or later where
-   * one was added to it since. */
-  async #storedFrom(): Promise<number> {
-    const [wallets, gap] = await Promise.all([this.api.listWallets().catch(() => []), this.api.historyGap?.().catch(() => null)]);
-    return gap?.startHeight ?? Math.min(...wallets.map((w) => w.birthHeight ?? 0));
+  /** The answer to a phone's question about a rescan. Blocks that are stored are only looked through again. One that
+   * begins before them downloads all up to the tip, unless the filters are kept (Settings ▸ General): dash-spv
+   * begins its filters anew then. The stored chain begins with the earliest wallet, or later (`historyGap`). */
+  async #askRescan(from: RescanStart) {
+    const [wallets, gap, settings] = await Promise.all([this.api.listWallets().catch(() => []), this.api.historyGap?.().catch(() => null), this.api.uiSettings?.().catch(() => null)]);
+    const births = wallets.flatMap((w) => w.birthHeight ?? []);
+    const earliest = births.length > 0 ? Math.min(...births) : 0;
+    const stored = gap?.startHeight ?? earliest;
+    const height = from.kind === "genesis" ? 0 : from.kind === "height" ? from.height : earliest;
+    return height >= stored ? null : askDownload(this.api, { height, stored: settings?.retainBlockFilters ? stored : undefined, holds: true });
   }
 
   async rescan(from: RescanStart) {
     if (this.busy) return;
     await this.#run(async () => {
-      // Blocks that are stored are only looked through again.
-      const answer = from.kind === "walletBirth" ? null : await askDownload(this.api, from.kind === "height" ? from.height : 0, await this.#storedFrom());
+      const answer = await this.#askRescan(from);
       if (answer === "closed") return { kind: "idle" };
       await this.api.rescan(from, answer);
       resetSyncProgress(this.api);
@@ -470,7 +474,7 @@ export class RepairModel extends Model {
     await this.#run(async () => {
       // Only an earlier start has blocks downloaded that were left out.
       const now = (await this.api.listWallets().catch(() => [])).find((w) => w.walletId === this.walletId)?.birthHeight;
-      const answer = now == null || height < now ? await askDownload(this.api, height) : null;
+      const answer = now == null || height < now ? await askDownload(this.api, { height, holds: true }) : null;
       if (answer === "closed") return { kind: "idle" };
       await this.api.setBirthHeight(this.walletId, height, answer);
       return { kind: "done", text: RepairText.birthHeightSaved(height) };

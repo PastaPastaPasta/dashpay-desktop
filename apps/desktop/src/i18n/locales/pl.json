@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Użyj hasła portfela",
   "onboarding.device.useWith": "Chroń za pomocą {method}",
   "onboarding.done": "Gotowe",
+  "onboarding.download.holds": "Dopóki to się nie skończy, nie możesz wysyłać z salda Dash.",
   "onboarding.download.notKept": "Nie udało się zapisać wyboru, więc nic nie zrobiono. Spróbuj ponownie.",
   "onboarding.download.now": "Pobierz teraz",
   "onboarding.download.text": "Ta operacja może pobrać do {size}. Za dane w tym połączeniu mogą być naliczane opłaty.",

@@ -688,10 +688,7 @@ impl SyncOwner {
         }
         let facts = seen.and_then(|s| w.facts(s, self.phone));
         w.empty = facts.is_none_or(|f| !f.has_wallet);
-        // What an answer was given for begins first: a rescan needs the sync on.
-        let begins = w.holds > w.resets;
-        let act = (facts.and_then(|f| f.act()))
-            .filter(|act| !begins || !matches!(act, Act::Hold | Act::HoldLater));
+        let act = facts.and_then(|f| f.act());
         // "Wait" is followed once the sync is off; one that runs on may do so on
         // a look at the connection from before the answer ([`Self::looked`]).
         let followed = |f: Facts| act.is_none() && f.on == (f.answer == Some(Choice::Now));
@@ -704,6 +701,9 @@ impl SyncOwner {
             paused: waits && w.started > w.answered,
             waits_later: act == Some(Act::HoldLater),
         };
+        // What an answer was given for begins first: a rescan needs the sync on.
+        let begins = w.holds > w.resets;
+        let act = act.filter(|act| !begins || !matches!(act, Act::Hold | Act::HoldLater));
         // A computer starts the sync once for each time it was asked to.
         let act = act.filter(|act| *act != Act::Start || self.phone || w.started < w.asked_at);
         let next = act.map(|act| match act {

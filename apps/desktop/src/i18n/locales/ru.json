@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Использовать парольную фразу",
   "onboarding.device.useWith": "Защитить через {method}",
   "onboarding.done": "Готово",
+  "onboarding.download.holds": "Пока это не завершится, отправлять с баланса Dash нельзя.",
   "onboarding.download.notKept": "Не удалось сохранить ваш выбор, поэтому ничего не сделано. Повторите попытку.",
   "onboarding.download.now": "Скачать сейчас",
   "onboarding.download.text": "При этом может скачаться до {size}. За трафик в вашей сети может взиматься плата.",

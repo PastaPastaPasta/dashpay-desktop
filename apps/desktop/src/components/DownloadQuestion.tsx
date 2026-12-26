@@ -1,13 +1,14 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useBackend } from "../api/queries";
-import { answerPending, pendingDownload, watchDownload, type Download } from "../app/downloadAnswer";
+import { answerPending, pendingDownload, pendingHolds, watchDownload, type Download } from "../app/downloadAnswer";
 import { useT } from "../i18n";
 import { downloadSize } from "../onboarding/birthHeight";
 import { DashButton } from "./basics";
 import { Sheet } from "./sheet";
 
-/** A large download over a connection that may charge for data: asked once, before it starts. */
-export function DownloadSheet({ bytes, onAnswer, onClose }: { bytes: number; onAnswer: (answer: Download) => void; onClose: () => void }) {
+/** A large download over a connection that may charge for data: asked once, before it starts. `holds`: the Dash of
+ * the wallets there are can't be sent until it is done. */
+export function DownloadSheet({ bytes, holds = false, onAnswer, onClose }: { bytes: number; holds?: boolean; onAnswer: (answer: Download) => void; onClose: () => void }) {
   const t = useT();
   const { locale } = useBackend();
   return (
@@ -15,6 +16,11 @@ export function DownloadSheet({ bytes, onAnswer, onClose }: { bytes: number; onA
       <p className="sheet-text" data-testid="restore-download-text">
         {t("onboarding.download.text", { size: downloadSize(bytes, locale) })}
       </p>
+      {holds && (
+        <p className="sheet-text" data-testid="restore-download-holds">
+          {t("onboarding.download.holds")}
+        </p>
+      )}
       <div className="sheet-actions">
         <DashButton variant="tintedBlue" data-testid="restore-download-now" onClick={() => onAnswer("now")}>
           {t("onboarding.download.now")}
@@ -31,7 +37,8 @@ export function DownloadSheet({ bytes, onAnswer, onClose }: { bytes: number; onA
  * it is not mounted then. */
 export function DownloadQuestion() {
   const bytes = useSyncExternalStore(watchDownload, pendingDownload, () => null);
+  const holds = useSyncExternalStore(watchDownload, pendingHolds, () => false);
   useEffect(() => () => answerPending(null), []);
   if (bytes === null) return null;
-  return <DownloadSheet bytes={bytes} onAnswer={answerPending} onClose={() => answerPending(null)} />;
+  return <DownloadSheet bytes={bytes} holds={holds} onAnswer={answerPending} onClose={() => answerPending(null)} />;
 }

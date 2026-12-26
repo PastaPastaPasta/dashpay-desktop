@@ -272,6 +272,9 @@ export const onboarding = {
   download: {
     title: "Wait for Wi-Fi?",
     text: "This may download up to {size}. Your connection may charge for data.",
+    /** After `text`, where the blocks are looked through again for wallets that are in the app (a rescan, a reset):
+     * whichever button is chosen, their ordinary Dash balance can't be spent before the download is through. */
+    holds: "You can't send from your Dash balance until it's done.",
     now: "Download now",
     wait: "Wait for Wi-Fi",
     /** The choice could not be stored, so the restore, import or reset did not begin. */

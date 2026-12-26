@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "Bunun yerine cüzdan parolası kullan",
   "onboarding.device.useWith": "{method} ile koru",
   "onboarding.done": "Bitti",
+  "onboarding.download.holds": "Bu işlem bitene kadar Dash bakiyenizden gönderim yapamazsınız.",
   "onboarding.download.notKept": "Seçiminiz kaydedilemedi, bu yüzden hiçbir şey yapılmadı. Tekrar deneyin.",
   "onboarding.download.now": "Şimdi indir",
   "onboarding.download.text": "Bu işlem en fazla {size} veri indirebilir. Bağlantınız veri için ücret alabilir.",

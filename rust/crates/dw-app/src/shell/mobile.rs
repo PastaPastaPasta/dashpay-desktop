@@ -580,33 +580,50 @@ async fn watch_connection(app: AppHandle<Wry>) {
         let screen = front && keeper().wants();
         if screen || owner.as_ref().is_some_and(|o| o.asks_connection()) {
             let back = front && CAME_BACK.swap(false, Ordering::SeqCst);
-            let (mut free, mut stays_on) = look(app.clone()).await;
-            if back && !free {
+            let mut seen = look(app.clone()).await;
+            if back && !seen.free {
                 tokio::time::sleep(WAKES).await;
-                (free, stays_on) = look(app.clone()).await;
+                seen = look(app.clone()).await;
             }
-            if let Some(owner) = owner {
-                owner.looked(free, back);
+            // In the background the system may take the network from the app: that
+            // costs nothing, and a stop would only have the sync start again.
+            if let Some(owner) = owner
+                && (front || !seen.none)
+            {
+                owner.looked(seen.free, back);
             }
             if front {
-                change_keeper(|keeper| keeper.allow(stays_on));
+                change_keeper(|keeper| keeper.allow(seen.stays_on));
             }
         }
         let _ = tokio::time::timeout(LOOK_EVERY, LOOK.notified()).await;
     }
 }
 
-/// Whether the connection charges for nothing, and whether the screen may be
-/// kept on then.
-async fn look(app: AppHandle<Wry>) -> (bool, bool) {
+#[derive(Default)]
+struct Look {
+    /// The connection charges for nothing.
+    free: bool,
+    /// There is none.
+    none: bool,
+    /// The screen may be kept on with it.
+    stays_on: bool,
+}
+
+async fn look(app: AppHandle<Wry>) -> Look {
     let look = tauri::async_runtime::spawn_blocking(move || {
-        let free = matches!(app.dw_device().metered(), Ok(false));
+        let connection = app.dw_device().connection().ok();
+        let free = connection.as_ref().is_some_and(|c| !c.metered);
         let session = (app.try_state::<AppState>()).and_then(|state| state.session_for_lock());
         let locks = session
             .is_some_and(|session| super::awake::locks_itself(&session, auto_lock_secs(&app)));
-        (free, free && locks)
+        Look {
+            free,
+            none: connection.is_some_and(|c| c.none),
+            stays_on: free && locks,
+        }
     });
-    look.await.unwrap_or((false, false))
+    look.await.unwrap_or_default()
 }
 
 /// Has the plugin do what is wanted of the screen, one call at a time, and asks

@@ -5170,6 +5170,7 @@
   "onboarding.device.usePassphrase": "改用钱包密码",
   "onboarding.device.useWith": "用{method}保护",
   "onboarding.done": "完成",
+  "onboarding.download.holds": "完成之前，您无法从 Dash 余额发送。",
   "onboarding.download.notKept": "无法保存您的选择，因此未执行任何操作。请重试。",
   "onboarding.download.now": "立即下载",
   "onboarding.download.text": "此操作最多可能下载 {size}。您的网络连接可能会收取流量费。",

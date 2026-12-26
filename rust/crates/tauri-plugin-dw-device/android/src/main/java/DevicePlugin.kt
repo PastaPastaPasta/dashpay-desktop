@@ -675,7 +675,8 @@ class DevicePlugin(private val activity: Activity) : Plugin(activity) {
   @Command
   fun metered(invoke: Invoke) {
     val network = ContextCompat.getSystemService(activity, ConnectivityManager::class.java)
-    invoke.resolve(JSObject().put("metered", network?.activeNetwork == null || network.isActiveNetworkMetered))
+    val none = network?.activeNetwork == null
+    invoke.resolve(JSObject().put("metered", none || network?.isActiveNetworkMetered != false).put("none", none))
   }
 
   /**

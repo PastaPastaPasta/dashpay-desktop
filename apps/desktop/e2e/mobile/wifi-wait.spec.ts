@@ -124,7 +124,8 @@ test("a rescan from before the stored blocks asks on mobile data; one of what is
   await page.getByTestId("repair-from").tap();
   await page.getByTestId("repair-from-genesis").tap();
   await page.getByTestId("repair-rescan-start-button").tap();
-  await expect(page.getByTestId("restore-download-text")).toContainText("This may download up to 850 MB.");
+  await expect(page.getByTestId("restore-download-text")).toContainText("This may download up to 1.8 GB.");
+  await expect(page.getByTestId("restore-download-holds")).toHaveText("You can't send from your Dash balance until it's done.");
   await page.getByTestId("restore-download").locator(".sheet-close").tap();
   await settle(page);
   expect(await from()).toBeNull();
