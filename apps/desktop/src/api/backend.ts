@@ -323,10 +323,10 @@ export interface Backend {
   cardsrelayGiftCardAccount(walletId: string): Promise<CardsRelayAccount>;
   cardsrelayGiftCardSignIn(walletId: string): Promise<CardsRelayAccount>;
   cardsrelayGiftCardSignOut(walletId: string): Promise<CardsRelayAccount>;
-  cardsrelayGiftCardMerchants(): Promise<CardsRelayMerchant[]>;
+  cardsrelayGiftCardMerchants(country: string): Promise<CardsRelayMerchant[]>;
   cardsrelayGiftCardLogo(merchantId: string): Promise<string | null>;
   cardsrelayGiftCardMerchant(merchantId: string, name: string): Promise<CardsRelayMerchant>;
-  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder>;
+  cardsrelayGiftCardPurchase(walletId: string, merchantId: string, merchantName: string, cents: number, currency: string, discountBps: number, network: CardsRelayNetwork): Promise<CardsRelayOrder>;
   cardsrelayGiftCardOrders(walletId: string): Promise<CardsRelayOrder[]>;
   cardsrelayGiftCardDetails(walletId: string, orderId: string): Promise<CardsRelayOrderDetails>;
   cardsrelayGiftCardOpenClaim(walletId: string, orderId: string, card: number, host: string): Promise<null>;
