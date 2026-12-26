@@ -12,7 +12,7 @@ const STARTING = "The wallet is still starting. You can send this payment in a m
 const LATE = "The wallet is taking longer than usual to start. Nothing was paid. You can wait here or try again later.";
 const CHECKING = "The wallet is checking its stored blocks. This can take a few minutes. You can send this payment after that.";
 const STOPPED = "Syncing has stopped, so this payment can't be sent. Nothing was paid. To start the sync again, restart the app.";
-const MOVED = "Nothing was paid. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. To start the sync again, restart the app.";
+const MOVED = "Nothing was paid from this wallet. The Dash for this card is in your Dash wallet or on its way there. It shows once the sync runs. Pay for the card only once it is there. To start the sync again, restart the app.";
 const MOVES = ["authorize", "authorize_set", "unshield_to_core", "shielded_move", "platform_move_to_core", "send_route_start"];
 
 type State = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst" | "unread";

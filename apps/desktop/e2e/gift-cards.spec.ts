@@ -994,7 +994,7 @@ for (const theme of FUNCTIONAL_THEMES)
     };
     const why = page.getByTestId("gift-purchase-pane").getByRole("alert");
     await refuse("Out of stock until Monday");
-    await expect(why).toHaveText("Bitrefill hat die Anfrage abgelehnt. Das Unternehmen meldet: „Out of stock until Monday“");
+    await expect(why).toHaveText("Bitrefill hat die Anfrage abgelehnt. Das Unternehmen meldet: “Out of stock until Monday”");
     await refuse("");
     await expect(why).toHaveText("Bitrefill hat die Anfrage abgelehnt. Prüfe die Angaben und versuche es erneut.");
     // The longest quotation, in one word: it wraps in its box.

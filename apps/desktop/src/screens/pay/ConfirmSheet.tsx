@@ -928,7 +928,7 @@ export function ConfirmSheet({
       } catch (e) {
         funding.giveUp?.();
         if (grant) void b.revokeGrant(grant.id).catch(() => null);
-        if (e instanceof PayFundingRefused) notSent(e.text, undefined, e.moved || moved !== "");
+        if (e instanceof PayFundingRefused) notSent(e.text, e.behind, e.moved || moved !== "");
         else {
           const o = paymentRefused(e);
           notSent(o.text, o.error);
