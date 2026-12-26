@@ -98,7 +98,7 @@ const BITREFILL_DETAILS: Record<string, BitrefillMerchantDetails> = {
     maxMinor: null,
     stepMinor: null,
     instructions: "Go to amazon.de/einloesen and enter your gift card code.",
-    links: [],
+    links: ["amazon.de/einloesen"],
   },
   "rewe-germany": {
     id: "rewe-germany",
@@ -283,7 +283,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
     },
     gift_card_open_terms: () => null,
     gift_card_open_link: ({ link }) => {
-      if (!CARDSRELAY_MERCHANTS.some((m) => m.links.includes(link))) throw fail("No gift card seller gave this address.");
+      if (![...CARDSRELAY_MERCHANTS, ...Object.values(BITREFILL_DETAILS)].some((m) => m.links.includes(link))) throw fail("No gift card seller gave this address.");
       return null;
     },
     gift_card_verify_email: ({ walletId, code }, { world }) => {
@@ -846,7 +846,7 @@ export function giftCardsHandlers(send: Handlers): Handlers {
               pin: "4321",
               claimHost: order.claimHost,
               instructions: order.instructions,
-              links: [],
+              links: BITREFILL_DETAILS[order.merchantId]?.links ?? [],
               barcode: world.bitrefillNoBarcode ? null : { format: "qr", content: "FIXTURE-BITREFILL-CODE" },
               expires: null,
               extras: [],
