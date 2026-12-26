@@ -1,6 +1,6 @@
 # Seconds each desktop spec takes in Chromium on a CI runner, for playwright-files.sh to share out the shards. A spec
-# that is not here counts by its size. Only the balance depends on this file, never which specs run. To refresh it:
-# ci/github/playwright-seconds.py
+# that is not here counts by its size, and one whose tests all skip as 0. Only the balance depends on this file, never which specs run. To refresh it:
+# ci/github/playwright-seconds.py.
 82 e2e/a11y-dashpay-keyboard.spec.ts
 27 e2e/a11y-sheet-focus.spec.ts
 8 e2e/a11y-tool-results.spec.ts
@@ -155,6 +155,7 @@
 23 e2e/pay-wallet.spec.ts
 92 e2e/payee-name.spec.ts
 26 e2e/payment-request.spec.ts
+0 e2e/pending-shots.spec.ts
 7 e2e/pending-unproven.spec.ts
 14 e2e/pending-username.spec.ts
 7 e2e/pin-keys-covered.spec.ts
@@ -169,6 +170,7 @@
 31 e2e/protocol-advisory.spec.ts
 20 e2e/qr-and-copy.spec.ts
 45 e2e/read-then-write-sheets.spec.ts
+0 e2e/readme-screenshots.spec.ts
 35 e2e/receive-link-reason.spec.ts
 779 e2e/receive-window-first-open.spec.ts
 534 e2e/receive-window-holds-still.spec.ts
@@ -183,6 +185,7 @@
 39 e2e/review-foot-window.spec.ts
 718 e2e/review-locales-window.spec.ts
 14 e2e/route-pending.spec.ts
+0 e2e/route-shots.spec.ts
 87 e2e/routes.spec.ts
 12 e2e/saved-links.spec.ts
 647 e2e/scenarios.spec.ts
@@ -233,6 +236,7 @@
 19 e2e/username-optout.spec.ts
 15 e2e/username-transfer.spec.ts
 211 e2e/username-vote-fit.spec.ts
+0 e2e/visual.spec.ts
 217 e2e/voter-rows.spec.ts
 4 e2e/wallet-display-name.spec.ts
 169 e2e/wallet.spec.ts

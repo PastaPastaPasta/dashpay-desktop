@@ -45,7 +45,7 @@ for ((i = 1; i <= shards; i++)); do : > "$tmp/$i"; done
 declare -A seconds=()
 listed="$repo/ci/github/playwright-seconds.txt"
 if [[ -f $listed ]]; then
-  while read -r took file; do
+  while read -r took file || [[ -n ${took:-} ]]; do
     if [[ $took =~ ^[0-9]+$ && -n $file ]]; then seconds[$file]=$took; fi
   done < "$listed"
 fi
