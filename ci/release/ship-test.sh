@@ -148,6 +148,16 @@ way() {
 
 }
 
+# --- the Azure path avoids the detached YubiKey signature ---
+azure_way() {
+  fresh; ship --commit "$new"; build; ended ci.yml success; ended nightly.yml success; ship --azure
+  check "--azure starts the signing run without a detached Windows signature" \
+    'says 11 "approval of the second account" && [[ $(last release-sign-stable.yml .inputs.windows_sig_ref) == "" ]] && [[ "$(last release-sign-stable.yml .display_title)" == *"Windows signature Azure Artifact Signing" ]]'
+  ended release-sign-stable.yml success; ship --azure
+  check "a completed Azure signing run goes on to publication" \
+    'says 10 "waiting for the publication" && [[ $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
+}
+
 # --- what goes wrong
 before_release() {
   fresh; ship --commit "$new"; build completed '"failure"'; ship
@@ -423,7 +433,7 @@ group() { # group NAME
   exit "$fail"
 }
 pids=()
-groups=(way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else two_at_once feed signature_step)
+groups=(way azure_way before_release after_publishing others one_bad_answer one_bad_answer_later no_answer somebody_else two_at_once feed signature_step)
 for g in "${groups[@]}"; do
   (group "$g") > "$base/$g.out" 2>&1 &
   pids+=($!)

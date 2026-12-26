@@ -208,7 +208,7 @@ if [[ -z "$release" ]]; then
       { [[ $? -eq 44 ]] || exit 1; stop 10 "GitHub names commit $win on detached-sigs/$tag, but does not show its files yet"; }
     [[ "$found" == 1 ]] || win=
   fi
-  if ((built)) && [[ -z "$win" && !azure ]]; then
+  if ((built && !azure)) && [[ -z "$win" ]]; then
     ((!${#waiting[@]})) || say "waiting for ${waiting[*]}"
     stop 11 "the Windows signature is missing. On the machine with the key, from an up-to-date main:
   ci/release/windows-signature.sh $tag --run-id $build --repo $repo"
