@@ -1,5 +1,5 @@
 import { useQuery, useQueryClient } from "@tanstack/react-query";
-import { useId, useState } from "react";
+import { useEffect, useId, useState } from "react";
 import { keys, PENDING_MOVE_REFETCH_MS, useBackend, useSyncStatus, useWalletCatchUp, useWalletScanHeight } from "../api/queries";
 import { useCompact } from "../app/layout";
 import { DashButton } from "../components/basics";
@@ -27,6 +27,12 @@ export function UnsentPaymentNotice({ walletId }: { walletId: string }) {
   const scan = useWalletScanHeight(walletId);
   const height = scan.isError ? null : (scan.data ?? null);
   const [shown, setShown] = useState<{ walletId: string; height: number } | null>(null);
+  // Not while Home is kept behind another page, where it is still drawn: a payment made there may change the answer.
+  const [onScreen, setOnScreen] = useState(false);
+  useEffect(() => {
+    setOnScreen(true);
+    return () => setOnScreen(false);
+  }, []);
   const stays = synced && height !== null && shown?.walletId === walletId && height >= shown.height;
   const read = useQuery({
     queryKey,
@@ -38,7 +44,7 @@ export function UnsentPaymentNotice({ walletId }: { walletId: string }) {
   // It does not come on an answer from before an event, nor stay on one that could not be read again: a payment may have
   // gone since.
   const unsent = ((stays || (now && !read.isStale)) && !read.isError && read.data) || null;
-  const next = unsent && height !== null ? { walletId, height } : null;
+  const next = onScreen && unsent && height !== null ? { walletId, height } : null;
   if (next?.walletId !== shown?.walletId || next?.height !== shown?.height) setShown(next);
   const keyOf = (u: UnsentPayment) => u.addresses.join(",");
   const text = (u: UnsentPayment) => tr(u.coming ? "home.unsentPayment.coming" : "home.unsentPayment.arrived");

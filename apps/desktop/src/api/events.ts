@@ -354,6 +354,12 @@ export async function bridgeEvents(backend: Backend, client: QueryClient, networ
     }
     const stale = invalidationsFor(event);
     if (stale === "all" || stale.includes(keys.scanHeightAll)) scanHeightsStale(backend);
+    if (event.kind === "balances") {
+      // Home's read for the notice of an unsent payment, still out, may predate the change: its answer must not pass
+      // for a new one.
+      const queryKey = [...keys.paymentMoves(event.walletId), "unsent"];
+      void client.cancelQueries({ queryKey, fetchStatus: "fetching" }).then(() => client.invalidateQueries({ queryKey, fetchStatus: "idle" }));
+    }
     if (stale === "all") {
       stopReconcile();
       void client.invalidateQueries({ predicate: (q) => q.queryKey[0] !== keys.network[0] });
