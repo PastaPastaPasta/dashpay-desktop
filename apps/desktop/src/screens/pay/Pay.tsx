@@ -14,7 +14,7 @@ import { useCoinJoinStatus } from "../../coinjoin/queries";
 import { corePools } from "../../format/homeBalance";
 import { WalletName } from "../../components/walletName";
 import { Chip, DashButton } from "../../components/basics";
-import { EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
+import { detectExternalCrypto, EVM_CHOICES, type ExternalCryptoMatch } from "../../dex/address";
 import { resolveCatalogAsset } from "../../dex/link";
 import { refreshAfter, useContactDetail, useContactsOwner, useHasKeys } from "../../contacts/queries";
 import { publicly } from "../../contacts/model";
@@ -889,14 +889,18 @@ export function Pay({
   // A payment the phone's scanner read with an amount: its review opens once it is ready. An edit,
   // a refusal, or a form that pays some other way (a balance, Platform) leaves the form as it is.
   const [scanReview, setScanReview] = useState(() => ui.get().payReview);
+  const [scannedSwap] = useState(() => (scanReview && prefill ? detectExternalCrypto(prefill.address) : null));
+  const [askingSwap, setAskingSwap] = useState(false);
   useEffect(() => {
-    if (!scanReview) return;
-    const id = setTimeout(() => setScanReview(false), 10_000);
+    if (!scanReview || askingSwap) return;
+    // A swap's coins, prices and quote are read from the network.
+    const id = setTimeout(() => setScanReview(false), scannedSwap ? 30_000 : 10_000);
     return () => clearTimeout(id);
-  }, [scanReview]);
+  }, [scanReview, askingSwap, scannedSwap]);
   useEffect(() => {
     if (!scanReview) return;
     if (ui.get().payReview) ui.set({ payReview: false });
+    if (scannedSwap) return;
     // A name the link claims for the payee is said only on the form: that form is shown, not skipped.
     if (amountOrigin.current !== "link" || linkUsername !== null || estimate.isError || general !== null || amount.fiat.error || (amount.settled && amount.error)) setScanReview(false);
     else if (ready && estimate.data && spec && !hold && phase.kind === "editing" && started !== null && watchOnly !== undefined) {
@@ -998,7 +1002,6 @@ export function Pay({
       detail: undefined,
     }),
   };
-  const [askingSwap, setAskingSwap] = useState(false);
   const externalReason = asksForSwap ? null : externalBlocked;
   const continueInDex = () => {
     if (!external || !externalChoice || externalBlocked !== null || externalAmount.duffs === null || externalAmount.duffs <= 0) return;
@@ -1019,6 +1022,20 @@ export function Pay({
     // The payment is Swap's now: Send, kept, must not offer it again.
     clearAll();
   };
+  // The same for another coin's code: on to the swap's review, with the amount the code asks for. The swap services
+  // are asked about first, as Continue does.
+  useEffect(() => {
+    if (!scanReview || !scannedSwap || askingSwap) return;
+    if (external === null ? entry.text !== prefill?.address
+      : external.address !== scannedSwap.address || externalAssetId !== scannedSwap.assetId || externalAmount.unit !== "asset" || externalAmount.value !== scannedSwap.externalAmount) setScanReview(false);
+    else if (external === null || watchOnly === undefined || locked || scanner.busy) return;
+    else if (asksForSwap) setAskingSwap(true);
+    else if (externalAmount.waitingForPrice || externalFunds.available === undefined) return;
+    else {
+      setScanReview(false);
+      continueInDex();
+    }
+  });
 
   // What the phone's Options row holds, on its second line: only what was chosen; nothing chosen, no line.
   const optionsNote = [
@@ -1536,7 +1553,10 @@ export function Pay({
             setAskingSwap(false);
             continueInDex();
           }}
-          onClose={() => setAskingSwap(false)}
+          onClose={() => {
+            setAskingSwap(false);
+            setScanReview(false);
+          }}
         />
       )}
       {duplicateAsk !== null && (
