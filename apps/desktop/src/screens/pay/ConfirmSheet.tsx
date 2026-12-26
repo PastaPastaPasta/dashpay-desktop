@@ -44,6 +44,7 @@ import { useActionToast } from "../contacts/afterAction";
 import { targetTitle } from "./CoinControl";
 import { KeepsRoom, reviewStands, type ReviewedPayee } from "./payeeName";
 import { AcceptFailed, acceptFailedText, acceptUnderLease, acceptedText, reviewNames } from "./contact";
+import { usePaymentSyncHold } from "./usePaymentSyncHold";
 import { type WalletPayee } from "./wallet";
 import { ReviewedWalletPayee } from "./WalletPayeeView";
 import { identityShortfall } from "../../dashpay/topup";
@@ -73,6 +74,7 @@ import {
   keepsPromise,
   mixedSendNotes,
   paysWithUnmixed,
+  receivesChanged,
   receivedAmounts,
   settleNotSent,
   subtractsFee,
@@ -297,7 +299,8 @@ export function ConfirmSheet({
   const feeWarn = payFeeWarning(estimate.fee, estimate.totalSent);
   const mixed = mixedSendNotes(coins.coins, estimate, feeWarn !== null);
   const toast = useActionToast(walletId);
-  const normal = coins.coins !== "mixed";
+  const direct = useMemo(() => draft.direct?.(estimate) ?? null, [draft, estimate]);
+  const normal = coins.coins !== "mixed" && direct === null;
   const mixing = useQuery({ queryKey: keys.coinjoinStatus(walletId), queryFn: () => b.coinjoinStatus(walletId), retry: false, enabled: normal });
   const utxos = useUtxos(walletId, normal);
   const unmixed = normal && paysWithUnmixed(coins, utxos.data, mixing.data, estimate);
@@ -321,14 +324,17 @@ export function ConfirmSheet({
   // Accept and pay also spends the quoted platform value. Until that quote is known, ask.
   // A payment another balance funds first also spends what that move takes.
   const funding = useMemo(() => draft.funding?.(estimate, spec) ?? null, [draft, estimate, spec]);
+  // Dash still on its way pays this one: nothing sees it land while the sync is not running.
+  const { held: syncHeld, text: syncHold } = usePaymentSyncHold(funding !== null);
   // The payment's own part of the total: the move's cost is the other balance's, under the move's grant.
   const payTotal = total - (funding?.cost ?? 0);
-  const coveredAmount = funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
+  const coveredAmount = direct ? acceptAndPayValue(0, direct.grant) : funding?.grant ? acceptAndPayValue(payTotal, funding.grant) : !contact?.acceptsToo ? total : acceptQuote.isSuccess ? acceptAndPayValue(total, acceptQuote.data) : Number.MAX_SAFE_INTEGER;
   const cover = quick.isSuccess
     ? { open: quick.data.signingWindowOpen, limitDuffs: quick.data.signingWindowRemainingDuffs ?? 0, amount: coveredAmount }
     : null;
   const prompt = !actions.credential ? "none" : askAnyway ? "passphrase" : credentialPrompt(lock.data, policy.isSuccess ? policy.data : undefined, windowNeeded ? cover : null);
   const device = useDeviceApproval(prompt !== "passphrase" || !policyKnown ? null
+    : direct ? [{ kind: "platformOp", ...direct.grant }]
     : funding?.grant ? [{ kind: "platformOp", ...funding.grant }, { kind: "spend", maxDuffs: payTotal }]
     : !contact?.acceptsToo ? [{ kind: "spend", maxDuffs: payTotal }]
     : acceptQuote.isSuccess ? [
@@ -398,6 +404,8 @@ export function ConfirmSheet({
   // at rest.
   const credential = useRef<HTMLDivElement>(null);
   const padShown = compact && (padAhead || pinPad);
+  // Why it can't be sent yet, said on a phone where its PIN pad will be: nothing above the pad is sure to be in view.
+  const padHeld = compact && pinPad && syncHold !== null && !busy;
   useLayoutEffect(() => {
     const block = credential.current;
     const body = block?.closest<HTMLElement>(".sheet-body");
@@ -560,7 +568,7 @@ export function ConfirmSheet({
   const busyText = creatingUnsigned ? t("pay.confirm.creatingUnsigned") : checkingContact ? t("pay.confirm.checkingContact") : t("pay.confirm.sending");
   // The status line of a payment another balance funds says it takes longer; the buttons keep their words.
   const statusText = funded && !creatingUnsigned && !checkingContact ? t("pay.confirm.sendingFunded") : busyText;
-  const pinBlocked = busy || !opened || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
+  const pinBlocked = busy || syncHeld || !opened || retryAt !== null || !waitKnown || requestExpired || shortfall !== null || rechecking;
   // Total must have been on screen before hardware-keyboard PIN digits are accepted (#2486).
   const seenTotal = useRef(false);
   useEffect(() => {
@@ -624,7 +632,7 @@ export function ConfirmSheet({
   // not run the accept, which cannot be undone, twice.
   const inFlight = useRef(false);
   const send = async (withDevice = false) => {
-    if (inFlight.current || !actions.send || busy || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || (pinSecret.current === null ? countdown > 0 : !opened)) return;
+    if (inFlight.current || !actions.send || busy || syncHeld || shortfall !== null || !policyKnown || !waitKnown || retryAt !== null || (pinSecret.current === null ? countdown > 0 : !opened)) return;
     if (withDevice && (!device || requestExpired)) return;
     if (!withDevice && prompt === "passphrase" && !deviceLock && passphrase === "") {
       setError(t("pay.confirm.needPassphrase"));
@@ -657,7 +665,7 @@ export function ConfirmSheet({
     }
   };
   /** What a refusal says of this payment: a gift card order's can come after it was paid. */
-  const paymentRefused = (e: unknown) => (giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit)));
+  const paymentRefused = (e: unknown): Extract<Outcome, { kind: "failed" }> => (receivesChanged(e, confirmed) ? { kind: "failed", text: t("pay.result.changed"), review: true } : giftOrder ? orderNotSentOutcome(e, chain, amountUnit) : notSentOutcome(e, () => failureText(e, chain, amountUnit)));
   const sendOnce = async (attempt: PayAttempt, withDevice: boolean, signal?: AbortSignal) => {
     holdFocus();
     setCreatingUnsigned(false);
@@ -726,8 +734,9 @@ export function ConfirmSheet({
     /** The grant, or the lease, the prepare takes. */
     let authId: string;
     /** The payment the approval names: this one, as the engine holds it now. A Trezor's is the very
-     * transaction the device then signs. */
-    let pays: PaymentTarget;
+     * transaction the device then signs. Only a payment another balance sends whole has none: its approval
+     * is capped by its quote. */
+    let pays: PaymentTarget | null = null;
     let unsigned: UnsignedPayment | null = null;
     // The name line may change while the review is open, the payee may not.
     if (!reviewNames(spec.recipient, contact)) {
@@ -738,7 +747,7 @@ export function ConfirmSheet({
       if (signal) {
         unsigned = await draft.createUnsigned(spec);
         pays = { kind: "psbt", psbt: unsigned.psbt };
-      } else pays = { kind: "draft", draft: await draft.open(spec) };
+      } else if (!direct) pays = { kind: "draft", draft: await draft.open(spec), receivedDuffs: estimate.totalSent };
     } catch (e) {
       // Nothing was asked for or accepted yet.
       if (signal) {
@@ -760,7 +769,7 @@ export function ConfirmSheet({
           identity: contact.identity,
           from: contact.payee.contact,
           spendCap: total,
-          pays,
+          pays: pays!,
           credential,
           windowed: credential.kind === "unencrypted" && lock.data?.encrypted === true,
         });
@@ -825,8 +834,9 @@ export function ConfirmSheet({
           attempt.outcome({ kind: "failed", text: t("pay.error.changed") });
           return;
         }
-        if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "payment", maxDuffs: payTotal, to: pays }], walletId, credential);
-        else grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, credential);
+        if (direct) grant = await b.authorize({ kind: "platformOp", ...direct.grant }, walletId, credential);
+        else if (funding?.grant) [moveGrant, grant] = await b.authorizeSet([{ kind: "platformOp", ...funding.grant }, { kind: "payment", maxDuffs: payTotal, to: pays! }], walletId, credential);
+        else grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays! }, walletId, credential);
         authId = grant.id;
         authorizedAt = Date.now();
       } catch (e) {
@@ -839,6 +849,10 @@ export function ConfirmSheet({
     // must not say it twice (Sol r1 #2).
     const notSent = (text: string, error?: string, afterMove = moved !== "") => attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${text}` : text, ...(error && { error }), ...(afterMove && { moved: true }) });
     const endLease = () => lease !== null && void b.endFlow(lease).catch(() => null);
+    const paymentChanged = () => {
+      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
+      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true, ...(moved && { moved: true }) });
+    };
 
     if (tip) {
       try {
@@ -870,6 +884,24 @@ export function ConfirmSheet({
       } else attempt.outcome(result);
       return;
     }
+    if (direct && grant && !isContact(confirmed.recipient)) {
+      const sent = { amount: estimate.totalSent, fee: estimate.fee };
+      setFunded(true);
+      attempt.broadcasting(sent);
+      try {
+        const { txid } = await direct.send(grant.id, confirmed.recipient);
+        attempt.outcome({ kind: "sent", txid, ...sent });
+      } catch (e) {
+        if (hasCode(e, "platform.broadcast_unknown")) attempt.outcome({ kind: "unknown", text: t("pay.error.broadcastUnknown"), retry: false, txid: "", ...sent });
+        else {
+          const o = orderNotSentOutcome(e, chain, amountUnit, () => direct.said(e));
+          notSent(o.text, o.error);
+        }
+      } finally {
+        void b.revokeGrant(grant.id).catch(() => null);
+      }
+      return;
+    }
     // What the signed payment must be: the review's own figures, or, once another balance has funded it,
     // the Dash wallet's estimate of the same payment (`fundedPromise`).
     let promised = confirmed;
@@ -889,7 +921,7 @@ export function ConfirmSheet({
         // is confirmed again, from the Dash wallet.
         if (Date.now() - authorizedAt > GRANT_LIFE_MS - GRANT_MARGIN_MS) {
           void b.revokeGrant(grant.id).catch(() => null);
-          grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays }, walletId, { kind: "unencrypted" }).catch(() => null);
+          grant = await b.authorize({ kind: "payment", maxDuffs: payTotal, to: pays! }, walletId, { kind: "unencrypted" }).catch(() => null);
           if (!grant) throw new PayFundingRefused(t("pay.confirm.fundedAgain"));
           authId = grant.id;
         }
@@ -914,6 +946,7 @@ export function ConfirmSheet({
     } catch (e) {
       if (grant) void b.revokeGrant(grant.id).catch(() => null);
       endLease();
+      if (receivesChanged(e, confirmed)) return paymentChanged();
       // Refused until the contacts are re-checked (H-09): a notice on the form, not a result.
       const syncing = shownSync(b)?.caughtUp !== true;
       const notice = contactsUpdatingNotice(e, toContact, accepted, syncing);
@@ -933,9 +966,7 @@ export function ConfirmSheet({
     if (!keepsPromise(promised, prepared.summary)) {
       await draft.abandon(d, prepared.handle);
       endLease();
-      const changed = `${t("pay.result.changed")}${movedNote(null, moved)}`;
-      attempt.outcome({ kind: "failed", text: accepted ? `${accepted} ${changed}` : changed, review: true, ...(moved && { moved: true }) });
-      return;
+      return paymentChanged();
     }
     // An accept that went through is said with whatever outcome the payment gets, a retry's too.
     // A funded payment's fee is the signed payment's and what the move before it cost.
@@ -1137,9 +1168,10 @@ export function ConfirmSheet({
             {t("pay.confirm.fullyMixed")}
           </p>
         )}
-        {(!feeShown || !usingShown || unsignedInDetails) && (
+        {direct === null && (!feeShown || !usingShown || unsignedInDetails) && (
           // The confirm keeps to To, the fee and the total: how the fee was set, which coins pay and a
           // window's Create unsigned open as their own sheet, Details, moving nothing on the confirm.
+          // A payment another balance sends whole has no fee target and picks no coins.
           <DetailsSheet label={t("pay.confirm.details")} testId="pay-confirm-details" className={compact ? undefined : "card-l1"} onOpenChange={onDetails}>
             {(!feeShown || !usingShown) && (
               <dl className="detail-list card-l1" data-testid="pay-confirm-more-facts">
@@ -1191,6 +1223,11 @@ export function ConfirmSheet({
           </p>
         )}
         <PinnedFoot>
+        {syncHold !== null && !busy && !padHeld && (
+          <p id={`${fieldId}-sync`} className="placeholder-note" role="status" data-testid="pay-sync-hold">
+            {syncHold}
+          </p>
+        )}
         {/* How the payment is authorised, as one block (a phone draws it apart from the facts). */}
         <div ref={credential} className="confirm-credential" data-testid="pay-confirm-credential">
         {pinGone && prompt === "passphrase" && actions.send && <PinGone testId="pay-confirm-pin" />}
@@ -1204,7 +1241,17 @@ export function ConfirmSheet({
             <LoadingState testId="pay-confirm-policy" text={t("pay.confirm.checkingPolicy")} />
           </div>
         )}
-        {pinPad && (
+        {padHeld && (
+          <div className="confirm-pad-ahead">
+            <div className="confirm-pad-ahead-room" aria-hidden="true" inert>
+              <PinPadView title={t("lock.pin.enter")} testId="pay-confirm-pin-ahead" entry={aheadEntry} disabled />
+            </div>
+            <p className="sheet-text confirm-pad-said" role="status" data-testid="pay-sync-hold">
+              {syncHold}
+            </p>
+          </div>
+        )}
+        {pinPad && !padHeld && (
           <PinPadView
             // Sending, the pad's own heading says so in its place (B-03): nothing is added under it.
             title={busy ? busyText : t("lock.pin.enter")}
@@ -1246,7 +1293,7 @@ export function ConfirmSheet({
                 onChange={(e) => setPassphrase(e.target.value)}
               />
               {device && actions.send && (
-                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" arm armKey={detailsClosed} disabled={busy || requestExpired || !waitKnown || retryAt !== null} onClick={() => void send(true)}>
+                <DashButton type="button" variant="tintedBlue" data-testid="pay-confirm-device" arm armKey={detailsClosed} aria-disabled={syncHeld} disabled={busy || syncHold !== null || requestExpired || !waitKnown || retryAt !== null} onClick={() => void send(true)}>
                   {t("settings.security.deviceSend", { provider: device })}
                 </DashButton>
               )}
@@ -1318,7 +1365,7 @@ export function ConfirmSheet({
           )}
           {/* While the pad's room is held its Send is the pad itself: no button (nor its "checking" line) under it. */}
           {actions.send && !pinPad && !padAhead && !(pinGone && prompt === "passphrase") && (
-            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} disabled={busy || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} why={busy || promptAhead ? null : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
+            <DashButton key="send" type="submit" variant="filledBlue" size="large" data-testid="pay-confirm-send" data-reading={promptAhead ? "" : undefined} busy={(busy && !creatingUnsigned) || promptAhead} data-arming={countdown > 0 && !(busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null) ? "" : undefined} aria-disabled={syncHeld} disabled={busy || syncHold !== null || requestExpired || !policyKnown || !waitKnown || retryAt !== null || countdown > 0} whyId={syncHold !== null && !busy ? `${fieldId}-sync` : undefined} why={busy || promptAhead ? null : syncHold !== null ? syncHold : retryAt !== null ? t("pay.confirm.waitMoment") : countdown > 0 ? undefined : t("pay.confirm.checkingNetwork")}>
               {busy && !creatingUnsigned
                 ? busyText
                 : hardware

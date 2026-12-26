@@ -1175,8 +1175,9 @@ describe("test gaps (review r1 §8)", () => {
     expect(feeText("shieldedToCore", quoted({ feeCredits: "3000000", totalCredits: "55000000", expectedDuffs: 49_000, credits: "52000000" } as ShieldedSpendQuote), fmt)).toBe("Fee about 6000 duffs · You receive about 49000 duffs");
     expect(feeText("shieldedToCore", quoted({ feeCredits: "3000000", totalCredits: "55000000", expectedDuffs: null, credits: "52000000" } as ShieldedSpendQuote), fmt)).toBe("Fee about 3000 duffs · You receive about 52000 duffs");
     expect(feeText("shieldedToPlatform", quoted({ feeCredits: "3000000", totalCredits: "55000000", expectedDuffs: null, credits: "52000000" } as ShieldedSpendQuote), fmt)).toBe("Fee about 3000 duffs · You receive about 52000 duffs");
-    // Platform → Shielded: the pool's fee from the Platform balance; the note is the amount.
-    expect(feeText("platformToShielded", quoted({ credits: "52000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "58000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "58000000" } }), fmt)).toBe("Fee about 2000 duffs · You receive about 52000 duffs");
+    // Platform → Shielded: the quoted approval cap includes the pool fee and input 0's reserve.
+    expect(feeText("platformToShielded", quoted({ credits: "52000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "58000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "58000000" } }), fmt)).toBe("Fee up to 6000 duffs · You receive about 52000 duffs");
+    expect(feeText("platformToShielded", quoted({ credits: "52000000", poolFeeCredits: "2000000", feeReserveCredits: "4000000", debitCredits: "58000000", inputs: [], grant: { maxDuffs: 0, maxCredits: "58000000" } }), fmt, (d) => `${d} cents`)).toBe("Fee up to 6000 cents");
     expect(feeText("coreToShielded", { kind: "quoting" }, fmt)).toBe(TRANSFER_COPY.quoting);
     expect(feeText("coreToShielded", { kind: "idle" }, fmt)).toBeNull();
     expect(feeText("coreToShielded", { kind: "refused", amount: 1, error: null }, fmt)).toBeNull();

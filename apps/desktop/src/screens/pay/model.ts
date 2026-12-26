@@ -89,6 +89,11 @@ export function notSelectable(u: Utxo): string | null {
 /** Why a payment from chosen coins can't take a coin: Send's list doesn't offer what the payment refuses. */
 export const notPayable = (u: Utxo): string | null => (u.coinjoinAccount ? t("components.coins.coinjoin") : notSelectable(u));
 
+/** As [`notPayable`], for a payment to a Shielded address: its lock takes no mixed coin, whatever account it is on,
+ * and none that is neither confirmed nor locked (dw-engine `asset_lock_selectable`). */
+export const notShieldable = (u: Utxo): string | null =>
+  notPayable(u) ?? (u.assetLockSpendable ? null : t(u.coinjoinDenominated ? "components.coins.coinjoin" : "components.coins.notLocked.short"));
+
 /** A coin Select all and an address's row take: one not locked yet (someone else's payment still
  * confirming) is ticked on its own, as Dash Core's coin control never lists it. */
 export function bulkSelectable(u: Utxo): boolean {
@@ -98,14 +103,15 @@ export function bulkSelectable(u: Utxo): boolean {
 /** Choose coins' Select all over the `visible` coins: it leaves mixed ones out, however far mixed, as
  * spending them beside others links them; each can still be ticked on its own. `none`: nothing is left
  * for it to take, so the button clears every visible coin instead. `next`: the selection after a press,
- * `null` when a press would change nothing. */
-export function selectAllCoins(visible: readonly Utxo[], selected: readonly string[]): { none: boolean; next: string[] | null } {
+ * `null` when a press would change nothing. `why`: what the payment can't take; one ticked before goes. */
+export function selectAllCoins(visible: readonly Utxo[], selected: readonly string[], why = notPayable): { none: boolean; next: string[] | null } {
   const chosen = new Set(selected);
   const shown = new Set(visible.map((u) => outpointKey(u.outpoint)));
-  const taken = visible.filter((u) => bulkSelectable(u) && !u.coinjoinDenominated && !u.coinjoinAccount).map((u) => outpointKey(u.outpoint));
+  const taken = visible.filter((u) => why(u) === null && bulkSelectable(u) && !u.coinjoinDenominated).map((u) => outpointKey(u.outpoint));
   const none = taken.every((key) => chosen.has(key)) && selected.some((key) => shown.has(key));
   if (none) return { none, next: selected.filter((key) => !shown.has(key)) };
-  return { none, next: taken.length === 0 ? null : [...new Set([...selected, ...taken])] };
+  const refused = new Set(visible.filter((u) => why(u) !== null).map((u) => outpointKey(u.outpoint)));
+  return { none, next: taken.length === 0 ? null : [...new Set([...selected.filter((key) => !refused.has(key)), ...taken])] };
 }
 
 export function coinSource(a: Advanced): CoinSource {
@@ -581,6 +587,16 @@ export interface PayFunding {
   run(grantId: string | null): Promise<{ estimate: TxEstimate; cost: number }>;
 }
 
+/** A payment another balance sends whole, with no transaction of the Dash wallet's to sign (a gift card's
+ * Shielded invoice). `grant`: its `platformOp` caps, which name no payee, so `send` takes the payment the review
+ * showed (`reviewed`) and sends that or nothing. It sends under that grant and rejects when nothing
+ * left the wallet, which `said` puts in words, or with `platform.broadcast_unknown` when it may have. */
+export interface DirectPayment {
+  grant: { maxDuffs: number; maxCredits: string };
+  send(grantId: string, reviewed: Recipient): Promise<{ txid: string }>;
+  said(e: unknown): string;
+}
+
 /** A funding that did not end with the Dash wallet able to pay: `text` says what happened, and where the Dash is.
  * `moved`: Dash moved for the payment, or may have. `behind`: the code of the engine's refusal behind it, for the
  * result's details; not `code`, which would make this an engine error (`isAppError`). */
@@ -620,6 +636,10 @@ export function fundedPromise(c: Confirmed, fresh: TxEstimate, cost: number): Co
   const estimate = { ...fresh, spendsFullyMixed: shown.spendsFullyMixed, waitsForIncoming: shown.waitsForIncoming };
   return { ...c, estimate, total: fresh.totalSent + fresh.fee + (c.changeAddress === null ? 0 : (fresh.change ?? 0)) };
 }
+
+/** The approval of a payment less its fee was refused: its payees would no longer get what the review said,
+ * as the coins or the fee changed, or the approval ran out. Nothing was signed, and it is reviewed again. */
+export const receivesChanged = (e: unknown, c: Confirmed): boolean => hasCode(e, "send.grant_invalid") && subtractingCount([c.recipient, ...c.more]) > 0;
 
 export function confirmedOf(recipient: PayRecipient, estimate: TxEstimate, change: ChangePolicy, more: Recipient[] = []): Confirmed {
   const changeAddress = change.kind === "address" ? change.address : null;
@@ -747,7 +767,7 @@ export type Outcome =
    * coin someone else sent that is not confirmed yet, so it confirms only after that payment. `memo`: the
    * merchant's own words, shown as theirs. */
   | { kind: "sent"; txid: string; amount: number; fee: number; note?: string; memo?: string; waits?: boolean }
-  /** The transaction `txid` may have reached the network. `retry`: the engine still holds it, so
+  /** The transaction `txid` (empty where it is not known) may have reached the network. `retry`: the engine still holds it, so
    * Try again repeats the broadcast. */
   | { kind: "unknown"; text: string; retry: false; txid: string; amount: number; fee: number; note?: string; waits?: boolean }
   | { kind: "unknown"; text: string; retry: boolean; txid: string; draft: number; prepared: number; amount: number; fee: number; note?: string; waits?: boolean }
@@ -836,10 +856,10 @@ export const paysGiftOrder = (draft: { giftOrder?: boolean; giftOrderId?: string
 
 /** `notSentOutcome` of a payment for a gift card order (`paysGiftOrder`). The order's own refusals can come after it
  * was paid, so they say to check it first, and nothing may follow that says it was not paid (`movedNote`). What the
- * wallet itself has against the payment (`ownRefusal`) is said before that. */
-export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH"): Extract<Outcome, { kind: "failed" }> {
+ * wallet itself has against the payment (`ownRefusal`) is said before that. `said`: any other refusal in words. */
+export function orderNotSentOutcome(e: unknown, chain: Chain, unit: Unit = "DASH", said: () => string | null = () => failureText(e, chain, unit)): Extract<Outcome, { kind: "failed" }> {
   const code = orderRefusal(e);
-  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, () => failureText(e, chain, unit), orderNotSent());
+  return code ? lazyOutcomeText({ kind: "failed" as const, text: "", error: code }, () => orderRefusalText(e)) : notSentOutcome(e, said, orderNotSent());
 }
 
 /** A first broadcast's refusal after which nothing was sent: the result sheet's "failed". */

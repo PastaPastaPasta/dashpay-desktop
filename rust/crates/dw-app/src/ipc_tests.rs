@@ -1976,6 +1976,61 @@ fn the_last_lock_report_is_kept_for_its_network() {
     assert_eq!(demo.ok("last_lock_report", json!({})), Value::Null);
 }
 
+/// The console's approval of a payment with the fee taken out of its amount
+/// is for what the payee gets as it was asked for: coins that make that
+/// another amount before the line runs again sign nothing under it.
+#[test]
+fn a_console_payment_pays_only_what_its_approval_said() {
+    const TO: &str = "yQWsoTNJq59DqBg4Z2Qup3k3qchPaWz29n";
+    let demo = Demo::new();
+    demo.open();
+    demo.ok("create_vault", json!({ "passphrase": null }));
+    let created = demo.ok("create_wallet", json!({ "wordCount": 12 }));
+    let wallet = created["walletId"].as_str().unwrap().to_owned();
+    let credit = |seed: u8, duffs: u64| {
+        tauri::async_runtime::block_on(async {
+            let session = demo.state().session().await.unwrap();
+            let id = crate::state::parse_wallet_id(&wallet).unwrap();
+            dw_engine::test_support::credit_confirmed_coin(&session, id, seed, duffs)
+                .await
+                .unwrap()
+        })
+    };
+    credit(1, 200_000_000);
+    let run = |grant: Option<&Value>| {
+        demo.call(
+            "console_execute",
+            json!({ "walletId": wallet, "line": format!("sendtoaddress {TO} 0.5 \"\" \"\" true"), "grantId": grant }),
+        )
+    };
+    let approve = || {
+        let asked = run(None).unwrap_err();
+        assert_eq!(asked["code"], "console.authorization_required", "{asked}");
+        let purpose = asked["data"]["purpose"].clone();
+        let grant = demo.ok(
+            "authorize",
+            json!({ "purpose": purpose, "walletId": wallet, "credential": { "kind": "unencrypted" } }),
+        );
+        assert_eq!(grant["purpose"], purpose);
+        (purpose, grant["id"].clone())
+    };
+    let (purpose, grant) = approve();
+    assert_eq!(purpose["to"]["amountDuffs"], 50_000_000, "{purpose}");
+    let gets = purpose["to"]["receivedDuffs"].as_u64().unwrap();
+    assert!(gets < 50_000_000, "{purpose}");
+    assert_eq!(purpose["maxDuffs"], 50_000_000, "{purpose}");
+
+    // One coin of exactly the amount leaves no change: a smaller fee.
+    credit(2, 50_000_000);
+    let refused = run(Some(&grant)).unwrap_err();
+    assert_eq!(refused["code"], "send.grant_invalid", "{refused}");
+    // Asked again it is approved for what the payee gets now, and signed.
+    let (again, grant) = approve();
+    assert!(again["to"]["receivedDuffs"].as_u64().unwrap() > gets);
+    let unsent = run(Some(&grant)).unwrap_err();
+    assert_eq!(unsent["code"], "send.no_peers", "{unsent}");
+}
+
 /// Sol r1 F2: two prepares race for the last prepared handle (63 taken).
 /// Exactly one gets past the cap; the other fails with
 /// `app.too_many_handles` before its grant is redeemed. Reservations of
@@ -2010,7 +2065,7 @@ fn the_last_prepared_handle_goes_to_one_prepare() {
         demo.ok(
             "authorize",
             json!({
-                "purpose": { "kind": "payment", "maxDuffs": 110_000, "to": { "kind": "draft", "draft": draft_id } },
+                "purpose": { "kind": "payment", "maxDuffs": 110_000, "to": { "kind": "draft", "draft": draft_id, "receivedDuffs": 100_000 } },
                 "walletId": wallet.to_string(),
                 "credential": { "kind": "unencrypted" },
             }),
@@ -2596,7 +2651,7 @@ fn a_refused_close_keeps_the_active_session() {
 /// A launch on mainnet with no network flag (so not pinned) and no SPV. The
 /// windows' sessions open with unreachable local endpoints (a test seam): a
 /// test reaches no public DAPI or quorum service.
-fn launched_on_mainnet() -> Demo {
+pub(crate) fn launched_on_mainnet() -> Demo {
     launched_on_mainnet_with_sync(Some(false))
 }
 
@@ -4223,6 +4278,19 @@ fn send_routes_over_ipc() {
         json!({ "walletId": wallet, "source": "platform", "recipient": "not an address", "amountDuffs": 100_000 }),
     );
     assert!(refused.is_err(), "{refused:?}");
+    // With the sync off no payment starts that would first move Dash, and none is recorded.
+    assert_eq!(demo.ok("payment_sync", json!({})), "stopped");
+    for source in ["platform", "shielded"] {
+        let refused = demo.err(
+            "send_route_start",
+            json!({ "walletId": wallet, "source": source, "recipient": "any", "amountDuffs": 100_000, "step1Credits": "1", "spendGrant": "no-grant", "grant": "no-grant", "confirmUnrecorded": false }),
+            "platform.sync_not_ready",
+        );
+        assert_eq!(
+            refused["data"],
+            json!({ "kind": "reason", "reason": "stopped" })
+        );
+    }
     assert_eq!(
         demo.ok("send_routes", json!({ "walletId": wallet })),
         json!([])

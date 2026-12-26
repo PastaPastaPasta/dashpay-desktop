@@ -9,7 +9,7 @@ import { enterPin, FIXTURE_PIN_DIGITS } from "./pin";
 
 const TEXT = "Its backup is the file or keys you added it with. Keep them.";
 const notice = (page: Page) => page.getByTestId("keep-file-notice");
-const read = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem("dashwallet.keep-file-read") ?? "[]") as string[]);
+const read = (page: Page) => page.evaluate(() => Object.keys(JSON.parse(localStorage.getItem("dashwallet.keep-file-read") ?? "{}") as object));
 
 const pickDump = (page: Page) =>
   page.evaluate((path) => {

@@ -40,11 +40,16 @@ async function expectHoldsNothing(page: Page, words: string[], rows: string[]) {
   for (const r of rows) expect(held, r).not.toContain(r);
 }
 
+/** Unlocks and waits for the wallet's window. This wait and `homeShown` last as long as the test may run: a busy machine
+ * can need more than an expectation's 5 s, and how fast they come is not what these tests are about. */
 async function unlock(page: Page) {
   await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
   await page.getByTestId("lock-field").press("Enter");
-  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await page.getByTestId("lock-screen").waitFor({ state: "detached" });
 }
+
+/** Home with the wallet's balance. */
+const homeShown = (page: Page) => page.getByTestId("hero").filter({ hasText: BALANCE }).waitFor();
 
 /** The text of the first few history rows on screen. */
 const rowTexts = (page: Page) => page.locator("[data-txid]").evaluateAll((els) => els.slice(0, 3).map((e) => (e as HTMLElement).innerText.split("\n").find((l) => /\d/.test(l)) ?? ""));
@@ -61,7 +66,7 @@ test("a launch while locked holds and reads nothing of the wallet until the unlo
   expect(asked.filter((c) => !LOCKED_CALLS.has(c))).toEqual([]);
 
   await unlock(page);
-  await expect(page.getByTestId("hero")).toContainText(BALANCE);
+  await homeShown(page);
   await expect(page.getByTestId("toolbar-wallet-picker")).toContainText("Main");
   await expect(page.locator("[data-txid]").first()).toBeVisible();
   const rows = (await rowTexts(page)).filter(Boolean);
@@ -82,7 +87,9 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
   expect(rows.length).toBeGreaterThan(0);
 
   await page.getByTestId("toolbar-lock").click();
-  const asked = (await calls(page)).length;
+  // From the lock itself on, which sends its event at once.
+  const asked = (await calls(page)).lastIndexOf("lock") + 1;
+  expect(asked).toBeGreaterThan(0);
   await expectHoldsNothing(page, words, rows);
   // Nothing mounted reads the wallet while locked, whatever the engine signals.
   await page.evaluate(() => window.__dwFixture!.emit({ kind: "balances", network: "testnet", walletId: window.__dwFixture!.world.wallets[0].summary.walletId, balances: null }));
@@ -101,12 +108,15 @@ test("a lock while in use takes the pages down, and the unlock lands on the page
 });
 
 /** The engine locks on its own (auto-lock, the tray, another window): its event comes first, and
- * the status read it prompts is held, so the window sees the event and an old status. */
-async function engineLocks(page: Page) {
-  await page.evaluate(() => {
+ * the status read it prompts is held, so the window sees the event and an old status. Returns how
+ * many calls there were as the event went out: one made before it is no locked window's. */
+async function engineLocks(page: Page): Promise<number> {
+  return page.evaluate(() => {
     const f = window.__dwFixture!;
+    const asked = f.calls.length;
     f.world.lock = { ...f.world.lock, state: "locked" };
     f.emit({ kind: "vaultLockState", network: f.world.launch.network.dirName, state: "locked" });
+    return asked;
   });
 }
 
@@ -121,8 +131,7 @@ test("from the lock event on, before the status says locked, the window holds an
   const rows = (await rowTexts(page)).filter(Boolean);
 
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
-  const asked = (await calls(page)).length;
-  await engineLocks(page);
+  const asked = await engineLocks(page);
   await expectHoldsNothing(page, words, rows);
   await page.evaluate(() => {
     const f = window.__dwFixture!;
@@ -143,11 +152,10 @@ test("a payment that arrives between the lock event and the status read is looke
   const errors = trackPageErrors(page);
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
-  await expect(page.getByTestId("hero")).toContainText(BALANCE);
+  await homeShown(page);
 
   const release = await page.evaluateHandle(() => window.__dwFixture!.hold("lock_status"));
-  const asked = (await calls(page)).length;
-  await engineLocks(page);
+  const asked = await engineLocks(page);
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     f.emit({ kind: "newTransactions", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, txids: [f.world.wallets[0].rows[0].txid], live: [true], count: 1, catchUp: false });
@@ -582,7 +590,7 @@ test("lost events while in use show the lock screen while the status read never 
 test("Home after the unlock has its hidden title focused, with no ring", async ({ page }) => {
   await page.goto(fixtureUrl("locked", "light"));
   await unlock(page);
-  await expect(page.getByTestId("hero")).toBeVisible();
+  await homeShown(page);
   const title = page.locator(".app-pages main h1");
   await expect(title).toHaveText("Home");
   await expect(title).toBeFocused();

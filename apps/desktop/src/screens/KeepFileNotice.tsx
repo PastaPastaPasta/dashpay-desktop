@@ -1,7 +1,7 @@
 import { useEffect, useId } from "react";
 import type { WalletSummary } from "../api/generated/types";
 import { useWallets } from "../api/queries";
-import { forgetKeepFileRead, noteKeepFileRead, useKeepFileRead } from "../app/keepFile";
+import { forgetKeepFileRead, keepFileWasRead, noteKeepFileRead, useKeepFileRead } from "../app/keepFile";
 import { device } from "../app/device";
 import { useCompact } from "../app/layout";
 import { needsItsKeys } from "../app/needsItsKeys";
@@ -29,15 +29,15 @@ export function KeepFileNotice() {
   useEffect(() => {
     for (const w of wallets ?? []) if (!needsItsKeys(w)) forgetKeepFileRead(w.walletId);
   }, [wallets]);
-  // A computer restores a wallet from its automatic backups; a phone cannot, and may make none.
-  const owed = device.info.mobile ? (wallets ?? []).filter((w) => needsItsKeys(w) && !read.includes(w.walletId)) : [];
+  // A computer keeps its backup files; a phone's go with the app, and under a PIN or its lock it makes none.
+  const owed = device.info.mobile ? (wallets ?? []).filter((w) => needsItsKeys(w) && !keepFileWasRead(read, w)) : [];
   const keyOf = (of: readonly WalletSummary[]) => of.map((w) => w.walletId).join(",");
   const title = (of: readonly WalletSummary[]) =>
     of.length === 1 ? tr.rich("home.keepFile.title", { wallet: walletNamePart(walletDisplayName(of[0])) }) : tr("home.keepFile.titleMany", { count: of.length });
   const text = tr("settings.backups.keysOnly");
   /** Settings ▸ Backups speaks of the open wallet: the one this line is about becomes that, and only its line was read. */
   const toBackups = (w: WalletSummary) => {
-    noteKeepFileRead([w.walletId]);
+    noteKeepFileRead([w.walletId], w.createdAt ?? 0);
     if (ui.get().walletId !== w.walletId) switchWallet(w.walletId);
     navigate("settings", { settingsTab: "backups", backupsAsked: ui.get().backupsAsked + 1 });
   };
@@ -65,7 +65,7 @@ export function KeepFileNotice() {
     );
   const closed = (of: readonly WalletSummary[], from?: Element | null) => {
     if (compact) markRemoved(REMOVED_KEEP_FILE, keyOf(of));
-    noteKeepFileRead(of.map((w) => w.walletId));
+    noteKeepFileRead(of.map((w) => w.walletId), Math.max(...of.map((w) => w.createdAt ?? 0)));
     if (compact) focusHomeOnceGone(from ?? document.body);
   };
   if (compact)

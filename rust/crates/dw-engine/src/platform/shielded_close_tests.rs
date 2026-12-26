@@ -1223,10 +1223,17 @@ fn marked_spend_after_a_relaunch(on: bool, want: impl Fn(bool) -> (&'static str,
             crate::platform::ShieldedSendOptions {
                 confirm_unrecorded: confirmed,
                 tip: None,
+                invoice: None,
             },
         ));
-        let unshielded =
-            engine.block_on(dp.unshield_to_core(1_000, None, "g".into(), confirmed, None));
+        let unshielded = engine.block_on(dp.unshield_to_core(
+            1_000,
+            None,
+            "g".into(),
+            confirmed,
+            crate::platform::MovePurpose::Own,
+            None,
+        ));
         assert_eq!((code(sent), code(unshielded)), want(confirmed));
     }
     let shield = engine

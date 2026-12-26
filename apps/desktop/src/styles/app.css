@@ -1624,6 +1624,14 @@ select.verbatim,
   line-height: var(--dw-type-footnote-medium-line);
 }
 
+.contacts-group-note {
+  margin: 0;
+  padding: var(--dw-space-xxs) var(--dw-space-l) var(--dw-space-s);
+  color: var(--dw-role-text-secondary);
+  font-size: var(--dw-type-footnote-size);
+  line-height: var(--dw-type-footnote-line);
+}
+
 .contacts-disclosure {
   display: inline-flex;
   align-items: center;
@@ -3590,12 +3598,13 @@ select.verbatim,
   text-overflow: ellipsis;
 }
 
-/* Pages and the remaining sheets that name something: a failed backup's wallet, an identity in Identities, a stuck
+/* Pages and the remaining sheets that name something: a failed backup's wallet, the one to restore, an identity in Identities, a stuck
    registration in Repair, an app's host in Connected apps, a merchant's host on the Pay page, an app's document
    types and its own name in App Connect, a name typed into Transfer, a saved link's title, a contact in a cancel,
    a masternode or a share's participant. A line that runs past its box breaks inside the name; one that
    fits is drawn as before. */
 [data-testid="settings-backup-failed"] .verbatim,
+[data-testid="restore-file-kind"],
 .identity-row-title,
 [data-testid="repair-stuck"] li > span,
 .connected-app-returns,
@@ -7204,6 +7213,42 @@ select.verbatim,
   list-style: none;
 }
 
+.listed-backups {
+  width: 100%;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.listed-backups.in-window {
+  overflow: hidden;
+}
+
+.listed-backups.in-window .choice-row {
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  width: 100%;
+  min-width: 0;
+  padding-block: var(--dw-space-s);
+  border-bottom: 0;
+  overflow-wrap: anywhere;
+}
+
+.listed-backups.in-window > li + li > .choice-row {
+  border-top: 1px solid var(--dw-role-separator);
+}
+
+.listed-backups.in-window .choice-row:focus-visible {
+  outline-offset: -2px;
+}
+
+.onboarding-listed {
+  display: flex;
+  flex-direction: column;
+  gap: var(--dw-space-s);
+}
+
 .settings-wallet,
 .settings-backup {
   display: flex;
@@ -8724,6 +8769,41 @@ button.bell-row-open:focus-visible {
 .registration-availability[data-fee-room]::after {
   content: attr(data-fee-room);
   visibility: hidden;
+}
+
+/* "Try again", no wider than its words. */
+.registration-recheck {
+  flex: none;
+}
+
+/* In a window the answer about a name that breaks no rule has the rule's line for a second one of its own, and for "Try
+   again" beside it: whatever arrives, the actions under it stay where they are. */
+:where(:root:not([data-layout="compact"])) .registration-rules:not(:has(li)) + .registration-status {
+  display: grid;
+  grid-template-columns: minmax(0, auto) auto;
+  justify-content: start;
+  align-content: end;
+  min-height: calc(2 * var(--dw-type-footnote-line));
+  margin-top: calc(-1 * var(--dw-type-footnote-line));
+}
+
+:where(:root:not([data-layout="compact"])) .registration-status > .registration-recheck {
+  margin-inline-start: var(--dw-space-s);
+}
+
+/* A button that asks the network before it goes on: its spinner stands over its label, so its box stays. */
+.registration-asks[data-busy] {
+  position: relative;
+}
+
+.registration-asks[data-busy] > .dash-button-spinner {
+  position: absolute;
+  inset: 0;
+  margin: auto;
+}
+
+.registration-asks[data-busy] > :not(.dash-button-spinner) {
+  opacity: 0;
 }
 
 .registration-availability:is([data-tone="ok"], [data-tone="vote"]) {

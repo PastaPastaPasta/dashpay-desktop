@@ -105,9 +105,17 @@ async fn spend(
         ))
         .await
         .map(|o| o.state),
-        Kind::ToCore => (pool::unshield(s, wallet, lib, credits, None, grant, false))
-            .await
-            .map(|o| o.state),
+        Kind::ToCore => (pool::unshield(
+            s,
+            wallet,
+            lib,
+            credits,
+            None,
+            grant,
+            (false, crate::platform::MovePurpose::Own),
+        ))
+        .await
+        .map(|o| o.state),
         Kind::ToPlatform => {
             (pool::unshield_to_platform(s, wallet, lib, credits, None, grant, false))
                 .await

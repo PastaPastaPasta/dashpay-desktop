@@ -575,6 +575,7 @@ impl DashPay {
         exit_of: Option<String>,
         grant: String,
         progress_id: Option<u32>,
+        purpose: super::MovePurpose,
     ) -> Result<MoveToCoreOutcome, CreditsError> {
         let wallet_id = self.wallet_id;
         let call = async {
@@ -584,7 +585,7 @@ impl DashPay {
                     sdk: manager.sdk_arc(),
                     wallet: Arc::clone(&wallet),
                 };
-                let ask = (amount, to.as_str(), exit_of.as_deref());
+                let ask = (amount, (to.as_str(), purpose), exit_of.as_deref());
                 platform_moves::move_to_core(&net, &session, &wallet, wallet_id, ask, &grant).await
             })
             .await

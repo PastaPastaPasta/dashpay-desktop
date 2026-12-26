@@ -134,6 +134,10 @@ export const onboarding = {
     text: "Choose a DashPay Desktop backup (.dwbackup), or a Dash Core wallet.dat or dumpwallet file.",
     path: "File",
     choose: "Choose File…",
+    /** Over the backups the app made by itself, on a phone with no wallet. */
+    listed: "Backups on this device",
+    /** Their list could not be read; "Try again" is under it. */
+    listedUnread: "The backups on this device couldn't be read.",
     pathHelp: "Or type the file's full path.",
     inspect: "Continue",
     confirming: "Confirm in file dialog…",
@@ -149,6 +153,7 @@ export const onboarding = {
     },
     backupPassphrase: "Backup passphrase",
     backupPassphraseHelp: "The passphrase the backup was made with: the old wallet's passphrase, or the backup passphrase you chose.",
+    "backupPassphraseHelp@mobile": "The wallet's last passphrase, the one it had when the backup was made, or the backup passphrase you chose.",
     walletDatPassphrase: "wallet.dat passphrase",
     name: "Wallet name (optional)",
     restore: "Restore",
@@ -333,6 +338,11 @@ export const onboarding = {
     lead: "This phone lost the key to your wallet. You can go on with a new PIN and add your wallet again.",
     safe: "Your Dash isn't lost. You still see your balance and can receive.",
     keys: "To pay again, see your gift cards and swaps, or finish transfers under way, you need the wallet's file, keys or recovery phrase. Without one of them, nobody can move the Dash.",
+    /** In the place of `keys` where `backupHere` or `backupUnknown` follows. */
+    keysOrBackup: "To pay again, see your gift cards and swaps, or finish transfers under way, you need the wallet's file, keys or recovery phrase, or an earlier backup. Without one of them, nobody can move the Dash.",
+    /** A backup file in the app's own storage, from before the wallet had a PIN. */
+    backupHere: "There is an earlier backup in the app. A passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened.",
+    backupUnknown: "The backups in the app can't be read right now, so the app can't tell whether an earlier one is there.",
     gone: "These don't come back: masternode keys you added by hand, unused invitation links, and who your Shielded payments went to, with their messages.",
     kept: "The old wallet data stays on this phone until you wipe the wallet.",
     lockFirst: "Set a screen lock in your phone's settings first.",
@@ -340,10 +350,14 @@ export const onboarding = {
     notNow: "This phone's lock can't be checked right now. Close this and try again later.",
     working: "Starting over. This can take a few minutes on a poor connection.",
     done: "Your new PIN is set. Add your wallet's file or recovery phrase to pay again. Single keys go in under Settings ▸ Backups.",
+    /** Under `done`, where `backupHere` or `backupUnknown` was said. */
+    doneBackup: "Look for an earlier backup under Settings ▸ Backups. A passphrase the wallet had before may open it.",
     later: "Later",
     add: "Add wallet",
     /** The four texts of the sheet where the app can't start over: a phrase was backed up, or the phone can't be asked. */
     needs: "This phone lost the key to your wallet. The file or keys you added it with bring it back, or a backup file you saved earlier.",
+    /** Under `needs`, in the place of `backupHere`: the app can't be opened here, so the backup can't be reached yet. */
+    backupByHand: "There is an earlier backup in the app. Once the app is open again, a passphrase the wallet had before may open it. One made while the wallet had a PIN can't be opened. Deleting the app deletes the backup.",
     /** The way that deletes nothing comes first. */
     byPhrase: "Do you have the recovery phrase of another wallet on this network? Restore with that one, then add the file or keys under Settings ▸ Backups. You delete nothing that way.",
     how: "If you have no recovery phrase at all, but the file or keys outside DashPay, delete the app and install it again. For a file, choose Restore from a backup file on the Welcome screen, on a phone under Advanced options. For keys, create a wallet first, then choose Settings ▸ Backups ▸ Import keys.",
@@ -418,6 +432,7 @@ export const onboarding = {
       unsupported_version: "This backup was made by a newer DashPay Desktop.",
       vault_locked: "Unlock the wallet and try again.",
       wrong_passphrase: "The passphrase does not open this backup.",
+      "wrong_passphrase@mobile": "This passphrase doesn't open the backup. Try the wallet's last passphrase, or the one it had when the backup was made. If it only ever had a PIN, this backup can't be opened.",
     },
     /** The phone's lock (docs/design/MOBILE-UNLOCK.md). */
     app: {

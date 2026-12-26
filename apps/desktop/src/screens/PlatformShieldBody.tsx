@@ -15,9 +15,8 @@ import { moveCanRetry } from "../platform/move";
 import { PLATFORM_SHIELD_COPY as C, platformShieldErrorText, type PlatformShieldFlow } from "../platform/shield";
 import { reviewFigures } from "../transfer/review";
 
-/** Platform → Shielded's review of `q`. Platform meters its fee from what input 0 keeps with no cap, so what
- * leaves may pass the grant's cap: the Total is the estimate, "about", and unmarked. It never reads above the
- * Platform balance it is taken from (`balance`, the movable credits Home shows). */
+/** Platform → Shielded's review of `q`. The quote's debit is the approval cap across the selected
+ * Platform addresses, so the Total and fee are shown as limits. */
 export function PlatformShieldReview({ quote: q, amount, remember, balance }: { quote: PlatformShieldQuote; amount: (duffs: number) => string; remember?: { owner: object; key: unknown }; balance?: string }) {
   const tr = useT();
   const figures = reviewFigures({ route: "platformToShielded", quote: q });
@@ -33,11 +32,11 @@ export function PlatformShieldReview({ quote: q, amount, remember, balance }: { 
       receivedId="platform-shield-quote-receive"
       taken={figures.taken}
       takenId="platform-shield-quote-taken"
-      takenBound="about"
+      takenBound="atMost"
       takenFrom={balance !== undefined ? BigInt(balance) : undefined}
-      binds={false}
+      binds
       duffs={amount}
-      fees={[{ label: tr("transfer.review.platformFeeAbout"), credits: figures.fees, testId: "platform-shield-quote-fee", bound: "about" }]}
+      fees={[{ label: tr("transfer.review.platformFeeAtMost"), credits: figures.fees, testId: "platform-shield-quote-fee", bound: "atMost" }]}
     />
   );
 }

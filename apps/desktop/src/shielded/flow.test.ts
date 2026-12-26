@@ -807,7 +807,7 @@ describe("a move of several transitions", () => {
     flow.begin("out");
     flow.next({ kind: "out", credits: "10000000000" });
     await flow.run(GRANT);
-    expect(api.shieldedMove).toHaveBeenCalledWith(WALLET_A, "core", "10000000000", expect.any(String), false, expect.any(Number));
+    expect(api.shieldedMove).toHaveBeenCalledWith(WALLET_A, "core", "10000000000", expect.any(String), false, expect.any(Number), undefined, "own");
     flow.close();
     flow.begin("send");
     flow.next({ kind: "out", credits: "10000000000", to: "yPayee" });

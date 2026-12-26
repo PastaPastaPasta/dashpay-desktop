@@ -265,7 +265,7 @@ impl Fixture {
     /// A grant for the one payment of `amount` to `address`.
     fn payment_grant(&self, address: &str, amount: u64, max_duffs: u64) -> String {
         let terms = (self.session)
-            .address_terms(self.wallet, address, amount, false)
+            .address_terms(self.wallet, address, amount, None)
             .unwrap();
         self.terms_grant(&terms, max_duffs)
     }

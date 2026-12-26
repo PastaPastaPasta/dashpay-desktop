@@ -1082,25 +1082,48 @@ impl NetworkSession {
 
     /// The transaction durably recorded for a payment invoice, if any: its
     /// global row, or for a wallet restored from a backup, the reverse row
-    /// in the wallet's scope.
+    /// in the wallet's scope. For an invoice paid from Shielded, the hash of
+    /// the send's Platform transition, until it is proved not executed.
     pub async fn invoice_payment(&self, invoice: [u8; 32]) -> Result<Option<String>, EngineError> {
         let _op = self.enter().await?;
+        self.invoice_payment_of(invoice).await
+    }
+
+    /// [`Self::invoice_payment`] for a caller already inside the session.
+    pub(crate) async fn invoice_payment_of(
+        &self,
+        invoice: [u8; 32],
+    ) -> Result<Option<String>, EngineError> {
         let key = hex::encode(invoice);
-        let scopes: Vec<String> = (self.manager()?.list_wallet_ids_blocking().into_iter())
-            .map(|id| WalletId(id).to_string())
-            .collect();
-        self.appdb_op(move |db| {
-            if let Some(txid) = db.setting(INVOICE_SCOPE, &key)? {
-                return Ok(Some(txid));
-            }
-            for scope in &scopes {
-                if let Some(txid) = crate::tx_actions::restored_invoice_binding(db, scope, &key)? {
-                    return Ok(Some(txid));
+        let wallets = self.invoice_wallets()?;
+        let scopes: Vec<String> = wallets.iter().map(WalletId::to_string).collect();
+        let bound = self
+            .appdb_op(move |db| {
+                if let Some(bound) = db.setting(INVOICE_SCOPE, &key)? {
+                    return Ok(Some(bound));
                 }
-            }
-            Ok(None)
-        })
-        .await
+                for scope in &scopes {
+                    if let Some(bound) =
+                        crate::tx_actions::restored_invoice_binding(db, scope, &key)?
+                    {
+                        return Ok(Some(bound));
+                    }
+                }
+                Ok(None)
+            })
+            .await?;
+        let bound = bound.map(|b| (invoice, b)).into_iter().collect();
+        Ok(
+            crate::platform::shielded_invoice::payments(self, &wallets, bound)
+                .await
+                .remove(&invoice),
+        )
+    }
+
+    fn invoice_wallets(&self) -> Result<Vec<WalletId>, EngineError> {
+        Ok((self.manager()?.list_wallet_ids_blocking().into_iter())
+            .map(WalletId)
+            .collect())
     }
 
     /// Batched [`invoice_payment`](Self::invoice_payment) lookup for multiple
@@ -1115,40 +1138,41 @@ impl NetworkSession {
         }
         let _op = self.enter().await?;
         let keys: Vec<([u8; 32], String)> = invoices.iter().map(|i| (*i, hex::encode(i))).collect();
-        let scopes: Vec<String> = (self.manager()?.list_wallet_ids_blocking().into_iter())
-            .map(|id| WalletId(id).to_string())
-            .collect();
-        self.appdb_op(move |db| {
-            let mut found = HashMap::new();
-            let mut missing: HashMap<String, Vec<[u8; 32]>> = HashMap::new();
-            for (invoice, key) in keys {
-                if let Some(txid) = db.setting(INVOICE_SCOPE, &key)? {
-                    found.insert(invoice, txid);
-                } else {
-                    missing.entry(key).or_default().push(invoice);
-                }
-            }
-            if !missing.is_empty() {
-                for scope in &scopes {
-                    if missing.is_empty() {
-                        break;
+        let wallets = self.invoice_wallets()?;
+        let scopes: Vec<String> = wallets.iter().map(WalletId::to_string).collect();
+        let bound = self
+            .appdb_op(move |db| {
+                let mut found = HashMap::new();
+                let mut missing: HashMap<String, Vec<[u8; 32]>> = HashMap::new();
+                for (invoice, key) in keys {
+                    if let Some(txid) = db.setting(INVOICE_SCOPE, &key)? {
+                        found.insert(invoice, txid);
+                    } else {
+                        missing.entry(key).or_default().push(invoice);
                     }
-                    for (entry_key, value) in
-                        db.settings_with_prefix(scope, crate::tx_actions::INVOICE_TX_PREFIX)?
-                    {
-                        if let Some(matched) = missing.remove(&value) {
-                            let txid =
-                                entry_key[crate::tx_actions::INVOICE_TX_PREFIX.len()..].to_owned();
-                            for invoice in matched {
-                                found.insert(invoice, txid.clone());
+                }
+                if !missing.is_empty() {
+                    for scope in &scopes {
+                        if missing.is_empty() {
+                            break;
+                        }
+                        for (entry_key, value) in
+                            db.settings_with_prefix(scope, crate::tx_actions::INVOICE_TX_PREFIX)?
+                        {
+                            if let Some(matched) = missing.remove(&value) {
+                                let txid = entry_key[crate::tx_actions::INVOICE_TX_PREFIX.len()..]
+                                    .to_owned();
+                                for invoice in matched {
+                                    found.insert(invoice, txid.clone());
+                                }
                             }
                         }
                     }
                 }
-            }
-            Ok(found)
-        })
-        .await
+                Ok(found)
+            })
+            .await?;
+        Ok(crate::platform::shielded_invoice::payments(self, &wallets, bound).await)
     }
 
     /// A new draft whose coin control may spend `exempt` although tracked
@@ -1943,32 +1967,29 @@ impl TxDraft {
     /// Coin selection and fee for the current draft. Nothing is signed or
     /// reserved.
     pub async fn estimate(self: &Arc<Self>) -> Result<TxEstimate, EngineError> {
-        self.estimate_as(None).await
+        let r = self.planned(None).await?;
+        Ok(TxEstimate {
+            fee: r.plan.fee,
+            size_bytes: r.plan.estimated_size as u32,
+            input_count: r.plan.inputs.len() as u32,
+            change: r.plan.change,
+            total_sent: r.plan.total_sent(),
+            left_over: r.plan.left_over(r.fee_rate),
+            waits_for_incoming: r.waits_for_incoming,
+            spends_fully_mixed: r.spends_fully_mixed,
+        })
     }
 
-    /// [`Self::estimate`] of the draft as `state` read it; `None`: as it
-    /// stands once the plan is made.
-    async fn estimate_as(
-        self: &Arc<Self>,
-        state: Option<DraftState>,
-    ) -> Result<TxEstimate, EngineError> {
+    /// The plan of the draft as `state` read it; `None`: as it stands once
+    /// the plan is made.
+    async fn planned(self: &Arc<Self>, state: Option<DraftState>) -> Result<Resolved, EngineError> {
         let this = Arc::clone(self);
         self.session
             .on_runtime(async move {
                 let _op = this.session.enter().await?;
                 let fence = this.session.coin_fence(this.wallet_id).await?;
                 let state = state.unwrap_or_else(|| this.state().clone());
-                let r = this.resolve_state(state, &fence).await?;
-                Ok(TxEstimate {
-                    fee: r.plan.fee,
-                    size_bytes: r.plan.estimated_size as u32,
-                    input_count: r.plan.inputs.len() as u32,
-                    change: r.plan.change,
-                    total_sent: r.plan.total_sent(),
-                    left_over: r.plan.left_over(r.fee_rate),
-                    waits_for_incoming: r.waits_for_incoming,
-                    spends_fully_mixed: r.spends_fully_mixed,
-                })
+                this.resolve_state(state, &fence).await
             })
             .await
     }

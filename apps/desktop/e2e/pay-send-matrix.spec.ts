@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "@playwright/test";
+import { seriousAxeViolations } from "./axe";
 import { artifactPath, authorize, fixtureUrl, fontsReady, FUNCTIONAL_THEMES, openPaySection, trackPageErrors, type Theme } from "./helpers";
 
 // Pay ▸ every source to every kind of address: each of the twelve pairs is selectable and says how
@@ -563,18 +564,12 @@ for (const theme of FUNCTIONAL_THEMES) {
   });
 
   test(`SEND-MATRIX chosen coins that cannot pay a Shielded address say why, and the choice changes in place (${theme})`, async ({ page }) => {
-    await chooseCoins(page, theme, ["0.19698287"]);
-    // The whole coin: the lock's fee and the pool's come on top.
+    // Chosen for a payment that takes both. The one still unconfirmed cannot fund the lock.
+    await chooseCoins(page, theme, ["0.19698287", "0.2"]);
     await payShielded(page, "0.19698287");
-    await expect(page.getByTestId("pay-problem")).toHaveText("Your selected coins hold 0.19698287 tDASH. This payment takes 0.19709435 tDASH with the fee.");
-    await expect(page.getByTestId("pay-continue")).toBeDisabled();
-    // A coin still unconfirmed cannot fund the lock.
     const chooser = page.getByTestId("pay-route-coins");
-    await chooser.getByTestId("coin-choose").click();
-    await coinRow(page, "0.2").locator("input").check();
-    await expect(page.getByTestId("coin-summary")).toHaveCount(0);
-    await page.getByTestId("coins-done").click();
     await expect(chooser.getByTestId("coin-chosen")).toHaveText(/^2 coins · /);
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
     // One of them is locked: the other, still unconfirmed, is no figure the lock could take.
     const lock = (on: boolean) =>
@@ -589,6 +584,17 @@ for (const theme of FUNCTIONAL_THEMES) {
     await expect(page.getByTestId("pay-problem")).toHaveText("A selected coin can't pay a Shielded address. Choose confirmed coins that aren't locked, mixed or in use.");
     await lock(false);
     await expect(page.getByTestId("pay-from-core-balance")).toContainText("0.39");
+    // The list lets it go, doesn't take it again and says why.
+    await chooser.getByTestId("coin-choose").click();
+    const waiting = coinRow(page, "0.2");
+    await waiting.locator("input").uncheck();
+    await expect(waiting.locator("input")).toBeDisabled();
+    await expect(waiting).toContainText("Not locked yet");
+    await expect(page.getByTestId("coin-summary")).toHaveCount(0);
+    await page.getByTestId("coins-done").click();
+    // The whole coin: the lock's fee and the pool's come on top.
+    await expect(page.getByTestId("pay-problem")).toHaveText("Your selected coins hold 0.19698287 tDASH. This payment takes 0.19709435 tDASH with the fee.");
+    await expect(page.getByTestId("pay-continue")).toBeDisabled();
     // The wallet's coins are all spent while the list is open: it says so and lets the choice go.
     await chooser.getByTestId("coin-choose").click();
     const spend = (all: boolean) =>
@@ -606,11 +612,11 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("coins-select-all").click();
     await expect(sheet).toContainText("This wallet has no coins yet.");
     await spend(false);
-    for (const amount of ["0.19698287", "0.2"]) await coinRow(page, amount).locator("input").check();
+    await coinRow(page, "0.19698287").locator("input").check();
     await page.getByTestId("coins-done").click();
     // None chosen asks for coins; any funds pays, and the chooser stays where it was.
     await chooser.getByTestId("coin-choose").click();
-    for (const amount of ["0.19698287", "0.2"]) await coinRow(page, amount).locator("input").uncheck();
+    await coinRow(page, "0.19698287").locator("input").uncheck();
     await page.getByTestId("coins-done").click();
     await expect(page.getByTestId("pay-problem")).toHaveText("Choose the coins to send with.");
     await chooser.getByTestId("coin-choice-any").check();
@@ -620,6 +626,45 @@ for (const theme of FUNCTIONAL_THEMES) {
     await page.getByTestId("pay-continue").click();
     await expect(page.getByTestId("pay-route-confirm-from")).toHaveText("Dash wallet");
     await expect(page.getByTestId("pay-route-confirm-coins")).toHaveCount(0);
+  });
+
+  test(`SEND-MATRIX for a Shielded address the list offers only coins that can pay it (${theme})`, async ({ page }) => {
+    await page.goto(fixtureUrl("shielded-empty", theme));
+    await page.getByTestId("hero-amount").waitFor();
+    // As after a restore: a mixed coin on an ordinary account, which a normal payment takes.
+    await page.evaluate(() => {
+      const f = window.__dwFixture!;
+      const wallet = f.world.wallets[0];
+      const mixed = wallet.coins.find((c) => c.amount === 250_000_000)!;
+      Object.assign(mixed, { coinjoinDenominated: true, coinjoinRounds: 4 });
+      f.world.coinjoin.restoredOutpoints = [`${mixed.outpoint.txid}:${mixed.outpoint.vout}`];
+      f.emit({ kind: "balances", walletId: wallet.summary.walletId, network: f.world.launch.network.dirName, balances: wallet.summary.balances! });
+    });
+    await page.getByTestId("sidebar-pay").click();
+    await openPaySection(page, "pay-more-options");
+    await page.getByTestId("coin-choice-selected").check();
+    const table = page.getByTestId("coin-table");
+    const [mixed, waiting] = [coinRow(page, "2.50"), coinRow(page, "0.2")];
+    await expect(mixed).toContainText("4 mixing rounds");
+    await expect(table.locator("tbody input:disabled")).toHaveCount(0);
+    await mixed.locator("input").check();
+    await page.getByTestId("coins-done").click();
+    await payShielded(page, "0.1");
+    await expect(page.getByTestId("pay-problem")).toContainText("A selected coin can't pay a Shielded address.");
+    await page.getByTestId("pay-route-coins").getByTestId("coin-choose").click();
+    await expect(mixed).toContainText("CoinJoin coin");
+    await expect(waiting).toContainText("Not locked yet");
+    await expect(table.locator("tbody input:disabled")).toHaveCount(1);
+    // Select all lets it go and takes the coins that can pay.
+    await page.getByTestId("coins-select-all").click();
+    await expect(table.locator("tbody input:disabled")).toHaveCount(2);
+    await expect(mixed.locator("input")).not.toBeChecked();
+    const rows = await table.locator("tbody tr").count();
+    await expect(table.locator("tbody input:checked")).toHaveCount(rows - 2);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await page.getByTestId("coins-done").click();
+    await expect(page.getByTestId("pay-problem")).toHaveCount(0);
+    await expect(page.getByTestId("pay-continue")).toBeEnabled();
   });
 
   for (const outcome of ["pending", "unknown"]) test(`SEND-MATRIX a Shielded payment with ${outcome} status cannot be submitted twice (${theme})`, async ({ page }) => {

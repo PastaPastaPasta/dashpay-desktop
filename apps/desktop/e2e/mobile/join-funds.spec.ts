@@ -47,6 +47,125 @@ test("with no Dash: what to add and Receive Dash; Dash that arrives moves nothin
   expect(errors).toEqual([]);
 });
 
+for (const [what, change, why] of [
+  ["not answered for", { quoteFails: true }, "Dash Platform did not answer. Try again."],
+  ["closed this session", { closed: "failed" }, "Shielded couldn't open"],
+] as const)
+  test(`with a Shielded balance ${what}, a phone asks before the Dash wallet pays publicly`, async ({ page }) => {
+    const errors = trackPageErrors(page);
+    await openPhone(page, "dashpay-no-identity-mainnet");
+    await setShielded(page, change);
+    await tab(page, "contacts");
+    await page.getByTestId("join-create").tap();
+    await expect(page.getByTestId("pay-with-shielded-reason")).toHaveText(why);
+    await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+    await expect(page.getByTestId("registration-next")).toBeDisabled();
+    expect(await horizontalOverflow(page)).toEqual([]);
+    await page.getByTestId("pay-with-core").tap();
+    await page.getByTestId("registration-next").tap();
+    await expect(page.getByTestId("registration-name-field")).toBeVisible();
+    expect(errors).toEqual([]);
+  });
+
+/** Platform's own event: what was read before is kept while it is read again, unlike `setShielded`'s. */
+const readAgain = (page: Page, quoteFails: boolean) =>
+  page.evaluate(async (fails) => {
+    const f = window.__dwFixture!;
+    f.world.pending.shielded!.quoteFails = fails;
+    const asked = () => f.calls.filter((c) => c === "registration_quote").length;
+    const before = asked();
+    f.emit({ kind: "platform", network: f.world.launch.network.dirName, walletId: f.world.wallets[0].summary.walletId, change: { domain: "platformAddresses" } } as never);
+    while (asked() === before) await new Promise(requestAnimationFrame);
+    await new Promise((done) => setTimeout(done, 300));
+  }, quoteFails);
+
+test("a phone that asked keeps asking once Shielded is read again, and after an earlier answer that it could not pay", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { balance: "0", notes: ["0"] });
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await settle(page);
+  await readAgain(page, true);
+  await page.getByTestId("join-create").tap();
+  const without = page.getByTestId("privacy-without");
+  await expect(without).toBeEnabled();
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  await readAgain(page, false);
+  await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  expect(await horizontalOverflow(page)).toEqual([]);
+  await without.tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+test("a new read of Shielded that hangs keeps a phone waiting for seconds alone, and then it asks", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity");
+  await setShielded(page, { balance: "0", notes: ["0"] });
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-create")).toBeEnabled();
+  await settle(page);
+  await whileQuotesAreRead(page, async () => {
+    await page.getByTestId("join-create").tap();
+    await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "auto");
+    await expect(page.getByTestId("privacy-without")).toBeEnabled({ timeout: 15_000 });
+    await expect(page.getByTestId("registration-name-field")).toHaveCount(0);
+  });
+  await page.getByTestId("privacy-without").tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+test("a first read of Shielded that hangs keeps a phone waiting for seconds alone, and then it asks", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { quoteHangs: true });
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "auto");
+  await expect(page.getByTestId("pay-with-shielded-reason")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.getByTestId("pay-with-core").tap();
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
+test("with the name typed while the wallet synced, a read of Shielded that hangs is waited for for seconds alone too", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { quoteHangs: true });
+  await setSyncing(page, true);
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("alice-77");
+  await setSyncing(page, false);
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-pay-with")).toHaveAttribute("data-kind", "loading");
+  await expect(page.getByTestId("pay-with-shielded-reason")).toBeVisible({ timeout: 15_000 });
+  await expect(page.getByTestId("registration-next")).toBeDisabled();
+  await page.getByTestId("pay-with-core").tap();
+  await expect(page.getByTestId("registration-next")).toBeEnabled();
+});
+
+test("an earlier answer that Shielded can pay never turns into a public payment, nor any payment while its quote fails", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await tab(page, "contacts");
+  await expect(page.getByTestId("join-shielded-readiness")).toHaveAttribute("data-ready", "true");
+  await readAgain(page, true);
+  await page.getByTestId("join-create").tap();
+  await page.getByTestId("registration-name-field").fill("alice-77");
+  await page.getByTestId("registration-next").tap();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
+  await expect(page.getByTestId("registration-quote-failed")).toBeVisible();
+  await expect(page.getByTestId("registration-pay")).toBeDisabled();
+  await readAgain(page, false);
+  await expect(page.getByTestId("registration-pay")).toBeEnabled();
+  await expect(page.getByTestId("registration-source")).toContainText("Shielded");
+});
+
+test("with Shielded spends turned off, a phone goes on with the Dash wallet: there is nothing to choose", async ({ page }) => {
+  await openPhone(page, "dashpay-no-identity-mainnet");
+  await setShielded(page, { spendsAvailable: false });
+  await tab(page, "contacts");
+  await page.getByTestId("join-create").tap();
+  await expect(page.getByTestId("registration-name-field")).toBeVisible();
+});
+
 for (const [width, height] of [[390, 844], [320, 568]] as const)
   test(`on mainnet, the payment step waits while the wallet syncs, then asks for Dash; nothing moves in any language (${width}x${height})`, async ({ page }) => {
     test.setTimeout(150_000);

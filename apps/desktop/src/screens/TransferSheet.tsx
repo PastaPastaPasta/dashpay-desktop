@@ -16,7 +16,7 @@ import { openActivity, useUi } from "../app/ui";
 import { AmountInput, useKeepsKeypad, useKeypad } from "../components/AmountInput";
 import { Chip, DashButton, drawsGlyph, Glyph, Icon, VisuallyHidden } from "../components/basics";
 import { FiatLine, useFiat } from "../fiat/rates";
-import { phoneFee } from "./pay/form";
+import { phoneFee, phoneFeeAtMost } from "./pay/form";
 import { SheetErrorBoundary } from "../components/ErrorBoundary";
 import { Sheet } from "../components/sheet";
 import { useDismiss, useMeasure } from "../components/sheetPopover";
@@ -753,7 +753,9 @@ function AmountForm({ t, route, pools, why, network, walletId, status }: { t: Tr
   const fee = QUOTE_ON_CONTINUE.has(route)
     ? T.feeOnNextStep
     : shown.phone
-      ? feeText(route, line.state, briefly, (duffs) => (discreet ? shown.masked() : phoneFee(duffs, shown, fiat.text)))
+      ? feeText(route, line.state, briefly, (duffs) =>
+        discreet ? shown.masked() : route === "platformToShielded" ? phoneFeeAtMost(duffs, shown) : phoneFee(duffs, shown, fiat.text),
+      )
       : feeText(route, line.state, briefly);
   // A refusal of this very amount: Continue would only meet it again.
   const refusedHere = line.state.kind === "refused" && line.state.amount === amount;

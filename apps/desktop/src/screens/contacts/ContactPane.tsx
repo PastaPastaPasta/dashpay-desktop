@@ -14,6 +14,7 @@ import { EmptyState, useRowContext, type RowContext } from "../../components/his
 import { ChoiceSheet, FoldOnPhone, SwitchInput } from "../../components/adaptive";
 import { InsetGroup } from "../../components/InsetGroup";
 import { useCompact } from "../../app/layout";
+import { useKeysFirst } from "../../app/useKeysFirst";
 import { FiatLine } from "../../fiat/rates";
 import { openActivity, openPayContact, ui } from "../../app/ui";
 import type { ActionOutcome, ContactActions } from "../../contacts/actions";
@@ -218,10 +219,11 @@ function Selected({ contact: c, pane }: { contact: ContactSummaryInfo; pane: Pan
 function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo; pane: PaneContext; locked: boolean }) {
   const t = useT();
   const actions = useModel(pane.actions);
-  const offer = paneActions(c, pane.hasKeys);
+  const offer = paneActions(c, pane.hasKeys, useKeysFirst(pane.walletId));
   const compact = useCompact();
   const busy = actions.busy;
   const toast = useActionToast(pane.walletId);
+  const noteId = useId();
   const area = useRef<HTMLDivElement>(null);
   const arm = useRefocus((kind) => kind === offer.kind, () => area.current);
   const done = (o: ActionOutcome | null) => {
@@ -245,6 +247,8 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
             data-phase={accepted ? "done" : actions.isRunning("accept", c.contact) ? "accepting" : "idle"}
             aria-label={accepted || actions.isRunning("accept", c.contact) ? t("contacts.request.accepting") : undefined}
             disabled={busy || offer.acceptBlocked !== null || accepted}
+            why={offer.acceptBlocked}
+            whyId={noteId}
             onClick={() => void actions.accept(c.contact, shownName(c), () => acceptMoment(null, c.contact)).then(done)}
           >
             <span className="accept-label">{t("contacts.request.accept")}</span>
@@ -252,7 +256,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
           </DashButton>
           {/* A phone answers a request with two buttons; once a contact, its page offers Pay. */}
           {!compact && (
-            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} onClick={pay}>
+            <DashButton key="acceptPay" variant="tintedBlue" data-testid="contact-accept-pay" disabled={busy || offer.acceptBlocked !== null || accepted} why={offer.acceptBlocked} whyId={noteId} onClick={pay}>
               {t("contacts.pane.acceptPay")}
             </DashButton>
           )}
@@ -287,7 +291,7 @@ function PaneButtons({ contact: c, pane, locked }: { contact: ContactSummaryInfo
     <div className="contact-pane-actions" data-testid="contact-pane-actions" ref={area}>
       <div className="contact-pane-message">
         {note && (
-          <p className="placeholder-note" data-testid="contact-pane-note">
+          <p className="placeholder-note" id={noteId} data-testid="contact-pane-note">
             {note}
           </p>
         )}

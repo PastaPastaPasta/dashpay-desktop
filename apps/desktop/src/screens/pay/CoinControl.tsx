@@ -25,7 +25,7 @@ import { exact } from "../../format/amount";
 import { useDisplay, type Display } from "../../format/display";
 import { t as tr, useT } from "../../i18n";
 import { phoneFee, useChosenSummary, usePhoneFiat } from "./form";
-import { DEFAULT_TARGET_BLOCKS, feeMode, outpointKey, outpointOf, selectAllCoins, type Advanced, type CoinChoice } from "./model";
+import { DEFAULT_TARGET_BLOCKS, feeMode, notPayable, notShieldable, outpointKey, outpointOf, selectAllCoins, type Advanced, type CoinChoice } from "./model";
 import { sortCoins, type CoinSort } from "../../tools/coins";
 import { SelectMenu } from "../../components/SelectMenu";
 import { PasteButton } from "../../components/PasteButton";
@@ -72,6 +72,8 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
   const t = useT();
   const b = useBackend();
   const utxos = useUtxos(walletId, true);
+  // The plain list is a payment's to a Shielded address, which takes fewer coins.
+  const why = plain ? notShieldable : notPayable;
   const selected = new Set(advanced.selected);
   const shown = useDisplay(network);
   const [search, setSearch] = useState("");
@@ -95,9 +97,9 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
     if (!utxos.data) return [];
     const query = search.trim().toLocaleLowerCase();
     const filtered = query === "" ? utxos.data : utxos.data.filter((u) => [u.address, u.label ?? "", outpointKey(u.outpoint), shown.exact(u.amount), shown.full(u.amount)].some((value) => value.toLocaleLowerCase().includes(query)));
-    return sortCoins(filtered, sort, true);
-  }, [search, shown, sort, utxos.data]);
-  const all = selectAllCoins(visible, advanced.selected);
+    return sortCoins(filtered, sort, why);
+  }, [search, shown, sort, utxos.data, why]);
+  const all = selectAllCoins(visible, advanced.selected, why);
   // With no row to tick or untick, the button still clears the chosen coins that are gone.
   const clears = all.next === null && gone;
   if (utxos.isPending) return <LoadingState testId="coins-loading" text={t("pay.coins.loading")} />;
@@ -120,7 +122,7 @@ function Coins({ walletId, network, advanced, onChange, recipients, plain = fals
       ) : visible.length === 0 ? (
         <p className="placeholder-note">{t("pay.coins.noMatches")}</p>
       ) : (
-        <CoinTable paying coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
+        <CoinTable why={why} coins={visible} shown={shown} selected={selected} onToggle={toggle} sort={{ column: sort.column, ascending: sort.ascending, onSort: (column) => setSort(sort.column === column ? { column, ascending: !sort.ascending } : { column, ascending: column !== "amount" }) }} />
       )}
       {!plain && (
         <>

@@ -1659,7 +1659,12 @@ impl LeaseTable {
     ) -> Result<bool, String> {
         let backend = self.journal.get().ok_or("the journal is closed")?;
         #[cfg(test)]
-        crate::coins::pause_at(&self.hold_artifact_write).await;
+        {
+            crate::coins::pause_at(&self.hold_artifact_write).await;
+            if (self.fail_artifact_write).load(std::sync::atomic::Ordering::SeqCst) {
+                return Err("a test failed the write".into());
+            }
+        }
         (self.rt)
             .spawn_blocking(move || backend.record_shielded_artifact(&wallet.0, &artifact))
             .await

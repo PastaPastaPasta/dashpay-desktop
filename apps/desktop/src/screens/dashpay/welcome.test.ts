@@ -165,4 +165,10 @@ describe("a registration of a wallet whose keys are not on this device", () => {
       expect(markup).not.toContain("registration-keyless");
     }
   });
+  it("holds the search for the wallet's identities too", () => {
+    const lost = { ...paused, kind: "failed", actions: [{ kind: "findIdentity", label: "Find my identities" }, { kind: "wallet", label: "Go to wallet" }] } as ScreenModel;
+    const markup = (keyless: boolean) => renderToStaticMarkup(createElement(RegistrationScreen, { wiz, model: lost, onAction: () => undefined, inputs: { ...inputs, keyless } }));
+    expect([off(markup(true), "findIdentity"), off(markup(true), "wallet"), off(markup(false), "findIdentity")]).toEqual([true, false, false]);
+    expect(markup(true)).toContain('data-testid="registration-keyless"');
+  });
 });

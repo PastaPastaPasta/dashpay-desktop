@@ -1399,6 +1399,11 @@ pub(crate) async fn start_past<L: RegistrationLib + 'static>(
         return Err(InvitationError::AlreadyHasIdentity.into());
     }
     may_pass(session, &*lib, &passed).await?;
+    // Nothing is paid yet, and the grant is still the caller's.
+    let known = (plan.identity.as_deref())
+        .map(flow::parse_identity)
+        .transpose()?;
+    flow::check_vote_open(&*lib, &req.label, known.as_ref()).await?;
     if let Funding::CoreBalance { lock_duffs } = plan.funding {
         // The same checks the funding step makes, before a row exists.
         let needed = lock_duffs.saturating_add(plan.fee_duffs);

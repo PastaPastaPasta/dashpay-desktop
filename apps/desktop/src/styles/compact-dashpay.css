@@ -176,6 +176,10 @@
   margin-bottom: var(--dw-space-m);
 }
 
+[data-layout="compact"] .contacts-feedback .contacts-hint {
+  flex: none;
+}
+
 [data-layout="compact"] .contacts-hint {
   min-height: var(--compact-tap);
   padding: var(--dw-space-xs) var(--dw-space-m);
@@ -1121,6 +1125,16 @@
 [data-layout="compact"] .registration-status {
   font-size: var(--dw-type-subhead-size);
   line-height: var(--dw-type-subhead-line);
+}
+
+/* "Try again" goes under its line. */
+[data-layout="compact"] .registration-status:has(> .registration-recheck) {
+  flex-wrap: wrap;
+  row-gap: var(--dw-space-m);
+}
+
+[data-layout="compact"] .registration-status:has(> .registration-recheck) > .registration-availability {
+  flex: 1 0 100%;
 }
 
 /* The cost: the amount large, its notes under it. */

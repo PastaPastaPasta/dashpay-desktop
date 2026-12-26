@@ -35,6 +35,13 @@ export interface DashPayWorld {
   /** User lookups fail as with DAPI unreachable (`platform.unavailable`): `search_users`,
    * `resolve_user`, `verify_scanned` and a stranger's `eligibility`. */
   searchOffline: boolean;
+  /** Voted names (`homographSafe`) whose vote has closed since: nobody new gets in. */
+  closedVotes?: string[];
+  /** Voted names (`homographSafe`) the network blocked since. */
+  blockedNames?: string[];
+  /** Voted names (`homographSafe`) another identity asked for, and when (UNIX s) the wallet stops taking them on: their
+   * vote ends as much later as the engine's margin and Platform's rule put it (`voteClosesAt`). */
+  openVotes?: Record<string, number>;
   /** `contact_activity`'s payments by contact id, in any order (DP2-09). */
   activity: Record<string, ContactActivityItem[]>;
   /** Users on the network whose identity has no DashPay keys: `eligibility` answers

@@ -6,7 +6,7 @@
 //! counts and the best ChainLock from `node_info`. The console is
 //! `api::console`.
 
-use dw_engine::platform::{DashPayStartup, PlatformCadence};
+use dw_engine::platform::{DashPayStartup, PaymentSync, PlatformCadence};
 use dw_engine::{
     ChainLockInfo, CoinJoinFailure, EngineError, EngineWarning, HistoryGap, MasternodeCount, NodeInfo, PeerInfo, PlatformStatus,
     RescanFrom, RescanProgress, SpvState, WarningCode,
@@ -307,6 +307,18 @@ pub enum SpvStateName {
 
 mirror_enum!(SpvState => SpvStateName { Stopped, Starting, Running });
 
+/// Whether a payment that waits for Dash on its way can start now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize, TS)]
+#[serde(rename_all = "camelCase")]
+pub enum PaymentSyncName {
+    Ready,
+    Starting,
+    /// It looks through the stored blocks first, which can take minutes.
+    Checking,
+    Stopped,
+}
+mirror_enum!(PaymentSync => PaymentSyncName { Ready, Starting, Checking, Stopped });
+
 /// SPV as a command sees it. The engine's build has not finished: `starting`,
 /// without waiting. A failed build is that error. Otherwise the session's state.
 pub(crate) async fn spv_state_of(state: &AppState) -> Result<SpvStateName, crate::error::AppError> {
@@ -524,6 +536,13 @@ commands! {
     #[facade("NetworkSession::stop_spv")]
     fn stop_spv(state) -> () {
         Ok(state.session().await?.stop_spv().await?)
+    }
+
+    /// Whether a payment that waits for Dash on its way to the Dash wallet can
+    /// start now.
+    #[facade("NetworkSession::payment_sync")]
+    fn payment_sync(state) -> PaymentSyncName {
+        Ok(state.session().await?.payment_sync()?.into())
     }
 
     /// Whether SPV is starting or running (`spvState` tells which).

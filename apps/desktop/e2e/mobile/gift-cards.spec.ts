@@ -1,53 +1,75 @@
 import { expect, test, type Page } from "./base";
 import { fromMore, openGiftOnPhone, openPhone } from "./phone";
 
-// An unpaid CTX order reached the pay step only while the app stayed open; a phone's OS ends a
-// backgrounded app often, so the order must still offer Pay after a relaunch.
-test("an unpaid CTX order still offers Continue to Pay after a relaunch on a phone", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
+/** Stores with every merchant on a phone, CTX already on and the one seller chosen, as after its switch in Settings;
+ * `signedIn`: with a CTX account too. */
+async function ctxStores(page: Page, { signedIn = false, os = "ios" }: { signedIn?: boolean; os?: "ios" | "android" } = {}) {
+  await page.addInitScript(() => localStorage.setItem("dw.giftCards.decided.mainnet", "1"));
+  await openPhone(page, "funded", "light", "&network=mainnet&giftCards=on", os);
+  if (signedIn)
+    await page.evaluate(() => {
+      const saved = (window.__dwFixture!.world.ctxGiftCards ??= { account: { kind: "signedOut" }, pendingEmail: null, orders: [], nextOrderId: 1 });
+      saved.account = { kind: "signedIn", email: "ctx@example.invalid" };
+    });
   await fromMore(page, "explore-spend");
   await page.getByTestId("explore-scope-all").tap();
-  await openGiftOnPhone(page, "hudson market");
-  await page.getByRole("button", { name: "$25" }).tap();
-  await page.getByTestId("gift-quote-submit").tap();
+}
+
+/** Relaunches the app and opens My gift cards, Stores without the walk through More a second time. */
+async function relaunchToMyCards(page: Page) {
+  await Promise.all([page.waitForEvent("load"), page.evaluate(() => window.__dwFixture!.relaunch())]);
+  await page.locator('[data-testid="compact-topbar"]').waitFor();
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "navigate", route: "explore" }));
+  await page.getByTestId("explore-my-cards").tap();
+}
+
+/** A purchase asked for while signed out of CTX: signs in on the way and asks again. */
+async function signInToCtx(page: Page) {
   await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
   await page.getByRole("button", { name: "Send login code" }).tap();
   await page.getByLabel("Verification code", { exact: true }).fill("123456");
   await page.getByRole("button", { name: "Verify" }).tap();
   await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").tap();
+}
+
+// An unpaid CTX order reached the pay step only while the app stayed open; a phone's OS ends a
+// backgrounded app often, so the order must still offer Pay after a relaunch.
+test("an unpaid CTX order still offers Continue to Pay after a relaunch on a phone", async ({ page }) => {
+  await ctxStores(page, { signedIn: true });
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
 
-  await page.evaluate(() => window.__dwFixture!.relaunch());
-  await page.locator('[data-testid="compact-topbar"]').waitFor();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-my-cards").tap();
+  await relaunchToMyCards(page);
   await page.getByTestId("gift-order-ctx-order-1").tap();
   await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
   await expect(page.getByTestId("ctx-invoice-unverifiable")).toHaveCount(0);
 });
 
-/** Orders $25 at Hudson Market from CTX on a phone, CTX asking to be paid through a payment request
- * and answering the payment with `ack`; through Send on the confirm sheet. */
-async function payCtxRequestOnPhone(page: Page, ack: "acknowledged" | "notYetAcknowledged") {
+// The other tests of CTX here open with it on, most that buy with an account too; this one gets there as a user does.
+test("CTX turned on in Settings and signed in to on the way takes an order on a phone", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet");
   await fromMore(page, "settings-advanced");
   await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
   await page.getByRole("button", { name: "Back" }).tap();
   await fromMore(page, "explore-spend");
-  await page.evaluate((a) => (window.__dwFixture!.world.ctxPaymentRequest = a), ack);
   await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "hudson market");
   await page.getByRole("button", { name: "$25" }).tap();
   await page.getByTestId("gift-quote-submit").tap();
-  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
-  await page.getByRole("button", { name: "Send login code" }).tap();
-  await page.getByLabel("Verification code", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Verify" }).tap();
-  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
+  await signInToCtx(page);
+  await expect(page.getByRole("button", { name: "Continue to Pay" })).toBeVisible();
+});
+
+/** Orders $25 at Hudson Market from CTX on a phone, CTX asking to be paid through a payment request
+ * and answering the payment with `ack`; through Send on the confirm sheet. */
+async function payCtxRequestOnPhone(page: Page, ack: "acknowledged" | "notYetAcknowledged") {
+  await ctxStores(page, { signedIn: true });
+  await page.evaluate((a) => (window.__dwFixture!.world.ctxPaymentRequest = a), ack);
+  await openGiftOnPhone(page, "hudson market");
+  await page.getByRole("button", { name: "$25" }).tap();
   await page.getByTestId("gift-quote-submit").tap();
   const checkout = page.getByTestId("ctx-request-checkout");
   await expect(checkout).toContainText("0.12345678");
@@ -90,10 +112,7 @@ test("a sent CTX order CTX was not told of yet moves on from My gift cards on a 
   await page.clock.runFor(31_000);
   await expect(page.getByTestId("gift-order-pane")).toContainText("Payment submitted");
   await page.evaluate(() => (window.__dwFixture!.world.ctxRetryAcknowledges = true));
-  await page.evaluate(() => window.__dwFixture!.relaunch());
-  await page.locator('[data-testid="compact-topbar"]').waitFor();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-my-cards").tap();
+  await relaunchToMyCards(page);
   const row = page.getByTestId("gift-order-ctx-order-1");
   await expect(row).not.toContainText("Awaiting payment");
   await expect(async () => {
@@ -106,12 +125,7 @@ test("a sent CTX order CTX was not told of yet moves on from My gift cards on a 
 // A star on a Stores row and on the merchant's purchase is one favorite: it leads the list, stays
 // after a relaunch of the screen, and the row keeps its size whichever way the star is.
 test("a favorite store leads Stores on a phone, starred from its row or its purchase", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-scope-all").tap();
+  await ctxStores(page);
   const row = page.locator('[data-testid="explore-merchant-row"][data-gift-key="hudson market"]');
   await expect(row).toBeVisible();
   const before = (await row.boundingBox())!;
@@ -137,12 +151,7 @@ test("a favorite store leads Stores on a phone, starred from its row or its purc
 
 test("a purchase page dismisses with a downward swipe from the top", async ({ page }) => {
   test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
-  await openPhone(page, "funded", "light", "&network=mainnet", "android");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-scope-all").tap();
+  await ctxStores(page, { os: "android" });
   await openGiftOnPhone(page, "hudson market");
 
   const pane = page.getByTestId("gift-purchase-pane");
@@ -167,12 +176,7 @@ test("a purchase page dismisses with a downward swipe from the top", async ({ pa
 
 test("a purchase page keeps its content scroll when swiped down below the top", async ({ page }) => {
   test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
-  await openPhone(page, "funded", "light", "&network=mainnet", "android");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-scope-all").tap();
+  await ctxStores(page, { os: "android" });
   await openGiftOnPhone(page, "hudson market");
 
   const pane = page.getByTestId("gift-purchase-pane");
@@ -210,12 +214,7 @@ test("a purchase page keeps its content scroll when swiped down below the top", 
 
 test("the purchase quote bar stays pinned while the pane follows a drag", async ({ page }) => {
   test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
-  await openPhone(page, "funded", "light", "&network=mainnet", "android");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-scope-all").tap();
+  await ctxStores(page, { os: "android" });
   await openGiftOnPhone(page, "hudson market");
   await page.locator("main.page").evaluate((el) => { el.scrollTop = 0; });
 
@@ -260,12 +259,7 @@ test("the purchase quote bar stays pinned while the pane follows a drag", async 
 
 test("purchase controls keep their own downward touch gestures", async ({ page }) => {
   test.skip(test.info().project.name === "iphone-webkit", "no Touch constructor in desktop WebKit");
-  await openPhone(page, "funded", "light", "&network=mainnet", "android");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
-  await page.getByTestId("explore-scope-all").tap();
+  await ctxStores(page, { os: "android" });
   await openGiftOnPhone(page, "hudson market");
   const pane = page.getByTestId("gift-purchase-pane");
   await expect(page.getByTestId("gift-custom-input")).toBeVisible();
@@ -301,16 +295,9 @@ test("purchase controls keep their own downward touch gestures", async ({ page }
   await expect(pane).toHaveCount(1);
 });
 
-// A wallet with only a Shielded balance buys a card as any other (e2e/gift-shielded.spec.ts has the
-// cases): on a phone the purchase says no shortfall, the review is the ordinary one and one Send pays.
-// While the Dash moves underneath, the review stays as any send in progress (nothing in it moves), and
-// its status says the send takes longer. No sheet of a move shows.
-test("a Shielded-only wallet buys a CTX card on a phone through the ordinary review, with one Send", async ({ page }) => {
-  await openPhone(page, "funded", "light", "&network=mainnet");
-  await fromMore(page, "settings-advanced");
-  await page.getByRole("switch", { name: "CTX", exact: true }).check({ timeout: 3000 });
-  await page.getByRole("button", { name: "Back" }).tap();
-  await fromMore(page, "explore-spend");
+/** Asks for a $25 card at Hudson Market with all Dash in Shielded; the purchase finds no shortfall. */
+async function quoteFromShielded(page: Page, signedIn: boolean) {
+  await ctxStores(page, { signedIn });
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
@@ -321,18 +308,27 @@ test("a Shielded-only wallet buys a CTX card on a phone through the ordinary rev
     f.emit({ kind: "rates" });
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   });
-  await page.getByTestId("explore-scope-all").tap();
   await openGiftOnPhone(page, "hudson market");
   await page.getByRole("button", { name: "$25" }).tap();
   await expect(page.getByTestId("gift-summary")).toBeVisible();
   await expect(page.getByTestId("gift-insufficient")).toHaveCount(0);
   await page.getByTestId("gift-quote-submit").tap();
-  await page.getByTestId("ctx-account-panel").getByLabel("Email", { exact: true }).fill("ctx@example.invalid");
-  await page.getByRole("button", { name: "Send login code" }).tap();
-  await page.getByLabel("Verification code", { exact: true }).fill("123456");
-  await page.getByRole("button", { name: "Verify" }).tap();
-  await expect(page.getByTestId("ctx-account-panel")).toHaveCount(0);
-  await page.getByTestId("gift-quote-submit").tap();
+}
+
+test("a Shielded-only wallet signed out of CTX is shown no shortfall, and signs in on the way to its order on a phone", async ({ page }) => {
+  await quoteFromShielded(page, false);
+  await signInToCtx(page);
+  const checkout = page.getByTestId("ctx-request-checkout");
+  await expect(checkout).toContainText("0.12345678");
+  await expect(checkout.locator(".form-problem")).toHaveCount(0);
+});
+
+// A wallet with only a Shielded balance buys a card as any other (e2e/gift-shielded.spec.ts has the
+// cases): on a phone the purchase says no shortfall, the review is the ordinary one and one Send pays.
+// While the Dash moves underneath, the review stays as any send in progress (nothing in it moves), and
+// its status says the send takes longer. No sheet of a move shows.
+test("a Shielded-only wallet buys a CTX card on a phone through the ordinary review, with one Send", async ({ page }) => {
+  await quoteFromShielded(page, true);
   const checkout = page.getByTestId("ctx-request-checkout");
   await expect(checkout).toContainText("0.12345678");
   await expect(checkout.locator(".form-problem")).toHaveCount(0);
@@ -374,4 +370,43 @@ test("a Shielded-only wallet buys a CTX card on a phone through the ordinary rev
   await expect(page.getByTestId("gift-fulfilling")).toBeVisible({ timeout: 15_000 });
   expect((await calls()).filter((c) => c === "ctx_gift_card_request_broadcast")).toHaveLength(1);
   expect(await page.evaluate(() => window.__dwFixture!.world.ctxGiftCards!.orders[0].status)).toBe("paid");
+});
+
+test("a CardsRelay card Shielded can pay whole is paid on a phone by one Shielded send, through the ordinary review", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=testnet");
+  await fromMore(page, "settings-advanced");
+  await page.getByRole("switch", { name: "CardsRelay", exact: true }).check({ timeout: 3000 });
+  await page.getByRole("button", { name: "Back" }).tap();
+  await fromMore(page, "explore-spend");
+  await page.evaluate(() => {
+    const f = window.__dwFixture!;
+    const w = f.world.wallets[0];
+    w.coins = w.coins.map((c) => ({ ...c, spendable: false }));
+    f.world.rates.settings = { enabled: true, currency: "USD", disclosed: true };
+    f.world.rates.cached = [{ code: "USD", price: "200", rateAt: Math.floor(Date.now() / 1000), source: "ctx" }];
+    f.emit({ kind: "rates" });
+    f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
+  });
+  await page.getByTestId("explore-scope-all").tap();
+  await openGiftOnPhone(page, "fixture barcode");
+  await page.getByRole("button", { name: "$25" }).tap();
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByTestId("cardsrelay-account-panel").getByLabel("Email", { exact: true }).fill("buyer@example.invalid");
+  await page.getByRole("button", { name: "Send login code" }).tap();
+  await page.getByLabel("Verification code", { exact: true }).fill("123456");
+  await page.getByRole("button", { name: "Verify" }).tap();
+  await expect(page.getByTestId("cardsrelay-account-panel")).toHaveCount(0);
+  await page.getByTestId("gift-quote-submit").tap();
+  await page.getByRole("button", { name: "Continue to Pay" }).tap();
+  await expect(page.getByTestId("pay-confirm-address")).toContainText("tdash1z");
+  // Details holds the fee target and the coins, and this payment has neither.
+  await expect(page.getByTestId("pay-confirm-details")).toHaveCount(0);
+  const pass = page.getByTestId("pay-confirm-passphrase");
+  if (await pass.isVisible()) await pass.fill("demo");
+  await page.getByTestId("pay-confirm-send").tap();
+  await expect(page.getByText("TEST-6A3A-36D8-F87E")).toBeVisible({ timeout: 15_000 });
+  const calls = await page.evaluate(() => window.__dwFixture!.calls);
+  expect(calls.filter((c) => c === "cardsrelay_gift_card_pay_shielded")).toHaveLength(1);
+  expect(calls).not.toContain("unshield_to_core");
+  expect(calls).not.toContain("cardsrelay_gift_card_broadcast");
 });

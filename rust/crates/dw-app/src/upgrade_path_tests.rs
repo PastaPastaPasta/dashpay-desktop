@@ -1478,10 +1478,11 @@ fn spend_every_recorded_coin(
             "draft_set_recipients",
             json!({ "draft": draft, "recipients": [{ "address": to, "amount": total, "subtractFeeFromAmount": true, "label": null, "message": null }] }),
         );
+        let review = ok("draft_estimate", json!({ "draft": draft }));
         let grant = ok(
             "authorize",
             json!({
-                "purpose": { "kind": "payment", "maxDuffs": total, "to": { "kind": "draft", "draft": draft } },
+                "purpose": { "kind": "payment", "maxDuffs": total, "to": { "kind": "draft", "draft": draft, "receivedDuffs": review["totalSent"] } },
                 "walletId": wallet_id,
                 "credential": { "kind": "passphrase", "passphrase": passphrase },
             }),

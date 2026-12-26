@@ -282,6 +282,13 @@ impl RegistrationLib for Hooked {
             .await
     }
 
+    async fn name_lookup(
+        &self,
+        check: &crate::platform::names::UsernameCheck,
+    ) -> Result<crate::platform::names::Lookup, PlatformError> {
+        self.fake.name_lookup(check).await
+    }
+
     async fn name_credits(&self, label: &str) -> Result<u64, NameError> {
         self.fake.name_credits(label).await
     }
@@ -1109,7 +1116,7 @@ fn finish_over(f: &Fixture, lib: &impl RegistrationLib) -> registration::FinishR
 }
 
 /// A registration lock of account 0 at `index`.
-fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> LockInfo {
+pub(super) fn registration_lock(outpoint: OutPoint, index: u32, status: LockStatus) -> LockInfo {
     LockInfo {
         outpoint,
         registration: true,

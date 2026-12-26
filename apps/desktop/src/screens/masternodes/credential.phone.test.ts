@@ -69,6 +69,8 @@ describe("masternode credential on a phone", () => {
   afterEach(async () => {
     await act(async () => root.unmount());
     client.clear();
+    // A query's last answer is told in a timer, also after the page is gone, and React then reads `window`.
+    await new Promise((done) => setTimeout(done));
     vi.unstubAllGlobals();
     installDeviceBridge({ info: desktop });
   });

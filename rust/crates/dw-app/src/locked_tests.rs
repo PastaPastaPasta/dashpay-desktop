@@ -55,7 +55,14 @@ fn the_list_names_each_command_once() {
             assert!(seen.insert(*name), "{name} is listed twice");
         }
     }
-    for read in ["list_wallets", "balance", "history_page", "console_execute"] {
+    for read in [
+        "list_wallets",
+        "balance",
+        "history_page",
+        "console_execute",
+        "backups",
+        "share_backup",
+    ] {
         assert!(!locked::allowed(read), "{read}");
     }
 }

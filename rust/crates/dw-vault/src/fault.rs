@@ -1,7 +1,7 @@
 //! Debug builds with `fault-inject` (and this crate's tests): one-shot
-//! failures of a vault write, armed for one vault directory, after the new
-//! file was renamed into place. The write then fails although the new file
-//! is on disk, so a caller can't tell what the vault holds (MG-03 D31).
+//! failures of a vault write, armed for one vault directory. After some of
+//! them the new file is on disk although the write failed, so a caller can't
+//! tell what the vault holds (MG-03 D31).
 
 use std::path::{Path, PathBuf};
 use std::sync::Mutex;
@@ -16,6 +16,9 @@ pub enum Fault {
     /// The directory's fsync after a wipe moved everything aside, before anything
     /// is deleted.
     WipeSync,
+    /// The new file's move into place, as when another program keeps the old one open:
+    /// the vault file stays as it was.
+    Move,
     /// The directory's fsync after the rename (the file is on disk, the
     /// vault's memory still has the old one).
     DirSync,

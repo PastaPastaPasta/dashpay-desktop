@@ -25,6 +25,7 @@ import { isChangingUsernameInRequests } from "./username";
 import { catchUpArrival, keepsSettled } from "../components/emptyStates";
 import { resetUnderway } from "../tools/repair";
 import { useServiceAgreed } from "../services/agreed";
+import { device } from "../app/device";
 
 /** A history query without its paging fields. */
 export type HistoryFilter = Omit<HistoryRequest, "cursor" | "limit">;
@@ -62,6 +63,7 @@ export const keys = {
   /** A lock's drain in progress, set by the event bridge (no engine query). */
   lockDrain: ["lockDrain"] as const,
   wallets: ["wallets"] as const,
+  walletLoadStates: ["wallets", "loadStates"] as const,
   balance: (walletId: string) => ["balance", walletId] as const,
   // Under "dashpay" like the Platform keys: `platform{domain:"shielded"}` re-reads them all.
   shieldedStatus: (walletId: string) => ["dashpay", "shielded", "status", walletId] as const,
@@ -85,6 +87,7 @@ export const keys = {
   platformFundQuote: (walletId: string, amount: FundAmount) => ["platformFundQuote", walletId, amount] as const,
   // Under "dashpay" so the settle invalidation (events.ts) re-reads the unfinished locks.
   pendingPlatformFunds: (walletId: string) => ["dashpay", "pendingPlatformFunds", walletId] as const,
+  paymentSync: ["paymentSync"] as const,
   // Under "dashpay": a Platform or Shielded event re-reads the routes, whose step 1 they settle.
   sendRoutes: (walletId: string) => ["dashpay", "sendRoutes", walletId] as const,
   sendRoutesAll: ["dashpay", "sendRoutes"] as const,
@@ -126,6 +129,7 @@ export const keys = {
   // Settings (U-04). Automatic backups and the policy share a prefix: a policy change trims them.
   backupsAll: ["backups"] as const,
   automaticBackups: ["backups", "automatic"] as const,
+  backups: ["backups", "all"] as const,
   automaticBackupFailures: ["backups", "failures"] as const,
   backupPolicy: ["backups", "policy"] as const,
   backupDirectory: ["backups", "directory"] as const,
@@ -466,6 +470,23 @@ export function useSendRoutes(walletId: string, watchMs?: number) {
     retry: false,
     // Moving, or open with step 2 armed: the engine's automatic step 2 sends no event of its own.
     refetchInterval: (q) => watchMs ?? (q.state.data?.some((r) => r.state.kind === "moving" || (r.state.kind === "ready" && r.auto.kind === "armed")) ? SEND_ROUTE_POLL_MS : false),
+  });
+}
+
+/** How often a view that waits for the sync asks whether a payment can start. */
+export const PAYMENT_SYNC_POLL_MS = 1_000;
+
+/** Whether a payment that waits for Dash on its way can start, read while `active`: its changes come with no event. */
+export function usePaymentSync(active: boolean) {
+  const b = useBackend();
+  return useQuery({
+    queryKey: keys.paymentSync,
+    enabled: active && b.paymentSync !== undefined,
+    queryFn: () => b.paymentSync!(),
+    retry: false,
+    staleTime: 0,
+    gcTime: 0,
+    refetchInterval: PAYMENT_SYNC_POLL_MS,
   });
 }
 
@@ -1248,11 +1269,11 @@ export function useWalletDashPayInfoMap(walletIds: readonly string[]): ReadonlyM
 }
 
 // Settings (U-04): read when the tab shows, kept until the change that moves them.
-export function useAutomaticBackups() {
+export function useAutomaticBackups(enabled = true) {
   const b = useBackend();
   // The engine writes an automatic backup on its own after an import or a restore and says nothing
   // when it is done, so the list is read again whenever the tab shows (D28).
-  return useQuery({ queryKey: keys.automaticBackups, queryFn: () => b.automaticBackups(null), refetchOnMount: "always" });
+  return useQuery({ queryKey: keys.automaticBackups, queryFn: () => b.automaticBackups(null), refetchOnMount: "always", enabled });
 }
 
 /** The automatic backups when they are known: `undefined` while they are first read and when the last read failed,
@@ -1260,6 +1281,27 @@ export function useAutomaticBackups() {
 export function useKnownBackups() {
   const { data, isError } = useAutomaticBackups();
   return isError ? undefined : data;
+}
+
+/** Every backup in the app's own folder, the user's among them (`automatic`). */
+export const backupsQuery = (b: Backend) => ({ queryKey: keys.backups, queryFn: () => b.backups() });
+
+export function useBackups(enabled = true) {
+  return useQuery({ ...backupsQuery(useBackend()), refetchOnMount: "always", enabled });
+}
+
+/** The backups that stay when a wallet goes, where they are known (`useKnownBackups`): a phone keeps all of them in
+ * the app; on a computer the lines speak of the automatic ones. */
+export function useStayingBackups() {
+  const automatic = useKnownBackups();
+  const { data, isError } = useBackups(device.info.mobile);
+  return device.info.mobile ? (isError ? undefined : data) : automatic;
+}
+
+/** The wallets this network has, closed ones too. */
+export function useWalletLoadStates() {
+  const b = useBackend();
+  return useQuery({ queryKey: keys.walletLoadStates, queryFn: () => b.walletLoadStates() });
 }
 
 export function useAutomaticBackupFailures() {
