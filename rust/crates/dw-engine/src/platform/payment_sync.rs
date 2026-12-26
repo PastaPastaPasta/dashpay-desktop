@@ -255,7 +255,8 @@ impl NetworkSession {
     /// A move of `wallet` for `purpose` went out: its payment's time begins now.
     pub(crate) fn payment_moved(&self, wallet: WalletId, purpose: MovePurpose) {
         if purpose == MovePurpose::Payment {
-            for wait in waits(self).iter_mut().filter(|w| w.wallet == wallet) {
+            // The latest of the wallet's: it said so right before this move.
+            if let Some(wait) = waits(self).iter_mut().rfind(|w| w.wallet == wallet) {
                 (wait.since, wait.at) = (Instant::now(), SystemTime::now());
             }
         }

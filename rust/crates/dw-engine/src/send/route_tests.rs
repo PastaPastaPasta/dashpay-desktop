@@ -2567,10 +2567,10 @@ fn a_hold_waits_for_a_payment_until_it_is_sent_or_given_up() {
     assert!(f.hold(), "the page is gone");
 }
 
-/// Ten minutes at most, by the clock that goes on while a phone sleeps, and by the
+/// Eleven minutes at most, by the clock that goes on while a phone sleeps, and by the
 /// one nobody sets back.
 #[test]
-fn a_payment_keeps_a_sync_on_for_ten_minutes_at_most() {
+fn a_payment_keeps_a_sync_on_for_eleven_minutes_at_most() {
     let f = fixture(false);
     f.syncs();
     let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
@@ -2785,7 +2785,7 @@ fn a_two_step_payment_waits_until_its_second_step_is_sent_or_needs_the_user() {
     assert!(f.hold(), "the user has to approve it again");
 }
 
-/// The second step is on its way to the network as the phone locks, or as the ten
+/// The second step is on its way to the network as the phone locks, or as the eleven
 /// minutes are over: the sync runs on until that has answered.
 #[test]
 fn a_payment_being_sent_keeps_the_sync_on_through_a_lock_and_past_its_time() {
