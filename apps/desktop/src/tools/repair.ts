@@ -319,7 +319,8 @@ type Api = Pick<
   | "stuckShieldFundings"
   | "listWallets"
 > &
-  DownloadApi;
+  DownloadApi &
+  Partial<Pick<Backend, "historyGap">>;
 
 export class RepairModel extends Model {
   state: RepairState = { kind: "idle" };
@@ -395,10 +396,20 @@ export class RepairModel extends Model {
     this.changed();
   }
 
+  /** The first block of the stored chain, as the wallets say: it begins with the earliest of them, or later where
+   * one was added to it since. */
+  async #storedFrom(): Promise<number> {
+    const [wallets, gap] = await Promise.all([this.api.listWallets().catch(() => []), this.api.historyGap?.().catch(() => null)]);
+    return gap?.startHeight ?? Math.min(...wallets.map((w) => w.birthHeight ?? 0));
+  }
+
   async rescan(from: RescanStart) {
     if (this.busy) return;
     await this.#run(async () => {
-      await this.api.rescan(from);
+      // Blocks that are stored are only looked through again.
+      const answer = from.kind === "walletBirth" ? null : await askDownload(this.api, from.kind === "height" ? from.height : 0, await this.#storedFrom());
+      if (answer === "closed") return { kind: "idle" };
+      await this.api.rescan(from, answer);
       resetSyncProgress(this.api);
       return { kind: "idle" };
     });

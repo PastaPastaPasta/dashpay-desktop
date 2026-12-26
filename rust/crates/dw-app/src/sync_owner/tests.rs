@@ -610,6 +610,75 @@ async fn an_answer_given_for_a_reset_counts_from_the_reset_on() {
     assert_eq!(kept(), Some(Answer::settled(Choice::Wait, None)));
 }
 
+/// A rescan needs the sync on: "wait" stops it only once that has begun.
+#[tokio::test(start_paused = true)]
+async fn what_waits_for_wifi_begins_before_the_sync_stops() {
+    let (rig, chain) = syncing(false).await;
+    let work = async {
+        rig.rest().await;
+        assert!(chain.on(), "stopped before it began");
+        Ok(())
+    };
+    let wait = Some(Choice::Wait);
+    rig.owner.downloading(wait, false, work).await.unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"]);
+    assert!(rig.owner.shown().waits);
+    // One that did not begin is not waited for.
+    rig.owner.answer(NET, Choice::Now, None).unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["start"]);
+    let fails = async { Err(err()) };
+    let failed = rig.owner.downloading(wait, false, fails).await;
+    failed.unwrap_err();
+    rig.rest().await;
+    assert!(chain.on() && !rig.owner.shown().waits);
+}
+
+/// A list of wallets that can't be read says nothing new: with none seen yet the
+/// phone waits, and one with a wallet syncs on.
+#[tokio::test(start_paused = true)]
+async fn an_unreadable_list_of_wallets_changes_nothing() {
+    let rig = Rig::phone();
+    rig.charged();
+    rig.owner.ask(NET);
+    let chain = fake(NET, &["a"]);
+    Fake::see(&chain, |s| s.wallets = None);
+    rig.open(&chain);
+    rig.rest().await;
+    assert_eq!(chain.calls(), Vec::<&str>::new());
+    Fake::see(&chain, |s| s.wallets = Some(ids(&["a"])));
+    rig.owner.wake();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["start"]);
+    Fake::see(&chain, |s| s.wallets = None);
+    for _ in 0..4 {
+        rig.charged();
+        rig.owner.wake();
+        rig.rest().await;
+    }
+    assert!(chain.on());
+    assert_eq!(chain.calls(), Vec::<&str>::new());
+}
+
+/// Keys for a wallet that is there have it scanned again: the answer stays.
+#[tokio::test(start_paused = true)]
+async fn an_import_that_adds_no_wallet_keeps_its_answer() {
+    let (rig, chain) = syncing(false).await;
+    let number = (rig.owner)
+        .answer(NET, Choice::Wait, Some(ids(&["a"])))
+        .unwrap();
+    rig.rest().await;
+    rig.owner.import_ended(NET, number, false).unwrap();
+    rig.rest().await;
+    assert_eq!(chain.calls(), ["stop"]);
+    assert!(rig.owner.shown().waits);
+    assert_eq!(
+        rig.owner.answers.read(NET),
+        Some(Answer::settled(Choice::Wait, None))
+    );
+}
+
 #[tokio::test(start_paused = true)]
 async fn an_answer_given_for_a_reset_that_fails_is_taken_back() {
     let (rig, chain) = syncing(false).await;

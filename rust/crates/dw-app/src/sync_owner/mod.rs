@@ -141,7 +141,8 @@ impl Wanted {
         };
         Some(Facts {
             asked: self.asked,
-            has_wallet: seen.wallets.as_ref().is_none_or(|w| !w.is_empty()),
+            // A list that can't be read says no more than the last one did.
+            has_wallet: (seen.wallets.as_ref()).map_or(!self.empty, |w| !w.is_empty()),
             answer: self.answer.as_ref().map(|a| a.choice),
             answered: self.meant,
             connection,
@@ -314,6 +315,7 @@ impl SyncOwner {
             phone,
             wanted: Mutex::new(Wanted {
                 charged_looks,
+                empty: true,
                 ..Wanted::default()
             }),
             answers: Answers::new(root),
@@ -428,9 +430,11 @@ impl SyncOwner {
         number: u64,
         failed: bool,
     ) -> std::io::Result<()> {
+        let seen = (self.current)().and_then(|chain| chain.see());
+        let stored = (seen.filter(|s| s.network == network)).and_then(|s| s.wallets);
         self.settle(network, |w| {
             let answer = w.answer.clone().filter(|_| w.answered == number)?;
-            Some(answer.after_import(failed))
+            Some(answer.after_import(failed, stored.as_deref()))
         })
     }
 
@@ -684,7 +688,10 @@ impl SyncOwner {
         }
         let facts = seen.and_then(|s| w.facts(s, self.phone));
         w.empty = facts.is_none_or(|f| !f.has_wallet);
-        let act = facts.and_then(|f| f.act());
+        // What an answer was given for begins first: a rescan needs the sync on.
+        let begins = w.holds > w.resets;
+        let act = (facts.and_then(|f| f.act()))
+            .filter(|act| !begins || !matches!(act, Act::Hold | Act::HoldLater));
         // "Wait" is followed once the sync is off; one that runs on may do so on
         // a look at the connection from before the answer ([`Self::looked`]).
         let followed = |f: Facts| act.is_none() && f.on == (f.answer == Some(Choice::Now));

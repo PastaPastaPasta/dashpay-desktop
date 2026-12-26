@@ -1123,6 +1123,27 @@ describe("a restore's large download", () => {
     expect(wait.mock.calls).toEqual([["wait", true]]);
   });
 
+  it("waits unasked if Wi-Fi goes while the PIN is chosen, and only then", async () => {
+    for (const [after, day] of [[true, ""], [null, ""], [false, ""], [true, "2026-12-01"]] as const) {
+      const world = new FakeWorld();
+      const wait = vi.fn(async () => 7);
+      let metered: boolean | null = false;
+      const model = new OnboardingModel(Object.assign(world, { answerWifi: wait }), "mainnet", { random: seeded(42n), now: () => new Date("2026-12-21T00:00:00Z"), metered: async () => metered });
+      model.phone = true;
+      await typed(model);
+      if (day) {
+        model.setScanDate(day);
+        model.setScanStart("date");
+      }
+      await model.finishRestore();
+      expect([model.download, model.step]).toEqual([null, "choosePassphrase"]);
+      metered = after;
+      expect(await model.submitPassphrase("vault pass", "vault pass")).toBe(true);
+      expect(model.step).toBe("done");
+      expect(wait.mock.calls, `${after} ${day}`).toEqual(after !== false && !day ? [["wait", true]] : []);
+    }
+  });
+
   it("asks nothing on a free connection, for a recent wallet, or on a network of little data", async () => {
     for (const [metered, network, day] of [[false, "mainnet", ""], [true, "mainnet", "2026-12-01"], [true, "regtest", ""]] as const) {
       const { wait, model } = phone(metered, network);

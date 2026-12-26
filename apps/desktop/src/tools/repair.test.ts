@@ -212,6 +212,22 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(api.setBirthHeight).toHaveBeenLastCalledWith(WALLET_A, 1000, "downloadNow");
     await model.setBirthHeight("2000001");
     expect(api.setBirthHeight, "a later start downloads nothing").toHaveBeenLastCalledWith(WALLET_A, 2_000_001, null);
+
+    // A rescan downloads only what is not stored: the blocks before the earliest wallet.
+    await answered(model.rescan({ kind: "genesis" }), null);
+    expect(api.rescan).not.toHaveBeenCalled();
+    await answered(model.rescan({ kind: "genesis" }), "wait");
+    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "genesis" }, "wait");
+    await model.cancelRescan();
+    for (const from of [{ kind: "walletBirth" }, { kind: "height", height: 2_000_000 }, { kind: "height", height: 1_900_000 }] as const) {
+      await model.rescan(from);
+      expect(api.rescan, "stored, or little").toHaveBeenLastCalledWith(from, null);
+      await model.cancelRescan();
+    }
+    // A wallet older than the stored chain: what comes before it isn't there either.
+    const gap = new RepairModel({ ...asks, historyGap: async () => ({ startHeight: 2_300_000, walletIds: [WALLET_A] }) } as never, grants, WALLET_A);
+    await answered(gap.rescan({ kind: "height", height: 2_000_000 }), "now");
+    expect(api.rescan).toHaveBeenLastCalledWith({ kind: "height", height: 2_000_000 }, "downloadNow");
   });
 
   it("a reset says the sync waits where a phone's download waits for Wi-Fi", async () => {
@@ -229,7 +245,7 @@ describe("Repair (QT-117, QT-148, IOS-034, IOS-113)", () => {
     expect(model.state).toEqual({ kind: "failed", text: RepairText.birthHeightInvalid });
     expect(api.rescan).not.toHaveBeenCalled();
     await model.rescanFrom(" 900000 ");
-    expect(api.rescan).toHaveBeenCalledExactlyOnceWith({ kind: "height", height: 900_000 });
+    expect(api.rescan).toHaveBeenCalledExactlyOnceWith({ kind: "height", height: 900_000 }, null);
   });
 
   it("IOS034_dropUnconfirmedCountsAndSchedulesRescan", async () => {

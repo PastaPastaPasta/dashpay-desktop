@@ -613,11 +613,20 @@ export class OnboardingModel extends Model {
     this.changed();
   }
 
+  /** Whether a large restore nobody was asked about would use a connection that may charge by now: Wi-Fi may go
+   * while the PIN is chosen. It then waits unasked, and Home offers the start. */
+  async #chargesByNow(): Promise<boolean> {
+    if ((this.flow !== "restore" && this.flow !== "file") || !this.#metered) return false;
+    const from = this.flow === "file" ? 0 : (this.options.birthHeight ?? 0);
+    return scanDownload(from, this.network, this.#now()) >= LARGE_DOWNLOAD && (await this.#metered()) !== false;
+  }
+
   /** Keeps the answer before the import begins: a download it holds back must not start on its own after a
    * restart. Its number, for `#importEnded`; `null` without an answer. */
   async #keepAnswer(): Promise<number | null> {
-    const answer = this.#downloadAnswer;
-    if (answer === null || !this.api.answerWifi) return null;
+    if (!this.api.answerWifi) return null;
+    const answer = this.#downloadAnswer ?? ((await this.#chargesByNow()) ? "wait" : null);
+    if (answer === null) return null;
     try {
       return await this.api.answerWifi(answer === "wait" ? "wait" : "downloadNow", true);
     } catch {

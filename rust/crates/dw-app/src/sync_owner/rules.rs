@@ -42,6 +42,12 @@ pub(crate) struct OpenImport {
     replaced: Option<Box<Answer>>,
 }
 
+impl OpenImport {
+    fn added(&self, stored: &[String]) -> bool {
+        stored.iter().any(|w| !self.wallets.contains(w))
+    }
+}
+
 /// How far the sync is, as far as an answer cares.
 #[derive(Debug, Clone, Copy)]
 pub(crate) struct Progress {
@@ -77,16 +83,20 @@ impl Answer {
         }
     }
 
-    /// The import succeeded, or, `failed`, ended without a wallet. One that
-    /// succeeded speaks for the wallets of the answer it replaced, too.
-    pub(crate) fn after_import(self, failed: bool) -> Option<Self> {
+    /// The import succeeded, with `stored` wallets since (`None`: they could not
+    /// be read), or, `failed`, ended without one. One that succeeded speaks for
+    /// the wallets of the answer it replaced, too, and one that added none for
+    /// all of them: keys for a wallet that was there have it scanned again.
+    pub(crate) fn after_import(self, failed: bool, stored: Option<&[String]>) -> Option<Self> {
         let Some(open) = self.import else {
             return Some(self);
         };
         if failed {
             return open.replaced.map(|replaced| *replaced);
         }
+        let added = stored.is_some_and(|w| open.added(w));
         let not_for = match open.replaced {
+            _ if !added => Vec::new(),
             Some(replaced) => replaced.not_for,
             None => open.wallets,
         };
@@ -98,16 +108,17 @@ impl Answer {
     }
 
     /// At the first look at the wallets after a launch (`None`: they could not
-    /// be read). An import that was open when the app ended has failed if it
-    /// added none.
+    /// be read). An import that was open when the app ended may have added keys
+    /// to a wallet that was there. If it added no wallet, "wait" stays, and
+    /// "now" goes: nobody can say that it was used.
     pub(crate) fn at_launch(self, stored: Option<&[String]>) -> Option<Self> {
         let Some(wallets) = stored else {
             return Some(self);
         };
         match &self.import {
             Some(open) => {
-                let added = wallets.iter().any(|w| !open.wallets.contains(w));
-                self.after_import(!added)?.still_needed(wallets)
+                let failed = !open.added(wallets) && self.choice == Choice::Now;
+                self.after_import(failed, stored)?.still_needed(wallets)
             }
             None => self.still_needed(wallets),
         }
@@ -413,30 +424,48 @@ mod tests {
     fn a_failed_import_gives_back_the_answer_before_it() {
         let earlier = Answer::settled(Choice::Wait, None);
         let now = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
-        assert_eq!(now.clone().after_import(true), Some(earlier.clone()));
-        assert_eq!(
-            now.clone().after_import(false),
-            Some(Answer::settled(Choice::Now, None))
-        );
+        let stored = wallets(&["a", "b"]);
+        let ended = |a: &Answer, failed| a.clone().after_import(failed, Some(&stored));
+        assert_eq!(ended(&now, true), Some(earlier.clone()));
+        assert_eq!(ended(&now, false), Some(Answer::settled(Choice::Now, None)));
         // Tried again after one that never ended.
         let again = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&now));
-        assert_eq!(again.after_import(true), Some(earlier));
+        assert_eq!(ended(&again, true), Some(earlier));
         let first = Answer::for_import(Choice::Wait, wallets(&[]), None);
-        assert_eq!(first.after_import(true), None);
+        assert_eq!(ended(&first, true), None);
+    }
+
+    /// Keys for a wallet that is there have it scanned again, and add none.
+    #[test]
+    fn an_import_into_a_wallet_that_is_there_speaks_for_all() {
+        let stored = wallets(&["a"]);
+        for choice in [Choice::Wait, Choice::Now] {
+            let open = Answer::for_import(choice, stored.clone(), None);
+            for seen in [Some(&stored[..]), None] {
+                let given = open.clone().after_import(false, seen).unwrap();
+                assert_eq!(given, Answer::settled(choice, None));
+                assert_eq!(given.clone().at_work(Some(&stored)), Some(given));
+            }
+        }
     }
 
     #[test]
     fn a_launch_settles_an_import_that_was_cut() {
-        let earlier = Answer::settled(Choice::Now, None);
-        let cut = Answer::for_import(Choice::Wait, wallets(&["a"]), Some(&earlier));
+        let earlier = Answer::settled(Choice::Wait, None);
+        let cut = Answer::for_import(Choice::Now, wallets(&["a"]), Some(&earlier));
         let at = |ids: &[&str]| cut.clone().at_launch(Some(&wallets(ids)));
         assert_eq!(at(&["a"]), Some(earlier));
-        let both = Answer::settled(Choice::Wait, None);
+        let both = Answer::settled(Choice::Now, None);
         assert_eq!(at(&["a", "b"]), Some(both.clone()));
         // It speaks for a too, whose own answer it took the place of.
         assert_eq!(both.clone().at_work(Some(&wallets(&["a"]))), Some(both));
         assert_eq!(at(&[]), None, "nothing to download for");
         assert_eq!(cut.clone().at_launch(None), Some(cut.clone()), "not known");
+        // It may have added keys to a: "wait" costs only a wait.
+        let wait = Answer::for_import(Choice::Wait, wallets(&["a"]), None);
+        let kept = wait.clone().at_launch(Some(&wallets(&["a"])));
+        assert_eq!(kept, Some(Answer::settled(Choice::Wait, None)));
+        assert_eq!(wait.at_launch(Some(&[])), None);
         // One given for a reset, or whose import succeeded, stays.
         let settled = Answer::settled(Choice::Wait, None);
         let same = settled.clone().at_launch(Some(&wallets(&["a"])));
@@ -451,7 +480,7 @@ mod tests {
             open.clone().at_work(Some(&wallets(&["a", "b"]))),
             Some(open.clone())
         );
-        let given = open.after_import(false).unwrap();
+        let given = (open.after_import(false, Some(&wallets(&["a", "b"])))).unwrap();
         for stored in [&["a", "b", "c"][..], &["a", "c"], &["b"]] {
             let same = given.clone().at_work(Some(&wallets(stored)));
             assert_eq!(same, Some(given.clone()), "{stored:?}");

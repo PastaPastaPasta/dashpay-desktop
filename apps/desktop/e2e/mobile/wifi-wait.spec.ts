@@ -117,6 +117,29 @@ test("a reset of the chain data on mobile data asks first, over its own question
   expect(await resets()).toBe(1);
 });
 
+test("a rescan from before the stored blocks asks on mobile data; one of what is stored doesn't", async ({ page }) => {
+  await openPhone(page, "funded", "light", "&network=mainnet&metered=1");
+  const from = () => page.evaluate(() => window.__dwFixture!.world.tools.rescan?.fromHeight ?? null);
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-from").tap();
+  await page.getByTestId("repair-from-genesis").tap();
+  await page.getByTestId("repair-rescan-start-button").tap();
+  await expect(page.getByTestId("restore-download-text")).toContainText("This may download up to 850 MB.");
+  await page.getByTestId("restore-download").locator(".sheet-close").tap();
+  await settle(page);
+  expect(await from()).toBeNull();
+  await page.getByTestId("repair-rescan-start-button").tap();
+  await page.getByTestId("restore-download-wait").tap();
+  await expect.poll(from).toBe(0);
+  expect(await page.evaluate(() => window.__dwFixture!.world.tools.wait?.waits)).toBe(true);
+
+  await openPhone(page, "funded", "light", "&network=mainnet&metered=1");
+  await fromMore(page, "tools-repair");
+  await page.getByTestId("repair-rescan-start-button").tap();
+  await expect.poll(from).toBe(1_200_000);
+  await expect(page.getByTestId("restore-download")).toHaveCount(0);
+});
+
 test("an import in Settings on mobile data asks before it begins", async ({ page }) => {
   await openPhone(page, "funded", "light", "&network=mainnet&metered=1&unlock=passphrase");
   await fromMore(page, "settings-backups");

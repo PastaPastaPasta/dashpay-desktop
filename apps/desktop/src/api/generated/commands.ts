@@ -1552,10 +1552,11 @@ export function rotatePeers(): Promise<null> {
 /**
  * Schedules a compact-filter rescan of every wallet of the network.
  * Returns once scheduled; progress arrives as `sync` events. The rewind
- * is not persisted: after a restart, call it again.
+ * is not persisted: after a restart, call it again. `answer`: to "Wait for
+ * Wi-Fi?", where it has older blocks downloaded.
  */
-export function rescan(from: RescanStart): Promise<null> {
-  return invoke<null>("rescan", { from });
+export function rescan(from: RescanStart, answer: WifiAnswer | null): Promise<null> {
+  return invoke<null>("rescan", { from, answer });
 }
 
 /**
@@ -5963,7 +5964,7 @@ export type CommandArgs = {
   sync_status: {  };
   peers: {  };
   rotate_peers: {  };
-  rescan: { from: RescanStart };
+  rescan: { from: RescanStart; answer: WifiAnswer | null };
   rescan_progress: {  };
   cancel_rescan: {  };
   node_info: {  };

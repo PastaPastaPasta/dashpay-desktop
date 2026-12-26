@@ -489,13 +489,15 @@ export function toolsHandlers(deps: ToolsDeps): Handlers {
       return null;
     },
     history_gap: (_, { world }) => world.tools.historyGap,
-    rescan: ({ from }, { world }) => {
+    rescan: ({ from, answer }, ctx) => {
+      const { world } = ctx;
       if (!world.sync.running) throw fail("spv_not_running", "SPV is not running");
       if (world.tools.rescan) throw fail("rescan_in_progress", "a rescan is running");
       const tip = world.sync.tipHeight ?? TIP;
       const height = from.kind === "genesis" ? 0 : from.kind === "height" ? from.height : Math.min(...world.wallets.map((w) => w.summary.birthHeight ?? 0));
       if (height > tip) throw fail("height_out_of_range", "height above the tip");
       startRescan(world, height);
+      if (answer) setWait(ctx, answer === "wait");
       return null;
     },
     // Each poll moves the rescan on by `rescanStep`; it ends at the tip.

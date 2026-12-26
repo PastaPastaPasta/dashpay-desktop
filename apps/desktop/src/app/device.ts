@@ -531,6 +531,8 @@ export async function installNativeDevice(inApp: boolean): Promise<void> {
     installDeviceBridge(nativeBridge(fromNative(await cmd.deviceInfo(), nav)));
   } catch (e) {
     console.warn("device_info failed; using the web view's facts", e);
+    // Nobody can say what a phone's connection costs then.
+    if (bridge.info.mobile) installDeviceBridge({ ...bridge, metered: async () => true });
   }
   window.addEventListener("dw-text-scale", (event) => setTextScale((event as CustomEvent<unknown>).detail));
 }

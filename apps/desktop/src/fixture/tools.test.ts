@@ -130,13 +130,13 @@ describe("fixture Peers and Repair", () => {
 
   it("rescans with progress until the tip, refuses a second one, and cancels", async () => {
     const tip = (await cmd.syncStatus()).tipHeight!;
-    expect(await code(cmd.rescan({ kind: "height", height: tip + 1 }))).toBe("height_out_of_range");
-    await cmd.rescan({ kind: "height", height: tip - 25_000 });
-    expect(await code(cmd.rescan({ kind: "genesis" }))).toBe("rescan_in_progress");
+    expect(await code(cmd.rescan({ kind: "height", height: tip + 1 }, null))).toBe("height_out_of_range");
+    await cmd.rescan({ kind: "height", height: tip - 25_000 }, null);
+    expect(await code(cmd.rescan({ kind: "genesis" }, null))).toBe("rescan_in_progress");
     const seen: number[] = [];
     for (let p = await cmd.rescanProgress(); p; p = await cmd.rescanProgress()) seen.push(p.currentHeight!);
     expect(seen).toEqual([tip - 25_000, tip - 15_000, tip - 5_000]);
-    await cmd.rescan({ kind: "walletBirth" });
+    await cmd.rescan({ kind: "walletBirth" }, null);
     expect(await cmd.cancelRescan()).toBe(true);
     expect(await cmd.rescanProgress()).toBeNull();
     expect(await cmd.cancelRescan()).toBe(false);

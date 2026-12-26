@@ -571,13 +571,15 @@ pub(crate) fn follow_sync(event: &crate::bridge::AppEvent) {
 }
 
 /// Looks at the connection while the sync's owner or the screen wants to know
-/// what it costs. A connection that can't be told may charge.
+/// what it costs. A connection that can't be told may charge. For the sync, in
+/// the background too: it goes on there where the phone lets the app run.
 async fn watch_connection(app: AppHandle<Wry>) {
     loop {
         let owner = (app.try_state::<AppState>()).map(|state| Arc::clone(&state.sync));
-        let wanted = keeper().wants() || owner.as_ref().is_some_and(|o| o.asks_connection());
-        if wanted && !in_background() {
-            let back = CAME_BACK.swap(false, Ordering::SeqCst);
+        let front = !in_background();
+        let screen = front && keeper().wants();
+        if screen || owner.as_ref().is_some_and(|o| o.asks_connection()) {
+            let back = front && CAME_BACK.swap(false, Ordering::SeqCst);
             let (mut free, mut stays_on) = look(app.clone()).await;
             if back && !free {
                 tokio::time::sleep(WAKES).await;
@@ -586,7 +588,9 @@ async fn watch_connection(app: AppHandle<Wry>) {
             if let Some(owner) = owner {
                 owner.looked(free, back);
             }
-            change_keeper(|keeper| keeper.allow(stays_on));
+            if front {
+                change_keeper(|keeper| keeper.allow(stays_on));
+            }
         }
         let _ = tokio::time::timeout(LOOK_EVERY, LOOK.notified()).await;
     }

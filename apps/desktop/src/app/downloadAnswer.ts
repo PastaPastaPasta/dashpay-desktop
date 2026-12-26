@@ -53,13 +53,15 @@ function ask(bytes: number): Promise<Download | null> {
 export type DownloadApi = Partial<Pick<Backend, "activeNetwork" | "answerWifi" | "wifiImportEnded" | "syncWait" | "now">>;
 
 /** Asks a phone before a download from block `height` on that is large, over a connection that may charge for it.
- * `null`: nothing to ask. Without a connection it waits unasked, as the next one may charge. */
-export async function askDownload(api: DownloadApi, height = 0): Promise<WifiAnswer | "closed" | null> {
+ * `null`: nothing to ask. Without a connection it waits unasked, as the next one may charge. `stored`: the block
+ * from which on they are there already. */
+export async function askDownload(api: DownloadApi, height = 0, stored?: number): Promise<WifiAnswer | "closed" | null> {
   if (!device.info.mobile || !api.answerWifi) return null;
   const [network, wait, metered] = await Promise.all([api.activeNetwork?.().catch(() => null), api.syncWait?.().catch(() => null), device.metered()]);
   // It waits already, for this download too.
   if (!network || wait?.waits || metered === false) return null;
-  const bytes = scanDownload(height, network.kind, api.now?.() ?? new Date());
+  const from = (block: number) => scanDownload(block, network.kind, api.now?.() ?? new Date());
+  const bytes = from(height) - (stored === undefined ? 0 : from(stored));
   if (bytes < LARGE_DOWNLOAD) return null;
   const answer = metered === null ? "wait" : await ask(bytes);
   return answer === null ? "closed" : answer === "wait" ? "wait" : "downloadNow";

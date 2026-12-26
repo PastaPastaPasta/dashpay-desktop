@@ -663,7 +663,7 @@ export interface Backend {
   peers(): Promise<PeerSummary[]>;
   /** Drops every connection and dials again. */
   rotatePeers(): Promise<null>;
-  rescan(from: RescanStart): Promise<null>;
+  rescan(from: RescanStart, answer: WifiAnswer | null): Promise<null>;
   rescanProgress(): Promise<RescanStatus | null>;
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
