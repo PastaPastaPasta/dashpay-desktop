@@ -223,9 +223,17 @@ function SellerText({ text, links }: { text: string; links: readonly string[] })
       <p className="sheet-text gift-redeem-instructions" dir="auto">
         {linkParts(text, links).map((part, i) =>
           part.link ? (
-            <button key={i} type="button" className="gift-text-link" data-testid="gift-text-link" onClick={() => giftCardOpenLink(part.text)}>
+            <span
+              key={i}
+              role="link"
+              tabIndex={0}
+              className="gift-text-link"
+              data-testid="gift-text-link"
+              onClick={() => giftCardOpenLink(part.text)}
+              onKeyDown={(e) => e.key === "Enter" && giftCardOpenLink(part.text)}
+            >
               <bdi dir="ltr">{part.text}</bdi>
-            </button>
+            </span>
           ) : (
             part.text
           ),

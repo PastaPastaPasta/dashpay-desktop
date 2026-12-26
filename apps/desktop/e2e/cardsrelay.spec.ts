@@ -136,13 +136,13 @@ test("a card's instructions and terms can be read before it is paid", async ({ p
   const opened = () => page.evaluate(() => window.__dwFixture!.calls.filter((c) => c === "gift_card_open_link").length);
   await openGift(page, "fixture premium");
   await page.getByTestId("gift-buy-terms").click();
-  await page.getByRole("button", { name: "https://www.fixture-premium.example/terms" }).click();
+  await page.getByRole("link", { name: "https://www.fixture-premium.example/terms" }).click();
   await expect.poll(opened).toBe(1);
   await expect(page.getByRole("alert")).toHaveCount(0);
   await page.keyboard.press("Escape");
   await openGift(page, "fixture groceries");
   await page.getByTestId("gift-buy-how").click();
-  await page.getByRole("button", { name: "www.fixture-groceries.example/help" }).click();
+  await page.getByRole("link", { name: "www.fixture-groceries.example/help" }).press("Enter");
   await expect.poll(opened).toBe(2);
   await page.keyboard.press("Escape");
   // A card without them shows no empty rows.

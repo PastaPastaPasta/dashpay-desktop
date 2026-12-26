@@ -4,7 +4,7 @@
 use std::collections::HashSet;
 use std::sync::Mutex;
 
-use dashcore::hashes::{Hash, sha256};
+use dashcore::hashes::sha256;
 use reqwest::Url;
 
 use super::claim_url;
@@ -40,25 +40,51 @@ fn strip_prefix_ci<'a>(text: &'a str, prefix: &str) -> Option<&'a str> {
     head.eq_ignore_ascii_case(prefix).then(|| &text[prefix.len()..])
 }
 
-/// `https://…`, `http://…` or `www.…` as the HTTPS page it names.
+/// The longest address shown as a link; it also bounds the work on one start.
+const MAX_LINK: usize = 2_048;
+
+fn has_scheme(text: &str) -> bool {
+    strip_prefix_ci(text, "https://").or_else(|| strip_prefix_ci(text, "http://")).is_some()
+}
+
+/// Whether `text` starts with a domain and a path: `example.com/terms`. A
+/// domain alone is a word too often ("e.g.", "Inc.and").
+fn has_domain_and_path(text: &str) -> bool {
+    let domain = |c: char| c.is_ascii_alphanumeric() || c == '.' || c == '-';
+    let Some((host, path)) = text.split_once(|c| !domain(c)).map(|(host, _)| (host, &text[host.len()..])) else {
+        return false;
+    };
+    let top = host.rsplit_once('.').map_or("", |(_, top)| top);
+    top.len() >= 2
+        && top.bytes().all(|b| b.is_ascii_alphabetic())
+        && host.split('.').all(|label| !label.is_empty())
+        && path.strip_prefix('/').is_some_and(|rest| rest.starts_with(|c: char| c.is_ascii_alphanumeric()))
+}
+
+/// An address as a seller writes one, with or without its scheme, as the
+/// HTTPS page it names.
 fn page_url(link: &str) -> Option<Url> {
-    let rest = strip_prefix_ci(link, "https://")
-        .or_else(|| strip_prefix_ci(link, "http://"))
-        .or_else(|| strip_prefix_ci(link, "www.").map(|_| link))?;
+    let rest = strip_prefix_ci(link, "https://").or_else(|| strip_prefix_ci(link, "http://")).unwrap_or(link);
     claim_url(&format!("https://{rest}"))
 }
 
 /// The address `text` starts with, without the punctuation that ends a
 /// sentence or closes a bracket around it.
 fn link_at(text: &str) -> Option<&str> {
-    let end = text
-        .find(|c: char| !c.is_ascii_graphic() || matches!(c, '<' | '>' | '"'))
-        .unwrap_or(text.len());
-    let mut link = &text[..end];
+    let head = &text[..text.bytes().take(MAX_LINK).take_while(u8::is_ascii_graphic).count()];
+    if !has_scheme(head) && strip_prefix_ci(head, "www.").is_none() && !has_domain_and_path(head) {
+        return None;
+    }
+    let mut link = &head[..head.find(['<', '>', '"', '[', ']', '{', '}', '|', '\\', '^', '`']).unwrap_or(head.len())];
+    if link.len() == MAX_LINK {
+        return None;
+    }
+    let mut unopened = link.matches(')').count().saturating_sub(link.matches('(').count());
     while let Some(last) = link.chars().next_back() {
-        let closes_nothing = last == ')' && link.matches(')').count() > link.matches('(').count();
-        if !closes_nothing && !".,;:!?'*|([]{}".contains(last) {
-            break;
+        match last {
+            ')' if unopened > 0 => unopened -= 1,
+            '.' | ',' | ';' | ':' | '!' | '?' | '\'' | '*' | '(' => {}
+            _ => break,
         }
         link = &link[..link.len() - 1];
     }
@@ -70,7 +96,7 @@ fn links_in(text: &str) -> Vec<&str> {
     let mut from = 0;
     let mut before = None;
     for (at, c) in text.char_indices() {
-        let starts = before.is_none_or(|b: char| !(b.is_alphanumeric() || "/.@-_".contains(b)));
+        let starts = c.is_ascii_alphanumeric() && before.is_none_or(|b: char| !(b.is_alphanumeric() || "/.@-_".contains(b)));
         if at >= from
             && starts
             && let Some(link) = link_at(&text[at..])
@@ -96,6 +122,9 @@ mod tests {
             ("[ www.ea.com/redeem]( http://www.ea.com/redeem)", vec!["www.ea.com/redeem", "http://www.ea.com/redeem"]),
             ("<a href=\"https://gold.razer.com\">gold.razer.com</a>", vec!["https://gold.razer.com"]),
             ("https://en.example.com/a_(b)?c=d&e=f#g", vec!["https://en.example.com/a_(b)?c=d&e=f#g"]),
+            ("[www.ea.com/redeem](http://www.ea.com/redeem)", vec!["www.ea.com/redeem", "http://www.ea.com/redeem"]),
+            ("Go to Walmart.com/giftcards or samsclub.com.", vec!["Walmart.com/giftcards"]),
+            ("U.S./Canada, e.g./i.e. and/or 1.5/2.0, a@example.com/x", vec![]),
             ("at\u{202f}www.thredup.com\u{202f}and", vec!["www.thredup.com"]),
             ("https://example.co.jpにアクセス", vec!["https://example.co.jp"]),
             ("mail help@www.example.com or xhttps://example.com", vec![]),
@@ -105,6 +134,15 @@ mod tests {
         ] {
             assert_eq!(links_in(text), found, "{text}");
         }
+    }
+
+    #[test]
+    fn a_long_text_takes_no_long_time() {
+        let started = std::time::Instant::now();
+        for text in [")".repeat(200_000), ",www.".repeat(40_000) + &")".repeat(20_000), "a.b/".repeat(50_000), "https://example.com/".repeat(10_000)] {
+            assert!(links_in(&text).is_empty());
+        }
+        assert!(started.elapsed().as_secs() < 20, "{:?}", started.elapsed());
     }
 
     #[test]
