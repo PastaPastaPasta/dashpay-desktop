@@ -230,7 +230,7 @@ function SellerText({ text, links }: { text: string; links: readonly string[] })
               className="gift-text-link"
               data-testid="gift-text-link"
               onClick={() => giftCardOpenLink(part.text)}
-              onKeyDown={(e) => e.key === "Enter" && giftCardOpenLink(part.text)}
+              onKeyDown={(e) => e.key === "Enter" && !e.repeat && giftCardOpenLink(part.text)}
             >
               <bdi dir="ltr">{part.text}</bdi>
             </span>
