@@ -3676,10 +3676,15 @@ assert re.findall(r"(?m)^    environment:\s*(\S+)", text) == ["stable-signing"] 
 for job in (gate, stage):
     assert "secrets." not in job, "only the sign job may see the stable key"
 for job in (gate,):
-    assert "refs/heads/main" in job, "gate and sign must refuse any ref but main"
-    assert ": write" not in job, "gate and sign must not write"
+    assert "refs/heads/main" in job, "gate must refuse any ref but main"
+    assert ": write" not in job and "id-token:" not in job, "gate must not write or mint OIDC tokens"
 assert "refs/heads/main" in sign, "the signing job must refuse any ref but main"
 assert "id-token: write" in sign and "secrets: inherit" not in text and "continue-on-error" not in text
+sign_permissions = re.search(r"(?m)^    permissions:\n((?:      [^\n]+\n)+)", sign).group(1)
+assert "id-token: write" in sign_permissions
+assert not [line for line in sign_permissions.splitlines() if line.endswith(": write") and line.strip() != "id-token: write"], \
+    "the sign job's only write permission must be id-token"
+assert "id-token:" not in stage and "id-token:" not in gate, "only the sign job may mint OIDC tokens"
 assert "    needs: gate\n" in sign and "    needs: sign\n" in stage
 steps = sign.split("\n      - ")[1:]
 def step(needle):
@@ -3720,7 +3725,7 @@ check "retry.sh: a second attempt that works is a success, and the command is no
 check "retry.sh: gives up after N attempts, with the exit code of the last" \
   'rrc=0; DW_RETRY_SECONDS=0 "$here/retry.sh" 3 "$work/flaky" "$work/tries-b" 9 2> /dev/null || rrc=$?; [[ $rrc -eq 7 && $(wc -l < "$work/tries-b") -eq 3 ]]'
 check "release-publish-signed.yml: signatures of a signing run are published under test, never through the route to Latest" \
-  '[[ $(grep -cF "DW_UNDER_TEST: \${{ inputs.sign_run_id && '"'1' || ''"' }}" "$here/../../.github/workflows/release-publish-signed.yml") -eq 2 ]] && grep -qF "Sign \$TAG at \$TAG_SHA for a pre-release, build \$BUILD_RUN, Windows signature " "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "inputs.route == '"'prerelease' && format(' at {0} for a pre-release, build {1}, Windows signature {2}', inputs.tag_sha, inputs.release_run_id, inputs.windows_sig_ref)"'" "$here/../../.github/workflows/release-sign-stable.yml"'
+  '[[ $(grep -cF "DW_UNDER_TEST: \${{ inputs.sign_run_id && '"'"'1'"'"' || '"'"''"'"' }}" "$here/../../.github/workflows/release-publish-signed.yml") -eq 2 ]] && grep -qF "Sign \$TAG at \$TAG_SHA for a pre-release, build \$BUILD_RUN, Windows signature " "$here/../../.github/workflows/release-publish-signed.yml" && grep -qF "inputs.windows_sig_ref ==" "$here/../../.github/workflows/release-sign-stable.yml" && grep -qF "Azure Artifact Signing" "$here/../../.github/workflows/release-sign-stable.yml"'
 check "release-publish-signed.yml passes no test-only Windows flag to release-attach.sh" \
   '! grep -qE -- "--skip-win-chain-verify|--allow-non-darwin" "$here/../../.github/workflows/release-publish-signed.yml"'
 

@@ -80,12 +80,12 @@ Latest. It needs no candidate: cut one (`vX.Y.Z-rc.N`) for a bigger change that 
 **One command does it**, from an up-to-date checkout of `main`:
 
 ```sh
-ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main>   # then without --commit, as often as you like
+ci/release/ship.sh vX.Y.Z --repo dashpay/dashpay-desktop --commit <full SHA on main> --azure   # then without --commit, as often as you like
 ```
 
 Each call reads the state from GitHub, does every step that is ready, and says what it waits for. It keeps no notes of
 its own, so it can be stopped at any time and continued from another machine. `--wait` goes on by itself until a person
-is needed. With Azure enrollment complete, it stops for the approval of the second account. Before enrollment, it stops
+is needed. With Azure enrollment complete, pass `--azure` and it stops for the approval of the second account. Before enrollment, it stops
 for the Windows signature and prints the YubiKey command. A failed build is re-run once, a stopped publication up to twice. Any other failure, and a run that somebody
 cancelled, is for a person to look at. `--again <step>` then starts the signing, the publication, an app test or the
 update test anew; the build, CI and Nightly are re-run on GitHub. After the promotion it has the version before update
@@ -182,23 +182,28 @@ steps in the Azure portal and Microsoft Entra. No tenant, account, profile or ap
    **Public** organization identity for **Dash Core Group, Inc.** and complete Microsoft's business verification. Use
    the legal publisher name, business identifier, address, company website and a company-domain primary email. The
    named representative completes Microsoft's government-ID check.
-4. After the identity validation is **Completed**, create a **Public Trust** certificate profile and select that
-   identity. Record the profile name.
-5. Create a Microsoft Entra app registration and service principal for this repository's signing job. Add two federated
-   credentials with issuer `https://token.actions.githubusercontent.com` and audience `api://AzureADTokenExchange`.
-   One subject must be the exact GitHub OIDC subject for the `stable-signing` environment. The other must be the exact
-   subject for the `main` branch dry-run workflow. The repository owner supplies those two subjects before this step.
-6. At the certificate-profile scope, assign the service principal **Artifact Signing Certificate Profile Signer**.
-   Verify the assignment is on this profile, not only on an unrelated subscription or resource group.
-7. Return the following values to the repository owner. The owner records them as GitHub variables and runs the
+4. After the identity validation is **Completed**, create two profiles using that identity. Create one **Public Trust**
+   profile for production and one **Public Trust Test** profile for the main-only dry run. Record each profile name,
+   account name and endpoint.
+5. Create one Microsoft Entra app registration and service principal for production. Add one federated credential with
+   issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the exact GitHub OIDC
+   subject for the `stable-signing` environment.
+6. Create a separate Microsoft Entra app registration and service principal for the dry run. Add one federated
+   credential with the same issuer and audience, and the exact subject for the `main` branch dry-run workflow.
+7. At the production profile scope, assign the production service principal **Artifact Signing Certificate Profile
+   Signer**. At the test profile scope, assign only the test service principal that same role. Do not grant either
+   principal subscription-wide signing access.
+8. Return the following values to the repository owner. The owner records them as GitHub variables and runs the
    main-only dry run before using the stable workflow.
 
    - Entra application (client) ID
+   - Test Entra application (client) ID
    - Entra tenant (directory) ID
+   - Test Entra tenant (directory) ID
    - Azure subscription ID
-   - Artifact Signing endpoint URL
-   - Artifact Signing account name
-   - Public Trust certificate profile name
+   - Test Azure subscription ID
+   - Production Artifact Signing endpoint URL, account name and profile name
+   - Test Artifact Signing endpoint URL, account name and profile name
    - The certificate subject organization (`O=`) exactly as issued
    - The identity-specific EKU beginning `1.3.6.1.4.1.311.97.`
    - The SHA-256 fingerprint of the Microsoft Identity Verification Root Certificate Authority 2020

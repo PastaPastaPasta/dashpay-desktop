@@ -162,8 +162,10 @@ jobs:
           ROUTE: ${{ inputs.route }}
         run: ci/release/stable-gate.sh --tag "$TAG" --run-id "$RUN_ID" --repo "$GITHUB_REPOSITORY" --expedite "$EXPEDITE" --route "$ROUTE" --sha "$TAG_SHA"
       - name: Build pinned osslsigncode with runner OpenSSL and use runner GnuPG
+        run: bash ci/github/install-signing-tools.sh
+      - name: Download the pinned jsign tool for Azure
+        if: ${{ inputs.windows_sig_ref == '' }}
         run: |
-          bash ci/github/install-signing-tools.sh
           java -version
           curl --fail --silent --show-error --location --retry 5 --retry-all-errors --retry-delay 5 \
             --connect-timeout 30 --max-time 300 --output "$RUNNER_TEMP/jsign.jar" \
@@ -202,15 +204,15 @@ jobs:
         if: ${{ inputs.windows_sig_ref == '' }}
         uses: azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc # v3.1.0
         with:
-          client-id: ${{ vars.AZURE_CLIENT_ID }}
-          tenant-id: ${{ vars.AZURE_TENANT_ID }}
-          subscription-id: ${{ vars.AZURE_SUBSCRIPTION_ID }}
+          client-id: ${{ vars.AZURE_PROD_CLIENT_ID }}
+          tenant-id: ${{ vars.AZURE_PROD_TENANT_ID }}
+          subscription-id: ${{ vars.AZURE_PROD_SUBSCRIPTION_ID }}
       - name: Windows, sign with Azure Artifact Signing
         if: ${{ inputs.windows_sig_ref == '' }}
         env:
-          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
-          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
-          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          AZURE_SIGNING_ENDPOINT: ${{ vars.AZURE_PROD_SIGNING_ENDPOINT }}
+          AZURE_SIGNING_ACCOUNT: ${{ vars.AZURE_PROD_SIGNING_ACCOUNT }}
+          AZURE_SIGNING_PROFILE: ${{ vars.AZURE_PROD_SIGNING_PROFILE }}
         run: |
           [[ -n "$AZURE_SIGNING_ENDPOINT" && -n "$AZURE_SIGNING_ACCOUNT" && -n "$AZURE_SIGNING_PROFILE" ]] || {
             echo "::error::Azure Artifact Signing variables are not set in the stable-signing environment" >&2

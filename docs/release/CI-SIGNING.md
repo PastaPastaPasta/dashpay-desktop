@@ -164,19 +164,22 @@ trusts yours, and only the fingerprint would then tell a candidate's signature f
 
 Stable signing defaults to Azure Artifact Signing in `release-sign-stable.yml`. The signing job runs from `main`, waits
 for the `stable-signing` approval, and uses GitHub's OIDC token. It stores no Azure password or certificate in GitHub.
-The service account must have the **Artifact Signing Certificate Profile Signer** role on the one certificate profile.
+The production service principal has the **Artifact Signing Certificate Profile Signer** role only on the production
+profile. The dry-run service principal has that role only on the test profile.
 The exact Azure enrollment steps and the values the DCG representative must return are in the final checklist in this
 document's companion issue, #2727.
 
 The repository owner supplies the returned identifiers as GitHub variables after enrollment:
 
-- `AZURE_CLIENT_ID`, `AZURE_TENANT_ID` and `AZURE_SUBSCRIPTION_ID` at repository scope;
-- `AZURE_SIGNING_ENDPOINT`, `AZURE_SIGNING_ACCOUNT` and `AZURE_SIGNING_PROFILE` in the `stable-signing` environment;
-- `AZURE_TEST_SIGNING_ENDPOINT`, `AZURE_TEST_SIGNING_ACCOUNT` and `AZURE_TEST_SIGNING_PROFILE` at repository scope for
+- `AZURE_PROD_CLIENT_ID`, `AZURE_PROD_TENANT_ID` and `AZURE_PROD_SUBSCRIPTION_ID` in the `stable-signing` environment;
+- `AZURE_PROD_SIGNING_ENDPOINT`, `AZURE_PROD_SIGNING_ACCOUNT` and `AZURE_PROD_SIGNING_PROFILE` in the `stable-signing` environment;
+- `AZURE_TEST_CLIENT_ID`, `AZURE_TEST_TENANT_ID`, `AZURE_TEST_SUBSCRIPTION_ID`, `AZURE_TEST_SIGNING_ENDPOINT`,
+  `AZURE_TEST_SIGNING_ACCOUNT` and `AZURE_TEST_SIGNING_PROFILE` at repository scope for
   [`windows-artifact-signing-dry-run.yml`](../../.github/workflows/windows-artifact-signing-dry-run.yml).
 
 Run the dry-run workflow on `main` with the run ID of a successful main `Release` run. It signs that run's installer with
-the test profile, verifies the Authenticode result, and creates no release. Do this before using Azure for a stable tag.
+the test profile, verifies the Authenticode signer and timestamp, and creates no release. Do this before using Azure for
+a stable tag.
 
 Azure issues a new leaf certificate regularly. Step 4 of the stable rollout therefore waits for the first signed
 installer. Pin the organization (`O=`) and Azure identity EKU in `docs/release/signing-identities.json`, and commit the
