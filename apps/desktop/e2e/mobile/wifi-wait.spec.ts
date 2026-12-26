@@ -154,22 +154,33 @@ test("a lock takes the question away unanswered, and what it was asked for does 
   expect(await page.evaluate(() => [window.__dwFixture!.world.tools.resets, window.__dwFixture!.world.tools.wait ?? null])).toEqual([0, null]);
 });
 
-test("a move left to finish is not tried while the sync waits for Wi-Fi, and is once it goes on", async ({ page }) => {
-  await openPhone(page, "shielded-nine-notes-stops");
-  await waitForWifi(page);
-  await page.getByTestId("shortcut-transfer").tap();
-  await page.getByTestId("transfer-from").tap();
-  await page.getByTestId("transfer-picker-shielded").tap();
-  await page.getByTestId("transfer-max").tap();
-  await page.getByTestId("transfer-continue").tap();
-  await expect(page.getByTestId("shielded-quote")).toBeVisible();
-  await authorize(page, page.getByTestId("shielded-go"));
-  await expect(page.getByTestId("wifi-wait")).toBeVisible();
-  await settle(page);
-  expect(await page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves!.length)).toBe(1);
-  await page.waitForTimeout(500);
-  // Its own try is what makes the row ask for the user: the fixture's vault wants the credential.
-  await expect(page.getByTestId("shielded-move-needsUser")).toHaveCount(0);
-  await page.getByTestId("wifi-wait-now").tap();
-  await expect(page.getByTestId("shielded-move-needsUser")).toBeVisible();
-});
+for (const where of ["on Home", "with Home left behind"])
+  test(`a move left to finish is not tried once the sync waits for Wi-Fi, ${where}, and is when it goes on`, async ({ page }) => {
+    await openPhone(page, "shielded-nine-notes-stops");
+    if (where === "on Home") await waitForWifi(page);
+    await page.getByTestId("shortcut-transfer").tap();
+    await page.getByTestId("transfer-from").tap();
+    await page.getByTestId("transfer-picker-shielded").tap();
+    await page.getByTestId("transfer-max").tap();
+    await page.getByTestId("transfer-continue").tap();
+    await expect(page.getByTestId("shielded-quote")).toBeVisible();
+    // Home read "no wait" before: nothing reads the new answer until the move is there, and it comes late.
+    const late = where !== "on Home";
+    if (late) {
+      await page.evaluate(() => Object.assign(window, { answerWait: window.__dwFixture!.hold("sync_wait", undefined, true) }));
+      await waitForWifi(page);
+    }
+    await authorize(page, page.getByTestId("shielded-go"));
+    await settle(page);
+    await expect.poll(() => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.moves?.length)).toBe(1);
+    // Its own try is what makes the row ask for the user: the fixture's vault wants the credential.
+    const row = page.getByTestId("shielded-move-needsUser");
+    await page.waitForTimeout(500);
+    await expect(row).toHaveCount(0);
+    if (late) await page.evaluate(() => (window as unknown as { answerWait: () => void }).answerWait());
+    await expect(page.getByTestId("wifi-wait")).toBeVisible();
+    await page.waitForTimeout(500);
+    await expect(row).toHaveCount(0);
+    await page.getByTestId("wifi-wait-now").tap();
+    await expect(row).toBeVisible();
+  });

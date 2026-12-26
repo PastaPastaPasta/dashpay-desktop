@@ -808,10 +808,18 @@ export function useNetworkChoice() {
   return useQuery({ queryKey: keys.networkChoice, queryFn: () => b.networkChoice(), retry: false });
 }
 
+const syncWaitQuery = (b: Backend, enabled: boolean) => queryOptions({ queryKey: keys.syncWait, queryFn: () => b.syncWait(), enabled: device.info.mobile && enabled });
+
 /** Whether a phone's sync waits for Wi-Fi: read again on the shell's `syncWait` (app/vaultLockGuard.ts). */
-export function useSyncWait(needed = true): SyncWait | undefined {
-  const b = useBackend();
-  return useQuery({ queryKey: keys.syncWait, queryFn: () => b.syncWait(), enabled: device.info.mobile && needed }).data;
+export function useSyncWait(): SyncWait | undefined {
+  return useQuery(syncWaitQuery(useBackend(), true)).data;
+}
+
+/** Whether the sync runs without a wait for Wi-Fi, asked while `needed`: an answer that a change since has
+ * outdated is none, and no answer is a wait. */
+export function useSyncGoesOn(needed: boolean): boolean {
+  const { data, isStale } = useQuery(syncWaitQuery(useBackend(), needed));
+  return !device.info.mobile || (data !== undefined && !isStale && !data.waits && !data.waitsLater);
 }
 
 /** The sync as the status bar and the screens show it: the engine's reading, with a new block's
