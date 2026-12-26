@@ -34,7 +34,7 @@ fn withdrawal(to: u8) -> Awaited {
         script: script(to),
         duffs: DUFFS,
         withdrawn: true,
-        at: AT,
+        at: Some(AT),
     }
 }
 

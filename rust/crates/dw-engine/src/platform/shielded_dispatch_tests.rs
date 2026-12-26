@@ -5550,7 +5550,9 @@ mod purchase_links {
     /// is enough.
     #[test]
     fn a_killed_app_finds_the_move_of_an_order_and_of_no_other() {
+        let before = crate::coins::now_secs();
         let (dir, folder) = kill9::killed_at(CHILD, ROW, "sent");
+        let made_in = before..=crate::coins::now_secs();
         let (engine, session) = kill9::engine_at(&dir.path().join(folder), PASS, false);
         let wallet = session.wallet_infos().unwrap()[0].wallet_id;
         let read = |provider, order| moves_of(&engine, &session, wallet, provider, order);
@@ -5567,6 +5569,7 @@ mod purchase_links {
             maybe_paid: false,
         };
         assert_eq!(*made, want);
+        assert!(made_in.contains(&made.at), "{} not in {made_in:?}", made.at);
         assert!(read("ctx", "7").is_empty(), "another seller's");
         assert!(read("piggy", "8").is_empty(), "of the same amount");
         let scope = dw_appdb::local_scope(&wallet.to_string());
