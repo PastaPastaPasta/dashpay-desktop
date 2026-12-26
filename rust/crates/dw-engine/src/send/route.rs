@@ -1143,7 +1143,11 @@ impl NetworkSession {
                 return Err(SendFailure::GrantInvalid.into());
             }
             let lease = self
-                .begin_lease(wallet, FlowKind::ContactPayment, &[grant.clone()])
+                .begin_lease(
+                    wallet,
+                    FlowKind::ContactPayment,
+                    std::slice::from_ref(&grant),
+                )
                 .await
                 .map_err(|error| super::lease_failure(error, 0))?;
             if lease.payment() != Some(terms.id)
