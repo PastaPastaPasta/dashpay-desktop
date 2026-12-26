@@ -70,6 +70,10 @@ impl Chain for Session {
     }
 
     fn reset(&self) -> Doing<'_> {
-        Box::pin(async { crate::api::chain::reset_chain_data_of(&self.session).await })
+        Box::pin(async {
+            // Off already, maybe because it failed: the engine would start it again.
+            self.session.stop_spv().await?;
+            crate::api::chain::reset_chain_data_of(&self.session).await
+        })
     }
 }

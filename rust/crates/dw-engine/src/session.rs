@@ -1970,7 +1970,7 @@ impl NetworkSession {
         });
     }
 
-    pub(crate) async fn rebuild_spv(&self, manager: &Manager) -> Result<(), EngineError> {
+    async fn rebuild_spv(&self, manager: &Manager) -> Result<(), EngineError> {
         if let Err(error) = self.stop_spv_inner(manager).await {
             tracing::debug!(%error, "joining SPV teardown before restarting");
             manager.spv().stop().await?;

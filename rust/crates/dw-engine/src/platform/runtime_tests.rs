@@ -2309,6 +2309,38 @@ fn a_sync_on_hold_is_not_started_again() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A start that failed is off already when its host begins to wait for Wi-Fi,
+/// so nothing is stopped then. It is not tried again before the host lets go,
+/// but for a payment between its two steps.
+#[test]
+fn a_failed_start_is_not_tried_again_while_the_sync_is_on_hold() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    let running = || session.spv_state().unwrap() == SpvState::Running;
+    let spv = session.data_dir().join(crate::session::SPV_DIR);
+    std::fs::write(&spv, b"").unwrap();
+    engine.block_on(session.start_spv()).unwrap_err();
+    session.set_sync_on_hold(true);
+    std::fs::remove_file(&spv).unwrap();
+    // One that began before the hold may still end.
+    std::thread::sleep(Duration::from_millis(100));
+    let tried = session.spv_revived.load(Ordering::SeqCst);
+    std::thread::sleep(Duration::from_secs(3));
+    assert_eq!(session.spv_revived.load(Ordering::SeqCst), tried);
+    assert!(!running(), "no mobile data");
+
+    let sending = session.payment_broadcasts();
+    wait_until("SPV for a payment", Duration::from_secs(20), running);
+    drop(sending);
+    assert!(engine.block_on(session.hold_sync(|| false)).unwrap());
+    assert!(!running());
+    session.set_sync_on_hold(false);
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("SPV after the hold", Duration::from_secs(20), running);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// A sync loop that ended by itself leaves its client behind: SPV is
 /// restarted, though it reads as started.
 #[test]

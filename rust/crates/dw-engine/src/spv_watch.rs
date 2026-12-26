@@ -45,7 +45,10 @@ impl NetworkSession {
                 };
                 if !session.spv_is_down(&manager) {
                     down = None;
-                    if up.get_or_insert_with(Instant::now).elapsed() >= STEADY {
+                    // Not while it starts: that may take long and fail.
+                    if session.platform_spv_state(&manager) != SpvState::Running {
+                        up = None;
+                    } else if up.get_or_insert_with(Instant::now).elapsed() >= STEADY {
                         pause = PAUSE_MIN;
                     }
                     continue;
@@ -71,13 +74,22 @@ impl NetworkSession {
         });
     }
 
+    /// Started and not stopped since, nor held by its host, which waits for a
+    /// connection that costs nothing: that host finds a sync that failed off
+    /// already, and stops nothing. A payment between its two steps needs it all
+    /// the same.
+    pub(crate) fn spv_is_wanted(&self) -> bool {
+        self.spv_wanted.load(Ordering::SeqCst)
+            && (!self.sync_on_hold() || self.payment_is_waiting())
+    }
+
     /// Wanted, not on its way up, and not running.
     fn spv_is_down(&self, manager: &Manager) -> bool {
         #[cfg(test)]
         let ended = self.spv_ended.load(Ordering::SeqCst);
         #[cfg(not(test))]
         let ended = false;
-        self.spv_wanted.load(Ordering::SeqCst)
+        self.spv_is_wanted()
             && self.platform_spv_state(manager) != SpvState::Starting
             && (ended || !manager.spv().is_running())
     }
@@ -92,17 +104,12 @@ impl NetworkSession {
             #[cfg(test)]
             self.spv_revived.fetch_add(1, Ordering::SeqCst);
             tracing::warn!("SPV is down: starting it again");
-            // The client of a sync loop that ended is still there.
-            if manager.spv().is_started() {
-                match self.rebuild_spv(manager).await {
-                    Ok(()) => return Ok(()),
-                    Err(error) => tracing::warn!(%error, "SPV did not restart"),
-                }
-            }
-            // Only a stop joins what an earlier run left, and nothing starts
-            // before that. One that takes too long is joined the next time.
+            // Only a stop joins what an earlier run left, the client of one that
+            // ended too, and nothing starts before that. One that takes too long
+            // is joined the next time.
             self.stop_spv_inner(manager).await?;
         }
+        // As any start: a stop, a hold and a quit can cancel it.
         self.schedule_spv(true).await
     }
 }
