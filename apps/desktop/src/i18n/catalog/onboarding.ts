@@ -421,6 +421,9 @@ export const onboarding = {
       passphrase_stale: "Enter your passphrase. Biometric unlock asks for it at least once a week.",
       quick_unlock_unavailable: "Biometric unlock was turned off on this phone. Enter your passphrase, then turn it on again in Security.",
       throttled: "Too many wrong passphrases. Wait, then try again.",
+      /** A change of the passphrase, or between a PIN, the phone's lock and a passphrase, may or may not be in force. */
+      change_unclear: "DashPay Desktop can't tell whether this change was saved. Keep both the old and the new passphrase. Close and reopen the app. If it doesn't accept one, use the other.",
+      "change_unclear@mobile": "DashPay Desktop can't tell whether this change was saved. Keep both the old and the new PIN or passphrase. Close and reopen the app. If it doesn't accept one, use the other.",
     },
     backup: {
       already_exists: "A wallet in this backup is already in DashPay Desktop.",

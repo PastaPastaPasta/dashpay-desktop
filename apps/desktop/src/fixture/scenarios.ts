@@ -67,6 +67,8 @@ export const AVATAR_PNG = "iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAYAAACp8Z5+AAAAEklEQ
 
 /** What the fixture's engine knows. Handlers mutate it, like the engine's own state. */
 export interface World {
+  /** A change of what opens the wallet fails, and may be in force all the same (`vault.change_unclear`). */
+  changeUnclear?: boolean;
   /** Moves between the wallet's own balances whose arrival a test holds back (fixture/incoming.ts). */
   incoming?: import("./incoming").IncomingWorld;
   /** Whether a payment that waits for Dash on its way can start (`paymentSync=`); ready when unset, `unread`: it can't be asked. */
