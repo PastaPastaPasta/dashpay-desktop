@@ -738,6 +738,25 @@ test("Home says that a payment was not sent once the wallet has caught up, not b
   await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
 });
 
+/** The chain is a block longer, and the wallet has yet to look through it. */
+const newBlock = (page: Page) =>
+  page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    const tip = world.sync.tipHeight!;
+    world.wallets[0].scanHeight = tip;
+    world.sync = { ...world.sync, tipHeight: tip + 1, caughtUp: false, activePhase: "filters" };
+    emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+  });
+
+/** It has looked through every block. */
+const caughtUp = (page: Page) =>
+  page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    world.wallets[0].scanHeight = world.sync.tipHeight!;
+    world.sync = { ...world.sync, caughtUp: true, activePhase: null };
+    emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
+  });
+
 test("Home does not say that a payment was not sent before this start's first word on the sync", async ({ page }) => {
   const release = () => page.evaluate(() => window.__dwFixture!.release("sync_status"));
   await page.goto(fixtureUrl("funded", "light", "&hold=sync_status"));
@@ -778,25 +797,60 @@ test("Home stops saying that a payment was not sent once it can't be read again,
   await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
   await readAgain(0);
   await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+
+  // Gone, it does not come back while the engine has yet to look through a new block.
+  await readAgain(100);
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await newBlock(page);
+  await readAgain(0);
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId("status-bar")).toContainText("Synced");
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await caughtUp(page);
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+});
+
+test("an answer that a new block overtook does not make Home say that a payment was not sent", async ({ page }) => {
+  test.slow();
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 15_200_000);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined;
+    window.__dwFixture!.relaunch();
+  });
+  await page.getByTestId("lock-field").waitFor();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("purchase_moves"));
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await expect.poll(() => made(page, ["purchase_moves"])).not.toHaveLength(0);
+  await newBlock(page);
+  await release.evaluate((go) => go());
+  await page.waitForTimeout(1_000);
+  await expect(page.getByTestId("status-bar")).toContainText("Synced");
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+
+  // The block changed what the wallet holds: the wallet has caught up, and the answer is read again first.
+  const releaseAgain = await page.evaluateHandle(() => window.__dwFixture!.hold("purchase_moves"));
+  await page.evaluate(() => {
+    const { world, emit } = window.__dwFixture!;
+    emit({ kind: "balances", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId, balances: null });
+  });
+  const before = (await made(page, ["purchase_moves"])).length;
+  await caughtUp(page);
+  await expect.poll(async () => (await made(page, ["purchase_moves"])).length).toBeGreaterThan(before);
+  await page.waitForTimeout(500);
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await releaseAgain.evaluate((go) => go());
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
 });
 
 test("while a new block comes, Home does not start to say that a payment was not sent, nor stops", async ({ page }) => {
-  // The chain is a block longer, and the wallet has yet to look through it; then it has.
-  const newBlock = () =>
-    page.evaluate(() => {
-      const { world, emit } = window.__dwFixture!;
-      const tip = world.sync.tipHeight!;
-      world.wallets[0].scanHeight = tip;
-      world.sync = { ...world.sync, tipHeight: tip + 1, caughtUp: false, activePhase: "filters" };
-      emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
-    });
-  const caughtUp = () =>
-    page.evaluate(() => {
-      const { world, emit } = window.__dwFixture!;
-      world.wallets[0].scanHeight = world.sync.tipHeight!;
-      world.sync = { ...world.sync, caughtUp: true, activePhase: null };
-      emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
-    });
   const maybePaid = (maybe: boolean) =>
     page.evaluate((maybe) => {
       const { world, emit } = window.__dwFixture!;
@@ -819,20 +873,20 @@ test("while a new block comes, Home does not start to say that a payment was not
   await expect(notice).toHaveCount(0);
 
   await page.evaluate(() => void window.__dwFixture!.hold("sync_status"));
-  await newBlock();
+  await newBlock(page);
   await maybePaid(false);
   await page.waitForTimeout(1_000);
   // The bar still says Synced for that block; the engine does not.
   await expect(bar).toContainText("Synced");
   await expect(notice).toHaveCount(0);
 
-  await caughtUp();
+  await caughtUp(page);
   await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
   await notice.evaluate((shown) => void ((window as unknown as { shown: Element }).shown = shown));
-  await newBlock();
+  await newBlock(page);
   await page.waitForTimeout(1_000);
   await expect(bar).toContainText("Synced");
-  await caughtUp();
+  await caughtUp(page);
   await page.waitForTimeout(500);
   // The same notice all along: it did not go and come back.
   expect(await page.evaluate(() => (window as unknown as { shown: Element }).shown.isConnected)).toBe(true);
