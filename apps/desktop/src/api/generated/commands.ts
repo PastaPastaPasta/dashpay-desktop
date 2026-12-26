@@ -4905,6 +4905,14 @@ export function giftCardOpenTerms(): Promise<null> {
 }
 
 /**
+ * Opens a web address from a card's terms or instructions in the
+ * browser: only one a seller gave this run, over HTTPS.
+ */
+export function giftCardOpenLink(link: string): Promise<null> {
+  return invoke<null>("gift_card_open_link", { link });
+}
+
+/**
  * Verifies the email code, saves the generated password, and signs in.
  */
 export function giftCardVerifyEmail(walletId: string, code: string): Promise<GiftAccount> {
@@ -6313,6 +6321,7 @@ export type CommandArgs = {
   gift_card_accounts: { walletId: string };
   gift_card_signup: { walletId: string; email: string; termsAccepted: boolean };
   gift_card_open_terms: {  };
+  gift_card_open_link: { link: string };
   gift_card_verify_email: { walletId: string; code: string };
   gift_card_sign_in: { walletId: string; account: string | null };
   gift_card_sign_out: { walletId: string };
@@ -6963,6 +6972,7 @@ export type CommandResults = {
   gift_card_accounts: Array<GiftStoredAccount>;
   gift_card_signup: GiftAccount;
   gift_card_open_terms: null;
+  gift_card_open_link: null;
   gift_card_verify_email: GiftAccount;
   gift_card_sign_in: GiftAccount;
   gift_card_sign_out: GiftAccount;
@@ -7615,6 +7625,7 @@ export const COMMANDS: Record<CommandName, string> = {
   gift_card_accounts: "gift_cards",
   gift_card_signup: "gift_cards",
   gift_card_open_terms: "gift_cards",
+  gift_card_open_link: "gift_cards",
   gift_card_verify_email: "gift_cards",
   gift_card_sign_in: "gift_cards",
   gift_card_sign_out: "gift_cards",

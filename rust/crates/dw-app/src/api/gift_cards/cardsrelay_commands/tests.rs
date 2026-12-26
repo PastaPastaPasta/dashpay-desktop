@@ -491,6 +491,8 @@ fn details_show_cards_and_refunds_cleaned() {
     assert_eq!(control.barcode_value.as_deref(), Some("AB1"));
     assert_eq!(control.barcode_format, None, "a value the wallet cleaned is not drawn");
     assert_eq!(other.redeem_host, None, "only an HTTPS page opens");
+    let only_a_link = card_view(&serde_json::from_value(json!({ "number": "https://redeem.example.com/c/2" })).unwrap());
+    assert_eq!(only_a_link.redeem_host.as_deref(), Some("redeem.example.com"), "a card that is a link opens");
     let partial = details.partial_refund.unwrap();
     assert!(partial.sent);
     assert_eq!(partial.cards, Some(1));
@@ -740,7 +742,7 @@ fn a_listing_says_where_it_works_and_its_order_keeps_it() {
 fn a_merchants_details_carry_the_catalogues_terms_and_instructions() {
     let catalog = json!([{
         "id": MERCHANT, "name": "Mock", "enabled": true, "currency": "USD", "countries": ["US"],
-        "terms": "No refunds.", "redeemInstructions": "Show the code.",
+        "terms": "No refunds. See www.example.com/terms.", "redeemInstructionsUrl": "https://example.com/redeem",
     }]);
     let (base, server) = mock(vec![listing(500), ok(catalog.to_string()), listing(500)]);
     let (demo, _wallet, _) = wallet(base, false);
@@ -752,8 +754,10 @@ fn a_merchants_details_carry_the_catalogues_terms_and_instructions() {
     let after = read();
     assert_eq!(after.values, vec![1000, 2500]);
     assert_eq!(after.countries, vec!["US"]);
-    assert_eq!(after.terms.as_deref(), Some("No refunds."));
-    assert_eq!(after.instructions.as_deref(), Some("Show the code."));
+    assert_eq!(after.terms.as_deref(), Some("No refunds. See www.example.com/terms."));
+    assert_eq!(after.instructions.as_deref(), Some("https://example.com/redeem"));
+    assert_eq!(after.links, ["https://example.com/redeem", "www.example.com/terms"]);
+    assert!(after.links.iter().all(|link| state.gift_cards.links.page(link).is_some()));
     server.join().unwrap();
 }
 

@@ -309,6 +309,7 @@ export class IpcBackend implements Backend {
   giftCardAccounts = asks("piggy", cmd.giftCardAccounts);
   giftCardSignup = asks("piggy", cmd.giftCardSignup);
   giftCardOpenTerms = asks("piggy", cmd.giftCardOpenTerms);
+  giftCardOpenLink = cmd.giftCardOpenLink;
   giftCardVerifyEmail = asks("piggy", cmd.giftCardVerifyEmail);
   giftCardSignIn = asks("piggy", cmd.giftCardSignIn);
   giftCardSignOut = asks("piggy", cmd.giftCardSignOut);

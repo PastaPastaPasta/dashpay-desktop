@@ -166,6 +166,11 @@ fn long_text(value: &Value) -> Option<String> {
     Some(text)
 }
 
+/// The address of a page the catalogue points to.
+fn page(url: &Value) -> Option<String> {
+    long_text(url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace))
+}
+
 /// A field CardsRelay may send as `null`: read as its default.
 fn nullable<'de, D: serde::Deserializer<'de>, T: Default + Deserialize<'de>>(d: D) -> Result<T, D::Error> {
     Option::<T>::deserialize(d).map(Option::unwrap_or_default)
@@ -210,6 +215,8 @@ pub(super) struct CatalogEntry {
     pub terms_url: Value,
     #[serde(default)]
     pub redeem_instructions: Value,
+    #[serde(default)]
+    pub redeem_instructions_url: Value,
     #[serde(default, deserialize_with = "nullable")]
     pub enabled: bool,
     #[serde(default)]
@@ -251,16 +258,16 @@ impl CatalogEntry {
 
     /// The card's terms, else the address of a page with them.
     pub fn terms(&self) -> Option<String> {
-        let page = || long_text(&self.terms_url).filter(|url| url.starts_with("https://") && !url.contains(char::is_whitespace));
-        long_text(&self.terms).or_else(page)
+        long_text(&self.terms).or_else(|| page(&self.terms_url))
     }
 
-    /// How to redeem the card; `None` for the sentence CardsRelay gives a card
-    /// it has no steps for, which only points to the merchant.
+    /// How to redeem the card, else the address of a page that says: the
+    /// sentence CardsRelay gives a card it has no steps for only points there.
     pub fn instructions(&self) -> Option<String> {
-        long_text(&self.redeem_instructions).filter(|text| {
+        let steps = long_text(&self.redeem_instructions).filter(|text| {
             !(text.starts_with("To redeem, follow ") && text.ends_with(" redemption instructions and terms and conditions."))
-        })
+        });
+        steps.or_else(|| page(&self.redeem_instructions_url))
     }
 
     pub fn orderable(&self) -> bool {
@@ -672,6 +679,11 @@ mod tests {
         }));
         assert_eq!(pointed.terms().as_deref(), Some("https://example.com/terms"));
         assert_eq!(pointed.instructions(), None, "a sentence that gives no steps");
+        let linked = entry(json!({
+            "redeemInstructions": "To redeem, follow Adam & Eve's redemption instructions and terms and conditions.",
+            "redeemInstructionsUrl": "https://example.com/redeem",
+        }));
+        assert_eq!(linked.instructions().as_deref(), Some("https://example.com/redeem"));
         let blank = entry(json!({ "terms": "\u{0}  \u{0}", "termsUrl": "https://example.com/terms" }));
         assert_eq!(blank.terms().as_deref(), Some("https://example.com/terms"), "a blank text gives way to the address");
         let long = entry(json!({ "terms": "a".repeat(MAX_LONG_TEXT + 1) })).terms().unwrap();
@@ -693,6 +705,7 @@ mod tests {
             terms: Value::Null,
             terms_url: Value::Null,
             redeem_instructions: Value::Null,
+            redeem_instructions_url: Value::Null,
             enabled: true,
             savings_percentage: None,
             delivery: None,

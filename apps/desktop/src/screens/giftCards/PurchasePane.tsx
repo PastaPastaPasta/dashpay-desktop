@@ -383,7 +383,7 @@ export function PurchasePane({
     pickedProvider === "cardsrelay"
       ? cardsrelayTexts(cardsrelayOffers, chosen?.provider === "cardsrelay" ? chosen.merchantId : null, cardsrelayDetailQueries.some((q) => q.isPending))
       : pickedProvider === "bitrefill" && effectiveBitrefill
-        ? { instructions: effectiveBitrefill.instructions, terms: null }
+        ? { instructions: effectiveBitrefill.instructions, terms: null, links: effectiveBitrefill.links }
         : null;
   // Bitrefill's product says where it works; the catalogue may only repeat the country it was asked for.
   const worksIn =
@@ -866,8 +866,8 @@ export function PurchasePane({
 
           {(said?.instructions || said?.terms) && (
             <div className="gift-card-texts" data-testid="gift-card-texts">
-              {said.instructions && <TextRow label={t("giftCards.howToUse")} text={said.instructions} testId="gift-buy-how" sheetTestId="gift-buy-how-sheet" />}
-              {said.terms && <TextRow label={t("giftCards.cardTerms")} text={said.terms} testId="gift-buy-terms" sheetTestId="gift-buy-terms-sheet" />}
+              {said.instructions && <TextRow label={t("giftCards.howToUse")} text={said.instructions} links={said.links} testId="gift-buy-how" sheetTestId="gift-buy-how-sheet" />}
+              {said.terms && <TextRow label={t("giftCards.cardTerms")} text={said.terms} links={said.links} testId="gift-buy-terms" sheetTestId="gift-buy-terms-sheet" />}
             </div>
           )}
 

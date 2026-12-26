@@ -17,8 +17,8 @@ use super::cardsrelay::{self, ACCESS_REFUSED, CardsRelay, CrError, NOT_OFFERED, 
 use super::store::{AccessToken, WalletStore};
 use super::{
     CardsRelayAccount, CardsRelayCard, CardsRelayMerchant, CardsRelayNetwork, CardsRelayOrder, CardsRelayOrderDetails,
-    CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, CardsRelaySaving, GiftInvoice, checked_id, claim_url,
-    fail, logo_cache_dir, now, refuse_if_paid,
+    CardsRelayOrderReason, CardsRelayOrderStatus, CardsRelayRefund, CardsRelaySaving, GiftInvoice, checked_id,
+    fail, logo_cache_dir, now, redeem_page, refuse_if_paid,
 };
 use crate::error::AppError;
 use crate::settings;
@@ -468,10 +468,7 @@ fn card_view(card: &cardsrelay::Card) -> CardsRelayCard {
     CardsRelayCard {
         number: clean_text(card.number.as_deref()),
         pin: clean_text(card.pin.as_deref()),
-        redeem_host: card
-            .redeem_url
-            .as_deref()
-            .and_then(claim_url)
+        redeem_host: redeem_page(card.redeem_url.as_deref(), card.number.as_deref())
             .and_then(|url| url.domain().map(str::to_owned)),
         redeem_challenge: clean_text(card.redeem_url_challenge.as_deref()),
         barcode_format: barcode_value
@@ -644,6 +641,7 @@ pub(super) async fn cardsrelay_merchants(state: &AppState) -> Result<Vec<CardsRe
             countries: works_in,
             terms: None,
             instructions: None,
+            links: Vec::new(),
         });
     }
     state.gift_cards.cardsrelay_logos.set_sources(sources).await;
@@ -711,8 +709,9 @@ pub(super) async fn cardsrelay_merchant(
         return Err(fail("This CardsRelay merchant is currently unavailable."));
     }
     let CatalogNotes { countries, terms, instructions } = notes_of(state, session.network(), &merchant_id).unwrap_or_default();
+    let links = state.gift_cards.links.give([terms.as_deref(), instructions.as_deref()]);
     let shielded = takes_shielded(session.network());
-    Ok(CardsRelayMerchant { shielded, countries, terms, instructions, ..merchant_of(&details, checked_name(&name)?) })
+    Ok(CardsRelayMerchant { shielded, countries, terms, instructions, links, ..merchant_of(&details, checked_name(&name)?) })
 }
 
 pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -> CardsRelayMerchant {
@@ -771,6 +770,7 @@ pub(super) fn merchant_of(details: &cardsrelay::MerchantDetails, name: String) -
         countries: Vec::new(),
         terms: None,
         instructions: None,
+        links: Vec::new(),
     }
 }
 
@@ -1102,8 +1102,7 @@ pub(super) async fn cardsrelay_open_claim(
     let url = cards_of(&data)
         .get(card as usize)
         .and(data.cards.as_ref().and_then(|cards| cards.get(card as usize)))
-        .and_then(|c| c.redeem_url.as_deref())
-        .and_then(claim_url)
+        .and_then(|c| redeem_page(c.redeem_url.as_deref(), c.number.as_deref()))
         .filter(|url| url.domain() == Some(host.as_str()))
         .ok_or_else(|| fail("The redemption link changed or is unavailable. Refresh the order."))?;
     context.check()?;

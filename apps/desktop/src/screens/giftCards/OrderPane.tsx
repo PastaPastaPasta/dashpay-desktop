@@ -1108,6 +1108,7 @@ function BitrefillOrderPane({
                     barcode={card.barcode}
                     extras={card.expires ? [{ label: t("giftCards.expires"), value: expiryText(card.expires) }, ...card.extras] : card.extras}
                     instructions={card.instructions}
+                    links={card.links}
                   />
                 </div>
               ))

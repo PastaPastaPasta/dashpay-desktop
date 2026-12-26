@@ -176,6 +176,22 @@
   -webkit-touch-callout: default;
 }
 
+/* A web address in a seller's text: it wraps with the words around it. */
+.gift-text-link {
+  display: inline;
+  margin: 0;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: var(--dw-role-text-link);
+  font: inherit;
+  text-align: start;
+  text-decoration: underline;
+  overflow-wrap: anywhere;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
 .gift-order-details {
   margin-top: var(--dw-space-s);
 }
