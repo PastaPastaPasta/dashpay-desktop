@@ -3706,6 +3706,9 @@ assert "azure/login@053f7285eb20bf5469ef084617b0b24d3cec53fc" in sign
 assert "JSIGN_SHA256" in text and "--jsign-storetype TRUSTEDSIGNING" in sign
 assert '[[ -z "$INPUT_WIN_REF" || "$INPUT_WIN_REF" =~ ^[0-9a-f]{40}$ ]]' in sign
 assert "required: false" in text.split("windows_sig_ref:", 1)[1].split("type:", 1)[0]
+run_name = re.search(r"(?m)^run-name: (.+)$", text).group(1)
+assert "inputs.tag" in run_name and "inputs.tag_sha" in run_name and "inputs.release_run_id" in run_name
+assert "Azure Artifact Signing" in run_name and "inputs.windows_sig_ref" in run_name
 others = [p for p in Path(sys.argv[1]).parent.glob("*.yml") if p.name != "release-sign-stable.yml"]
 assert not [p.name for p in others if "STABLE_PGP" in p.read_text() or "stable-signing" in p.read_text()], "no other workflow may reach the stable key"
 PY

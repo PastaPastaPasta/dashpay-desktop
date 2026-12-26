@@ -55,6 +55,7 @@ if ((wait_for_it)); then
     ((rc == 10)) || exit "$rc"
     # --again and --commit are for the first pass only.
     passes=("$tag" --repo "$repo")
+    ((azure)) && passes+=(--azure)
     sleep "${DW_POLL_SECONDS:-300}"
   done
 fi

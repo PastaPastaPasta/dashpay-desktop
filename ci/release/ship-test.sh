@@ -156,6 +156,9 @@ azure_way() {
   ended release-sign-stable.yml success; ship --azure
   check "a completed Azure signing run goes on to publication" \
     'says 10 "waiting for the publication" && [[ $(last release-publish-signed.yml .inputs.sign_run_id) == $(last release-sign-stable.yml .id) ]]'
+  fresh; ship --commit "$new"; build; ended ci.yml success; ended nightly.yml success; ship --azure --wait
+  check "--azure survives --wait's next call" \
+    'says 11 "approval of the second account" && [[ $(last release-sign-stable.yml .inputs.windows_sig_ref) == "" ]]'
 }
 
 # --- what goes wrong

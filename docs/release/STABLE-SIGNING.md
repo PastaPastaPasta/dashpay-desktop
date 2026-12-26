@@ -30,7 +30,7 @@ update manifest with the backup key, for a release that pins a new release key (
   runs once more before anyone is asked. On the way through a pre-release the version must be newer than Latest.
 - The signing job checks the build attestations, the macOS signature and the Windows publisher before it imports the key.
   It builds nothing and cannot write to the repository. Azure uses the same approval and OIDC. Supplying
-  `windows_sig_ref` selects the YubiKey signature instead.
+  `windows_sig_ref` selects the YubiKey signature only on a tag that carries the YubiKey leaf pin.
 - `release-publish-signed.yml` checks every signature again, against the identities pinned at the tag.
 
 **What this does not stop.** A GitHub token with admin rights on the repository can change the environment's rules. The
@@ -100,7 +100,8 @@ What it does, step by step, for when one has to be done by hand:
 2. **Sign Windows** with Azure by leaving `windows_sig_ref` empty. The approved job signs the attested installer, extracts
    the detached signature, verifies its publisher and timestamp, and carries it into the staging job. Until the Azure
    enrollment pin is on `main`, use `ci/release/windows-signature.sh "$TAG" --run-id "$RUN" --repo "$R"` on the machine
-   with the YubiKey, then pass its detached-sigs commit as `windows_sig_ref`.
+   with the YubiKey only after a reviewed pull request changes the tag's signer pin back to `windows_leaf_sha256`.
+   The pin change must land in a new version's tag before passing its detached-sigs commit as `windows_sig_ref`.
 3. **Sign the release.** The approver's list is above.
 
    ```sh
@@ -214,8 +215,8 @@ steps in the Azure portal and Microsoft Entra. No tenant, account, profile or ap
 
 The owner pins the returned organization and EKU in `docs/release/signing-identities.json`, and adds the Microsoft root
 certificate to `docs/release/windows-ca.pem`, in a separate reviewed pull request. That pin is deliberately absent
-until the enrollment and the dry run produce the real values. The YubiKey fallback remains available by passing
-`windows_sig_ref`.
+until the enrollment and the dry run produce the real values. The YubiKey fallback requires that reviewed pin change
+and a new version's tag. Passing `windows_sig_ref` alone cannot override the Azure signer pin.
 
 ## The older way: from a candidate straight to Latest
 
