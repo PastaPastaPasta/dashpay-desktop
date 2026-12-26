@@ -757,6 +757,14 @@ const caughtUp = (page: Page) =>
     emit({ kind: "sync", network: world.launch.network.dirName, status: world.sync });
   });
 
+/** Whether the payment may have gone, by what the wallet holds since. */
+const maybePaid = (page: Page, maybe: boolean) =>
+  page.evaluate((maybe) => {
+    const { world, emit } = window.__dwFixture!;
+    for (const p of world.pending.shielded!.purchases!) p.maybePaid = maybe;
+    emit({ kind: "balances", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId, balances: null });
+  }, maybe);
+
 test("Home does not say that a payment was not sent before this start's first word on the sync", async ({ page }) => {
   const release = () => page.evaluate(() => window.__dwFixture!.release("sync_status"));
   await page.goto(fixtureUrl("funded", "light", "&hold=sync_status"));
@@ -850,13 +858,59 @@ test("an answer that a new block overtook does not make Home say that a payment 
   await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
 });
 
+test("an answer from before the wallet's Dash changed does not make Home say that a payment was not sent", async ({ page }) => {
+  test.slow();
+  const notice = page.getByTestId("unsent-payment-notice");
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 15_200_000);
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined;
+    window.__dwFixture!.relaunch();
+  });
+  // The first read of this start is out while the payment turns out to be gone.
+  await page.getByTestId("lock-field").waitFor();
+  const release = await page.evaluateHandle(() => window.__dwFixture!.hold("purchase_moves"));
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await expect.poll(() => made(page, ["purchase_moves"])).not.toHaveLength(0);
+  await maybePaid(page, true);
+  await release.evaluate((go) => go());
+  await page.waitForTimeout(1_000);
+  await expect(notice).toHaveCount(0);
+
+  // It shows, and changes behind another page: back on Home it is read again first.
+  await maybePaid(page, false);
+  await expect(notice).toHaveCount(1);
+  await page.getByTestId("sidebar-swap").click();
+  await expect(notice).toHaveCount(0);
+  // The hidden Home is drawn once more by then.
+  await page.waitForTimeout(1_000);
+  await maybePaid(page, true);
+  const releaseAgain = await page.evaluateHandle(() => window.__dwFixture!.hold("purchase_moves"));
+  await page.getByTestId("sidebar-home").click();
+  await expect(page.getByTestId("hero")).toBeVisible();
+  await page.waitForTimeout(500);
+  await expect(notice).toHaveCount(0);
+  await releaseAgain.evaluate((go) => go());
+  await page.waitForTimeout(500);
+  await expect(notice).toHaveCount(0);
+
+  // Nothing changed behind it: it is there at once.
+  await maybePaid(page, false);
+  await expect(notice).toHaveCount(1);
+  await page.getByTestId("sidebar-swap").click();
+  await expect(notice).toHaveCount(0);
+  await page.getByTestId("sidebar-home").click();
+  await expect(notice).toHaveCount(1);
+});
+
 test("while a new block comes, Home does not start to say that a payment was not sent, nor stops", async ({ page }) => {
-  const maybePaid = (maybe: boolean) =>
-    page.evaluate((maybe) => {
-      const { world, emit } = window.__dwFixture!;
-      for (const p of world.pending.shielded!.purchases!) p.maybePaid = maybe;
-      emit({ kind: "balances", network: world.launch.network.dirName, walletId: world.wallets[0].summary.walletId, balances: null });
-    }, maybe);
   const notice = page.getByTestId("unsent-payment-notice");
   const bar = page.getByTestId("status-bar");
   await page.goto(fixtureUrl("funded", "light"));
@@ -866,7 +920,7 @@ test("while a new block comes, Home does not start to say that a payment was not
   await confirm(page);
   await expect.poll(() => movesMade(page)).toBe(1);
   await reaches(page, 15_200_000);
-  await maybePaid(true);
+  await maybePaid(page, true);
   await relaunch(page);
   await expect.poll(() => made(page, ["purchase_moves"])).not.toHaveLength(0);
   await expect(bar).toContainText("Synced");
@@ -874,7 +928,7 @@ test("while a new block comes, Home does not start to say that a payment was not
 
   await page.evaluate(() => void window.__dwFixture!.hold("sync_status"));
   await newBlock(page);
-  await maybePaid(false);
+  await maybePaid(page, false);
   await page.waitForTimeout(1_000);
   // The bar still says Synced for that block; the engine does not.
   await expect(bar).toContainText("Synced");

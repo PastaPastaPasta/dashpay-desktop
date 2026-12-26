@@ -336,6 +336,40 @@ describe("event bridge", () => {
     stop();
   });
 
+  it.each([
+    ["the first", undefined, true],
+    ["a later", "older", true],
+    ["a disabled", "older", false],
+  ] as const)("a balances event while %s read of a payment's moves is out: that read's answer does not count", async (_, held, enabled) => {
+    const client = new QueryClient();
+    const queryKey = [...keys.paymentMoves("w"), "unsent"];
+    const answers: ((v: string) => void)[] = [];
+    const options = { queryKey, queryFn: () => new Promise<string>((r) => answers.push(r)), staleTime: Infinity, retry: false };
+    if (held) client.setQueryData(queryKey, held);
+    const observer = new QueryObserver(client, options);
+    const stop = observer.subscribe(() => undefined);
+    if (held) void observer.refetch();
+    await vi.waitFor(() => expect(answers).toHaveLength(1));
+    observer.setOptions({ ...options, enabled });
+    let emit: (e: AppEvent) => void = () => undefined;
+    const fake = { onEvent: async (l: (e: AppEvent) => void) => ((emit = l), () => undefined) } as unknown as Backend;
+    await bridged(fake, client, "testnet");
+    emit({ kind: "balances", network: "testnet", walletId: "w", balances: null });
+    answers[0]("before");
+    await new Promise((done) => setTimeout(done, 20));
+    expect(client.getQueryData(queryKey)).toBe(held);
+    if (!enabled) {
+      expect(observer.getCurrentResult().fetchStatus).toBe("idle");
+      expect(client.getQueryState(queryKey)?.isInvalidated).toBe(true);
+      observer.setOptions(options);
+    }
+    await vi.waitFor(() => expect(answers).toHaveLength(2));
+    answers[1]("after");
+    await vi.waitFor(() => expect(client.getQueryData(queryKey)).toBe("after"));
+    expect(answers).toHaveLength(2);
+    stop();
+  });
+
   it("cuts a loaded history list back to its first page before refetching", async () => {
     const client = new QueryClient();
     const key = keys.history(FIXTURE_WALLET_ID, { categories: [], text: null, sort: "newestFirst" }, 2);
