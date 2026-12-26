@@ -6,7 +6,7 @@ use std::sync::Arc;
 use dw_engine::{NetworkSession, WalletId};
 
 use super::{DexOrder, fail};
-use crate::error::AppError;
+use crate::error::{AppError, VaultCode};
 
 const ORDER_PREFIX: &str = "dex.order.";
 const ORDER_PURPOSE: &str = "dex.order";
@@ -18,8 +18,7 @@ fn storage_error() -> AppError {
 /// An order that was not saved, for the log: what asked says only that a quote
 /// or a swap failed. A vault that is locked, or open for mixing only, is no fault.
 fn not_saved(e: AppError) -> AppError {
-    let code = e.code_str();
-    if !code.ends_with("locked") && code != "vault.mixing_only" {
+    if e.code != VaultCode::Locked.into() && e.code != VaultCode::MixingOnly.into() {
         crate::ipc::log_failure("dex_order_save", &e);
     }
     storage_error()
