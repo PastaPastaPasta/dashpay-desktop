@@ -221,7 +221,7 @@ impl Facts {
     /// What Home, Repair and a payment say: the sync is off, or about to be,
     /// and stays so until the connection is free. Not that there is an answer.
     pub(crate) fn waits(&self) -> bool {
-        let off = !self.on || matches!(self.act(), Some(Act::Stop | Act::Hold));
+        let off = !self.on || self.act() == Some(Act::Hold);
         self.asked == Some(true) && off && !self.resetting && self.held()
     }
 }

@@ -400,6 +400,8 @@ pub(crate) struct PlatformRuntime {
     pub(crate) payment_waits: std::sync::Mutex<Vec<super::payment_sync::Wait>>,
     /// The host keeps the sync off, or is about to (`NetworkSession::hold_sync`).
     pub(crate) sync_on_hold: std::sync::atomic::AtomicBool,
+    /// Payments handed to the network whose answer is out.
+    pub(crate) broadcasts: std::sync::atomic::AtomicUsize,
     /// Each wallet's Shielded-funded registration create about to sign
     /// (`registration_shielded::CreateIntent`).
     pub(crate) registration_intents: std::sync::Mutex<
@@ -832,6 +834,7 @@ impl PlatformRuntime {
             move_intents: std::sync::Mutex::default(),
             payment_waits: std::sync::Mutex::default(),
             sync_on_hold: std::sync::atomic::AtomicBool::default(),
+            broadcasts: std::sync::atomic::AtomicUsize::default(),
             shielded_dispatching: std::sync::Mutex::default(),
             registration_intents: std::sync::Mutex::default(),
             #[cfg(test)]

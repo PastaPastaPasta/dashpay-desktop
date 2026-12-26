@@ -884,6 +884,9 @@ impl NetworkSession {
                 }
             }
         }
+        if !state.open() {
+            self.payment_waits_no_more(Waiting::route(wallet, &record.id));
+        }
         let auto = match self.route_auto.state(&(wallet, record.id.clone())) {
             RouteAuto::Off if record.auto && state.open() && self.route_auto.rearm_pending() => {
                 RouteAuto::Armed
@@ -1274,7 +1277,7 @@ impl NetworkSession {
         };
         self.route_replace(wallet, &before, Some(&after)).await?;
         self.route_auto.forget(&(wallet, id.to_owned()));
-        self.payment_waits_no_more(Waiting::Route(wallet));
+        self.payment_waits_no_more(Waiting::route(wallet, id));
         self.route_view(wallet, after, evidence, true).await
     }
 
@@ -1409,7 +1412,10 @@ impl NetworkSession {
         let sent = draft
             .broadcast_invoice(prepared, route_key(wallet, id))
             .await;
-        self.payment_waits_no_more(Waiting::Route(wallet));
+        // Not after an answer that a later pass tries again.
+        if !sent.as_ref().is_err_and(waits) {
+            self.payment_waits_no_more(Waiting::route(wallet, id));
+        }
         sent?;
         self.route_auto.forget(&(wallet, id.to_owned()));
         self.route_view(wallet, record, Step1Evidence::Unknown, true)
@@ -1516,8 +1522,8 @@ impl NetworkSession {
             && auto.payments.lock().unwrap().is_empty()
         {
             // Only the user sends them now, maybe in days.
-            for (wallet, _) in &armed {
-                self.payment_waits_no_more(Waiting::Route(*wallet));
+            for (wallet, id) in &armed {
+                self.payment_waits_no_more(Waiting::route(*wallet, id));
             }
             return Ok(Vec::new());
         }
@@ -1578,7 +1584,7 @@ impl NetworkSession {
                 if self.route_auto_window_short(route_finish_cap(&record))
                     && self.route_auto.payment(wallet, &record).is_none() =>
             {
-                self.payment_waits_no_more(Waiting::Route(wallet));
+                self.payment_waits_no_more(Waiting::route(wallet, id));
                 return None;
             }
             Ok(record) => {
@@ -1600,13 +1606,13 @@ impl NetworkSession {
             // would draw on other coins, so Finish asks first.
             RouteState::Ready if view.arrived_duffs < view.record.amount_duffs => {
                 self.route_auto.forget(key);
-                self.payment_waits_no_more(Waiting::Route(wallet));
+                self.payment_waits_no_more(Waiting::route(wallet, id));
                 return None;
             }
             RouteState::Ready => {}
             _ => {
                 self.route_auto.forget(key);
-                self.payment_waits_no_more(Waiting::Route(wallet));
+                self.payment_waits_no_more(Waiting::route(wallet, id));
                 return None;
             }
         }
@@ -1615,7 +1621,7 @@ impl NetworkSession {
             if outcome.as_ref().is_err_and(waits) {
                 return Some(outcome);
             }
-            self.payment_waits_no_more(Waiting::Route(wallet));
+            self.payment_waits_no_more(Waiting::route(wallet, id));
             self.route_auto.armed.lock().unwrap().remove(key);
             self.route_auto.payments.lock().unwrap().remove(key);
             if let Err(error) = &outcome {
@@ -1629,6 +1635,7 @@ impl NetworkSession {
         }
         if !view.record.auto {
             self.route_auto.forget(key);
+            self.payment_waits_no_more(Waiting::route(wallet, id));
             return None;
         }
         let cap = route_finish_cap(&view.record);
@@ -1636,6 +1643,7 @@ impl NetworkSession {
             Ok(true) => {}
             Ok(false) => {
                 self.route_auto.forget(key);
+                self.payment_waits_no_more(Waiting::route(wallet, id));
                 return None;
             }
             Err(_) => return None,
@@ -1690,7 +1698,7 @@ impl NetworkSession {
                 tracing::debug!(error = %e, "the automatic step 2 waits for a later pass");
                 self.route_auto.armed.lock().unwrap().insert(key.clone());
             } else if !route_answer {
-                self.payment_waits_no_more(Waiting::Route(wallet));
+                self.payment_waits_no_more(Waiting::route(wallet, id));
                 tracing::info!(error = %e, "the automatic step 2 was refused; Finish is offered");
                 (self.route_auto.refused.lock().unwrap())
                     .insert(key.clone(), RouteAutoRefusal::of(e));

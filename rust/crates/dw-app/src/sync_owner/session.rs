@@ -66,11 +66,7 @@ impl Chain for Session {
     }
 
     fn held(&self, on: bool) {
-        if on {
-            self.session.keep_sync_on_hold();
-        } else {
-            self.session.let_sync_go_on();
-        }
+        self.session.set_sync_on_hold(on);
     }
 
     fn reset(&self) -> Doing<'_> {

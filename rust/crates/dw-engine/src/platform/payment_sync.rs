@@ -12,7 +12,7 @@
 //! never comes between a payment's two steps.
 
 use std::collections::HashMap;
-use std::sync::atomic::Ordering;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{Arc, MutexGuard as StdMutexGuard, PoisonError};
 use std::time::{Duration, Instant, SystemTime};
 
@@ -95,8 +95,8 @@ impl PaymentSync {
     }
 }
 
-/// How long a payment may wait for its Dash and keep a sync that is to stop
-/// running: as long as the page waits at most.
+/// How long a payment may wait for its Dash, once that was moved, and keep a sync
+/// that is to stop running: as long as the page waits at most.
 const LONGEST_WAIT: Duration = Duration::from_secs(600);
 
 /// A payment that waits for Dash on its way to the Dash wallet.
@@ -104,8 +104,15 @@ const LONGEST_WAIT: Duration = Duration::from_secs(600);
 pub enum Waiting {
     /// Signed from this draft ([`crate::TxDraft::id`]) once the Dash is in.
     Draft(u64),
-    /// Send's payment in two steps: a wallet has one open at most.
-    Route(WalletId),
+    /// Send's payment in two steps ([`Self::route`]).
+    Route([u8; 32]),
+}
+
+impl Waiting {
+    /// Send's payment `id` of `wallet` in two steps.
+    pub fn route(wallet: WalletId, id: &str) -> Self {
+        Self::Route(crate::send::route::route_key(wallet, id))
+    }
 }
 
 pub(crate) struct Wait {
@@ -215,7 +222,8 @@ impl NetworkSession {
     }
 
     /// The payment `what` of `wallet` waits from here on for Dash that is on its
-    /// way to the Dash wallet, or is about to be: refused as its move would be.
+    /// way to the Dash wallet, or is about to be: refused as its move would be, and
+    /// an earlier wait of it goes on then.
     /// It waits until its broadcast has answered, it can't be signed, its draft is
     /// gone, the vault locks, [`Self::payment_waits_no_more`] or [`LONGEST_WAIT`]
     /// has passed. No host's hold stops the sync meanwhile; while one waits for
@@ -226,14 +234,14 @@ impl NetworkSession {
         what: Waiting,
     ) -> Result<(), PlatformError> {
         let _op = self.enter().await?;
-        self.payment_waits_no_more(what);
         let _held = self.admit_move(wallet, MovePurpose::Payment).await?;
         // Under that guard: a hold looks before or after, never in between.
-        if self.sync_on_hold() {
+        if self.sync_on_hold() && !self.waiting(|w| w.what == what) {
             return Err(PlatformError::SyncNotReady {
                 state: PaymentSync::OnHold,
             });
         }
+        self.payment_waits_no_more(what);
         waits(self).push(Wait {
             what,
             wallet,
@@ -241,6 +249,15 @@ impl NetworkSession {
             at: SystemTime::now(),
         });
         Ok(())
+    }
+
+    /// A move of `wallet` for `purpose` went out: its payment's time begins now.
+    pub(crate) fn payment_moved(&self, wallet: WalletId, purpose: MovePurpose) {
+        if purpose == MovePurpose::Payment {
+            for wait in waits(self).iter_mut().filter(|w| w.wallet == wallet) {
+                (wait.since, wait.at) = (Instant::now(), SystemTime::now());
+            }
+        }
     }
 
     pub fn payment_waits_no_more(&self, what: Waiting) {
@@ -252,9 +269,16 @@ impl NetworkSession {
         waits(self).retain(|w| !matches!(w.what, Waiting::Draft(_)));
     }
 
-    /// Whether a payment is between its two steps now. From memory.
+    /// Whether a payment is between its two steps now, or is being sent: that goes on
+    /// through a lock. From memory.
     pub fn payment_is_waiting(&self) -> bool {
-        self.waiting(|_| true)
+        self.platform.broadcasts.load(Ordering::SeqCst) > 0 || self.waiting(|_| true)
+    }
+
+    /// A payment is handed to the network until this is dropped.
+    pub(crate) fn payment_broadcasts(&self) -> Broadcasting<'_> {
+        self.platform.broadcasts.fetch_add(1, Ordering::SeqCst);
+        Broadcasting(&self.platform.broadcasts)
     }
 
     fn waiting(&self, of: impl Fn(&Wait) -> bool) -> bool {
@@ -274,16 +298,21 @@ impl NetworkSession {
     /// Stops the sync for its host, which waits for a connection that costs
     /// nothing, unless a payment is between its two steps or `busy` says that
     /// something else is on its way: `false`, and it runs on. Either way no other
-    /// payment that waits for Dash begins until [`Self::let_sync_go_on`].
+    /// payment that waits for Dash begins until [`Self::set_sync_on_hold`] ends it.
     pub async fn hold_sync(
         self: &Arc<Self>,
         busy: impl Fn() -> bool + Send + 'static,
     ) -> Result<bool, EngineError> {
-        self.platform.sync_on_hold.store(true, Ordering::SeqCst);
+        self.set_sync_on_hold(true);
         let this = Arc::clone(self);
         self.on_runtime(async move {
             let _op = this.enter().await?;
             let manager = this.manager()?;
+            // Asked without that guard first: a payment's own move only tries it,
+            // and a restart of the sync can keep it for minutes.
+            if this.payment_is_waiting() || busy() {
+                return Ok(false);
+            }
             let _lifecycle = this.platform.lifecycle.lock().await;
             if this.payment_is_waiting() || busy() {
                 return Ok(false);
@@ -294,15 +323,10 @@ impl NetworkSession {
         .await
     }
 
-    /// The host keeps the sync off, as after [`Self::hold_sync`], without having
-    /// stopped it.
-    pub fn keep_sync_on_hold(&self) {
-        self.platform.sync_on_hold.store(true, Ordering::SeqCst);
-    }
-
-    /// The end of the host's hold. It starts nothing.
-    pub fn let_sync_go_on(&self) {
-        self.platform.sync_on_hold.store(false, Ordering::SeqCst);
+    /// Whether the host keeps the sync off for the connection's cost, or is about
+    /// to. It starts and stops nothing.
+    pub fn set_sync_on_hold(&self, on: bool) {
+        self.platform.sync_on_hold.store(on, Ordering::SeqCst);
     }
 
     fn sync_on_hold(&self) -> bool {
@@ -406,6 +430,15 @@ impl<'a> MoveSlot<'a> {
 impl Drop for MoveSlot<'_> {
     fn drop(&mut self) {
         intents(self.session).remove(&self.wallet);
+    }
+}
+
+/// [`NetworkSession::payment_broadcasts`].
+pub(crate) struct Broadcasting<'a>(&'a AtomicUsize);
+
+impl Drop for Broadcasting<'_> {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::SeqCst);
     }
 }
 

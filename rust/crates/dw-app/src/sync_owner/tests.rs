@@ -18,6 +18,8 @@ struct Fake {
     late: AtomicU32,
     /// What a payment is told ([`Chain::held`]).
     held: std::sync::atomic::AtomicBool,
+    /// The same as the last start began.
+    held_at_start: std::sync::atomic::AtomicBool,
 }
 
 impl Fake {
@@ -49,6 +51,7 @@ impl Chain for Fake {
 
     fn start(&self) -> Doing<'_> {
         Box::pin(async {
+            self.held_at_start.store(self.held.load(SeqCst), SeqCst);
             lock(&self.calls).push("start");
             tokio::task::yield_now().await;
             if spend(&self.refused) {
@@ -124,6 +127,7 @@ fn fake(network: &str, wallets: &[&str]) -> Arc<Fake> {
         stops: tokio::sync::Semaphore::new(1),
         late: AtomicU32::new(0),
         held: Default::default(),
+        held_at_start: Default::default(),
     })
 }
 
@@ -326,6 +330,10 @@ async fn payments_begin_again_once_the_sync_no_longer_waits() {
     rig.owner.looked(true, true);
     rig.rest().await;
     assert_eq!(chain.calls(), ["start"]);
+    assert!(
+        chain.held_at_start.load(SeqCst),
+        "never told of a sync that stopped"
+    );
     assert!(!chain.held.load(SeqCst));
     rig.owner.stop();
     rig.rest().await;

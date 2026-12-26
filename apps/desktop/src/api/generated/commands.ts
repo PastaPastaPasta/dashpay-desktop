@@ -2118,7 +2118,7 @@ export function draftBroadcast(draft: number, prepared: number): Promise<Broadca
  * The draft's payment waits for Dash on its way to the Dash wallet, from
  * before that Dash is moved: no wait for Wi-Fi stops the sync until the
  * payment is sent, can't be prepared, or the draft is closed, for ten
- * minutes at most. `platform.sync_not_ready` where its Dash could not be
+ * minutes at most once that Dash was moved. `platform.sync_not_ready` where its Dash could not be
  * moved now. `waits` false: it is not going to be sent.
  */
 export function draftWaits(draft: number, waits: boolean): Promise<null> {

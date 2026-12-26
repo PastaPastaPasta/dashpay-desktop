@@ -611,8 +611,10 @@ impl SyncOwner {
                 self.look_at_the_answer(seen);
             }
             let act = self.next(number, seen.as_ref());
+            // Let go only once a start is through: a payment is told of the wait
+            // until then, not of a sync that stopped.
             if let (Some(chain), Some(_)) = (&chain, &seen)
-                && !matches!(act, Some(Next::Again))
+                && !matches!(act, Some(Next::Again | Next::Start))
             {
                 let shown = self.shown();
                 chain.held(shown.waits || shown.waits_later);
@@ -631,7 +633,11 @@ impl SyncOwner {
                     self.finish(number, None);
                     return Some(pause);
                 }
-                Next::Start => chain.start().await,
+                Next::Start => {
+                    let started = chain.start().await;
+                    chain.held(false);
+                    started
+                }
                 Next::Stop => chain.stop().await,
                 Next::Hold { expected } => match chain.hold().await {
                     Ok(stopped) if stopped != expected => {

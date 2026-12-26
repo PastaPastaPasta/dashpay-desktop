@@ -2645,6 +2645,7 @@ impl TxDraft {
         self.session
             .on_runtime(async move {
                 let _op = this.session.enter().await?;
+                let _sending = this.session.payment_broadcasts();
                 let answer = this.broadcast_inner_with_invoice(prepared, invoice).await;
                 this.waits_no_more();
                 answer
