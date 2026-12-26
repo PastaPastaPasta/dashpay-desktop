@@ -480,13 +480,14 @@ impl NetworkSession {
         let (dir, hub) = (self.data_dir().to_path_buf(), Arc::clone(&self.hub));
         let mut cancel = cancel.cloned();
         let cancelled = cancel.clone();
+        let check = hub.tracker().check_number();
         let look = move || {
             // It ends at the next file, and the next start looks again.
             let read = |done, size| {
                 if (cancelled.as_ref()).is_some_and(|cancel| *cancel.borrow()) {
                     return Err(io::ErrorKind::Interrupted.into());
                 }
-                hub.data_checked(done, size);
+                hub.data_checked(check, done, size);
                 Ok(())
             };
             let look = Look::through(&dir, &read)?;

@@ -213,7 +213,7 @@ pub fn hold_close_fence(
 /// long as a start may take.
 pub fn hang_start(session: &NetworkSession) {
     let mut tracker = session.hub.tracker();
-    tracker.set_checking(Some(crate::sync::DataCheck { percent: None }));
+    tracker.check_begins();
     tracker.check_opens(crate::sync::Opening::Read);
     tracker.checking_since(crate::sync::CHECK_STUCK);
 }
