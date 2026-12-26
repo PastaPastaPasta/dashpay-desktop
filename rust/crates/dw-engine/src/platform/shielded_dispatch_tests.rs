@@ -5554,12 +5554,19 @@ mod purchase_links {
         let (engine, session) = kill9::engine_at(&dir.path().join(folder), PASS, false);
         let wallet = session.wallet_infos().unwrap()[0].wallet_id;
         let read = |provider, order| moves_of(&engine, &session, wallet, provider, order);
-        let made = PurchaseMove {
+        let [made] = &read("piggy", "7")[..] else {
+            panic!("one move")
+        };
+        let want = PurchaseMove {
+            id: hex::encode([1; 32]),
+            address: core_address(1).to_string(),
+            at: made.at,
             duffs: PAYMENT,
             brings: NOTE / 1000 - 190,
             arriving: true,
+            maybe_paid: false,
         };
-        assert_eq!(read("piggy", "7"), [made]);
+        assert_eq!(*made, want);
         assert!(read("ctx", "7").is_empty(), "another seller's");
         assert!(read("piggy", "8").is_empty(), "of the same amount");
         let scope = dw_appdb::local_scope(&wallet.to_string());
@@ -5623,6 +5630,14 @@ mod purchase_links {
         assert!(read("7").unwrap().is_empty(), "it never went");
         h.rewrite(1, "status = 'executed'");
         assert!(read("7").is_err(), "it was paid");
+        // A day on it stops the order no more.
+        let day = 24 * 3_600;
+        let recorded =
+            |ago: u64| h.rewrite(1, &format!("at = {}", crate::events::unix_now() - ago));
+        recorded(day + 60);
+        assert!(read("7").unwrap().is_empty());
+        recorded(day - 60);
+        assert!(read("7").is_err());
         damage(&format!("value = '{whole}'"));
         assert_eq!(read("7").unwrap().len(), 1, "a whole link reads");
     }
@@ -5690,7 +5705,7 @@ mod purchase_links {
                 id: "feed".into(),
                 to: ShieldedMoveTo::Core,
                 address: core_address(1).to_string(),
-                created_at: 1,
+                created_at: crate::events::unix_now(),
                 steps: vec![step(1, StepNote::Done, true), step(2, noted.clone(), row)],
                 dismissed: false,
                 opening: false,
@@ -5713,6 +5728,13 @@ mod purchase_links {
             let s = Arc::clone(&h.f.session);
             (h.f.engine).block_on(async move { write_raw(&s, wallet, "feed", "{}").await });
             assert!(read("7").is_err(), "the record does not read: {why}");
+            let old = r#"{"createdAt":1}"#;
+            let s = Arc::clone(&h.f.session);
+            (h.f.engine).block_on(async move { write_raw(&s, wallet, "feed", old).await });
+            assert!(
+                read("7").is_ok(),
+                "nor an old one, which stops nothing: {why}"
+            );
             assert!(read("8").unwrap().is_empty(), "another order: {why}");
         }
     }

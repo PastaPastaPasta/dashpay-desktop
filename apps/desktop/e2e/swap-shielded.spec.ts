@@ -1,6 +1,8 @@
 import { expect, test, type Page } from "@playwright/test";
 import { FIXTURE_PASSPHRASE } from "../src/fixture/scenarios";
+import { seriousAxeViolations } from "./axe";
 import { fixtureUrl, FUNCTIONAL_THEMES, type Theme } from "./helpers";
+import { expectLanguagesFit } from "./languageFit";
 
 // A swap's deposit and a merchant's payment request paid by a wallet whose Dash wallet falls short and
 // whose Shielded balance covers it, as a gift card is (gift-shielded.spec.ts): the usual review and one
@@ -35,6 +37,7 @@ async function reaches(page: Page, duffs: number) {
       { ...w.coins[0], outpoint: { txid, vout: 0 }, address, amount: duffs, confirmations: 0, blockHeight: null, instantLocked: false, chainLocked: false, isChange: false, spendable: true, reserved: false, userLocked: false },
     ];
     w.rows.unshift({ ...unconfirmed, txid, txType: "platformTransfer", category: "platform", amount: duffs, label: null });
+    for (const p of f.world.pending.shielded!.purchases ?? []) p.arrived = true;
     f.emit({ kind: "balances", network: f.world.launch.network.dirName, walletId: w.summary.walletId, balances: null });
   }, duffs);
 }
@@ -585,4 +588,192 @@ test("a swap whose page a link took while its Dash moves says at once that it wa
   await page.getByTestId("pay-result-back").click();
   await expect(page.getByTestId("pay-result")).toHaveCount(0);
   await expect(page.getByTestId("pay-address")).toBeVisible();
+});
+
+/** The app is closed as it is, and opened again. A Shielded pass has found the move's change by then, so Shielded could
+ * pay for another. */
+async function relaunch(page: Page) {
+  // A payment, a relaunch and the payment again: more than one test's time on a slow machine.
+  test.slow();
+  await page.evaluate(() => {
+    window.__dwFixture!.world.pending.shielded!.refreshUntil = undefined;
+    window.__dwFixture!.relaunch();
+  });
+  await page.getByTestId("lock-field").fill(FIXTURE_PASSPHRASE);
+  await page.keyboard.press("Enter");
+  await expect(page.getByTestId("lock-screen")).toHaveCount(0);
+  await expect(page.getByTestId("hero")).toBeVisible();
+}
+
+/** How many moves left Shielded for the Dash wallet, by the engine's record of them. */
+const movesMade = (page: Page) => page.evaluate(() => window.__dwFixture!.world.pending.shielded!.activity.filter((a) => a.kind === "withdrawal").length);
+
+async function toSwapReview(page: Page, amount: string) {
+  await page.getByTestId("sidebar-swap").click();
+  await page.getByTestId("dex-start-sell").click();
+  await page.getByTestId("dex-sell-amount").fill(amount);
+  await toReview(page);
+  await page.getByTestId("dex-sell-confirm").click();
+}
+
+async function openRequest(page: Page) {
+  await page.evaluate(() => window.__dwFixture!.shellCommand({ kind: "openUri" }));
+  await page.getByTestId("open-uri-input").fill("dash:?r=https://shop.example/pr/1042");
+  await page.getByTestId("open-uri-open").click();
+  await page.getByTestId("pay-request-review").click();
+}
+
+const COMING = "The Dash moved from your Shielded balance is on its way to your Dash wallet. Your next payment can use it.";
+const ARRIVED = "The Dash moved from your Shielded balance is in your Dash wallet. Your next payment can use it.";
+const SENT = ["dex_sell_broadcast", "bip70_broadcast", "draft_broadcast"];
+
+for (const theme of FUNCTIONAL_THEMES) {
+  test(`the app closed while a swap's Dash moved: Home says it was not sent, and the next swap spends that Dash (${theme})`, async ({ page }) => {
+    await sell(page, theme, 0);
+    await page.getByTestId("dex-sell-amount").fill("0.5");
+    await toReview(page);
+    await page.getByTestId("dex-sell-confirm").click();
+    await confirm(page);
+    await expect.poll(() => movesMade(page)).toBe(1);
+
+    await relaunch(page);
+    const notice = page.getByTestId("unsent-payment-notice");
+    await expect(notice).toContainText("A payment wasn't sent");
+    await expect(page.getByTestId("unsent-payment-text")).toHaveText(COMING);
+    expect(await seriousAxeViolations(page)).toEqual([]);
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    await reaches(page, 50_200_000);
+    await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+    // A restart sends and moves nothing by itself.
+    expect(await made(page, [...AUTH, "shielded_move", ...SENT])).toEqual([]);
+
+    await toSwapReview(page, "0.5");
+    // The deposit's own fee, and no move's.
+    await expect(page.getByTestId("pay-confirm-fee")).toContainText(/0\.002\s*DASH/);
+    await confirm(page);
+    await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+    expect(await movesMade(page)).toBe(1);
+    await page.getByTestId("sidebar-home").click();
+    await expect(page.getByTestId("hero")).toBeVisible();
+    await expect(notice).toHaveCount(0);
+  });
+}
+
+test("the app closed while a payment request's Dash moved: the request waits for that Dash and moves none", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await relaunch(page);
+  await openRequest(page);
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
+  await confirm(page);
+  await expect(page.getByTestId("pay-confirm")).toContainText("Sending… This can take a minute.");
+  expect(await made(page, ["bip70_broadcast"])).toEqual([]);
+  await reaches(page, 15_200_000);
+  await expect(page.getByTestId("pay-result-sent")).toBeVisible({ timeout: 15_000 });
+  expect(await movesMade(page)).toBe(1);
+  expect(await made(page, [...AUTH, "shielded_move", "bip70_broadcast"])).toEqual(["authorize", "bip70_broadcast"]);
+});
+
+test("the app closed while the Dash of a swap both balances pay moved: the next one moves none", async ({ page }) => {
+  await sell(page, "light", 100_000_000);
+  await page.getByTestId("dex-sell-amount").fill("1.5");
+  await toReview(page);
+  await page.getByTestId("dex-sell-confirm").click();
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await relaunch(page);
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(COMING);
+  await toSwapReview(page, "1.5");
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
+  await confirm(page);
+  await reaches(page, 50_200_000);
+  await expect.poll(() => made(page, ["dex_sell_broadcast"]), { timeout: 15_000 }).toHaveLength(1);
+  expect(await movesMade(page)).toBe(1);
+});
+
+test("the app closed between the parts of a payment's move: the next one moves only the rest", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  // Of the 0.152 that moved only 0.1 went before the app was closed.
+  await page.evaluate(() => {
+    const { shielded } = window.__dwFixture!.world.pending;
+    shielded!.purchases = shielded!.purchases!.map((p) => ({ ...p, brings: 10_000_000 }));
+  });
+  await reaches(page, 10_000_000);
+  await relaunch(page);
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(2);
+  expect(await withdrawn(page)).toMatchObject({ credits: "5200000000" });
+});
+
+test("Home says that a payment was not sent once the wallet has caught up, not before", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 15_200_000);
+  // As every start: the wallet has blocks to look through first.
+  await page.evaluate(() => {
+    const { world } = window.__dwFixture!;
+    world.wallets[0].scanHeight = world.sync.tipHeight! - 50;
+  });
+  await relaunch(page);
+  await expect(page.getByTestId("home-notices")).toBeAttached();
+  await page.waitForTimeout(1_500);
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await scanBehind(page, 0);
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+});
+
+test("the app closed between a payment's signature and its answer: nothing says it was not sent", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 15_200_000);
+  // The engine marked the payment as sent before it went: it holds the coin, and says that the payment may have gone.
+  await page.evaluate(() => {
+    const { world } = window.__dwFixture!;
+    const moved = world.pending.shielded!.purchases!;
+    for (const p of moved) p.maybePaid = true;
+    world.wallets[0].coins = world.wallets[0].coins.map((c) => (moved.some((p) => p.address === c.address) ? { ...c, spendable: false } : c));
+  });
+  await relaunch(page);
+  await expect(page.getByTestId("home-notices")).toBeAttached();
+  await expect.poll(() => made(page, ["purchase_moves"])).not.toHaveLength(0);
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+});
+
+test("the notice of a payment that was not sent stays away once dismissed, and the Dash is still the next payment's", async ({ page }) => {
+  await page.goto(fixtureUrl("funded", "light"));
+  await page.getByTestId("hero").waitFor();
+  await dashWalletHolds(page, 0);
+  await openRequest(page);
+  await confirm(page);
+  await expect.poll(() => movesMade(page)).toBe(1);
+  await reaches(page, 15_200_000);
+  await relaunch(page);
+  await expect(page.getByTestId("unsent-payment-text")).toHaveText(ARRIVED);
+  await page.getByTestId("unsent-payment-dismiss").click();
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await relaunch(page);
+  await expect.poll(() => made(page, ["purchase_moves"])).not.toHaveLength(0);
+  await expect(page.getByTestId("unsent-payment-notice")).toHaveCount(0);
+  await openRequest(page);
+  await expect(page.getByTestId("pay-confirm-fee")).toContainText("0.002");
 });

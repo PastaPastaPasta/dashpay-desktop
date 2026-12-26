@@ -1,4 +1,5 @@
 import { expect, test, type Page } from "./base";
+import { expectLanguagesFit } from "../languageFit";
 import { confirmSend, openPhone } from "./phone";
 
 // A payment from Shielded cut short while its Dash moves, on a phone: the window says it was not sent, once nothing
@@ -8,8 +9,8 @@ const os = (name: string) => (name.startsWith("android") ? "android" : "ios");
 const UNSENT = "Nothing was paid. What moved from your Shielded balance is in your Dash wallet now, or on its way there. Review the payment again to send it.";
 
 /** A merchant's request confirmed with nothing in the Dash wallet: its Dash is on the way from Shielded. */
-async function sending(page: Page, project: string) {
-  await openPhone(page, "funded", "light", "", os(project));
+async function sending(page: Page, project: string, extra = "") {
+  await openPhone(page, "funded", "light", extra, os(project));
   await page.evaluate(() => {
     const f = window.__dwFixture!;
     const w = f.world.wallets[0];
@@ -57,3 +58,26 @@ test("one that ends while the scanner is open says so once the scanner closed", 
   await expect(scanner).toHaveCount(0);
   await expect(page.getByTestId("pay-result-text")).toContainText(UNSENT);
 });
+
+for (const textScale of [1, 1.3])
+  test(`the app closed while its Dash moved: Home has one row for it, and where the Dash is in its sheet (text scale ${textScale})`, async ({ page }, info) => {
+    test.slow();
+    await sending(page, info.project.name, textScale === 1 ? "" : `&textScale=${textScale}`);
+    await page.evaluate(() => window.__dwFixture!.relaunch());
+    const row = page.getByTestId("unsent-payment-notice");
+    await expect(row).toBeVisible({ timeout: 20_000 });
+    await expect(row).toContainText("A payment wasn't sent");
+    await expect(page.getByTestId("unsent-payment-text")).toHaveCount(0);
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    await page.getByTestId("unsent-payment-open").tap();
+    const sheet = page.getByTestId("unsent-payment-sheet");
+    await expect(sheet.getByTestId("unsent-payment-text")).toHaveText("The Dash moved from your Shielded balance is on its way to your Dash wallet. Your next payment can use it.");
+    await expectLanguagesFit(page);
+    await page.evaluate(() => window.__dwFixture!.setLanguage("en"));
+    await sheet.locator(".sheet-close").tap();
+    await expect(sheet).toHaveCount(0);
+    await page.getByTestId("unsent-payment-dismiss").tap();
+    await expect(row).toHaveCount(0);
+    expect(await page.evaluate(() => window.__dwFixture!.calls.filter((c) => /broadcast|shielded_move$|^authorize/.test(c)))).toEqual([]);
+  });

@@ -21,6 +21,7 @@ use dw_vault::{Credential, GrantPurpose, KdfParams, KdfPolicy, MemoryOsStore, Va
 use super::own_spend_disk_tests::{
     COIN, COINS, FOREIGN, FUNDED_AT, coins, fresh_address, funding, wait_stored,
 };
+use super::spend_unconfirmed_tests::{keep_payments_move, payments_moves};
 use super::{BIRTH, PHRASE, Recorder, balances, mempool, mined, open, rows};
 use crate::send::{CoinSource, Recipient};
 use crate::{Engine, EngineConfig, NetworkSession, WalletId};
@@ -324,6 +325,16 @@ fn sent_marks(session: &NetworkSession, id: WalletId) -> Vec<(String, String)> {
         .unwrap()
 }
 
+/// Whether the payment, had Dash moved from Shielded for it, is one that may
+/// have been sent ([`crate::platform::PurchaseMove::maybe_paid`]).
+fn may_be_sent(engine: &Engine, session: &Arc<NetworkSession>, id: WalletId) -> bool {
+    let to = fresh_address(engine, session, id);
+    keep_payments_move(session, id, &to, AMOUNT);
+    let made = payments_moves(engine, session, id);
+    assert_eq!(made.len(), 1);
+    made[0].maybe_paid
+}
+
 /// A kill before anything of the payment was handed off leaves the
 /// wallet as it was before the payment: every coin free, nothing in the
 /// history, the balance whole and, once the load ran, no sent mark.
@@ -347,6 +358,7 @@ fn nothing_left(point: Point) {
         },
     );
     let seen = format!("{found:?}");
+    assert!(!may_be_sent(&engine, &session, r.wallet), "{point:?}");
     let ((free, txids, total), marks) = found;
     assert_eq!(
         free, r.funded,
@@ -411,6 +423,10 @@ fn the_payment_holds_its_coins(point: Point) {
         let pending = (session.hub.history.get(&r.wallet, &r.txid))
             .is_some_and(|e| e.context.block_info().is_none() && !e.is_abandoned());
         assert!(pending, "{point:?}, {launch}: not pending");
+        assert!(
+            may_be_sent(&engine, &session, r.wallet),
+            "{point:?}, {launch}: said not to be sent"
+        );
         let extras = engine
             .block_on(session.tx_detail_extras(r.wallet, r.txid))
             .unwrap();

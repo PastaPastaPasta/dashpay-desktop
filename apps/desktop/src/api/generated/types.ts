@@ -4360,9 +4360,22 @@ export type PublishStateName = "local" | "published" | "deferredUntilTwoContacts
 export type PurchaseIntent = { provider: string, order: string, duffs: number, };
 
 /**
- * A move made for a gift card order that went, or still may.
+ * A move made for a payment that went, or still may.
  */
 export type PurchaseMove = {
+/**
+ * Its shielded history row's id.
+ */
+id: string,
+/**
+ * The wallet's own address it pays, which no other move does; a move of
+ * several transitions pays one with all of them.
+ */
+address: string,
+/**
+ * UNIX seconds it was recorded.
+ */
+at: number,
 /**
  * The payment it was made for (`PurchaseIntent.duffs`).
  */
@@ -4374,7 +4387,12 @@ brings: number,
 /**
  * The Dash wallet can't spend it yet.
  */
-arriving: boolean, };
+arriving: boolean,
+/**
+ * The wallet sent as much as the payment to someone else since, or may
+ * have: it can't be said that the payment was not sent.
+ */
+maybePaid: boolean, };
 
 /**
  * QR code modules, row-major: `modules[y * size + x]`, `true` = dark.

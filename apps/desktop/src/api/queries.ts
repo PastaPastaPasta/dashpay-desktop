@@ -65,6 +65,8 @@ export const keys = {
   wallets: ["wallets"] as const,
   walletLoadStates: ["wallets", "loadStates"] as const,
   balance: (walletId: string) => ["balance", walletId] as const,
+  /** What Dash moved from Shielded for a payment that was not sent (pay/paymentMoves.ts). */
+  paymentMoves: (walletId: string) => ["balance", walletId, "payment-moves"] as const,
   // Under "dashpay" like the Platform keys: `platform{domain:"shielded"}` re-reads them all.
   shieldedStatus: (walletId: string) => ["dashpay", "shielded", "status", walletId] as const,
   shieldedSyncInfo: (walletId: string) => ["dashpay", "shielded", "syncInfo", walletId] as const,
