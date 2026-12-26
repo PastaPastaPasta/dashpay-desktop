@@ -155,7 +155,7 @@ export function routeProgress(v: SendRouteView, f: RouteErrorFormat): RouteProgr
 }
 
 /** The payment step 2 makes, which Start and Finish approve. */
-const step2Of = (r: Pick<SendRouteView, "recipient" | "amountDuffs">) => ({ kind: "address" as const, address: r.recipient, amountDuffs: r.amountDuffs, subtractFee: false });
+const step2Of = (r: Pick<SendRouteView, "recipient" | "amountDuffs">) => ({ kind: "address" as const, address: r.recipient, amountDuffs: r.amountDuffs, receivedDuffs: null });
 
 export type Busy = "start" | "finish" | "cancel" | "dismiss";
 

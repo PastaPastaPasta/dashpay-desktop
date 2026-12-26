@@ -589,6 +589,46 @@ fn a_contacts_approval_pays_only_that_contact() {
     assert_eq!(f.reserved(BOB).unwrap().to_string(), paid_to);
 }
 
+/// With the fee taken out of the amount, a contact gets what the review said
+/// or nothing: at another fee rate the approval, or an "Accept and pay" lease
+/// made from it, signs nothing and takes no address.
+#[test]
+fn a_contacts_approval_pays_only_the_amount_they_were_said_to_get() {
+    let f = fixture(false);
+    f.credit(1, COIN);
+    let d = f.draft(BOB);
+    let less_fee = ContactRecipient {
+        subtract_fee: true,
+        ..f.pay(BOB, AMOUNT)
+    };
+    d.set_contact_recipient(less_fee).unwrap();
+    let approved = f.engine.block_on(d.terms()).unwrap();
+    assert!(approved.amount < AMOUNT);
+    let grant = f.approve(&d, COIN);
+    let platform = f.grant(GrantPurpose::PlatformOp {
+        max_duffs: 0,
+        max_credits: 1_000,
+    });
+    let lease = (f.engine)
+        .block_on(f.session.begin_lease(
+            f.wallet,
+            FlowKind::AcceptAndPay,
+            &[platform, f.approve(&d, COIN)],
+        ))
+        .unwrap();
+    let prepare = |g: &str| (f.engine).block_on(d.prepare_approved(g.to_owned(), None));
+    d.set_fee(super::FeeMode::PerKb(super::MAX_FEE_PER_KB))
+        .unwrap();
+    for approval in [&grant, &lease.id_string()] {
+        assert_eq!(send_failure(prepare(approval)), SendFailure::GrantInvalid);
+    }
+    assert!(f.reserved(BOB).is_none());
+    d.set_fee(super::FeeMode::PerKb(super::RECOMMENDED_FEE_PER_KB))
+        .unwrap();
+    let sent = prepare(&grant).unwrap();
+    assert_eq!(sent.summary().total_sent, approved.amount);
+}
+
 /// A grant that names no payment pays no contact, also where the app's own
 /// check is not on the way, and neither does a lease made from one. Nothing
 /// is taken, and the grant is still there.

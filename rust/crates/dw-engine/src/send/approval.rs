@@ -75,20 +75,28 @@ impl Digest {
 }
 
 /// The id of a payment to `recipients` (or, with `contact`, to that contact)
-/// with `change` and a swap's `memo`. The coins, the fee rate and the labels
-/// are not in it: they change only the fee, which the grant caps and which a
-/// payee may have been asked to bear.
-fn payment_id(
+/// with `change` and a swap's `memo`. `received`: what each recipient gets,
+/// less than its amount when the fee comes out of it; a plan's other outputs
+/// may follow, and none may be missing. The coins, the fee rate and the labels
+/// are not in it: what else they change is the fee the wallet pays, which the
+/// grant caps.
+pub(super) fn payment_id(
     network: dashcore::Network,
     wallet: &WalletId,
     recipients: &[ValidRecipient],
+    received: &[u64],
     contact: Option<&Pair>,
     change: &ChangeTarget,
     memo: Option<&[u8]>,
-) -> [u8; 32] {
+) -> Result<[u8; 32], EngineError> {
+    if received.len() < recipients.len() {
+        return Err(EngineError::Internal(
+            "a payee's amount is missing from the payment".into(),
+        ));
+    }
     let mut d = Digest::new("payment", network, wallet);
     d.field(&(recipients.len() as u64).to_le_bytes());
-    for r in recipients {
+    for (r, received) in recipients.iter().zip(received) {
         match contact {
             Some((identity, contact)) => {
                 d.field(b"contact");
@@ -102,6 +110,7 @@ fn payment_id(
         }
         d.field(&r.amount.to_le_bytes());
         d.field(&[u8::from(r.subtract_fee)]);
+        d.field(&received.to_le_bytes());
     }
     match change {
         ChangeTarget::Auto => d.field(b"auto"),
@@ -117,7 +126,7 @@ fn payment_id(
         }
         None => d.field(b"none"),
     }
-    d.finish()
+    Ok(d.finish())
 }
 
 fn psbt_id(
@@ -143,11 +152,16 @@ impl Resolved {
     }
 
     /// The id of the payment this plan makes.
-    pub(super) fn payment_id(&self, network: dashcore::Network, wallet: &WalletId) -> [u8; 32] {
+    pub(super) fn payment_id(
+        &self,
+        network: dashcore::Network,
+        wallet: &WalletId,
+    ) -> Result<[u8; 32], EngineError> {
         payment_id(
             network,
             wallet,
             &self.recipients,
+            &self.plan.amounts,
             self.contact.as_ref(),
             &self.change,
             self.swap_memo.as_deref(),
@@ -162,11 +176,13 @@ impl TxDraft {
         &self,
         named: Option<[u8; 32]>,
         r: &Resolved,
-    ) -> Result<(), SendFailure> {
-        if named.is_some_and(|named| named != r.payment_id(self.network(), &self.wallet_id)) {
-            return Err(SendFailure::GrantInvalid);
+    ) -> Result<(), EngineError> {
+        match named {
+            Some(named) if named != r.payment_id(self.network(), &self.wallet_id)? => {
+                Err(SendFailure::GrantInvalid.into())
+            }
+            _ => Ok(()),
         }
-        Ok(())
     }
 
     /// The terms of the payment the draft makes as it stands, for its
@@ -191,9 +207,9 @@ impl TxDraft {
         let asked: u64 = state.recipients.iter().map(|r| r.amount).sum();
         // Of the state the id is of, whatever the draft says meanwhile. What
         // the payee would get is not known without a plan: no terms then.
-        let amount = match state.recipients.iter().any(|r| r.subtract_fee) {
-            true => self.estimate_as(Some(state.clone())).await?.total_sent,
-            false => asked,
+        let received: Vec<u64> = match state.recipients.iter().any(|r| r.subtract_fee) {
+            true => self.planned(Some(state.clone())).await?.plan.amounts,
+            false => state.recipients.iter().map(|r| r.amount).collect(),
         };
         let address = |a: &Address| PaymentPayee::Address(a.to_string());
         let mut payees = match &state.contact {
@@ -211,13 +227,14 @@ impl TxDraft {
                 self.network(),
                 &self.wallet_id,
                 &state.recipients,
+                &received,
                 state.contact.as_ref(),
                 &state.change,
                 state.swap_memo.as_deref(),
-            ),
+            )?,
             wallet: self.wallet_id,
             payees,
-            amount,
+            amount: received.iter().sum(),
             most: foreign.is_none().then(|| asked.saturating_add(MAX_TX_FEE)),
         })
     }
@@ -239,40 +256,48 @@ impl TxDraft {
 impl NetworkSession {
     /// The terms of a payment of `amount` to one address with automatic
     /// change, before its draft is made: a console send, or the second step
-    /// of a two-step payment.
+    /// of a two-step payment. `received`: with the fee taken out of `amount`,
+    /// what its review said the payee gets.
     pub fn address_terms(
         &self,
         wallet: WalletId,
         address: &str,
         amount: u64,
-        subtract_fee: bool,
+        received: Option<u64>,
     ) -> Result<PaymentTerms, EngineError> {
+        if received.is_some_and(|received| received == 0 || received > amount) {
+            return Err(EngineError::InvalidArgument(
+                "what the payee gets is not within the payment's amount".into(),
+            ));
+        }
         let network = self.network.core_network();
         let recipients = validate_recipients(
             vec![Recipient {
                 address: address.to_owned(),
                 amount,
-                subtract_fee_from_amount: subtract_fee,
+                subtract_fee_from_amount: received.is_some(),
                 label: None,
                 message: None,
             }],
             network,
         )?;
+        let received = received.unwrap_or(amount);
         let id = payment_id(
             network,
             &wallet,
             &recipients,
+            &[received],
             None,
             &ChangeTarget::Auto,
             None,
-        );
+        )?;
         Ok(PaymentTerms {
             id,
             wallet,
             payees: (recipients.iter())
                 .map(|r| PaymentPayee::Address(r.address.to_string()))
                 .collect(),
-            amount,
+            amount: received,
             most: Some(amount.saturating_add(MAX_TX_FEE)),
         })
     }
