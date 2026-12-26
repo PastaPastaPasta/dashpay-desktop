@@ -2325,7 +2325,7 @@ async fn spend(
     let lease = armed.lease.clone();
     let sent = send_armed(session, wallet, lib, armed, to, memo).await;
     if redeems && sent.as_ref().is_err_and(super::shielded_move::held_back) {
-        super::shielded_move::give_back(session, &lease, Some(grant), Some(u64::MAX));
+        session.give_back_unused(&lease, grant);
     }
     sent
 }
@@ -5584,9 +5584,6 @@ impl EngineDispatch {
         if matches!(payload.kind, ShieldedDispatchKind::Transfer) {
             keep_payee(&session, wallet, payload.activity_id).await;
         }
-        if kind == ArtifactKind::Withdraw {
-            (super::payment_sync::hand_over(&session, wallet).await).map_err(refused)?;
-        }
         match (session.leases.record_shielded_artifact(wallet, artifact)).await {
             Ok(true) => {}
             Ok(false) => return Err(refused("the activity already has an artifact")),
@@ -5639,6 +5636,10 @@ impl EngineDispatch {
                 {
                     intent.record = Some(id);
                 }
+            }
+            // Last of all: nothing is waited for between its answer and the send.
+            if kind == ArtifactKind::Withdraw {
+                (super::payment_sync::hand_over(&session, wallet).await).map_err(refused)?;
             }
             Ok(())
         }

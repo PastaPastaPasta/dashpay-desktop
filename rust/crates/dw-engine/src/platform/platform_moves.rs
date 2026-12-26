@@ -5542,13 +5542,20 @@ pub(crate) async fn run(
         let gone = vec![(format!("{MOVE_PREFIX}{}", record.id), None)];
         if let Err(e) = commit_outcome(&store, gone).await {
             tracing::warn!(id = %record.id, "removing a move that was not signed: {e}");
+            // Kept as any move that ended unsigned: failed, holding nothing.
+            record.state = PlatformActivityState::Failed;
+            record.can_land = false;
+            let kept = async { commit_outcome(&store, vec![move_write(&record)?]).await };
+            if let Err(e) = kept.await {
+                tracing::error!(id = %record.id, "a move that was not signed stays pending: {e}");
+            }
         }
         session
             .hub
             .pump
             .mark_platform(wallet_id, [PlatformChange::PlatformAddresses]);
         if redeems {
-            super::shielded_move::give_back(session, &lease, Some(grant), Some(u64::MAX));
+            session.give_back_unused(&lease, grant);
         }
         return Err(e.into());
     }

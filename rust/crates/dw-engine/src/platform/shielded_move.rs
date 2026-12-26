@@ -1750,16 +1750,13 @@ async fn run(
     )
     .await;
     if let Some(lease) = held {
-        let unsent = match &ran {
-            Ok(ran) => Some(unsent(&ran.record)),
-            Err(e) => held_back(e).then_some(u64::MAX),
-        };
-        give_back(
-            session,
-            &lease,
-            vault_grant.then_some(grant.as_str()),
-            unsent,
-        );
+        if vault_grant && ran.as_ref().is_err_and(held_back) {
+            session.give_back_unused(&lease, &grant);
+        } else {
+            let unsent = ran.as_ref().ok().map(|r| unsent(&r.record));
+            let grant = vault_grant.then_some(grant.as_str());
+            give_back(session, &lease, grant, unsent);
+        }
     }
     ran
 }
@@ -1781,12 +1778,7 @@ fn unsent(record: &MoveRecord) -> u64 {
 /// twice when a finish asks for it again. Unused: what its `unsent`
 /// transitions take, at most the lease's credits; without a record, what
 /// the lease never charged (a refused call's charge stays).
-pub(super) fn give_back(
-    session: &NetworkSession,
-    lease: &Lease,
-    grant: Option<&str>,
-    unsent: Option<u64>,
-) {
+fn give_back(session: &NetworkSession, lease: &Lease, grant: Option<&str>, unsent: Option<u64>) {
     let unused = (lease.view().into_iter())
         .flat_map(|v| v.budgets)
         .find(|b| b.purpose == BudgetPurpose::Credits)

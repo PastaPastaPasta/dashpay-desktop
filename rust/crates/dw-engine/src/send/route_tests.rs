@@ -962,6 +962,53 @@ fn a_route_its_approval_does_not_name_leaves_the_approval_unused() {
     begin(approved()).unwrap();
 }
 
+/// A refused first step ends the route's payment too: its approval, and what
+/// that was charged to the signing window, once. A step 1 that went out keeps both.
+#[test]
+fn a_refused_first_step_gives_the_payments_charge_back() {
+    let fixture = fixture(true);
+    fixture.relock_and_unlock();
+    fixture.asks_every_payment(false);
+    let vault = fixture.session.vault();
+    let full = vault.signing_window_remaining().unwrap();
+    let left = || vault.signing_window_remaining().unwrap();
+    let begin = || {
+        let own = fixture.own_address();
+        let terms = (fixture.session)
+            .route_terms(fixture.wallet, FOREIGN, AMOUNT)
+            .unwrap();
+        let purpose = GrantPurpose::Payment {
+            max_duffs: EXPECTED,
+            payment: terms.id,
+        };
+        let grant = vault.authorize(purpose, Some(&fixture.wallet.0), Credential::None);
+        let plan = RoutePlan {
+            spend_grant: Some(grant.unwrap().id),
+            ..plan(&own)
+        };
+        let none = HashMap::new();
+        let begun = (fixture.session).route_begin(fixture.wallet, plan, &none);
+        fixture.engine.block_on(begun).unwrap()
+    };
+    let (record, running) = begin();
+    assert!(left() < full, "charged");
+    let code = "platform.sync_not_ready".to_owned();
+    fixture.note(&record.id, RouteStep1::Refused { code: code.clone() });
+    drop(running);
+    assert_eq!(left(), full);
+    fixture.note(&record.id, RouteStep1::Refused { code });
+    assert_eq!(left(), full);
+    assert!(fixture.auto().is_empty());
+
+    let (record, running) = begin();
+    let charged = left();
+    fixture.note(&record.id, RouteStep1::Sent { reference: None });
+    drop(running);
+    assert_eq!(left(), charged);
+    let view = fixture.view(&record.id, Step1Evidence::Unknown);
+    assert_eq!(view.auto, RouteAuto::Armed);
+}
+
 #[test]
 fn locking_revokes_the_approval_for_a_pending_payment() {
     let fixture = fixture(true);

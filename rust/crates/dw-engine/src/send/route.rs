@@ -279,7 +279,9 @@ type AutoKey = (WalletId, String);
 /// arms nothing until the vault is fully unlocked.
 #[derive(Default)]
 pub(crate) struct RouteAutoRuntime {
-    payments: Mutex<HashMap<AutoKey, (String, u64, Lease)>>,
+    /// Each route's approved payment: its recipient, amount, lease and the
+    /// vault grant that lease was redeemed from.
+    payments: Mutex<HashMap<AutoKey, (String, u64, Lease, String)>>,
     /// Routes whose ready funds step 2 sends without Finish.
     armed: Mutex<HashSet<AutoKey>>,
     /// The refusal of a route's last automatic attempt.
@@ -328,7 +330,7 @@ impl RouteAutoRuntime {
     fn payment(&self, wallet: WalletId, record: &RouteRecord) -> Option<Lease> {
         let mut payments = self.payments.lock().unwrap();
         let key = (wallet, record.id.clone());
-        let (recipient, amount, lease) = payments.get(&key)?;
+        let (recipient, amount, lease, _) = payments.get(&key)?;
         if *recipient == record.recipient && *amount == record.amount_duffs && lease.can_sign() {
             return Some(lease.clone());
         }
@@ -1141,7 +1143,7 @@ impl NetworkSession {
                 return Err(SendFailure::GrantInvalid.into());
             }
             let lease = self
-                .begin_lease(wallet, FlowKind::ContactPayment, &[grant])
+                .begin_lease(wallet, FlowKind::ContactPayment, &[grant.clone()])
                 .await
                 .map_err(|error| super::lease_failure(error, 0))?;
             if lease.payment() != Some(terms.id)
@@ -1152,7 +1154,7 @@ impl NetworkSession {
             {
                 return Err(SendFailure::GrantInvalid.into());
             }
-            Some(lease)
+            Some((lease, grant))
         } else {
             None
         };
@@ -1202,10 +1204,10 @@ impl NetworkSession {
             serde_json::to_string(&record).map_err(|e| EngineError::Internal(e.to_string()))?;
         self.appdb_op(move |db| db.set_setting_durable(&scope, &key, Some(&value)))
             .await?;
-        if let Some(lease) = payment {
+        if let Some((lease, grant)) = payment {
             self.route_auto.payments.lock().unwrap().insert(
                 (wallet, record.id.clone()),
-                (record.recipient.clone(), record.amount_duffs, lease),
+                (record.recipient.clone(), record.amount_duffs, lease, grant),
             );
             self.route_auto.arm((wallet, record.id.clone()));
         } else if record.auto {
@@ -1214,7 +1216,9 @@ impl NetworkSession {
         Ok((record, running))
     }
 
-    /// Notes step 1's outcome on a route still recorded as unnoted.
+    /// Notes step 1's outcome on a route still recorded as unnoted. Refused, the
+    /// route's payment is not due either: its approval ends, and what that was
+    /// charged to the signing window comes back.
     pub async fn route_note_step1(
         &self,
         wallet: WalletId,
@@ -1225,6 +1229,14 @@ impl NetworkSession {
         let before = self.route_record(wallet, id).await?;
         if before.step1 != RouteStep1::Recorded {
             return Ok(before);
+        }
+        if matches!(step1, RouteStep1::Refused { .. }) {
+            let key = (wallet, id.to_owned());
+            let payment = self.route_auto.payments.lock().unwrap().remove(&key);
+            if let Some((_, _, lease, grant)) = payment {
+                self.give_back_unused(&lease, &grant);
+            }
+            self.route_auto.forget(&key);
         }
         let after = RouteRecord {
             step1,

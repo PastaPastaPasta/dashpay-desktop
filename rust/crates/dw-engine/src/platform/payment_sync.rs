@@ -265,9 +265,9 @@ fn intents(session: &NetworkSession) -> StdMutexGuard<'_, HashMap<WalletId, Move
     (session.platform.move_intents.lock()).unwrap_or_else(PoisonError::into_inner)
 }
 
-/// The last question of the dispatch hook before a withdrawal of `wallet` counts as
-/// sent: a payment's ([`MoveSlot`]) is refused once a rescan has begun, and nothing
-/// of it leaves the wallet.
+/// The dispatch hook's last question before it lets a withdrawal of `wallet` go: a
+/// payment's ([`MoveSlot`]) is refused once a rescan has begun, and nothing of it
+/// leaves the wallet.
 pub(super) async fn hand_over(session: &NetworkSession, wallet: WalletId) -> Result<(), String> {
     let Some(scanned) = intents(session).get(&wallet).map(|i| i.scanned) else {
         return Ok(());

@@ -6060,10 +6060,24 @@ fn a_window_is_not_charged_for_a_platform_move_a_rescan_refused() {
     *w.f.s.platform.spv_state_in_tests.lock().unwrap() = Some(crate::SpvState::Running);
     (w.f.s).rescan_in_tests(w.f.wallet, crate::platform::PaymentSync::Ready);
     let (vault, full) = w.f.open_window();
-    let refused = w.rescanned_while_redeeming(w.f.window_grant(3 * DASH / 8));
+    // The window counts whole duffs, rounded up.
+    let refused = w.rescanned_while_redeeming(w.f.window_grant(3 * DASH / 8 + 1));
     assert_eq!(refused.unwrap_err().code(), "platform.sync_not_ready");
     assert!(w.moves().is_empty(), "nothing was recorded");
     assert_eq!(vault.signing_window_remaining(), Some(full));
+
+    // Its record that can't be removed reads as one that ended, and holds nothing.
+    (w.f.s).rescan_in_tests(w.f.wallet, crate::platform::PaymentSync::Ready);
+    w.fail_next_outcome_write();
+    let refused = w.rescanned_while_redeeming(w.f.window_grant(3 * DASH / 8));
+    assert_eq!(refused.unwrap_err().code(), "platform.sync_not_ready");
+    let [kept] = &w.moves()[..] else {
+        panic!("one record");
+    };
+    assert_eq!(kept.state, PlatformActivityState::Failed);
+    assert!(!kept.holds());
+    let own = w.move_all(&w.f.window_grant(3 * DASH / 8)).unwrap();
+    assert_eq!(own.state, PlatformActivityState::Done);
 }
 
 /// A payment's move from the Platform balance to the Dash wallet is refused while

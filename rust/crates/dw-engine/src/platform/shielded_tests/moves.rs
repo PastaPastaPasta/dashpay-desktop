@@ -4333,7 +4333,9 @@ fn nothing_left(fx: &Fixture, lib: &FakeShielded) {
     assert!(fx.s.platform.move_intents.lock().unwrap().is_empty());
     let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
     let sent = async move { s.leases.shielded_artifacts(wallet).await };
-    assert!(fx.engine.block_on(sent).unwrap().is_empty());
+    for a in fx.engine.block_on(sent).unwrap() {
+        assert_eq!(a.status, dw_appdb::dispatch::ArtifactStatus::NotExecuted);
+    }
 }
 
 /// A rescan that begins while the grant is redeemed refuses the move all the
@@ -4374,21 +4376,29 @@ fn a_rescan_that_begins_while_a_payments_grant_is_redeemed_refuses_its_move() {
     }
 }
 
-/// So does one that begins while the transition is proved, whatever told of it:
-/// the hook asks last. The wallet pays once the rescan is over; the user's own
-/// move goes.
+/// So does one that begins while the transition is proved or its artifact is
+/// written, whatever told of it: the hook asks last. The wallet pays once the
+/// rescan is over; the user's own move goes.
 #[test]
 fn a_rescan_that_begins_while_a_payments_move_is_proved_refuses_it() {
     let silent = None;
     for begins in RESCANS.map(Some).into_iter().chain([silent]) {
-        for (credits, order) in [(DASH / 2, None), (7 * DASH, Some(an_order()))] {
+        for (credits, order, written) in [
+            (DASH / 2, None, false),
+            (DASH / 2, None, true),
+            (7 * DASH, Some(an_order()), true),
+        ] {
             let fx = Fixture::new(0);
             let lib = hooked_wallet_of(&fx, nine());
             sync_is(&fx, crate::SpvState::Running);
             let begin = || {
                 rescan_is(&fx, PaymentSync::Ready);
                 let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
-                *lib.on_proof.lock().unwrap() = Some(Box::new(move || match begins {
+                let at = match written {
+                    true => &lib.on_artifact,
+                    false => &lib.on_proof,
+                };
+                *at.lock().unwrap() = Some(Box::new(move || match begins {
                     Some(state) => s.rescan_in_tests(wallet, state),
                     None => s.scan_height_in_tests(wallet, crate::NetworkSession::SCANNED - 600),
                 }));
@@ -4412,30 +4422,41 @@ fn a_rescan_that_begins_while_a_payments_move_is_proved_refuses_it() {
     }
 }
 
-/// What a grant from the signing window was charged comes back when a rescan
-/// refuses its move after it was redeemed.
+/// All that a grant from the signing window was charged comes back when a rescan
+/// refuses its move after it was redeemed: of one transition, of several, and
+/// Send's.
 #[test]
 fn a_window_is_not_charged_for_a_move_a_rescan_refused() {
-    let fx = Fixture::new(0);
-    let (vault, full) = fx.open_window();
-    for one in [false, true] {
-        let lib = hooked_wallet_of(&fx, nine());
+    let small = || (1..=9).map(|n| note(n, DASH / 24)).collect();
+    let one = DASH / 8;
+    let several = 8 * (DASH / 24) - wfee(6) - wfee(3);
+    for (credits, moved) in [(one, true), (several, true), (one, false)] {
+        let fx = Fixture::new(0);
+        let (vault, full) = fx.open_window();
+        let lib = hooked_wallet_of(&fx, small());
         sync_is(&fx, crate::SpvState::Running);
         rescan_is(&fx, PaymentSync::Ready);
         let (s, wallet) = (Arc::clone(&fx.s), fx.wallet);
         *lib.on_proof.lock().unwrap() = Some(Box::new(move || {
             s.rescan_in_tests(wallet, PaymentSync::Rescanning);
         }));
-        let grant = fx.window_grant(3 * DASH / 8);
-        let refused = match one {
-            false => start_payment(&fx, &lib, To::Core, DASH / 4, &grant).map(drop),
-            true => run(&fx, &lib, move |s, lib| async move {
+        // The window counts whole duffs, rounded up.
+        let grant = fx.window_grant(3 * DASH / 8 + 1);
+        let refused = match moved {
+            true => start_payment(&fx, &lib, To::Core, credits, &grant).map(drop),
+            false => run(&fx, &lib, move |s, lib| async move {
                 let ask = (false, crate::platform::MovePurpose::Payment);
-                (pool::unshield(&s, wallet, &*lib, DASH / 4, None, &grant, ask).await).map(drop)
+                (pool::unshield(&s, wallet, &*lib, credits, None, &grant, ask).await).map(drop)
             }),
         };
         not_ready(refused, PaymentSync::Rescanning);
+        nothing_left(&fx, &lib);
         assert_eq!(vault.signing_window_remaining(), Some(full));
+        if moved {
+            rescan_is(&fx, PaymentSync::Ready);
+            let paid = start_payment(&fx, &lib, To::Core, credits, &fx.window_grant(3 * DASH / 8));
+            assert_eq!(paid.unwrap().view.transitions > 1, credits == several);
+        }
     }
 }
 
