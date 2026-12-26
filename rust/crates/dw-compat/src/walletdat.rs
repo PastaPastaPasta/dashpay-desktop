@@ -468,17 +468,16 @@ impl SqliteWallet {
         };
         let external = PkhDescriptor::parse(&record.descriptor)
             .map_err(|e| WalletDatError::Unsupported(e.to_string()))?;
+        let missing_key = if self.keys.is_empty() {
+            WalletDatError::NoPrivateKeys
+        } else {
+            WalletDatError::NoHdChain
+        };
         let key = self
             .keys
             .iter()
             .find(|k| k.descriptor_id == record.id)
-            .ok_or_else(|| {
-                if self.keys.is_empty() {
-                    WalletDatError::NoPrivateKeys
-                } else {
-                    WalletDatError::NoHdChain
-                }
-            })?;
+            .ok_or(missing_key)?;
         let master = if key.encrypted {
             let pw = passphrase.ok_or(WalletDatError::PassphraseRequired)?;
             Some(self.master_key(pw, key)?)
