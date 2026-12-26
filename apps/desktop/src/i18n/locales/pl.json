@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "Niezgodna domena",
   "walletconnect.verify.scam": "Oznaczona jako podejrzana",
   "walletconnect.verify.unverified": "Domena niezweryfikowana",
-  "walletconnect.verify.verified": "Domena zweryfikowana"
+  "walletconnect.verify.verified": "Domena zweryfikowana",
+  "onboarding.failure.compat.no_private_keys": "Ten portfel nie ma kluczy prywatnych do zaimportowania.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop nie może przywrócić tego rodzaju portfela HD. Otwórz go w Dash Core, a następnie wyślij środki na adres z sekcji Odbierz w DashPay Desktop.",
+  "native.desktop.files.allFiles": "Wszystkie pliki"
 }

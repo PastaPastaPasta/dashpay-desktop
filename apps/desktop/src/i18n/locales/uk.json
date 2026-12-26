@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "Невідповідність домену",
   "walletconnect.verify.scam": "Позначено як підозрілий",
   "walletconnect.verify.unverified": "Домен не перевірено",
-  "walletconnect.verify.verified": "Домен перевірено"
+  "walletconnect.verify.verified": "Домен перевірено",
+  "onboarding.failure.compat.no_private_keys": "У цьому гаманці немає приватних ключів для імпорту.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не може відновити такий HD-гаманець. Відкрийте його в Dash Core, а потім надішліть кошти на адресу з розділу «Отримати» в DashPay Desktop.",
+  "native.desktop.files.allFiles": "Усі файли"
 }

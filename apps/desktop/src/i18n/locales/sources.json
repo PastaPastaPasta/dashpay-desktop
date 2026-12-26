@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "915677ab61",
   "walletconnect.verify.scam": "42a51c1e4f",
   "walletconnect.verify.unverified": "2fdbbce0d4",
-  "walletconnect.verify.verified": "0355b45a3e"
+  "walletconnect.verify.verified": "0355b45a3e",
+  "onboarding.failure.compat.no_private_keys": "e12f120a93",
+  "onboarding.failure.compat.unsupported_hd_material": "8fd3ef6869",
+  "native.desktop.files.allFiles": "b6f9395405"
 }

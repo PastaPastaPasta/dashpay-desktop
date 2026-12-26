@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "Domaine non concordant",
   "walletconnect.verify.scam": "Signalé comme suspect",
   "walletconnect.verify.unverified": "Domaine non vérifié",
-  "walletconnect.verify.verified": "Domaine vérifié"
+  "walletconnect.verify.verified": "Domaine vérifié",
+  "onboarding.failure.compat.no_private_keys": "Ce portefeuille ne contient aucune clé privée à importer.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop ne peut pas restaurer ce type de portefeuille HD. Ouvrez-le dans Dash Core, puis envoyez ses fonds à une adresse de Réception dans DashPay Desktop.",
+  "native.desktop.files.allFiles": "Tous les fichiers"
 }

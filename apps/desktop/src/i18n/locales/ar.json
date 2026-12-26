@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "النطاق غير مطابق",
   "walletconnect.verify.scam": "مُعلَّم على أنه مشبوه",
   "walletconnect.verify.unverified": "لم يتم التحقق من النطاق",
-  "walletconnect.verify.verified": "نطاق تم التحقق منه"
+  "walletconnect.verify.verified": "نطاق تم التحقق منه",
+  "onboarding.failure.compat.no_private_keys": "لا تحتوي هذه المحفظة على مفاتيح خاصة لاستيرادها.",
+  "onboarding.failure.compat.unsupported_hd_material": "لا يستطيع DashPay Desktop استعادة هذا النوع من محافظ HD. افتحها في Dash Core، ثم أرسل أموالها إلى عنوان من «استلام» في DashPay Desktop.",
+  "native.desktop.files.allFiles": "كل الملفات"
 }

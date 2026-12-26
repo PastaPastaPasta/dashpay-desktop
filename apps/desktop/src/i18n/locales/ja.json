@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "ドメイン不一致",
   "walletconnect.verify.scam": "不審と判定",
   "walletconnect.verify.unverified": "ドメイン未確認",
-  "walletconnect.verify.verified": "確認済みのドメイン"
+  "walletconnect.verify.verified": "確認済みのドメイン",
+  "onboarding.failure.compat.no_private_keys": "このウォレットにはインポートできる秘密鍵がありません。",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop はこの種類の HD ウォレットを復元できません。Dash Core で開き、DashPay Desktop の受取のアドレスに資金を送ってください。",
+  "native.desktop.files.allFiles": "すべてのファイル"
 }

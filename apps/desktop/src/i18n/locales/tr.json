@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "Alan adı uyuşmuyor",
   "walletconnect.verify.scam": "Şüpheli olarak işaretlendi",
   "walletconnect.verify.unverified": "Alan adı doğrulanmadı",
-  "walletconnect.verify.verified": "Doğrulanmış alan adı"
+  "walletconnect.verify.verified": "Doğrulanmış alan adı",
+  "onboarding.failure.compat.no_private_keys": "Bu cüzdanda içe aktarılacak özel anahtar yok.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop bu HD cüzdan türünü geri yükleyemez. Cüzdanı Dash Core’da açın, ardından varlıklarını DashPay Desktop’taki Al bölümündeki bir adrese gönderin.",
+  "native.desktop.files.allFiles": "Tüm dosyalar"
 }

@@ -7921,6 +7921,8 @@ export const ERROR_CODES: readonly ErrorCode[] = [
   "compat.wallet_too_large",
   "compat.extra_hd_account",
   "compat.not_flushed",
+  "compat.no_private_keys",
+  "compat.unsupported_hd_material",
   "backup.vault_locked",
   "backup.passphrase_required",
   "backup.wrong_passphrase",

@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "域名不匹配",
   "walletconnect.verify.scam": "已标记为可疑",
   "walletconnect.verify.unverified": "域名未验证",
-  "walletconnect.verify.verified": "域名已验证"
+  "walletconnect.verify.verified": "域名已验证",
+  "onboarding.failure.compat.no_private_keys": "此钱包没有可导入的私钥。",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop 无法恢复此类 HD 钱包。请在 Dash Core 中打开它，然后将资金发送到 DashPay Desktop“接收”中的地址。",
+  "native.desktop.files.allFiles": "所有文件"
 }

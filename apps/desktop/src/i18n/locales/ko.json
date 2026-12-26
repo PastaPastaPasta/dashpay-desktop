@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "도메인 불일치",
   "walletconnect.verify.scam": "의심스러운 것으로 표시됨",
   "walletconnect.verify.unverified": "검증되지 않은 도메인",
-  "walletconnect.verify.verified": "검증된 도메인"
+  "walletconnect.verify.verified": "검증된 도메인",
+  "onboarding.failure.compat.no_private_keys": "이 지갑에는 가져올 개인 키가 없습니다.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop은 이 유형의 HD 지갑을 복원할 수 없습니다. Dash Core에서 연 다음 DashPay Desktop의 받기 주소로 자금을 보내세요.",
+  "native.desktop.files.allFiles": "모든 파일"
 }

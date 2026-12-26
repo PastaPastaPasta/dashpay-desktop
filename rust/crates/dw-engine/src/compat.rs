@@ -63,6 +63,10 @@ pub enum CompatFailure {
     WrongPassphrase,
     /// No HD chain: only loose keys (sweep, M5).
     NoHdChain,
+    /// A descriptor wallet has no private key to import.
+    NoPrivateKeys,
+    /// HD material is valid but cannot be restored by the seed-only wallet store.
+    UnsupportedHdMaterial(String),
     /// A wallet has more standalone plaintext keys than inspection can check.
     TooManyPlainKeys,
     /// Keys of another network. `mainnet`: the keys are mainnet keys
@@ -97,6 +101,8 @@ impl std::fmt::Display for CompatFailure {
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
+            Self::NoPrivateKeys => f.write_str("no private keys"),
+            Self::UnsupportedHdMaterial(d) => write!(f, "unsupported HD material: {d}"),
             Self::TooManyPlainKeys => f.write_str("too many standalone keys to import"),
             Self::NetworkMismatch { mainnet } => {
                 write!(
@@ -296,6 +302,7 @@ pub fn inspect_wallet_file(path: &Path) -> Result<WalletFileKind, EngineError> {
                     encrypted: w.encrypted(),
                     has_mnemonic: w.has_mnemonic(),
                 },
+                Ok(_) => WalletFileKind::Unknown,
                 // Legacy records in a SQLite file (`createfromdump
                 // -format=sqlite`) are refused as the import refuses them.
                 Err(WalletDatError::Unsupported(_)) => WalletFileKind::Unknown,
@@ -524,9 +531,9 @@ impl NetworkSession {
                 hex::decode(hd.hd_seed_hex.as_bytes())
                     .map_err(|_| CompatFailure::Corrupt("HD seed is not hex".into()))?,
             );
-            let arr: [u8; 64] = raw[..].try_into().map_err(|_| {
-                EngineError::NotImplemented("import_dump_wallet.seed_length".into())
-            })?;
+            let arr: [u8; 64] = raw[..]
+                .try_into()
+                .map_err(|_| CompatFailure::UnsupportedHdMaterial("HD seed length".into()))?;
             Some(Zeroizing::new(arr))
         };
         let phrase = (!hd.mnemonic.is_empty()).then(|| {
@@ -536,9 +543,9 @@ impl NetworkSession {
             )
         });
         if phrase.is_none() && seed.is_none() {
-            return Err(EngineError::NotImplemented(
-                "import_dump_wallet.xprv".into(),
-            ));
+            return Err(
+                CompatFailure::UnsupportedHdMaterial("master extended private key".into()).into(),
+            );
         }
         // The xprv in the header must be the master key of the seed.
         let expected = ExtendedPrivKey::from_str(&hd.xprv)
@@ -655,18 +662,20 @@ impl NetworkSession {
                             let arr: [u8; 64] = match seed[..].try_into() {
                                 Ok(arr) => arr,
                                 Err(_) => {
-                                    return Err(EngineError::NotImplemented(format!(
-                                        "import_wallet_dat.seed_length.{}",
+                                    return Err(CompatFailure::UnsupportedHdMaterial(format!(
+                                        "HD seed length {}",
                                         seed.len()
-                                    )));
+                                    ))
+                                    .into());
                                 }
                             };
                             (None, Some(Zeroizing::new(arr)))
                         }
                         (None, None) if wallet.is_descriptor_wallet() => {
-                            return Err(EngineError::NotImplemented(
-                                "import_wallet_dat.xprv".into(),
-                            ));
+                            return Err(CompatFailure::UnsupportedHdMaterial(
+                                "master extended private key".into(),
+                            )
+                            .into());
                         }
                         (None, None) => return Err(CompatFailure::NoHdChain.into()),
                     };
@@ -729,7 +738,7 @@ impl NetworkSession {
                     .into());
                 }
                 let arr: [u8; 64] = seed[..].try_into().map_err(|_| {
-                    EngineError::NotImplemented("import_key_material.seed_length".into())
+                    CompatFailure::UnsupportedHdMaterial("HD seed length".into()).into()
                 })?;
                 CoreRoot {
                     phrase: None,
@@ -751,9 +760,10 @@ impl NetworkSession {
                     )
                     .into());
                 }
-                return Err(EngineError::NotImplemented(
-                    "import_key_material.xprv".into(),
-                ));
+                return Err(CompatFailure::UnsupportedHdMaterial(
+                    "master extended private key".into(),
+                )
+                .into());
             }
             KeyMaterial::Descriptors(json) => {
                 let listed = dw_compat::descriptor::parse_listdescriptors(&json)
@@ -769,9 +779,10 @@ impl NetworkSession {
                     .into());
                 }
                 let Some((phrase, pass)) = listed.mnemonic else {
-                    return Err(EngineError::NotImplemented(
-                        "import_key_material.xprv".into(),
-                    ));
+                    return Err(CompatFailure::UnsupportedHdMaterial(
+                        "descriptor without a recovery phrase".into(),
+                    )
+                    .into());
                 };
                 state = issued_state(listed.issued)?;
                 keys_not_imported = listed.other_chains;
@@ -1230,11 +1241,12 @@ fn walletdat_failure(e: WalletDatError) -> EngineError {
         WalletDatError::PassphraseRequired => CompatFailure::PassphraseRequired,
         WalletDatError::WrongPassphrase => CompatFailure::WrongPassphrase,
         WalletDatError::NoHdChain => CompatFailure::NoHdChain,
+        WalletDatError::NoPrivateKeys => CompatFailure::NoPrivateKeys,
         WalletDatError::TooManyPlainKeys => CompatFailure::TooManyPlainKeys,
         WalletDatError::RangeTooLarge => CompatFailure::WalletTooLarge,
         WalletDatError::ExtraHdAccount(account) => CompatFailure::ExtraHdAccount { account },
         WalletDatError::SeedLength(n) => {
-            return EngineError::NotImplemented(format!("import_wallet_dat.seed_length.{n}"));
+            return CompatFailure::UnsupportedHdMaterial(format!("HD seed length {n}")).into();
         }
     }
     .into()
@@ -2402,6 +2414,15 @@ mod tests {
         std::fs::write(dir.path().join("wallet.dat-wal"), [1u8]).unwrap();
         assert!(matches!(
             inspect_wallet_file(&sqlite),
+            Err(EngineError::Compat(CompatFailure::NotFlushed(_)))
+        ));
+
+        let bdb = dir.path().join("legacy.dat");
+        let mut bytes = std::fs::read(testdata("compat/walletdat/bdb_hd_plain.dat")).unwrap();
+        bytes[0] = 9;
+        std::fs::write(&bdb, bytes).unwrap();
+        assert!(matches!(
+            inspect_wallet_file(&bdb),
             Err(EngineError::Compat(CompatFailure::NotFlushed(_)))
         ));
     }

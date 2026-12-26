@@ -82,6 +82,8 @@ pub enum WalletDatError {
     WrongPassphrase,
     /// Legacy wallet with no HD chain to restore from.
     NoHdChain,
+    /// A descriptor wallet has no private key to import.
+    NoPrivateKeys,
     /// A file has more standalone plaintext keys than the importer can check.
     TooManyPlainKeys,
     /// Legacy HD seed whose length the importer cannot store.
@@ -103,6 +105,7 @@ impl std::fmt::Display for WalletDatError {
             Self::PassphraseRequired => f.write_str("passphrase required"),
             Self::WrongPassphrase => f.write_str("wrong passphrase"),
             Self::NoHdChain => f.write_str("no HD chain"),
+            Self::NoPrivateKeys => f.write_str("no private keys"),
             Self::TooManyPlainKeys => write!(
                 f,
                 "more than {MAX_PLAIN_KEYS} standalone keys cannot be checked"
@@ -458,14 +461,14 @@ impl SqliteWallet {
         }
         let record = self
             .external_descriptor()
-            .ok_or_else(|| corrupt("no active receive descriptor"))?;
+            .ok_or(WalletDatError::NoPrivateKeys)?;
         let external = PkhDescriptor::parse(&record.descriptor)
             .map_err(|e| WalletDatError::Unsupported(e.to_string()))?;
         let key = self
             .keys
             .iter()
             .find(|k| k.descriptor_id == record.id)
-            .ok_or(WalletDatError::NoHdChain)?;
+            .ok_or(WalletDatError::NoPrivateKeys)?;
         let master = if key.encrypted {
             let pw = passphrase.ok_or(WalletDatError::PassphraseRequired)?;
             Some(self.master_key(pw, key)?)
@@ -1983,6 +1986,37 @@ mod tests {
         assert!(!w.has_mnemonic());
         let root = w.hd_root(None).unwrap();
         assert!(root.mnemonic.is_none());
+    }
+
+    #[test]
+    fn blank_and_watch_only_descriptor_wallets_have_no_private_keys() {
+        let blank = SqliteWallet::from_records([Ok((
+            db_key("flags"),
+            Zeroizing::new(FLAG_DESCRIPTORS.to_le_bytes().to_vec()),
+        ))])
+        .unwrap();
+        assert_eq!(
+            blank.hd_root(None).unwrap_err(),
+            WalletDatError::NoPrivateKeys
+        );
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("watch-only.dat");
+        std::fs::copy(vector("desc_plain.dat"), &path).unwrap();
+        let conn = rusqlite::Connection::open(&path).unwrap();
+        conn.execute(
+            "DELETE FROM main WHERE key LIKE ?1",
+            rusqlite::params![format!(
+                "{}%",
+                String::from_utf8_lossy(&db_key("walletdescriptorkey"))
+            )],
+        )
+        .unwrap();
+        let wallet = read_sqlite(&path).unwrap();
+        assert_eq!(
+            wallet.hd_root(None).unwrap_err(),
+            WalletDatError::NoPrivateKeys
+        );
     }
 
     /// Records are parsed as SQLite yields them, so a malformed record is

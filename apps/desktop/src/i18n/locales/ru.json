@@ -8406,5 +8406,8 @@
   "walletconnect.verify.domainMismatch": "Домен не совпадает",
   "walletconnect.verify.scam": "Отмечено как подозрительное",
   "walletconnect.verify.unverified": "Домен не проверен",
-  "walletconnect.verify.verified": "Домен проверен"
+  "walletconnect.verify.verified": "Домен проверен",
+  "onboarding.failure.compat.no_private_keys": "В этом кошельке нет закрытых ключей для импорта.",
+  "onboarding.failure.compat.unsupported_hd_material": "DashPay Desktop не может восстановить такой HD-кошелёк. Откройте его в Dash Core и отправьте средства на адрес из раздела «Получить» в DashPay Desktop.",
+  "native.desktop.files.allFiles": "Все файлы"
 }
