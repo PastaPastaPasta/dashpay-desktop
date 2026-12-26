@@ -190,13 +190,13 @@ export function RedeemCard({ code, codeLabel, pin, pinLabel, claimHost, onOpenCl
   );
 }
 
-/** `text` in parts, each of `links` in it a part of its own. */
+/** `text` in parts, each of `links` in it a part of its own, but not inside a word or an email address. */
 export function linkParts(text: string, links: readonly string[]): { text: string; link: boolean }[] {
   const longestFirst = [...links].sort((a, b) => b.length - a.length);
   const parts: { text: string; link: boolean }[] = [];
   let plain = 0;
   for (let at = 0; at < text.length; ) {
-    const link = longestFirst.find((l) => text.startsWith(l, at));
+    const link = /[\w/.@-]/.test(text.charAt(at - 1)) ? undefined : longestFirst.find((l) => text.startsWith(l, at));
     if (!link) {
       at += 1;
       continue;
