@@ -145,6 +145,9 @@ check_ipa() { # <ipa> <bundle id> <version> <build> <profile uuid>
     "Apple Distribution: $APPLE_EXPECTED_ORG_NAME ($APPLE_TEAM_ID)"
   expect 'TeamIdentifier' "$(printf '%s\n' "$details" | sed -n 's/^TeamIdentifier=//p')" "$APPLE_TEAM_ID"
   deny_check 'codesign Authority' "$authorities"
+  codesign -d --entitlements - --xml "$app" > "$dir/entitlements.plist" 2>/dev/null || fail 'the app has no readable entitlements'
+  expect 'Signed application-identifier' "$(plist_value "$dir/entitlements.plist" application-identifier)" "$APPLE_TEAM_ID.$2"
+  expect 'Signed get-task-allow' "$(plist_value "$dir/entitlements.plist" get-task-allow)" 'false'
   embedded="$dir/embedded.plist"
   security cms -D -i "$app/embedded.mobileprovision" -o "$embedded"
   expect 'Embedded profile UUID' "$(plist_value "$embedded" UUID)" "$5"

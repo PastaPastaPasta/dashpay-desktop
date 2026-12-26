@@ -189,29 +189,33 @@ attempt is left, enter the right PIN once: the wallet then asks for the passphra
 attempt is reached it can't be told apart from a destroyed PIN wallet, and later builds do not repair it: restore it
 with its recovery phrase.
 
-## Signed iOS builds (TestFlight)
+## TestFlight
 
-`.github/workflows/ios-testflight.yml` is a manual-only workflow. Its `dry_run` input defaults to `true`, and a dry
-run builds the Tauri archive, signs it with manual App Store signing, exports an IPA, runs all signing gates and does a
-read-only App Store Connect preflight. It never uploads. An upload run is an explicit dispatch with `dry_run` off.
+`.github/workflows/ios-testflight.yml` runs on manual dispatch only, and `dry_run` is on by default. It has two jobs:
 
-The workflow keeps the existing bundle id `org.dash.wallet.mobile`, uses team `44RJ69WHFF`, and expects the Apple
-organization name `The Dash Foundation, Inc.`. It installs the certificate and profile into a temporary keychain,
-restores the user's keychain settings, and deletes all signing material in an `always` cleanup step. The certificate,
-profile, archive and IPA gates check the team, organization, bundle id, version, build number, App Store profile type,
-expiry, embedded profile and `Apple Distribution` authority. An optional `SIGNING_NAME_DENYLIST` secret is screened
-before any signing metadata reaches the run summary.
+1. `build` has no environment and no secret. It builds the unsigned archive with `ci/github/ios-release-build.sh`, as
+   `release.yml` does.
+2. `sign` builds nothing and is the only job in the `testflight` environment. From a temporary keychain it signs that
+   archive (`ci/github/ios-sign-archive.sh`), exports the `.ipa`, runs the gates (`ci/github/ios-signing-gate.sh`) and
+   reads the App Store Connect records. With `dry_run` off it then uploads, waits for processing, and puts the build in
+   the internal group `DashPay Desktop Internal`, which it creates if missing.
 
-The `Info.plist` declares `ITSAppUsesNonExemptEncryption = NO`. This is the standard-algorithm, no-documentation path
-and avoids the first-upload Missing Compliance failure. If App Store Connect still requests a declaration, the post-upload
-step prints the exact owner action and does not create or attach a declaration automatically because the French-store
-answer belongs to the Apple Admin.
+The gates check the organization, team, bundle id, version, build number, App Store profile, entitlements and the
+`Apple Distribution` authority. A failed gate stops the run before the upload. The release's unsigned IPA is unaffected.
 
-The `testflight` environment needs these secrets, all kept in GitHub and never committed:
+**Which ref.** An upload runs from a release tag, `vX.Y.Z` or `vX.Y.Z-rc.N`: `mobile-version.sh` makes the tag's number
+the build number, and App Store Connect refuses a number twice. Every build from `main` has the same number, so `main`
+takes dry runs only. The tag must contain the workflow.
+
+**Export compliance.** The app declares `ITSAppUsesNonExemptEncryption = NO`: standard algorithms, no documentation
+needed, with France left out of the App Store territories. Declaring YES without a documentation code is refused at
+upload (ITMS-90592). Before adding France, file the French encryption declaration and configure its code.
+
+The `testflight` environment requires a reviewer and allows only the branch `main` and the tags `v*`. Its secrets:
 
 | Secret | Value |
 | --- | --- |
-| `APP_STORE_CONNECT_API_KEY_ID` | App Store Connect API key id |
+| `APP_STORE_CONNECT_API_KEY_ID` | App Store Connect API key id (App Manager role) |
 | `APP_STORE_CONNECT_API_ISSUER_ID` | App Store Connect issuer id |
 | `APP_STORE_CONNECT_API_PRIVATE_KEY_BASE64` | base64 of the API `.p8` private key |
 | `APPLE_DISTRIBUTION_CERTIFICATE_BASE64` | base64 of the Apple Distribution `.p12` |
@@ -219,8 +223,8 @@ The `testflight` environment needs these secrets, all kept in GitHub and never c
 | `IOS_APPSTORE_PROFILE_BASE64` | base64 of the App Store provisioning profile for `org.dash.wallet.mobile` |
 | `SIGNING_NAME_DENYLIST` | optional comma-separated names that must never appear in signing metadata |
 
-The workflow creates the App Store Connect internal group `DashPay Desktop Internal` when it does not exist and places a
-valid processed build there. The existing unsigned release IPA remains available for sideloading and is unaffected.
+Internal testers must be users of the App Store Connect team. Anyone else needs an external group, whose first build
+goes through Beta App Review.
 
 ## Cost
 
