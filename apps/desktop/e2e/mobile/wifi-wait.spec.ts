@@ -3,7 +3,7 @@ import { join } from "node:path";
 import { FIXTURE_PASSPHRASE } from "../../src/fixture/scenarios";
 import { MAIN_PHRASE } from "../../src/fixture/vault";
 import { expectLanguagesFit } from "../languageFit";
-import { authorize } from "../helpers";
+import { authorize, fixtureUrl } from "../helpers";
 import { expect, test, type Page } from "./base";
 import { fromMore, openPhone, protectWallet, settle } from "./phone";
 
@@ -184,3 +184,18 @@ for (const where of ["on Home", "with Home left behind"])
     await page.getByTestId("wifi-wait-now").tap();
     await expect(row).toBeVisible();
   });
+
+test("a tablet says it in the banner a window's notices have, and goes on with its button", async ({ page }) => {
+  await page.setViewportSize({ width: 1180, height: 820 });
+  await page.goto(fixtureUrl("funded", "light", "&device=ios"));
+  await page.getByTestId("hero").waitFor();
+  await waitForWifi(page);
+  const banner = page.getByTestId("wifi-wait");
+  await expect(banner).toHaveText("Waiting for Wi-FiDownload now");
+  await expect(banner).toHaveClass(/protocol-advisory-banner/);
+  const box = (await banner.boundingBox())!;
+  const button = (await page.getByTestId("wifi-wait-now").boundingBox())!;
+  expect(box.x + box.width - (button.x + button.width), "the button at the banner's end").toBeLessThanOrEqual(24);
+  await page.getByTestId("wifi-wait-now").tap();
+  await expect(banner).toHaveCount(0);
+});
