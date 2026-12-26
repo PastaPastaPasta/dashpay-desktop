@@ -156,6 +156,45 @@ impl Dashd {
         self.cli(&["generatetoaddress", &n.to_string(), &to]);
     }
 
+    /// Mines `raw` alone: no peer hears of it before.
+    fn mine_only(&self, raw: &str) {
+        let to = self.cli(&["-rpcwallet=miner", "getnewaddress"]);
+        self.cli(&["generateblock", &to, &format!("[\"{raw}\"]")]);
+    }
+
+    /// Replaces the blocks from `from` up by others up to `tip`. The third of
+    /// them holds one DASH for each of `to`; returns that payment's txid.
+    fn replace_blocks(&self, from: u32, tip: u32, to: &[&str]) -> String {
+        self.cli(&[
+            "invalidateblock",
+            &self.cli(&["getblockhash", &from.to_string()]),
+        ]);
+        self.mine(2);
+        let outputs: Vec<String> = to.iter().map(|a| format!("\"{a}\":1")).collect();
+        let raw = self.cli(&[
+            "-rpcwallet=miner",
+            "createrawtransaction",
+            "[]",
+            &format!("{{{}}}", outputs.join(",")),
+        ]);
+        let raw = self.hex(&["-rpcwallet=miner", "fundrawtransaction", &raw]);
+        let raw = self.hex(&["-rpcwallet=miner", "signrawtransactionwithwallet", &raw]);
+        self.mine_only(&raw);
+        self.mine(tip - self.height());
+        self.cli(&["decoderawtransaction", &raw])
+            .parse::<serde_json::Value>()
+            .unwrap()["txid"]
+            .as_str()
+            .unwrap()
+            .to_owned()
+    }
+
+    /// The `hex` field of a call's answer.
+    fn hex(&self, args: &[&str]) -> String {
+        let answer: serde_json::Value = self.cli(args).parse().unwrap();
+        answer["hex"].as_str().unwrap().to_owned()
+    }
+
     /// Pays one DASH to `to` in a block of its own; returns the txid.
     fn pay(&self, to: &str) -> String {
         let txid = self.cli(&["-rpcwallet=miner", "sendtoaddress", to, "1.0"]);
@@ -215,6 +254,11 @@ fn session_options(node: &Dashd) -> SessionOptions {
 /// `phrase`'s first BIP44 receive address, derived here, not read from the
 /// engine.
 fn first_receive_address(phrase: &str) -> String {
+    address(phrase, 0)
+}
+
+/// The first address of `phrase`'s receive (0) or change (1) pool.
+fn address(phrase: &str, pool: usize) -> String {
     let wallet = Wallet::from_mnemonic(
         Mnemonic::from_phrase(phrase).unwrap(),
         Network::Regtest,
@@ -228,7 +272,7 @@ fn first_receive_address(phrase: &str) -> String {
     };
     let pool = (info.accounts.funds_account(&account).unwrap())
         .managed_account_type()
-        .address_pools()[0]
+        .address_pools()[pool]
         .clone();
     pool.address_at_index(0).unwrap().to_string()
 }
@@ -742,5 +786,114 @@ fn a_payment_above_filters_left_without_headers_is_found() {
     f.wait_scanned(older, tip);
     assert_eq!(f.holdings(older), (vec![paid], COIN));
     assert_eq!(f.repairs.0.load(Ordering::SeqCst), 0);
+    f.engine.block_on(f.session.stop_spv()).unwrap();
+}
+
+/// Blocks were replaced while the app was closed. Each open wallet looks at the
+/// new ones.
+#[test]
+fn a_payment_in_a_block_replaced_while_the_app_was_closed_is_found() {
+    let Some(dashd) = std::env::var_os("DASHD_PATH").map(PathBuf::from) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let dir = dw_testutil::private_tempdir();
+    let node_dir = dir.path().join("dashd");
+    std::fs::create_dir(&node_dir).unwrap();
+    let node = Dashd::start(&dashd, &node_dir);
+    node.cli(&["createwallet", "miner"]);
+    let to = [HISTORY_PHRASE, TIP_PHRASE].map(first_receive_address);
+    node.mine(149);
+    node.pay(&to[0]);
+    node.mine(294 - node.height());
+    node.pay(&to[1]);
+    node.mine(300 - node.height());
+    let mut f = Fixture::new(dir.path(), &node);
+    let wallets = [HISTORY_PHRASE, TIP_PHRASE].map(|phrase| f.import(phrase, 0));
+    f.start_spv();
+    for id in wallets {
+        f.wait_scanned(id, 300);
+    }
+    let mut paid = String::new();
+    f.reopen_after(&node, |_| {
+        paid = node.replace_blocks(290, 305, &[&to[0], &to[1]]);
+    });
+    f.start_spv();
+    for id in wallets {
+        f.wait_scanned(id, 305);
+        assert!(f.holdings(id).0.contains(&paid), "{id}");
+        assert_eq!(f.holdings(id).1, 2 * COIN, "{id}");
+    }
+    assert_eq!(f.repairs.0.load(Ordering::SeqCst), 0);
+    f.engine.block_on(f.session.stop_spv()).unwrap();
+}
+
+/// What was in the replaced blocks and is in the new ones too: a payment the
+/// wallet got, and one it made from it, with change. Both are confirmed again,
+/// and the change counts. The wallet still has it after the next start, where it
+/// can be pending until a ChainLock, which this chain does not have.
+#[test]
+fn payments_in_the_replaced_and_the_new_blocks_stay() {
+    let Some(dashd) = std::env::var_os("DASHD_PATH").map(PathBuf::from) else {
+        eprintln!("skipped: DASHD_PATH is not set");
+        return;
+    };
+    let dir = dw_testutil::private_tempdir();
+    let node_dir = dir.path().join("dashd");
+    std::fs::create_dir(&node_dir).unwrap();
+    let node = Dashd::start(&dashd, &node_dir);
+    node.cli(&["createwallet", "miner"]);
+    let to = first_receive_address(HISTORY_PHRASE);
+    node.mine(293);
+    let got = node.pay(&to);
+    let coin: serde_json::Value = (0..2)
+        .filter_map(|n| node.cli(&["gettxout", &got, &n.to_string()]).parse().ok())
+        .zip(0..)
+        .find(|(out, _): &(serde_json::Value, u32)| out["scriptPubKey"].to_string().contains(&to))
+        .map(|(_, n)| serde_json::json!([{"txid": got, "vout": n}]))
+        .unwrap();
+    let key = Wallet::from_mnemonic(
+        Mnemonic::from_phrase(HISTORY_PHRASE).unwrap(),
+        Network::Regtest,
+        WalletAccountCreationOptions::Default,
+    )
+    .unwrap()
+    .derive_private_key_as_wif(&"m/44'/1'/0'/0/0".parse().unwrap())
+    .unwrap();
+    let elsewhere = node.cli(&["-rpcwallet=miner", "getnewaddress"]);
+    let change = address(HISTORY_PHRASE, 1);
+    let raw = node.cli(&[
+        "createrawtransaction",
+        &coin.to_string(),
+        &format!("{{\"{elsewhere}\":0.4,\"{change}\":0.599}}"),
+    ]);
+    let raw = node.hex(&["signrawtransactionwithkey", &raw, &format!("[\"{key}\"]")]);
+    let made = node.cli(&["sendrawtransaction", &raw]);
+    node.mine(300 - node.height());
+    let mut f = Fixture::new(dir.path(), &node);
+    let id = f.import(HISTORY_PHRASE, 0);
+    f.start_spv();
+    f.wait_scanned(id, 300);
+    let after = (vec![made], COIN / 1_000 * 599);
+    let confirmed = |f: &Fixture| f.session.balances(&id).unwrap().unwrap().confirmed;
+    assert_eq!(f.holdings(id), after);
+    assert_eq!(confirmed(&f), after.1);
+    f.reopen_after(&node, |_| {
+        node.replace_blocks(
+            290,
+            305,
+            &[&node.cli(&["-rpcwallet=miner", "getnewaddress"])],
+        );
+    });
+    f.start_spv();
+    f.wait_scanned(id, 305);
+    assert_eq!(f.holdings(id), after);
+    assert_eq!(confirmed(&f), after.1);
+    for _ in 0..2 {
+        f.reopen(&node);
+        assert_eq!(f.holdings(id), after);
+        f.start_spv();
+        assert_eq!(f.holdings(id), after);
+    }
     f.engine.block_on(f.session.stop_spv()).unwrap();
 }

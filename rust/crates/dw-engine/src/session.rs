@@ -1836,6 +1836,27 @@ impl NetworkSession {
         Ok(())
     }
 
+    /// Each open wallet follows the chain from its scan's place, or from where
+    /// a replay stands, also when recent blocks are replaced. The hub reads it
+    /// at that height under the same lock, which is how it finds a fork
+    /// ([`SessionHub::detect_truncation`]).
+    pub(crate) async fn follow_forks(&self, manager: &Manager) {
+        use platform_wallet::key_wallet_manager::WalletInterface;
+        let wm = manager.wallet_manager_arc();
+        let mut wm = wm.write().await;
+        let behind: Vec<_> = (wm.get_all_wallet_infos().iter())
+            .map(|(id, info)| (*id, &info.core_wallet))
+            .filter(|(_, core)| core.last_processed_height() < core.synced_height())
+            .map(|(id, core)| (id, core.synced_height()))
+            .collect();
+        for (id, scanned) in behind {
+            wm.update_wallet_last_processed_height(&id, scanned);
+            if let Some(info) = wm.get_wallet_info(&id) {
+                self.hub.apply_balance_read(WalletId(id), &info.core_wallet);
+            }
+        }
+    }
+
     /// Starts dash-spv on chain data just checked ([`Self::check_chain_data`]).
     async fn open_spv(&self, manager: &Manager) -> Result<(), EngineError> {
         let config = self.spv_config()?;
@@ -1847,6 +1868,7 @@ impl NetworkSession {
         .await??;
         let spv = manager.spv_arc();
         self.live()?.replay.scan_starts(manager).await;
+        self.follow_forks(manager).await;
         self.hub.tracker().check_opens(opening);
         if let Some(checkpoint) = CheckpointManager::for_network(config.network)
             .checkpoints()
