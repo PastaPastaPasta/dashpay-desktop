@@ -6068,7 +6068,8 @@ fn missing_filters_among_those_of_an_older_release_are_found() {
 #[test]
 fn a_filter_file_missing_at_a_later_start_is_found() {
     use crate::chain_gaps::tests::{numbers, write_unchecked};
-    for start in ["reopened", "restarted", "peers", "rebuilt"] {
+    use std::sync::atomic::Ordering::SeqCst;
+    for start in ["reopened", "restarted", "peers", "rebuilt", "revived"] {
         let dir = tempfile::tempdir().unwrap();
         let told = Arc::new(Told::default());
         let (engine, mut session) =
@@ -6085,7 +6086,7 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
             engine.block_on(session.stop_spv()).unwrap();
         }
 
-        let running = matches!(start, "peers" | "rebuilt");
+        let running = matches!(start, "peers" | "rebuilt" | "revived");
         if running {
             start_offline_spv(&engine, &session);
         }
@@ -6101,6 +6102,8 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
                 .expect("the restart ends")
                 .unwrap(),
             "rebuilt" => session.request_rebroadcast_rebuild(),
+            // The sync's own loop ended, and it starts again by itself.
+            "revived" => session.spv_ended.store(true, SeqCst),
             _ => {}
         }
         if !running {
@@ -6111,6 +6114,7 @@ fn a_filter_file_missing_at_a_later_start_is_found() {
             assert!(std::time::Instant::now() < deadline, "{start}: not told");
             std::thread::sleep(std::time::Duration::from_millis(10));
         }
+        session.spv_ended.store(false, SeqCst);
         let back = Some((1_999, 7_000));
         assert_eq!(replay_record(&engine, &session, id), back, "{start}");
         engine.block_on(session.stop_spv()).unwrap();

@@ -2277,6 +2277,38 @@ fn a_failed_spv_start_is_tried_again_until_spv_is_stopped() {
     engine.block_on(engine.shutdown()).unwrap();
 }
 
+/// A sync that is off for Wi-Fi stays off: what starts a failed one again must
+/// not use mobile data. Let go, it is started again by who held it, and kept
+/// going as before.
+#[test]
+fn a_sync_on_hold_is_not_started_again() {
+    let dir = dw_testutil::private_tempdir();
+    let engine = engine(dir.path(), 2);
+    let session = offline_testnet(&engine);
+    let running = || session.spv_state().unwrap() == SpvState::Running;
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("SPV running", Duration::from_secs(10), running);
+    assert!(!engine.block_on(session.hold_sync(|| true)).unwrap());
+    assert!(running(), "something was on its way");
+    assert!(engine.block_on(session.hold_sync(|| false)).unwrap());
+    // Longer than its first pauses, with a client left or without one.
+    std::thread::sleep(Duration::from_secs(4));
+    assert_eq!(session.spv_state().unwrap(), SpvState::Stopped);
+
+    session.set_sync_on_hold(false);
+    engine.block_on(session.start_spv()).unwrap();
+    wait_until("SPV running", Duration::from_secs(10), running);
+    let manager = session.manager().unwrap();
+    let run = manager.spv().run_session();
+    session.spv_ended.store(true, Ordering::SeqCst);
+    wait_until("another run", Duration::from_secs(20), || {
+        manager.spv().run_session() > run
+    });
+    session.spv_ended.store(false, Ordering::SeqCst);
+    drop(manager);
+    engine.block_on(engine.shutdown()).unwrap();
+}
+
 /// A sync loop that ended by itself leaves its client behind: SPV is
 /// restarted, though it reads as started.
 #[test]
