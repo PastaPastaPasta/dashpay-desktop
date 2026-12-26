@@ -100,8 +100,16 @@ fuzz_one() {
   fi
 }
 
+# Each target gets a process group of its own, so that an interrupted run ends its fuzzer too.
+set -m
 pids=()
-trap 'jobs -p | xargs -r kill 2>/dev/null || true' EXIT
+stop() {
+  local pid
+  for pid in ${pids[@]+"${pids[@]}"}; do kill -TERM -- "-$pid" 2>/dev/null || true; done
+}
+trap stop EXIT
+trap 'exit 130' INT
+trap 'exit 143' TERM
 for target in "${targets[@]}"; do
   while (($(jobs -rp | wc -l) >= at_once)); do sleep 1; done
   fuzz_one "$target" &
