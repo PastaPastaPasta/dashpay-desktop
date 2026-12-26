@@ -2467,6 +2467,70 @@ mod tests {
         );
     }
 
+    #[test]
+    fn a_wallet_with_more_than_half_a_million_records_opens() {
+        let (base, _, _) = plain_hd_records();
+        let total = 500_001usize;
+        let leaf_capacity = 250usize;
+        let leaf_count = total.div_ceil(leaf_capacity);
+        let mut leaves = Vec::with_capacity(leaf_count);
+        let mut next_record = 0usize;
+        for leaf_index in 0..leaf_count {
+            let count = (total - next_record).min(leaf_capacity);
+            let mut items = Vec::with_capacity(count * 2);
+            for _ in 0..count {
+                if let Some((key, value)) = base.get(next_record) {
+                    items.push(build::data_item(key, false, false));
+                    items.push(build::data_item(value, false, false));
+                } else {
+                    items.push(build::data_item(b"x", false, false));
+                    items.push(build::data_item(b"", false, false));
+                }
+                next_record += 1;
+            }
+            leaves.push(build::pack(
+                4 + leaf_index as u32,
+                &items,
+                TYPE_LEAF,
+                1,
+                0,
+                false,
+            ));
+        }
+
+        let internal_count = leaf_count.div_ceil(leaf_capacity);
+        let first_internal = 4 + leaf_count as u32;
+        let mut internals = Vec::with_capacity(internal_count);
+        for internal_index in 0..internal_count {
+            let start = internal_index * leaf_capacity;
+            let end = (start + leaf_capacity).min(leaf_count);
+            let children: Vec<_> = (start..end)
+                .map(|leaf| build::child_item(4 + leaf as u32, false))
+                .collect();
+            internals.push(build::pack(
+                first_internal + internal_index as u32,
+                &children,
+                TYPE_INTERNAL,
+                2,
+                0,
+                false,
+            ));
+        }
+
+        let root_children: Vec<_> = (0..internal_count)
+            .map(|internal| build::child_item(first_internal + internal as u32, false))
+            .collect();
+        let root = build::pack(3, &root_children, TYPE_INTERNAL, 3, 0, false);
+        let mut rest = Vec::with_capacity(1 + leaves.len() + internals.len());
+        rest.push(root);
+        rest.extend(leaves);
+        rest.extend(internals);
+        let bytes = build::assemble_bounds(&rest, (2 + rest.len()) as u32, false);
+
+        let wallet = read_bdb_bytes(&bytes).unwrap();
+        assert_eq!(wallet.hd_accounts(), [(0, 2, 1)]);
+    }
+
     fn plain_hd_records() -> (Records, Vec<u8>, String) {
         let seed = core_seed(PHRASE.as_bytes(), MNEMONIC_PASS.as_bytes());
         let id = sha256d(&seed[..]);
