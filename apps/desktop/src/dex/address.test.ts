@@ -75,12 +75,13 @@ describe("detectExternalCrypto", () => {
     expect(btc("amount=0.000100000000")).toBe("0.0001");
     expect(btc("amount=.5")).toBe("0.5");
     expect(btc("amount=20999999.97690000")).toBe("20999999.9769");
-    for (const none of ["amount=0", "amount=0.0e5", "amount=-1", "amount=1,5", "amount=.", "amount=5.", "amount=", "amount=1e999", "amount=0x10", "amount=1&AMOUNT=2"]) expect(btc(none), none).toBeNull();
+    for (const none of ["amount=0", "amount=0.0e5", "amount=-1", "amount=1,5", "amount=.", "amount=5.", "amount=", "amount=1e999", "amount=0x10", "amount=1&AMOUNT=2", `amount=0.${"0".repeat(200)}1`]) expect(btc(none), none).toBeNull();
 
     const eth = (query: string) => detectExternalCrypto(`ethereum:0xd8dA6BF26964aF9D7eEd9e03E53415D37aA96045@1?${query}`)?.externalAmount;
     expect(eth("value=1.23456789012e18")).toBe("1.23456789012");
     expect(eth("value=1234567890123456789")).toBe("1.234567890123456789");
     expect(eth("value=2e21")).toBe("2000");
+    expect(eth("value=1e018")).toBe("1");
     expect(eth("value=1")).toBe("0.000000000000000001");
     expect(eth("value=1.5")).toBeNull();
     expect(eth("value=5e17&amount=0.50")).toBe("0.5");

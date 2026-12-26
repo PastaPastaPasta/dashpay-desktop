@@ -8,10 +8,10 @@ const BTC = "bc1qw508d6qejxtdg4y5r3zarvary0c5xw7kv8f3t4";
 const DOGE = "DH5yaieqoZN36fDVciNyRueRGvGLR3mr7L";
 const EVM = "0x60F5fbf16B71914B674fD28e68E3425b4C7Fb6FA";
 
-async function scan(page: Page, project: string, code: string, { extra = "", duffs = 0, hold = null as "dex_assets" | "dex_quote" | null } = {}) {
+async function scan(page: Page, project: string, code: string, { extra = "", duffs = 0, hold = null as "dex_assets" | "dex_quote" | "unshield_quote" | null } = {}) {
   await openPhone(page, "funded", "light", `&network=mainnet&nativeScan=1${extra}`, project.startsWith("android") ? "android" : "ios");
   if (duffs) await onePlainCoin(page, duffs);
-  const release = hold && (await page.evaluateHandle((command) => window.__dwFixture!.hold(command), hold));
+  const release = hold && (await page.evaluateHandle((command) => window.__dwFixture!.hold(command, undefined, true), hold));
   await page.getByTestId("shortcut-scan").tap();
   await expect(page.getByTestId("scan-screen")).toHaveAttribute("data-state", "live");
   await page.evaluate((text) => window.__dwFixture!.shellEvent({ kind: "scanned", texts: [text] }), code);
@@ -79,6 +79,17 @@ test("an amount over the balance stays on Send and says so", async ({ page }, in
   await expect(page.locator(".pay-amount-row .field-error").first()).toHaveText("More than you can send", { timeout: 15_000 });
   await expect(page.getByTestId("pay-amount")).toHaveValue("5");
   await expect(page.getByTestId("pay-continue-dex")).toBeDisabled();
+});
+
+test("too little Dash is known before the swap opens, however slowly the Shielded balance answers", async ({ page }, info) => {
+  const release = await scan(page, info.project.name, `bitcoin:${BTC}?amount=5`, { duffs: 50_000_000, hold: "unshield_quote" });
+  await expect(page.getByTestId("pay-amount-other")).toHaveText(/DASH$/, { timeout: 15_000 });
+  await page.waitForTimeout(1000);
+  await expect(page.getByTestId("pay-amount")).toHaveValue("5");
+  await expect(page.locator(".pay-amount-row .field-error")).toHaveCount(0);
+  await release();
+  await expect(page.locator(".pay-amount-row .field-error").first()).toHaveText("More than you can send", { timeout: 15_000 });
+  await expect(page.getByTestId("pay-amount")).toHaveValue("5");
 });
 
 test("an Ethereum code that names no network leaves it to choose on Send", async ({ page }, info) => {

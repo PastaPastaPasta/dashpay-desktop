@@ -1030,7 +1030,7 @@ export function Pay({
       : external.address !== scannedSwap.address || externalAssetId !== scannedSwap.assetId || externalAmount.unit !== "asset" || externalAmount.value !== scannedSwap.externalAmount) setScanReview(false);
     else if (external === null || watchOnly === undefined || locked || scanner.busy) return;
     else if (asksForSwap) setAskingSwap(true);
-    else if (externalAmount.waitingForPrice || externalFunds.available === undefined) return;
+    else if (externalAmount.waitingForPrice || externalFunds.available === undefined || externalFunds.limits === undefined) return;
     else {
       setScanReview(false);
       continueInDex();
