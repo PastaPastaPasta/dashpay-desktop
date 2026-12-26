@@ -635,6 +635,37 @@ async fn what_waits_for_wifi_begins_before_the_sync_stops() {
     assert!(chain.on() && !rig.owner.shown().waits);
 }
 
+/// The store failed after the first of two wallets, whose rescan is on its way:
+/// "wait" holds it, though the caller hears of the error. "Now" goes as before.
+#[tokio::test(start_paused = true)]
+async fn a_rescan_that_fails_half_way_waits_for_wifi_all_the_same() {
+    use crate::error::EngineCode;
+    for (choice, waits) in [(Choice::Wait, true), (Choice::Now, false)] {
+        let (rig, chain) = syncing(false).await;
+        let half = async {
+            Fake::see(&chain, |s| s.left = Some(1_000_000_000));
+            Err(AppError::new(
+                EngineCode::Storage,
+                "the second wallet's record",
+            ))
+        };
+        let failed = (rig.owner.downloading(Some(choice), false, half).await).unwrap_err();
+        assert_eq!(failed.code, EngineCode::Storage.into());
+        rig.rest().await;
+        assert_eq!((rig.owner.shown().waits, !chain.on()), (waits, waits));
+        let kept = waits.then(|| Answer::settled(choice, None));
+        assert_eq!(rig.owner.answers.read(NET), kept);
+        // So after a restart too.
+        let again = Rig::on(true, rig.dir);
+        again.charged();
+        again.owner.ask(NET);
+        let chain = fake(NET, &["a"]);
+        again.open(&chain);
+        again.rest().await;
+        assert_eq!(chain.on(), !waits);
+    }
+}
+
 /// A list of wallets that can't be read says nothing new: with none seen yet the
 /// phone waits, and one with a wallet syncs on.
 #[tokio::test(start_paused = true)]

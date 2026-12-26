@@ -23,7 +23,7 @@ use tokio::sync::{Notify, watch};
 use tokio::time::Instant;
 
 use crate::bridge::{AppEvent, NoticeCodeName};
-use crate::error::AppError;
+use crate::error::{AppError, EngineCode, ErrorCode};
 use crate::shell::ShellEvent;
 use crate::state::AppState;
 use answers::Answers;
@@ -502,8 +502,10 @@ impl SyncOwner {
 
     /// Runs `work`, which has the chain, or a part of it, downloaded again for
     /// the wallets there are, with the sync off if it `stops` it. `answer`: the
-    /// one given for it, stored before it begins and put back if it fails. What
-    /// counts then speaks for every wallet, from here on.
+    /// one given for it, stored before it begins and put back if it is refused.
+    /// What counts then speaks for every wallet, from here on. A store that
+    /// failed may have done so between two wallets, with a rescan of the first
+    /// one on its way: "wait" stays then, as one too many costs only a wait.
     pub(crate) async fn downloading(
         &self,
         answer: Option<Choice>,
@@ -525,17 +527,19 @@ impl SyncOwner {
             work.await
         }
         .await;
-        let settled = match (&done, given) {
-            (Ok(()), _) => self.settle(&network, |w| {
+        let counts = match &done {
+            Ok(()) => true,
+            Err(e) => answer == Some(Choice::Wait) && store_failed(e),
+        };
+        let settled = match given {
+            _ if counts => self.settle(&network, |w| {
                 w.answered = w.number + 1;
                 w.at_work = false;
                 w.answer.clone().map(|answer| Some(answer.for_all()))
             }),
             // A newer answer stays.
-            (Err(_), Some(given)) => {
-                self.settle(&network, |w| (w.answered == given).then_some(before))
-            }
-            (Err(_), None) => Ok(()),
+            Some(given) => self.settle(&network, |w| (w.answered == given).then_some(before)),
+            None => Ok(()),
         };
         if let Err(e) = settled {
             tracing::warn!(error = %e, "an answer about Wi-Fi was not changed");
@@ -737,6 +741,12 @@ impl SyncOwner {
             tracing::warn!(error = %e, "an answer about Wi-Fi was not changed");
         }
     }
+}
+
+/// Not a refusal, which comes before anything is changed.
+fn store_failed(e: &AppError) -> bool {
+    use EngineCode::{Internal, Io, Storage};
+    matches!(e.code, ErrorCode::Engine(Storage | Io | Internal))
 }
 
 enum Next {
