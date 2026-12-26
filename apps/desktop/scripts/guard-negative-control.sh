@@ -24,6 +24,9 @@
 set -euo pipefail
 
 app="$(cd "$(dirname "$0")/.." && pwd)"
+# The copies share the app's node_modules. pnpm would see each one as a project that moved and link the packages anew,
+# from under the builds beside it.
+export pnpm_config_verify_deps_before_run=false
 work=
 
 unmarked() { # <fixture source> <copy>
