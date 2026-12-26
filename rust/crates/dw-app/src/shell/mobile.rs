@@ -1197,6 +1197,10 @@ impl NativeDevice for Phone {
         self.app.dw_device().set_screen_bright(on).map_err(failed)
     }
 
+    fn metered(&self) -> DeviceResult<bool> {
+        self.app.dw_device().metered().map_err(failed)
+    }
+
     fn locate(&self, fresh: bool) -> DeviceResult<Located> {
         use tauri_plugin_dw_device::Located as Native;
         Ok(match self.app.dw_device().locate(fresh).map_err(failed)? {

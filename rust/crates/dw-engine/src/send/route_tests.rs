@@ -2519,54 +2519,52 @@ fn on_hold<T: std::fmt::Debug>(r: Result<T, PlatformError>) {
 /// so does one that can't be signed, is given up, or whose draft is closed.
 #[test]
 fn a_hold_waits_for_a_payment_until_it_is_sent_or_given_up() {
-    let f = fixture(false);
-    for block in 1..=8 {
-        f.credit(block, COIN);
-    }
-    f.syncs();
     let waiting = |broadcaster: Option<Arc<dyn crate::send::TestBroadcaster>>| {
-        f.session.set_sync_on_hold(false);
-        f.scanned();
+        let f = fixture(false);
+        f.credit(1, COIN);
+        f.syncs();
         let draft = f.draft(vec![pay(FOREIGN, 10_000_000)]);
         *draft.broadcaster.lock().unwrap() = broadcaster;
         f.engine.block_on(draft.waits()).unwrap();
         assert!(!f.hold(), "a payment is between its two steps");
-        draft
+        (f, draft)
     };
-    let prepare = |draft: &Arc<TxDraft>, grant| f.engine.block_on(draft.prepare(grant));
-    let grant = || f.spend_grant(10_000_000 + FEE_ROOM);
+    let prepare = |f: &Fixture, draft: &Arc<TxDraft>| {
+        let grant = f.spend_grant(10_000_000 + FEE_ROOM);
+        f.engine.block_on(draft.prepare(grant)).unwrap()
+    };
 
-    let draft = waiting(Some(Arc::new(AcceptBroadcast)));
-    let signed = prepare(&draft, grant()).unwrap();
+    let (f, draft) = waiting(Some(Arc::new(AcceptBroadcast)));
+    let signed = prepare(&f, &draft);
     assert!(!f.hold(), "signed, not sent");
     f.engine.block_on(draft.broadcast(signed)).unwrap();
     assert!(f.hold(), "sent");
 
-    let draft = waiting(Some(Arc::new(Refuse("no"))));
-    let signed = prepare(&draft, grant()).unwrap();
+    let (f, draft) = waiting(Some(Arc::new(Refuse("no"))));
+    let signed = prepare(&f, &draft);
     assert!(f.engine.block_on(draft.broadcast(signed)).is_err());
     assert!(f.hold(), "not sent");
 
-    let draft = waiting(None);
-    assert!(prepare(&draft, "none".into()).is_err());
+    let (f, draft) = waiting(None);
+    assert!(f.engine.block_on(draft.prepare("none".into())).is_err());
     assert!(f.hold(), "it can't be signed");
 
-    let draft = waiting(None);
-    let signed = prepare(&draft, grant()).unwrap();
+    let (f, draft) = waiting(None);
+    let signed = prepare(&f, &draft);
     f.engine.block_on(draft.abandon(signed)).unwrap();
     assert!(f.hold(), "given up");
 
-    let draft = waiting(None);
+    let (f, draft) = waiting(None);
     draft.waits_no_more();
     assert!(f.hold(), "the page says so");
 
-    drop(waiting(None));
+    let (f, draft) = waiting(None);
+    drop(draft);
     assert!(f.hold(), "its draft is closed");
 
-    let draft = waiting(None);
+    let (f, _draft) = waiting(None);
     f.session.no_draft_waits();
     assert!(f.hold(), "the page is gone");
-    drop(draft);
 }
 
 /// Ten minutes at most, by the clock that goes on while a phone sleeps, and by the
