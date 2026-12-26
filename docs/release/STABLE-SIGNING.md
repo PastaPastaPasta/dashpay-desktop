@@ -188,9 +188,10 @@ steps in the Azure portal and Microsoft Entra. No tenant, account, profile or ap
    account name and endpoint.
 5. Create one Microsoft Entra app registration and service principal for production. Add one federated credential with
    issuer `https://token.actions.githubusercontent.com`, audience `api://AzureADTokenExchange`, and the exact GitHub OIDC
-   subject for the `stable-signing` environment.
+   subject `repo:dashpay@11511719/dashpay-desktop@1409635492:environment:stable-signing`.
 6. Create a separate Microsoft Entra app registration and service principal for the dry run. Add one federated
-   credential with the same issuer and audience, and the exact subject for the `main` branch dry-run workflow.
+   credential with the same issuer and audience, and subject
+   `repo:dashpay@11511719/dashpay-desktop@1409635492:ref:refs/heads/main`.
 7. At the production profile scope, assign the production service principal **Artifact Signing Certificate Profile
    Signer**. At the test profile scope, assign only the test service principal that same role. Do not grant either
    principal subscription-wide signing access.
