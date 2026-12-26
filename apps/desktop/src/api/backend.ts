@@ -8,10 +8,11 @@ import type { TipBinding, TipAddresses, TipChange, TipKindName, Bip70Open, Bip70
 import type { AppError, AppEvent, ErrorCode } from "./generated/commands";
 import { ERROR_CODES } from "./generated/commands";
 import type { PurchaseIntent, PurchaseMove, SummaryRecipient, TopUpIntent, TrezorAccount, UnshieldToPlatformOutcome } from "./generated/types";
+import type { SyncWait, WifiAnswer } from "./generated/types";
 import type { SharedBackup } from "./generated/types";
 import type { ShieldedMost, ShieldedMoveOutcome, ShieldedMoveTo, ShieldedMoveView, ShieldedSpendKind } from "./generated/types";
 import type { KeyImportLine, MnWithdrawal, MnWithdrawalMark, MnWithdrawalQuote, MnWithdrawalRequest, MnWithdrawalReview } from "./generated/types";
-import type { MovePurposeName, PaymentSyncName } from "./generated/types";
+import type { HeldTransaction, MovePurposeName, PaymentSyncName } from "./generated/types";
 
 export interface Backend {
   readonly kind: "tauri" | "fixture";
@@ -25,6 +26,7 @@ export interface Backend {
   lockStatus(): Promise<LockStatus>;
   /** The engine's latest notices, oldest first: those sent before the renderer listened too. */
   recentNotices(): Promise<RecentNotice[]>;
+  takeHeldTransactions(network: string): Promise<HeldTransaction[]>;
   unlock(passphrase: string): Promise<LockStatus>;
   /** dash-qt "Unlock for mixing only" (QT-112). */
   unlockMixingOnly(passphrase: string): Promise<LockStatus>;
@@ -350,6 +352,9 @@ export interface Backend {
   bip70Broadcast(requestId: string, draft: number, prepared: number): Promise<Bip70Payment>;
   draftBroadcast(draft: number, prepared: number): Promise<BroadcastOutcome>;
   draftAbandon(draft: number, prepared: number): Promise<null>;
+  /** The draft's payment waits for Dash on its way to the Dash wallet: no wait for Wi-Fi stops the sync until it is
+   * sent, can't be, or its draft is closed. `waits` false: it is not going to be sent. */
+  draftWaits(draft: number, waits: boolean): Promise<null>;
   maxSpendable(walletId: string, source: CoinSource, fee: FeeMode): Promise<number>;
   feePolicy(): Promise<FeePolicy>;
   utxos(walletId: string, filter: UtxoFilter): Promise<Utxo[]>;
@@ -659,18 +664,26 @@ export interface Backend {
   peers(): Promise<PeerSummary[]>;
   /** Drops every connection and dials again. */
   rotatePeers(): Promise<null>;
-  rescan(from: RescanStart): Promise<null>;
+  rescan(from: RescanStart, answer: WifiAnswer | null): Promise<null>;
   rescanProgress(): Promise<RescanStatus | null>;
   cancelRescan(): Promise<boolean>;
   stopSpv(): Promise<null>;
   /** Whether a payment that waits for Dash on its way to the Dash wallet can start now. */
   paymentSync?(walletId: string): Promise<PaymentSyncName>;
   startSpv(): Promise<null>;
-  /** Deletes the headers and filters; SPV must be stopped (`spv_running`). */
-  resetChainData(): Promise<null>;
+  /** Whether a phone's sync waits for Wi-Fi. */
+  syncWait(): Promise<SyncWait>;
+  /** Keeps the answer to "Wait for Wi-Fi?" until its download is through. `forImport`: an import begins only
+   * once this is back, and `wifiImportEnded` takes the number it returns. */
+  answerWifi(answer: WifiAnswer, forImport: boolean): Promise<number>;
+  /** `failed`: the import added no wallet, so its answer goes and the one before it holds again. */
+  wifiImportEnded(answer: number, failed: boolean): Promise<null>;
+  /** Stops the sync, deletes the headers and filters, and lets the sync go on, whatever the reset did. `answer`: to
+   * "Wait for Wi-Fi?", if it was asked; it counts only once the reset has succeeded. */
+  resetChainData(answer: WifiAnswer | null): Promise<null>;
   /** Open wallets whose history starts before the stored block data; `null`: none, or no data yet. */
   historyGap(): Promise<WalletHistoryGap | null>;
-  setBirthHeight(walletId: string, height: number): Promise<null>;
+  setBirthHeight(walletId: string, height: number, answer: WifiAnswer | null): Promise<null>;
   /** Abandons the unconfirmed transactions that aren't InstantSend-locked (`null`: every wallet) and
    * schedules a rescan; returns how many. */
   dropUnconfirmed(walletId: string | null): Promise<number>;

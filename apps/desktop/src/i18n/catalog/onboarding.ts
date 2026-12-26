@@ -267,6 +267,19 @@ export const onboarding = {
     words: "Words",
     mistake: "Wrong word. Try again.",
   },
+  /** Before a restore, an import or a reset of the chain data whose download is large, over mobile data or another
+   * connection that may charge for it. */
+  download: {
+    title: "Wait for Wi-Fi?",
+    text: "This may download up to {size}. Your connection may charge for data.",
+    /** After `text`, where the blocks are looked through again for wallets that are in the app (a rescan, a reset):
+     * whichever button is chosen, their ordinary Dash balance can't be spent before the download is through. */
+    holds: "You can't send from your Dash balance until it's done.",
+    now: "Download now",
+    wait: "Wait for Wi-Fi",
+    /** The choice could not be stored, so the restore, import or reset did not begin. */
+    notKept: "Your choice couldn't be saved, so nothing was done. Try again.",
+  },
   options: {
     custom: "Advanced options (customized)",
     bip39Hint: "Only if the wallet was created with one. It is not your wallet passphrase.",

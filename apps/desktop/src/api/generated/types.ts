@@ -141,7 +141,7 @@ live: Array<boolean>,
 /**
  * The batch's size.
  */
-count: number, catchUp: boolean, } | { "kind": "walletLoadChanged", network: string, walletId: string, loaded: boolean, } | { "kind": "coinJoin", network: string, walletId: string, } | { "kind": "platform", network: string, walletId: string, change: PlatformChangeName, } | { "kind": "masternodes", network: string, } | { "kind": "leaseChanged", network: string, lease: Lease, } | { "kind": "lockProgress", network: string, progress: LockProgress, } | { "kind": "moveProgress", network: string, walletId: string, progressId: number, stage: MoveStage, status: MoveProgressStatus, } | { "kind": "appConnectProgress", network: string, walletId: string, request: string, step: ConnectStep, status: ConnectStepStatus, } | { "kind": "dispatchResolved", network: string, settled: DispatchSettled, } | { "kind": "dashPayNews", network: string, walletId: string, identity: string, events: Array<DashPayEventInfo>, more: number, } | { "kind": "governance", network: string, } | { "kind": "rates" } | { "kind": "backups", network: string, };
+count: number, catchUp: boolean, } | { "kind": "walletLoadChanged", network: string, walletId: string, loaded: boolean, } | { "kind": "coinJoin", network: string, walletId: string, } | { "kind": "platform", network: string, walletId: string, change: PlatformChangeName, } | { "kind": "masternodes", network: string, } | { "kind": "leaseChanged", network: string, lease: Lease, } | { "kind": "lockProgress", network: string, progress: LockProgress, } | { "kind": "moveProgress", network: string, walletId: string, progressId: number, stage: MoveStage, status: MoveProgressStatus, } | { "kind": "appConnectProgress", network: string, walletId: string, request: string, step: ConnectStep, status: ConnectStepStatus, } | { "kind": "dispatchResolved", network: string, settled: DispatchSettled, } | { "kind": "dashPayNews", network: string, walletId: string, identity: string, events: Array<DashPayEventInfo>, more: number, } | { "kind": "governance", network: string, } | { "kind": "rates" } | { "kind": "backups", network: string, } | { "kind": "receiveAddressChanged", network: string, } | { "kind": "lockReconcileChanged", network: string, } | { "kind": "heldTransactionsReady", network: string, } | { "kind": "walletsChanged", network: string, };
 
 export type ArtifactOutcome = { artifact: string, outcome: FlowOutcomeName, };
 
@@ -2285,6 +2285,8 @@ transition: string,
  */
 credits: string, };
 
+export type HeldTransaction = { walletId: string, txid: string, };
+
 /**
  * The engine's `HistoryFilter`. Every field but `categories` and `text`
  * may be left out: no restriction.
@@ -3529,7 +3531,7 @@ export type PaymentSourceName = "core" | "shielded" | "platform";
 /**
  * Whether a payment that waits for Dash on its way can start now.
  */
-export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst";
+export type PaymentSyncName = "ready" | "starting" | "checking" | "stopped" | "rescanning" | "rescanInterrupted" | "rescanFirst" | "onHold";
 
 /**
  * The payment a `payment` purpose is for. The engine reads whom it pays and
@@ -5267,7 +5269,7 @@ export type ShellEvent = { "kind": "linksPending" } | { "kind": "command", comma
 /**
  * With `Front` after `Away`: how long the user was away.
  */
-awayMs?: number, } | { "kind": "awake", on: boolean, } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
+awayMs?: number, } | { "kind": "awake", on: boolean, } | { "kind": "syncWait" } | { "kind": "pasteBegan", id: number, } | { "kind": "pasted", text: string,
 /**
  * The `PasteBegan` this answers; absent from a shell that sends none.
  */
@@ -6043,6 +6045,23 @@ phases: Array<SyncPhaseStatus>, scan: ScanStatus | null, activePhase: SyncPhaseN
  * UNIX seconds of the best header.
  */
 tipTime: number | null, chainlockHeight: number | null, connectedPeers: number, caughtUp: boolean, secondsSinceProgress: number | null, };
+
+/**
+ * Whether the sync is off until the phone's connection charges for nothing.
+ */
+export type SyncWait = {
+/**
+ * Of two answers the one with the higher number is the newer.
+ */
+number: number, waits: boolean,
+/**
+ * It waits although its download had begun: Wi-Fi went away.
+ */
+paused: boolean,
+/**
+ * It will wait, once a payment or another step on its way has ended.
+ */
+waitsLater: boolean, };
 
 /**
  * How a transaction counts for taxes, as the user chose it: money that is
@@ -7128,6 +7147,8 @@ lookahead: number | null, };
  * A weight sum the list cannot pin down (MG-02 D2).
  */
 export type WeightRange = { min: number, max: number, estimate: number, };
+
+export type WifiAnswer = "wait" | "downloadNow";
 
 export type WithdrawAmount = { "kind": "all" } | { "kind": "credits", credits: string, };
 
