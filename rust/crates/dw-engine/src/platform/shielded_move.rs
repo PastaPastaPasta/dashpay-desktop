@@ -1285,8 +1285,7 @@ pub(super) async fn made_for(
     }
     let all = records(session, wallet).await?;
     let now = crate::coins::now_secs();
-    // One whose date does not read either stops them for good.
-    let stops = |o: &Other| o.created_at == 0 || still_stops(o.created_at, now);
+    let stops = |o: &Other| still_stops(o.created_at, now);
     if (all.other.iter()).any(|o| ids.contains_key(&o.id) && stops(o)) {
         return Err(PlatformError::Storage {
             detail: "an unreadable record of a payment's move".into(),

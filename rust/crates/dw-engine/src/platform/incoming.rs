@@ -261,10 +261,14 @@ pub(crate) struct PurchaseLink {
 }
 
 impl PurchaseLink {
+    /// `None` where its script is damaged: no address's.
     fn withdrawal(&self, id: [u8; 32]) -> Option<OwnWithdrawal> {
+        let script = ScriptBuf::from(hex::decode(&self.script).ok()?);
+        // Whether it is an address's is the same on every network.
+        dashcore::Address::from_script(&script, dashcore::Network::Mainnet).ok()?;
         Some(OwnWithdrawal {
             id,
-            script: ScriptBuf::from(hex::decode(&self.script).ok()?),
+            script,
             credits: self.credits,
             duffs: self.credits / CREDITS_PER_DUFF,
             at: self.at,
@@ -424,6 +428,8 @@ pub(crate) struct Records<'a> {
     pub(crate) from_shielded: &'a [FromShieldedRecord],
     /// The wallet's own Shielded withdrawals to its own Core addresses.
     pub(crate) withdrawals: &'a [OwnWithdrawal],
+    /// Those of them made for a payment ([`PurchaseLink`]).
+    pub(crate) linked: &'a HashSet<[u8; 32]>,
     /// The asset unlock outputs paying the wallet.
     pub(crate) unlocks: Vec<Unlock>,
     /// The cached Platform balances `platform_addresses` reads.
@@ -509,7 +515,7 @@ fn to_core<'a>(moves: &[&'a MoveRecord]) -> Vec<(&'a MoveRecord, Awaited)> {
                 script: core_script(&m.to)?,
                 duffs: m.expected_duffs,
                 withdrawn: false,
-                at: m.at,
+                at: Some(m.at),
             };
             Some((*m, awaited))
         })
@@ -521,6 +527,26 @@ fn to_core<'a>(moves: &[&'a MoveRecord]) -> Vec<(&'a MoveRecord, Awaited)> {
 fn cache_caught_up(to: &str, cache: &Snapshot, baseline: Option<&Snapshot>) -> bool {
     let read = baseline.and_then(|b| b.get(to)).copied().unwrap_or(0);
     cache.get(to).copied().unwrap_or(0) >= read
+}
+
+/// `withdrawals`, the oldest first, and what each awaits. One made for a
+/// payment (`linked`) pays an address issued for it alone, so its payout is
+/// known by that, whatever this device's clock said; of equal parts paying one
+/// address the oldest is paid first.
+fn oldest_first(
+    withdrawals: &[OwnWithdrawal],
+    linked: impl Fn(&[u8; 32]) -> bool,
+) -> (Vec<&OwnWithdrawal>, Vec<Awaited>) {
+    let mut sorted: Vec<&OwnWithdrawal> = withdrawals.iter().collect();
+    sorted.sort_by_key(|w| (w.at, w.id));
+    let awaited = (sorted.iter())
+        .map(|w| {
+            let awaited = w.awaited();
+            let at = awaited.at.filter(|_| !linked(&w.id));
+            Awaited { at, ..awaited }
+        })
+        .collect();
+    (sorted, awaited)
 }
 
 /// [`incoming`]'s answer: the list, and the records seen landing in this
@@ -545,7 +571,8 @@ pub(crate) fn incoming(
         .collect();
     let to_core = to_core(&moves);
     let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
-    awaited.extend(r.withdrawals.iter().map(OwnWithdrawal::awaited));
+    let (withdrawals, payouts) = oldest_first(r.withdrawals, |id| r.linked.contains(id));
+    awaited.extend(payouts);
     let paid = shielded_kept::paid(&awaited, r.unlocks);
     let (moves_paid, withdrawals_paid) = paid.split_at(to_core.len());
 
@@ -558,7 +585,7 @@ pub(crate) fn incoming(
                 .push(IncomingTransfer::new(m.id.clone(), route, credits, m.at));
         }
     }
-    for (w, paid) in r.withdrawals.iter().zip(withdrawals_paid) {
+    for (w, paid) in withdrawals.into_iter().zip(withdrawals_paid) {
         if !paid {
             let route = (Pool::Shielded, Pool::Core);
             let id = hex::encode(w.id);
@@ -721,7 +748,7 @@ fn links_of(rows: Vec<(String, Option<String>)>, order: &str) -> (Links, Vec<Opt
             .and_then(|v| serde_json::from_str::<PurchaseLink>(&v).ok())
             .filter(|l| l.purchase.order == of);
         match (id, link) {
-            (Some(id), Some(link)) if link.withdrawal(id).is_some() => {
+            (Some(id), Some(link)) => {
                 links.insert(id, link);
             }
             (id, _) if of == order => damaged.push(id),
@@ -729,6 +756,16 @@ fn links_of(rows: Vec<(String, Option<String>)>, order: &str) -> (Links, Vec<Opt
         }
     }
     (links, damaged)
+}
+
+/// The withdrawals of `order` whose damaged link is all there is to follow
+/// them by: a `kept` row has the script itself.
+fn unfollowed(links: &Links, order: &str, kept: &HashSet<[u8; 32]>) -> Vec<Option<[u8; 32]>> {
+    (links.iter())
+        .filter(|(id, l)| l.purchase.order == order && !kept.contains(*id))
+        .filter(|(id, l)| l.withdrawal(**id).is_none())
+        .map(|(id, _)| Some(*id))
+        .collect()
 }
 
 /// A transition of a move made for a payment that was handed to
@@ -802,9 +839,17 @@ fn handed_links(
 /// for: by then its Dash is in, or is not waited for.
 const DAMAGED_STOPS_SECS: u64 = 24 * 3_600;
 
-/// Whether a damaged record of a move recorded at `at` still stops them.
+/// Whether a damaged record of a move recorded at `at` still stops them. One
+/// whose date does not read either (0) stops them for good.
 pub(super) fn still_stops(at: u64, now: u64) -> bool {
-    now < at.saturating_add(DAMAGED_STOPS_SECS)
+    at == 0 || now < at.saturating_add(DAMAGED_STOPS_SECS)
+}
+
+/// The height a payment made for any of the moves recorded at `heights` is
+/// mined above: the least, and none where one of them has none. `None` with no
+/// move.
+fn payments_above(heights: impl Iterator<Item = Option<u32>>) -> Option<Option<u32>> {
+    heights.min()
 }
 
 /// `DashPay::purchase_moves`: the withdrawals linked to `order` that went or
@@ -820,7 +865,7 @@ async fn read_purchase(
     let rows = (session.appdb_op(move |db| db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)))
         .await
         .map_err(PlatformError::from)?;
-    let (mut links, damaged) = links_of(rows, order);
+    let (mut links, mut damaged) = links_of(rows, order);
     let handed = shielded_move::made_for(session, wallet_id, order).await?;
     if damaged.is_empty() && handed.is_empty() && !links.values().any(|l| l.purchase.order == order)
     {
@@ -833,13 +878,17 @@ async fn read_purchase(
     let kept: HashSet<[u8; 32]> = withdrawals.iter().map(|w| w.id).collect();
     let artifacts = shielded_kept::artifacts(session, &wallet_id.to_string()).await;
     for (id, link) in handed_links(handed, artifacts.as_deref())? {
-        links.entry(id).or_insert(link);
+        if (links.get(&id)).is_none_or(|l| l.withdrawal(id).is_none()) {
+            links.insert(id, link);
+        }
     }
+    damaged.extend(unfollowed(&links, order, &kept));
     let went = |id: &[u8; 32]| {
         kept.contains(id) || shielded_kept::may_still_pay(false, id, artifacts.as_deref())
     };
     let recorded = |id: &[u8; 32]| {
-        (withdrawals.iter().find(|w| w.id == *id).map(|w| w.at)).or_else(|| {
+        let row = withdrawals.iter().find(|w| w.id == *id);
+        (row.map(|w| w.at).filter(|at| *at != 0)).or_else(|| {
             let of = artifacts.as_deref()?.iter().find(|a| a.activity == *id)?;
             Some(of.at)
         })
@@ -858,17 +907,20 @@ async fn read_purchase(
             .filter(|(id, _)| shielded_kept::may_still_pay(false, id, artifacts.as_deref()))
             .filter_map(|(id, link)| link.withdrawal(*id)),
     );
-    // `None`, the least, where one of them has none.
-    let scanned = (withdrawals.iter())
+    let of_order = (withdrawals.iter())
         .filter_map(|w| links.get(&w.id).filter(|l| l.purchase.order == order))
-        .map(|l| l.scanned)
-        .min()
-        .flatten();
+        .map(|l| l.scanned);
+    let Some(scanned) = payments_above(of_order) else {
+        return Ok(Vec::new());
+    };
     // Before the history: a mark goes only once the history has its payment.
     let (marked, marks_read) = (session)
         .appdb_op(move |db| Ok(crate::tx_actions::load_sent(db, wallet_id)))
         .await
-        .unwrap_or_default();
+        .unwrap_or_else(|e| {
+            tracing::warn!(wallet_id = %wallet_id, error = %e, "the payments marked as sent could not be read");
+            Default::default()
+        });
     let (unlocks, mut sent) = (session.with_view(manager, wallet_id, |view| {
         let unlocks = (crate::history::unlocks_of(view).into_iter())
             .map(|u| {
@@ -906,9 +958,7 @@ async fn read_purchase(
 /// One is arriving until the coin list may spend its payout:
 /// an unlock paired to it ([`shielded_kept::pairs`]) is settled, or one of
 /// `own`, the unmined unlocks spent as the wallet's own (none with "Spend
-/// unconfirmed funds" off). A linked one pays an address issued for it alone,
-/// so its payout is known by that, whatever this device's clock said; of
-/// equal parts paying one address the oldest is paid first.
+/// unconfirmed funds" off).
 pub(crate) fn purchase_moves<'a>(
     moves: &[MoveRecord],
     withdrawals: &[OwnWithdrawal],
@@ -920,16 +970,9 @@ pub(crate) fn purchase_moves<'a>(
         .filter(|m| attributed(m))
         .collect();
     let to_core = to_core(&moves);
-    let mut withdrawals: Vec<&OwnWithdrawal> = withdrawals.iter().collect();
-    withdrawals.sort_by_key(|w| w.at);
+    let (withdrawals, payouts) = oldest_first(withdrawals, |id| links.contains_key(id));
     let mut awaited: Vec<Awaited> = to_core.iter().map(|(_, a)| a.clone()).collect();
-    awaited.extend(withdrawals.iter().map(|w| {
-        let mut awaited = w.awaited();
-        if links.contains_key(&w.id) {
-            awaited.at = 0;
-        }
-        awaited
-    }));
+    awaited.extend(payouts);
     let spendable: HashSet<dashcore::OutPoint> = (unlocks.iter())
         .filter(|(u, s)| *s == Standing::Settled || own.contains(&u.outpoint.txid))
         .map(|(u, _)| u.outpoint)
@@ -988,6 +1031,11 @@ pub(crate) async fn read(
     let withdrawals: Vec<OwnWithdrawal> = (withdrawals.into_iter())
         .filter(|w| owned.contains(&w.script))
         .collect();
+    let scope = dw_appdb::local_scope(&wallet_id.to_string());
+    let rows = (session.appdb_op(move |db| db.settings_with_prefix_lossy(&scope, PURCHASE_PREFIX)))
+        .await
+        .map_err(PlatformError::from)?;
+    let linked: HashSet<[u8; 32]> = links_of(rows, "").0.into_keys().collect();
     let cache = platform_moves::cached_balances(wallet, network).await;
     let done_shields: Vec<String> = (moves.iter())
         .filter(|m| m.kind == MoveKind::ToShielded && m.state == State::Done)
@@ -1011,6 +1059,7 @@ pub(crate) async fn read(
             moves: &moves,
             from_shielded: &from_shielded,
             withdrawals: &withdrawals,
+            linked: &linked,
             unlocks,
             cache: &cache,
             baseline: baseline.as_ref(),
