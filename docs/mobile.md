@@ -813,11 +813,12 @@ A phone that sleeps suspends the app, and a scan of the whole chain (about
 
 ### Waiting for Wi-Fi
 
-Before a restore, an import in Settings, a reset of the chain data or an earlier
-start date of a wallet that would download 100 MB or more on a connection that may charge for it, a phone asks once:
+Before a restore, an import in Settings, a reset of the chain data, an earlier
+start date of a wallet or a rescan from before the stored blocks that would download 100 MB or more on a connection that may charge for it, a phone asks once:
 "Wait for Wi-Fi" or "Download now" (`app/downloadAnswer.ts`; the first screens ask
 in `onboarding.ts`). Closing the question does nothing. Without a connection it waits
-unasked, as the next one may charge.
+unasked, as the next one may charge; so does a restore whose Wi-Fi went while the PIN
+was chosen, looked at once more right before the import.
 
 - **One owner.** `sync_owner` alone starts and stops SPV: a launch, a network
   switch, Repair's reset, the user's answers and the looks at the connection only
@@ -829,14 +830,17 @@ unasked, as the next one may charge.
   in the data root, and holds over restarts until the wallet's own scan is through
   or less than 100 MB is left. An import that fails takes it back, and the answer
   before it, for another wallet, holds again; one cut off by the end of the app is
-  settled at the next start by whether it added a wallet. It goes with the wallet
-  it was given for. An answer that can't be stored stops the import; "Download now"
+  settled at the next start by whether it added a wallet: if not, "wait" stays, as it
+  may have added keys to one that was there, and "now" goes. It goes with the wallet
+  it was given for; an import that added none speaks for all, as keys have a wallet
+  scanned again. An answer that can't be stored stops the import; "Download now"
   on Home then counts until the app ends. One given for a
   reset or an earlier start goes with that command: it counts only from its success
   on, for every wallet, and a failure puts the answer before it back.
 - **While it waits** the sync is off on a connection that may charge and runs on a
   free one. Wi-Fi that goes away during the download stops it after three looks in
-  a row, 15 s, or at once when the app comes back to the front; never during a
+  a row, 15 s, in the background too where Android lets the app run on there, or at
+  once when the app comes back to the front; never during a
   broadcast, a username's registration, a top-up or a Shielded call. "Download now"
   on Home goes on without Wi-Fi until that download is through.
 - **A payment that waits for Dash on its way** (from the Shielded or the Platform
