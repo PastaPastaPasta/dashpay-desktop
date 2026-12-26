@@ -2322,7 +2322,11 @@ fn an_ended_sync_loop_is_restarted() {
     });
     let manager = session.manager().unwrap();
     let run = manager.spv().run_session();
+    // As dash-spv reports it: nothing syncs, though the client is there.
+    session.hub.tracker().set_failed();
     session.spv_ended.store(true, Ordering::SeqCst);
+    assert!(!session.sync_snapshot().unwrap().running);
+    assert_eq!(session.spv_state().unwrap(), SpvState::Running);
     wait_until("another run", Duration::from_secs(20), || {
         manager.spv().run_session() > run
     });
@@ -2330,6 +2334,7 @@ fn an_ended_sync_loop_is_restarted() {
     wait_until("SPV running", Duration::from_secs(10), || {
         manager.spv().is_running() && session.spv_state().unwrap() == SpvState::Running
     });
+    assert!(session.sync_snapshot().unwrap().running, "it syncs again");
     drop(manager);
     engine.block_on(engine.shutdown()).unwrap();
 }
